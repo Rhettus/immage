@@ -44,7 +44,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   photos from the [grid's photo menu](app/docs/library.md). Immage remembers
   the last folder and grid position between launches. Import supports
   autocomplete for folder and file name templates and manual marks for photos
-  you already imported. Manual marks reuse current file hashes when available. On Linux,
+  you already imported, and can copy each photo to a second backup folder
+  while importing. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
   you edit photo details, including the lens name written to JPEG exports.

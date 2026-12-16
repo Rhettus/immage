@@ -545,10 +545,172 @@ index 1c0e423..ad87b14 100644
      /// and only when their content really matches.
      #[test]
 diff --git i/src-tauri/plugin/src/import.rs w/src-tauri/plugin/src/import.rs
-index 6c2fc3d..ec8d0bb 100644
+index 6c2fc3d..380ab4c 100644
 --- i/src-tauri/plugin/src/import.rs
 +++ w/src-tauri/plugin/src/import.rs
-@@ -396,10 +396,12 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -33,6 +33,12 @@ pub struct ImportOpts {
+     pub item_ids: Vec<u32>,
+     /// Re-read the source a second time and compare hashes.
+     pub paranoid: bool,
++    /// Optional second destination. Every file imported into `dest_root` is
++    /// also copied here, to the same relative path, and verified the same way.
++    /// The backup is never part of the library: the catalog, duplicate checks
++    /// and import history only know `dest_root`.
++    #[serde(default)]
++    pub backup_root: Option<String>,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+@@ -371,6 +377,130 @@ pub fn recover(catalog: &Catalog) -> usize {
+     items.len()
+ }
+ 
++/// Result of the backup copy of one imported file.
++#[derive(Debug, Clone, PartialEq, Serialize)]
++#[serde(tag = "kind", rename_all = "snake_case")]
++pub enum BackupOutcome {
++    Copied { dest: String },
++    AlreadyPresent { dest: String },
++    Failed { error: String },
++}
++
++/// Validate a backup folder against the grants and the main destination.
++/// Returns the canonical path. It must be a granted destination folder that
++/// is not the main destination, inside it, or containing it, and not on the
++/// source card.
++/// `check_dest` is the grants lookup; the caller takes the grants lock only
++/// for it, so the folder checks below never run under that lock.
++pub fn check_backup_root(
++    check_dest: impl FnOnce(&Path) -> Result<PathBuf, String>,
++    dest: &Path,
++    backup: &str,
++    source_mount: Option<&Path>,
++) -> Result<PathBuf, String> {
++    let b = check_dest(Path::new(backup))?;
++    if !b.is_dir() {
++        return Err(format!("Backup folder {backup} does not exist"));
++    }
++    if b.starts_with(dest) || dest.starts_with(&b) {
++        return Err("The backup folder must be separate from the destination: not the same folder, inside it, or containing it.".into());
++    }
++    if let Some(m) = source_mount.and_then(|m| m.canonicalize().ok()) {
++        if b.starts_with(m) {
++            return Err("The backup folder is on the source card. The card is never written to.".into());
++        }
++    }
++    Ok(b)
++}
++
++/// Copy a file that was just imported to `main_file` into the backup root at
++/// the same path relative to `root`, verified like the main copy (fsync,
++/// re-read, hash against the main copy's hash, no-clobber rename). The main
++/// copy is the source, so the card is not read a second time.
++pub fn backup_file(main_file: &Path, root: &Path, backup_root: &Path, hash: &str, fault: Fault) -> BackupOutcome {
++    let fail = |e: String| BackupOutcome::Failed { error: e };
++    let Ok(rel) = main_file.strip_prefix(root) else {
++        return fail("File is outside the destination".into());
++    };
++    let planned = backup_root.join(rel);
++    let dir = planned.parent().unwrap_or(backup_root).to_path_buf();
++    if let Err(e) = fs::create_dir_all(&dir) {
++        return fail(format!("Cannot create {}: {e}", dir.display()));
++    }
++    let md = match fs::metadata(main_file) {
++        Ok(m) => m,
++        Err(e) => return fail(format!("Cannot read imported file: {e}")),
++    };
++    let stem = planned.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
++    let ext = planned.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
++    let mut suffix = 0u32;
++    let mut attempt = 0u32;
++    let mut last_err = String::new();
++    while attempt < MAX_ATTEMPTS {
++        let final_path = dir.join(template::with_suffix(&stem, &ext, suffix));
++        let final_str = final_path.to_string_lossy().to_string();
++        if let Ok(existing) = fs::symlink_metadata(&final_path) {
++            if existing.is_file() && existing.len() == md.len() {
++                if let Ok((dh, _)) = readonly::hash_file(&final_path, true) {
++                    if hex(dh) == hash {
++                        return BackupOutcome::AlreadyPresent { dest: final_str };
++                    }
++                }
++            }
++            suffix += 1;
++            if suffix > 999 {
++                return fail("No free file name in the backup folder".into());
++            }
++            continue;
++        }
++        let temp = temp_path_for(&final_path);
++        attempt += 1;
++        let result = (|| -> Result<(), String> {
++            let (stream_hash, n) = match copy_hashing(main_file, &temp, true, attempt, fault, &|_| {}) {
++                Ok(v) => v,
++                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err("temp-exists".into()),
++                Err(e) => return Err(format!("Backup copy failed: {e}")),
++            };
++            if n != md.len() || stream_hash != hash {
++                return Err("Verification failed: backup does not match the imported file".into());
++            }
++            copy_times(&md, &temp).map_err(|e| format!("Setting file times failed: {e}"))?;
++            fsync_dir(&dir).map_err(|e| format!("fsync failed: {e}"))?;
++            let (dest_hash, dn) = readonly::hash_file(&temp, true).map_err(|e| format!("Verify read failed: {e}"))?;
++            if dn != md.len() || hex(dest_hash) != hash {
++                return Err("Verification failed: backup does not match the imported file".into());
++            }
++            Ok(())
++        })();
++        match result {
++            Ok(()) => match rename_noreplace(&temp, &final_path) {
++                Ok(()) => {
++                    let _ = fsync_dir(&dir);
++                    return BackupOutcome::Copied { dest: final_str };
++                }
++                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
++                    let _ = fs::remove_file(&temp);
++                    attempt -= 1;
++                    suffix += 1;
++                }
++                Err(e) => {
++                    let _ = fs::remove_file(&temp);
++                    last_err = format!("Rename failed: {e}");
++                }
++            },
++            Err(e) if e == "temp-exists" => {
++                attempt -= 1;
++                suffix += 1;
++            }
++            Err(e) => {
++                let _ = fs::remove_file(&temp);
++                last_err = e;
++            }
++        }
++    }
++    fail(format!("{last_err} (after {MAX_ATTEMPTS} attempts)"))
++}
++
+ #[derive(Default, Serialize, Clone)]
+ #[serde(rename_all = "camelCase")]
+ pub struct Summary {
+@@ -382,11 +512,17 @@ pub struct Summary {
+     pub bytes: u64,
+     pub seconds: f64,
+     pub cancelled: bool,
++    /// Files copied to (or already in) the backup folder.
++    pub backup_copied: u32,
++    /// Files whose backup copy failed. Their main import is unaffected.
++    pub backup_failed: u32,
++    pub backup_failed_items: Vec<u32>,
+ }
+ 
+ /// Run an import for the selected items of a scan session.
+ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc<AtomicBool>) -> Summary {
+     let root = PathBuf::from(&opts.dest_root);
++    let backup_root = opts.backup_root.as_ref().map(PathBuf::from);
+     let started = Instant::now();
+     let session_id = match catalog.session_start(&opts.dest_root) {
+         Ok(id) => id,
+@@ -396,10 +532,12 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
          }
      };
  
@@ -562,7 +724,7 @@ index 6c2fc3d..ec8d0bb 100644
      struct Planned {
          item: u32,
          file: usize,
-@@ -422,16 +424,26 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -422,16 +560,26 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
              }
              continue;
          };
@@ -591,7 +753,7 @@ index 6c2fc3d..ec8d0bb 100644
              work.push(Planned {
                  item: id,
                  file: fi,
-@@ -449,6 +461,7 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -449,6 +597,7 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
      let files_done = AtomicU64::new(0);
      let next = AtomicU64::new(0);
      let summary = Mutex::new(Summary::default());
@@ -599,7 +761,7 @@ index 6c2fc3d..ec8d0bb 100644
      let last_emit = Mutex::new(Instant::now());
  
      let emit_progress = |force: bool, current: &str| {
-@@ -496,7 +509,10 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -496,7 +645,10 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
                  {
                      let mut sm = summary.lock();
                      match &outcome {
@@ -611,7 +773,33 @@ index 6c2fc3d..ec8d0bb 100644
                          Outcome::AlreadyPresent { .. } => sm.already_present += 1,
                          Outcome::Skipped { .. } => sm.skipped += 1,
                          Outcome::Failed { .. } => {
-@@ -524,6 +540,14 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -511,6 +663,25 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+                     "import-file",
+                     serde_json::json!({ "itemId": w.item, "file": f.name, "outcome": outcome }),
+                 );
++                // The backup runs after the main copy is verified and recorded,
++                // on this worker, with no lock held. Its failure only adds a
++                // warning; it never changes the main outcome.
++                if let (Some(br), Outcome::Imported { dest, hash }) = (&backup_root, &outcome) {
++                    let b = backup_file(Path::new(dest), &root, br, hash, None);
++                    {
++                        let mut sm = summary.lock();
++                        match &b {
++                            BackupOutcome::Failed { .. } => {
++                                sm.backup_failed += 1;
++                                if !sm.backup_failed_items.contains(&w.item) {
++                                    sm.backup_failed_items.push(w.item);
++                                }
++                            }
++                            _ => sm.backup_copied += 1,
++                        }
++                    }
++                    s.emit("import-backup", serde_json::json!({ "itemId": w.item, "file": f.name, "outcome": b }));
++                }
+                 emit_progress(true, &f.name);
+             });
+         }
+@@ -524,6 +695,14 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
          session_id,
          if sm.cancelled { "cancelled" } else if sm.failed > 0 { "failed" } else { "done" },
      );
@@ -626,7 +814,102 @@ index 6c2fc3d..ec8d0bb 100644
      sm
  }
  
-@@ -675,4 +699,100 @@ mod tests {
+@@ -577,6 +756,94 @@ mod tests {
+         assert_eq!(fs::read_dir(lib.join("2026/October")).unwrap().count(), 1);
+     }
+ 
++    fn imported(c: &Catalog, card: &Path, lib: &Path, name: &str) -> (PathBuf, String) {
++        fs::create_dir_all(card).unwrap();
++        let src = source(card, name, &data());
++        let sid = c.session_start("lib").unwrap();
++        let job = FileJob { src: &src, rel: format!("2026/October/{name}").into(), known_hash: None };
++        match import_file(c, sid, lib, &job, &PhotoMeta::default(), false, None, &|_| {}) {
++            Outcome::Imported { dest, hash } => (PathBuf::from(dest), hash),
++            o => panic!("{o:?}"),
++        }
++    }
++
++    #[test]
++    fn backup_copy_is_written_and_verified() {
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib, bak) = (d.path().join("card"), d.path().join("lib"), d.path().join("bak"));
++        fs::create_dir_all(&bak).unwrap();
++        let c = Catalog::open_in_memory().unwrap();
++        let (main, hash) = imported(&c, &card, &lib, "P1.ORF");
++        let out = backup_file(&main, &lib, &bak, &hash, None);
++        let want = bak.join("2026/October/P1.ORF");
++        assert_eq!(out, BackupOutcome::Copied { dest: want.to_string_lossy().into() });
++        assert_eq!(fs::read(&want).unwrap(), data());
++        assert_eq!(fs::metadata(&want).unwrap().modified().unwrap(), fs::metadata(&main).unwrap().modified().unwrap());
++        assert!(!temp_path_for(&want).exists());
++        // Again: the same content is recognised, nothing is copied twice.
++        assert!(matches!(backup_file(&main, &lib, &bak, &hash, None), BackupOutcome::AlreadyPresent { .. }));
++        // A different file at the name is never overwritten.
++        fs::write(&want, b"other").unwrap();
++        let out = backup_file(&main, &lib, &bak, &hash, None);
++        assert!(matches!(out, BackupOutcome::Copied { .. }));
++        assert_eq!(fs::read(&want).unwrap(), b"other");
++        assert_eq!(fs::read_dir(bak.join("2026/October")).unwrap().count(), 2);
++    }
++
++    #[test]
++    fn corrupt_backup_is_rejected_and_cleaned() {
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib, bak) = (d.path().join("card"), d.path().join("lib"), d.path().join("bak"));
++        fs::create_dir_all(&bak).unwrap();
++        let c = Catalog::open_in_memory().unwrap();
++        let (main, hash) = imported(&c, &card, &lib, "P1.ORF");
++        let flip = |_a: u32, b: &mut [u8]| b[0] ^= 0xff;
++        let out = backup_file(&main, &lib, &bak, &hash, Some(&flip));
++        assert!(matches!(out, BackupOutcome::Failed { .. }), "{out:?}");
++        assert_eq!(fs::read_dir(bak.join("2026/October")).unwrap().count(), 0);
++    }
++
++    #[test]
++    fn backup_failure_leaves_main_import_intact() {
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib, bak) = (d.path().join("card"), d.path().join("lib"), d.path().join("bak"));
++        fs::create_dir_all(&bak).unwrap();
++        // A file where the backup needs a folder makes the backup fail.
++        fs::write(bak.join("2026"), b"in the way").unwrap();
++        let c = Catalog::open_in_memory().unwrap();
++        let (main, hash) = imported(&c, &card, &lib, "P1.ORF");
++        let out = backup_file(&main, &lib, &bak, &hash, None);
++        assert!(matches!(out, BackupOutcome::Failed { .. }), "{out:?}");
++        assert_eq!(fs::read(&main).unwrap(), data());
++        assert_eq!(c.imported_by_name_size("P1.ORF", data().len() as u64).len(), 1);
++    }
++
++    #[test]
++    fn backup_root_must_be_granted_and_separate() {
++        let d = tempfile::tempdir().unwrap();
++        let cat = Catalog::open(&d.path().join("catalog.sqlite")).unwrap();
++        let mk = |n: &str| {
++            let p = d.path().join(n);
++            fs::create_dir_all(&p).unwrap();
++            p
++        };
++        let (lib, bak, other) = (mk("lib"), mk("bak"), mk("other"));
++        fs::create_dir_all(lib.join("inner")).unwrap();
++        let mut g = crate::grants::Grants::load(&cat, None, None);
++        let lib_c = g.grant_dest(&cat, &lib).unwrap();
++        // not granted
++        assert!(check_backup_root(|p| g.check_dest(p), &lib_c, bak.to_str().unwrap(), None).is_err());
++        let bak_c = g.grant_dest(&cat, &bak).unwrap();
++        g.grant_dest(&cat, &other).unwrap();
++        assert_eq!(check_backup_root(|p| g.check_dest(p), &lib_c, bak.to_str().unwrap(), None).unwrap(), bak_c);
++        // same, inside, containing
++        assert!(check_backup_root(|p| g.check_dest(p), &lib_c, lib.to_str().unwrap(), None).is_err());
++        assert!(check_backup_root(|p| g.check_dest(p), &lib_c, lib.join("inner").to_str().unwrap(), None).is_err());
++        assert!(check_backup_root(|p| g.check_dest(p), &lib_c.join("inner"), lib.to_str().unwrap(), None).is_err());
++        // on the source card
++        assert!(check_backup_root(|p| g.check_dest(p), &lib_c, bak.to_str().unwrap(), Some(&bak)).is_err());
++    }
++
+     #[test]
+     fn different_file_with_same_name_gets_suffix() {
+         let d = tempfile::tempdir().unwrap();
+@@ -675,4 +942,164 @@ mod tests {
          assert!(other.exists());
          assert!(c.interrupted_items().is_empty());
      }
@@ -673,6 +956,7 @@ index 6c2fc3d..ec8d0bb 100644
 +                name_tpl: "shot_{counter}".into(),
 +                item_ids: vec![0, 1],
 +                paranoid: false,
++                backup_root: None,
 +            },
 +            Arc::new(AtomicBool::new(false)),
 +        );
@@ -695,6 +979,7 @@ index 6c2fc3d..ec8d0bb 100644
 +                name_tpl: "shot_{counter}".into(),
 +                item_ids: vec![0, 1],
 +                paranoid: false,
++                backup_root: None,
 +            },
 +            Arc::new(AtomicBool::new(false)),
 +        );
@@ -718,6 +1003,7 @@ index 6c2fc3d..ec8d0bb 100644
 +                name_tpl: "shot_{counter}".into(),
 +                item_ids: vec![0, 1],
 +                paranoid: false,
++                backup_root: None,
 +            },
 +            Arc::new(AtomicBool::new(false)),
 +        );
@@ -726,9 +1012,70 @@ index 6c2fc3d..ec8d0bb 100644
 +        assert!(lib.join("shot_0001.ORF").exists());
 +        assert_eq!(c.next_counter().unwrap(), 2);
 +    }
++    #[test]
++    fn run_copies_to_backup_and_counts_failures() {
++        use crate::metadata::parse_exif_datetime;
++        use crate::scan::Session;
++
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib, bak) = (d.path().join("card"), d.path().join("lib"), d.path().join("bak"));
++        for p in [&card, &lib, &bak] {
++            fs::create_dir_all(p).unwrap();
++        }
++        let c = Arc::new(Catalog::open_in_memory().unwrap());
++        let files: [(&str, &[u8], &str); 2] =
++            [("A.ORF", b"photo-a", "2026:10:05 10:00:01"), ("B.ORF", b"photo-b", "2026:11:05 10:00:02")];
++        let groups: Vec<Vec<SourceFile>> = files.iter().map(|(n, b, _)| vec![source(&card, n, b)]).collect();
++        let s = Session::new("card".into(), card.clone(), groups, Arc::new(|_, _| {}));
++        for (i, (_, _, ts)) in files.iter().enumerate() {
++            let mut st = s.state[i].lock();
++            st.files[0].meta = Some(PhotoMeta { capture: parse_exif_datetime(ts), ..Default::default() });
++            st.meta_done = true;
++        }
++        // October's backup folder is blocked by a file; November's is free.
++        fs::write(bak.join("2026"), b"x").unwrap();
++        let opts = ImportOpts {
++            dest_root: lib.to_string_lossy().into(),
++            folder_tpl: "{YYYY}/{MM}".into(),
++            name_tpl: "{original}".into(),
++            item_ids: vec![0, 1],
++            paranoid: false,
++            backup_root: Some(bak.to_string_lossy().into()),
++        };
++        let sum = run(c, s, opts, Arc::new(AtomicBool::new(false)));
++        // Both share the blocked "2026" entry, so both backups fail; both imports stand.
++        assert_eq!((sum.imported, sum.failed), (2, 0));
++        assert_eq!((sum.backup_copied, sum.backup_failed), (0, 2));
++        assert!(lib.join("2026/10/A.ORF").exists() && lib.join("2026/11/B.ORF").exists());
++        // Unblock: a fresh run of the same files is "already present"; backups are only for new imports,
++        // so check the happy path with a new destination root.
++        fs::remove_file(bak.join("2026")).unwrap();
++        let lib2 = d.path().join("lib2");
++        fs::create_dir_all(&lib2).unwrap();
++        let groups: Vec<Vec<SourceFile>> = files.iter().map(|(n, b, _)| vec![source(&card, n, b)]).collect();
++        let s = Session::new("card".into(), card.clone(), groups, Arc::new(|_, _| {}));
++        for (i, (_, _, ts)) in files.iter().enumerate() {
++            let mut st = s.state[i].lock();
++            st.files[0].meta = Some(PhotoMeta { capture: parse_exif_datetime(ts), ..Default::default() });
++            st.meta_done = true;
++        }
++        let opts = ImportOpts {
++            dest_root: lib2.to_string_lossy().into(),
++            folder_tpl: "{YYYY}/{MM}".into(),
++            name_tpl: "{original}".into(),
++            item_ids: vec![0, 1],
++            paranoid: false,
++            backup_root: Some(bak.to_string_lossy().into()),
++        };
++        let c2 = Arc::new(Catalog::open_in_memory().unwrap());
++        let sum = run(c2, s, opts, Arc::new(AtomicBool::new(false)));
++        assert_eq!((sum.imported, sum.backup_copied, sum.backup_failed), (2, 2, 0));
++        assert_eq!(fs::read(bak.join("2026/10/A.ORF")).unwrap(), b"photo-a");
++        assert_eq!(fs::read(bak.join("2026/11/B.ORF")).unwrap(), b"photo-b");
++    }
  }
 diff --git i/src-tauri/plugin/src/lib.rs w/src-tauri/plugin/src/lib.rs
-index 37f2d15..95b415e 100644
+index 37f2d15..233fe7b 100644
 --- i/src-tauri/plugin/src/lib.rs
 +++ w/src-tauri/plugin/src/lib.rs
 @@ -41,6 +41,10 @@ pub struct AppState {
@@ -874,7 +1221,18 @@ index 37f2d15..95b415e 100644
      Example { path: template::plan(&folder_tpl, &name_tpl, &ctx, &ext).to_string_lossy().to_string(), from_item }
  }
  
-@@ -576,9 +665,8 @@ fn cancel_import(state: State<'_, AppState>) {
+@@ -549,6 +638,10 @@ fn start_import(app: AppHandle, state: State<'_, AppState>, mut opts: import::Im
+     if dest_on_source(Path::new(&opts.dest_root), &session.mount)? {
+         return Err("The destination is on the source card. The card is never written to.".into());
+     }
++    if let Some(b) = opts.backup_root.clone() {
++        let checked = import::check_backup_root(|p| state.grants.lock().check_dest(p), &dest, &b, Some(&session.mount))?;
++        opts.backup_root = Some(checked.to_string_lossy().to_string());
++    }
+     let cancel = Arc::new(AtomicBool::new(false));
+     {
+         let mut slot = state.import_cancel.lock();
+@@ -576,9 +669,8 @@ fn cancel_import(state: State<'_, AppState>) {
      }
  }
  
@@ -885,7 +1243,7 @@ index 37f2d15..95b415e 100644
          loop {
              std::thread::sleep(Duration::from_secs(2));
              let now = volumes::list();
-@@ -665,6 +753,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -665,6 +757,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
                  dest_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                  import_cancel: Mutex::new(None),
                  watching: AtomicBool::new(false),
@@ -895,7 +1253,7 @@ index 37f2d15..95b415e 100644
              });
              Ok(())
          })
-@@ -681,6 +772,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -681,6 +776,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
              close_source,
              set_visible,
              get_settings,
@@ -1956,10 +2314,30 @@ index c0325be..ec29483 100644
 +        assert!(json.contains("\"isCamera\":true"));
 +    }
 +}
+diff --git i/src-tauri/plugin/tests/end_to_end.rs w/src-tauri/plugin/tests/end_to_end.rs
+index 627477c..e5be27f 100644
+--- i/src-tauri/plugin/tests/end_to_end.rs
++++ w/src-tauri/plugin/tests/end_to_end.rs
+@@ -68,7 +68,7 @@ fn import_real_photos() {
+     let summary = import::run(
+         catalog.clone(),
+         s.clone(),
+-        ImportOpts { dest_root: lib_s.clone(), folder_tpl: "{YYYY}/{MMMM}".into(), name_tpl: "{original}".into(), item_ids: ids, paranoid: true },
++        ImportOpts { dest_root: lib_s.clone(), folder_tpl: "{YYYY}/{MMMM}".into(), name_tpl: "{original}".into(), item_ids: ids, paranoid: true, backup_root: None },
+         Arc::new(AtomicBool::new(false)),
+     );
+     let secs = t.elapsed().as_secs_f64();
 diff --git i/src/App.tsx w/src/App.tsx
-index 3ffdc9f..e8ef24b 100644
+index 3ffdc9f..e866d63 100644
 --- i/src/App.tsx
 +++ w/src/App.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect } from "react";
+-import { api, DestIndexEvent, ImmichStatus, ImportFileEvent, ImportProgress, ItemView, on, Summary, Volume } from "./api";
++import { api, DestIndexEvent, ImmichStatus, BackupFileEvent, ImportFileEvent, ImportProgress, ItemView, on, Summary, Volume } from "./api";
+ import { isOnVolume, useStore } from "./store";
+ import VolumeList from "./components/VolumeList";
+ import PhotoGrid from "./components/PhotoGrid";
 @@ -25,8 +25,8 @@ export function Shell() {
          const wasVolume = src !== null && s().volumes.some((x) => isOnVolume(src, x.mountPoint));
          useStore.setState((st) => ({ volumes: v, refreshSeq: st.refreshSeq + 1 }));
@@ -1971,7 +2349,13 @@ index 3ffdc9f..e8ef24b 100644
            useStore.setState({
              source: null,
              sourceRoot: null,
-@@ -51,7 +51,7 @@ export function Shell() {
+@@ -46,12 +46,13 @@ export function Shell() {
+       on<DestIndexEvent>("dest-index", (e) => s().setDestIndex(e)),
+       on<ImportProgress>("import-progress", (p) => s().setProgress(p)),
+       on<ImportFileEvent>("import-file", (e) => s().recordOutcome(e.itemId, e.outcome)),
++      on<BackupFileEvent>("import-backup", (e) => e.outcome.kind === "failed" && s().recordBackupFailure(e.itemId, e.outcome.error)),
+       on<Summary>("import-done", (sm) => s().finishImport(sm)),
+       on<ImmichStatus>("immich-status", (st) => s().setImmichStatus(st)),
      ];
      return () => {
        subs.forEach((p) => p.then((un) => un()));
@@ -1981,7 +2365,7 @@ index 3ffdc9f..e8ef24b 100644
    }, []);
  
 diff --git i/src/api.ts w/src/api.ts
-index 92b6d13..380cb93 100644
+index 92b6d13..120fb9f 100644
 --- i/src/api.ts
 +++ w/src/api.ts
 @@ -13,7 +13,8 @@ export type FileStatus =
@@ -2002,7 +2386,52 @@ index 92b6d13..380cb93 100644
  }
  
  export type MediaKind = "raw" | "jpeg" | "other" | "video" | "sidecar";
-@@ -177,7 +179,7 @@ export const defaultSettings: Settings = {
+@@ -127,6 +129,15 @@ export interface ImportFileEvent {
+   outcome: Outcome;
+ }
+ 
++export interface BackupFileEvent {
++  itemId: number;
++  file: string;
++  outcome:
++    | { kind: "copied"; dest: string }
++    | { kind: "already_present"; dest: string }
++    | { kind: "failed"; error: string };
++}
++
+ export interface Summary {
+   imported: number;
+   alreadyPresent: number;
+@@ -136,10 +147,19 @@ export interface Summary {
+   bytes: number;
+   seconds: number;
+   cancelled: boolean;
++  /** Files in the backup folder after this import (0 when no backup was asked for). */
++  backupCopied: number;
++  /** Files whose backup copy failed; their main import is unaffected. */
++  backupFailed: number;
++  backupFailedItems: number[];
+ }
+ 
+ export interface Settings {
+   destRoot: string | null;
++  /** Also copy each imported file to `backupRoot`. */
++  backupEnabled: boolean;
++  /** A folder granted like the destination. */
++  backupRoot: string | null;
+   folderTpl: string;
+   nameTpl: string;
+   importDuplicates: boolean;
+@@ -170,6 +190,8 @@ export interface FolderEntry {
+ 
+ export const defaultSettings: Settings = {
+   destRoot: null,
++  backupEnabled: false,
++  backupRoot: null,
+   folderTpl: "{YYYY}/{MMMM}",
+   nameTpl: "{original}",
+   importDuplicates: false,
+@@ -177,7 +199,7 @@ export const defaultSettings: Settings = {
    paranoid: true,
    tileSize: 180,
    hideDuplicates: false,
@@ -2011,7 +2440,7 @@ index 92b6d13..380cb93 100644
    skipRejected: true,
    includeVideos: true,
    sortBy: "capture",
-@@ -200,6 +202,8 @@ export const api = {
+@@ -200,6 +222,8 @@ export const api = {
    listFolders: (path: string) => invoke<FolderEntry[]>("list_folders", { path }),
    closeSource: () => invoke<void>("close_source"),
    setVisible: (gen: number, start: number, end: number) => invoke<void>("set_visible", { gen, start, end }),
@@ -2020,8 +2449,61 @@ index 92b6d13..380cb93 100644
    getSettings: () => invoke<Partial<Settings> | null>("get_settings"),
    saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
    setDedupeConfig: (destRoot: string | null, folderTpl: string, nameTpl: string) =>
+@@ -207,7 +231,7 @@ export const api = {
+   rebuildDestIndex: () => invoke<void>("rebuild_dest_index"),
+   examplePath: (folderTpl: string, nameTpl: string, itemId: number | null) =>
+     invoke<{ path: string; fromItem: boolean }>("example_path", { folderTpl, nameTpl, itemId }),
+-  startImport: (opts: { destRoot: string; folderTpl: string; nameTpl: string; itemIds: number[]; paranoid: boolean }) =>
++  startImport: (opts: { destRoot: string; folderTpl: string; nameTpl: string; itemIds: number[]; paranoid: boolean; backupRoot?: string | null }) =>
+     invoke<void>("start_import", { opts }),
+   cancelImport: () => invoke<void>("cancel_import"),
+   getImmichSettings: () => invoke<ImmichSettingsView>("get_immich_settings"),
+diff --git i/src/components/ImportProgress.tsx w/src/components/ImportProgress.tsx
+index 2598c4b..454b643 100644
+--- i/src/components/ImportProgress.tsx
++++ w/src/components/ImportProgress.tsx
+@@ -1,6 +1,8 @@
+ import { revealItemInDir } from "@tauri-apps/plugin-opener";
+ import { CheckCircle2, CircleAlert, FolderOpen, X } from "lucide-react";
++import { useContext } from "react";
+ import { api, formatBytes, formatDuration } from "../api";
++import { ImportLabelsContext } from "../importLabels";
+ import { useStore } from "../store";
+ import { Overlay } from "./ui";
+ 
+@@ -14,6 +16,8 @@ export default function ImportProgressDialog() {
+   const destRoot = useStore((s) => s.settings.destRoot);
+   const startImport = useStore((s) => s.startImport);
+   const dismiss = useStore((s) => s.dismissSummary);
++  const labels = useContext(ImportLabelsContext);
++  const backupFailures = useStore((s) => s.backupFailures);
+ 
+   if (!importing && !summary) return null;
+ 
+@@ -73,6 +77,21 @@ export default function ImportProgressDialog() {
+         <Stat n={s.skipped} label="Skipped" />
+         <Stat n={s.failed} label="Failed" danger={s.failed > 0} />
+       </div>
++      {(s.backupCopied > 0 || s.backupFailed > 0) && (
++        <p className={`mt-3 text-[12px] ${s.backupFailed > 0 ? "text-danger" : "text-text-secondary"}`}>
++          {s.backupFailed > 0 ? labels.backupFailed(s.backupFailed) : labels.backupCopied(s.backupCopied)}
++        </p>
++      )}
++      {backupFailures.size > 0 && (
++        <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-md bg-bg-primary p-2 text-[12px]">
++          {[...backupFailures.entries()].map(([id, e]) => (
++            <li key={id}>
++              <span className="font-medium">{items[id]?.name}</span>
++              <span className="text-text-secondary"> — {labels.backupFailedFile}: {e}</span>
++            </li>
++          ))}
++        </ul>
++      )}
+       {failed.length > 0 && (
+         <ul className="mt-4 max-h-40 space-y-1 overflow-y-auto rounded-md bg-bg-primary p-2 text-[12px]">
+           {failed.map(([id, o]) => (
 diff --git i/src/components/OptionsPanel.tsx w/src/components/OptionsPanel.tsx
-index c414396..392c22d 100644
+index c414396..8acd99c 100644
 --- i/src/components/OptionsPanel.tsx
 +++ w/src/components/OptionsPanel.tsx
 @@ -1,7 +1,9 @@
@@ -2050,16 +2532,66 @@ index c414396..392c22d 100644
    const settings = useStore((s) => s.settings);
    const update = useStore((s) => s.updateSettings);
    const selected = useStore((s) => s.selected);
-@@ -65,7 +71,7 @@ export default function OptionsPanel() {
+@@ -49,6 +55,13 @@ export default function OptionsPanel() {
+     setDest(dir);
+   };
+ 
++  const chooseBackup = async () => {
++    const dir = await api.pickDestination(settings.backupRoot ?? settings.destRoot);
++    if (!dir) return;
++    await refreshGranted();
++    update({ backupRoot: dir });
++  };
++
+   const setDest = (dir: string) => update({ destRoot: dir });
+ 
+   const selectedBytes = useMemo(() => {
+@@ -65,7 +78,7 @@ export default function OptionsPanel() {
      for (const id of selected) if (items[id]?.status === "pending") n++;
      return n;
    }, [selected, items]);
 -  const canImport = !!settings.destRoot && selected.size > 0 && !importing && pendingSelected === 0;
-+  const canImport = !!settings.destRoot && selected.size > 0 && !importing && !updatingMarks && pendingSelected === 0;
++  const canImport = !!settings.destRoot && (!settings.backupEnabled || !!settings.backupRoot) && selected.size > 0 && !importing && !updatingMarks && pendingSelected === 0;
    const sep = example.includes("\\") ? "\\" : "/";
  
    return (
-@@ -113,7 +119,7 @@ export default function OptionsPanel() {
+@@ -98,6 +111,35 @@ export default function OptionsPanel() {
+             </IconButton>
+           </div>
+           <DestStatus />
++          <Toggle
++            label={labels.backup}
++            hint={labels.backupHint}
++            checked={settings.backupEnabled}
++            onChange={(v) => update({ backupEnabled: v })}
++          />
++          {settings.backupEnabled && (
++            <div className="flex gap-2">
++              <select
++                aria-label={labels.backup}
++                className="min-w-0 flex-1 truncate rounded-md border border-border-color bg-surface ps-2 pe-7 py-1.5 text-text-primary outline-none focus:border-text-secondary"
++                value={settings.backupRoot ?? ""}
++                onChange={(e) => (e.target.value === "__browse" ? chooseBackup() : update({ backupRoot: e.target.value }))}
++              >
++                {!settings.backupRoot && <option value="">{labels.backupChoose}</option>}
++                {grantedDests
++                  .filter((d) => d !== settings.destRoot)
++                  .map((d) => (
++                    <option key={d} value={d}>
++                      {d}
++                    </option>
++                  ))}
++                <option value="__browse">Browse…</option>
++              </select>
++              <IconButton title={labels.backupBrowse} onClick={chooseBackup}>
++                <FolderInput size={15} />
++              </IconButton>
++            </div>
++          )}
+         </Section>
+ 
+         <Section title="Folder structure">
+@@ -113,7 +155,7 @@ export default function OptionsPanel() {
              ))}
              <option value="__custom">Custom…</option>
            </select>
@@ -2068,7 +2600,7 @@ index c414396..392c22d 100644
          </Section>
  
          <Section title="File naming">
-@@ -129,8 +135,7 @@ export default function OptionsPanel() {
+@@ -129,8 +171,7 @@ export default function OptionsPanel() {
              ))}
              <option value="__custom">Custom…</option>
            </select>
@@ -2078,7 +2610,7 @@ index c414396..392c22d 100644
          </Section>
  
          <div className="rounded-md bg-surface px-3 py-2.5">
-@@ -258,15 +263,17 @@ function DestStatus() {
+@@ -258,15 +299,17 @@ function DestStatus() {
  }
  
  
@@ -2574,10 +3106,10 @@ index f83f98f..f02e007 100644
  export type { ImmichSettings, ImmichSettingsView, ImmichTestResult } from "./api";
 diff --git i/src/importLabels.ts w/src/importLabels.ts
 new file mode 100644
-index 0000000..06b690f
+index 0000000..f742588
 --- /dev/null
 +++ w/src/importLabels.ts
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,53 @@
 +import { createContext } from "react";
 +
 +export const defaultImportLabels = {
@@ -2590,6 +3122,13 @@ index 0000000..06b690f
 +  folder: "Folder template",
 +  filename: "File name template",
 +  suggestions: "Template tokens",
++  backup: "Also copy to a backup folder",
++  backupHint: "Each photo is copied here after it is verified in the destination, and the backup copy is verified too. If a backup copy fails, the photo stays imported.",
++  backupChoose: "Choose a backup folder…",
++  backupBrowse: "Browse for a backup folder",
++  backupCopied: (n: number) => `${n} copied to the backup folder`,
++  backupFailed: (n: number) => `${n} could not be copied to the backup folder`,
++  backupFailedFile: "Backup copy failed",
 +  tokenNames: {
 +    filename: "Original filename",
 +    original: "Original filename",
@@ -2625,18 +3164,23 @@ index 0000000..06b690f
 +export type ImportLabels = typeof defaultImportLabels;
 +export const ImportLabelsContext = createContext(defaultImportLabels);
 diff --git i/src/store.ts w/src/store.ts
-index 64be65b..f24aabc 100644
+index 64be65b..dab12e3 100644
 --- i/src/store.ts
 +++ w/src/store.ts
-@@ -40,6 +40,7 @@ interface State {
+@@ -40,8 +40,12 @@ interface State {
    grantedDests: string[];
    destIndex: DestIndexEvent | null;
    importing: boolean;
 +  updatingMarks: boolean;
    progress: ImportProgress | null;
    outcomes: Map<number, { outcome: ItemOutcome; error?: string }>;
++  /** Items whose backup copy failed in the current import, with the reason. */
++  backupFailures: Map<number, string>;
++  recordBackupFailure: (itemId: number, error: string) => void;
    summary: Summary | null;
-@@ -92,6 +93,7 @@ export type ImportPolicy = Pick<Settings, "importDuplicates" | "importDeleted">;
+   importError: string | null;
+   immich: ImmichSettings | null;
+@@ -92,6 +96,7 @@ export type ImportPolicy = Pick<Settings, "importDuplicates" | "importDeleted">;
  /** May this status be imported at all under the policy? (in_destination never.) */
  function allowed(status: ItemView["status"], p: ImportPolicy): boolean {
    switch (status) {
@@ -2644,15 +3188,18 @@ index 64be65b..f24aabc 100644
      case "in_destination":
        return false;
      case "duplicate":
-@@ -161,6 +163,7 @@ export const useStore = create<State>((set, get) => ({
+@@ -161,8 +166,10 @@ export const useStore = create<State>((set, get) => ({
    grantedDests: [],
    destIndex: null,
    importing: false,
 +  updatingMarks: false,
    progress: null,
    outcomes: new Map(),
++  backupFailures: new Map(),
    summary: null,
-@@ -215,7 +218,18 @@ export const useStore = create<State>((set, get) => ({
+   importError: null,
+   immich: null,
+@@ -215,7 +222,18 @@ export const useStore = create<State>((set, get) => ({
      const v = await api.listVolumes();
      set((st) => ({ volumes: v, refreshSeq: st.refreshSeq + 1 }));
      const s = get();
@@ -2672,12 +3219,46 @@ index 64be65b..f24aabc 100644
      const wasVolume = prevVolumes.some((x) => isOnVolume(srcBefore, x.mountPoint));
      const matchedVol = v
        .filter((x) => isOnVolume(srcBefore, x.mountPoint))
-@@ -385,7 +399,7 @@ export const useStore = create<State>((set, get) => ({
+@@ -368,6 +386,7 @@ export const useStore = create<State>((set, get) => ({
+     // the saved destination is only a hint: it stands if the backend granted it
+     const grantedDests = await api.listGrantedDestinations().catch(() => [] as string[]);
+     if (settings.destRoot && !grantedDests.includes(settings.destRoot)) settings.destRoot = null;
++    if (settings.backupRoot && !grantedDests.includes(settings.backupRoot)) settings.backupRoot = null;
+     set({ settings, grantedDests, settingsLoaded: true });
+     await api.setDedupeConfig(settings.destRoot, settings.folderTpl, settings.nameTpl).catch(() => {});
+   },
+@@ -384,15 +403,17 @@ export const useStore = create<State>((set, get) => ({
+ 
    startImport: async (ids) => {
      const s = get();
-     const { destRoot, folderTpl, nameTpl, paranoid } = s.settings;
+-    const { destRoot, folderTpl, nameTpl, paranoid } = s.settings;
 -    if (!destRoot) return;
++    const { destRoot, folderTpl, nameTpl, paranoid, backupEnabled } = s.settings;
++    const backupRoot = backupEnabled ? s.settings.backupRoot : null;
++    if (backupEnabled && !backupRoot) return;
 +    if (!destRoot || s.updatingMarks) return;
      const itemIds = ids ?? [...s.selected].sort((a, b) => a - b);
      if (itemIds.length === 0) return;
      const outcomes = new Map(s.outcomes);
+     itemIds.forEach((i) => outcomes.delete(i));
+-    set({ importing: true, progress: null, summary: null, importError: null, outcomes, importRoot: destRoot, importedDirs: {}, importedFiles: [] });
++    set({ importing: true, backupFailures: new Map(), progress: null, summary: null, importError: null, outcomes, importRoot: destRoot, importedDirs: {}, importedFiles: [] });
+     try {
+-      await api.startImport({ destRoot, folderTpl, nameTpl, itemIds, paranoid });
++      await api.startImport({ destRoot, folderTpl, nameTpl, itemIds, paranoid, backupRoot });
+     } catch (e) {
+       set({ importing: false, importError: String(e) });
+     }
+@@ -400,6 +421,12 @@ export const useStore = create<State>((set, get) => ({
+ 
+   setProgress: (progress) => set({ progress }),
+ 
++  recordBackupFailure: (itemId, error) => {
++    const backupFailures = new Map(get().backupFailures);
++    if (!backupFailures.has(itemId)) backupFailures.set(itemId, error);
++    set({ backupFailures });
++  },
++
+   recordOutcome: (itemId, outcome) => {
+     const outcomes = new Map(get().outcomes);
+     const prev = outcomes.get(itemId);

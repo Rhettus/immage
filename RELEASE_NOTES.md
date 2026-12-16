@@ -7,6 +7,11 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Import:** A new **Also copy to a backup folder** option under
+  **Destination** copies each imported photo to a second folder, such as
+  another drive, and checks that copy like the main one. If a backup copy
+  fails, the photo stays imported, and the summary lists the files that were
+  not backed up.
 - **Export:** **Format** now also offers **AVIF**, **HEIF** and **OpenEXR**.
   AVIF and HEIF take a quality and a bit depth of 8, 10 or 12 bit; HEIF files
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.

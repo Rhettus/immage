@@ -90,13 +90,38 @@ on. Dates come from when the photo was taken.
 **Paranoid verification** is on by default. It reads the card a second time
 to check the copy.
 
+<a id="backup-copy"></a>
+### Keep a backup copy on a second drive
+
+Copy every imported photo to a second folder, such as another drive, while you import.
+
+1. Under **Destination**, turn on **Also copy to a backup folder**.
+2. Choose the backup folder from the list, or select the folder button to
+   browse for one. Immage remembers it with your other destinations.
+3. Select **Import**.
+
+Immage copies each photo to the same subfolder and file name under the backup
+folder, after the photo is checked in the destination. It checks the backup
+copy the same way. An existing file in the backup folder is never overwritten.
+
+The backup folder must not be the destination, inside it, or contain it, and it
+cannot be on the card you import from. Your library is only the destination:
+duplicate checks and import history never look at the backup folder.
+
+If a backup copy fails, for example because the drive is disconnected or full,
+the photo stays imported in your library. The summary shows how many files
+could not be copied to the backup folder and lists each file with the reason.
+The backup is only made when a photo is imported, so copy those files to the
+backup folder yourself after you fix the drive.
+
 <a id="4-import"></a>
 ## 4. Import the photos
 
 Select **Import**. Immage copies each file, flushes it to disk, reads it back,
 and checks it against the source. A failed copy is retried. The summary shows
 the number of photos **Imported**, **Already there**, **Skipped**, and
-**Failed**.
+**Failed**. With a [backup folder](#backup-copy), it also shows how many files
+were copied there.
 
 Select **Show in Immage** to close Import and open the first new photo. The
 destination is added to **Folders**.

@@ -58,7 +58,14 @@ When bumping the pin, rebase the patches or remove those whose changes
 have shipped upstream.
 Immage uses only Immporter's plugin and its `embed`, `api` and
 `immich-form` modules, so check those for changes when updating the pin.
-The importer's grid, selection and source tree come with it unchanged; the
+The optional backup copy (`ImportOpts.backup_root`, `import::backup_file`) runs
+on the import worker after the main copy is verified and recorded. It copies
+from the verified main file to the same relative path under a second folder
+granted like a destination, hashes and re-reads it, and renames without
+overwriting. The catalog, dedupe and history only know the main destination;
+a failure emits `import-backup` and counts in `Summary.backup_failed` without
+undoing the import. `check_backup_root` refuses ungranted, overlapping and
+on-card folders. The importer's grid, selection and source tree come with it unchanged; the
 user guide's [Import](../import.md) page describes them.
 
 See [Architecture](architecture.md) for code paths and [Building](building.md) for local builds.

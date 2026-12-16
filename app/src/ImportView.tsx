@@ -62,6 +62,13 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
             folder: t("library.import.labels.folder"),
             filename: t("library.import.labels.filename"),
             suggestions: t("library.import.labels.suggestions"),
+            backup: t("library.import.labels.backup"),
+            backupHint: t("library.import.labels.backupHint"),
+            backupChoose: t("library.import.labels.backupChoose"),
+            backupBrowse: t("library.import.labels.backupBrowse"),
+            backupCopied: (n: number) => t("library.import.labels.backupCopied", { count: n }),
+            backupFailed: (n: number) => t("library.import.labels.backupFailed", { count: n }),
+            backupFailedFile: t("library.import.labels.backupFailedFile"),
             tokenNames: {
               filename: t("library.import.tokens.filename"),
               original: t("library.import.tokens.original"),
