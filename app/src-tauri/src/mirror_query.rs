@@ -861,6 +861,26 @@ pub(crate) mod tests {
             .collect()
     }
 
+    #[test]
+    fn folder_counts_give_the_catalog_every_folder_of_the_mirror_by_its_photos() {
+        let items = photos(40, 7);
+        let mut want: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+        for item in &items {
+            let path = item["path"].as_str().unwrap();
+            let dir = &path[..path.rfind('/').unwrap()];
+            *want.entry(dir.strip_prefix("/photos").unwrap().trim_start_matches('/').to_owned()).or_default() += 1;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        crate::morf_mirror::test_fill(dir.path(), &config(), items);
+        let (stamp, counts) = crate::morf_mirror::folder_counts(dir.path(), &config()).unwrap();
+        assert_eq!(counts.into_iter().collect::<std::collections::BTreeMap<_, _>>(), want);
+        // another server's copy is not this one's
+        let mut other = config();
+        other.server_path = "/elsewhere".into();
+        assert!(crate::morf_mirror::folder_counts(dir.path(), &other).is_none());
+        assert_eq!(crate::morf_mirror::folder_counts(dir.path(), &config()).unwrap().0, stamp);
+    }
+
     pub(crate) struct Fixture {
         pub dir: tempfile::TempDir,
         pub source: Source,

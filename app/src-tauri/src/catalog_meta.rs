@@ -18,14 +18,13 @@
 //! more bytes" signal on a truncated window, does not follow SubIFDs (where a
 //! RAW's true size and preview live) and reads the whole container; nom-exif
 //! needs the whole stream. Writing the few parsers kept the dependency tree
-//! unchanged and the limits explicit. See notes/catalog-meta-notes.md.
+//! unchanged and the limits explicit.
 
 use crate::catalog_meta_tiff::Tiff;
 use crate::catalog_meta_xmp::{self, Xmp};
 
 /// The ladder of read sizes: the baseline measured a 64 KB read at about 22 ms
 /// over SMB and 256 KB at about 43 ms.
-#[cfg(test)]
 pub const HEAD_LADDER: [usize; 3] = [64 * 1024, 256 * 1024, 1024 * 1024];
 
 /// Extensions of raw formats (the same set the library calls raw).

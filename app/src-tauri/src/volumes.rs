@@ -218,6 +218,42 @@ fn network_mounts_in(table: &str) -> Vec<PathBuf> {
 // whether the path is on a network share, from the mount table alone
 pub fn on_network(path: &Path) -> bool { drive_of(path).is_some_and(|v| v.network) }
 
+// why a database file may not live at this path, or None when it may: its
+// mount is a network file system (or an automount, which is one until
+// something is mounted), or the mount cannot be told and the path is under
+// /mnt or /media. SQLite's WAL needs shared memory and working locks, which
+// network file systems do not give. A path that does not exist yet is judged
+// by its nearest existing parent, symlinks resolved.
+pub fn network_refusal(path: &Path) -> Option<String> {
+    let path = resolve_for_mount(path);
+    #[cfg(target_os = "linux")]
+    {
+        let table = std::fs::read_to_string("/proc/self/mounts").ok();
+        refusal_from(table.as_deref(), &path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        on_network(&path).then(|| format!("{} is on a network share", path.display()))
+    }
+}
+
+fn resolve_for_mount(path: &Path) -> std::path::PathBuf {
+    let abs = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
+    let mut tail = Vec::new();
+    let mut at = abs.as_path();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(at) {
+            let mut out = real;
+            for part in tail.iter().rev() { out.push(part); }
+            return out;
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => { tail.push(name.to_os_string()); at = parent; }
+            _ => return abs,
+        }
+    }
+}
+
 // how long a drive has to answer, and how long an answer is trusted for
 const DRIVE_WAIT: Duration = Duration::from_secs(3);
 const DRIVE_FRESH: Duration = Duration::from_secs(2);
@@ -341,7 +377,7 @@ fn disk_name(mount: &str) -> Option<String> {
 // share that has gone away is listed without waiting on it. returns
 // (source, mount point, file system type, local)
 #[cfg(target_os = "macos")]
-fn mounts() -> Vec<(String, String, String, bool)> {
+pub(crate) fn mounts() -> Vec<(String, String, String, bool)> {
     use std::ffi::CStr;
     let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
     if n <= 0 { return Vec::new(); }
@@ -413,14 +449,14 @@ fn mount_of(table: &str, path: &Path) -> Option<(String, String, String)> {
         .max_by_key(|(_, at, _)| at.len())
 }
 
-#[cfg(any(target_os = "linux", test))]
+// a file system type as mountinfo names it; Catalog sources store it on every platform
 pub(crate) fn is_network_fs(fs: &str) -> bool {
     // pooling and cluster file systems count too: any of them may be slow or
     // away. an autofs entry says nothing of what is behind it, so it is
     // treated as a network too (from_table) until something is mounted there
     matches!(
         fs,
-        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p"
+        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "afpfs" | "webdav" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p"
             | "fuse.gvfsd-fuse" | "fuse.mergerfs" | "ceph" | "fuse.ceph" | "glusterfs" | "fuse.glusterfs"
             | "lustre" | "afs" | "fuse.davfs" | "fuse.davfs2" | "fuse.s3fs" | "fuse.gcsfuse" | "fuse.smbnetfs"
             | "fuse.cryfs" | "fuse.encfs"
@@ -557,6 +593,39 @@ nas:/export/photos /mnt/My\\040Photos nfs4 rw 0 0
     fn network_mounts_from_table() {
         let table = "/dev/sda1 / ext4 rw 0 0\nnas:/pics /mnt/nas\\040pics nfs4 rw 0 0\n//h/s /mnt/s cifs rw 0 0\n";
         assert_eq!(network_mounts_in(table), vec![PathBuf::from("/mnt/nas pics"), PathBuf::from("/mnt/s")]);
+    }
+
+    const OWNER: &str = "\
+/dev/nvme0n1p2 / ext4 rw,relatime 0 0
+tmpfs /tmp tmpfs rw 0 0
+systemd-1 /mnt/synology/Photos_Backup autofs rw,fd=44,pgrp=1,timeout=0,direct 0 0
+//SynologyDS220.local/Photos/Photos_Backup /mnt/synology/Photos_Backup cifs rw,vers=3.0 0 0
+nas:/export/db /mnt/nfs nfs4 rw 0 0
+/dev/sdb1 /mnt/local ext4 rw 0 0
+";
+
+    #[test]
+    fn a_database_is_refused_on_a_network_share() {
+        let r = |p: &str| refusal_from(Some(OWNER), Path::new(p));
+        assert!(r("/mnt/synology/Photos_Backup/catalog.sqlite").unwrap().contains("cifs"));
+        assert!(r("/mnt/synology/Photos_Backup/new/dir/catalog.sqlite").is_some());
+        assert!(r("/mnt/nfs/catalog.sqlite").unwrap().contains("nfs4"));
+        assert!(r("/home/me/.local/share/app.immage/catalog.sqlite").is_none());
+        assert!(r("/tmp/x/catalog.sqlite").is_none());
+        assert!(r("/mnt/local/catalog.sqlite").is_none());
+        // idle automount: refused too
+        let idle = "/dev/nvme0n1p2 / ext4 rw 0 0\nsystemd-1 /mnt/synology/P autofs rw 0 0\n";
+        assert!(refusal_from(Some(idle), Path::new("/mnt/synology/P/c.sqlite")).is_some());
+        // mount undetermined: refused under /mnt and /media only
+        assert!(refusal_from(None, Path::new("/mnt/x/c.sqlite")).is_some());
+        assert!(refusal_from(None, Path::new("/media/me/x/c.sqlite")).is_some());
+        assert!(refusal_from(None, Path::new("/home/me/c.sqlite")).is_none());
+    }
+
+    #[test]
+    fn network_refusal_resolves_missing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(network_refusal(&dir.path().join("not/yet/catalog.sqlite")).is_none());
     }
 
     #[test]

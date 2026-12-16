@@ -200,7 +200,11 @@ import { useOmPairing, type OmTransport } from "./TetheringPrefs";
 import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
 import { buildRollCalibration, calibrationApplyPlan, isReference, referenceMissing, type ReferenceFrame } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
+import { titleParts, windowTitle } from "./windowTitle";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
+import { isIndexed, useCatalogUi } from "./catalogUi";
+import { SectionStatus } from "./SectionStatus";
+import { RemoveButton } from "./RemoveButton";
 
 const MAX_PREVIEW = 2560;
 
@@ -285,6 +289,9 @@ export default function App() {
   expandedRef.current = expanded;
   const [folderRefresh, setFolderRefresh] = useState(0);
   const [folderRevealKey, setFolderRevealKey] = useState(0);
+  // the Folders list shows only the folders in the Library Index; and the line over an unindexed folder's grid, until closed
+  const [indexOnly, setIndexOnly] = useState(() => loadLibrary().indexOnly ?? false);
+  const [browseNote, setBrowseNote] = useState(() => loadLibrary().browseNote ?? true);
   const [thumbRevealKey, setThumbRevealKey] = useState(0);
   // subfolders taken off the tree; adding one again brings it back
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(loadLibrary().hidden));
@@ -310,31 +317,6 @@ export default function App() {
   const [foldedVolumes, setFoldedVolumes] = useState<Set<string>>(() => new Set(loadLibrary().foldedVolumes));
   const [hostNames, setHostNames] = useState<Record<string, string>>(() => loadLibrary().hostNames ?? {});
   useEffect(() => { void refreshMemoryBudget(); }, []);
-  // read again every few seconds, for the drive headings' dots: a share
-  // that comes back has its folders' subfolders read again
-  useEffect(() => {
-    let stale = false;
-    const read = () => void commands.folderVolumes(folders).then((list) => {
-      if (stale) return;
-      const next = new Map<string, Volume>();
-      let back = false;
-      for (const v of list) {
-        const seen = volumesRef.current.get(v.path);
-        if (v.online && seen?.online === false) back = true;
-        // an offline drive keeps what was learned while it answered, unless
-        // the reply names another mount: an unmounted share's own root
-        const keep = !v.online && seen && (!v.mount || v.mount === seen.mount);
-        next.set(v.path, keep ? { ...seen, online: false } : v);
-      }
-      if (JSON.stringify([...next]) === JSON.stringify([...volumesRef.current])) return;
-      setVolumes(next);
-      saveLibrary({ volumes: Object.fromEntries(next) });
-      if (back) setFolderRefresh((n) => n + 1);
-    });
-    read();
-    const timer = setInterval(read, 10000);
-    return () => { stale = true; clearInterval(timer); };
-  }, [folders, folderRefresh]);
   const [images, setImages] = useState<ImageEntry[]>([]);
   // the key handler and the loader outlive renders, so they read these refs
   const imagesRef = useRef<ImageEntry[]>([]);
@@ -4393,6 +4375,7 @@ export default function App() {
     setFolders(next);
     saveLibrary({ folders: next });
     unhide(dir);
+    if (indexOnly) showIndexOnly(false);
     void showFolder(dir);
     setGrid(true);
   };
@@ -4431,11 +4414,58 @@ export default function App() {
     if (folder && folder !== dir && includeSub && within(dir, folder) && !immich) void showFolder(folder, true);
   };
 
+  // what the Folders list shows of the Library Index (catalogUi.tsx)
+  const indexUi = useCatalogUi({
+    folders, expanded, indexOnly, cardOpen: foldersOpen, onMessage: setStatus,
+    openFolder: (d) => { void showFolder(d); setGrid(true); },
+    keepListed: (d) => {
+      if (foldersRef.current.some((r) => within(d, r))) return;
+      const next = [...foldersRef.current, d];
+      foldersRef.current = next;
+      setFolders(next);
+      saveLibrary({ folders: next });
+    },
+    unlist: (d) => removeFolder(d),
+  });
+  // the folders at the top of the list, an indexed one that was never added included
+  const listedRoots = [...foldersRef.current, ...indexUi.volumePaths];
+  const showIndexOnly = (on: boolean) => { setIndexOnly(on); saveLibrary({ indexOnly: on }); };
+  // read again every few seconds, for the drive headings' dots: a share
+  // that comes back has its folders' subfolders read again
+  useEffect(() => {
+    let stale = false;
+    const read = () => void commands.folderVolumes(indexUi.volumePaths).then((list) => {
+      if (stale) return;
+      const next = new Map<string, Volume>();
+      let back = false;
+      for (const v of list) {
+        const seen = volumesRef.current.get(v.path);
+        if (v.online && seen?.online === false) back = true;
+        // an offline drive keeps what was learned while it answered, unless
+        // the reply names another mount: an unmounted share's own root. an
+        // indexed folder keeps its drive's heading all the same
+        const keep = !v.online && seen && (!v.mount || v.mount === seen.mount || isIndexed(v.path));
+        next.set(v.path, keep ? { ...seen, online: false } : v);
+      }
+      // an indexed folder's drive is asked about once the index has answered: its last one is kept until then
+      if (!indexUi.loaded) for (const [p, v] of volumesRef.current) if (!next.has(p)) next.set(p, v);
+      if (JSON.stringify([...next]) === JSON.stringify([...volumesRef.current])) return;
+      setVolumes(next);
+      saveLibrary({ volumes: Object.fromEntries(next) });
+      if (back) setFolderRefresh((n) => n + 1);
+    });
+    read();
+    const timer = setInterval(read, 10000);
+    return () => { stale = true; clearInterval(timer); };
+  }, [indexUi.volumePaths, indexUi.loaded, folderRefresh]);
+
   // a folder into the library: inside a listed folder, the tree opens down
   // to it; otherwise it is listed itself. its subfolders are read again
   const addPathToLibrary = (dir: string) => {
     unhide(dir);
-    const root = foldersRef.current.find((r) => within(dir, r));
+    // the list must show it: Index only lists the indexed folders alone
+    if (indexOnly) showIndexOnly(false);
+    const root = listedRoots.find((r) => within(dir, r));
     if (!root) {
       const next = [...foldersRef.current, dir];
       foldersRef.current = next;
@@ -4466,7 +4496,7 @@ export default function App() {
   const showInLibrary = (target: LibraryJumpTarget) => {
     window.clearTimeout(immichTimer.current);
     addPathToLibrary(target.dir);
-    const root = foldersRef.current.find((r) => within(target.dir, r));
+    const root = listedRoots.find((r) => within(target.dir, r));
     const mount = root ? volumes.get(root)?.mount : undefined;
     if (mount && foldedVolumes.has(mount)) {
       const next = new Set(foldedVolumes);
@@ -9632,7 +9662,13 @@ export default function App() {
   useEffect(() => {
     if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
   }, [disabledMenuActions]);
+  // a folder that is only browsed has a line over its grid saying so, until the line is closed
+  const browsing = browseNote && !immich && folder !== null && volumes.get(folder)?.online !== false && indexUi.browsing(folder);
   const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
+  const title = titleParts({ grid, folder, photo: current?.path ?? null, immich: !!immich, count: cells.length },
+    { photos: (n) => t("app.title.photos", { n, count: formatNumber(n) }), immich: t("app.title.immich") });
+  const nativeTitle = windowTitle(title);
+  useEffect(() => { void getCurrentWindow().setTitle(nativeTitle).catch(() => {}); }, [nativeTitle]);
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
@@ -10179,7 +10215,10 @@ export default function App() {
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
-    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={OTHER_MENUS} disabled={disabledMenuActions} onAction={runMenuAction} />}</div>}
+    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={OTHER_MENUS} disabled={disabledMenuActions} onAction={runMenuAction} />}
+      <span className="titlebar-where" data-tauri-drag-region title={title?.path ?? undefined}>
+        {title && <><span className={`titlebar-name${title.isPath ? " path" : ""}`} data-tauri-drag-region><bdi>{title.main}</bdi></span>{title.sub && <span className="titlebar-sub" data-tauri-drag-region><bdi>{title.sub}</bdi></span>}</>}
+      </span></div>}
     <div className={`app${sliding ? " sliding" : ""}`} style={{
       gridTemplateColumns: preview ? "0px 0px minmax(0, 1fr) 0px 0px 0px 0px"
         : `${docked.left ? layout.leftWidth : 0}px ${docked.left ? 8 : 0}px minmax(0, 1fr)`
@@ -10243,6 +10282,7 @@ export default function App() {
             kept as it was left */}
         <div className="panel folders-panel" data-tour="folders">
           <PanelHead title={t("app.library.folders")} open={foldersOpen} onToggle={(alt) => toggleLeft("folders", alt)}>
+            {!foldersOpen && <SectionStatus {...indexUi.status} />}
             <PanelAction label={t("app.library.refreshFolders")}
                          onClick={() => {
                            setFolderRefresh((n) => n + 1);
@@ -10261,21 +10301,32 @@ export default function App() {
                   if (folder) void showFolder(folder);
                 }} />
               </label>
-              <FolderTree roots={folders} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}
+              {indexUi.totals && <div className="idx-summary">
+                <div className="segmented idx-view" role="group" aria-label={t("catalog.list.show")}>
+                  <button type="button" className={!indexOnly ? "active" : ""} aria-pressed={!indexOnly} onClick={() => showIndexOnly(false)}>{t("catalog.list.all")}</button>
+                  <button type="button" className={indexOnly ? "active" : ""} aria-pressed={indexOnly} onClick={() => showIndexOnly(true)}>{t("catalog.list.only")}</button>
+                </div>
+                <span className="idx-total">{t("catalog.list.total", { n: indexUi.totals.folders, folders: formatNumber(indexUi.totals.folders),
+                  photos: formatNumber(indexUi.totals.photos, indexUi.totals.photos > 99_999 ? { notation: "compact", maximumFractionDigits: 1 } : undefined) })}</span>
+              </div>}
+              {indexUi.roots.length === 0 && <p className="idx-empty">{t("catalog.empty")}</p>}
+              <FolderTree roots={indexUi.roots} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}
                           current={immich ? null : folder} photo={photoDir} expanded={expanded} hidden={hidden}
                           refresh={folderRefresh} revealKey={folderRevealKey} transfer={folderTransfer}
                           onDropFolder={(source, dest, copy) => {
                             if (!folderMoveDialog && !moveDialog && !folderTransfer) askFolderMove(source, dest, copy);
                           }}
                           icon={<FolderIcon />} driveIcon={<DriveIcon />} networkIcon={<NetworkIcon />}
+                          index={indexUi.index}
                           onFold={(m) => {
                             const next = new Set(foldedVolumes);
                             if (next.has(m)) next.delete(m); else next.add(m);
                             setFoldedVolumes(next);
                             saveLibrary({ foldedVolumes: [...next] });
                           }}
-                          onOpen={(d) => { void showFolder(d); setGrid(true); }} onRemove={removeFolder}
-                          onRemoveDrive={removeRoots}
+                          onOpen={(d) => { void showFolder(d); setGrid(true); }}
+                          onRemove={(d) => { if (!indexUi.askUnlist(d)) removeFolder(d); }}
+                          onRemoveDrive={(list) => { removeRoots(list); indexUi.dropIndexed(list); }}
                           onError={setStatus}
                           onRenameHost={(host, name) => {
                             const next = { ...hostNames, [host]: name };
@@ -10677,10 +10728,15 @@ export default function App() {
                ...(floating.left && revealed.left ? { marginLeft: layout.leftWidth } : {}),
                ...(floating.right && revealed.right ? { marginRight: rightWidth } : {}),
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
-             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && cull.plan ? " with-bar" : ""}`
+             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || browsing) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area: its buttons are not the grid's, so the grid's review keys do not reach them */}
           {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
+          {grid && !cull.plan && browsing && <section className="browse-note" aria-label={t("catalog.prefs.title")}>
+            <span><b>{baseName(folder!)}</b> {t("catalog.browse.note")}</span>
+            <button type="button" className="btn small" onClick={(e) => indexUi.index.add(folder!, e.currentTarget.getBoundingClientRect())}>{t("catalog.browse.add")}</button>
+            <RemoveButton label={t("catalog.act.dismiss")} onClick={() => { setBrowseNote(false); saveLibrary({ browseNote: false }); }} />
+          </section>}
           <div data-cull-area={arranged ? "" : undefined}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}
@@ -11420,6 +11476,7 @@ export default function App() {
     {supportBundle && <SupportBundleDialog values={supportBundle} onClose={() => setSupportBundle(null)} />}
     {folderMoveDialog && <FolderMoveDialog key={folderMoveDialog.job} {...folderMoveDialog}
       onConfirm={(copy, overwrite) => void confirmFolderMove(copy, overwrite)} onClose={closeFolderMove} />}
+    {indexUi.overlays}
     {moveDialog && <MoveDialog plan={moveDialog.plan} error={moveDialog.error} copy={moveDialog.copy}
                                companions={moveDialog.companions.length} withCompanions={moveDialog.withCompanions}
                                onCompanions={(on) => void planMove({ ...moveDialog, withCompanions: on })}
