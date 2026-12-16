@@ -102,7 +102,7 @@ export const DEFAULTS: Settings = {
   conflict: "ask", reveal: false, scope: "current", dateFormat: "YYYYMMDD", target: "folder", album: "",
 };
 
-export const newId = () => Math.random().toString(36).slice(2, 10);
+export const newId = () => crypto.randomUUID();
 
 export const newBorder = (): BorderItem => ({
   id: newId(), identical: true, top: 3, left: 3, right: 3, bottom: 3, unit: "short", color: "#ffffff",

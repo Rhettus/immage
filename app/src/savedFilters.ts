@@ -42,7 +42,7 @@ export function subscribeSaved(fn: () => void): () => void {
 
 export const useSaved = (): SavedFilter[] => useSyncExternalStore(subscribeSaved, loadSaved);
 
-const newId = () => globalThis.crypto?.randomUUID?.() ?? `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const newId = () => crypto.randomUUID();
 
 export function addSaved(name: string, state: FindState): SavedFilter {
   const f: SavedFilter = { id: newId(), name: name.trim() || "Filter", state: normalizeFind(state) };
