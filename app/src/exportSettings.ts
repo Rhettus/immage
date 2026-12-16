@@ -146,24 +146,54 @@ function migrate(raw: Record<string, unknown>): Partial<Settings> {
 export const hasQuality = (format: ExportFormat) => format === "jpeg" || format === "webp" || format === "jxl"
   || format === "avif" || format === "heif";
 
-// the bit depths a format offers; none for JPEG and WebP
-export const bitDepths = (format: ExportFormat): readonly BitDepth[] =>
-  format === "jxl" ? JXL_DEPTHS : format === "avif" || format === "heif" ? AV_DEPTHS
+// what this engine can write, from its probe (`export_formats`): the formats
+// it probes (AVIF, HEIF, OpenEXR) with the bit depths that worked. A probed
+// format missing here or listed without depths cannot be written. null means
+// the answer has not come, or failed: every format is offered then
+export type FormatSupport = Partial<Record<ExportFormat, readonly number[]>> | null;
+const PROBED: readonly ExportFormat[] = ["avif", "heif", "exr"];
+
+// the bit depths a format offers; none for JPEG and WebP. With the engine's
+// answer, only the depths it can write
+export const bitDepths = (format: ExportFormat, support: FormatSupport = null): readonly BitDepth[] => {
+  const all: readonly BitDepth[] = format === "jxl" ? JXL_DEPTHS : format === "avif" || format === "heif" ? AV_DEPTHS
     : format === "exr" ? EXR_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
+  return support && PROBED.includes(format) ? all.filter((b) => support[format]?.includes(b)) : all;
+};
+
+// the formats the dialog offers, in its order
+export const availableFormats = (support: FormatSupport): readonly ExportFormat[] =>
+  EXPORT_FORMATS.filter((f) => !support || !PROBED.includes(f) || bitDepths(f, support).length > 0);
 
 // the bit depth an export of this format is written at: TIFF and PNG take
 // only 8 or 16, so a 10 or 12 chosen for JPEG XL writes 16
-export const depthOf = (format: ExportFormat, bpp: number): BitDepth =>
-  format === "jxl" || format === "avif" || format === "heif"
+export const depthOf = (format: ExportFormat, bpp: number, support: FormatSupport = null): BitDepth => {
+  const offered = bitDepths(format, support);
+  const wanted: BitDepth = format === "jxl" || format === "avif" || format === "heif"
     ? (bitDepths(format).includes(bpp as BitDepth) ? bpp as BitDepth : 8)
     : format === "exr" ? (bpp === 16 ? 16 : 32)
     : bitDepths(format).length ? (bpp === 8 ? 8 : 16) : 8;
+  return offered.length && !offered.includes(wanted) ? offered[0] : wanted;
+};
+
+// the settings an export of these would use on this engine: a format it
+// cannot write becomes JPEG, a bit depth it cannot write the nearest it can.
+// Saved settings are not changed by this
+export const withSupport = <T extends Pick<Settings, "format" | "bpp">>(s: T, support: FormatSupport): T => {
+  if (!support) return s;
+  const format = availableFormats(support).includes(s.format) ? s.format : "jpeg";
+  const bpp = bitDepths(format, support).length ? depthOf(format, s.bpp, support) : s.bpp;
+  return format === s.format && bpp === s.bpp ? s : { ...s, format, bpp };
+};
 
 // the quality and bit depth an export request sends for these settings
-export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp">) => ({
-  quality: hasQuality(s.format) ? s.quality : null,
-  bpp: bitDepths(s.format).length ? depthOf(s.format, s.bpp) : null,
-});
+export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp">, support: FormatSupport = null) => {
+  const e = withSupport(s, support);
+  return {
+    quality: hasQuality(e.format) ? s.quality : null,
+    bpp: bitDepths(e.format, support).length ? depthOf(e.format, e.bpp, support) : null,
+  };
+};
 
 // a saved value that no longer means anything falls back to the default
 const sane = (s: Settings): Settings => ({

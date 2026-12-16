@@ -614,6 +614,7 @@ extern gint export_jobs;
 extern GMutex export_ai_load_lock;
 #endif
 void export_fonts(JsonBuilder *b);
+void export_formats(JsonBuilder *b);
 gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err);
 extern GThreadPool *export_pool;
 gboolean export_hdr_merge(JsonObject *req, JsonBuilder *b, FILE *out, char **err);

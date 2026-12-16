@@ -204,6 +204,7 @@ export const commands = {
 	renamePreview: (items: RenameItem[]) => __TAURI_INVOKE<RenameResult>("rename_preview", { items }),
 	renameFiles: (items: RenameItem[]) => __TAURI_INVOKE<RenameResult>("rename_files", { items }),
 	exportExisting: (items: ExportItem[], dir: string, subfolder: string | null, format: string) => __TAURI_INVOKE<ExistingFile[]>("export_existing", { items, dir, subfolder, format }),
+	exportFormats: () => __TAURI_INVOKE<ExportFormatsReply>("export_formats"),
 	exportPreview: (item: ExportItem, options: ExportOptions, cap: number) => __TAURI_INVOKE<ArrayBuffer>("export_preview", { item, options, cap }),
 	exportPresetsLoad: () => __TAURI_INVOKE<PresetsFile | null>("export_presets_load"),
 	exportPresetsSave: (presets: PresetsFile) => __TAURI_INVOKE<null>("export_presets_save", { presets }),
@@ -1214,6 +1215,10 @@ export type ExistingFile = {
 export type ExportFailure = {
 	file: string,
 	error: string,
+};
+
+export type ExportFormatsReply = {
+	formats: { [key in string]: number[] },
 };
 
 export type ExportItem = {

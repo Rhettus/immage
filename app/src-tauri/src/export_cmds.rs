@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::typed_export::{ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -16,6 +16,16 @@ use crate::immich_upload;
 use crate::edit_cmds::import_look;
 use crate::bindings;
 use crate::frame_output;
+
+// the formats and bit depths the engine can write (it probes once and keeps
+// the answer). async, so the probe's file work stays off the window's loop;
+// request() waits on the engine on a blocking thread
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn export_formats(state: State<'_, AppState>) -> Result<ExportFormatsReply, String> {
+    let reply = state.request("export_formats", json!({ "cmd": "export_formats" }))?;
+    serde_json::from_value(reply).map_err(|e| format!("export_formats: unexpected reply: {e}"))
+}
 
 // Bake a converted negative (`kind` "negative") or a film simulation
 // ("film") into a new positive beside its source, <name>-positive or

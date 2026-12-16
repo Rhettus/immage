@@ -1133,6 +1133,91 @@ static gboolean _positive_copy(JsonObject *req)
     || json_object_get_boolean_member_with_default(req, "negative_copy", FALSE);
 }
 
+// whether `plugin` writes a 16x16 image at `depth` bits: the same plugin
+// path and conf keys a real export uses, to a file in the temp folder that is
+// removed again
+static gboolean _probe_write(const char *plugin, const char *key, const int depth)
+{
+  dt_imageio_module_format_t *fmt = dt_imageio_get_format_by_name(plugin);
+  if(!fmt || !fmt->get_params || !fmt->write_image) return FALSE;
+  gchar *path = g_strdup_printf("plugins/imageio/format/%s/%s", plugin, key);
+  if(!dt_conf_key_exists(path) && !dt_confgen_exists(path))
+  {
+    g_free(path);
+    return FALSE;
+  }
+  eng_lock(&_format_conf_lock, ENG_LOCK_FORMAT_CONF);
+  const int old = dt_conf_get_int(path);
+  dt_conf_set_int(path, depth);
+  dt_imageio_module_data_t *fdata = fmt->get_params(fmt);
+  dt_conf_set_int(path, old);
+  eng_unlock(&_format_conf_lock, ENG_LOCK_FORMAT_CONF);
+  g_free(path);
+  if(!fdata) return FALSE;
+
+  enum { SIDE = 16 };
+  fdata->width = fdata->height = SIDE;
+  fdata->max_width = fdata->max_height = 0;
+  fdata->style[0] = '\0';
+  fdata->style_append = TRUE;
+  // the formats probed here all ask for 4 floats a pixel (their bpp())
+  float *pixels = g_malloc0_n((gsize)SIDE * SIDE * 4, sizeof(float));
+  for(int k = 0; k < SIDE * SIDE; k++)
+    pixels[4 * k] = pixels[4 * k + 1] = pixels[4 * k + 2] = 0.5f;
+
+  char tmp[PATH_MAX];
+  dt_loc_get_tmp_dir(tmp, sizeof(tmp));
+  gchar *file = g_build_filename(tmp, "immage-probe-XXXXXX", NULL);
+  const gint fd = g_mkstemp(file);
+  gboolean ok = FALSE;
+  if(fd >= 0)
+  {
+    close(fd);
+    ok = !fmt->write_image(fdata, file, pixels, DT_COLORSPACE_SRGB, NULL, NULL, 0, NO_IMGID, 1, 1, NULL, FALSE);
+    GStatBuf st;
+    ok = ok && !g_stat(file, &st) && st.st_size > 0;
+    g_unlink(file);
+  }
+  g_free(file);
+  g_free(pixels);
+  fmt->free_params(fmt, fdata);
+  return ok;
+}
+
+// the formats and bit depths this engine can write, which export_formats
+// answers: libheif may lack its HEVC encoder, or have an 8-bit only one,
+// and a format plugin may be missing. probed once, then kept. commands run
+// one at a time on the request loop (main.c), so the statics need no lock
+void export_formats(JsonBuilder *b)
+{
+  static const struct { const char *name, *plugin, *key; int depths[3]; } probes[] = {
+    { "avif", "avif", "bpp", { 8, 10, 12 } },
+    { "heif", "heif", "bitdepth", { 8, 10, 12 } },
+    { "exr", "exr", "bpp", { 16, 32, 0 } },
+  };
+  static gboolean done = FALSE;
+  static int found[G_N_ELEMENTS(probes)][3];
+  if(!done)
+  {
+    for(size_t f = 0; f < G_N_ELEMENTS(probes); f++)
+      for(int d = 0; d < 3; d++)
+        found[f][d] = probes[f].depths[d] && _probe_write(probes[f].plugin, probes[f].key, probes[f].depths[d])
+                      ? probes[f].depths[d] : 0;
+    done = TRUE;
+  }
+  json_builder_set_member_name(b, "formats");
+  json_builder_begin_object(b);
+  for(size_t f = 0; f < G_N_ELEMENTS(probes); f++)
+  {
+    json_builder_set_member_name(b, probes[f].name);
+    json_builder_begin_array(b);
+    for(int d = 0; d < 3; d++)
+      if(found[f][d]) json_builder_add_int_value(b, found[f][d]);
+    json_builder_end_array(b);
+  }
+  json_builder_end_object(b);
+}
+
 // writes the export to `out`, naming `shown` in its errors
 static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const char *out, const char *shown,
                               char **err)

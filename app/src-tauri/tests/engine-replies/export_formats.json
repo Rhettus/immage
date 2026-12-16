@@ -1,0 +1,23 @@
+[
+ {
+  "label": "1 empty / export_formats",
+  "reply": {
+   "formats": {
+    "avif": [
+     8,
+     10,
+     12
+    ],
+    "exr": [
+     16,
+     32
+    ],
+    "heif": [
+     8
+    ]
+   },
+   "ms": 0.0,
+   "ok": true
+  }
+ }
+]

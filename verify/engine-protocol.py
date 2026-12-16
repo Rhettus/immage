@@ -55,7 +55,7 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release faces_infer folder fonts forget forget_folder get
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release faces_infer folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
@@ -134,7 +134,7 @@ def anywhere(img):
     metadata, settings and information commands, and the argument errors of
     the heavy ones. `img` is a photo id that exists or not."""
     return [
-        R('version'), R('opencl'), R('ai_accel'), R('fonts'), R('keywords'),
+        R('version'), R('opencl'), R('ai_accel'), R('fonts'), R('export_formats'), R('keywords'),
         R('data_backup', label='data_backup no path'),
         R('data_backup', path='{tmp}/no-such-folder/data.db', label='data_backup unwritable'),
         R('spektra_stocks'),

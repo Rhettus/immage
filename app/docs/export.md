@@ -105,6 +105,10 @@ be called.
 - **Bit depth**: 8 or 16 bit (TIFF and PNG), 8, 10, 12 or 16 bit (JPEG XL),
   8, 10 or 12 bit (AVIF and HEIF), or 16 bit half float or 32 bit float
   (OpenEXR, which has no Quality setting).
+  AVIF, HEIF and OpenEXR, and some bit depths, appear only when your system
+  can write them. If HEIF is missing, or offers only 8 bit, your system has no
+  encoder for the higher depths. A saved choice that is not available shows as
+  JPEG.
 - **Size**: **Original size**, **Fit long edge to…** a number of pixels,
   **Fixed canvas…**, or **AI upscale 2×** / **4×**.
 - **Color space**: **sRGB**, **Adobe RGB (1998)**, **Display P3** or

@@ -247,8 +247,17 @@ class Run:
         cases += [('png', {'bpp': b}, b) for b in (8, 16)]
         cases += [('tiff', {'bpp': b}, b) for b in (8, 16)]
         cases += [('jxl', {'quality': 90, 'bpp': b}, b) for b in (8, 10, 12, 16)]
-        cases += [(f, {'quality': 90, 'bpp': b}, b) for f in ('avif', 'heif') for b in ((8, 10, 12) if f == 'avif' else (8,))]
-        cases += [('exr', {'bpp': b}, b) for b in (16, 32)]
+        # AVIF, HEIF and OpenEXR depths: exactly the ones the engine says it can write
+        # (a build without the HEVC encoder, or with an 8-bit one, offers fewer)
+        reply = self.engine_ask({'cmd': 'export_formats'})
+        offered = reply.get('formats', {})
+        self.r.check(reply.get('ok') is True, 'export_formats answers', reply)
+        for fmt, depths, quality in (('avif', (8, 10, 12), True), ('heif', (8, 10, 12), True), ('exr', (16, 32), False)):
+            for b in depths:
+                if b in offered.get(fmt, []):
+                    cases.append((fmt, ({'quality': 90} if quality else {}) | {'bpp': b}, b))
+                else:
+                    self.r.skip(f'{label} {fmt} {b}-bit (not offered by this engine)')
         for fmt, extra, depth in cases:
             name = f'{label} {fmt}{" " + str(extra["bpp"]) + "-bit" if "bpp" in extra else ""}'
             out = self.export(imgid, fmt, name.replace(' ', '-'), long_edge=edge, **extra)

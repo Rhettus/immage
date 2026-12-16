@@ -4,7 +4,7 @@
 // Lightroom's Export dialog, reduced to what the engine does: presets on
 // the left, Lightroom's sections in the middle, a preview of the result on
 // the right. settings are remembered
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatNumber, t } from "./i18n";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -26,10 +26,11 @@ import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, t
 import { runExport } from "./background";
 import { engineText } from "./engineState";
 import {
-  BUILTINS, DEFAULTS, PERSONAL_KEYS, bitDepths, depthOf, exportOptionsFor, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
+  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
   newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
 import { commands, type Album, type ExportReply, type Value } from "./commands";
+import { useExportFormats } from "./useExportFormats";
 
 export const FILE_MANAGER = navigator.userAgent.includes("Windows") ? "Explorer"
   : navigator.userAgent.includes("Mac") ? "Finder" : t("dialogs.export.fileManager");
@@ -135,10 +136,15 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   onKeywordsChanged?: () => void;         // the export added keywords to the originals
 }) {
   // with several photos selected the dialog starts on them, as Lightroom's
-  const [s, setS] = useState<Settings>(() => {
+  const [saved, setS] = useState<Settings>(() => {
     const l = loadSettings();
     return selected.length > 1 ? { ...l, scope: "selected" } : l.scope === "selected" ? { ...l, scope: "current" } : l;
   });
+  // what this engine can write: until it answers every format is offered. A
+  // saved format it cannot write shows as JPEG, and the saved settings keep
+  // it until the user changes something
+  const support = useExportFormats();
+  const s = useMemo(() => withSupport(saved, support), [saved, support]);
   // the export runs in the background once the dialog has asked what it
   // needs (exports.ts); until then, it is preparing
   const [preparing, setPreparing] = useState(false);
@@ -507,7 +513,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
           dir: destinationDir,
           subfolder: null,
           format: s.format,
-          ...exportOptionsFor(s),
+          ...exportOptionsFor(s, support),
           colorSpace: s.colorSpace,
           longEdge,
           upscale: upscale || null,
@@ -779,7 +785,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               <div className="row">
                 <span className="k">{t("dialogs.export.format")}</span>
                 <select data-export-field="format" value={s.format} onChange={(e) => set("format", e.target.value as Settings["format"])}>
-                  {Object.entries(formatNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {availableFormats(support).map((v) => <option key={v} value={v}>{formatNames[v]}</option>)}
                 </select>
               </div>
               {hasQuality(s.format) && (
@@ -791,16 +797,16 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   {s.format === "jxl" && s.quality === 100 && <span className="note-plain">{t("dialogs.export.lossless")}</span>}
                 </div>
               )}
-              {bitDepths(s.format).length > 0 && (
+              {bitDepths(s.format, support).length > 0 && (
                 <div className="row">
                   <span className="k">{t("dialogs.export.bitDepth")}</span>
                   <SegmentedControl
                     size="small"
                     label={t("dialogs.export.bitDepth")}
                     data={{ "data-export-field": "bpp" }}
-                    value={depthOf(s.format, s.bpp)}
+                    value={depthOf(s.format, s.bpp, support)}
                     onChange={(v) => set("bpp", v)}
-                    options={bitDepths(s.format).map((b) => ({
+                    options={bitDepths(s.format, support).map((b) => ({
                       value: b,
                       label: t("dialogs.export.bitDepthValue", { count: b }),
                     }))}

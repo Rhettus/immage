@@ -10,6 +10,14 @@ use crate::typed_library::LibraryImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 use specta::Type;
+use std::collections::BTreeMap;
+
+// the formats this engine's plugins can write, each with its bit depths
+// (engine export_formats): only the formats it probes, avif, heif and exr
+#[derive(Serialize, Deserialize, Type)]
+pub struct ExportFormatsReply {
+    pub formats: BTreeMap<String, Vec<u32>>,
+}
 
 // one image of an export: its file name without extension, already expanded
 // from any template

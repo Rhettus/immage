@@ -15,6 +15,8 @@ Improvements
 - **Export:** **Format** now also offers **AVIF**, **HEIF** and **OpenEXR**.
   AVIF and HEIF take a quality and a bit depth of 8, 10 or 12 bit; HEIF files
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.
+  The dialog lists only the formats and bit depths your copy of Immage can
+  write; some Linux builds cannot write HEIF, or only at 8 bit.
 - **Editing Presets:** Point at a preset in the **Editing Presets** list to
   preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**

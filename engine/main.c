@@ -602,6 +602,12 @@ static gboolean _cmd_fonts(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_export_formats(JsonObject *req, JsonBuilder *b, char **err)
+{
+  export_formats(b);
+  return TRUE;
+}
+
 static gboolean _cmd_spektra_stocks(JsonObject *req, JsonBuilder *b, char **err)
 {
   film_spektra_stocks(b);
@@ -1432,6 +1438,7 @@ static const eng_cmd_t _commands[] =
   { "softproof", _cmd_softproof, 0 },
   { "export_hold", _cmd_export_hold, 0 },
   { "fonts", _cmd_fonts, 0 },
+  { "export_formats", _cmd_export_formats, 0 },
   { "spektra_stocks", _cmd_spektra_stocks, 0 },
   { "spektra_fetch", _cmd_spektra_fetch, 0 },
   { "copy", _cmd_copy, 0 },
