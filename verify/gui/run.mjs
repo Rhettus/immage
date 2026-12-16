@@ -498,7 +498,7 @@ try {
     for (const [name, stems] of Object.entries(release0510Fixtures))
       if (selectedCases.includes(name)) for (const stem of stems) await copyFile(copiedFixture, join(fixtures, stem + ext));
   }
-  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel')) {
+  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel') || selectedCases.includes('culling-auto-advance')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;

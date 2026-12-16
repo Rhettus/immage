@@ -99,6 +99,7 @@ import { morfphotoMirror } from './specs/morfphoto-mirror.mjs';
 import { detailGroup } from './specs/detail-group.mjs';
 import { recentKeywords } from './specs/recent-keywords.mjs';
 import { gridCulling, gridCullingControls, gridCullingPriority, virtualCopyKeywords } from './specs/grid-culling.mjs';
+import { cullingAutoAdvance } from './specs/culling-auto-advance.mjs';
 import { editedCullingPreview } from './specs/edited-culling-preview.mjs';
 import { openFailureRecovery } from './specs/open-failure.mjs';
 import { photoFilter } from './specs/photo-filter.mjs';
@@ -169,6 +170,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-leave': autoCullLeave,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
+  'culling-auto-advance': cullingAutoAdvance,
   'edited-culling-preview': editedCullingPreview,
   'open-failure-recovery': openFailureRecovery,
   'photo-filter': photoFilter,
