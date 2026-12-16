@@ -3,6 +3,8 @@
 Browse folders in the grid or filmstrip, then rate, label, keyword, edit, and
 organize photos. Immage does not copy files when you add a folder. Ratings,
 labels, and keywords are saved in XMP sidecars beside writable photos.
+The optional [Library Index](library-index.md) keeps what Immage reads from folders you
+add to it, so they can be browsed while their drive is away.
 
 Start with [Folders](#folders) to add a location, [Find](#find) to search, or
 [Moving and copying photos](#moving-and-copying-photos) to organize files.
@@ -45,7 +47,8 @@ show or hide subfolders. **Include subfolders** is off by default. Use the
 refresh button after adding files outside Immage.
 
 Right-click a folder for **New Folder…**, **Show in Finder** (Explorer on
-Windows, the file manager on Linux), or **Remove from List**. New folders are
+Windows, the file manager on Linux), **Add to Library Index…** (see
+[Library Index](library-index.md)), or **Remove from List**. New folders are
 created on disk. Hover a folder and select **×** to remove it from the list;
 files remain on disk. Removing a subfolder also excludes it from
 **Include subfolders**. Remove all listed folders on a drive by hovering its

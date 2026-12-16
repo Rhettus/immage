@@ -2188,6 +2188,17 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* the menus in the title strip (Windows and Linux, always shown): the 84px left pad
    is room for the macOS window buttons, so the menus start at the edge */
 .titlebar.with-menus { padding-left: 12px; }
+/* where you are, centered on the window whatever the menus' width; it gives way to them, never pushes them */
+.titlebar { position: relative; }
+.titlebar-where {
+  position: absolute; left: 50%; transform: translateX(-50%); max-width: 60%; z-index: 0;
+  display: flex; align-items: baseline; gap: 8px; min-width: 0; pointer-events: auto;
+}
+.titlebar-name, .titlebar-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.titlebar-name { flex: 0 1 auto; color: var(--text); }
+.titlebar-sub { flex: 0 10 auto; color: var(--text-3); font-weight: 400; }
+/* a path loses its start, not its end: the folder's own name is the part that says where you are */
+.titlebar-name.path, .titlebar-sub { direction: rtl; }
 .menubar { display: flex; align-items: stretch; align-self: stretch; margin-left: 8px; font-weight: 400; }
 .menubar-slot { position: relative; display: flex; }
 .menubar-title {
@@ -4483,3 +4494,141 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-more-name { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--fs-small); }
 .om-more-row > select { min-inline-size: 0; }
 .om-more-group:disabled { opacity: .6; }
+
+/* ---- Library Index (IndexPopover.tsx, IndexCard.tsx, CatalogDialogs.tsx, the Folders list) ---- */
+:root { --idx: #4fd1c5; --idx-accel: #b794f4; --cat-ok: #5fd068; --cat-warn: #f5c518; --cat-error: #ff6b6b; }
+:root[data-scheme="light"] { --idx: #0f766e; --idx-accel: #6d3fc4; --cat-ok: #286b37; --cat-warn: #8a6a00; --cat-error: #b32626; }
+.idx-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 0 14px 6px; font-size: var(--fs-small); color: var(--text-2); }
+.idx-total { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.idx-view { display: inline-flex; padding: 2px; border-radius: 6px; background: var(--inset); }
+.idx-view button { padding: 2px 8px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.idx-view button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.idx-empty { margin: 2px 14px 8px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
+.idx-count { flex: none; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+/* every row keeps the icon's place, so names and counts line up and nothing moves as a folder is indexed */
+.idx-icon { position: relative; flex: none; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; display: grid; place-items: center; border: none; border-radius: 5px; background: none; color: var(--text-3); }
+button.idx-icon { cursor: pointer; }
+button.idx-icon:hover { background: var(--hover); }
+.idx-icon > svg { grid-area: 1 / 1; width: 15px; height: 15px; stroke-width: 2; }
+.idx-icon.indexed { color: var(--idx); }
+.idx-icon.accelerator { color: var(--idx-accel); }
+.idx-icon.attention:not(.part) { color: var(--cat-warn); }
+.idx-icon.paused, .idx-icon.never, .idx-icon.offline, .idx-icon.asleep { color: var(--text-3); }
+.idx-icon.indexing > svg, .idx-icon.paused > svg { width: 11px; height: 11px; }
+.idx-icon > svg.half { clip-path: inset(50% 0 0 0); }
+.idx-dot { position: absolute; top: 1px; inset-inline-end: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--cat-warn); box-shadow: 0 0 0 1.5px var(--card); }
+.idx-icon > .slash { fill: none; stroke: currentColor; stroke-linecap: round; }
+.idx-icon > svg.idx-ring { width: 22px; height: 22px; fill: none; transform: rotate(-90deg); }
+.idx-ring circle { stroke-width: 2; }
+.idx-ring .track { stroke: color-mix(in srgb, var(--idx) 25%, transparent); }
+.idx-ring .fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray 0.3s; }
+.idx-ring.finding { animation: idx-turn 1.6s linear infinite; }
+@keyframes idx-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.idx-icon.add { opacity: 0; }
+.folder-row:hover .idx-icon.add, .idx-icon.add:focus-visible { opacity: 1; }
+.idx-icon.add:hover { color: var(--idx); }
+@media (prefers-reduced-motion: reduce) {
+.idx-ring.finding { animation: none; }
+.idx-ring .fill { transition: none; }
+}
+.idx-popover { position: fixed; z-index: 80; width: 340px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--card); border: 1px solid var(--track); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); outline: none; }
+.idx-popover .cat-card { margin: 0; background: none; padding: 8px; }
+.idx-popover .cat-sub { white-space: normal; }
+.idx-popover .cat-head { height: 56px; align-items: flex-start; }
+.idx-popover .cat-foot-b { height: 32px; white-space: normal; }
+.idx-popover .cat-card.short :is(.cat-head, .cat-foot-a, .cat-foot-b) { height: auto; }
+.idx-popover-foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--track); font-size: var(--fs-small); color: var(--text-3); }
+.idx-popover-foot span { flex: 1; }
+.idx-popover-foot .btn { flex: none; }
+/* the indexed folders inside a partly indexed one */
+.idx-popover .idx-part-head { gap: 2px; }
+.idx-parts { list-style: none; margin: 0 0 6px; padding: 0; max-height: 240px; overflow-y: auto; }
+.idx-parts button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px 0 8px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.idx-parts button:hover, .idx-parts button:focus-visible { background: var(--hover); }
+.idx-parts .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the line over the grid of a folder that is only browsed */
+.browse-note { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--card); color: var(--text-2); font-size: var(--fs-small); }
+.browse-note span { flex: 1; min-width: 0; }
+.browse-note b { color: var(--text); font-weight: 600; }
+.browse-note .remove-button { visibility: visible; opacity: 1; }
+/* the Accelerator's card: read rather than glanced at, so its lines wrap */
+.cat-card.cat-accel-card { gap: 4px; padding-right: 26px; }
+.cat-accel-card .cat-title, .cat-accel-card .cat-sub { white-space: normal; }
+.cat-glyph, .cat-ring { width: 16px; height: 16px; display: block; }
+.cat-glyph.ok { color: var(--cat-ok); }
+.cat-glyph.warn { color: var(--cat-warn); }
+.cat-reassure { margin: 0 0 8px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
+.cat-card {
+  position: relative; box-sizing: border-box; margin: 8px 8px 0; padding: 10px 12px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 8px; background: var(--inset); border-radius: var(--radius-card);
+}
+.cat-card.tall { height: 268px; }
+/* nothing in this one changes in place, so it is as tall as its text */
+.cat-card.short { height: auto; }
+.cat-card.short .cat-phases { display: none; }
+.cat-head { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding-right: 18px; }
+.cat-head-ring { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-2); }
+.cat-head-ring .cat-ring { width: 22px; height: 22px; }
+.cat-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cat-title, .cat-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-title { font-size: var(--fs-body); font-weight: 600; line-height: 1.25; }
+.cat-sub { font-size: var(--fs-small); color: var(--text-3); line-height: 1.25; }
+.cat-acts { flex: none; height: 26px; display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.cat-phases { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.cat-phase {
+  height: 36px; display: grid; grid-template-columns: 18px auto minmax(0, 1fr); grid-template-rows: 18px 14px; column-gap: 8px; align-items: center;
+}
+.cat-badge {
+  grid-row: 1 / 3; align-self: start; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+  font-size: var(--fs-micro); font-weight: 600; background: var(--track); color: var(--text-2);
+}
+.cat-phase.active .cat-badge { background: var(--accent); color: var(--on-accent, #111); }
+.cat-phase.done .cat-badge { background: color-mix(in srgb, var(--cat-ok) 25%, var(--track)); color: var(--cat-ok); }
+.cat-phase-name { font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-phase.waiting .cat-phase-name { color: var(--text-3); }
+.cat-phase-num { font-size: var(--fs-small); color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cat-bar { grid-column: 2 / 4; height: 4px; align-self: center; background: var(--track); border-radius: 2px; overflow: hidden; }
+.cat-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.cat-bar i.finding { width: 100% !important; background: repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--track) 6px 12px); background-size: 17px 17px; animation: cat-hatch 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+.cat-bar i.finding { animation: none; background: var(--accent); opacity: 0.45; }
+}
+.cat-foot { flex: none; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: 16px; }
+.cat-foot-a, .cat-foot-b { display: block; height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* two lines for the line that matters (a problem's reason), always that height so no state moves the card */
+.cat-foot-a { color: var(--text); height: 32px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.cat-foot-b { color: var(--text-3); }
+.cat-card[data-variant="problem"] .cat-foot-a { color: var(--cat-warn); }
+.cat-x {
+  position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: none;
+  border-radius: 5px; background: none; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0.6;
+}
+.cat-x:hover, .cat-x:focus-visible { opacity: 1; background: var(--hover); color: var(--text); }
+.cat-dialog { width: min(520px, calc(100vw - 32px)); }
+.cat-note, .cat-warn { margin: 6px 0 0; min-height: 34px; font-size: var(--fs-small); line-height: 1.45; color: var(--text-3); }
+.cat-warn { color: var(--cat-warn); }
+.pref-card .cat-confirm { display: flex; gap: 8px; align-items: center; }
+.pref-card .cat-confirm span { font-size: var(--fs-small); color: var(--text-2); }
+.cat-card .btn { background: var(--hover); }
+.cat-card .btn:hover:not(:disabled) { background: var(--track); }
+.cat-card .btn.primary { background: var(--accent); }
+.section-status {
+  flex: 1 1 0; min-width: 0; height: 26px; margin: 0 6px 0 10px; display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+  container-type: inline-size; overflow: hidden; color: var(--text-3); font-size: var(--fs-small); font-weight: 400;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.section-status .ss-long { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.section-status .ss-short, .section-status .ss-mid { display: none; }
+.section-status .cat-glyph.warn { color: var(--cat-warn); flex: none; }
+.section-status .cat-ring, .section-status .cat-glyph { flex: none; }
+@container (max-width: 175px) {
+.section-status .ss-long { display: none; }
+.section-status .ss-mid { display: block; }
+}
+@container (max-width: 125px) {
+.section-status .ss-mid { display: none; }
+.section-status .ss-short { display: block; }
+}
+@container (max-width: 60px) {
+.section-status .ss-short { display: none; }
+}

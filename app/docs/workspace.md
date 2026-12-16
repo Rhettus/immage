@@ -41,7 +41,7 @@ Hover over the dot or focus the button to see which adjustments.
 | --- | --- |
 | **Metadata** | Read camera settings and edit titles, captions, ratings, and labels. |
 | **Keywording** | Read or change keywords. |
-| **Folders** | Open folders you added. |
+| **Folders** | Open folders you added, and put them in the [Library Index](library-index.md). |
 | **Collections** | Open saved filters and Immich albums. |
 | **History** | Review edit steps. |
 
