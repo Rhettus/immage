@@ -47,10 +47,11 @@ export function fitScaleOf(w: number, h: number, margin: number, s: { w: number;
 }
 
 // B's scale for A's `z` (device pixels per photo pixel). A numeric zoom is the same scale on each photo's own
-// pixels; A at or under its Fit is B at (or under) its own Fit by the same ratio
+// pixels; A at or under its Fit is B at (or under) its own Fit by the same ratio. Above A's Fit, B keeps its own
+// Fit until the shared scale passes it, so a smaller B never shrinks while A zooms in
 export function partnerScale(z: number, fitA: number, fitB: number): number {
   if (!(fitA > 0)) return fitB;
-  return z <= fitA * 1.001 ? fitB * (z / fitA) : z;
+  return z <= fitA * 1.001 ? fitB * (z / fitA) : Math.max(z, fitB);
 }
 
 // a scroll position of `view` px over `content` px as the fraction of the content at the view's centre; content

@@ -18,6 +18,9 @@ Bug fixes
   preview at the wrong size. At **100%**, unedited RAWs in Compare and the
   culling lightbox now show the full-resolution photo. Thanks to @J-GMann
   (#143).
+- **Compare:** When the two photos differ in size, zooming in no longer shrinks
+  the right-hand photo. A smaller photo stays at its Fit size until the zoom
+  reaches it. Thanks to @cjoliprsf (#143).
 - On Windows, the Tethering panel no longer flickers when Immage cannot open
   the camera's USB connection.
 

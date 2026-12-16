@@ -109,3 +109,27 @@ test('scroll positions and photo centres convert both ways', () => {
   near(scrollFor(0.2, 400, 300), 0);
   near(scrollCenter(scrollFor(0.3, 400, 1000), 400, 1000), 0.3);
 });
+
+test('partnerScale is continuous at A\'s Fit and never shrinks B while zooming in', () => {
+  for (const [fa, fb] of [[0.2, 1], [1, 0.2], [0.5, 0.5], [0.25, 0.2]]) {
+    near(partnerScale(fa, fa, fb), fb);
+    near(partnerScale(fa * 1.0005, fa, fb), fb * 1.0005);
+    let prev = 0;
+    for (let z = fa / 8; z <= 8; z *= 1.05) {
+      const p = partnerScale(z, fa, fb);
+      assert.ok(p >= prev - 1e-12, `drops at z=${z} for ${fa}/${fb}`);
+      prev = p;
+    }
+  }
+});
+
+test('equal sizes give B the shared zoom above Fit', () => {
+  near(partnerScale(0.5, 0.25, 0.25), 0.5);
+  near(partnerScale(2, 0.25, 0.25), 2);
+});
+
+test('a small B stays at its Fit until the zoom reaches it', () => {
+  near(partnerScale(0.3, 0.2, 1), 1);
+  near(partnerScale(0.9, 0.2, 1), 1);
+  near(partnerScale(2, 0.2, 1), 2);
+});

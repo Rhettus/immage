@@ -115,6 +115,9 @@ Zoom both photos together to check the same detail in each.
 Fit shows each photo in its own half. 100% shows each photo at its own
 100%. The right photo sharpens to full resolution shortly after you zoom in.
 
+If the photos have different pixel sizes, a smaller photo stays at its Fit
+size until the zoom reaches that size. It never shrinks as you zoom in.
+
 ### Line up a subject that moved
 
 Move only one photo so its subject sits in the same place as in the other

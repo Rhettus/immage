@@ -316,6 +316,23 @@ try {
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
     report.compareZoomFixture = { sources: COMPARE_ZOOM_RAWS, copies: COMPARE_ZOOM_COPIES.map(n => n + '.ARW') };
   }
+  // compare-zoom-sizes: one picture twice, A full size and B resized small; A launches, B is its neighbour
+  if (selectedCases.includes('compare-zoom-sizes')) {
+    if (selectedCases.some(n => !['startup', 'compare-zoom-sizes'].includes(n)))
+      throw Error('compare-zoom-sizes launches with its own JPEG copies and must run alone (after startup)');
+    const { COMPARE_SIZES_SOURCE, COMPARE_SIZES_COPIES, COMPARE_SIZES_B_LONG_EDGE } = await import('./specs/compare-zoom-sizes.mjs');
+    const src = join(root, 'benchmarking/corpus', COMPARE_SIZES_SOURCE);
+    if (!(await access(src).then(() => true, () => false))) throw new Blocked('compare-zoom-sizes needs ' + COMPARE_SIZES_SOURCE + ' in the local benchmarking/corpus/');
+    await rm(copiedFixture, { force: true });
+    await copyFile(src, join(fixtures, COMPARE_SIZES_COPIES[0]));
+    try { execFileSync('magick', [src, '-auto-orient', '-resize', `${COMPARE_SIZES_B_LONG_EDGE}x${COMPARE_SIZES_B_LONG_EDGE}`, '-quality', '90', join(fixtures, COMPARE_SIZES_COPIES[1])], { stdio: 'pipe' }); }
+    catch { throw new Blocked('compare-zoom-sizes needs ImageMagick (magick) to resize its second photo'); }
+    copiedFixture = join(fixtures, COMPARE_SIZES_COPIES[0]);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.compareZoomSizesFixture = { source: COMPARE_SIZES_SOURCE, copies: COMPARE_SIZES_COPIES };
+  }
   // negative-roll: five camera RAWs of one color negative roll, from the folder
   // local.json names under negativeRoll, spread across its sorted list and
   // copied WITHOUT sidecars; the originals are never opened. roll-1 launches.
