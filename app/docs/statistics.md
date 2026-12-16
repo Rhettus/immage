@@ -116,8 +116,9 @@ lists a folder or checks a drive, and nothing leaves your computer.
   only while it is shown): click a frame to open it, or **See all** to filter
   to that lens, camera or place. If nothing qualifies, the section says "No
   photos rated N stars or more in this view" and offers **Lower the threshold
-  to N-1** (and **Clear filters**). A photo whose thumbnail is not in the cache
-  yet or cannot be read shows "No preview" in the same frame. The arrow keys
+  to N-1** (and **Clear filters**). A photo Immage has not shown before gets
+  its picture as its card comes into view. One on a drive that is away, or that
+  cannot be read, shows "No preview" in the same frame. The arrow keys
   move across the cards (Home, End, Page Up and Page Down too), Enter opens
   the card, and moving past the last loaded card loads the next page.
 

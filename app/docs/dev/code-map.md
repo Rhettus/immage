@@ -266,4 +266,4 @@ sections and charts in [stats/](../../src/stats) (the two heat maps: WeekCharts.
 [statsNormalize.ts](../../src/statsNormalize.ts), [statsFormat.ts](../../src/statsFormat.ts), [statsTypes.ts](../../src/statsTypes.ts)
 (pure, tested by verify/stats-*.test.mjs and [statsDegenerate.ts](../../harness/statsDegenerate.ts)),
 [statsStore.ts](../../src/statsStore.ts), [catalogStatsStore.ts](../../src/catalogStatsStore.ts), [statsApi.ts](../../src/statsApi.ts)
-(the one interface to the commands), [statsThumbs.tsx](../../src/statsThumbs.tsx), [statistics.css](../../src/statistics.css).
+(the one interface to the commands), [statsThumbs.tsx](../../src/statsThumbs.tsx) (the picture queue: cached ones, else drawn by the engine as the grid does, only for cards in view; verify/stats-thumbs.test.mjs), [statistics.css](../../src/statistics.css).

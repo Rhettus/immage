@@ -19,9 +19,7 @@ export function useThumbState(photo: PhotoRef | null, on: boolean): { src: strin
   const [got, setGot] = useState<{ key: string; src: string | null } | null>(null);
   useEffect(() => {
     if (!photo || !on || photo.thumb.kind === "none") return;
-    let alive = true;
-    void loadThumb(api, photo).then((src) => { if (alive) setGot({ key, src }); });
-    return () => { alive = false; };
+    return loadThumb(api, photo, (src) => setGot({ key, src }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key, on]);
   if (!photo || photo.thumb.kind === "none") return { src: null, state: photo ? "none" : "pending" };
