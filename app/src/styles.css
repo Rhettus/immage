@@ -3217,6 +3217,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .equalizer-graph path { fill: none; stroke: currentColor; stroke-width: 2; }
 .equalizer-graph circle { fill: currentColor; }
 .equalizer-graph circle:focus { outline: none; stroke: var(--accent); stroke-width: 3; }
+.curve .pt:focus-visible { outline: none; stroke: var(--focus, var(--accent)); stroke-width: 3; }
 .equalizer-scale, .equalizer-hint { font-size: 11px; opacity: .65; margin-top: 6px; }
 
 

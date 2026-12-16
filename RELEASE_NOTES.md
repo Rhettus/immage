@@ -64,6 +64,10 @@ Improvements
   locked rows, and error, warning, and success states across all built-in
   themes, with consistent keyboard focus rings and larger click targets on
   small icons.
+- **Keyboard editing:** Sliders can now be reset with Backspace or Delete and
+  edited by typing with Enter (on the slider or its readout). Curve points can
+  be focused with Tab, moved with arrow keys (hold ⇧ for fine steps), and
+  removed with Backspace or Delete.
 
 Bug fixes
 

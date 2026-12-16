@@ -139,7 +139,39 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
       <path d={d} className={`line${channel === null ? "" : ` ch${channel}`}`} />
       {mark && <CurveMarkView mark={mark} W={W} H={H} />}
       {points.map(([x, y], k) => (
-        <circle key={k} cx={x * W} cy={(1 - y) * H} r={R} className={`pt${channel === null ? "" : ` ch${channel}`}`} />
+        <circle
+          key={k}
+          cx={x * W}
+          cy={(1 - y) * H}
+          r={R}
+          tabIndex={disabled ? -1 : 0}
+          role="slider"
+          aria-label={label ? `${label} ${k + 1}` : String(k + 1)}
+          aria-valuetext={`${Math.round(x * 100)}%, ${Math.round(y * 100)}%`}
+          className={`pt${channel === null ? "" : ` ch${channel}`}`}
+          onKeyDown={(e) => {
+            if (disabled) return;
+            if ((e.code === "Backspace" || e.code === "Delete") && removable(k)) {
+              e.preventDefault();
+              e.stopPropagation();
+              onChange(points.filter((_, i) => i !== k));
+              return;
+            }
+            const step = e.shiftKey ? 0.005 : 0.02;
+            let dx = 0, dy = 0;
+            if (e.code === "ArrowUp") dy = step;
+            else if (e.code === "ArrowDown") dy = -step;
+            else if (e.code === "ArrowRight") dx = step;
+            else if (e.code === "ArrowLeft") dx = -step;
+            else return;
+            e.preventDefault();
+            e.stopPropagation();
+            const next = points.slice();
+            const pinnedEnd = edit === "pinned" && (k === 0 || k === points.length - 1);
+            next[k] = clampAt(next, k, [pinnedEnd ? x : x + dx, y + dy]);
+            onChange(next);
+          }}
+        />
       ))}
     </svg>
   );

@@ -161,7 +161,25 @@ def profile_name(blob):
 
 # what each color space's profile is called
 SPACE_NAME = {'srgb': 'srgb', 'adobergb': 'adobe', 'displayp3': 'p3', 'prophoto': 'prophoto'}
-EXT = {'jpeg': 'jpg', 'png': 'png', 'tiff': 'tif', 'webp': 'webp', 'jxl': 'jxl'}
+EXT = {'jpeg': 'jpg', 'png': 'png', 'tiff': 'tif', 'webp': 'webp', 'jxl': 'jxl', 'avif': 'avif', 'heif': 'heic',
+       'exr': 'exr'}
+
+
+def _tool_depth(tool, pattern, path, scale=lambda v: v):
+    """The depth a format's own info tool reports; None when the tool is missing."""
+    if not shutil.which(tool[0]):
+        return None
+    m = re.search(pattern, subprocess.run([*tool, str(path)], capture_output=True, text=True).stdout)
+    return scale(m.group(1)) if m else -1
+
+
+# the coded bit depth of formats ImageMagick widens on reading: AVIF and HEIF
+# at 10 and 12 bit, OpenEXR's half (16) and full (32) float
+CODED_DEPTH = {
+    'avif': lambda p: _tool_depth(['avifdec', '--info'], r'Bit Depth\s*:\s*(\d+)', p, int),
+    'heif': lambda p: _tool_depth(['heif-info'], r'bit depth:\s*(\d+)', p, int),
+    'exr': lambda p: _tool_depth(['exrheader'], r'\b(16|32)-bit floating-point', p, int),
+}
 
 
 def expected_fit(w, h, edge):
@@ -229,6 +247,8 @@ class Run:
         cases += [('png', {'bpp': b}, b) for b in (8, 16)]
         cases += [('tiff', {'bpp': b}, b) for b in (8, 16)]
         cases += [('jxl', {'quality': 90, 'bpp': b}, b) for b in (8, 10, 12, 16)]
+        cases += [(f, {'quality': 90, 'bpp': b}, b) for f in ('avif', 'heif') for b in (8, 10, 12)]
+        cases += [('exr', {'bpp': b}, b) for b in (16, 32)]
         for fmt, extra, depth in cases:
             name = f'{label} {fmt}{" " + str(extra["bpp"]) + "-bit" if "bpp" in extra else ""}'
             out = self.export(imgid, fmt, name.replace(' ', '-'), long_edge=edge, **extra)
@@ -237,7 +257,14 @@ class Run:
                 continue
             self.r.check(got[:2] == exp, f'{name} size', f'asked {exp[0]}x{exp[1]}, file is {got[0]}x{got[1]}')
             # ImageMagick reports a TIFF or PNG by its sample size, JPEG XL by the bit depth it is told
-            self.r.check(got[2] == depth, f'{name} depth', f'asked {depth}-bit, file is {got[2]}-bit')
+            if fmt in CODED_DEPTH:
+                coded = CODED_DEPTH[fmt](out)
+                if coded is None:
+                    self.r.skip(f'{name} depth ({fmt} info tool missing)')
+                else:
+                    self.r.check(coded == depth, f'{name} depth', f'asked {depth}-bit, file is {coded}-bit')
+            else:
+                self.r.check(got[2] == depth, f'{name} depth', f'asked {depth}-bit, file is {got[2]}-bit')
             if fmt == 'jxl' and self.has_jxlinfo:
                 info = run('jxlinfo', str(out)).stdout
                 m = re.search(r'(\d+)-bit', info)

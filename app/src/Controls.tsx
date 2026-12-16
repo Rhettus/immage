@@ -259,12 +259,38 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  setEditing(false);
                }} />
       ) : (
-        // double-click the number to type one
-        <span className="value" title={t("fields.control.typeValue")}
-              onDoubleClick={() => { if (!disabled) setEditing(true); }}>{c.format(value)}</span>
+        // double-click or press Enter/Space on the readout to type a value; Backspace/Delete resets
+        <span className="value" role="button" tabIndex={disabled ? -1 : 0}
+              aria-label={`${fieldText(c.label)}: ${c.format(value)}`}
+              title={t("fields.control.typeValue")}
+              onDoubleClick={() => { if (!disabled) setEditing(true); }}
+              onKeyDown={(e) => {
+                if (disabled) return;
+                if (e.code === "Enter" || e.code === "Space") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setEditing(true);
+                } else if (e.code === "Backspace" || e.code === "Delete") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  reset();
+                }
+              }}>{c.format(value)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
              onContextMenu={(e) => e.preventDefault()}
+             onKeyDown={(e) => {
+               if (disabled) return;
+               if (e.code === "Backspace" || e.code === "Delete") {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 reset();
+               } else if (e.code === "Enter") {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 setEditing(true);
+               }
+             }}
              style={track ? { ["--track" as string]: track } : undefined}
              className={track ? "custom-track" : ""}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}
