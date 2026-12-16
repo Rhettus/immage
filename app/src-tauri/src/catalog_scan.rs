@@ -120,29 +120,36 @@ pub(crate) fn classify_error(e: &std::io::Error) -> FsError {
 /// The real file system under a source root.
 pub struct RealFs {
     pub root: PathBuf,
+    /// True when `root` sits on a network mount (where kernel calls can hang indefinitely).
+    pub(crate) network: bool,
     /// Listings still running after their deadline passed.
     stuck: Arc<AtomicUsize>,
 }
 
 impl RealFs {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, stuck: Arc::new(AtomicUsize::new(0)) }
+        let network = crate::volumes::on_network(&root);
+        Self { root, network, stuck: Arc::new(AtomicUsize::new(0)) }
     }
 
     /// Runs `f` on a helper thread with a deadline. The helper of a call that
     /// times out goes on until the kernel returns it; at most
     /// [`STUCK_LISTINGS_CAP`] such helpers are ever allowed to pile up.
     pub(crate) fn within<T: Send + 'static>(&self, wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Result<T, FsError> {
-        if self.stuck.load(Ordering::Relaxed) >= STUCK_LISTINGS_CAP {
+        const RUNNING: u8 = 0;
+        const FINISHED: u8 = 1;
+        const TIMED_OUT: u8 = 2;
+
+        if self.stuck.load(Ordering::Acquire) >= STUCK_LISTINGS_CAP {
             return Err(FsError::Timeout);
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let (stuck, flag) = (self.stuck.clone(), timed_out.clone());
+        let state = Arc::new(std::sync::atomic::AtomicU8::new(RUNNING));
+        let (stuck, st) = (self.stuck.clone(), state.clone());
         let spawned = std::thread::Builder::new().name("catalog-list".into()).spawn(move || {
-            let out = f();
-            if flag.load(Ordering::SeqCst) {
-                stuck.fetch_sub(1, Ordering::SeqCst);
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            if st.swap(FINISHED, Ordering::AcqRel) == TIMED_OUT {
+                stuck.fetch_sub(1, Ordering::AcqRel);
             }
             let _ = tx.send(out);
         });
@@ -150,11 +157,16 @@ impl RealFs {
             return Err(FsError::Io("cannot start a listing thread".into()));
         }
         match rx.recv_timeout(wait) {
-            Ok(v) => Ok(v),
-            Err(_) => {
-                self.stuck.fetch_add(1, Ordering::SeqCst);
-                timed_out.store(true, Ordering::SeqCst);
-                // it may have returned between the timeout and the flag
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(_)) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err(FsError::Io("listing helper panicked".into()))
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // Only count as stuck if the helper has not already finished; if it finishes
+                // later, its `swap(FINISHED)` sees `TIMED_OUT` and decrements `stuck`.
+                if state.swap(TIMED_OUT, Ordering::AcqRel) == RUNNING {
+                    self.stuck.fetch_add(1, Ordering::AcqRel);
+                }
                 Err(FsError::Timeout)
             }
         }

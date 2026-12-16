@@ -117,6 +117,9 @@ fn pread(path: &std::path::Path, offset: u64, len: usize) -> std::io::Result<Vec
 impl MetaFs for RealFs {
     fn read_at(&self, rel: &str, offset: u64, len: usize, deadline: Duration) -> Result<Vec<u8>, FsError> {
         let path: PathBuf = self.root.join(rel);
+        if !self.network {
+            return pread(&path, offset, len).map_err(|e| classify_error(&e));
+        }
         self.within(deadline, move || pread(&path, offset, len).map_err(|e| classify_error(&e)))?
     }
 }
