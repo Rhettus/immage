@@ -32,7 +32,10 @@ registerHooks({
   },
 });
 
-const { batchText, batchLens, batchRating, batchLabels, batchStarMeta } = await import("../app/src/metaBatch.ts");
+const {
+  batchText, batchLens, batchRating, batchLabels, batchStarMeta,
+  shouldConfirmBatchMetadata, SKIP_BATCH_METADATA_CONFIRMATION_KEY,
+} = await import("../app/src/metaBatch.ts");
 
 const photo = (metadata, extra = {}) => ({ rating: 0, rejected: false, labels: 0, metadata, exif: { lens: "" }, ...extra });
 const detected = (lens) => lens ?? "";
@@ -70,4 +73,15 @@ test("a star sets all, or clears when all already show it", () => {
 
 test("a label counts only when every photo has it", () => {
   assert.equal(batchLabels([photo({}, { labels: 3 }), photo({}, { labels: 2 })]), 2);
+});
+
+test("batch metadata confirmation asks only for multiple photos unless skipped", () => {
+  assert.equal(SKIP_BATCH_METADATA_CONFIRMATION_KEY, "immage.skipBatchMetadataConfirmation");
+  assert.equal(shouldConfirmBatchMetadata(0, null), false);
+  assert.equal(shouldConfirmBatchMetadata(1, null), false);
+  assert.equal(shouldConfirmBatchMetadata(2, null), true);
+  assert.equal(shouldConfirmBatchMetadata(2, undefined), true);
+  assert.equal(shouldConfirmBatchMetadata(2, "0"), true);
+  assert.equal(shouldConfirmBatchMetadata(2, "1"), false);
+  assert.equal(shouldConfirmBatchMetadata(5, "1"), false);
 });

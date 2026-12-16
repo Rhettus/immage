@@ -173,6 +173,17 @@ async function valueFor(t, title, label, expected) {
 
 const mixedPlaceholder = (t, label) => t.driver.observe(s => document.querySelector(s)?.placeholder ?? null, FIELD(label));
 const banner = t => t.driver.observe(() => document.querySelector('.metadata .meta-batch')?.textContent.trim() ?? null);
+const BATCH_DIALOG = 'dialog.batch-metadata-dialog[open]';
+async function confirmBatchDialog(t, { action = 'Apply', skipConfirmation = false } = {}) {
+  await until(() => present(t, BATCH_DIALOG), 'Batch metadata confirmation open');
+  if (skipConfirmation) {
+    const check = `${BATCH_DIALOG} input[type="checkbox"]`;
+    await click(t, check);
+    await until(async () => (await t.driver.observe(inspect, check))?.checked === true, "Don't ask again ticked");
+  }
+  await textButton(t, BATCH_DIALOG, action);
+  await until(async () => !await present(t, BATCH_DIALOG), 'Batch metadata confirmation closed');
+}
 
 export async function batchMetadata(t) {
   if (!t.fixtureDir) throw new Blocked('no fixture folder');
@@ -183,18 +194,30 @@ export async function batchMetadata(t) {
   const caption0 = await valueFor(t, c, 'Caption');
   assert.equal(await banner(t), null, 'one photo selected shows no Editing line');
 
-  // two photos selected: every text field writes to both on Enter or on blur, no Apply button
+  // two photos selected: text and lens fields confirm first, then write to both on Enter or blur, no Apply button
   await selectPair(t, a, b);
   await enabledField(t, 'Caption');
+  const batchCaption0 = await fieldValue(t, 'Caption');
   await until(async () => await banner(t) === 'Editing 2 photos', 'the Editing 2 photos line');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.metadata .meta-text-control .btn').length), 0, 'no Apply to selected button');
+
+  // canceling the confirmation reverts the input without writing
+  await replaceText(t, 'Caption', 'Canceled caption');
+  await t.driver.keys(ENTER);
+  await confirmBatchDialog(t, { action: 'Cancel' });
+  await until(async () => await fieldValue(t, 'Caption') === batchCaption0, 'Cancel reverts Caption');
+
+  // confirming applies the change; checking "Don't ask again" skips subsequent confirmations
   await replaceText(t, 'Caption', 'Batch caption');
   await t.driver.keys(ENTER);
+  await confirmBatchDialog(t, { action: 'Apply' });
   await replaceText(t, 'Title', 'Batch title');
   await click(t, FIELD('Creator')); // clicking away commits the Title
+  await confirmBatchDialog(t, { action: 'Apply', skipConfirmation: true });
   await t.evidence('batch-metadata-title-blur');
   await replaceText(t, 'Lens', 'Batch Lens 35mm');
   await t.driver.keys(ENTER);
+  assert.equal(await present(t, BATCH_DIALOG), false, "Don't ask again suppresses later confirmations");
   await pause(1500);
 
   // each edited photo shows all three; the third shows none

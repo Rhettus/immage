@@ -4593,7 +4593,7 @@ export default function App() {
         return;
       }
     }
-    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
+    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
     const last = lastKeyActionRef.current;
     if (last && last.id === id && performance.now() - last.t < 150) return;

@@ -42,3 +42,10 @@ export const batchLabels = (photos: Photo[]): number => photos.reduce((m, p) => 
 // the change a click on star `n` makes: the star again clears when all show it
 export const batchStarMeta = (photos: Photo[], n: number): { rating: number; rejected: false } =>
   ({ rating: batchRating(photos) === n ? 0 : n, rejected: false });
+
+export const SKIP_BATCH_METADATA_CONFIRMATION_KEY = "immage.skipBatchMetadataConfirmation";
+
+// whether committing a text or lens edit for `count` selected photos should
+// ask for confirmation first
+export const shouldConfirmBatchMetadata = (count: number, skipSetting: string | null | undefined): boolean =>
+  count > 1 && skipSetting !== "1";

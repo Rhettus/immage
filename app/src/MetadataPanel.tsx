@@ -10,7 +10,9 @@ import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
 import { LABEL_COLORS, isVideo, usableLensLabel, type Exif, type ImageEntry } from "./library";
 import { shownRating, starMeta } from "./starRating";
-import { batchLabels, batchLens, batchRating, batchStarMeta, batchText, type Shown } from "./metaBatch";
+import { batchLabels, batchLens, batchRating, batchStarMeta, batchText, shouldConfirmBatchMetadata, SKIP_BATCH_METADATA_CONFIRMATION_KEY, type Shown } from "./metaBatch";
+import { BatchMetadataDialog } from "./BatchMetadataDialog";
+import { settings } from "./settings";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 
@@ -72,17 +74,38 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
   open: boolean;
   onToggle: (alt: boolean) => void;
 }) {
+  const many = batch.length > 1 && !!onBatchText;
+  const batchIdentity = many ? batch.map((photo) => photo.imgid).join(",") : "";
+  const [pendingBatch, setPendingBatch] = useState<{ field: keyof TextFields; label: string; value: string; count: number } | null>(null);
+  const [revertTick, setRevertTick] = useState(0);
+  useEffect(() => { setPendingBatch(null); }, [batchIdentity, many]);
   if (!image) return null;
   const video = isVideo(image);
   const e = image.exif as FullExif;
   const lensLabel = t("dialogs.metadata.exif.lens");
   const detectedLens = usableLensLabel(e.lens);
-  const many = batch.length > 1 && !!onBatchText;
   const shownText = (field: keyof TextFields): Shown => many ? batchText(batch, field) : { value: text?.[field] ?? "", mixed: false };
   const lens: Shown = many ? batchLens(batch, usableLensLabel) : { value: text?.lens_override || detectedLens, mixed: false };
   const lensValue = lens.value;
-  const batchIdentity = many ? batch.map((photo) => photo.imgid).join(",") : "";
-  const commitText = (field: keyof TextFields, value: string) => (many ? onBatchText!(field, value) : onText(field, value));
+  const commitText = (field: keyof TextFields, label: string, value: string) => {
+    if (!many) { onText(field, value); return; }
+    if (shouldConfirmBatchMetadata(batch.length, settings.get(SKIP_BATCH_METADATA_CONFIRMATION_KEY))) {
+      setPendingBatch({ field, label, value, count: batch.length });
+      return;
+    }
+    void onBatchText!(field, value);
+  };
+  const cancelBatch = () => {
+    setPendingBatch(null);
+    setRevertTick((n) => n + 1);
+  };
+  const confirmBatch = (skipConfirmation: boolean) => {
+    if (!pendingBatch) return;
+    const { field, value } = pendingBatch;
+    setPendingBatch(null);
+    if (skipConfirmation) settings.set(SKIP_BATCH_METADATA_CONFIRMATION_KEY, "1");
+    void onBatchText?.(field, value);
+  };
   const stars = many ? batchRating(batch) : shownRating(image);
   const labels = many ? batchLabels(batch) : image.labels;
   const folder = image.path.slice(0, image.path.length - image.filename.length - 1);
@@ -112,7 +135,6 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
       <PanelHead title={t("dialogs.metadata.title")} open={open} onToggle={onToggle} />
       <Collapse open={open}>
         <>
-        {many && <div className="meta-batch">{t("dialogs.metadata.editingMany", { n: batch.length, count: formatNumber(batch.length) })}</div>}
         <div className="meta-grid">
           <span className="k">{t("dialogs.metadata.fileName")}</span><span className="v" title={image.filename}>{image.filename}</span>
           <span className="k">{t("dialogs.metadata.folder")}</span><span className="v" title={folder}>{baseName(folder)}</span>
@@ -121,13 +143,15 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
             {!video && image.imgid > 0 ? <button className="tool" onClick={onCaptureTime}
               title={t("dialogs.metadata.adjustCaptureTimeHint")} aria-label={t("dialogs.metadata.adjustCaptureTime")}><Pencil size={13} /></button> : null}
           </span>
+          {many && <div className="meta-batch" role="status">{t("dialogs.metadata.editingMany", { n: batch.length, count: formatNumber(batch.length) })}</div>}
           {!video && EDITABLE.map(([field, label]) => {
             const shown = shownText(field);
             return <TextRow key={`${image.imgid}-${field}${batchIdentity}`} label={label} value={shown.value} mixed={shown.mixed}
-                            disabled={!text} onCommit={(v) => commitText(field, v)} />;
+                            disabled={!text} resetToken={revertTick} onCommit={(v) => commitText(field, label, v)} />;
           })}
           {editableLens && <TextRow key={`${image.imgid}-lens-override${batchIdentity}`} label={lensLabel}
-            value={lensValue} mixed={lens.mixed} disabled={!text} trim onCommit={(v) => commitText("lens_override", v)} />}
+            value={lensValue} mixed={lens.mixed} disabled={!text} trim resetToken={revertTick}
+            onCommit={(v) => commitText("lens_override", lensLabel, v)} />}
           <span className="k">{t("dialogs.metadata.rating")}</span>
           <span className="v stars-edit">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -149,6 +173,8 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
           ))}
         </div>
         {!video && <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved} />}
+        {pendingBatch && <BatchMetadataDialog fieldLabel={pendingBatch.label} value={pendingBatch.value}
+          count={pendingBatch.count} onClose={cancelBatch} onConfirm={confirmBatch} />}
         </>
       </Collapse>
     </div>
@@ -163,20 +189,20 @@ const Row = ({ k, v }: { k: string; v: string }) => (
 // the text was changed; a field that differs between several photos starts
 // empty ("Mixed") and so writes nothing until typed in. Escape restores the
 // stored value
-function TextRow({ label, value, mixed, disabled, trim, onCommit }: {
-  label: string; value: string; mixed: boolean; disabled: boolean; trim?: boolean; onCommit: (v: string) => void;
+function TextRow({ label, value, mixed, disabled, trim, resetToken, onCommit }: {
+  label: string; value: string; mixed: boolean; disabled: boolean; trim?: boolean; resetToken?: number; onCommit: (v: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const canceled = useRef(false);
   const dirty = useRef(false);
-  useEffect(() => { setDraft(value); dirty.current = false; }, [value]);
+  useEffect(() => { setDraft(value); dirty.current = false; }, [value, resetToken]);
   const commit = () => {
     if (canceled.current) { canceled.current = false; return; }
     if (!dirty.current) return;
     dirty.current = false;
     const next = trim ? draft.trim() : draft;
     if (next !== value) onCommit(next);
-    setDraft(next || value);
+    setDraft(trim ? (next || value) : next);
   };
   return (
     <>
@@ -185,7 +211,10 @@ function TextRow({ label, value, mixed, disabled, trim, onCommit }: {
              placeholder={mixed ? t("dialogs.metadata.mixed") : undefined}
              onChange={(e) => { dirty.current = true; setDraft(e.target.value); }} onBlur={commit}
              onKeyDown={(e) => {
-               if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
+               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                 e.preventDefault();
+                 (e.target as HTMLInputElement).blur();
+               }
                if (e.key === "Escape") {
                  canceled.current = true;
                  dirty.current = false;

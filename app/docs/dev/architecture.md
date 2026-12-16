@@ -244,6 +244,7 @@ and one undo after Done.
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
 | [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
+| [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx) | The confirmation before applying or clearing a text or lens field across several selected photos (`BatchMetadataDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation` (`immage.skipBatchMetadataConfirmation`). Mounted by MetadataPanel.tsx from `pendingBatch`. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
 | [advancedJump.ts](../../src/advancedJump.ts) | Command+click (macOS) or Ctrl+click (Windows/Linux) jump from Simple sliders in Adjustments (`PanelView`) and Masks (`MasksPanel`) to Advanced module cards (`AdvancedGroup` / `AdvancedMaskCards`), resolving the target group and operation instance when present. |
 | [advancedSearch.ts](../../src/advancedSearch.ts) | Advanced mode's module search, pure: `searchModules(layouts, groups, query)` returns `SearchHit`s, matching a module's title or the label of one of its settings (`SEARCH_MIN` characters, at most `SEARCH_LIMIT` hits). Called by AdvancedPanel.tsx; the layout table and group order arrive as arguments. |
@@ -1348,8 +1349,13 @@ engine `library_capture_times`, which checks expected times before writing sidec
 
 In the Library grid, App passes MetadataPanel the selected local photos as
 `batch` (more than one; none when a video is selected). Every text field then
+prompts through [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx)
+(unless `immage.skipBatchMetadataConfirmation` is set via
+`shouldConfirmBatchMetadata` in [metaBatch.ts](../../src/metaBatch.ts)) and
 commits through `onBatchText` on Enter or blur, but only when the user changed
-the text (a dirty flag in `TextRow`), so an untouched field never writes. The
+the text (a dirty flag in `TextRow`), so an untouched field never writes. Canceling
+the dialog drops the pending edit and bumps `revertTick` so the input reverts
+without writing. The
 shown values come from [metaBatch.ts](../../src/metaBatch.ts): `batchText` and
 `batchLens` return the shared value or an empty "Mixed" field; `batchRating`,
 `batchLabels` and `batchStarMeta` do the same for stars and labels. Stars and

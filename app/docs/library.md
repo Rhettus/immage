@@ -671,10 +671,13 @@ Set the same title, caption, copyright, creator, lens name, rating or color
 label on several local photos at once.
 
 1. In the Library grid, select local photos and open the **Metadata** card.
-   The card shows **Editing N photos** at the top.
-2. Type in a field, then press Enter or click away. The text is saved to every
-   selected photo. Esc puts back what was there.
-3. Click a star or a color label to set it on every selected photo. A star
+   The card shows a highlighted **Editing N photos** notice above **Title**.
+2. Type in a text or **Lens** field, then press Enter or click away. Esc puts
+   back what was there.
+3. Confirm the change in the dialog to save it to every selected photo, or
+   select **Cancel** to put back the previous value. Select **Don't ask again**
+   to apply future batch text and lens edits without prompting.
+4. Click a star or a color label to set it on every selected photo. A star
    that every selected photo already shows clears the rating. A color label
    that every selected photo has is removed from all of them; otherwise it is
    added to all of them.
@@ -691,8 +694,8 @@ Give a manual lens a name or correct the name that appears in exported JPEGs.
 1. In the Library grid, select one or more local photos and open the
    **Metadata** card.
 2. Enter the lens name in **Lens**, then press Enter or click away. With
-   several photos selected, the name is saved to all of them. Clear the field
-   to restore the detected name, if available.
+   several photos selected, confirm the dialog to save the name to all of
+   them. Clear the field to restore the detected name, if available.
 3. Export a JPEG with **Camera and lens** enabled to include the name.
 
 Immage saves your entry to the XMP sidecar. Lens Corrections continues to use
