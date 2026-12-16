@@ -73,6 +73,15 @@ static int _geometry(const lfLens *lens)
   }
 }
 
+// whether Lensfun will use the lens on a camera of crop factor `crop`: its
+// FindLenses() drops a profile measured on a smaller sensor than the camera's
+// (lfDatabase::MatchScore, 0.3.x: camera crop < lens crop x 0.96), as it does
+// not cover the corners. A lens with no such profile corrects nothing there
+static gboolean _covers(const lfLens *lens, float crop)
+{
+  return !(crop < lens->CropFactor * 0.96f);
+}
+
 unsigned lenses_hash(const char *model)
 {
   unsigned h = 2166136261u;
@@ -154,16 +163,19 @@ void lenses_list(const char *cam_maker, const char *cam_model, float exif_crop, 
   {
     for(int i = 0; found[i]; i++) cb(lf_mlstr_get(found[i]->Maker), found[i]->Model, TRUE, user);
     lf_free(found);
-    // the rest of the database, for the generic camera of the same crop factor
+    // the rest of the database, for the generic camera of the same crop
+    // factor: the lenses with a profile it can use
     const lfLens *const *all = db->GetLenses();
-    for(int i = 0; generic && all && all[i]; i++) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, FALSE, user);
+    for(int i = 0; generic && all && all[i]; i++)
+      if(_covers(all[i], gcrop)) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, FALSE, user);
   }
   else
   {
     // no known camera: without a generic one nothing is corrected, so every
     // lens is only offered for it
     const lfLens *const *all = db->GetLenses();
-    for(int i = 0; all && all[i]; i++) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, !generic, user);
+    for(int i = 0; all && all[i]; i++)
+      if(!generic || _covers(all[i], gcrop)) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, !generic, user);
   }
   dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
 }

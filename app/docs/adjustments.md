@@ -498,9 +498,13 @@ used on an adapter.
 4. Choose **Auto** to go back to the lens matched from the file.
 
 Immage uses the profile with a generic camera of your camera's crop factor.
-A profile measured on a smaller sensor may be less accurate at the corners of
-a larger sensor. If lensfun has no generic camera near your crop factor,
-the lens cannot be used this way.
+**Other mounts** lists only lenses with a profile measured on a sensor the
+same size as yours or larger. A profile measured on a smaller sensor does not
+cover the corners of your photo, so lensfun does not apply it. For example, a
+lens measured only on APS-C is not listed for a full-frame photo. When lensfun
+has several profiles for the same lens, Immage lists the lens once and uses
+the profile that best fits your sensor. If lensfun has no generic camera near
+your crop factor, the lens cannot be used this way.
 
 **Hot Pixels** (raws only) replaces pixels much brighter than their
 neighbors, the stuck or hot pixels of long exposures and high ISO, with

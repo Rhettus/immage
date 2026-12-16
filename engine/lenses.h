@@ -20,8 +20,10 @@ typedef void (*lenses_cb)(const char *maker, const char *model, gboolean fits, v
 
 // the lenses that fit the camera (its maker and model as the EXIF names
 // them) with fits TRUE, then, when lenses_generic() has a camera for the
-// photo, every other lens with fits FALSE. A camera not in the database lists
-// every lens: fits TRUE, or FALSE when a generic camera is available
+// photo, every other lens with a profile measured on a sensor at least as
+// large as the photo's, with fits FALSE. A camera not in the database lists
+// every lens: fits TRUE, or, when a generic camera is available, those same
+// lenses with fits FALSE
 void lenses_list(const char *cam_maker, const char *cam_model, float exif_crop, lenses_cb cb, void *user);
 
 // the Lensfun "Generic" camera nearest the photo's crop factor (the database
