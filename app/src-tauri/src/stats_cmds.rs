@@ -413,6 +413,7 @@ pub fn grid_entries(
     ids: &[String],
     resolve: &dyn Fn(i64) -> Option<crate::library_ids::Photo>,
     index: Option<&Index>,
+    accel_root: Option<&Path>,
 ) -> Result<Vec<LibraryImage>, String> {
     if ids.len() > GRID_CAP {
         return Err(format!("Too many photos for the grid ({} > {GRID_CAP})", ids.len()));
@@ -443,6 +444,9 @@ pub fn grid_entries(
                 None => index_image(index?, rows.get(photo.path.as_str())?)?,
             };
             image.imgid = *id;
+            if accel_root.is_some_and(|root| Path::new(&image.path).starts_with(root)) {
+                image.morfphoto_preview = Some(true);
+            }
             Some(image)
         })
         .collect())
@@ -516,8 +520,15 @@ pub async fn stats_grid_entries(app: AppHandle, ids: Vec<String>) -> Result<Vec<
         let state = app.state::<AppState>();
         let cache = state.search_cache.clone();
         let tagged = state.tagged.clone();
+        let accel_root = crate::morf_photo::load(&state.runtime).local_copy_root();
         let built = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.clone();
-        grid_entries(cache.as_deref(), &ids, &|id| tagged.known_photo(id), built.as_ref().map(|b| &b.index))
+        grid_entries(
+            cache.as_deref(),
+            &ids,
+            &|id| tagged.known_photo(id),
+            built.as_ref().map(|b| &b.index),
+            accel_root.as_deref(),
+        )
     })
     .await
     .map_err(|e| e.to_string())?

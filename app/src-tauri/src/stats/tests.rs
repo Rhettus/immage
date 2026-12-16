@@ -932,14 +932,14 @@ fn grid_entries_turn_handles_into_library_rows_in_order() {
         _ => None,
     };
     let ids: Vec<String> = [3, 2, 99, 1, 4].iter().map(|i| handle(*i).to_string()).chain(["junk".to_string()]).collect();
-    let rows = crate::stats_cmds::grid_entries(Some(&cache), &ids, &resolve, None).unwrap();
+    let rows = crate::stats_cmds::grid_entries(Some(&cache), &ids, &resolve, None, None).unwrap();
     // asked order kept; unknown, unparsable, copy and unanalysed handles dropped
     assert_eq!(rows.iter().map(|r| (r.imgid, r.path.as_str(), r.rating)).collect::<Vec<_>>(),
                vec![(handle(2), "/lib/b.jpg", 2), (handle(1), "/lib/a.jpg", 1)]);
     // the 20,000 cap of stats_open_in_grid is the most the grid takes
     let many: Vec<String> = (0..20_001).map(|i| i.to_string()).collect();
-    assert!(crate::stats_cmds::grid_entries(Some(&cache), &many, &resolve, None).is_err());
-    assert!(crate::stats_cmds::grid_entries(Some(&cache), &many[..20_000], &resolve, None).unwrap().is_empty());
+    assert!(crate::stats_cmds::grid_entries(Some(&cache), &many, &resolve, None, None).is_err());
+    assert!(crate::stats_cmds::grid_entries(Some(&cache), &many[..20_000], &resolve, None, None).unwrap().is_empty());
     // a Catalog photo the cache has no row for: its grid row comes from the index
     let cat = |path: &str| Parsed {
         path: path.into(), maker: "Canon".into(), model: "EOS R5".into(), lens: "RF 50mm".into(), serial: String::new(),
@@ -948,11 +948,71 @@ fn grid_entries_turn_handles_into_library_rows_in_order() {
     };
     let index = Index::build(vec![cat("/cat/x.cr3")], &[]);
     let resolve = |id: i64| (id == handle(5)).then(|| Photo { path: "/cat/x.cr3".into(), version: 0 });
-    let rows = crate::stats_cmds::grid_entries(Some(&cache), &[handle(5).to_string()], &resolve, Some(&index)).unwrap();
+    let rows = crate::stats_cmds::grid_entries(Some(&cache), &[handle(5).to_string()], &resolve, Some(&index), None).unwrap();
     assert_eq!(rows.iter().map(|r| (r.imgid, r.filename.as_str(), r.rating, r.labels, r.width)).collect::<Vec<_>>(),
                vec![(handle(5), "x.cr3", 4, 2, 8192)]);
     assert_eq!((rows[0].exif.model.as_str(), rows[0].exif.lens.as_str(), rows[0].exif.datetime.as_str()), ("EOS R5", "RF 50mm", "2023:11:14 22:13:20"));
-    assert!(crate::stats_cmds::grid_entries(None, &[handle(5).to_string()], &resolve, None).unwrap().is_empty());
+    assert!(crate::stats_cmds::grid_entries(None, &[handle(5).to_string()], &resolve, None, None).unwrap().is_empty());
+}
+
+#[test]
+fn grid_entries_mark_accelerator_photos_for_server_thumbnails() {
+    use crate::library_ids::Photo;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = SearchCache::open(&dir.path().join("accel.sqlite")).unwrap();
+    let accel_cached = "/nas/photos/2024/a.jpg";
+    let outside_cached = "/nas/photos2/b.jpg";
+    let accel_indexed = "/nas/photos/2024/c.cr3";
+    let outside_indexed = "/local/d.cr3";
+    let meta_a = full_meta(accel_cached, 5);
+    let meta_b = full_meta(outside_cached, 4);
+    let batch = [accel_cached, outside_cached]
+        .into_iter()
+        .zip([meta_a.as_str(), meta_b.as_str()])
+        .map(|(path, meta)| BatchItem {
+            path,
+            copy_key: "",
+            original: "o",
+            edited: "e",
+            capture_time_ns: None,
+            capture_time_raw: None,
+            timezone_offset_seconds: None,
+            metadata: Some(meta),
+        })
+        .collect::<Vec<_>>();
+    cache.upsert_metadata_batch(&batch).unwrap();
+    let indexed = |path: &str| Parsed { path: path.into(), ..Default::default() };
+    let index = Index::build(vec![indexed(accel_indexed), indexed(outside_indexed)], &[]);
+    let all = [accel_cached, outside_cached, accel_indexed, outside_indexed];
+    let handle = |i: usize| 1_i64 << 40 | (i as i64 + 1);
+    let resolve = |id: i64| {
+        all.iter()
+            .enumerate()
+            .find(|(i, _)| handle(*i) == id)
+            .map(|(_, p)| Photo { path: (*p).into(), version: 0 })
+    };
+    let ids: Vec<String> = (0..all.len()).map(|i| handle(i).to_string()).collect();
+
+    let rows = crate::stats_cmds::grid_entries(
+        Some(&cache),
+        &ids,
+        &resolve,
+        Some(&index),
+        Some(std::path::Path::new("/nas/photos")),
+    )
+    .unwrap();
+    assert_eq!(
+        rows.iter().map(|r| (r.path.as_str(), r.morfphoto_preview)).collect::<Vec<_>>(),
+        vec![
+            (accel_cached, Some(true)),
+            (outside_cached, None),
+            (accel_indexed, Some(true)),
+            (outside_indexed, None),
+        ]
+    );
+
+    let without_accel = crate::stats_cmds::grid_entries(Some(&cache), &ids, &resolve, Some(&index), None).unwrap();
+    assert!(without_accel.iter().all(|r| r.morfphoto_preview.is_none()));
 }
 
 // ---------------------------------------------------------------- ground truth

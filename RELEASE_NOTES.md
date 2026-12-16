@@ -79,6 +79,9 @@ Bug fixes
   **grid view**) or pressing **G** while **Crop** is open now discards any
   unapplied crop and opens Library view instead of doing nothing. Thanks to
   @cjoliprsf (#144).
+- **Statistics:** Opening photos from an Immage Accelerator folder in the grid
+  now uses the Accelerator's thumbnails instead of rendering new ones from the
+  share.
 - On Windows, the Tethering panel no longer flickers when Immage cannot open
   the camera's USB connection.
 
