@@ -1678,6 +1678,7 @@ export default function App() {
   };
   const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number) => {
     try {
+      if (session.current?.imgid === imgid) await session.current.saveForPreview();
       const result = await commands.aiDenoise(path, amount / 100, imgid);
       returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
       return result;
@@ -11639,11 +11640,19 @@ export default function App() {
                                 onRun={(projection, crop) => runPanoMerge(panoMerging, projection, crop)}
                                 onClose={() => setPanoMerging(null)} />}
     {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid}
-      center={viewCenter()} prepare={denoiseModel}
+      center={viewCenter()}
+      prepare={async () => {
+        if (session.current?.imgid === denoising.imgid) await session.current.saveForPreview();
+        await denoiseModel();
+      }}
       onRun={(amount) => runDenoise([denoising], amount)} onClose={() => setDenoising(null)} />}
     {batchDenoise && <DenoiseDialog imgid={batchDenoise.preview.imgid} center={{ u: 0.5, v: 0.5 }}
       batch={{ preview: batchDenoise.preview, count: batchDenoise.photos.length, skipped: batchDenoise.skipped }}
-      prepare={denoiseModel} onRun={(amount) => runDenoise(batchDenoise.photos, amount, true)}
+      prepare={async () => {
+        if (session.current?.imgid === batchDenoise.preview.imgid) await session.current.saveForPreview();
+        await denoiseModel();
+      }}
+      onRun={(amount) => runDenoise(batchDenoise.photos, amount, true)}
       onClose={() => setBatchDenoise(null)} />}
     {negWarning && (
       <div className="modal-backdrop">

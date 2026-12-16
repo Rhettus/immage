@@ -1369,10 +1369,12 @@ static gboolean _denoise_write(const dt_restore_sensor_class_t cls, const dt_ima
 }
 
 // what the user gave the raw, given to the DNG too, as neural_restore.c's
-// _import_image does it, and the raw's edit by darktable's safe paste,
-// which leaves out the modules unsafe to copy (history.h,
-// dt_history_module_skip_copy): rawprepare's levels, demosaic and the like
-static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst)
+// _import_image does it, and the raw's edit: full history (so lens
+// correction, orientation flip, drawn masks and white balance carry over
+// to the same photo's denoised DNG), minus the original sensor-encoding
+// modules that belong to the source raw's pixel layout, then compressed
+// and renumbered so history_end matches the contiguous stack
+static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst, const dt_restore_sensor_class_t cls)
 {
   dt_ratings_apply_on_image(dst, dt_ratings_get(src), FALSE, FALSE, FALSE);
   const int labels = dt_colorlabels_get_labels(src);
@@ -1397,7 +1399,66 @@ static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst)
     g_list_free(imgs);
   }
   dt_tag_free_result(&tags);
-  dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, FALSE, FALSE);
+  dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, TRUE, FALSE);
+
+  dt_lock_image(dst);
+  sqlite3_stmt *stmt;
+  const char *drop = cls == DT_RESTORE_SENSOR_CLASS_BAYER
+    ? "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma')"
+    : "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma', 'demosaic')";
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), drop, -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dst);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+
+  int remaining = 0;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT COUNT(*) FROM main.history WHERE imgid = ?1", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dst);
+  if(sqlite3_step(stmt) == SQLITE_ROW) remaining = sqlite3_column_int(stmt, 0);
+  sqlite3_finalize(stmt);
+  dt_unlock_image(dst);
+
+  if(!remaining)
+  {
+    dt_history_delete_on_image(dst);
+    return;
+  }
+
+  dt_history_compress_on_image(dst);
+
+  dt_lock_image(dst);
+  GArray *nums = g_array_new(FALSE, FALSE, sizeof(int));
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT num FROM main.history WHERE imgid = ?1 ORDER BY num", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dst);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    const int n = sqlite3_column_int(stmt, 0);
+    g_array_append_val(nums, n);
+  }
+  sqlite3_finalize(stmt);
+
+  dt_database_start_transaction(darktable.db);
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "UPDATE main.history SET num = ?3 WHERE imgid = ?1 AND num = ?2", -1, &stmt, NULL);
+  for(guint i = 0; i < nums->len; i++)
+  {
+    const int old_num = g_array_index(nums, int, i);
+    if(old_num == (int)i) continue;
+    sqlite3_reset(stmt);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dst);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, old_num);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 3, (int)i);
+    sqlite3_step(stmt);
+  }
+  sqlite3_finalize(stmt);
+  dt_image_set_history_end(dst, (int)nums->len);
+  dt_database_release_transaction(darktable.db);
+  g_array_free(nums, TRUE);
+  dt_unlock_image(dst);
+
+  dt_history_hash_write_from_history(dst, DT_HISTORY_HASH_CURRENT);
 }
 
 // the requested raw, described and classified, with its model loaded.
@@ -1607,7 +1668,7 @@ static gboolean _denoise_do(_denoise_job_t *job, JsonBuilder *b, char **err)
     *err = g_strdup_printf("cannot import %s", job->out);
     return FALSE;
   }
-  _denoise_inherit(job->snap, newid);
+  _denoise_inherit(job->snap, newid, job->cls);
   if(library_write_sidecar(newid))
   {
     *err = g_strdup("could not write the DNG's XMP sidecar");

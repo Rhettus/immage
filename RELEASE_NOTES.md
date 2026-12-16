@@ -32,6 +32,10 @@ Improvements
 
 Bug fixes
 
+- **AI Denoise:** The denoised DNG now carries over all edits from the RAW,
+  including **Lens Corrections**, orientation flips, drawn masks, and recent
+  adjustments such as Exposure. Before, lens corrections and flips were
+  omitted and some edits could be lost when saving or reopening the DNG.
 - **AI Denoise:** The denoised DNG of an Olympus, OM System or Fujifilm RAW,
   or of a DNG, now keeps the lens correction recorded in the file. Before,
   **Embedded metadata** in **Lens Corrections** found no data in the DNG,
