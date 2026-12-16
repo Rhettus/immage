@@ -983,7 +983,7 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 }
 .meta-text-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .meta-text-control input.field { inline-size: 100%; box-sizing: border-box; }
-.meta-text-control .btn { align-self: flex-end; max-inline-size: 100%; white-space: normal; }
+.meta-batch { color: var(--text-2); font-size: 12px; padding-block: 2px 6px; }
 .meta-grid input.field:focus { border-color: var(--focus, #555); background: var(--ui-inset-2c2c2c, #2c2c2c); }
 .stars-edit, .labels-edit { display: flex; align-items: center; gap: 2px; }
 

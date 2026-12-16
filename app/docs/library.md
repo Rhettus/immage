@@ -665,16 +665,24 @@ The **Metadata** card shows the open photo's:
 - what the camera recorded: capture date, dimensions, focal length,
   aperture, shutter speed, ISO, exposure bias, flash, lens, camera and more
 
-### Apply a caption to selected photos
+### Edit metadata for several photos
 
-Set the same caption on several local photos in the Library.
+Set the same title, caption, copyright, creator, lens name, rating or color
+label on several local photos at once.
 
 1. In the Library grid, select local photos and open the **Metadata** card.
-2. Type the caption in **Caption**, then choose **Apply to selected** or press
-   Enter. The button shows how many photos are selected for the action. The
-   action includes the photo shown in the Metadata card, even when its caption
-   already matches. Leaving the field without applying does not change the
-   selection.
+   The card shows **Editing N photos** at the top.
+2. Type in a field, then press Enter or click away. The text is saved to every
+   selected photo. Esc puts back what was there.
+3. Click a star or a color label to set it on every selected photo. A star
+   that every selected photo already shows clears the rating. A color label
+   that every selected photo has is removed from all of them; otherwise it is
+   added to all of them.
+
+If the selected photos have different values in a field, the field is empty
+and shows **Mixed**. Leaving the field unchanged keeps each photo's own value.
+Type in the field to replace every photo's value. The stars and labels show
+only what all selected photos share.
 
 ### Name a lens for JPEG export
 
@@ -682,9 +690,9 @@ Give a manual lens a name or correct the name that appears in exported JPEGs.
 
 1. In the Library grid, select one or more local photos and open the
    **Metadata** card.
-2. Enter the lens name in **Lens**, then press Enter or choose
-   **Apply to selected** when it appears. Clear the field and apply to restore
-   the detected name, if available.
+2. Enter the lens name in **Lens**, then press Enter or click away. With
+   several photos selected, the name is saved to all of them. Clear the field
+   to restore the detected name, if available.
 3. Export a JPEG with **Camera and lens** enabled to include the name.
 
 Immage saves your entry to the XMP sidecar. Lens Corrections continues to use

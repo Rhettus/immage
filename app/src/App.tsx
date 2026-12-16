@@ -4825,7 +4825,7 @@ export default function App() {
   // rating, labels, rejection and text fields: the engine writes the sidecar
   // a rating, reject or label for the photos selected in the filmstrip when
   // `from` is one of them, else for `from` alone. a label is a bit, put on
-  // all of them or, when `from` has it, taken off all of them
+  // all of them or, when all of them have it, taken off all of them
   const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>) => {
     // an Immich result keeps Immich's rating until it is opened
     if (!canMark(from)) return;
@@ -4834,7 +4834,7 @@ export default function App() {
       ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [from]).filter(canMark);
     for (const i of targets) {
       if (fields.labels !== undefined) {
-        const bit = fields.labels, on = !(from.labels & bit);
+        const bit = fields.labels, on = !targets.every((photo) => photo.labels & bit);
         void setMeta(i.imgid, { labels: on ? i.labels | bit : i.labels & ~bit });
       } else void setMeta(i.imgid, fields);
     }
@@ -9626,7 +9626,7 @@ export default function App() {
   const gridEntry = grid ? gridActivePhoto(shown, selection, pickAnchor.current) : null;
   const inspectedEntry = gridEntry ?? currentEntry;
   inspectedRef.current = inspectedEntry;
-  // The batch Apply action captures the photos shown as selected in this render.
+  // The photos the Metadata panel edits together, as shown selected in this render.
   const metadataSelection = grid && inspectedEntry && selection.has(inspectedEntry.imgid)
     ? shown.filter((photo) => selection.has(photo.imgid))
     : selection.size <= 1 && inspectedEntry ? [inspectedEntry] : [];
@@ -10190,11 +10190,9 @@ export default function App() {
                         onAmount={changeAmount} />
         <MetadataPanel image={inspectedEntry} text={metaText}
                        editableLens={metadataBatchTargets.length > 0}
-                       captionBatchCount={metadataBatchTargets.length > 1 ? metadataBatchTargets.length : 0}
-                       batchIdentity={metadataBatchTargets.map((photo) => photo.imgid).join(",")}
-                       onApplyCaption={(value) => setMetadataForSelection(metadataBatchTargets, "description", value)}
-                       onLens={metadataBatchTargets.length > 1
-                         ? (value) => setMetadataForSelection(metadataBatchTargets, "lens_override", value) : undefined}
+                       batch={metadataBatchTargets.length > 1 ? metadataBatchTargets : []}
+                       onBatchText={(field, value) => setMetadataForSelection(metadataBatchTargets, field, value)}
+                       onBatchMeta={(fields) => inspectedEntry && rateSelection(inspectedEntry, fields)}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;

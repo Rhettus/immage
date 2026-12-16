@@ -7,6 +7,13 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Metadata:** With several photos selected in the Library, the **Metadata**
+  card now edits all of them. Title, Caption, Copyright, Creator and Lens are
+  saved to every selected photo on Enter or when you click away, and the star
+  rating and color labels apply to all of them. The card says how many photos
+  you are editing. A field whose value differs between the photos shows
+  **Mixed**, and stays untouched unless you type in it. **Apply to selected**
+  is gone. Thanks to @cjoliprsf (#144).
 - **Transform:** A new **Shear** slider in **Manual** slants the photo sideways,
   to fix a skewed scan or a facade that still leans after keystone
   correction. It is also in Crop's Transform controls. Thanks to @cjoliprsf

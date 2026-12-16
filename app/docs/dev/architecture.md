@@ -243,7 +243,7 @@ and one undo after Done.
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
 | [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides. |
-| [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
+| [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
 | [advancedJump.ts](../../src/advancedJump.ts) | Command+click (macOS) or Ctrl+click (Windows/Linux) jump from Simple sliders in Adjustments (`PanelView`) and Masks (`MasksPanel`) to Advanced module cards (`AdvancedGroup` / `AdvancedMaskCards`), resolving the target group and operation instance when present. |
 | [advancedSearch.ts](../../src/advancedSearch.ts) | Advanced mode's module search, pure: `searchModules(layouts, groups, query)` returns `SearchHit`s, matching a module's title or the label of one of its settings (`SEARCH_MIN` characters, at most `SEARCH_LIMIT` hits). Called by AdvancedPanel.tsx; the layout table and group order arrive as arguments. |
@@ -1324,13 +1324,18 @@ engine `library_capture_times`, which checks expected times before writing sidec
 [LocationEditor.tsx](../../src/LocationEditor.tsx) saves GPS through `meta_set`;
 [map_tiles.rs](../../src-tauri/src/map_tiles.rs) supplies the optional map tiles from a seven-day disk cache, with one shared HTTP client, a lock per tile (so a tile asked for twice is fetched once) and at most two downloads at a time.
 
-In the Library grid, MetadataPanel captures the selected local photos when it
-renders the Caption and Lens batch actions. Enter and **Apply to selected** use
-that same target snapshot; blur alone does not submit a batch. App sends one
-`meta_set` per photo, waits with `Promise.allSettled`, and patches only
-successful results in one image-list update. Failures report the number of
-photos not updated. Single-photo edits continue through the existing text
-commit path.
+In the Library grid, App passes MetadataPanel the selected local photos as
+`batch` (more than one; none when a video is selected). Every text field then
+commits through `onBatchText` on Enter or blur, but only when the user changed
+the text (a dirty flag in `TextRow`), so an untouched field never writes. The
+shown values come from [metaBatch.ts](../../src/metaBatch.ts): `batchText` and
+`batchLens` return the shared value or an empty "Mixed" field; `batchRating`,
+`batchLabels` and `batchStarMeta` do the same for stars and labels. Stars and
+labels go through `rateSelection`, the path of the rating keys (a label is set
+on all unless all have it). App sends one `meta_set` per photo, waits with
+`Promise.allSettled`, and patches only successful results in one image-list
+update. Failures report the number of photos not updated. A single selected
+photo continues through the existing text commit path.
 
 Rust `positive_export` (`kind` "negative" or "film") exports a converted
 negative or a film simulation as a losslessly compressed 16-bit float DNG or

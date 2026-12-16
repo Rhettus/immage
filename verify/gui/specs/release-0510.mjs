@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 // 0.51.0 Library features: the grid's Transform submenu (686d1bbb, 1c757362), batch
-// Caption and Lens (511a42c9, f43f7104), the Collections right-click menu (af22be3f)
+// metadata (511a42c9, f43f7104; every text field since #144), the Collections right-click menu (af22be3f)
 // and Crop no longer swallowing the grid's rating keys (20a8009d). The cases run in
 // English, which the isolated profile defaults to. They have not been run yet.
 import assert from 'node:assert/strict';
@@ -171,6 +171,9 @@ async function valueFor(t, title, label, expected) {
   return fieldValue(t, label);
 }
 
+const mixedPlaceholder = (t, label) => t.driver.observe(s => document.querySelector(s)?.placeholder ?? null, FIELD(label));
+const banner = t => t.driver.observe(() => document.querySelector('.metadata .meta-batch')?.textContent.trim() ?? null);
+
 export async function batchMetadata(t) {
   if (!t.fixtureDir) throw new Blocked('no fixture folder');
   await enterGrid(t, 4);
@@ -178,31 +181,47 @@ export async function batchMetadata(t) {
   await openMetadata(t);
   const lens0 = await valueFor(t, c, 'Lens');
   const caption0 = await valueFor(t, c, 'Caption');
+  assert.equal(await banner(t), null, 'one photo selected shows no Editing line');
 
-  // two photos selected: a Caption and a Lens, each applied to both
+  // two photos selected: every text field writes to both on Enter or on blur, no Apply button
   await selectPair(t, a, b);
   await enabledField(t, 'Caption');
-  const applyButtons = await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')].map(e => e.textContent.trim()));
-  assert.deepEqual(applyButtons.filter(x => x === 'Apply to selected (2)'), ['Apply to selected (2)', 'Apply to selected (2)'], 'Caption and Lens each offer Apply to selected (2)');
+  await until(async () => await banner(t) === 'Editing 2 photos', 'the Editing 2 photos line');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.metadata .meta-text-control .btn').length), 0, 'no Apply to selected button');
   await replaceText(t, 'Caption', 'Batch caption');
-  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been applied', 60000);
-  await t.evidence('batch-metadata-caption');
+  await t.driver.keys(ENTER);
+  await replaceText(t, 'Title', 'Batch title');
+  await click(t, FIELD('Creator')); // clicking away commits the Title
+  await t.evidence('batch-metadata-title-blur');
   await replaceText(t, 'Lens', 'Batch Lens 35mm');
   await t.driver.keys(ENTER);
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the lens has been applied', 60000);
-  await t.evidence('batch-metadata-lens');
+  await pause(1500);
 
-  // each applied photo shows both; the third shows neither
+  // each edited photo shows all three; the third shows none
   for (const title of [a, b]) {
     await valueFor(t, title, 'Caption', 'Batch caption');
+    assert.equal(await fieldValue(t, 'Title'), 'Batch title', `${title} shows the Title`);
     assert.equal(await fieldValue(t, 'Lens'), 'Batch Lens 35mm', `${title} shows the Lens name`);
   }
   assert.equal(await valueFor(t, c, 'Caption', caption0), caption0, `${c} keeps its own Caption`);
   assert.equal(await fieldValue(t, 'Lens'), lens0, `${c} keeps its own Lens`);
   await t.evidence('batch-metadata-unselected');
+
+  // differing values show empty with a Mixed placeholder; clicking through them writes nothing
+  await valueFor(t, a, 'Creator');
+  await replaceText(t, 'Creator', 'Creator A');
+  await t.driver.keys(ENTER);
+  await selectPair(t, a, b);
+  await until(async () => await mixedPlaceholder(t, 'Creator') === 'Mixed', 'Creator reads Mixed');
+  assert.equal(await fieldValue(t, 'Creator'), '', 'a mixed field is empty');
+  await click(t, FIELD('Creator'));
+  await click(t, FIELD('Title')); // focus out of the untouched field
+  await pause(1000);
+  assert.equal(await valueFor(t, a, 'Creator', 'Creator A'), 'Creator A', 'an untouched mixed field keeps each photo\'s value');
+  await selectPair(t, a, b);
+  await replaceText(t, 'Creator', 'Creator Both');
+  await t.driver.keys(ENTER);
+  assert.equal(await valueFor(t, b, 'Creator', 'Creator Both'), 'Creator Both', 'typing in a mixed field writes it to both');
 
   // one photo alone: Lens edits commit on Enter, persist across selections, and clearing restores the first value
   await replaceText(t, 'Lens', 'Solo Lens 85mm');
@@ -212,19 +231,14 @@ export async function batchMetadata(t) {
   await replaceText(t, 'Lens', '');
   await t.driver.keys(ENTER);
   await until(async () => await fieldValue(t, 'Lens') === lens0, `clearing the Lens field restores ${JSON.stringify(lens0)}`);
-  await valueFor(t, a, 'Lens', 'Batch Lens 35mm');
-  assert.equal(await valueFor(t, c, 'Lens', lens0), lens0, 'the cleared Lens stays cleared after selecting another photo and back');
 
   // leave the two copies as found
   await selectPair(t, a, b);
-  await replaceText(t, 'Caption', '');
-  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been cleared', 60000);
-  await replaceText(t, 'Lens', '');
-  await t.driver.keys(ENTER);
-  await until(async () => !(await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…'))), 'the lens override has been cleared', 60000);
+  for (const label of ['Caption', 'Title', 'Creator', 'Lens']) {
+    await replaceText(t, label, '');
+    await t.driver.keys(ENTER);
+  }
+  await pause(1500);
   await valueFor(t, a, 'Caption', caption0);
   t.measure({ name: 'batch-metadata', lens0, caption0 });
 }
