@@ -101,6 +101,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     // Publish each folder as it arrives: a slow or unavailable drive must
     // not hold back the children of another folder the user just expanded.
     for (const p of expanded) {
+      if (index.kids(p) !== null) continue;
       void commands.listSubfolders(p).then((list) => {
         if (stale) return;
         setChildren((old) => {

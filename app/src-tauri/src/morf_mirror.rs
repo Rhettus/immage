@@ -232,6 +232,9 @@ pub(crate) struct Mirror {
     stopping: AtomicBool,
     // bumped by a reset; a page fetched under an older value is dropped
     generation: AtomicU64,
+    // bumped whenever mirror rows are written or cleared, so TreeCache can skip
+    // opening SQLite and scanning folder_counts on cache hits
+    revision: AtomicU64,
     quiet: Box<dyn Fn() -> Duration + Send + Sync>,
     // told the changed local directories (and whether there were too many to
     // list) after a page commits; set once by the app
@@ -347,6 +350,7 @@ impl Mirror {
             reset: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
             generation: AtomicU64::new(0),
+            revision: AtomicU64::new(1),
             quiet: Box::new(quiet),
             events: OnceLock::new(),
         }
@@ -386,6 +390,14 @@ impl Mirror {
         self.wake.notify_one();
     }
 
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    fn bump_revision(&self) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
     // Forget, a changed server or server folder, or the Resync button: the sync
     // thread empties the tables (never the file) and syncs again. The flag is
     // set before the generation moves, so a run that sees the new generation
@@ -393,6 +405,7 @@ impl Mirror {
     pub(crate) fn request_reset(&self) {
         self.reset.store(true, Ordering::Release);
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.bump_revision();
         // nothing of ours outlives the catalog it was laid over
         self.with_overrides(Overrides::clear);
         self.kick();
@@ -545,6 +558,7 @@ impl Mirror {
                 self.record_failure(w, fail);
                 return;
             }
+            self.bump_revision();
             self.load_summary(&w.conn);
             self.with_state(|s| {
                 s.done = 0;
@@ -751,6 +765,7 @@ impl Mirror {
             meta_set(&tx, "catalog_id", catalog_id)?;
             write_identity(&tx, config)?;
             tx.commit()?;
+            self.bump_revision();
             self.with_overrides(Overrides::clear);
             self.load_summary(&w.conn);
         }
@@ -850,6 +865,7 @@ impl Mirror {
             return Err(Fail::Aborted);
         }
         tx.commit()?;
+        self.bump_revision();
         // the page is committed: what the server now says can retire our changes
         let paths: Vec<&str> = items.iter().map(|i| i.path.as_str()).collect();
         self.expire_for(conn, &paths, Instant::now());
@@ -875,6 +891,7 @@ impl Mirror {
             meta_set(&tx, "catalog_id", "snapshot")?;
             write_identity(&tx, config)?;
             tx.commit()?;
+            self.bump_revision();
             self.with_overrides(Overrides::clear);
             self.load_summary(&w.conn);
         }
@@ -944,6 +961,7 @@ impl Mirror {
                 return Err(Fail::Aborted);
             }
             tx.commit()?;
+            self.bump_revision();
             seen += count;
             self.set_syncing(seen as u64, total.unwrap_or(0) as u64);
             self.load_summary(&w.conn);
@@ -978,6 +996,7 @@ impl Mirror {
             return Err(Fail::Aborted);
         }
         tx.commit()?;
+        self.bump_revision();
         // a whole listing is in: every change of ours can be checked against it
         let paths: Vec<String> = self.with_overrides(|o| o.paths().into_iter().map(str::to_owned).collect());
         let paths: Vec<&str> = paths.iter().map(String::as_str).collect();

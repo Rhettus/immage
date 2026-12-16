@@ -475,6 +475,10 @@ impl CatalogDb {
     /// a running app. A database that needs migrating is refused.
     pub fn reader(path: &Path) -> Result<Connection, CatalogError> {
         refuse_network(path)?;
+        Self::open_readonly(path)
+    }
+
+    fn open_readonly(path: &Path) -> Result<Connection, CatalogError> {
         if !path.exists() {
             return Err(CatalogError::Other(format!("No catalog at {}", path.display())));
         }
@@ -490,8 +494,9 @@ impl CatalogDb {
         Ok(conn)
     }
 
+    /// Read-only connection to an already-opened local catalog (path was validated on `open`).
     pub fn read(&self) -> Result<Connection, CatalogError> {
-        Self::reader(&self.path)
+        Self::open_readonly(&self.path)
     }
 
     fn sender(&self) -> Result<SyncSender<Msg>, String> {

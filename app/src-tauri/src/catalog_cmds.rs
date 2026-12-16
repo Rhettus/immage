@@ -20,6 +20,7 @@ use crate::catalog_sources::{
 use crate::typed_catalog::*;
 use crate::AppState;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -46,21 +47,41 @@ struct Catalog {
     db: Arc<CatalogDb>,
     scans: Mutex<Vec<Active>>,
     metas: Mutex<Vec<ActiveMeta>>,
+    /// Cached source_id of the Accelerator source (0 when none), so `catalog_tree_children`
+    /// can dispatch without opening SQLite or querying `sources` on cache hits.
+    accel_source_id: AtomicI64,
 }
 
 static CATALOG: OnceLock<Result<Arc<Catalog>, String>> = OnceLock::new();
 
+fn lookup_accel_source_id(db: &CatalogDb) -> i64 {
+    db.read()
+        .ok()
+        .and_then(|c| {
+            c.query_row(
+                "SELECT id FROM sources WHERE kind=?1 LIMIT 1",
+                rusqlite::params![crate::catalog_container::KIND],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()
+        })
+        .unwrap_or(0)
+}
 
 fn catalog(app: &AppHandle) -> Result<Arc<Catalog>, String> {
     CATALOG
         .get_or_init(|| {
             let runtime = app.state::<AppState>().runtime.clone();
             CatalogDb::open(&runtime.join(FILE))
-                .map(|db| Arc::new(Catalog {
-                    db: Arc::new(db),
-                    scans: Mutex::new(Vec::new()),
-                    metas: Mutex::new(Vec::new()),
-                }))
+                .map(|db| {
+                    let accel_id = lookup_accel_source_id(&db);
+                    Arc::new(Catalog {
+                        db: Arc::new(db),
+                        scans: Mutex::new(Vec::new()),
+                        metas: Mutex::new(Vec::new()),
+                        accel_source_id: AtomicI64::new(accel_id),
+                    })
+                })
                 .map_err(|e| e.to_string())
         })
         .clone()
@@ -73,7 +94,9 @@ fn accelerator(app: &AppHandle) -> Option<PathBuf> {
 
 /// Keeps catalog.sqlite's Accelerator source in step with the Accelerator's setting.
 fn sync_accelerator(app: &AppHandle, cat: &Catalog) -> Result<(), String> {
-    crate::catalog_container::sync(&cat.db, accelerator(app).as_deref())
+    crate::catalog_container::sync(&cat.db, accelerator(app).as_deref())?;
+    cat.accel_source_id.store(lookup_accel_source_id(&cat.db), Ordering::Release);
+    Ok(())
 }
 
 fn is_accelerator(src: &Source) -> bool {
@@ -458,14 +481,23 @@ pub async fn catalog_rebuild(app: AppHandle) -> Result<i64, String> {
 pub async fn catalog_tree_children(app: AppHandle, source_id: i64, parents: Vec<String>, generation: Option<u32>) -> Result<crate::catalog_tree::TreeReply, String> {
     blocking(move || {
         let cat = catalog(&app)?;
-        let src = sources::get_source(&cat.db.read().map_err(|e| e.to_string())?, source_id)?;
-        if src.is_some_and(|s| is_accelerator(&s)) {
-            // from the Accelerator's local copy: works with its server and share away
-            let runtime = app.state::<AppState>().runtime.clone();
-            let config = crate::morf_photo::load(&runtime);
-            let (shape, counts) = crate::morf_mirror::folder_counts(&runtime, &config).unwrap_or((0, Vec::new()));
+        if source_id != 0 && cat.accel_source_id.load(Ordering::Acquire) == source_id {
+            // from the Accelerator's local copy: works with its server and share away;
+            // only opens SQLite and scans folder_counts when the mirror revision moved
+            let state = app.state::<AppState>();
+            let shape = state.mirror.revision();
+            let runtime = state.runtime.clone();
             return Ok(crate::catalog_tree::cache().children_from(
-                source_id, shape, || crate::catalog_tree::from_counts(counts, shape), &parents, generation));
+                source_id,
+                shape,
+                || {
+                    let config = crate::morf_photo::load(&runtime);
+                    let counts = crate::morf_mirror::folder_counts(&runtime, &config).map(|(_, c)| c).unwrap_or_default();
+                    crate::catalog_tree::from_counts(counts, shape)
+                },
+                &parents,
+                generation,
+            ));
         }
         crate::catalog_tree::cache().children(&cat.db, source_id, &parents, generation)
     })
