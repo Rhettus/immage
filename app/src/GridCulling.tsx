@@ -399,10 +399,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           const d = reviewing ? reviewDecision() : undefined;
           if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
         } break;
-        case "label": if (!remotePhoto) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
+        // a held key repeats: only its first press toggles, or the label or flag flickers to a chance state
+        case "label": if (!remotePhoto && !e.repeat) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
         case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
         // during a review X decides the cull's proposal (written on Apply, undoable in its history), not the library flag
         case "toggleReject": {
+          if (e.repeat) break;
           const d = reviewing ? reviewDecision() : undefined;
           if (d) decideCull(d, d.status === "reject" ? "keep" : "reject");
           else if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected });
