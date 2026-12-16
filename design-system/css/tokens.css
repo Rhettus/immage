@@ -26,18 +26,19 @@
   --accent: #ffffff;      /* primary button, active segment, switch on, curve line */
   --border: #333333;      /* menu borders, separators */
   --on-accent: #111111;   /* text on --accent */
-  --focus: #a3a3a3;       /* focused field border and some focus rings */
-  --error: #ef7777;
-  --success: #78bb87;
+  --focus: #a3a3a3;       /* unified 2px focus ring and focused field border */
+  --error: #ef7777;       /* danger buttons, reject tools, errors */
+  --success: #78bb87;     /* positive status hints and pills */
+  --warn: #f5b041;        /* warning banners, notes, hints (#8a5000 in light scheme) */
   --graph-bg: #181818;
   --graph-grid: #262626;
   --guide: 255, 255, 255; /* S: overlay guides over the photo, as r, g, b */
 
-  /* ---- Hard-coded semantic colors (not theme tokens; they do not change with the theme) */
-  --x-danger: #ff6b6b;    /* S: .btn.danger, .context-menu .danger, .tool.reject.on, .activity .failed (17 uses) */
-  --x-warn: #f5b041;      /* S: .prefs-status.warn, .pref-hint .warn, .note-plain.warn */
-  --x-note: #d1ad62;      /* S: .note, .export-presets .tool.dirty::after */
-  --x-good: #7fd18b;      /* S: .pref-hint .good */
+  /* ---- Semantic aliases & non-theme accent colors */
+  --x-danger: var(--error);
+  --x-warn: var(--warn);
+  --x-note: var(--warn);
+  --x-good: var(--success);
   --x-select-blue: rgba(64, 128, 255, 0.9); /* S: selection rectangles */
   --label-red: #e5484d; --label-yellow: #f5c518; --label-green: #46a758; --label-blue: #3e7bfa; --label-purple: #9b5de5; /* L:68 LABEL_COLORS */
   --ch-r: #ff6b6b; --ch-g: #5fd068; --ch-b: #6b9bff; /* S: .curve .line.ch0-2 */
@@ -155,3 +156,4 @@
   --ui-window-161616: var(--window);
   --ui-window-171717: var(--window);
 }
+:root[data-scheme="light"] { --warn: #8a5000; }

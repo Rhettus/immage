@@ -60,8 +60,10 @@ Improvements
 - **Segmented selectors:** Multi-option selectors in **Preferences**, **Export**,
   **Print**, **Tethering**, and the editing panels now use a consistent row of
   segmented buttons, replacing several short dropdown menus.
-- **Themes:** Improved contrast for hint text, slider tracks, off switches, and
-  locked rows across all built-in themes.
+- **Themes:** Improved contrast for hint text, slider tracks, off switches,
+  locked rows, and error, warning, and success states across all built-in
+  themes, with consistent keyboard focus rings and larger click targets on
+  small icons.
 
 Bug fixes
 
