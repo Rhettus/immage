@@ -37,6 +37,14 @@ Improvements
   part, being indexed, not connected or indexed by Immage Accelerator, whose
   folder joins by itself. Your photos are only read. Unindexed folders keep
   the standard folder icon and work as before. Thanks to @ssarangi (#145).
+- **Statistics:** See which cameras, lenses, settings, hours and places you
+  shoot with, and which frames you keep. It opens in the grid's place: click a
+  folder to see only its photos, click any part of a chart to filter the page,
+  and open the matches in the grid. It counts your folders, the Library Index
+  and Immage Accelerator's folder without opening a photo. Open it from the
+  chart button beside **Folders**, the rail, the **View** menu or a folder's
+  menu. The idea for its two week charts comes from
+  [Immich Insights](https://github.com/laurinml/Immich-Insights). Thanks to @ssarangi (#147).
 - **Title bar:** The title strip and the window's title name the open folder or
   photo.
 

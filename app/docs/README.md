@@ -23,6 +23,7 @@ add to it, so they can be browsed while their drive is away.
 - [Copy photos from a card](import.md)
 - [Shoot with a tethered camera (Experimental)](tethering.md)
 - [Keep folders in the Library Index](library-index.md)
+- [See how you shoot in Statistics](statistics.md)
 - [Browse a network library with Immage Accelerator](immage-accelerator.md)
 - [Connect to your Immich library](immich.md)
 

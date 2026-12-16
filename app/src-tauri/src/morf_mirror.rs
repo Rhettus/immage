@@ -217,6 +217,9 @@ impl MirrorStatus {
     pub(crate) fn error(&self) -> Option<String> {
         self.error.clone()
     }
+    pub(crate) fn synced_at(&self) -> Option<i64> {
+        self.synced_at
+    }
 }
 
 pub(crate) struct Mirror {

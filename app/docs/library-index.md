@@ -118,8 +118,14 @@ indexing is running.
 The **Local photo cache** under **Preferences › Performance**, which Find reads,
 is separate from the Library Index.
 
+## Statistics
+
+[Statistics](statistics.md) counts the photos of the Library Index from what it
+already read, so it works while a drive is away. Its **Library Index** tab shows
+what the index holds and how much of it is read.
+
 ## Not in this version
 
-- Find and statistics over the Library Index, and thumbnails made by it.
+- Find over the Library Index, and thumbnails made by it.
 - Showing the photos of a folder whose drive is away in the grid.
 - Checking for changes automatically.

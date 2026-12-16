@@ -32,7 +32,7 @@ const chevron = (
 );
 
 export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon, index,
-                             onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError }: {
+                             onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError, onStats, offlineOpens }: {
   roots: string[];
   volumes: Map<string, Volume>;        // by root
   hostNames: Record<string, string>;   // the user's names for servers, by host
@@ -57,6 +57,9 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   transfer: { source: string; target: string } | null;
   onRenameHost: (host: string, name: string) => void;  // "" goes back to the host
   onError: (message: string) => void;
+  onStats: (path: string) => void;
+  /** Statistics is showing: a folder whose drive is away opens too, as its numbers are on this computer */
+  offlineOpens: boolean;
 }) {
   const [editingHost, setEditingHost] = useState<string | null>(null);
   const [removeDrive, setRemoveDrive] = useState<{ name: string; roots: string[] } | null>(null);
@@ -152,7 +155,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
              ref={path === photo ? revealPhoto : (revealKey > 0 && path === current ? revealCurrent : undefined)}
              style={{ paddingLeft: 8 + depth * 14 }} onClick={(e) => {
                if (busy) return;
-               const away = index.away(path);
+               const away = offlineOpens ? null : index.away(path);
                if (away) index.show(away, e.currentTarget.getBoundingClientRect());
                else onOpen(path);
              }}
@@ -205,7 +208,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   const folderMenu = menu && (
     <FolderMenu {...menu} index={index} onClose={closeMenu}
                 onNew={() => newFolder(menu.path)} onCull={() => window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both", folder: menu.path } }))}
-                onRemove={() => onRemove(menu.path)} />
+                onStats={() => onStats(menu.path)} onRemove={() => onRemove(menu.path)} />
   );
   if (drives.size < 2) return <>
     <ul className="folders">{roots.map((r) => rootRow(r, 0))}</ul>
@@ -277,12 +280,12 @@ function RemoveDriveDialog({ name, indexed, onClose, onConfirm }: {
 
 // a folder's right-click menu: a new subfolder in it, the folder in the
 // file manager, and taking it off the list
-function FolderMenu({ x, y, path, listed, offline, index, onNew, onCull, onRemove, onClose }: {
+function FolderMenu({ x, y, path, listed, offline, index, onNew, onCull, onStats, onRemove, onClose }: {
   x: number; y: number; path: string; listed: boolean; offline: boolean; index: FolderIndex;
-  onNew: () => void; onCull: () => void; onRemove: () => void; onClose: () => void;
+  onNew: () => void; onCull: () => void; onStats: () => void; onRemove: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
-  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 240);
+  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 270);
   const why = offline ? t("library.folders.notConnected") : undefined;
   // one cull at a time: the menu is built when it opens, so this is current then
   const culling = cullState().running;
@@ -291,6 +294,7 @@ function FolderMenu({ x, y, path, listed, offline, index, onNew, onCull, onRemov
       <button disabled={offline} title={why} onClick={() => { onClose(); onNew(); }}>{t("library.folders.newFolderMenu")}</button>
       <button disabled={offline || culling} title={why ?? (culling ? t("library.folders.cullRunning") : undefined)}
               onClick={() => { onClose(); onCull(); }}>{t("library.folders.autoCullMenu")}</button>
+      <button onClick={() => { onClose(); onStats(); }}>{t("catalog.folder.stats")}</button>
       <div className="menu-sep" />
       <IndexMenuItems path={path} listed={listed} offline={offline} x={x} y={y} index={index} go={(f) => () => { onClose(); f(); }} />
       <button disabled={offline} title={why}

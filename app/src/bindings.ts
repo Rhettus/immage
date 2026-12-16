@@ -94,6 +94,26 @@ export const commands = {
 	metadataStart: (sourceIds: number[]) => __TAURI_INVOKE<null>("metadata_start", { sourceIds }),
 	/**  The last progress of every running metadata job. */
 	metadataJobsActive: () => __TAURI_INVOKE<MetaProgress[]>("metadata_jobs_active"),
+	/**
+	 *  The Catalog statistics page: totals, sources, capture dates and analysis coverage. Read only, from
+	 *  stored state (catalog_stats.rs); no photo or source is touched.
+	 */
+	catalogStats: () => __TAURI_INVOKE<CatalogStats>("catalog_stats"),
+	/**
+	 *  The statistics of a scope under a filter. `sections` picks the blocks; an
+	 *  etag still current answers `{ notModified: true }`.
+	 */
+	statsQuery: (req: StatsRequest) => __TAURI_INVOKE<StatsReply>("stats_query", { req }),
+	/**  One map cell's side panel. */
+	statsPlace: (key: string, filter: StatsFilter, scope: StatsScope) => __TAURI_INVOKE<PlaceDetail>("stats_place", { key, filter, scope }),
+	/**  The next page of top images from a cursor `stats_query` or this command gave. */
+	statsTopPage: (cursor: string) => __TAURI_INVOKE<TopPageReply>("stats_top_page", { cursor }),
+	/**  Handles of every photo the scope and filter match, for "Open N in grid". */
+	statsOpenInGrid: (scope: StatsScope, filter: StatsFilter) => __TAURI_INVOKE<GridIds>("stats_open_in_grid", { scope, filter }),
+	/**  The grid's entries for handles from `stats_open_in_grid` (at most 20,000). */
+	statsGridEntries: (ids: string[]) => __TAURI_INVOKE<LibraryImage[]>("stats_grid_entries", { ids }),
+	/**  Cheap and polled while indexing: library-wide counts without building the index. */
+	statsCoverage: () => __TAURI_INVOKE<Coverage>("stats_coverage"),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
@@ -517,6 +537,31 @@ export type AnalysisStatusAll = {
 	rows: AnalysisRow[],
 };
 
+export type ApertureDef = {
+	id: ApertureGroupId,
+	label: string,
+	fromF: number | null,
+	toF: number | null,
+	name: string,
+};
+
+export type ApertureGroupId = "a1" | "a2" | "a3" | "a4" | "a5";
+
+export type ApertureRow = {
+	id: ApertureGroupId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+};
+
+export type AspectClassId = "16:9" | "3:2" | "4:3" | "1:1" | "5:4" | "portrait" | "pano" | "other";
+
+export type AspectCount = {
+	id: AspectClassId,
+	n: number,
+	top: number,
+};
+
 export type Asset = {
 	id: string,
 	name: string,
@@ -593,6 +638,28 @@ export type Beat = {
 	visible: boolean,
 };
 
+export type BodyRow = {
+	key: string,
+	maker: string,
+	model: string,
+	n: number,
+	top: number,
+	keeperRate: KeeperRate,
+	cover: PhotoRef | null,
+	firstShot: string | null,
+	lastShot: string | null,
+	serials: number,
+	topLens: string | null,
+	topPlace: string | null,
+};
+
+export type BodyTimeline = {
+	body: string,
+	first: string,
+	last: string,
+	perYear: number[],
+};
+
 export type BuildInfo = {
 	app: string,
 	commit: string | null,
@@ -618,6 +685,20 @@ export type CameraSettings = {
 	capabilities: Capabilities,
 	/**  A change was asked for and the camera read it back. */
 	confirmed: boolean,
+};
+
+export type CameraYear = {
+	year: number,
+	n: number,
+	cumulative: number,
+};
+
+export type Cameras = {
+	known: number,
+	makers: MakerRow[],
+	bodies: BodyRow[],
+	years: CameraYear[],
+	timeline: BodyTimeline[] | null,
 };
 
 /**  What the page may offer for a camera. */
@@ -668,6 +749,26 @@ export type CarryReport = {
 	dropped: number,
 };
 
+/**
+ *  Everything the Statistics > Catalog page shows, read from the stored catalog
+ *  databases and the in-memory job state. No photo, folder or source is touched to make it.
+ */
+export type CatalogStats = {
+	/**  Unix seconds when this was computed. */
+	as_of: number,
+	schema: number,
+	/**  catalog.sqlite on disk. */
+	db_bytes: number,
+	/**  Scan and metadata jobs running now. */
+	jobs_running: number,
+	totals: StatsTotals,
+	/**  Present photos by file extension, most numerous first (at most 24). */
+	types: StatsType[],
+	sources: StatsSource[],
+	time: StatsTime,
+	pipelines: StatsPipelines,
+};
+
 export type CatalogStatus = {
 	path: string,
 	schema: number,
@@ -710,6 +811,8 @@ export type ChosenFile = {
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
 
+export type ColorLabel = "red" | "yellow" | "green" | "blue" | "purple";
+
 export type ColorProfiles = {
 	input: ([string, number])[],
 	working: ([string, number])[],
@@ -739,6 +842,11 @@ export type Config = {
 	localPath: string,
 };
 
+export type Count = {
+	n: number,
+	top: number,
+};
+
 export type Counts = {
 	assets: number,
 	variants: number,
@@ -746,6 +854,19 @@ export type Counts = {
 	analyses: number,
 	analysed_photos: number,
 };
+
+export type Coverage = {
+	indexed: number,
+	total: number | null,
+	pending: number,
+	roots: number,
+	pendingRoots: PendingRoot[],
+	paused: boolean,
+	maxAgeSec: number,
+	state: CoverageState,
+};
+
+export type CoverageState = "ready" | "indexing" | "paused" | "no-roots" | "empty";
 
 export type CullApplyOptions = {
 	/**  flag the rejects (default). Off applies only the highlight options. */
@@ -1056,6 +1177,12 @@ export type CustomHslColor = {
 	range: Value,
 };
 
+export type Defs = {
+	focal: FocalDef[],
+	aperture: ApertureDef[],
+	shutter: ShutterDef[],
+};
+
 export type DepthMap = {
 	width: number,
 	height: number,
@@ -1134,6 +1261,27 @@ export type ExportReply = {
 	album?: string | null,
 };
 
+export type Exposure = {
+	known: ExposureKnown,
+	aperture: ApertureRow[],
+	shutter: ShutterRow[],
+	iso: IsoRow[],
+	median: ExposureMedian,
+	apertureByShutter: number[][] | null,
+};
+
+export type ExposureKnown = {
+	aperture: number,
+	shutter: number,
+	iso: number,
+};
+
+export type ExposureMedian = {
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+};
+
 /**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
 export type EyesModelStatus = {
 	installed: boolean,
@@ -1155,7 +1303,18 @@ export type FacetReply = {
 	shutter: ([string, number])[],
 };
 
+export type FavouriteFocal = {
+	mm: number,
+	share: number | null,
+	topShare: number | null,
+};
+
 export type FetchState = "idle" | "running" | "done" | "failed";
+
+export type FileTypeCount = {
+	type: string,
+	n: number,
+};
 
 export type FillSettings = {
 	blend: string,
@@ -1204,6 +1363,35 @@ export type FindFacetsArgs = {
 	remote?: SearchArgs,
 	/**  the lists to count; none means every list */
 	lists?: string[],
+};
+
+export type FocalBucketId = "uw" | "wide" | "normal" | "portrait" | "tele" | "super";
+
+export type FocalBucketRow = {
+	id: FocalBucketId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+	modalMm: number,
+};
+
+export type FocalDef = {
+	id: FocalBucketId,
+	label: string,
+	fromMm: number | null,
+	toMm: number | null,
+};
+
+export type FocalHist = {
+	bins: ([number, number, number])[],
+	modalMm: number | null,
+};
+
+export type FocalRange = {
+	minMm: number | null,
+	maxMm: number | null,
+	modalMm: number | null,
+	modalShare: number | null,
 };
 
 export type FolderConflict = {
@@ -1307,6 +1495,12 @@ export type FrameReading = {
 	look?: string,
 };
 
+export type Gear = {
+	bodies: number,
+	lenses: number,
+	makers: number,
+};
+
 export type GeneratedReply = {
 	path: string,
 	original: string,
@@ -1365,6 +1559,11 @@ export type GridFilter = {
 	maxMegapixels?: number | null,
 };
 
+export type GridIds = {
+	ids: string[],
+	complete: boolean,
+};
+
 export type HdrReply = {
 	path: string,
 	image: LibraryImage,
@@ -1383,9 +1582,22 @@ export type HistoryItem = {
 	masked?: boolean | null,
 };
 
+export type HourMonth = {
+	hour: number,
+	month: number,
+};
+
 export type HslCustomReply = {
 	colors: CustomHslColor[],
 };
+
+export type Insight = {
+	id: InsightId,
+	params: { [key in string]: ParamValue },
+	apply: StatsFilter | null,
+};
+
+export type InsightId = "keeper-body" | "keeper-lens" | "favourite-focal" | "best-aperture" | "peak-month" | "handheld-share" | "golden-hour";
 
 export type Instance = {
 	op: string,
@@ -1410,6 +1622,24 @@ export type InstanceReply = {
 	instances: Instance[],
 };
 
+export type IsoBinId = "100" | "200" | "400" | "800" | "1600" | "3200" | "6400+";
+
+export type IsoRow = {
+	id: IsoBinId,
+	n: number,
+	top: number,
+};
+
+export type KeeperRate = {
+	top: number,
+	n: number,
+};
+
+export type KeyCount = {
+	key: string,
+	n: number,
+};
+
 /**
  *  A line of text for the page to translate: `key` is a locale key and `args` fill its
  *  placeholders. Also the shape of a note, the side remarks of one edit.
@@ -1417,6 +1647,14 @@ export type InstanceReply = {
 export type Label = {
 	key: string,
 	args: { [key in string]: string },
+};
+
+export type LabelCounts = {
+	red: number,
+	yellow: number,
+	green: number,
+	blue: number,
+	purple: number,
 };
 
 export type Lens = {
@@ -1432,6 +1670,25 @@ export type LensMenu = {
 	pick: number,
 	lenses: Lens[],
 	generic: string,
+};
+
+export type LensRow = {
+	name: string,
+	maker: string | null,
+	n: number,
+	top: number,
+	keeperRate: KeeperRate,
+	focalRange: FocalRange | null,
+	isPrime: boolean,
+	cover: PhotoRef | null,
+};
+
+export type Lenses = {
+	known: number,
+	lenses: LensRow[],
+	focal: FocalHist,
+	focalByBucket: FocalBucketRow[],
+	zoomUsage: ZoomUsage[] | null,
 };
 
 export type LibraryImage = {
@@ -1529,6 +1786,13 @@ export type LutFiles = {
 	files: ChosenFile[],
 };
 
+export type MakerRow = {
+	maker: string,
+	n: number,
+	top: number,
+	bodies: number,
+};
+
 export type MapView = {
 	x: number,
 	y: number,
@@ -1553,7 +1817,19 @@ export type MaskInstance = {
 	params: { [key in string]: number },
 };
 
+export type Matches = {
+	n: number,
+	top: number,
+};
+
 export type MediaKind = "photo" | "video";
+
+export type MedianSetup = {
+	focalMm: number | null,
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+};
 
 export type MemoryBudget = {
 	totalMb: number,
@@ -1766,6 +2042,11 @@ export type MoveSummary = {
 
 export type MoveTarget = { type: "set"; set: number } | { type: "single" } | { type: "newSet" };
 
+export type NameCount = {
+	name: string,
+	n: number,
+};
+
 export type Named = {
 	id: string,
 	name: string,
@@ -1781,6 +2062,10 @@ export type NativeMenu = {
 export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll" | "quit" | "closeWindow" | "cut" | "copy" | "paste" | "minimize" | "zoom" | "fullscreen";
 
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
+
+export type NotModified = {
+	notModified: boolean,
+};
 
 export type OmConnection = { kind: "wifi"; address: string; name: string; guid: string } | { kind: "usb" };
 
@@ -1858,6 +2143,26 @@ export type OrderModule = {
 export type OrderReply = {
 	instances: Instance[],
 	modules: OrderModule[],
+};
+
+export type Overview = {
+	matches: Matches,
+	photos: number,
+	folders: number,
+	firstYear: number | null,
+	lastYear: number | null,
+	perYear: YearCount[],
+	ratingDist: [number, number, number, number, number, number],
+	rejected: number,
+	labels: LabelCounts,
+	gear: Gear,
+	favouriteFocal: FavouriteFocal | null,
+	medianSetup: MedianSetup,
+	peak: Peak,
+	fileTypes: FileTypeCount[],
+	edited: number,
+	insights: Insight[],
+	aspect: AspectCount[],
 };
 
 export type PackCheck = {
@@ -1952,6 +2257,8 @@ export type PanoReply = {
 	frames: number,
 };
 
+export type ParamValue = string | number | null;
+
 export type ParityDe = {
 	mean: number,
 	p99: number,
@@ -2009,10 +2316,21 @@ export type PathMap = {
 	local?: string,
 };
 
+export type Peak = {
+	hour: number | null,
+	month: number | null,
+	monthN: number,
+};
+
 export type PendingCall = {
 	id: number,
 	name: string,
 	ms: number,
+};
+
+export type PendingRoot = {
+	folder: string,
+	pending: number,
 };
 
 /**
@@ -2046,6 +2364,25 @@ export type PhotoCraftPreflight = {
 	canEditOriginal: boolean,
 };
 
+export type PhotoRef = {
+	id: string,
+	path: string,
+	thumb: ThumbRef,
+	rating: number,
+	rejected: boolean,
+	label: ColorLabel | null,
+	body: string | null,
+	lens: string | null,
+	focalMm: number | null,
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+	taken: string | null,
+	place: string | null,
+	width: number | null,
+	height: number | null,
+};
+
 export type PickerStats = {
 	min: [number, number, number],
 	mean: [number, number, number],
@@ -2058,6 +2395,49 @@ export type Place = {
 	latitude: number,
 	longitude: number,
 	bounds?: [number, number, number, number] | null,
+};
+
+export type PlaceCell = {
+	key: string,
+	lat: number | null,
+	lng: number | null,
+	n: number,
+	top: number,
+	solo?: PhotoRef | null,
+	name?: string | null,
+};
+
+export type PlaceDetail = {
+	key: string,
+	name: string | null,
+	lat: number | null,
+	lng: number | null,
+	radiusKm: number | null,
+	n: number,
+	top: number,
+	firstShot: string | null,
+	lastShot: string | null,
+	topBody: KeyCount | null,
+	topLens: NameCount | null,
+	modalFocalMm: number | null,
+	months: number[],
+	photos: PhotoRef[],
+};
+
+export type Places = {
+	known: number,
+	total: number,
+	zoom: number,
+	bbox: [number | null, number | null, number | null, number | null] | null,
+	cells: PlaceCell[],
+	heat: ([number | null, number | null, number | null])[] | null,
+	top: PlaceCell[],
+};
+
+export type PlacesView = {
+	zoom: number,
+	bbox: [number | null, number | null, number | null, number | null] | null,
+	heat: boolean | null,
 };
 
 export type PlanUnit = {
@@ -2453,6 +2833,23 @@ export type SharedImport = {
 	failed: string[],
 };
 
+export type ShutterDef = {
+	id: ShutterRegimeId,
+	label: string,
+	from: number | null,
+	to: number | null,
+	caption: string,
+};
+
+export type ShutterRegimeId = "freeze" | "fast" | "handheld" | "slow" | "motion" | "long";
+
+export type ShutterRow = {
+	id: ShutterRegimeId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+};
+
 /**
  *  How look-alikes are found. `Hash` compares the picture itself and needs no
  *  capture time. `Layout` and `Clip` also use the capture time, so two different scenes of the
@@ -2582,6 +2979,161 @@ export type Standing = {
 	modelRight: number,
 };
 
+export type StatsFilter = {
+	minRating?: number,
+	onlyTop?: boolean,
+	labels?: ColorLabel[] | null,
+	makers?: string[] | null,
+	bodies?: string[] | null,
+	lenses?: string[] | null,
+	years?: number[] | null,
+	months?: number[] | null,
+	hours?: number[] | null,
+	weekdays?: number[] | null,
+	weeks?: number[] | null,
+	focalBuckets?: FocalBucketId[] | null,
+	apertureGroups?: ApertureGroupId[] | null,
+	shutterRegimes?: ShutterRegimeId[] | null,
+	isoBins?: IsoBinId[] | null,
+	aspect?: AspectClassId[] | null,
+	fileTypes?: string[] | null,
+	place?: string[] | null,
+	edited?: boolean | null,
+};
+
+export type StatsMonth = {
+	year: number,
+	/**  1 to 12. */
+	month: number,
+	photos: number,
+};
+
+/**  One analysis over the present photos of the catalog. The counts add up to `total` when `known`. */
+export type StatsPipeline = {
+	/**  The analysis is switched on (metadata always is). */
+	enabled: boolean,
+	/**
+	 *  False when the live count (a service not started, a store that cannot be read) is not available:
+	 *  then only `total` is meaningful.
+	 */
+	known: boolean,
+	total: number,
+	done: number,
+	/**  Waiting or queued. */
+	pending: number,
+	/**  Nothing has looked at them and nothing is queued. */
+	not_scanned: number,
+	failed: number,
+};
+
+export type StatsPipelines = {
+	metadata: StatsPipeline,
+	search: StatsPipeline,
+};
+
+export type StatsReply = StatsResponse | NotModified;
+
+export type StatsRequest = {
+	scope: StatsScope,
+	filter: StatsFilter,
+	sections: StatsSection[],
+	yearMode: YearMode | null,
+	etag: string | null,
+	places: PlacesView | null,
+};
+
+export type StatsResponse = {
+	etag: string,
+	generatedAt: string,
+	coverage: Coverage,
+	defs: Defs,
+	overview?: Overview | null,
+	cameras?: Cameras | null,
+	lenses?: Lenses | null,
+	exposure?: Exposure | null,
+	time?: TimeStats | null,
+	places?: Places | null,
+	top?: TopImages | null,
+};
+
+export type StatsScope = { kind: "library" } | { kind: "folder"; folder: string; includeSubfolders: boolean; dates?: [string, string] | null } | { kind: "dateRange"; from: string; to: string };
+
+export type StatsSection = "overview" | "cameras" | "lenses" | "exposure" | "time" | "places" | "top";
+
+export type StatsSource = {
+	id: number,
+	name: string,
+	/**  "nas", "drive" or "local". */
+	kind: string,
+	/**  "online", "asleep" or "offline": from the mount table, not a probe. */
+	state: string,
+	/**  The scan state stored for the source (never_indexed, idle, scanning, attention, paused ...). */
+	scan_state: string,
+	enabled: boolean,
+	photos: number,
+	missing: number,
+	bytes: number,
+	raw: number,
+	jpeg: number,
+	other: number,
+	/**  Unix seconds of the last finished scan, if any. */
+	last_scan: number | null,
+	/**  Unix seconds of the last scan that ended complete. The numbers of an offline source are as of this. */
+	as_of: number | null,
+	error: string | null,
+	metadata_done: number,
+	metadata_pending: number,
+};
+
+export type StatsTime = {
+	/**  Capture time as unix seconds of the written wall-clock read as UTC, over dated present photos. */
+	oldest: number | null,
+	newest: number | null,
+	/**  Present photos with no capture time (metadata not read yet, or none in the file). */
+	undated: number,
+	/**  Present photos with a capture time before 1990 or after next year: left out of the charts. */
+	odd_dates: number,
+	/**  Photos first found in the last 7 and 30 days (by `discovered_at`). */
+	added_7d: number,
+	added_30d: number,
+	/**  Every year from the oldest to the newest, empty years as zero. */
+	years: StatsYear[],
+	/**  The last 24 months up to the current one, empty months as zero. */
+	months: StatsMonth[],
+};
+
+export type StatsTotals = {
+	/**  Present photos (photos marked missing are counted apart). */
+	photos: number,
+	missing: number,
+	bytes: number,
+	raw: number,
+	jpeg: number,
+	other: number,
+	raw_bytes: number,
+	jpeg_bytes: number,
+	other_bytes: number,
+	sources: number,
+	/**  Sources answering by the stored mount state. */
+	online: number,
+	/**  Sources away or asleep by the stored mount state (nothing is probed). */
+	offline: number,
+};
+
+export type StatsType = {
+	/**  Lower case, no dot. */
+	ext: string,
+	/**  "raw", "jpeg" or "other". */
+	class: string,
+	photos: number,
+	bytes: number,
+};
+
+export type StatsYear = {
+	year: number,
+	photos: number,
+};
+
 export type Status = {
 	queued: number,
 	active: number,
@@ -2610,6 +3162,20 @@ export type SubjectFocus =
 /**  every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows */
 "all";
 
+export type ThumbRef = { kind: "cache"; id: string } | { kind: "none" };
+
+export type TimeStats = {
+	known: number,
+	hours: Count[],
+	months: Count[],
+	years: YearCount[],
+	weekdays: Count[] | null,
+	monthByHour: number[][] | null,
+	weekdayByHour: number[][],
+	weeks: WeekCount[],
+	peak: HourMonth,
+};
+
 export type Timing = {
 	label: string,
 	kind: string,
@@ -2618,6 +3184,23 @@ export type Timing = {
 	pipe: string,
 	gpu: boolean,
 	tiled: boolean,
+};
+
+export type TopImages = {
+	total: number,
+	items: PhotoRef[],
+	page: TopPage,
+	byRating: [number, number, number, number, number, number],
+	byLabel: LabelCounts,
+};
+
+export type TopPage = {
+	next: string | null,
+};
+
+export type TopPageReply = {
+	items: PhotoRef[],
+	next: string | null,
 };
 
 /**  One directory of a source, as the page draws it. */
@@ -2714,4 +3297,25 @@ export type WebviewRenderer = {
 	external: boolean,
 	mesa: boolean,
 	nvidia: boolean,
+};
+
+export type WeekCount = {
+	year: number,
+	week: number,
+	n: number,
+};
+
+export type YearCount = {
+	year: number,
+	n: number,
+	top: number,
+};
+
+export type YearMode = "that-year" | "cumulative";
+
+export type ZoomUsage = {
+	lens: string,
+	minMm: number | null,
+	maxMm: number | null,
+	bins: number[],
 };
