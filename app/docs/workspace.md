@@ -112,11 +112,10 @@ Zoom both photos together to check the same detail in each.
    zoom together, and each stays in its own half of the screen.
 3. Drag a zoomed photo to pan. Both photos move together.
 
-Fit shows each photo in its own half. 100% shows each photo at its own
-100%. The right photo sharpens to full resolution shortly after you zoom in.
-
-If the photos have different pixel sizes, a smaller photo stays at its Fit
-size until the zoom reaches that size. It never shrinks as you zoom in.
+Fit shows each photo in its own half. If the photos have the same pixel size,
+100% shows both at 100%. If they have different pixel sizes, both photos zoom
+together by the same factor from Fit so they stay the same size on screen. The
+right photo sharpens to full resolution shortly after you zoom in.
 
 ### Line up a subject that moved
 

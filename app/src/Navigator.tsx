@@ -34,7 +34,8 @@ export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, on
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   };
   const shown = rect && live
-    ? { ...rect, x: live.x - rect.w / 2, y: live.y - rect.h / 2 } : rect;
+    ? { ...rect, x: Math.max(0, Math.min(1 - rect.w, live.x - rect.w / 2)),
+                 y: Math.max(0, Math.min(1 - rect.h, live.y - rect.h / 2)) } : rect;
   return (
     <div className="navigator">
       <div className="nav-head">

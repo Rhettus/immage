@@ -63,9 +63,12 @@ Bug fixes
   preview at the wrong size. At **100%**, unedited RAWs in Compare and the
   culling lightbox now show the full-resolution photo. Thanks to @J-GMann
   (#143).
-- **Compare:** When the two photos differ in size, zooming in no longer shrinks
-  the right-hand photo. A smaller photo stays at its Fit size until the zoom
-  reaches it. Thanks to @cjoliprsf (#143).
+- **Compare:** When the two photos differ in size, zooming now scales both
+  photos together from Fit so they stay the same size on screen instead of
+  shrinking or stalling the smaller photo. Thanks to @cjoliprsf (#143).
+- **Compare:** Panning a zoomed photo now keeps the left-hand photo inside its
+  frame instead of letting it slide past its edges into empty space. Thanks to
+  @J-GMann (#143).
 - **Culling:** In the culling preview, holding down **X** or a color label key
   no longer switches the reject flag or label on and off repeatedly. One
   press changes it once.

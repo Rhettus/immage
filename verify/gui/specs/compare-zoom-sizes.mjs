@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 // Editor Compare (C) of two photos of one picture at different pixel sizes (issue #143): A is 8160 px wide, B the same
-// picture at 800 px. B must never shrink while A zooms in from Fit (it keeps its own Fit until the shared scale
-// reaches it), is centred in its pane where it fits, and is never drawn above its own pixels up to 1:1.
+// picture at 800 px. B grows proportionally with A by their Fit ratio so both scale smoothly together, is centred in its
+// pane where it fits, and panning A to the edge keeps both photos contained inside their panes.
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { Blocked, textButton } from '../support/scenario.mjs';
@@ -16,10 +16,11 @@ export const COMPARE_SIZES_B_LONG_EDGE = 800;
 const geometry = () => {
   const rect = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
   const v = document.querySelector('main.viewer');
+  const paneA = document.querySelector('.after-pane');
   const pane = document.querySelector('.cand-pane');
   const cc = pane?.querySelector('canvas');
   return { zoom: v.classList.contains('zoom-in') ? 'in' : 'fit', a: rect(document.querySelector('canvas.hover-preview')),
-    pane: rect(pane), viewer: rect(v), b: cc && cc.width ? rect(cc) : null, bBitmap: cc ? cc.width : 0,
+    paneA: rect(paneA), pane: rect(pane), viewer: rect(v), b: cc && cc.width ? rect(cc) : null, bBitmap: cc ? cc.width : 0,
     bLoading: !cc || cc.classList.contains('loading') || !cc.width, dpr: devicePixelRatio };
 };
 
@@ -77,7 +78,8 @@ export async function compareZoomSizes(t) {
     await t.evidence(`compare-zoom-sizes-${key}`);
   }
 
-  // B never shrinks as A's scale rises
+  // B grows monotonically and proportionally with A's scale (by their Fit ratio)
+  const fitSample = samples.find(s => s.name === 'fit');
   const byScale = [...samples].sort((p, q) => p.aScale - q.aScale);
   for (let i = 1; i < byScale.length; i++)
     assert(byScale[i].bWidth >= byScale[i - 1].bWidth - 1,
@@ -85,10 +87,28 @@ export async function compareZoomSizes(t) {
   for (const s of samples) {
     if (s.fitsX) assert(Math.abs(s.centreDx) <= 1, `${s.name}: B is ${s.centreDx.toFixed(2)} px off the pane centre (x)`);
     if (s.fitsY) assert(Math.abs(s.centreDy) <= 1, `${s.name}: B is ${s.centreDy.toFixed(2)} px off the pane centre (y)`);
-    // no upscale of B past its own pixels while A is at or under 1:1
-    if (s.aScale <= 1.005) assert(s.bDevice <= COMPARE_SIZES_B_LONG_EDGE * 1.01 + 1, `${s.name}: B drawn at ${s.bDevice.toFixed(1)} device px, its own width is ${COMPARE_SIZES_B_LONG_EDGE}`);
+    const expectedB = fitSample.bWidth * (s.aScale / fitSample.aScale);
+    assert(Math.abs(s.bWidth - expectedB) <= Math.max(4, expectedB * 0.025),
+      `${s.name}: B width ${s.bWidth.toFixed(1)} px != proportional ${expectedB.toFixed(1)} px`);
   }
   const one = samples.find(s => s.name === 'one');
   assert(Math.abs(one.aScale - 1) <= 0.01, `1:1 is A at its own pixels (${one.aScale.toFixed(3)})`);
-  assert(Math.abs(one.bDevice - COMPARE_SIZES_B_LONG_EDGE) <= 8, `B at 1:1 is its own size (${one.bDevice.toFixed(1)} device px)`);
+  assert(one.bWidth > fitSample.bWidth * 2, `B grew with A at 1:1 (${one.bWidth.toFixed(1)} vs Fit ${fitSample.bWidth.toFixed(1)} px)`);
+
+  // Panning A past its corner at 1:1 must keep A (and B) flush with their pane edges, never leaving a gray void
+  const br = { x: Math.round(fit.paneA.x + fit.paneA.width - 20), y: Math.round(fit.paneA.y + fit.paneA.height - 20) };
+  const tl = { x: Math.round(fit.paneA.x + 20), y: Math.round(fit.paneA.y + 20) };
+  for (let i = 0; i < 6; i++) await t.driver.drag(br, tl, 25);
+  const pannedBR = await still('panned to bottom-right edge', x => x.zoom === 'in');
+  await t.evidence('compare-zoom-sizes-pan-br');
+  assert(pannedBR.a.x <= pannedBR.paneA.x + 1 && pannedBR.a.x + pannedBR.a.width >= pannedBR.paneA.x + pannedBR.paneA.width - 1,
+    `A slipped out of its pane horizontally (a=[${pannedBR.a.x.toFixed(1)}..${(pannedBR.a.x + pannedBR.a.width).toFixed(1)}], pane=[${pannedBR.paneA.x.toFixed(1)}..${(pannedBR.paneA.x + pannedBR.paneA.width).toFixed(1)}])`);
+  assert(pannedBR.a.y <= pannedBR.paneA.y + 1 && pannedBR.a.y + pannedBR.a.height >= pannedBR.paneA.y + pannedBR.paneA.height - 1,
+    `A slipped out of its pane vertically (a=[${pannedBR.a.y.toFixed(1)}..${(pannedBR.a.y + pannedBR.a.height).toFixed(1)}], pane=[${pannedBR.paneA.y.toFixed(1)}..${(pannedBR.paneA.y + pannedBR.paneA.height).toFixed(1)}])`);
+  for (let i = 0; i < 10; i++) await t.driver.drag(tl, br, 25);
+  const pannedTL = await still('panned to top-left edge', x => x.zoom === 'in');
+  assert(pannedTL.a.x <= pannedTL.paneA.x + 1 && pannedTL.a.x + pannedTL.a.width >= pannedTL.paneA.x + pannedTL.paneA.width - 1,
+    `A slipped out of its pane horizontally at top-left`);
+  assert(pannedTL.a.y <= pannedTL.paneA.y + 1 && pannedTL.a.y + pannedTL.a.height >= pannedTL.paneA.y + pannedTL.paneA.height - 1,
+    `A slipped out of its pane vertically at top-left`);
 }

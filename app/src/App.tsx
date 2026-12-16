@@ -75,7 +75,7 @@ import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
-import { followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
+import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -3194,6 +3194,7 @@ export default function App() {
     if (!f || !z || !viewer.current) return;
     const dpr = window.devicePixelRatio || 1;
     const { w, h } = viewport();
+    if (!anim.current.raf) center.current = clampViewCenter(center.current, z);
     // where the image's top-left corner lands, in device pixels
     const ox = w / 2 - center.current.x * f.w * z, oy = h / 2 - center.current.y * f.h * z;
     const b = baseMeta.current, bc = baseCanvas.current;
@@ -3722,12 +3723,20 @@ export default function App() {
     { raf: null, target: 0, zoom: "fit", settleAt: 0, anchor: null, end: null, asked: null });
   // the share of the way left that one frame eases: half the frames 0.3 took
 
+  // keeps the photo centred on an axis where it fits the pane, and clamped to the pane's edges when larger
+  const clampViewCenter = (c: Pt, z = viewZ.current): Pt => {
+    const f = full.current;
+    if (!f || !(z > 0)) return { x: clamp01(c.x), y: clamp01(c.y) };
+    const { w, h } = viewport();
+    return clampCenter(c, f.w * z, f.h * z, w, h);
+  };
+
   // the view's center that keeps the anchor under its screen point at zoom z
   const anchoredCenter = (an: Anchor, z: number) => {
     const f = full.current!, dpr = window.devicePixelRatio || 1;
     const { w, h } = viewport();
-    return { x: clamp01(an.ix - ((an.sx - w / 2 / dpr) * dpr) / (f.w * z)),
-             y: clamp01(an.iy - ((an.sy - h / 2 / dpr) * dpr) / (f.h * z)) };
+    return clampViewCenter({ x: an.ix - ((an.sx - w / 2 / dpr) * dpr) / (f.w * z),
+                             y: an.iy - ((an.sy - h / 2 / dpr) * dpr) / (f.h * z) }, z);
   };
 
   // the Print panel's page shows the whole photo in its place: no zoom
@@ -3745,7 +3754,7 @@ export default function App() {
     a.anchor = anchor;
     a.settleAt = performance.now() + settleDelay;
     a.end = !ahead ? null : centeredZoom(z) ? { x: 0.5, y: 0.5 }
-          : anchor ? anchoredCenter(anchor, a.target) : { ...center.current };
+          : anchor ? anchoredCenter(anchor, a.target) : clampViewCenter(center.current, a.target);
     a.asked = null;
     const running = !!a.raf;
     // viewAt reads `end` only while the ease runs
@@ -3763,6 +3772,8 @@ export default function App() {
                            y: center.current.y + (0.5 - center.current.y) * ZOOM_EASE };
       } else if (a.anchor) {
         center.current = anchoredCenter(a.anchor, zz);
+      } else {
+        center.current = clampViewCenter(center.current, zz);
       }
       placeLayers();
       if (zz === a.target && performance.now() >= a.settleAt) {
@@ -8608,15 +8619,21 @@ export default function App() {
       // the dragged photo moves by that share of itself: the other follows (locked) or stays (solo)
       const g = candGeom.current;
       if (d.b && !g) return;
+      const { w, h } = viewport();
       const fx = (dx * dpr) / (d.b ? g!.w * g!.scale : f.w * viewZ.current), fy = (dy * dpr) / (d.b ? g!.h * g!.scale : f.h * viewZ.current);
-      const r = panCenters({ a: { x: d.cx, y: d.cy }, b: { x: d.bx ?? d.cx, y: d.by ?? d.cy } }, d.b ? "b" : "a", { x: fx, y: fy }, !!d.solo, alignOffset.current);
+      const r = panCenters(
+        { a: { x: d.cx, y: d.cy }, b: { x: d.bx ?? d.cx, y: d.by ?? d.cy } },
+        d.b ? "b" : "a", { x: fx, y: fy }, !!d.solo, alignOffset.current,
+        { a: { cw: f.w * viewZ.current, ch: f.h * viewZ.current, w, h },
+          b: g ? { cw: g.w * g.scale, ch: g.h * g.scale, w: g.width * dpr, h: g.height * dpr } : undefined },
+      );
       center.current = r.a;
       alignOffset.current = r.offset;
       placeLayers();
       return;
     }
-    center.current = { x: clamp01(d.cx - (dx * dpr) / (f.w * viewZ.current)),
-                       y: clamp01(d.cy - (dy * dpr) / (f.h * viewZ.current)) };
+    center.current = clampViewCenter({ x: d.cx - (dx * dpr) / (f.w * viewZ.current),
+                                       y: d.cy - (dy * dpr) / (f.h * viewZ.current) });
     placeLayers();
   };
   const onPointerUp = (e: React.PointerEvent<HTMLElement>) => {
@@ -10313,7 +10330,7 @@ export default function App() {
         <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current} pin={!grid && pinButton("left")}
                    onZoom={(z) => { if (z !== "fit" && z !== "half") navZoom.current = z; setZoom(z); }}
                    onPan={(x, y, done) => {
-                     center.current = { x: clamp01(x), y: clamp01(y) };
+                     center.current = clampViewCenter({ x, y });
                      placeLayers();
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />

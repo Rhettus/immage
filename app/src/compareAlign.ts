@@ -16,21 +16,41 @@ export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const clampPt = (p: Pt): Pt => ({ x: clamp01(p.x), y: clamp01(p.y) });
 export const hasOffset = (o: Pt) => o.x !== 0 || o.y !== 0;
 
+// A photo that fits its pane on an axis stays centred on it; one larger than the pane has its centre kept where it
+// still covers the pane, so its edges never pull away from the frame.
+export const holdAxis = (v: number, size: number, pane: number): number => {
+  if (!(size > 0) || size <= pane) return 0.5;
+  const edge = pane / (2 * size);
+  return Math.min(1 - edge, Math.max(edge, v));
+};
+export const clampCenter = (p: Pt, contentW: number, contentH: number, paneW: number, paneH: number): Pt => ({
+  x: holdAxis(p.x, contentW, paneW),
+  y: holdAxis(p.y, contentH, paneH),
+});
+export type PaneBounds = { cw: number; ch: number; w: number; h: number };
+const clampIn = (p: Pt, b?: PaneBounds): Pt => (b ? clampCenter(p, b.cw, b.ch, b.w, b.h) : clampPt(p));
+
 // B's centre for A's, and A's for B's; a centre cannot leave its photo
 export const followB = (a: Pt, off: Pt): Pt => clampPt({ x: a.x + off.x, y: a.y + off.y });
 export const leadA = (b: Pt, off: Pt): Pt => clampPt({ x: b.x - off.x, y: b.y - off.y });
 
 // A drag of `pane` that moved its photo by `frac` (fractions of that photo; the centre moves the other way) from
 // centres `start`. Locked, the other pane follows by the same fraction and the offset stays; solo (`solo`), only the
-// dragged pane moves and the offset takes the difference.
-export function panCenters(start: { a: Pt; b: Pt }, pane: Pane, frac: Pt, solo: boolean, off: Pt): { a: Pt; b: Pt; offset: Pt } {
-  const dragged = clampPt({ x: (pane === "a" ? start.a.x : start.b.x) - frac.x, y: (pane === "a" ? start.a.y : start.b.y) - frac.y });
+// dragged pane moves and the offset takes the difference. When `bounds` are given, each pane stops at its own frame.
+export function panCenters(
+  start: { a: Pt; b: Pt }, pane: Pane, frac: Pt, solo: boolean, off: Pt,
+  bounds?: { a?: PaneBounds; b?: PaneBounds },
+): { a: Pt; b: Pt; offset: Pt } {
+  const dragged = clampIn(
+    { x: (pane === "a" ? start.a.x : start.b.x) - frac.x, y: (pane === "a" ? start.a.y : start.b.y) - frac.y },
+    pane === "a" ? bounds?.a : bounds?.b,
+  );
   if (solo) {
     return pane === "a" ? { a: dragged, b: start.b, offset: { x: start.b.x - dragged.x, y: start.b.y - dragged.y } }
       : { a: start.a, b: dragged, offset: { x: dragged.x - start.a.x, y: dragged.y - start.a.y } };
   }
-  const a = pane === "a" ? dragged : leadA(dragged, off);
-  return { a, b: followB(a, off), offset: off };
+  const a = pane === "a" ? dragged : clampIn(leadA(dragged, off), bounds?.a);
+  return { a, b: clampIn(followB(a, off), bounds?.b), offset: off };
 }
 
 // the anchor a zoom at `anchor` in pane `from` gives the other pane: the same point of its photo, moved by the offset
@@ -46,12 +66,11 @@ export function fitScaleOf(w: number, h: number, margin: number, s: { w: number;
   return Math.max(1e-6, Math.min(1, (w - margin) / s.w, (h - margin) / s.h, (s.bw ?? s.w) / s.w));
 }
 
-// B's scale for A's `z` (device pixels per photo pixel). A numeric zoom is the same scale on each photo's own
-// pixels; A at or under its Fit is B at (or under) its own Fit by the same ratio. Above A's Fit, B keeps its own
-// Fit until the shared scale passes it, so a smaller B never shrinks while A zooms in
+// B's scale for A's `z` (device pixels per photo pixel): proportional by each photo's Fit scale, so same-size
+// photos share the exact same zoom and different-size photos grow and shrink together at matching apparent size.
 export function partnerScale(z: number, fitA: number, fitB: number): number {
   if (!(fitA > 0)) return fitB;
-  return z <= fitA * 1.001 ? fitB * (z / fitA) : Math.max(z, fitB);
+  return fitB * (z / fitA);
 }
 
 // a scroll position of `view` px over `content` px as the fraction of the content at the view's centre; content
