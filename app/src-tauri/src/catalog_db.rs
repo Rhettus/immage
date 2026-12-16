@@ -594,7 +594,25 @@ fn take_lock(path: &Path) -> Result<Option<std::fs::File>, CatalogError> {
     Ok(Some(f))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn take_lock(path: &Path) -> Result<Option<std::fs::File>, CatalogError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let lock_path = path.with_file_name(format!("{}.lock", path.file_name().unwrap_or_default().to_string_lossy()));
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(&lock_path)
+    {
+        Ok(f) => Ok(Some(f)),
+        Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Err(CatalogError::Locked),
+        Err(e) => Err(CatalogError::Other(format!("{}: {e}", lock_path.display()))),
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn take_lock(_path: &Path) -> Result<Option<std::fs::File>, CatalogError> {
     Ok(None)
 }

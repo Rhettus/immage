@@ -99,7 +99,78 @@ impl MountTable {
         {
             Self::parse(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            let entries = crate::volumes::mounts()
+                .into_iter()
+                .enumerate()
+                .map(|(i, (source, mount_point, fs_type, local))| MountEntry {
+                    mount_id: i as i64 + 1,
+                    parent_id: 0,
+                    root: "/".into(),
+                    mount_point,
+                    options: if local { "local".into() } else { "remote".into() },
+                    fs_type,
+                    source,
+                    super_options: String::new(),
+                })
+                .collect();
+            Self { entries }
+        }
+        #[cfg(windows)]
+        {
+            use windows::core::HSTRING;
+            use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW};
+            const DRIVE_REMOVABLE: u32 = 2;
+            const DRIVE_FIXED: u32 = 3;
+            const DRIVE_REMOTE: u32 = 4;
+            const DRIVE_CDROM: u32 = 5;
+            const DRIVE_RAMDISK: u32 = 6;
+            let mut entries = Vec::new();
+            for (idx, c) in ('A'..='Z').enumerate() {
+                let mount_point = format!("{c}:\\");
+                let wide = HSTRING::from(mount_point.as_str());
+                let kind = unsafe { GetDriveTypeW(&wide) };
+                if !matches!(kind, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_REMOTE | DRIVE_CDROM | DRIVE_RAMDISK) {
+                    continue;
+                }
+                let (fs_type, source, options) = if kind == DRIVE_REMOTE {
+                    ("cifs".to_string(), format!("//{c}$"), "remote".to_string())
+                } else {
+                    let mut serial: u32 = 0;
+                    let mut fs_buf = [0u16; 64];
+                    let ok = unsafe {
+                        GetVolumeInformationW(&wide, None, Some(&mut serial), None, None, Some(&mut fs_buf))
+                    }
+                    .is_ok();
+                    let fs_len = fs_buf.iter().position(|&ch| ch == 0).unwrap_or(0);
+                    let fs_name = if ok && fs_len > 0 {
+                        String::from_utf16_lossy(&fs_buf[..fs_len]).to_ascii_lowercase()
+                    } else {
+                        "ntfs".to_string()
+                    };
+                    let src = if ok && serial != 0 {
+                        format!("winvol:{serial:08X}")
+                    } else {
+                        format!("{c}:")
+                    };
+                    let opt = if kind == DRIVE_REMOVABLE { "removable" } else { "local" };
+                    (fs_name, src, opt.to_string())
+                };
+                entries.push(MountEntry {
+                    mount_id: idx as i64 + 1,
+                    parent_id: 0,
+                    root: "/".into(),
+                    mount_point,
+                    options,
+                    fs_type,
+                    source,
+                    super_options: String::new(),
+                });
+            }
+            Self { entries }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             Self::default()
         }
@@ -251,13 +322,17 @@ pub fn identity_of(e: &MountEntry, uuid_of: &dyn Fn(&str) -> Option<String>) -> 
     let uuid = if e.source.starts_with("/dev/") { uuid_of(&e.source) } else { None };
     let key = match uuid {
         Some(u) => format!("uuid:{u}"),
+        None if e.source.starts_with("winvol:") => e.source.clone(),
         None if e.source.starts_with("/dev/") => format!("dev:{}", e.source),
         None => format!("{fs}:{}:{}", e.source, e.mount_point),
     };
     let mp = e.mount_point.as_str();
-    let kind = if mp == "/" || mp.starts_with("/home") {
+    let under_prefix = |p: &str| mp == p || mp.strip_prefix(p).is_some_and(|rest| rest.starts_with('/'));
+    let kind = if e.options == "removable" {
+        "drive"
+    } else if mp == "/" || under_prefix("/home") {
         "local"
-    } else if ["/media", "/run/media", "/mnt", "/Volumes"].iter().any(|p| mp.starts_with(p)) {
+    } else if ["/media", "/run/media", "/mnt", "/Volumes"].iter().any(|p| under_prefix(p)) {
         "drive"
     } else {
         "local"
@@ -298,13 +373,48 @@ pub enum Resolved {
 }
 
 pub fn resolve(table: &MountTable, path: &Path, uuid_of: &dyn Fn(&str) -> Option<String>) -> Resolved {
-    let Some(top) = table.top_at(path) else { return Resolved::Unknown };
+    let _owned_unc: Option<MountEntry>;
+    let top = match table.top_at(path) {
+        Some(t) => t,
+        None => {
+            #[cfg(windows)]
+            {
+                let p = path.to_string_lossy();
+                let unc = p.strip_prefix(r"\\?\UNC\").or_else(|| {
+                    if p.starts_with(r"\\?\") { None } else { p.strip_prefix(r"\\") }
+                });
+                let Some(rest) = unc else { return Resolved::Unknown };
+                let mut parts = rest.splitn(3, '\\');
+                let (Some(host), Some(share)) = (parts.next(), parts.next()) else { return Resolved::Unknown };
+                if host.is_empty() || share.is_empty() {
+                    return Resolved::Unknown;
+                }
+                let mp = format!(r"\\{host}\{share}\");
+                _owned_unc = Some(MountEntry {
+                    mount_id: 0,
+                    parent_id: 0,
+                    root: "/".into(),
+                    mount_point: mp,
+                    options: "remote".into(),
+                    fs_type: "cifs".into(),
+                    source: format!("//{host}/{share}"),
+                    super_options: String::new(),
+                });
+                _owned_unc.as_ref().unwrap()
+            }
+            #[cfg(not(windows))]
+            {
+                return Resolved::Unknown;
+            }
+        }
+    };
     if top.fs_type == "autofs" {
         return Resolved::Asleep { mount_point: top.mount_point.clone() };
     }
     let id = identity_of(top, uuid_of);
     let under = path.strip_prefix(&top.mount_point).unwrap_or(Path::new(""));
-    let rel = join_rel(&id.subpath, &under.to_string_lossy());
+    let under_s = under.to_string_lossy().replace('\\', "/");
+    let rel = join_rel(&id.subpath, &under_s);
     Resolved::Mounted { entry: top.clone(), id, rel_in_volume: rel }
 }
 
@@ -461,6 +571,10 @@ pub fn availability(table: &MountTable, s: &Source, uuid_of: &dyn Fn(&str) -> Op
         return Availability::Online { mount_point: e.mount_point.clone(), abs_root: join_path(&e.mount_point, &under) };
     }
     if let Some(old) = &s.mount_path {
+        #[cfg(windows)]
+        if old.starts_with(r"\\") {
+            return Availability::Online { mount_point: old.clone(), abs_root: join_path(old, &s.rel_root) };
+        }
         if table.idle_autofs_at(Path::new(old)).is_some() {
             return Availability::Asleep { mount_point: old.clone() };
         }

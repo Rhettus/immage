@@ -377,7 +377,7 @@ fn disk_name(mount: &str) -> Option<String> {
 // share that has gone away is listed without waiting on it. returns
 // (source, mount point, file system type, local)
 #[cfg(target_os = "macos")]
-fn mounts() -> Vec<(String, String, String, bool)> {
+pub(crate) fn mounts() -> Vec<(String, String, String, bool)> {
     use std::ffi::CStr;
     let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
     if n <= 0 { return Vec::new(); }
@@ -456,7 +456,7 @@ pub(crate) fn is_network_fs(fs: &str) -> bool {
     // treated as a network too (from_table) until something is mounted there
     matches!(
         fs,
-        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p"
+        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "afpfs" | "webdav" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p"
             | "fuse.gvfsd-fuse" | "fuse.mergerfs" | "ceph" | "fuse.ceph" | "glusterfs" | "fuse.glusterfs"
             | "lustre" | "afs" | "fuse.davfs" | "fuse.davfs2" | "fuse.s3fs" | "fuse.gcsfuse" | "fuse.smbnetfs"
             | "fuse.cryfs" | "fuse.encfs"
