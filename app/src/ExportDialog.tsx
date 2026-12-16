@@ -20,6 +20,7 @@ import { ColorPick, FrameEditor } from "./ExportFrame";
 import { ExportFilenamePattern } from "./ExportFilenamePattern";
 import { NumberField } from "./NumberField";
 import { SegmentedControl } from "./SegmentedControl";
+import { useDialogFocus } from "./useDialogFocus";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
@@ -587,11 +588,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     );
   };
 
+  const dialogRef = useDialogFocus(() => { if (!busy) onClose(); });
+  const conflictRef = useDialogFocus(() => answer.current?.("cancel", false), !!ask);
+
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="modal export">
+      <div ref={dialogRef} className="modal export" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title">
         <div className="modal-head">
-          <h2>{t("dialogs.export.title")}</h2>
+          <h2 id="export-dialog-title">{t("dialogs.export.title")}</h2>
         </div>
 
         <div className="export-columns">
@@ -954,9 +958,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       </div>
       {ask && (
         <div className="modal-backdrop">
-          <div className="modal conflict">
+          <div ref={conflictRef} className="modal conflict" role="dialog" aria-modal="true" aria-labelledby="export-conflict-title">
             <div className="modal-body">
-              <h3>{ask.inBatch ? t("dialogs.export.duplicateName", { name: ask.name }) : t("dialogs.export.fileExists", { name: ask.name })}</h3>
+              <h3 id="export-conflict-title">{ask.inBatch ? t("dialogs.export.duplicateName", { name: ask.name }) : t("dialogs.export.fileExists", { name: ask.name })}</h3>
               <div className="note-plain">{t("dialogs.export.inFolder", { folder: ask.dir })}</div>
               {ask.left > 1 && (
                 <label className="row check">

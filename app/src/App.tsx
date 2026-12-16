@@ -11855,8 +11855,8 @@ export default function App() {
       onClose={() => setBatchDenoise(null)} />}
     {negWarning && (
       <div className="modal-backdrop">
-        <div className="modal neg-warn">
-          <div className="modal-head"><h2>{t("app.negative.title")}</h2></div>
+        <div className="modal neg-warn" role="dialog" aria-modal="true" aria-labelledby="neg-warn-title">
+          <div className="modal-head"><h2 id="neg-warn-title">{t("app.negative.title")}</h2></div>
           <div className="modal-body">
             <p>{t("app.negative.warningTools")}</p>
             <p>{t("app.negative.warningControls")}</p>
@@ -11879,8 +11879,8 @@ export default function App() {
     )}
     {exclusive && (
       <div className="modal-backdrop">
-        <div className="modal neg-warn">
-          <div className="modal-head"><h2>{exclusive.title}</h2></div>
+        <div className="modal neg-warn" role="dialog" aria-modal="true" aria-labelledby="exclusive-warn-title">
+          <div className="modal-head"><h2 id="exclusive-warn-title">{exclusive.title}</h2></div>
           <div className="modal-body"><p>{exclusive.body}</p></div>
           <div className="modal-foot">
             <button className="btn" onClick={() => setExclusive(null)}>{t("app.action.cancel")}</button>

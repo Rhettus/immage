@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { commands } from "./commands";
 import { settings } from "./settings";
 import { t } from "./i18n";
+import { useDialogFocus } from "./useDialogFocus";
 
 const ALIGN_KEY = "immage.hdrAlign";
 function loadAlign(): boolean {
@@ -20,6 +21,7 @@ export function HdrDialog({ count, onRun, onClose }: {
   onClose: () => void;
 }) {
   const [align, setAlign] = useState(loadAlign);
+  const dialogRef = useDialogFocus(onClose);
   // null until the engine answers
   const [canAlign, setCanAlign] = useState<boolean | null>(null);
   useEffect(() => { commands.hdrCanAlign().then(setCanAlign).catch(() => setCanAlign(false)); }, []);
@@ -30,8 +32,8 @@ export function HdrDialog({ count, onRun, onClose }: {
   };
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal hdr-merge">
-        <div className="modal-head"><h2>{t("dialogs.hdr.title")}</h2></div>
+      <div ref={dialogRef} className="modal hdr-merge" role="dialog" aria-modal="true" aria-labelledby="hdr-merge-title">
+        <div className="modal-head"><h2 id="hdr-merge-title">{t("dialogs.hdr.title")}</h2></div>
         <div className="modal-body">
           <label className="row check" title={canAlign === false ? t("dialogs.hdr.cannotAlign") : undefined}>
             <input type="checkbox" checked={align && canAlign !== false} disabled={!canAlign}

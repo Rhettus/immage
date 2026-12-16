@@ -26,6 +26,7 @@ import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { SegmentedControl } from "./SegmentedControl";
+import { useDialogFocus } from "./useDialogFocus";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
 import { CatalogPrefs } from "./CatalogPrefs";
 import { DEFAULT_PRESET_ID, type Preset } from "./Presets";
@@ -488,15 +489,11 @@ function updateHint(state: UpdateState, app?: string): string {
 }
 // a license text over Preferences, taking Escape before Preferences does
 function LicenseText({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    window.addEventListener("keydown", esc, true);
-    return () => window.removeEventListener("keydown", esc, true);
-  }, [onClose]);
+  const dialogRef = useDialogFocus(onClose);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal license-view">
-        <div className="modal-head"><h2>{title}</h2></div>
+      <div ref={dialogRef} className="modal license-view" role="dialog" aria-modal="true" aria-labelledby="license-view-title">
+        <div className="modal-head"><h2 id="license-view-title">{title}</h2></div>
         <div className="modal-body"><pre>{text}</pre></div>
         <div className="modal-foot"><button className="btn primary" onClick={onClose}>{t("prefs.done")}</button></div>
       </div>
@@ -693,20 +690,13 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   useEffect(() => { commands.licenses().then(setLicenses).catch(() => {}); }, []);
   const [viewing, setViewing] = useState<{ title: string; text: string } | null>(null);
   const [backup, setBackup] = useState<BackupMode | null>(null);
-  useEffect(() => {
-    // a dialog opened over this one takes its own Escape
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && document.querySelectorAll(".modal-backdrop").length === 1) onClose();
-    };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+  const dialogRef = useDialogFocus(onClose);
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal prefs">
+      <div ref={dialogRef} className="modal prefs" role="dialog" aria-modal="true" aria-labelledby="prefs-dialog-title">
         <nav className="prefs-tabs" aria-label={t("prefs.title")}>
-          <h2>{t("prefs.title")}</h2>
+          <h2 id="prefs-dialog-title">{t("prefs.title")}</h2>
           <div
             className="prefs-tab-list"
             role="tablist"

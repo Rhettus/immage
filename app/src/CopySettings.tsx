@@ -4,6 +4,7 @@
 // Lightroom's Copy Settings: which parts of an edit to copy, by panel and
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
+import { useDialogFocus } from "./useDialogFocus";
 import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
@@ -137,6 +138,7 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
     setOn(next);
   };
   const copy = () => { saveCopyGroups(on); onCopy(on); onClose(); };
+  const dialogRef = useDialogFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -147,9 +149,9 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
   });
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal copy-settings">
+      <div ref={dialogRef} className="modal copy-settings" role="dialog" aria-modal="true" aria-labelledby="copy-settings-title">
         <div className="modal-head">
-          <h2>{t("fields.copy.title")}</h2>
+          <h2 id="copy-settings-title">{t("fields.copy.title")}</h2>
           <SegmentedControl
             size="small"
             role="group"

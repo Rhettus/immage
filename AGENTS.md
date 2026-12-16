@@ -215,10 +215,10 @@ the offline catalog at [design-system/index.html](design-system/index.html)
 before implementing or changing any GUI control, panel, dialog, or layout.
 
 Reuse the production app’s canonical shared components (`SegmentedControl`,
-`PanelCard`, `GroupHeading`, `RemoveButton`, `PrefsUI`, `Controls`), styles,
-and theme tokens instead of writing one-off markup or hard-coded colors. Follow
-the production code when it differs from the catalog. Examples marked as
-proposed or illustrative are design ideas.
+`useDialogFocus`, `PanelCard`, `GroupHeading`, `RemoveButton`, `PrefsUI`,
+`Controls`), styles, and theme tokens instead of writing one-off markup or
+hard-coded colors. Follow the production code when it differs from the catalog.
+Examples marked as proposed or illustrative are design ideas.
 
 When a UI change adds or alters a documented pattern or resolves a cleanup item,
 update the affected catalog example, `design-system/css/tokens.css`,
