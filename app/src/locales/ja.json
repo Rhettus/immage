@@ -5437,7 +5437,7 @@
   "app.panels.expandAll": "すべてのパネルを展開する",
   "app.action.rotateLeft": "左に回転 (⌘[)",
   "app.action.rotateRight": "右に回転 (⌘])",
-  "app.straighten.hint": "水平または垂直に合わせる線に沿ってドラッグします（⇧キーを押しながらドラッグも可）",
+  "app.straighten.hint": "水平または垂直に合わせる線に沿ってドラッグします（⇧キーを押しながらドラッグ、または右ボタンでドラッグも可）",
   "app.straighten.action": "水平出し",
   "app.straighten.uprightHint": "「自動パース補正」で角度が設定されています。ここから水平出しを行うには自動パース補正をオフにしてください",
   "app.straighten.autoHint": "写真の直線を基準に水平出しを行います",

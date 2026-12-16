@@ -5164,7 +5164,7 @@
   "app.panels.expandAll": "espandi tutti i pannelli",
   "app.action.rotateLeft": "ruota a sinistra (⌘[)",
   "app.action.rotateRight": "ruota a destra (⌘])",
-  "app.straighten.hint": "trascina lungo una linea che dovrebbe essere livellata o verticale (oppure tieni premuto ⇧ e trascina)",
+  "app.straighten.hint": "trascina lungo una linea che dovrebbe essere livellata o verticale (oppure tieni premuto ⇧ e trascina, o trascina con il tasto destro)",
   "app.straighten.action": "Raddrizza",
   "app.straighten.uprightHint": "Verticale imposta l'angolo: disattiva Verticale per livellare da qui",
   "app.straighten.autoHint": "livella la foto dalle sue linee dritte",

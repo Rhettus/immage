@@ -8279,9 +8279,11 @@ export default function App() {
     // in Compare, Shift + Space drags pan one pane
     if (compareRef.current !== null && spaceHeldRef.current) return;
     // the grid covers the photo: ⇧ there belongs to selecting a range
-    if (!current || !viewZ.current || pickingRef.current || previewRef.current || gridRef.current || e.button !== 0) return;
+    // a right drag straightens as a ⇧ drag does (darktable's crop and rotate use the right button for it)
+    const right = e.button === 2;
+    if (!current || !viewZ.current || pickingRef.current || previewRef.current || gridRef.current || (e.button !== 0 && !right)) return;
     const armed = straighteningRef.current;
-    if (guidingRef.current || (!armed && !(e.shiftKey && !masksModeRef.current && !healModeRef.current))) return;
+    if (guidingRef.current || (!armed && !((e.shiftKey || right) && !masksModeRef.current && !healModeRef.current))) return;
     e.stopPropagation();
     e.preventDefault();
     viewer.current!.setPointerCapture(e.pointerId);

@@ -5164,7 +5164,7 @@
   "app.panels.expandAll": "expandir todos os painéis",
   "app.action.rotateLeft": "girar à esquerda (⌘[)",
   "app.action.rotateRight": "girar à direita (⌘])",
-  "app.straighten.hint": "arraste ao longo de uma linha que deva estar nivelada ou na vertical (ou segure ⇧ e arraste)",
+  "app.straighten.hint": "arraste ao longo de uma linha que deva estar nivelada ou na vertical (ou segure ⇧ e arraste, ou arraste com o botão direito)",
   "app.straighten.action": "Endireitar",
   "app.straighten.uprightHint": "Vertical define o ângulo: desative Vertical para nivelar a partir daqui",
   "app.straighten.autoHint": "nivelar a foto a partir de suas linhas retas",

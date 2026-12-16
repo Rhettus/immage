@@ -560,8 +560,8 @@ corrections and guides along with the crop.
 
 **Straighten**: press its button in **Crop & Geometry**, then drag along a
 line that should be level or upright. A signed angle beside the line shows the
-rotation you will apply when you release. Holding ⇧ and dragging on the photo
-does the same without the button. See [Crop](crop.md) for the complete crop
+rotation you will apply when you release. Holding ⇧ and dragging on the photo,
+or dragging with the right mouse button, does the same without the button. See [Crop](crop.md) for the complete crop
 workflow.
 
 ## Effects

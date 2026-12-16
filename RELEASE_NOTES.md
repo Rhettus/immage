@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Straighten:** Drag with the right mouse button on the photo to draw a
+  straighten line, as holding ⇧ and dragging does.
 - **Tethering:** USB is now the default connection for OM SYSTEM cameras. On
   Windows, **Preferences › Tethering** shows how to set up the WinUSB driver
   the camera needs for USB, with a link to download Zadig.

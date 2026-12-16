@@ -5425,7 +5425,7 @@
   "app.panels.expandAll": "alle Bereiche ausklappen",
   "app.action.rotateLeft": "nach links drehen (⌘[)",
   "app.action.rotateRight": "nach rechts drehen (⌘])",
-  "app.straighten.hint": "entlang einer Linie ziehen, die waagerecht oder senkrecht sein soll (oder ⇧ gedrückt halten und ziehen)",
+  "app.straighten.hint": "entlang einer Linie ziehen, die waagerecht oder senkrecht sein soll (oder ⇧ gedrückt halten und ziehen, oder mit der rechten Taste ziehen)",
   "app.straighten.action": "Geraderichten",
   "app.straighten.uprightHint": "Upright legt den Winkel fest: Upright ausschalten, um von hier aus auszurichten",
   "app.straighten.autoHint": "das Foto anhand seiner geraden Linien ausrichten",

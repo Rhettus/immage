@@ -38,7 +38,8 @@ Level a tilted horizon by drawing a line along it.
 3. Check the crop edges and select **Done**.
 
 If Auto follows a ridge instead of the horizon, draw the line by hand. You can
-also hold ⇧ and drag without selecting the ruler, or adjust **Rotate** directly.
+also hold ⇧ and drag, or drag with the right mouse button, without selecting
+the ruler. Or adjust **Rotate** directly.
 
 The **Crop & Geometry** panel shows both the **Cropped** pixel dimensions
 (updated as you adjust the rectangle) and the **Original** uncropped
@@ -82,8 +83,9 @@ crop. To turn it off, see [New Photos](preferences.md#new-photos).
 
 - Click the straighten button (the ruler), then drag along something that
   should be level or upright.
-- Or hold ⇧ and drag anywhere on the photo. While you draw, a signed angle
-  beside the line shows the rotation that will be applied when you release.
+- Or hold ⇧ and drag anywhere on the photo, or drag with the right mouse
+  button. While you draw, a signed angle beside the line shows the rotation
+  that will be applied when you release.
 - Or click **Auto**, beside the Rotate slider, to level the photo from its own
   straight lines. It sets Rotate only, using the **Level** fit of
   **Perspective correction**, and is unavailable while an Upright mode is on,

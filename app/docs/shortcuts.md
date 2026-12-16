@@ -146,7 +146,7 @@ letters below replace their usual shortcuts; other keys keep working. See
 | R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
-| ⇧-drag | Straighten: along what should be level or upright |
+| ⇧-drag, or right-drag | Straighten: along what should be level or upright |
 | ⌘[ | Rotate left |
 | ⌘] | Rotate right |
 

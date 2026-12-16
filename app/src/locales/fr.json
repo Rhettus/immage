@@ -5427,7 +5427,7 @@
   "app.panels.expandAll": "développer tous les panneaux",
   "app.action.rotateLeft": "rotation à gauche (⌘[)",
   "app.action.rotateRight": "rotation à droite (⌘])",
-  "app.straighten.hint": "faites glisser le long d’une ligne qui doit être horizontale ou verticale (ou maintenez ⇧ en faisant glisser)",
+  "app.straighten.hint": "faites glisser le long d’une ligne qui doit être horizontale ou verticale (ou maintenez ⇧ en faisant glisser, ou faites glisser avec le bouton droit)",
   "app.straighten.action": "Redresser",
   "app.straighten.uprightHint": "Upright définit l’angle ; désactivez Upright pour redresser à partir d’ici",
   "app.straighten.autoHint": "redresser la photo à partir de ses lignes droites",
