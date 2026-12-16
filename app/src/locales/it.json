@@ -3704,6 +3704,8 @@
   "library.culling.preview": "Anteprima di selezione",
   "library.culling.cameraPreviews": "Anteprime della fotocamera",
   "library.culling.cameraPreviewsHint": "In Adatta, mostra l'anteprima della fotocamera per i RAW modificati, quando disponibile. Il Dettaglio mostra comunque le tue modifiche.",
+  "library.culling.autoAdvance": "Avanzamento automatico",
+  "library.culling.autoAdvanceHint": "Dopo un tasto di valutazione, etichetta colore, selezione o scarto, passa alla foto successiva, nell’ultima direzione delle frecce.",
   "library.culling.previous": "Foto precedente (tasto freccia sinistra)",
   "library.culling.next": "Foto successiva (tasto freccia destra)",
   "library.culling.close": "Chiudi (F / Esc)",

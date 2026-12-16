@@ -88,7 +88,7 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 
-In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
+In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. With **Auto advance** on, rating, label, **P** and **X** keys also move to the next photo. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
 
 ## Photos
 

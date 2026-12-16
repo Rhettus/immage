@@ -358,6 +358,13 @@ The page side of taking photos from a connected camera (Preferences > Tethering 
 | Edited JPEG | Render the Fit preview with the photo's edits. | Render at native resolution with the photo's edits. |
 | Other supported formats (TIFF, PNG, HEIF, and others) | Use the thumbnail render pipeline. | Render at native resolution. |
 
+Auto advance (`immage.cullingAutoAdvance`, a toolbar toggle in GridCulling.tsx, hidden in Compare) moves the
+lightbox on after the `rate`, `label`, `togglePick` and `toggleReject` keys, never after a click. `autoAdvanceTarget`
+in culling.ts decides: it takes the next photo in `direction.current` from the `images` list before the change, and
+returns null when off, on a key repeat, for a remote photo, in Compare or at the end of the list. If the change drops the
+photo from a filtered list, the lightbox has already moved to the target, so the `fallbackPhoto` effect finds the shown
+photo still in the list and does not step again.
+
 Fit requests the longer viewport dimension in device pixels. The grid
 thumbnail can appear immediately as a placeholder. Fit checks the lightbox's
 bitmap cache and then Immage's disk cache before requesting an engine frame.

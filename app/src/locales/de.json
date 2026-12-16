@@ -3817,6 +3817,8 @@
   "library.culling.preview": "Culling-Vorschau",
   "library.culling.cameraPreviews": "Kameravorschauen",
   "library.culling.cameraPreviewsHint": "Zeigt in „Einpassen“ die Kameravorschau für bearbeitete RAWs, sofern verfügbar. Die Detailansicht zeigt weiterhin Ihre Bearbeitungen.",
+  "library.culling.autoAdvance": "Automatisch weiter",
+  "library.culling.autoAdvanceHint": "Springt nach einer Taste für Bewertung, Farbmarkierung, Auswahl oder Ablehnung zum nächsten Foto, in der zuletzt gewählten Pfeilrichtung.",
   "library.culling.previous": "Vorheriges Foto (Pfeiltaste links)",
   "library.culling.next": "Nächstes Foto (Pfeiltaste rechts)",
   "library.culling.close": "Schließen (F / Esc)",

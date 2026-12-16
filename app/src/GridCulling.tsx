@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowRight, Camera, Check, CircleHelp, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
+import { ArrowRight, Camera, Check, CircleHelp, Flag, SkipForward, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
@@ -15,7 +15,7 @@ import { bestOf, decide, holdTarget, markReviewed, membersOf, runKey } from "./c
 import { BLUR, blurStopOf, decisionKey, inBlurStop, stopAfterSet, type Stop } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { PAN_SLOP, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
+import { AUTO_ADVANCE_KEY, PAN_SLOP, autoAdvanceTarget, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
@@ -75,6 +75,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const [retry, setRetry] = useState(0);
   const [detail, setDetail] = useState(false);
   const [cameraPreviews, setCameraPreviews] = useState(false);
+  // after a rating, label, pick or reject key, move on to the next photo; kept across sessions
+  const [autoAdvance, setAutoAdvanceState] = useState(() => { try { return settings.get(AUTO_ADVANCE_KEY) === "1"; } catch { return false; } });
+  const setAutoAdvance = (on: boolean) => { setAutoAdvanceState(on); try { settings.set(AUTO_ADVANCE_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
   const [photo, setPhoto] = useState<number | null>(null);
   // App bumps this to leave the lightbox for the grid (closing a cull review)
   useEffect(() => { if (closeSignal) setPhoto(null); }, [closeSignal]);
@@ -366,6 +369,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       e.stopImmediatePropagation();
       if (kind === "swallow") return;
       e.preventDefault();
+      // Auto advance: the next photo is taken from the list as it is now; if the change drops this photo from a
+      // filtered list, the photo shown is already the next one, so the fallback effect (previousIndex) has nothing to do
+      const advance = () => {
+        const to = autoAdvanceTarget({ on: autoAdvance, repeat: e.repeat, remote: remotePhoto, compare: compareOn, images, photo, direction: direction.current });
+        if (to !== null) setPhoto(to);
+      };
       switch (action?.type) {
         case "closeKeywords": ++keywordGeneration.current; setTargets([]); break;
         case "holdSpace": {
@@ -398,16 +407,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           // a rating is a keep: it takes a photo the cull proposed to reject off the reject list
           const d = reviewing ? reviewDecision() : undefined;
           if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
+          advance();
         } break;
         // a held key repeats: only its first press toggles, or the label or flag flickers to a chance state
-        case "label": if (!remotePhoto && !e.repeat) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
-        case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
+        case "label": if (!remotePhoto && !e.repeat) { onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); advance(); } break;
+        case "togglePick": if (!remotePhoto) { onTogglePick(current!); advance(); } break;
         // during a review X decides the cull's proposal (written on Apply, undoable in its history), not the library flag
         case "toggleReject": {
           if (e.repeat) break;
           const d = reviewing ? reviewDecision() : undefined;
-          if (d) decideCull(d, d.status === "reject" ? "keep" : "reject");
-          else if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected });
+          if (d) { decideCull(d, d.status === "reject" ? "keep" : "reject"); advance(); }
+          else if (!remotePhoto) { onMeta(current!, { rejected: !current!.rejected }); advance(); }
           break;
         }
       }
@@ -736,6 +746,10 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         aria-label={t("library.culling.cameraPreviews")}
         title={t("library.culling.cameraPreviewsHint")}
         onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
+      {!remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={autoAdvance}
+        aria-label={t("library.culling.autoAdvance")}
+        title={t("library.culling.autoAdvanceHint")}
+        onClick={() => setAutoAdvance(!autoAdvance)}><SkipForward size={16} aria-hidden="true" /></button>}
       {!remotePhoto && <button type="button" className="tool" aria-label={t("library.culling.keywords")}
         title={t("library.culling.keywords")} onClick={() => void keywords([current])}><Tag size={16} aria-hidden="true" /></button>}
       {!video && <button type="button" className="tool" aria-label={t("library.culling.edit")}

@@ -3977,6 +3977,8 @@
   "library.culling.preview": "カリングプレビュー",
   "library.culling.cameraPreviews": "カメラプレビュー",
   "library.culling.cameraPreviewsHint": "全体表示で、編集済みRAWのカメラプレビューが利用可能な場合にそれを表示します。詳細表示では引き続き編集内容が表示されます。",
+  "library.culling.autoAdvance": "自動で次へ",
+  "library.culling.autoAdvanceHint": "評価、カラーラベル、ピック、リジェクトのキーを押すと、最後に使った矢印の向きで次の写真に移動します。",
   "library.culling.previous": "前の写真 (左矢印キー)",
   "library.culling.next": "次の写真 (右矢印キー)",
   "library.culling.close": "閉じる (F / Esc)",

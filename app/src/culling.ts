@@ -84,6 +84,21 @@ export function fallbackPhoto<T extends { imgid: number }>(images: T[], previous
   return images[Math.min(previousIndex, images.length - 1)]?.imgid ?? null;
 }
 
+// Auto advance: after a rating, label, pick or reject key changed the shown photo, the id of the photo to open next
+// (null: stay). `images` is the list before the change, `direction` the last arrow direction. Nothing moves when the
+// option is off, the key repeated, the photo is remote (the key changed nothing) or Compare is on.
+export function autoAdvanceTarget<T extends { imgid: number }>(s: {
+  on: boolean; repeat: boolean; remote: boolean; compare: boolean;
+  images: T[]; photo: number | null; direction: 1 | -1;
+}): number | null {
+  if (!s.on || s.repeat || s.remote || s.compare || s.photo === null) return null;
+  const at = s.images.findIndex((i) => i.imgid === s.photo);
+  if (at < 0) return null;
+  return s.images[at + s.direction]?.imgid ?? null;
+}
+
+export const AUTO_ADVANCE_KEY = "immage.cullingAutoAdvance";
+
 export type CullingAction =
   | { type: "closeKeywords" | "closeLightbox" | "toggleLightbox" | "keywords" | "toggleZoom" | "holdSpace" | "toggleReject" | "togglePick" | "none" }
   | { type: "step"; by: -1 | 1 }

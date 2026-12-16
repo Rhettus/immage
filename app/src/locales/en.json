@@ -3819,6 +3819,8 @@
   "library.culling.preview": "Culling preview",
   "library.culling.cameraPreviews": "Camera previews",
   "library.culling.cameraPreviewsHint": "In Fit, show the camera preview for edited RAWs when available. Detail still shows your edits.",
+  "library.culling.autoAdvance": "Auto advance",
+  "library.culling.autoAdvanceHint": "After a rating, color label, pick or reject key, go to the next photo. It follows the last arrow direction.",
   "library.culling.previous": "Previous photo (left arrow key)",
   "library.culling.next": "Next photo (right arrow key)",
   "library.culling.close": "Close (F / Esc)",

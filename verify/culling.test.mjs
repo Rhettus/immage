@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, PreviewQueue } from '../app/src/culling.ts';
+import { letterOf } from '../app/src/cullKeys.ts';
+import { cullingKey, pickCullingTarget, fallbackPhoto, autoAdvanceTarget, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, PreviewQueue } from '../app/src/culling.ts';
 
 test('keyword selection wins over hover, including filtered-out selections', () => {
   const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
@@ -47,7 +48,7 @@ function fixture(overrides = {}) {
   const calls = [];
   const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
   const env = { reviewing: false, compareOn: false, cv: null, subject: null, video: false, remotePhoto: false, writing: false, targets: [], photo: null, current: null, images, allImages: images,
-    selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, direction: {current:1},
+    selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, autoAdvanceTarget, autoAdvance: false, letterOf, reviewKey: () => null, reviewDecision: () => undefined, direction: {current:1},
     zoomRef: {current:null}, zoomAnchor: {current:null},
     document: { querySelector: selector => selector.includes(':hover') ? {getAttribute: () => '3'} : null },
     setTargets: v => calls.push(['targets', v]), keywordGeneration: { current: 0 }, space: {current:false}, setSpaceHeld() {},
@@ -450,4 +451,59 @@ test('the lightbox falls back to the photo now at the same position, else the la
   assert.equal(fallbackPhoto(list, 1), 11);
   assert.equal(fallbackPhoto(list, 7), 12);
   assert.equal(fallbackPhoto([], 0), null);
+});
+
+test('auto advance picks the next photo in the last arrow direction', () => {
+  const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
+  const s = { on: true, repeat: false, remote: false, compare: false, images, photo: 2, direction: 1 };
+  assert.equal(autoAdvanceTarget(s), 3);
+  assert.equal(autoAdvanceTarget({ ...s, direction: -1 }), 1);
+  // the end of the list: stay on the photo
+  assert.equal(autoAdvanceTarget({ ...s, photo: 3 }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: 1, direction: -1 }), null);
+  // off, a held key, a remote photo (nothing changed), Compare
+  assert.equal(autoAdvanceTarget({ ...s, on: false }), null);
+  assert.equal(autoAdvanceTarget({ ...s, repeat: true }), null);
+  assert.equal(autoAdvanceTarget({ ...s, remote: true }), null);
+  assert.equal(autoAdvanceTarget({ ...s, compare: true }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: null }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: 9 }), null);
+});
+
+test('auto advance uses the list from before the change, so a photo filtered out by it does not double step', () => {
+  const before = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
+  const s = { on: true, repeat: false, remote: false, compare: false, images: before, photo: 2, direction: 1 };
+  // photo 2 leaves the filtered list after the change; the target is still 3, which stays in it
+  const after = before.filter((i) => i.imgid !== 2);
+  const to = autoAdvanceTarget(s);
+  assert.equal(to, 3);
+  // with the shown photo already 3, the fallback has nothing to do (the old index 1 is photo 3)
+  assert.equal(after.some((i) => i.imgid === to), true);
+  assert.equal(fallbackPhoto(after, after.indexOf(after.find((i) => i.imgid === to))), to);
+});
+
+test('actual handler: auto advance follows a rating, pick and label key, not a repeat or a click', () => {
+  const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
+  const { press, calls } = fixture({ autoAdvance: true, images, photo: 2, current: images[1] });
+  press('3'); press('p', {}, { code: 'KeyP' }); press('7');
+  assert.deepEqual(calls, [['meta', 2, { rating: 3, rejected: false }], ['photo', 3], ['pick', 2], ['photo', 3],
+    ['meta', 2, { labels: 2 }], ['photo', 3]]);
+  calls.length = 0;
+  press('3', {}, { repeat: true });
+  assert.deepEqual(calls.filter(c => c[0] === 'photo'), []);
+  const off = fixture({ autoAdvance: false, images, photo: 2, current: images[1] });
+  off.press('3');
+  assert.deepEqual(off.calls.filter(c => c[0] === 'photo'), []);
+});
+
+test('actual handler: auto advance after X writes the flag on the shown photo, or decides the review proposal', () => {
+  const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0, rejected: false }, { imgid: 3, labels: 0 }];
+  const plain = fixture({ autoAdvance: true, images, photo: 2, current: images[1] });
+  plain.press('x');
+  assert.deepEqual(plain.calls, [['meta', 2, { rejected: true }], ['photo', 3]]);
+  const d = { status: 'keep' };
+  const review = fixture({ autoAdvance: true, images, photo: 2, current: images[1], reviewing: true,
+    reviewDecision: () => d, decideCull: (x, s) => review.calls.push(['decide', x === d, s]) });
+  review.press('x');
+  assert.deepEqual(review.calls, [['decide', true, 'reject'], ['photo', 3]]);
 });

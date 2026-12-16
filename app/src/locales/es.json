@@ -3817,6 +3817,8 @@
   "library.culling.preview": "Vista previa de selección",
   "library.culling.cameraPreviews": "Vistas previas de la cámara",
   "library.culling.cameraPreviewsHint": "En Ajustar, muestra la vista previa de la cámara de los RAW editados cuando existe. Detalle sigue mostrando sus ediciones.",
+  "library.culling.autoAdvance": "Avance automático",
+  "library.culling.autoAdvanceHint": "Tras una tecla de valoración, etiqueta de color, selección o rechazo, pasa a la foto siguiente, en la última dirección de flecha.",
   "library.culling.previous": "Foto anterior (flecha izquierda)",
   "library.culling.next": "Foto siguiente (flecha derecha)",
   "library.culling.close": "Cerrar (F / Esc)",

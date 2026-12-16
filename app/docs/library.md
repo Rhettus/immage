@@ -1037,6 +1037,28 @@ starts off when you open the Library grid. If a camera preview is unavailable,
 Fit shows the edited render. **100%** still shows the edited image. Your saved
 edits and ratings are unaffected.
 
+### Move on after a rating
+
+Turn on **Auto advance** with the skip icon in the lightbox toolbar to go to the
+next photo after each decision.
+
+1. Open a photo in the culling preview and select **Auto advance**. The icon
+   is highlighted when the option is on.
+2. Press a star rating key (**0** to **5**), a color label key (**6** to **9**),
+   **P** to pick or **X** to reject. Immage applies the change and shows the
+   next photo.
+
+The next photo follows the last arrow key you pressed: after **Right arrow**
+it is the following photo, after **Left arrow** the previous one. At the end
+of the list the preview stays on the same photo. When you review an Auto Cull
+by set, the preview also stays at the end of the set and does not move on to
+the next set, as the arrow keys do. A rating key moves on even when the photo
+already has that rating, so you can confirm a rating and continue. Clicking
+the stars or the reject button does not move on, and neither does holding a
+key down.
+Auto advance does nothing in **Compare**, which keeps its own steps. It is off
+until you turn it on, and Immage remembers your choice.
+
 The existing grid thumbnail appears immediately at Fit size while a larger preview loads,
 so sharper pixels do not make the photo grow. Nearby screen previews stay in memory
 while the lightbox is open and appear immediately when revisited.

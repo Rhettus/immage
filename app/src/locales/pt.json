@@ -3704,6 +3704,8 @@
   "library.culling.preview": "Pré-visualização de triagem",
   "library.culling.cameraPreviews": "Pré-visualizações da câmera",
   "library.culling.cameraPreviewsHint": "Em Ajustar, mostrar a pré-visualização da câmera para RAWs editados quando disponível. Os detalhes continuam mostrando suas edições.",
+  "library.culling.autoAdvance": "Avanço automático",
+  "library.culling.autoAdvanceHint": "Depois de uma tecla de classificação, etiqueta de cor, seleção ou rejeição, passa para a foto seguinte, na última direção das setas.",
   "library.culling.previous": "Foto anterior (seta para a esquerda)",
   "library.culling.next": "Próxima foto (seta para a direita)",
   "library.culling.close": "Fechar (F / Esc)",

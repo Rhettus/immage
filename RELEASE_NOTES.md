@@ -14,6 +14,10 @@ Improvements
   you are editing. A field whose value differs between the photos shows
   **Mixed**, and stays untouched unless you type in it. **Apply to selected**
   is gone. Thanks to @cjoliprsf (#144).
+- **Culling:** A new **Auto advance** button in the culling preview moves to
+  the next photo after a rating, color label, pick or reject key. It follows
+  the last arrow direction, stays on the last photo, and is off until you turn
+  it on.
 - **Transform:** A new **Shear** slider in **Manual** slants the photo sideways,
   to fix a skewed scan or a facade that still leans after keystone
   correction. It is also in Crop's Transform controls. Thanks to @cjoliprsf

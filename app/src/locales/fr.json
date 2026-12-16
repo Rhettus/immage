@@ -3819,6 +3819,8 @@
   "library.culling.preview": "Aperçu du tri",
   "library.culling.cameraPreviews": "Aperçus du boîtier",
   "library.culling.cameraPreviewsHint": "En vue ajustée, afficher l’aperçu du boîtier pour les RAW modifiés si disponible. La vue de détail conserve vos retouches.",
+  "library.culling.autoAdvance": "Avance automatique",
+  "library.culling.autoAdvanceHint": "Après une touche de note, d’étiquette de couleur, de sélection ou de rejet, passe à la photo suivante, dans le sens de la dernière flèche.",
   "library.culling.previous": "Photo précédente (flèche gauche)",
   "library.culling.next": "Photo suivante (flèche droite)",
   "library.culling.close": "Fermer (F / Échap)",
