@@ -3803,7 +3803,7 @@
   "library.toolbar.thumbnailHint": "thumbnail size: double-click for the default size",
   "library.toolbar.thumbnailSize": "thumbnail size",
   "library.toolbar.filmstrip": "back to the filmstrip (G, Esc)",
-  "library.toolbar.grid": "grid view (G)",
+  "library.toolbar.grid": "Library view (G)",
   "library.toolbar.stackPairs": "stack RAW+JPEG pairs in this view",
   "library.toolbar.unstackPairs": "show RAW+JPEG pairs separately in this view",
   "library.toolbar.libraryPanel": "library panel",

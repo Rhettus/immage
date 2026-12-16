@@ -8952,7 +8952,13 @@ export default function App() {
         });
       },
       "hide-panels": () => { hidePanels(["left", rightPanelRef.current]); },
-      "grid": () => { if (!croppingRef.current) { if (gridRef.current) leaveGridRef.current(); else setGrid(true); } },
+      "grid": () => {
+        if (croppingRef.current) {
+          leaveCrop(false);
+          setGrid(true);
+        } else if (gridRef.current) leaveGridRef.current();
+        else setGrid(true);
+      },
       "before-after": () => { if (!croppingRef.current) cycleBaModeRef.current(); },
       "compare": () => { if (!croppingRef.current) toggleCompareRef.current(); },
       "wb-picker": () => {
@@ -9066,7 +9072,7 @@ export default function App() {
         if (e.shiftKey) hidePanels(["left", rightPanelRef.current, "strip"]); else run("hide-panels");
         return;
       }
-      if ((e.key === "g" || e.key === "G") && !croppingRef.current) { run("grid"); return; }
+      if (e.code === "KeyG") { run("grid"); return; }
       if (e.key === "Escape" && gridRef.current) { leaveGridRef.current(); return; }
       if (e.key === "Enter" && gridRef.current && !(t instanceof HTMLElement && t.closest("button, a, select, input, textarea, [role='button']"))) {
         e.preventDefault();
@@ -11333,8 +11339,9 @@ export default function App() {
                 title={t(grid ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
                 onContextMenu={canShowResultsMenu(immichBase, immich?.search) ? showResultsMenu : undefined}
                 onClick={() => {
-                  if (croppingRef.current) return;
-                  if (grid && rightMode !== "print") leaveGridRef.current();
+                  const wasCropping = croppingRef.current;
+                  if (wasCropping) leaveCrop(false);
+                  if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
                   else {
                     if (rightMode === "print") setRightMode("adjust");
                     setGrid(true);

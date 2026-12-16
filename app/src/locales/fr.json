@@ -3803,7 +3803,7 @@
   "library.toolbar.thumbnailHint": "taille des miniatures : double-cliquer pour rétablir la taille par défaut",
   "library.toolbar.thumbnailSize": "Taille des miniatures",
   "library.toolbar.filmstrip": "retour à la pellicule (G, Échap)",
-  "library.toolbar.grid": "vue en grille (G)",
+  "library.toolbar.grid": "vue de la bibliothèque (G)",
   "library.toolbar.stackPairs": "empiler les paires RAW+JPEG dans cette vue",
   "library.toolbar.unstackPairs": "afficher les paires RAW+JPEG séparément dans cette vue",
   "library.toolbar.libraryPanel": "panneau de la bibliothèque",

@@ -3801,7 +3801,7 @@
   "library.toolbar.thumbnailHint": "Miniaturgröße: Doppelklick für die Standardgröße",
   "library.toolbar.thumbnailSize": "Miniaturgröße",
   "library.toolbar.filmstrip": "Zurück zum Filmstreifen (G, Esc)",
-  "library.toolbar.grid": "Rasteransicht (G)",
+  "library.toolbar.grid": "Bibliotheksansicht (G)",
   "library.toolbar.stackPairs": "RAW+JPEG-Paare in dieser Ansicht stapeln",
   "library.toolbar.unstackPairs": "RAW+JPEG-Paare in dieser Ansicht einzeln anzeigen",
   "library.toolbar.libraryPanel": "Bibliotheksbereich",

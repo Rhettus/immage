@@ -103,7 +103,7 @@ export async function moduleOutput(t,definition){
 export async function panorama(t){
  // The dedicated overlapping-photo fixture must be opened/selected via the app.
  if(!t.fixture.panorama)throw new Blocked('Requires approved overlapping panorama fixture family; synthetic unrelated images are not sufficient');
- await click(t,'button[title^="grid view"]');await t.driver.chord('\uE009','a');
+ await click(t,'button[title^="Library view"]');await t.driver.chord('\uE009','a');
  await t.driver.keys('p');
  await until(()=>t.driver.observe(()=>!!document.querySelector('.pano-merge')),'Panorama Merge');
  const buttons=await t.driver.observe(()=>[...document.querySelectorAll('[aria-label="Projection"] button')].map(e=>e.textContent.trim()));

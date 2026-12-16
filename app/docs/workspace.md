@@ -15,7 +15,7 @@ open photo.
 | Button | What it opens |
 | --- | --- |
 | **Import** | the importer (⇧⌘I). See [Import](import.md). |
-| **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, the right sidebar shows Library with Culling and Find. See [Library](library.md). |
+| **Library view** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, the right sidebar shows Library with Culling and Find. See [Library](library.md). |
 | **Adjustments** | the develop panels. See [Adjustments](adjustments.md). |
 | **Crop & Geometry** | the crop tool (R); a second click applies it. See [Crop & Geometry](crop.md). |
 | **Masks** | local adjustments. See [Masks](masks.md). |

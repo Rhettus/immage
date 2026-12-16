@@ -156,7 +156,7 @@ export async function demo(t) {
     await segment('merge', 'Panorama and HDR merge', async () => {
       if (!t.fixtureFiles || !(await t.fixtureFiles()).filter(n => !n.endsWith('.xmp')).length > 1)
         throw Error('no merge source photos in the fixture folder');
-      await click(t, 'button[title^="grid view"]'); await t.driver.chord('', 'a');
+      await click(t, 'button[title^="Library view"]'); await t.driver.chord('', 'a');
       await t.driver.keys('p');
       await until(() => t.driver.observe(() => !!document.querySelector('.pano-merge')), 'Panorama Merge');
       for (const label of await t.driver.observe(() => [...document.querySelectorAll('[aria-label="Projection"] button')].map(e => e.textContent.trim()))) {

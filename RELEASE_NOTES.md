@@ -49,6 +49,10 @@ Bug fixes
   profile was measured on a smaller sensor than the photo's. Choosing one
   corrected nothing. Thanks to @cjoliprsf (#143).
 - On Windows, the Tethering panel no longer flickers when Immage cannot open
+- **Library view:** Clicking **Library view** in the tool rail (renamed from
+  **grid view**) or pressing **G** while **Crop** is open now discards any
+  unapplied crop and opens Library view instead of doing nothing. Thanks to
+  @cjoliprsf (#144).
   the camera's USB connection.
 
 ## 0.51.0

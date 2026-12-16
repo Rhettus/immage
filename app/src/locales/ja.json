@@ -3961,7 +3961,7 @@
   "library.toolbar.thumbnailHint": "サムネイルサイズ：ダブルクリックでデフォルトサイズ",
   "library.toolbar.thumbnailSize": "サムネイルサイズ",
   "library.toolbar.filmstrip": "フィルムストリップに戻る (G, Esc)",
-  "library.toolbar.grid": "グリッド表示 (G)",
+  "library.toolbar.grid": "ライブラリ表示 (G)",
   "library.toolbar.stackPairs": "このビューでRAW+JPEGペアをスタック",
   "library.toolbar.unstackPairs": "このビューでRAW+JPEGペアを個別に表示",
   "library.toolbar.libraryPanel": "ライブラリパネル",

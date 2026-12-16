@@ -114,8 +114,9 @@ The crop turns with the photo.
 
 - **Done**, R or Enter applies the crop frame. Rotation and Transform
   adjustments take effect as you make them.
-- **Cancel** or Esc discards crop-frame changes and leaves rotation and
-  Transform adjustments in place.
+- **Cancel**, Esc, **Library view**, or G discards unapplied crop-frame changes
+  and leaves rotation and Transform adjustments in place. Choosing **Library
+  view** or pressing G opens Library view.
 - **Reset** immediately restores the camera orientation, **Original** aspect
   and whole frame, and clears the rotation, perspective corrections, Upright
   mode and guides. Undo restores the previous saved settings.

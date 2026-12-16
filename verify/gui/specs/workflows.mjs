@@ -512,7 +512,7 @@ export async function print(t) {
   await until(async () => !(await pageView(t)), 'the page gone in Adjustments');
 
   // Cells layout: the selected photos on a grid, filenames under them, a custom size and border
-  await click(t, 'button[title^="grid view"]'); await t.driver.chord('\uE009', 'a');
+  await click(t, 'button[title^="Library view"]'); await t.driver.chord('\uE009', 'a');
   await openTool(t, 'print');
   await click(t, 'button[data-action="print-layout-cells"]');
   // choosing Cells leaves the grid, which would cover the sheet; the selection stays

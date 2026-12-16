@@ -3688,7 +3688,7 @@
   "library.toolbar.thumbnailHint": "dimensione miniature: doppio clic per la dimensione predefinita",
   "library.toolbar.thumbnailSize": "dimensione miniature",
   "library.toolbar.filmstrip": "torna alla striscia (G, Esc)",
-  "library.toolbar.grid": "vista a griglia (G)",
+  "library.toolbar.grid": "vista Libreria (G)",
   "library.toolbar.stackPairs": "raggruppa le coppie RAW+JPEG in questa vista",
   "library.toolbar.unstackPairs": "mostra separatamente le coppie RAW+JPEG in questa vista",
   "library.toolbar.libraryPanel": "pannello Libreria",
