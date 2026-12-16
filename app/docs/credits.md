@@ -69,6 +69,13 @@ license terms and full notices, see [License](#license).
   start (`app/sample/`). CC0.
 - [**Poppins**](https://fonts.google.com/specimen/Poppins) via
   [Fontsource](https://fontsource.org/): the interface typeface. OFL-1.1.
+- [**Instrument Serif**](https://fonts.google.com/specimen/Instrument+Serif) and
+  [**JetBrains Mono**](https://www.jetbrains.com/lp/mono/) via Fontsource: the
+  headings and figures of Statistics. OFL-1.1.
+- [**Immich Insights**](https://github.com/laurinml/Immich-Insights) by
+  laurinml: the idea for two of Statistics' charts, the hours of the week and
+  every week of every year, and for naming charts by the question they answer.
+  None of its code is used. MIT.
 - [**Homebrew**](https://brew.sh/) on the Mac,
   [**MSYS2**](https://www.msys2.org/) on Windows and
   [**Ubuntu**](https://ubuntu.com/) on Linux: the libraries darktable

@@ -120,6 +120,12 @@ jobs:
             verify/agx-profiles.test.mjs \
             verify/ai-packs.test.mjs \
             verify/catalog-ui.test.mjs \
+            verify/stats-catalog.test.mjs \
+            verify/stats-degenerate.test.mjs \
+            verify/stats-exposure.test.mjs \
+            verify/stats-model.test.mjs \
+            verify/stats-places.test.mjs \
+            verify/stats-top.test.mjs \
             verify/window-title.test.mjs \
             verify/folder-tree.test.mjs \
             verify/i18n-keys.test.mjs \

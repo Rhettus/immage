@@ -12,6 +12,8 @@
     "check:harness": "tsc --noEmit -p tsconfig.harness.json"
   },
   "dependencies": {
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/poppins": "^5.3.1",
     "@tanstack/react-virtual": "^3.14.34",
     "@tauri-apps/api": "^2.13.0",

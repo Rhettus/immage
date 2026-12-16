@@ -664,6 +664,31 @@ pub async fn catalog_status(app: AppHandle) -> Result<CatalogStatus, String> {
     .await
 }
 
+/// The Catalog statistics page: totals, sources, capture dates and analysis coverage. Read only, from
+/// stored state (catalog_stats.rs); no photo or source is touched.
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_stats(app: AppHandle) -> Result<CatalogStats, String> {
+    blocking(move || {
+        let cat = catalog(&app)?;
+        let conn = cat.db.read().map_err(|e| e.to_string())?;
+        let state = app.state::<AppState>();
+        let live = crate::catalog_stats::Live {
+            search: Some(state.search_analysis.status(state.analysis_queue.status().paused)),
+            jobs_running: (cat.scans.lock().unwrap().len() + cat.metas.lock().unwrap().len()) as i64,
+            now: crate::catalog_db::now_s(),
+            schema: SCHEMA_VERSION,
+            db_bytes: std::fs::metadata(&cat.db.path).map(|m| m.len()).unwrap_or(0),
+        };
+        // the Accelerator's folder is counted from its local copy, as the Catalog card counts it
+        let mirror = accelerator(&app).and_then(|_| crate::morf_mirror::open_reader(&state.runtime));
+        let status = state.mirror.status();
+        let acc = mirror.as_ref().map(|m| crate::catalog_stats::Accelerator { mirror: m, complete: status.complete(), synced_at: status.synced_at() });
+        crate::catalog_stats::aggregate(&conn, &MountTable::current(), &system_uuid_of, &live, acc.as_ref())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

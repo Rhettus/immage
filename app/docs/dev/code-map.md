@@ -250,3 +250,16 @@ asks of the index, and its menu entries), [catalogTree.ts](../../src/catalogTree
 path; verify/folder-tree.test.mjs), [catalogTreeStore.ts](../../src/catalogTreeStore.ts),
 [SectionStatus.tsx](../../src/SectionStatus.tsx) (the folded card's status) and
 [windowTitle.ts](../../src/windowTitle.ts) (window title strip; verify/window-title.test.mjs).
+
+Statistics (user guide [statistics.md](../statistics.md)): Rust [stats.rs](../../src-tauri/src/stats.rs) (pure aggregation over
+`stats::Parsed` rows: buckets, cross-filter masks, quadkey cells; tests in `src/stats/tests.rs`),
+[stats_sources.rs](../../src-tauri/src/stats_sources.rs) (where the rows come from: the Accelerator's mirror, then catalog.sqlite,
+then the search cache, each path from one only; `revision` for the rebuild), [stats_cmds.rs](../../src-tauri/src/stats_cmds.rs)
+(`stats_*` commands, the in-memory index, the `stats_dirty` event), [typed_stats.rs](../../src-tauri/src/typed_stats.rs); the Library Index
+tab's numbers are [catalog_stats.rs](../../src-tauri/src/catalog_stats.rs) (`aggregate`, one read-only pass over `photos`) behind
+`catalog_stats` in catalog_cmds.rs. Page: [Statistics.tsx](../../src/Statistics.tsx) (lazy, in the grid's place:
+`statsOpen` in App.tsx, set with `grid`; `setGrid` leaves it, `openStats` / `closeStats` / `showStatsResult`),
+sections and charts in [stats/](../../src/stats) (the two heat maps: WeekCharts.tsx over HeatGrid.tsx), [statsModel.ts](../../src/statsModel.ts), [statsMath.ts](../../src/statsMath.ts),
+[statsCatalog.ts](../../src/statsCatalog.ts) and [statsTop.ts](../../src/statsTop.ts) (pure, tested by verify/stats-*.test.mjs),
+[statsStore.ts](../../src/statsStore.ts), [catalogStatsStore.ts](../../src/catalogStatsStore.ts), [statsApi.ts](../../src/statsApi.ts)
+(the one interface to the commands), [statistics.css](../../src/statistics.css).

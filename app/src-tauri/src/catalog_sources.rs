@@ -526,7 +526,6 @@ pub enum Availability {
 }
 
 impl Availability {
-    #[cfg(test)]
     pub fn word(&self) -> &'static str {
         match self {
             Availability::Online { .. } => "online",

@@ -33,7 +33,9 @@ import { MoveDialog } from "./MoveDialog";
 import { ModuleOrderDialog } from "./ModuleOrderDialog";
 import { draggingOut, finishDragOut, pressPhoto } from "./photoDrag";
 import { captureMillis, type CaptureTimeEntry } from "./captureTime";
-import { Fragment, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gridEntries } from "./statsGrid";
+import { showStatsFolder, useStatsFolder } from "./statsStore";
 import { listen } from "@tauri-apps/api/event";
 import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
@@ -146,7 +148,7 @@ import { SupportBundleDialog, supportValues, type SupportValues } from "./Suppor
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
-import { disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
+import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
 import { gridActivePhoto, photoToOpenOnLeaveGrid, shouldOpenOnPick, stepGridSelection } from "./gridSelection";
@@ -185,7 +187,13 @@ import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
+// Statistics and its styles load with the view, not with the shell
+const Statistics = lazy(() => import("./Statistics"));
+// the menu commands that still mean something over Statistics; the others act on photos it covers
+const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
+// a text field's own, which runMenuAction gives it before it looks at Statistics
+const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
@@ -668,7 +676,13 @@ export default function App() {
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   // Lightroom's Grid (G): the filmstrip spread over the editing area
-  const [grid, setGrid] = useState(false);
+  const [grid, showGrid] = useState(false);
+  // Statistics takes the grid's place, so it is only open while `grid` is
+  const [statsOpen, setStatsOpen] = useState(false);
+  const statsOpenRef = useRef(false);
+  statsOpenRef.current = statsOpen;
+  // whatever shows the grid or the photo leaves Statistics
+  const setGrid = (on: boolean) => { setStatsOpen(false); showGrid(on); };
   // The toolbar overrides the saved grid preference for this app session.
   const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
   const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
@@ -946,7 +960,8 @@ export default function App() {
   const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
   const rightWidth = layout.rightWidth;
-  const rightPanelOpen = layout[rightPanel];
+  // Statistics has its own filters, and its charts use the panel's width
+  const rightPanelOpen = layout[rightPanel] && !statsOpen;
   const rightPanelRef = useRef<"find" | "right">(rightPanel);
   rightPanelRef.current = rightPanel;
   const [zonesAdvanced, toggleZonesAdvanced] = useAdvanced("zones");
@@ -3909,10 +3924,15 @@ export default function App() {
   // `seen` has the photos listed so far, after each batch. null when the
   // folder could not be read
   const shownGen = useRef(0);
+  // the photos "Open in grid" brought from Statistics, in the folder's place until another list shows
+  const [statsResult, showStatsPhotos] = useState<{ id: number; title: string; count: number } | null>(null);
+  const statsResultRef = useRef(statsResult);
+  const setStatsResult = (r: typeof statsResult) => { statsResultRef.current = r; showStatsPhotos(r); };
   const showFolder = async (dir: string, again = false,
                             seen?: (got: ImageEntry[]) => void, startupFolder?: string): Promise<ImageEntry[] | null> => {
     window.clearTimeout(immichTimer.current);
     setImmich(null);
+    setStatsResult(null);
     combined.current?.cancel();
     folderRef.current = dir;
     setFolder(dir);
@@ -3953,7 +3973,7 @@ export default function App() {
     let timer = 0, dirty = false, newPhotos = false, shownAt = 0, cost = 0;
     const show = () => {
       timer = 0;
-      if (!dirty || immichRef.current) return;
+      if (!dirty || immichRef.current || statsResultRef.current) return;
       dirty = false;
       const start = performance.now();
       if (!again && newPhotos) {
@@ -3972,8 +3992,8 @@ export default function App() {
     try {
       setReading({ done: 0, total: 0, files, listed, known });
       const list = await openFolder(dir, includeSubRef.current, [...hiddenRef.current], (batch, done, total, all, last, syncedThumbnails) => {
-        // an Immich search took the filmstrip while this was read
-        if (immichRef.current) return;
+        // an Immich search or Statistics' photos took the filmstrip while this was read
+        if (immichRef.current || statsResultRef.current) return;
         // a refresh's photos are on show already
         if (last && !again) {
           known = last;
@@ -3997,11 +4017,11 @@ export default function App() {
           timer = window.setTimeout(show, Math.max(0, wait));
         }
       }, (from) => {
-        if (immichRef.current) return;
+        if (immichRef.current || statsResultRef.current) return;
         source = from;
         setFolderSource(from);
       });
-      if (immichRef.current) return list;
+      if (immichRef.current || statsResultRef.current) return list;
       setReading(null);
       const sorted = byCaptureTime(edits.apply(list));
       updateImages(sorted);
@@ -4040,7 +4060,7 @@ export default function App() {
 
   const publishCaptures = useRef<(dir: string, batch: ImageEntry[]) => void>(() => {});
   publishCaptures.current = (dir, batch) => {
-    if (folderRef.current !== dir || immichRef.current) return;
+    if (folderRef.current !== dir || immichRef.current || statsResultRef.current) return;
     const existing = new Set(imagesRef.current.map((image) => image.imgid));
     const reading = activeFolderRead.current;
     if (reading?.dir === dir) reading.edits.addArrivals(batch);
@@ -4291,6 +4311,7 @@ export default function App() {
       return;
     }
     thumbError.current = false;
+    setStatsResult(null);
     loader.current!.clear();
     editedPreviews.clear();
     setReading(null);
@@ -4548,6 +4569,50 @@ export default function App() {
   // "Show in Immage": back to the editor, on the first photo imported (the
   // oldest), in its folder; with nothing new copied, the folder most files
   // were found in
+  const statsFolder = useStatsFolder();
+  // whether the photo, not the grid, was showing when Statistics opened: closing it goes back there
+  const statsFromPhoto = useRef(false);
+  /** Statistics in the grid's place: a folder, the whole library (null), or as it was left */
+  const openStats = (dir?: string | null) => {
+    if (croppingRef.current) return;
+    if (dir !== undefined) showStatsFolder(dir);
+    if (statsOpenRef.current) return;
+    statsFromPhoto.current = !gridRef.current;
+    if (rightMode === "print") setRightMode("adjust");
+    showGrid(true);
+    setStatsOpen(true);
+  };
+  const openStatsRef = useRef(openStats);
+  openStatsRef.current = openStats;
+  const closeStats = () => {
+    if (statsFromPhoto.current && session.current) setGrid(false);
+    else setStatsOpen(false);
+  };
+  // Statistics' "Open in grid": the photos its filter matched, shown as search results are. The Rust side
+  // turns the handles into entries (stats_grid_entries); a photo then opens by its handle as a search hit does
+  const showStatsResult = async (ids: string[], title: string) => {
+    if (!ids.length) return;
+    try {
+      const { entries: list } = await gridEntries(ids, (h) => commands.statsGridEntries(h));
+      if (!list.length) { setStatus(t("app.status.statsEmpty")); return; }
+      combined.current?.cancel();
+      window.clearTimeout(immichTimer.current);
+      setImmich(null);
+      shownGen.current++;
+      loader.current?.clear();
+      setReading(null);
+      setSelection(new Set());
+      // not a folder's: nothing about one applies to them (its index note, its culling review, its place in the grid)
+      folderRef.current = null;
+      setFolder(null);
+      setFolderSource(null);
+      setStatsResult({ id: shownGen.current, title, count: list.length });
+      setGrid(true);
+      updateImages(list);
+    } catch (e) {
+      setStatus(t("app.status.error", { error: e }));
+    }
+  };
   const showImported = (r: ImportResult) => {
     setImportOpen(false);
     const first = r.files[0];
@@ -4596,7 +4661,7 @@ export default function App() {
   droppedRef.current = dropped;
   useEffect(() => {
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (importOpenRef.current) { setDropping(false); return; }
+      if (importOpenRef.current || statsOpenRef.current) { setDropping(false); return; }
       if (payload.type === "enter" || payload.type === "over") setDropping(true);
       else setDropping(false);
       if (payload.type === "drop" && draggingOut(payload.paths)) { setDropping(false); return; }
@@ -4626,6 +4691,7 @@ export default function App() {
     }
     if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
+    if (statsOpenRef.current && !STATS_ACTIONS.has(id)) return;
     const last = lastKeyActionRef.current;
     if (last && last.id === id && performance.now() - last.t < 150) return;
     menuActionsRef.current[id]?.();
@@ -8943,6 +9009,7 @@ export default function App() {
     const rate = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { rating: n, rejected: false }); };
     const label = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { labels: 1 << n }); };
     const actions: Record<ActionId, () => void> = {
+      "stats": () => openStatsRef.current(),
       "perf-overlay": () => {
         setPerfHud(!perf.enabled);
         perf.enable(!perf.enabled);
@@ -9003,7 +9070,8 @@ export default function App() {
       },
       "hide-panels": () => { hidePanels(["left", rightPanelRef.current]); },
       "grid": () => {
-        if (croppingRef.current) {
+        if (statsOpenRef.current) setStatsOpen(false);
+        else if (croppingRef.current) {
           leaveCrop(false);
           setGrid(true);
         } else if (gridRef.current) leaveGridRef.current();
@@ -9079,6 +9147,12 @@ export default function App() {
       if (fieldKeeps(t, e.key)) return;
       // the import screen has its own keys; Preferences still opens over it
       if (importOpenRef.current && !(cmd(e) && (e.key === "," || e.code === "Slash"))) return;
+      // Statistics has its own too: the grid's would rate and reject photos that are not in view
+      if (statsOpenRef.current && !(cmd(e) && (e.key === "," || e.code === "Slash"))) {
+        if (e.code === "KeyG" && !cmd(e) && !e.altKey && !e.shiftKey && !e.repeat) run("grid");
+        else if (e.key === "Tab" && t === document.body) { e.preventDefault(); run("hide-panels"); }
+        return;
+      }
       // Alt+1 to Alt+9 open the saved Find filters, by code as Option types characters on macOS
       // (a text field or a dialog having the keyboard is handled above)
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
@@ -9655,8 +9729,9 @@ export default function App() {
   };
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
-    () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
-    [grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running],
+    () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
+      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
+    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -9665,8 +9740,9 @@ export default function App() {
   // a folder that is only browsed has a line over its grid saying so, until the line is closed
   const browsing = browseNote && !immich && folder !== null && volumes.get(folder)?.online !== false && indexUi.browsing(folder);
   const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
-  const title = titleParts({ grid, folder, photo: current?.path ?? null, immich: !!immich, count: cells.length },
-    { photos: (n) => t("app.title.photos", { n, count: formatNumber(n) }), immich: t("app.title.immich") });
+  const title = statsOpen ? { main: t("stats.title"), sub: statsFolder === null ? t("stats.scope.library") : baseName(statsFolder), isPath: false, path: statsFolder }
+    : titleParts({ grid, folder, photo: current?.path ?? null, immich: !!immich, count: cells.length },
+      { photos: (n) => t("app.title.photos", { n, count: formatNumber(n) }), immich: t("app.title.immich") });
   const nativeTitle = windowTitle(title);
   useEffect(() => { void getCurrentWindow().setTitle(nativeTitle).catch(() => {}); }, [nativeTitle]);
   // the files still to be read and not known, as empty cells after the
@@ -10199,7 +10275,7 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {grid && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
+    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -10210,8 +10286,8 @@ export default function App() {
       onTogglePick={(photo) => void togglePick([photo])}
       onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
-    {grid && cull.plan && <CullMenus />}
-    {grid && cull.plan && <CullDialogs />}
+    {grid && !statsOpen && cull.plan && <CullMenus />}
+    {grid && !statsOpen && cull.plan && <CullDialogs />}
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
@@ -10243,6 +10319,8 @@ export default function App() {
         </div>
         {/* the Navigator, or the grid's pin row, holds the pin, so only the cards below it scroll */}
         <div className="left-scroll" ref={leftScroll}>
+        {/* these act on the photos of the grid, which Statistics covers */}
+        <div style={{ display: statsOpen ? "none" : "contents" }}>
         <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
                         targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}
                         canCreate={!grid && !!session.current && !cropping}
@@ -10278,11 +10356,13 @@ export default function App() {
                          open={leftOpen.has("keywording")} onToggle={(alt) => toggleLeft("keywording", alt)}
                          onAdd={(names) => void setPhotoKeywords(names, [])}
                          onRemove={(name) => void setPhotoKeywords([], [name])} />
+        </div>
         {/* a card as Metadata and Keywording are, open until folded, and
             kept as it was left */}
         <div className="panel folders-panel" data-tour="folders">
           <PanelHead title={t("app.library.folders")} open={foldersOpen} onToggle={(alt) => toggleLeft("folders", alt)}>
             {!foldersOpen && <SectionStatus {...indexUi.status} />}
+            <PanelAction label={t("stats.open.library")} on={statsOpen && statsFolder === null} onClick={() => openStats(null)}><StatsIcon /></PanelAction>
             <PanelAction label={t("app.library.refreshFolders")}
                          onClick={() => {
                            setFolderRefresh((n) => n + 1);
@@ -10311,20 +10391,20 @@ export default function App() {
               </div>}
               {indexUi.roots.length === 0 && <p className="idx-empty">{t("catalog.empty")}</p>}
               <FolderTree roots={indexUi.roots} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}
-                          current={immich ? null : folder} photo={photoDir} expanded={expanded} hidden={hidden}
+                          current={statsOpen ? statsFolder : immich ? null : folder} photo={photoDir} expanded={expanded} hidden={hidden}
                           refresh={folderRefresh} revealKey={folderRevealKey} transfer={folderTransfer}
                           onDropFolder={(source, dest, copy) => {
                             if (!folderMoveDialog && !moveDialog && !folderTransfer) askFolderMove(source, dest, copy);
                           }}
                           icon={<FolderIcon />} driveIcon={<DriveIcon />} networkIcon={<NetworkIcon />}
-                          index={indexUi.index}
+                          index={indexUi.index} onStats={openStats} offlineOpens={statsOpen}
                           onFold={(m) => {
                             const next = new Set(foldedVolumes);
                             if (next.has(m)) next.delete(m); else next.add(m);
                             setFoldedVolumes(next);
                             saveLibrary({ foldedVolumes: [...next] });
                           }}
-                          onOpen={(d) => { void showFolder(d); setGrid(true); }}
+                          onOpen={(d) => { if (statsOpenRef.current) { showStatsFolder(d); return; } void showFolder(d); setGrid(true); }}
                           onRemove={(d) => { if (!indexUi.askUnlist(d)) removeFolder(d); }}
                           onRemoveDrive={(list) => { removeRoots(list); indexUi.dropIndexed(list); }}
                           onError={setStatus}
@@ -10373,7 +10453,7 @@ export default function App() {
 
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
-      <section className={grid ? "center library-grid" : "center"}>
+      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
@@ -10728,11 +10808,15 @@ export default function App() {
                ...(floating.left && revealed.left ? { marginLeft: layout.leftWidth } : {}),
                ...(floating.right && revealed.right ? { marginRight: rightWidth } : {}),
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
-             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || browsing) ? " with-bar" : ""}`
+             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || browsing || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area: its buttons are not the grid's, so the grid's review keys do not reach them */}
           {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
-          {grid && !cull.plan && browsing && <section className="browse-note" aria-label={t("catalog.prefs.title")}>
+          {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
+            <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
+            <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
+          </section>}
+          {grid && !cull.plan && !statsResult && browsing && <section className="browse-note" aria-label={t("catalog.prefs.title")}>
             <span><b>{baseName(folder!)}</b> {t("catalog.browse.note")}</span>
             <button type="button" className="btn small" onClick={(e) => indexUi.index.add(folder!, e.currentTarget.getBoundingClientRect())}>{t("catalog.browse.add")}</button>
             <RemoveButton label={t("catalog.act.dismiss")} onClick={() => { setBrowseNote(false); saveLibrary({ browseNote: false }); }} />
@@ -10749,7 +10833,7 @@ export default function App() {
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
-                       gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter])}
+                       gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter, statsResult?.id])}
                        gridFolderKey={folder && saveFolderPosition && !immich && !reviewing && !filling
                          ? JSON.stringify([folder, includeSub]) : null}
                        restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading || restoringLibrary}
@@ -10796,6 +10880,14 @@ export default function App() {
             {arranged && <ReviewOverlays />}
           </div>
         </div>
+        {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginLeft: layout.leftWidth } : undefined}>
+          <Suspense fallback={null}>
+            <Statistics onAddFolders={() => void addFolder()} onClose={closeStats}
+                        onLearnMore={() => menuActionsRef.current["user-guide"]?.()}
+                        onOpenPhoto={(p) => { setGrid(false); void openLaunched(p.path); }}
+                        onOpenInGrid={(ids, title) => void showStatsResult(ids, title)} />
+          </Suspense>
+        </div>}
         <Toolbar rightPanel={rightPanel}
                  marking={<MarkSelection summary={summarizeMarks(selectedMarkTargets)}
                    onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
@@ -11412,13 +11504,14 @@ export default function App() {
         <button className={`tool${importOpen ? " on" : ""}`} title={keys(t("app.rail.import"))} data-tour="import"
                 onClick={openImport}><ImportIcon /></button>
         {/* the library: the grid of the folder's photos, and back to the filmstrip */}
-        <button className={`tool library-toggle${grid ? " on" : ""}`} data-tour="library"
-                title={t(grid ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
+        <button className={`tool library-toggle${grid && !statsOpen ? " on" : ""}`} data-tour="library"
+                title={t(grid && !statsOpen ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
                 onContextMenu={canShowResultsMenu(immichBase, immich?.search) ? showResultsMenu : undefined}
                 onClick={() => {
                   const wasCropping = croppingRef.current;
                   if (wasCropping) leaveCrop(false);
-                  if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
+                  if (statsOpen) setStatsOpen(false);
+                  else if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
                   else {
                     if (rightMode === "print") setRightMode("adjust");
                     setGrid(true);
@@ -11426,6 +11519,8 @@ export default function App() {
                 }}>
           <LibraryIcon />
         </button>
+        <button className={`tool stats-toggle${statsOpen ? " on" : ""}`} aria-pressed={statsOpen} title={t("app.rail.stats")}
+                onClick={() => { if (statsOpen) closeStats(); else openStats(); }}><StatsIcon /></button>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
         {/* the tools work on the open photo, not its cell: one opened before
