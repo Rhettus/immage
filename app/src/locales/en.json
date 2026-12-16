@@ -7054,5 +7054,6 @@
   "cull.saved.title": "Review saved",
   "cull.saved.progress_one": "Review saved · {done} of {n} checked",
   "cull.saved.progress_other": "Review saved · {done} of {n} checked",
-  "cull.saved.resume": "Resume review"
+  "cull.saved.resume": "Resume review",
+  "fields.text.shear": "Shear"
 }

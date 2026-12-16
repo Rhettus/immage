@@ -7054,5 +7054,6 @@
   "cull.saved.title": "Revisión guardada",
   "cull.saved.progress_one": "Revisión guardada · {done} de {n} revisado",
   "cull.saved.progress_other": "Revisión guardada · {done} de {n} revisados",
-  "cull.saved.resume": "Reanudar revisión"
+  "cull.saved.resume": "Reanudar revisión",
+  "fields.text.shear": "Inclinación (cizalla)"
 }

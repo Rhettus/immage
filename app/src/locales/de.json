@@ -7054,5 +7054,6 @@
   "cull.saved.title": "Prüfung gespeichert",
   "cull.saved.progress_one": "Prüfung gespeichert · {done} von {n} geprüft",
   "cull.saved.progress_other": "Prüfung gespeichert · {done} von {n} geprüft",
-  "cull.saved.resume": "Prüfung fortsetzen"
+  "cull.saved.resume": "Prüfung fortsetzen",
+  "fields.text.shear": "Neigung (Scherung)"
 }

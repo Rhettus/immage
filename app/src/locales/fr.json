@@ -7054,5 +7054,6 @@
   "cull.saved.title": "Vérification enregistrée",
   "cull.saved.progress_one": "Vérification enregistrée · {done} sur {n} vérifié",
   "cull.saved.progress_other": "Vérification enregistrée · {done} sur {n} vérifiés",
-  "cull.saved.resume": "Reprendre la vérification"
+  "cull.saved.resume": "Reprendre la vérification",
+  "fields.text.shear": "Cisaillement"
 }

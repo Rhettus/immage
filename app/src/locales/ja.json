@@ -7054,5 +7054,6 @@
   "cull.saved.title": "レビューを保存済み",
   "cull.saved.progress_one": "レビューを保存済み · {n}件中 {done}件を確認済み",
   "cull.saved.progress_other": "レビューを保存済み · {n}件中 {done}件を確認済み",
-  "cull.saved.resume": "レビューを再開"
+  "cull.saved.resume": "レビューを再開",
+  "fields.text.shear": "シアー"
 }

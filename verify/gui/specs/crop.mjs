@@ -128,7 +128,7 @@ export async function cropStraightenReset(t) {
   const angle = '.crop-angle [data-control-id="tf_rotate"] input[type=range]';
   const placement = await t.driver.observe(() => ({
     transform: !!document.querySelector('.crop-transform'),
-    manual: ['tf_vertical', 'tf_horizontal', 'tf_aspect'].every(
+    manual: ['tf_vertical', 'tf_horizontal', 'tf_shear', 'tf_aspect'].every(
       id => !!document.querySelector(`.crop-transform [data-control-id="${id}"]`)),
     upright: document.querySelectorAll('.crop-transform .upright button').length,
     straighten: !!document.querySelector('.crop-angle button'),
@@ -215,6 +215,25 @@ export async function cropStraightenReset(t) {
   await t.evidence('crop-transform-reset');
   await textButton(t, '.crop-buttons', 'Done');
   await settledPhoto(t, p => p.hash === baseline.hash);
+}
+
+// the Shear slider in Crop's Transform: dragging it changes the photo, Undo
+// takes the change back, and Reset sets it to 0
+export async function cropShear(t) {
+  const baseline = await settledPhoto(t);
+  await enter(t);
+  const shear = '.crop-transform [data-control-id="tf_shear"] input[type=range]';
+  const slider = await reveal(t, shear);
+  assert.equal(Number((await t.driver.observe(inspect, shear)).value), 0, 'Shear starts at 0');
+  await t.driver.drag(slider, { x: slider.x + slider.bounds.width / 5, y: slider.y });
+  const value = await until(async () => { const v = Number((await t.driver.observe(inspect, shear)).value); return v > 1 && v; }, 'Shear moves right');
+  const sheared = await settledPhoto(t, p => p.hash !== baseline.hash);
+  await t.evidence('shear-set');
+  await textButton(t, '.crop-buttons', 'Reset');
+  await until(async () => Math.abs(Number((await t.driver.observe(inspect, shear)).value)) < .5, 'Reset sets Shear to 0');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+  t.measure({ name: 'crop-shear', value, shearedHash: sheared.hash, baselineHash: baseline.hash });
+  await textButton(t, '.crop-buttons', 'Done');
 }
 
 // undo and redo by keyboard inside the crop tool: a quarter turn undone

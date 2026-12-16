@@ -3500,7 +3500,7 @@ export default function App() {
       const r = await commands.upright(UPRIGHT_FITS[mode], null, uprightAspect(s.values, s.context));
       if (session.current !== s) return;
       changeMany([["tf_upright", mode], ...baseOf(r), ["tf_gn", 0],
-                  ["tf_vertical", 0], ["tf_horizontal", 0], ["tf_rotate", 0]], `Upright ${UPRIGHT_MODES[mode]}`);
+                  ["tf_vertical", 0], ["tf_horizontal", 0], ["tf_shear", 0], ["tf_rotate", 0]], `Upright ${UPRIGHT_MODES[mode]}`);
     } catch (e) {
       if (session.current === s) setUprightNote(String(e));
     } finally {
@@ -11208,7 +11208,7 @@ export default function App() {
                     {uprightNote && <div className="note-plain">{uprightNote}</div>}
                   </div>
                   <div className="row-label">{fieldText("Manual")}</div>
-                  {["tf_vertical", "tf_horizontal", "tf_aspect"].map(cropTransformSlider)}
+                  {["tf_vertical", "tf_horizontal", "tf_shear", "tf_aspect"].map(cropTransformSlider)}
                   {(() => {
                     const c = controlById.get("tf_constrain")!;
                     const s = session.current;

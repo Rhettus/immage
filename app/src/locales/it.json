@@ -7054,5 +7054,6 @@
   "cull.saved.title": "Revisione salvata",
   "cull.saved.progress_one": "Revisione salvata · {done} di {n} controllato",
   "cull.saved.progress_other": "Revisione salvata · {done} di {n} controllati",
-  "cull.saved.resume": "Riprendi la revisione"
+  "cull.saved.resume": "Riprendi la revisione",
+  "fields.text.shear": "Distorsione obliqua"
 }

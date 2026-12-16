@@ -435,6 +435,30 @@ test('autoCrop returns an interior rectangle when shear is non-zero', () => {
   }
 });
 
+test('transformMap Shear adds to the Upright fit, round-trips and mirrors', () => {
+  const map = M.mapsFor('ashift')[0];
+  const ctx = { orientation: 0, camera: 0, sensorWidth: 1800, sensorHeight: 1200 };
+  const base = {
+    tf_vertical: 0, tf_horizontal: 0, tf_shear: 0, tf_rotate: 0, tf_aspect: 0, tf_constrain: 0,
+    tf_upright: 0, tf_base_r: 0, tf_base_v: 0, tf_base_h: 0, tf_base_s: 0, tf_gn: 0,
+  };
+  assert.equal(map.enabled({ ...base, tf_shear: 10 }), true);
+  const w = map.write({ ...base, tf_shear: 40 }, {}, ctx);
+  assert.ok(Math.abs(w.shear - 0.2) < 1e-9);
+  assert.ok(Math.abs(map.read(w, {}, ctx).tf_shear - 40) < 1e-9);
+  assert.equal(map.write({ ...base, tf_shear: 100, tf_base_s: 0.3 }, {}, ctx).shear, 0.5);
+  // with an Upright fit the slider is the part on top of it
+  const fit = map.write({ ...base, tf_upright: 1, tf_base_s: 0.1, tf_shear: 20 }, {}, ctx);
+  assert.ok(Math.abs(fit.shear - 0.2) < 1e-9);
+  const back = map.read(fit, {}, ctx);
+  assert.ok(Math.abs(back.tf_shear - 20) < 1e-9 && Math.abs(back.tf_base_s - 0.1) < 1e-9);
+  // an untagged shear from darktable shows in the slider
+  assert.ok(Math.abs(map.read({ ...w, last_quad_lines_0: 0 }, {}, ctx).tf_shear - 40) < 1e-9);
+  // one mirrored axis flips the sign; a transpose does not
+  assert.ok(map.write({ ...base, tf_shear: 40 }, {}, { ...ctx, orientation: 2 }).shear < 0);
+  assert.ok(map.write({ ...base, tf_shear: 40 }, {}, { ...ctx, orientation: 4 }).shear > 0);
+});
+
 test('transformMap Constrain crop toggles ashift auto-cropping and keeps ashift off when idle', () => {
   const map = M.mapsFor('ashift')[0];
   const ctx = { orientation: 0, camera: 0, sensorWidth: 1800, sensorHeight: 1200 };

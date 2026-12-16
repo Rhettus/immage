@@ -539,7 +539,7 @@ darktable's line detection and fit from its rotate and perspective module:
   Escape to finish.
 - **Off**: removes the Upright correction.
 
-Auto, Level, Vertical and Full set the Manual sliders back to 0.
+Auto, Level, Vertical and Full set the Manual sliders, including **Shear**, back to 0.
 These modes also work on cropped photos and portraits, including photos turned
 upright by the camera's orientation metadata. Detection uses the available
 photo region; a photo without enough straight lines may still need Guided.
@@ -547,6 +547,10 @@ photo region; a photo without enough straight lines may still need Guided.
 **Manual** adjusts on top of Upright:
 
 - **Vertical** and **Horizontal**: correct converging lines.
+- **Shear**: slants the photo sideways along its vertical and horizontal
+  directions, from -100 to +100. Use it with **Vertical** or **Horizontal**
+  to fix a facade that leans after keystone correction, or a skewed scan. A
+  shear from an **Upright** mode stays; **Shear** adjusts on top of it.
 - **Rotate**: -45° to +45°.
 - **Aspect**: stretches the photo wider or taller, 0.5× to 2×.
 - **Constrain crop**: on by default, automatically trims empty edges pulled in

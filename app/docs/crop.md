@@ -44,8 +44,8 @@ the ruler. Or adjust **Rotate** directly.
 The **Crop & Geometry** panel shows both the **Cropped** pixel dimensions
 (updated as you adjust the rectangle) and the **Original** uncropped
 dimensions. It also holds Transform: **Perspective correction** (the
-**Upright** buttons), the **Vertical**, **Horizontal** and **Aspect**
-corrections, and **Constrain crop** are below Rotate and Flip. Leave
+**Upright** buttons), the **Vertical**, **Horizontal**, **Shear** and
+**Aspect** corrections, and **Constrain crop** are below Rotate and Flip. Leave
 **Constrain crop** on to automatically trim empty edges after rotation or
 perspective correction, or turn it off to display the complete transformed
 result so you can frame the crop yourself. Use Lens Corrections in Adjustments

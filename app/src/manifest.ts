@@ -929,15 +929,22 @@ const DRAWN = (i: number) => `last_drawn_lines[${i}]`;
 // stretch. the "specific" lens model with darktable's generic 28 mm, crop
 // factor 1 and no lens dependence renders as "generic" does, which ignores
 // the aspect (ashift.c, commit_params)
+// Shear runs -100..100 over ashift's manual range of -0.5..0.5
+// (SHEAR_RANGE_SOFT, ashift.c). the matrix [[1, s], [s, 1]] is the same
+// under a transpose (swapsAxes) but changes sign under each mirror of one
+// axis, so only the two flip bits matter, not the turn of the photo
+const SHEAR_MAX = 0.5, SHEAR_SCALE = 100 / SHEAR_MAX;
+const shearSign = (ctx: ImageContext): number =>
+  ((ctx.orientation & 1) !== 0) !== ((ctx.orientation & 2) !== 0) ? -1 : 1;
 const transformMap: ModuleMap = {
   op: "ashift", keepOn: false, frame: "sensor",
-  controls: ["tf_vertical", "tf_horizontal", "tf_rotate", "tf_aspect", "tf_constrain",
+  controls: ["tf_vertical", "tf_horizontal", "tf_shear", "tf_rotate", "tf_aspect", "tf_constrain",
              "tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_base_s", "tf_gn", ...GUIDE_IDS],
   fields: ["rotation", "lensshift_v", "lensshift_h", "shear", "cropmode", "cl", "cr", "ct", "cb",
            "mode", "f_length", "crop_factor", "orthocorr", "aspect", "last_drawn_lines_count",
            ...[0, 1, 2, 3, 4, 5].map(QUAD), ...GUIDE_IDS.map((_, i) => DRAWN(i))],
   enabled: (v) =>
-    (v.tf_vertical ?? 0) !== 0 || (v.tf_horizontal ?? 0) !== 0 || (v.tf_rotate ?? 0) !== 0
+    (v.tf_vertical ?? 0) !== 0 || (v.tf_horizontal ?? 0) !== 0 || (v.tf_shear ?? 0) !== 0 || (v.tf_rotate ?? 0) !== 0
     || (v.tf_aspect ?? 0) !== 0 || (v.tf_upright ?? 0) !== 0
     || (v.tf_base_r ?? 0) !== 0 || (v.tf_base_v ?? 0) !== 0
     || (v.tf_base_h ?? 0) !== 0 || (v.tf_base_s ?? 0) !== 0
@@ -945,7 +952,10 @@ const transformMap: ModuleMap = {
   read: (p, _d, ctx) => {
     const tagged = p[QUAD(0)] === UPRIGHT_TAG;
     const [br, bv, bh] = tagged ? [p[QUAD(2)], p[QUAD(3)], p[QUAD(4)]] : [0, 0, 0];
-    const bs = tagged ? (p[QUAD(5)] ?? 0) : (p.shear ?? 0);
+    const bs = tagged ? (p[QUAD(5)] ?? 0) : 0;
+    // what the Shear slider shows: the total less the Upright fit's share;
+    // an untagged photo's shear (from darktable) is all the slider's
+    const shear = (p.shear ?? 0) - bs;
     const [lv, lh] = [p.lensshift_v - bv, p.lensshift_h - bh];
     const [v, h] = swapsAxes(ctx) ? [lh, lv] : [lv, lh];
     const [vs, hs] = keystoneSigns(ctx);
@@ -954,6 +964,7 @@ const transformMap: ModuleMap = {
     const guides = Object.fromEntries(GUIDE_IDS.map((id, i) => [id, i < 4 * gn
       ? p[DRAWN(i)] / (i % 2 ? ctx.sensorHeight : ctx.sensorWidth) : 0]));
     return { tf_rotate: rotateOf(p.rotation, br, ctx), tf_vertical: vs * v * 100, tf_horizontal: hs * h * 100,
+             tf_shear: shearSign(ctx) * shear * SHEAR_SCALE,
              tf_aspect: (swapsAxes(ctx) ? -100 : 100) * Math.log2(aspect),
              tf_constrain: p.cropmode === 0 ? 0 : 1,
              tf_upright: tagged ? p[QUAD(1)] : 0, tf_base_r: br, tf_base_v: bv, tf_base_h: bh, tf_base_s: bs,
@@ -965,14 +976,16 @@ const transformMap: ModuleMap = {
     const dv = (vs * v.tf_vertical) / 100, dh = (hs * v.tf_horizontal) / 100;
     const [sv, sh] = swapsAxes(ctx) ? [dh, dv] : [dv, dh];
     const lensshift_v = (v.tf_base_v ?? 0) + sv, lensshift_h = (v.tf_base_h ?? 0) + sh;
-    const shear = v.tf_base_s ?? 0;
+    const base = v.tf_base_s ?? 0;
+    const shear = Math.max(-SHEAR_MAX, Math.min(SHEAR_MAX,
+      base + (shearSign(ctx) * (v.tf_shear ?? 0)) / SHEAR_SCALE));
     const aspect = uprightAspect(v, ctx);
     const constrain = (v.tf_constrain ?? 1) !== 0;
     const crop = constrain
       ? autoCrop(rotation, lensshift_v, lensshift_h, ctx.sensorWidth, ctx.sensorHeight, aspect, shear)
       : { cl: 0, cr: 1, ct: 0, cb: 1 };
     const mode = v.tf_upright ?? 0, gn = mode ? v.tf_gn ?? 0 : 0;
-    const quad = mode ? [UPRIGHT_TAG, mode, v.tf_base_r ?? 0, v.tf_base_v ?? 0, v.tf_base_h ?? 0, shear] : [0, 0, 0, 0, 0, 0];
+    const quad = mode ? [UPRIGHT_TAG, mode, v.tf_base_r ?? 0, v.tf_base_v ?? 0, v.tf_base_h ?? 0, base] : [0, 0, 0, 0, 0, 0];
     return {
       rotation, lensshift_v, lensshift_h, shear, mode: 1, f_length: 28, crop_factor: 1, orthocorr: 0, aspect,
       cropmode: constrain ? 2 : 0,
@@ -2049,6 +2062,7 @@ export const panels: Panel[] = [
         controls: [
           lr("tf_vertical", "Vertical", { neutral: 0 }),
           lr("tf_horizontal", "Horizontal", { neutral: 0 }),
+          lr("tf_shear", "Shear", { neutral: 0 }),
           // Lightroom's crop Angle range, which the crop tool and Straighten share
           { id: "tf_rotate", label: "Rotate", min: -45, max: 45, step: 0.1, neutral: 0, format: signed(1, "°") },
           { ...lr("tf_aspect", "Aspect"), note: "darktable: rotate and perspective's aspect adjust, 0.5x to 2x" },
