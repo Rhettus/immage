@@ -15,7 +15,7 @@ import { useCatalogTreeState, useCatalogTreeSync } from "./catalogTreeStore";
 import { addToCatalog, dismissEnded, getCatalog, indexSource, pauseSource, refresh, removeFromCatalog, resumeSource, stopSource, useCatalog } from "./catalogStore";
 import type { SectionStatusProps } from "./SectionStatus";
 import type { SourceStatus } from "./bindings";
-import { baseName, within } from "./paths";
+import { within } from "./paths";
 
 /** The folded Folders card's header status: the indexing across all folders, and a warning if any needs attention. */
 function headerStatus(...[sources, jobs]: Parameters<typeof catalogSummary>): SectionStatusProps {
@@ -93,7 +93,6 @@ export function useCatalogUi(env: {
     show: (source, at) => setShown({ id: source.source.id, at }),
     showInside: (path, at) => setPartly({ path, offline: false, at }),
     add: (path, at, whole = false) => {
-      onMessage(t("catalog.added", { name: baseName(path) }));
       run(addToCatalog(path, whole).then((id) => {
         setShown({ id, at });
       }));
@@ -143,8 +142,6 @@ export function useCatalogUi(env: {
       else onMessage(t("catalog.accel.menuNote"));
       return true;
     },
-    /** whether the folder is only being browsed: neither in the index nor holding an indexed folder */
-    browsing: (path: string) => cat.loaded && rowIndex(path, true, sources, jobs).kind === "add",
     /** the folders of a drive taken off the list leave the index too */
     dropIndexed: (paths: readonly string[]) => {
       for (const s of sources) if (!isAccelerator(s) && paths.some((p) => within(sourceRoot(s), p))) run(removeFromCatalog(s.source.id));

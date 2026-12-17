@@ -300,7 +300,6 @@ export default function App() {
   const [folderRevealKey, setFolderRevealKey] = useState(0);
   // the Folders list shows only the folders in the Library Index; and the line over an unindexed folder's grid, until closed
   const [indexOnly, setIndexOnly] = useState(() => loadLibrary().indexOnly ?? false);
-  const [browseNote, setBrowseNote] = useState(() => loadLibrary().browseNote ?? true);
   const [thumbRevealKey, setThumbRevealKey] = useState(0);
   // subfolders taken off the tree; adding one again brings it back
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(loadLibrary().hidden));
@@ -9937,7 +9936,6 @@ export default function App() {
     showCullRun();
   };
   // a folder that is only browsed has a line over its grid saying so, until the line is closed
-  const browsing = browseNote && !immich && folder !== null && volumes.get(folder)?.online !== false && indexUi.browsing(folder);
   const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
   const title = statsOpen ? { main: t("stats.title"), sub: statsFolder === null ? t("stats.scope.library") : baseName(statsFolder), isPath: false, path: statsFolder }
     : titleParts({ grid, folder, photo: current?.path ?? null, immich: !!immich, count: cells.length },
@@ -11041,7 +11039,7 @@ export default function App() {
                ...(floating.left && revealed.left ? { marginLeft: layout.leftWidth } : {}),
                ...(floating.right && revealed.right ? { marginRight: rightWidth } : {}),
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
-             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || browsing || statsResult) ? " with-bar" : ""}`
+             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area: its buttons are not the grid's, so the grid's review keys do not reach them */}
           {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
@@ -11049,11 +11047,6 @@ export default function App() {
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
             <RemoveButton label={t("stats.closeGrid")} onClick={clearStatsResult} />
-          </section>}
-          {grid && !cull.plan && !statsResult && browsing && <section className="browse-note" aria-label={t("catalog.prefs.title")}>
-            <span><b>{baseName(folder!)}</b> {t("catalog.browse.note")}</span>
-            <button type="button" className="btn small" onClick={(e) => indexUi.index.add(folder!, e.currentTarget.getBoundingClientRect())}>{t("catalog.browse.add")}</button>
-            <RemoveButton label={t("catalog.act.dismiss")} onClick={() => { setBrowseNote(false); saveLibrary({ browseNote: false }); }} />
           </section>}
           <div data-cull-area={arranged ? "" : undefined}>
             {(cells.length > 0 || pending.length > 0) && !grid && (

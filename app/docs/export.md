@@ -201,5 +201,5 @@ With several photos selected, the dialog starts at **Selected**.
    to stop after the current photo. The export uses each photo's edit as it was
    when you started, even if you keep editing.
 
-When export finishes, the message reports the result. It fades after 15 seconds;
-click it or choose **OK** to dismiss it sooner.
+When export finishes, the message reports the result. It fades after 15 seconds.
+Click the message to dismiss it sooner.

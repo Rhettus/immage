@@ -40,7 +40,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Navigator | Molecule | Navigator.tsx | 151-185 | Seen |
 | Filmstrip thumbnail | Molecule | Filmstrip.tsx, useJustifiedFilmstrip.ts | 590-750 | Seen |
 | Preset / film tiles | Molecule | Presets.tsx, FilmPanel.tsx | 1620-1628, 1956-1971 | Inferred |
-| Status pill / activity | Molecule | ActivityBar.tsx, App.tsx | 220, 2144-2165, 3090 | Seen |
+| Status pill / activity | Molecule | ActivityBar.tsx, App.tsx | 220, 2144-2165, 3090 | Finished notices fade automatically and show a button when a follow-up action is available. |
 | Folder tree | Molecule | FolderTree.tsx | 133-149, 1325 | Seen |
 | Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
 | App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |

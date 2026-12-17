@@ -42,9 +42,6 @@ Rest the pointer on an unindexed folder and click its folder icon (with a **+**)
 to add it. You can also right-click the folder and choose **Add to Library
 Index…**. Indexing starts at once, and a small window shows its progress.
 
-The grid of a folder that is not indexed has a line above it with the same
-choice. Close the line and it stays away.
-
 A folder inside an indexed one is already covered.
 
 ## Partly indexed folders

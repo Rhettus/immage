@@ -85,7 +85,10 @@ Improvements
   is away. Monochrome folder icons show which folders are indexed whole or in
   part, being indexed, not connected or indexed by Immage Accelerator, whose
   folder joins by itself. Your photos are only read. Unindexed folders keep
-  the standard folder icon and work as before. Thanks to @ssarangi (#145).
+  the standard folder icon. Thanks to @ssarangi (#145) and the reporter in #143.
+- **Job notifications:** Finished exports and other background jobs show a
+  short notice that fades away. Any available follow-up action appears in
+  the notice.
 - **Find:** **All folders** also searches the Library Index, so Find lists
   photos in folders you have never opened, and while their drive is away: by
   file name, rating, label, keyword, camera, lens, exposure, date and the other
