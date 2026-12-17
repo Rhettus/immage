@@ -4336,6 +4336,8 @@
   "fields.panel.advancedEditsHint": "Edições feitas no modo Avançado que estes controles não podem exibir",
   "fields.panel.advancedEdit": "{count} edição avançada aqui continua renderizando. Modo de edição…",
   "fields.panel.advancedEdits": "{count} edições avançadas aqui continuam renderizando. Modo de edição…",
+  "fields.colorequal.pickHue": "Mostrar a tonalidade da foto",
+  "fields.colorequal.pickWhiteLevel": "Selecionar o nível de branco na foto",
   "fields.agx.pickPivot": "Escolher a exposição do pivô",
   "fields.agx.pickPivotAndOutput": "Escolher o pivô e igualar o brilho",
   "fields.advanced.technical": "Técnico",

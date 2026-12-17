@@ -675,8 +675,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // set_format gives them factor 100 (not repeated); _init_sliders offsets
     // saturation and brightness by -100 so 1.0 reads 0%. the four guided
     // filter sliders hide with use_filter. ModuleCard draws the active tab's
-    // node graph and shows smoothing_hue on Hue. The photo pickers and mask
-    // preview buttons are separate from the parameter controls.
+    // node graph and shows smoothing_hue on Hue. The color and white level
+    // pickers sample the photo through the module input.
     op: "colorequal", group: "hsl", title: "Color equalizer",
     fields: COLOREQUAL,
   },

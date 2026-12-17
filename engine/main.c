@@ -1337,6 +1337,20 @@ static gboolean _cmd_profilegamma_pick(JsonObject *req, JsonBuilder *b, char **e
          && masks_profilegamma_auto(target, field, area, b, err);
 }
 
+static gboolean _cmd_colorequal_white_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorequal", err);
+  float area[4];
+  return target && _read_picker_area(req, area, err) && masks_colorequal_pick(target, area, FALSE, b, err);
+}
+
+static gboolean _cmd_colorequal_hue_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorequal", err);
+  float area[4];
+  return target && _read_picker_area(req, area, err) && masks_colorequal_pick(target, area, TRUE, b, err);
+}
+
 static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "monochrome", err);
@@ -1680,6 +1694,8 @@ static const eng_cmd_t _commands[] =
   { "spot_source", _cmd_spot_source, _CMD_NEEDS_OPEN },
   { "masks", _cmd_masks, _CMD_NEEDS_OPEN },
   { "sample", _cmd_sample, _CMD_NEEDS_OPEN },
+  { "colorequal_hue_pick", _cmd_colorequal_hue_pick, _CMD_NEEDS_OPEN },
+  { "colorequal_white_pick", _cmd_colorequal_white_pick, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },
   { "profilegamma_auto", _cmd_profilegamma_auto, _CMD_NEEDS_OPEN },
   { "profilegamma_pick", _cmd_profilegamma_pick, _CMD_NEEDS_OPEN },

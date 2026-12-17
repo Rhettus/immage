@@ -1454,9 +1454,14 @@ def color_equalizer_curve():
         'role="img" aria-label="Saturation curve with fixed color points">'
         '<defs><linearGradient id="color-equalizer-hue-axis">' + stops + '</linearGradient></defs>'
         '<path class="identity" d="M0 68H256"/>'
+        '<rect x="45" y="5" width="36" height="126" fill="var(--text)" opacity="0.15"/>'
+        '<line x1="62" x2="62" y1="5" y2="131" stroke="var(--text)" opacity="0.65"/>'
         '<path class="line" d="M0 68Q18 73 32 68T64 45T96 49T128 69T160 76T192 68T224 68T256 68"/>'
         + nodes + '<rect x="0" y="131" width="256" height="5" fill="url(#color-equalizer-hue-axis)"/></svg>'
-        + sl('Node placement',-23,23,0,0,'deg',1))
+        + sl('Node placement',-23,23,0,0,'deg',1)
+        + '<button class="btn" type="button" disabled>Show hue from photo</button>'
+        + '<h4>Options</h4>' + sl('White level',-2,2,1,1,'EV',0.1)
+        + '<button class="btn" type="button" disabled>Pick white level from photo</button>')
 
 def crop():
     return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
@@ -1543,7 +1548,7 @@ AUDIT_ORGANISMS = [
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
-    ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically.',color_equalizer_curve()),
+    ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically. The shaded range shows hues sampled from the photo.',color_equalizer_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',
         accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),
     ('c-advanced','Advanced module stack','The ten group cards, search row, Module order tool, and empty group are seen in capture 56. Module cards, Add module, and search results are source only. The keyboard-operable folds are recommended. Use the Module Order dialog to reorder the pipe.',advanced()),

@@ -552,6 +552,7 @@ gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBu
 gboolean masks_toneequal_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err);
 gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
                                  JsonBuilder *b, char **err);
+gboolean masks_colorequal_pick(dt_iop_module_t *target, const float area[4], gboolean hue, JsonBuilder *b, char **err);
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect, JsonBuilder *b,
                        char **err);

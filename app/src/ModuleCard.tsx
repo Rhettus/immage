@@ -158,6 +158,7 @@ const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
   curve_pivot_x: "fields.agx.pickPivot",
   curve_pivot_y_linear_output: "fields.agx.pickPivotAndOutput",
+  white_level: "fields.colorequal.pickWhiteLevel",
   grey_point: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
   shadows_range: "darktable.pick.black.point.from.image.e93035c094",
   dynamic_range: "darktable.pick.white.point.from.image.6b8c1bd408",
@@ -271,7 +272,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, onProfilegammaAuto, onLevelPick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -317,6 +318,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onPreset: (name: string) => void;
   onTurn?: (how: Turn) => void;
   onAgxAuto?: () => Promise<{ black_ev: number; white_ev: number } | null>;
+  onHuePick?: (apply: (hue: [number, number, number] | null) => void) => void;
   onLevelPick?: (field: string) => void;
   onMonochromePick?: () => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
@@ -378,6 +380,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   // darktable's notebook pages, in its order; the first is shown at first
   const tabs = [...new Set(layout.fields.flatMap((l) => l.tab ? [l.tab] : []))];
   const [tab, setTab] = useState(tabs[0]);
+  const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
   // a module darktable will not let you switch, or one blocked from turning
   // on here (tone mapper on an LDR photo while currently off)
   const fixed = instance.switchable === false || (blockEnable && !state.enabled);
@@ -493,7 +496,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
           {layout.op === "colorequal" && tab && Object.hasOwn(EQ_CHANNELS, tab)
             && eqPaths(tab as EqChannel).every((path) => fields.has(path)) && (
             <ColorEqualizerCurve key={tab} state={state} channel={tab as EqChannel}
-                                 disabled={fixed && !state.enabled} onFields={onFields} />
+                                 disabled={fixed && !state.enabled} onFields={onFields}
+                                 pickedHue={state.enabled && pickedHue?.photo === photo ? pickedHue?.range : null} />
           )}
           {layout.curves && [layout.curves.count(0), layout.curves.node(0, 0, "x")].every((p) => fields.has(p.replace(/\[.*$/, ""))) && (
             <ModuleCurves op={layout.op} curves={layout.curves} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
@@ -614,6 +618,15 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       label={tr(l.path === "exposure_boost" ? "fields.toneequal.autoExposure" : "fields.toneequal.autoContrast")}
                       run={() => onToneequalAuto(l.path === "exposure_boost" ? "exposure" : "contrast")}
                       apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />
+                  )}
+                  {onHuePick && l.path === "hue_shift" && (
+                    <button type="button" className="btn" data-control-id="adv:pick-hue"
+                            disabled={!state.enabled} onClick={() => {
+                              setPickedHue(null);
+                              onHuePick((range) => setPickedHue(range ? { photo, range } : null));
+                            }}>
+                      {tr("fields.colorequal.pickHue")}
+                    </button>
                   )}
                   {onLevelPick && pickLabel && (
                     <button type="button" className="btn" data-control-id={`adv:pick-${l.path}`}

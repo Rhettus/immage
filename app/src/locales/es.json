@@ -4597,6 +4597,8 @@
   "fields.panel.advancedEditsHint": "Ediciones hechas en modo avanzado que estos controles deslizantes no pueden mostrar",
   "fields.panel.advancedEdit": "{count} edición avanzada aquí sigue aplicándose. Modo de edición…",
   "fields.panel.advancedEdits": "{count} ediciones avanzadas aquí siguen aplicándose. Modo de edición…",
+  "fields.colorequal.pickHue": "Mostrar el tono de la foto",
+  "fields.colorequal.pickWhiteLevel": "Elegir el nivel de blanco en la foto",
   "fields.agx.pickPivot": "Elegir la exposición del punto de giro",
   "fields.agx.pickPivotAndOutput": "Elegir el punto de giro e igualar el brillo",
   "fields.advanced.technical": "Técnico",

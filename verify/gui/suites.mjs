@@ -455,6 +455,12 @@ export const cases = {
     limitation: 'Uses a fresh photo. Imported forms and scale moves are outside this case.' },
   'advanced-curve-cards': { liveValidated: true, verification: 'Linux system WebKitGTK; empty workspace 9 floating/maximized, original workspace 4 restored. Run 2026-11-14T00-11-50.069Z_88d5dce_994d6107 (JPEG fixture stairs-to-mountain.jpg).', scope: 'Advanced editing mode curve and levels cards: RGB levels handles (a drag on the white handle brightens the frame, undo, redo, double-click reset, R/G/B tabs for independent channels); Denoise (profiled) wavelet curves appear only for the wavelets modes, a drag raises a knot and changes the frame, another tab keeps its own curve, undo, redo and double-click reset',
     limitation: 'Needs a JPEG fixture. Restores the starting mode in a finally.' },
+  'color-equalizer-pickers': {
+    liveValidated: true,
+    verification: 'Linux ARM64, system WebKitGTK, 2146×1152 viewport and synthetic color RAW. Passed in run 2026-12-17T19-50-58.805Z_b64120e5_847777c0. Workspace 1 restored.',
+    scope: 'Pick White level from the photo and undo it. Pick a hue area and see its marker on the Color equalizer graph.',
+    limitation: 'Use a color fixture with saturation in the center of the photo.',
+  },
   'level-area-pickers': {
     liveValidated: true,
     verification: 'Passed on Linux ARM64 with system WebKitGTK at 1706×915 on the synthetic hot-pixel RAW. Run 2026-12-17T06-25-48.096Z_2e727940_221b29e7. Workspace 1 restored.',

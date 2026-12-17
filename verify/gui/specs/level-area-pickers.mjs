@@ -5,7 +5,7 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -36,6 +36,24 @@ async function autoLevels(t, card, id, field, previous) {
   }, `${id} changes ${field}`);
   await settledPhoto(t);
   await t.evidence(id);
+}
+
+export async function colorEqualizerPickers(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'hsl', 'colorequal');
+    await turnOn(t, card.sel);
+    await pickLevel(t, card.sel, 'white_level', 2);
+    await undoRedo(t, 'undo');
+    await until(async () => (await readout(t, card.sel, 'white_level'))?.shown === 2,
+      'Undo restores Color equalizer White level');
+    await settledPhoto(t);
+    await click(t, `${card.sel} [data-control-id="adv:pick-hue"]`);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 38, y: viewer.y - 22 }, { x: viewer.x + 38, y: viewer.y + 22 });
+    await until(() => exists(t, `${card.sel} [data-picked-hue]`), "Color equalizer graph shows the picked hue");
+    assert.equal((await readout(t, card.sel, 'white_level'))?.shown, 2);
+    await t.evidence('picked-color-equalizer-hue');
+  });
 }
 
 export async function levelAreaPickers(t) {

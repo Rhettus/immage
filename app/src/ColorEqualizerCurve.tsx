@@ -11,7 +11,8 @@ const W = 256, H = 136, inset = 5;
 const hueAxis = [0, 30, 55, 110, 180, 225, 267, 310, 360];
 let nextGesture = 0;
 
-export function ColorEqualizerCurve({ state, channel, disabled, onFields }: {
+export function ColorEqualizerCurve({ state, channel, disabled, onFields, pickedHue }: {
+  pickedHue?: [number, number, number] | null;
   state: AdvancedState; channel: EqChannel; disabled: boolean;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string, gesture?: number) => void;
 }) {
@@ -82,6 +83,15 @@ export function ColorEqualizerCurve({ state, channel, disabled, onFields }: {
           <line x1={0} x2={W} y1={yAt(p)} y2={yAt(p)} className={p === 0.5 ? "identity" : "grid"} />
         </g>
       ))}
+      {pickedHue && (() => {
+        const [mean, low, high] = pickedHue.map((hue) => hue * W);
+        const ranges = low <= high ? [[low, high]] : [[low, W], [0, high]];
+        return <g data-picked-hue="" fill="var(--text)" pointerEvents="none">
+          {ranges.map(([start, end]) => <rect key={start} x={start} y={inset}
+              width={end - start} height={H - 2 * inset} opacity={0.15} />)}
+          <line x1={mean} x2={mean} y1={inset} y2={H - inset} stroke="var(--text)" opacity={0.65} />
+        </g>;
+      })()}
       <path d={path} className="line" />
       {nodes.map(({ i, x, y }) => (
         <circle key={x} cx={Math.min(W - 4, Math.max(4, x))} cy={y} r={4}

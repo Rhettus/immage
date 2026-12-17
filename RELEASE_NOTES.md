@@ -27,7 +27,9 @@ Improvements
   lighter in black and white, or pick a color from the photo. Scroll over
   the filter to adjust its size.
 - **Color equalizer:** Drag a color point on the **Hue**, **Saturation** or
-  **Brightness** curve in **HSL / Color** or **B&W**.
+  **Brightness** curve in **HSL / Color** or **B&W**. Pick a bright area
+  from the photo to set **White level** for brightness corrections, or
+  sample a color to see its hue range on the graph.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
   black relative exposures together, or pick a dark or bright area to set
   either exposure individually. Pick a photo area to set the curve pivot

@@ -779,9 +779,19 @@ blended smoothly.
 1. Open **Color equalizer** in the **HSL / Color** or **B&W** group.
 2. Select **Hue**, **Saturation** or **Brightness**. Use the color strip
    under the curve to find the point closest to the color you want to adjust.
+   To locate a color in the photo, turn on the module, select **Show hue
+   from photo**, then click or drag over the color. The graph marks the sampled hue range.
 3. Drag the point up or down. The matching slider changes as you drag. You
    can also focus a point and use the Up and Down arrow keys.
 4. Adjust **Node placement** if you need to center the points on different colors.
 
 Double-click a point to reset it. Double-click the graph away from any point
 to reset all points on the current tab.
+
+### Set White level from the photo
+
+Use a bright area of the photo to set the white level for brightness corrections.
+
+1. Open **Color equalizer** in **HSL / Color** or **B&W** and turn on the module.
+2. Under **Options**, select **Pick white level from photo**.
+3. Drag a box over a bright area. **White level** updates from the selection.

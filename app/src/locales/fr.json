@@ -4599,6 +4599,8 @@
   "fields.panel.advancedEditsHint": "Corrections faites en mode Avancé que ces curseurs ne peuvent pas afficher",
   "fields.panel.advancedEdit": "{count} correction avancée continue d’être appliquée. Mode de retouche…",
   "fields.panel.advancedEdits": "{count} corrections avancées continuent d’être appliquées. Mode de retouche…",
+  "fields.colorequal.pickHue": "Afficher la teinte de la photo",
+  "fields.colorequal.pickWhiteLevel": "Prélever le niveau de blanc dans la photo",
   "fields.agx.pickPivot": "Prélever l’exposition du pivot",
   "fields.agx.pickPivotAndOutput": "Prélever le pivot et conserver la luminosité",
   "fields.advanced.technical": "Technique",

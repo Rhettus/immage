@@ -36,6 +36,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
 | Histogram | Molecule | HistogramView.tsx, histogram.ts, ToneEqualizerCurve.tsx | Editor histogram and muted exposure histogram behind the Tone equalizer curve | Seen (editor), Source (Tone equalizer) |
 | Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, ColorEqualizerCurve.tsx, SaturationCurve.tsx, ToneEqualizerCurve.tsx, MonochromeFilter.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
+| Color equalizer photo pickers | Molecule | ModuleCard.tsx, ColorEqualizerCurve.tsx | Existing buttons below Node placement and White level. The sampled hue range and center line use the primary text token. | Source |
 | Color wheel | Molecule | ColorWheel.tsx | — | Inferred |
 | Navigator | Molecule | Navigator.tsx | 151-185 | Seen |
 | Filmstrip thumbnail | Molecule | Filmstrip.tsx, useJustifiedFilmstrip.ts | 590-750 | Seen |

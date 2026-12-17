@@ -59,7 +59,7 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorequal_hue_pick colorequal_white_pick presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
@@ -799,6 +799,35 @@ class Run:
         assert not ask('profilegamma_auto', **target, label='disabled target')['ok']
         ask('close')
 
+    def colorequal_white_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 Color equalizer white level', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorequal.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorequal', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorequal')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorequal_white_pick', **target, box=left_box)
+        right = ask('colorequal_white_pick', **target, box=right_box)
+        assert left['ok'] and right['ok'] and left['value'] < right['value'], (left, right)
+        left_hue = ask('colorequal_hue_pick', **target, box=left_box)
+        right_hue = ask('colorequal_hue_pick', **target, box=right_box)
+        for result in (left_hue, right_hue):
+            assert result['ok'] and len(result['hue']) == 3, result
+            assert all(0 <= value < 1 for value in result['hue']), result
+        assert abs(left_hue['hue'][0] - right_hue['hue'][0]) > .05, (left_hue, right_hue)
+        assert ask('set', op='exposure', enabled=True, params={'exposure': 1})['ok']
+        exposed = ask('colorequal_white_pick', **target, box=left_box)
+        assert exposed['ok'] and abs(exposed['value'] - left['value'] - 1) < 1e-4, (exposed, left)
+        assert not ask('colorequal_white_pick', **(target | {'name': 'wrong'}), box=left_box)['ok']
+        assert not ask('colorequal_white_pick', **target, box=[0, 0, 0, 1])['ok']
+        assert ask('set', op='colorequal', enabled=False, params={})['ok']
+        assert not ask('colorequal_white_pick', **target, box=left_box)['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -993,6 +1022,7 @@ class Run:
         self.toneequal_auto_cases()
         self.profilegamma_auto_cases()
         self.monochrome_pick_cases()
+        self.colorequal_white_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

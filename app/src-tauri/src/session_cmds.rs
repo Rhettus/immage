@@ -211,6 +211,29 @@ pub(crate) async fn profilegamma_pick(state: State<'_, AppState>, imgid: i64, pr
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn colorequal_hue_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                       name: String, area: [serde_json::Number; 4],
+                                       epoch: u64) -> Result<Option<[serde_json::Number; 3]>, String> {
+    let req = json!({ "cmd": "colorequal_hue_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "box": area });
+    state.request_in_epoch("colorequal_hue_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply["hue"].clone())
+            .map_err(|e| format!("colorequal_hue_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorequal_white_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, area: [serde_json::Number; 4],
+                                         epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "colorequal_white_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "box": area });
+    state.request_in_epoch("colorequal_white_pick", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "colorequal_white_pick: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn monochrome_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<MonochromePickReply, String> {
     let req = json!({ "cmd": "monochrome_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });

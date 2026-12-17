@@ -4699,6 +4699,79 @@ gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, con
   return TRUE;
 }
 
+gboolean masks_colorequal_pick(dt_iop_module_t *target, const float area[4], gboolean hue, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color equalizer");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color equalizer picker area is outside the module input");
+    return FALSE;
+  }
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("no working profile for color equalizer picker");
+    return FALSE;
+  }
+
+  lib_colorpicker_stats pick;
+  if(hue)
+  {
+    dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_JZCZHZ, profile);
+    json_builder_set_member_name(b, "hue");
+    // Both hue origins are sampled by darktable's JzCzhz picker. Use
+    // the narrower range so an area crossing the hue seam stays narrow.
+    if(pick[DT_PICK_MEAN][0] < 0.0001f || pick[DT_PICK_MEAN][1] < 0.0001f)
+    {
+      json_builder_add_null_value(b);
+      return TRUE;
+    }
+    const gboolean shifted = pick[DT_PICK_MAX][2] - pick[DT_PICK_MIN][2]
+                           > pick[DT_PICK_MAX][3] - pick[DT_PICK_MIN][3];
+    const int channel = shifted ? 3 : 2;
+    float positions[] = { pick[DT_PICK_MEAN][channel], pick[DT_PICK_MIN][channel], pick[DT_PICK_MAX][channel] };
+    for(size_t i = 0; i < G_N_ELEMENTS(positions); i++)
+    {
+      const float position = positions[i] + (shifted ? 0.5f : 0.0f) - 20.0f / 360.0f;
+      if(!isfinite(position))
+      {
+        json_builder_add_null_value(b);
+        return TRUE;
+      }
+      // _get_hueval in colorequal.c removes the graph's 20-degree origin.
+      positions[i] = position - floorf(position);
+    }
+    json_builder_begin_array(b);
+    for(size_t i = 0; i < G_N_ELEMENTS(positions); i++) json_builder_add_double_value(b, positions[i]);
+    json_builder_end_array(b);
+    return TRUE;
+  }
+
+  // colorequal.c uses the per-channel RGB maxima in the current pipe profile.
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, ych = { 0 };
+  dt_ioppr_rgb_matrix_to_xyz(pick[DT_PICK_MAX], xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  XYZ_to_Ych(xyz_d65, ych);
+  const float value = log2f(ych[0]);
+  if(!isfinite(value))
+  {
+    *err = g_strdup("white level picker could not calculate a luminance");
+    return FALSE;
+  }
+  masks_add_num(b, "value", value);
+  return TRUE;
+}
+
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
 {
   if(!target->enabled)

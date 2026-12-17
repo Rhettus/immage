@@ -34,6 +34,10 @@ node verify/gui/run.mjs --config verify/gui/local.json --case exposure
 node verify/gui/run.mjs --config verify/gui/local.json --case masks,panel-scroll
 ```
 
+Run `--case color-equalizer-pickers` with a fixture that has visible color
+near its center. The case picks White level from the photo, undoes the edit,
+and checks that a hue sample appears on the Color equalizer graph.
+
 The `ai-mask-paste` case needs an installed
 `build/ai-models/mask-object-sam21-small/` model. The runner copies it into the
 isolated test profile before launch; it exercises real Select Object inference,

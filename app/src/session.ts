@@ -806,6 +806,17 @@ export class Session {
       commands.profilegammaPick(this.imgid, instance.priority, instance.name, field, area, epoch), apply);
   }
 
+  colorequalHuePick(instance: Pick<Instance, "priority" | "name">, apply: (hue: [number, number, number] | null) => void) {
+    this.pickModuleArea(async (area, epoch) => ({
+      hue: await commands.colorequalHuePick(this.imgid, instance.priority, instance.name, area, epoch),
+    }), ({ hue }) => apply(hue));
+  }
+
+  colorequalWhitePick(instance: Pick<Instance, "priority" | "name">, apply: (value: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.colorequalWhitePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
   monochromePick(instance: Pick<Instance, "priority" | "name">, apply: (edit: Record<string, number>) => void) {
     this.pickModuleArea((area, epoch) =>
       commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);

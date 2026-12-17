@@ -492,7 +492,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
-                onLevelPick={i.op === "profile_gamma" || i.op === "agx" ? (field) => {
+                onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
+                onLevelPick={["profile_gamma", "agx", "colorequal"].includes(i.op) ? (field) => {
                   const apply = (picked: Record<string, number>) => {
                     const { sensorWidth: width, sensorHeight: height } = session!.context;
                     const edit = Object.keys(picked).length === 1
@@ -501,6 +502,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                     applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
                   };
                   if (i.op === "agx") session!.agxPick(i, field, apply);
+                  else if (i.op === "colorequal") session!.colorequalWhitePick(i, (value) => apply({ [field]: value }));
                   else session!.profilegammaPick(i, field, (value) => apply({ [field]: value }));
                 } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
