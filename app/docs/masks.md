@@ -85,10 +85,10 @@ Select Object and the one-click AI tools (Subject, Background, Sky, People
 and the Landscape kinds) keep the model's soft edge, so hair, fur and
 foliage are not rounded into an outline. The mask is stored beside the photo
 in a `.dtdata` file, named like its XMP sidecar, which moves, copies and
-trashes with the photo. The outline you see over the photo is only a coarse
-guide; the mask itself is the stored pixels. **Feather** starts at 0 for
-these masks, because the edge is already soft, and adds a blur if you want
-more.
+trashes with the photo. The overlay shows the stored pixels—including soft
+hair, fur, and **Fit to Background** edges—rather than a coarse outline.
+**Feather** starts at 0 for these masks, because the edge is already soft, and
+adds a blur if you want more.
 
 If the photo's drive is not answering, the AI tool says so and does not make
 the mask; masks already made are kept. Depth Range is still made as an

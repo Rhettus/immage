@@ -43,7 +43,7 @@ globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) 
 globalThis.addEventListener ??= () => {};
 globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0);
 globalThis.cancelAnimationFrame = clearTimeout;
-const { isPixel } = await import('../app/src/masks.ts');
+const { hasPixels, isPixel } = await import('../app/src/masks.ts');
 const { makeClip } = await import('../app/src/CopySettings.tsx');
 const { Session } = await import('../app/src/session.ts');
 
@@ -63,6 +63,17 @@ test('isPixel is darktable\'s own pixel and raster members, not an Immage pixel 
   assert.equal(isPixel(pixelObject), false, 'an object with pixels is still an object shape');
   assert.equal(isPixel(tracedObject), false);
   assert.equal(isPixel(ellipse), false);
+});
+
+test('hasPixels recognizes AI object pixels as well as darktable pixel and raster members', () => {
+  assert.equal(hasPixels(mask([pixelObject])), true);
+  assert.equal(hasPixels(mask([darktablePixel])), true);
+  assert.equal(hasPixels(mask([raster])), true);
+  assert.equal(hasPixels(mask([ellipse, pixelObject])), true);
+  assert.equal(hasPixels(mask([tracedObject])), false);
+  assert.equal(hasPixels(mask([{ ...pixelObject, pixels: null }])), false);
+  assert.equal(hasPixels(mask([ellipse])), false);
+  assert.equal(hasPixels(mask([])), false);
 });
 
 test('Copy Settings strips the stored pixels of an AI object and darktable pixel references', () => {

@@ -293,7 +293,7 @@ pub(crate) async fn zones(state: State<'_, AppState>, width: u32, height: u32, t
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn mask_map(state: State<'_, AppState>, name: Option<String>, op: Option<String>, width: u32, height: u32,
-                  view: Option<MapView>) -> Result<bindings::Frame, String> {
+                  view: Option<MapView>, invert: Option<bool>) -> Result<bindings::Frame, String> {
     let mut engine = state.engine("mask_map");
     let mut req = json!({ "cmd": "mask_map", "width": width, "height": height, "out": state.range_path });
     if let Some(n) = name {
@@ -306,6 +306,9 @@ pub(crate) async fn mask_map(state: State<'_, AppState>, name: Option<String>, o
         req["x"] = json!(v.x);
         req["y"] = json!(v.y);
         req["scale"] = json!(v.scale);
+    }
+    if let Some(inv) = invert {
+        req["invert"] = json!(inv);
     }
     let reply = engine.request(req)?;
     let width = reply["width"].as_u64().map_or(width, |w| w as u32);

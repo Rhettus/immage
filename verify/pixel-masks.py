@@ -672,6 +672,23 @@ def case_k(base, engine, models):
         if not check('k: the reply carries pixels', r.get('ok') and r.get('pixels'), str(r)[:200]):
             return
         c.eng.ok({'cmd': 'mask', 'name': 'Obj', 'shapes': [c.object_shape(r)]})
+        # An unadjusted pixel mask has no module instance yet; mask_map still
+        # renders its stored pixels (both plain and inverted) without adding
+        # instances or history.
+        out = c.work / 'unadj.u8'
+        c.eng.ok({'cmd': 'mask_map', 'name': 'Obj', 'width': 80, 'height': 60, 'out': str(out)})
+        unadj = list(out.read_bytes())
+        check('k: unadjusted pixel mask_map covers the subject and not the corner',
+              at(unadj, 80, 60, 0.5, 0.5) > 240 and at(unadj, 80, 60, 0.05, 0.05) < 15,
+              f'centre {at(unadj, 80, 60, 0.5, 0.5)}, corner {at(unadj, 80, 60, 0.05, 0.05)}')
+        c.eng.ok({'cmd': 'mask_map', 'name': 'Obj', 'width': 80, 'height': 60, 'invert': True, 'out': str(out)})
+        unadj_inv = list(out.read_bytes())
+        check('k: unadjusted inverted pixel mask_map flips subject and corner',
+              at(unadj_inv, 80, 60, 0.5, 0.5) < 15 and at(unadj_inv, 80, 60, 0.05, 0.05) > 240,
+              f'centre {at(unadj_inv, 80, 60, 0.5, 0.5)}, corner {at(unadj_inv, 80, 60, 0.05, 0.05)}')
+        masks_list = c.eng.ok({'cmd': 'masks', 'fields': {}})['masks']
+        obj_entry = [m for m in masks_list if m['name'] == 'Obj'][0]
+        check('k: unadjusted mask_map adds no module instances', obj_entry['instances'] == {}, str(obj_entry))
         # the page saves the new mask before a slider attaches an adjustment.
         # a module in the history switched off makes that save compress it,
         # which sweeps the entries no saved history row references (history.c)

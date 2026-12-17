@@ -110,6 +110,7 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
 export type { Refine };
 export const NO_REFINE: Refine = { feather: 0, blur: 0, detail: 0, contrast: 0 };
 export const isRefined = (m: Mask) => !!m.refine && Object.values(m.refine).some((v) => v !== 0);
+export const hasPixels = (m: Mask) => m.shapes.some((s) => isPixel(s) || (s.type === "object" && !!s.pixels));
 // a mask whose first drawn shape takes its backdrop (main.c, _object_shapes):
 // its paths alone show only the inset outline, which a thin part like a beak
 // lies outside, so its overlay is the engine's map

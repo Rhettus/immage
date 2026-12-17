@@ -153,8 +153,14 @@ reads the pixel object back with `backdrop` {range, off} and empty
 
 The app's own overlay drawn from the paths would show the inset outline
 alone, missing the rim and any part thinner than two feathers, such as a
-beak, so a mask using its backdrop shows the engine's `mask_map`
-(`readsBackdrop`), as a refined mask does.
+beak, and for pixel masks would show only the coarse trace instead of the
+`.dtdata` matte. Masks that use a backdrop (`readsBackdrop`), carry stored
+pixels (`hasPixels`), or are refined (`isRefined`) therefore show the
+engine's `mask_map`. When a mask has no module instance yet, `masks_mask_map`
+temporarily attaches the mask's group (or ranges group, honoring `invert`)
+to an unused scene-referred module on `_s.ppipe` and restores that node's
+parameters, enabled state, and cache before returning, leaving history and
+subsequent renders untouched.
 
 Each limit stands for a failure seen on a test photo:
 

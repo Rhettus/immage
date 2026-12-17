@@ -1368,7 +1368,8 @@ static gboolean _cmd_mask_map(JsonObject *req, JsonBuilder *b, char **err)
   const double scale = json_object_get_double_member_with_default(req, "scale", 0.0);
   const int x = json_object_get_int_member_with_default(req, "x", 0);
   const int y = json_object_get_int_member_with_default(req, "y", 0);
-  if((!name && !op) || !dest || !masks_mask_map(name, op, &w, &h, scale, x, y, dest, err)) return FALSE;
+  const gboolean invert = json_object_get_boolean_member_with_default(req, "invert", FALSE);
+  if((!name && !op) || !dest || !masks_mask_map(name, op, invert, &w, &h, scale, x, y, dest, err)) return FALSE;
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");

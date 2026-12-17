@@ -141,6 +141,32 @@ def main():
                 request({'cmd': 'set', 'op': 'exposure', 'instance': name, 'mask': name, 'invert': False})
                 assert not inverted()
                 close('inversion turned off: S * r', again('off'), plain)
+
+                # Unadjusted mask (no module instance yet): mask_map renders the
+                # group directly on the preview pipe, honors invert (including
+                # with ranges), and leaves history and instances untouched.
+                def render_rgba(label):
+                    out = work / f'{label}.rgba'
+                    request({'cmd': 'render', 'width': 48, 'height': 32, 'rgba': str(out)})
+                    return out.read_bytes()
+
+                hist_before = request({'cmd': 'history'})['items']
+                inst_before = request({'cmd': 'masks'})['masks']
+                frame_before = render_rgba('before-unadjusted')
+                request({'cmd': 'mask', 'name': 'unadj', 'shapes': shapes})
+                out_unadj = work / 'unadj.map'
+                request({'cmd': 'mask_map', 'name': 'unadj', 'width': 48, 'height': 32,
+                         'out': str(out_unadj)})
+                close('unadjusted S * r', list(out_unadj.read_bytes()), plain)
+                request({'cmd': 'mask_map', 'name': 'unadj', 'width': 48, 'height': 32,
+                         'invert': True, 'out': str(out_unadj)})
+                close('unadjusted (1 - S) * (1 - r)', list(out_unadj.read_bytes()), inv)
+                assert request({'cmd': 'history'})['items'] == hist_before, 'mask_map must not add history'
+                unadj_entry = [m for m in request({'cmd': 'masks'})['masks'] if m['name'] == 'unadj'][0]
+                assert unadj_entry['instances'] == {}, f'unadjusted mask gained instances: {unadj_entry}'
+                assert [m for m in request({'cmd': 'masks'})['masks'] if m['name'] != 'unadj'] == inst_before
+                assert render_rgba('after-unadjusted') == frame_before, 'mask_map changed render output'
+
                 request({'cmd': 'quit'})
                 child.wait(timeout=15)
                 print('inverted range mask checks passed; no GUI launched')

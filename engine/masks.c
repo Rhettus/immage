@@ -5113,19 +5113,66 @@ gboolean masks_zones(const int width, const int height, const float w, const _st
   return ok;
 }
 
+static dt_dev_pixelpipe_iop_t *_mask_carrier(GPtrArray **muted)
+{
+  dt_iop_module_t *anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
+  dt_dev_pixelpipe_iop_t *anchor_piece = anchor ? session_piece(&_s.ppipe, anchor) : NULL;
+  if(anchor_piece && !anchor_piece->enabled && (anchor->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+    return anchor_piece;
+  dt_dev_pixelpipe_iop_t *fallback = NULL;
+  gboolean past_anchor = anchor == NULL;
+  GPtrArray *between = g_ptr_array_new();
+  for(GList *n = _s.ppipe.nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *pc = n->data;
+    if(!past_anchor)
+    {
+      if(pc->module == anchor) past_anchor = TRUE;
+      continue;
+    }
+    const char *op = pc->module->op;
+    if(!g_strcmp0(op, "sigmoid") || !g_strcmp0(op, "agx") || !g_strcmp0(op, "filmicrgb")
+       || !g_strcmp0(op, "filmic") || !g_strcmp0(op, "basecurve") || !g_strcmp0(op, "colorout"))
+      break;
+    if((pc->module->flags() & IOP_FLAGS_SUPPORTS_BLENDING)
+       && dt_develop_blend_default_module_blend_colorspace(pc->module) == DEVELOP_BLEND_CS_RGB_SCENE)
+    {
+      if(!pc->enabled && !masks_instance_owner(pc->module))
+      {
+        *muted = between;
+        return pc;
+      }
+      if(!fallback) fallback = pc;
+    }
+    if(pc->enabled && masks_instance_owner(pc->module)) g_ptr_array_add(between, pc);
+  }
+  g_ptr_array_free(between, TRUE);
+  if(fallback) return fallback;
+  if(anchor_piece && (anchor->flags() & IOP_FLAGS_SUPPORTS_BLENDING)) return anchor_piece;
+  for(GList *n = _s.ppipe.nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *pc = n->data;
+    if((pc->module->flags() & IOP_FLAGS_SUPPORTS_BLENDING) && !pc->enabled) return pc;
+  }
+  return NULL;
+}
+
 // mask `name` as darktable makes it, refinements and all, 0-255 over a
 // width x height grid of the shown image, written to `out`: the mask of the
 // first instance of it that is on, kept by the preview pipe (it stores every
 // piece's mask), without the instance's opacity. with `op` instead of a
 // name ("diffuse#sharpen"), that module's own mask, such as the whole-image
 // one its details threshold refines (_write_details()).
+// when `!op` and no instance carries the mask yet, a scene-referred module
+// on `_s.ppipe` temporarily renders the group (with `invert` if given) and
+// is restored before returning so history and subsequent renders stay clean.
 // with `scale` > 0, the map is of a window instead, as session_render() places
 // one: *width x *height at (x, y) of the image scaled by `scale`, one point
 // per pixel, made at that scale. refinements depend on the scale (the
 // feather's window grows with its square root, the detail mask is found
 // at the pipe's size), so this is the mask a render of that view used.
 // the window is clipped to the image, and *width, *height say what is left
-gboolean masks_mask_map(const char *name, const char *op, int *width, int *height,
+gboolean masks_mask_map(const char *name, const char *op, const gboolean invert, int *width, int *height,
                         const double vscale, const int vx, const int vy, const char *out, char **err)
 {
   dt_masks_form_t *grp = name ? _mask_group(name) : NULL;
@@ -5155,11 +5202,19 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     return FALSE;
   }
   if(!session_ppipe_ready(err)) return FALSE;
+  const gboolean prev_store = _s.ppipe.store_all_raster_masks;
   _s.ppipe.store_all_raster_masks = TRUE;
-  // a mask with no adjustment yet has only an instance that is off, holding
-  // its refinements (session.ts, REFINE_CARRIER), and an instance that is off
-  // makes no mask: it is turned on in the preview pipe alone, whose output
-  // is not shown, until synch_all turns it off again on the pipe's next use
+  gboolean ok = FALSE;
+  dt_dev_pixelpipe_iop_t *temp_off = NULL;
+  dt_dev_pixelpipe_iop_t *carrier = NULL;
+  gboolean carrier_prev_enabled = FALSE;
+  GPtrArray *muted = NULL;
+  dt_masks_form_t *temp_ranges = NULL;
+  GArray *saved_range_states = NULL;
+  // a mask with no adjustment yet has either an instance that is off
+  // (holding refinements, session.ts REFINE_CARRIER) or no instance at all;
+  // either way, it is enabled/attached temporarily on the preview pipe alone
+  // and completely restored before returning
   if(!mod)
   {
     dt_dev_pixelpipe_iop_t *on = NULL, *off = NULL;
@@ -5171,7 +5226,58 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
       if(pc->enabled) on = pc;
       else if(!off) off = pc;
     }
-    if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+    if(!on && off)
+    {
+      temp_off = off;
+      session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+    }
+    else if(!on && !off)
+    {
+      carrier = _mask_carrier(&muted);
+      if(!carrier)
+      {
+        *err = g_strdup_printf("no module to render mask '%s'", name);
+        goto cleanup;
+      }
+      for(guint i = 0; muted && i < muted->len; i++)
+      {
+        dt_dev_pixelpipe_iop_t *pc = g_ptr_array_index(muted, i);
+        pc->enabled = FALSE;
+      }
+      dt_iop_module_t *cm = carrier->module;
+      carrier_prev_enabled = carrier->enabled;
+      const dt_develop_blend_colorspace_t cst = dt_develop_blend_default_module_blend_colorspace(cm);
+      dt_masks_form_t *ranges = cst == DEVELOP_BLEND_CS_RGB_SCENE ? _ranges_group(grp) : NULL;
+      const dt_masks_point_group_t *mk = dt_masks_group_marker(grp);
+      const gboolean mk_inv = mk && (mk->state & DT_MASKS_STATE_OP_INVERT);
+      const gboolean eff_inv = invert || mk_inv;
+      dt_develop_blend_params_t tmp_blend = *cm->default_blendop_params;
+      tmp_blend.blend_cst = cst;
+      tmp_blend.blendif = 0;
+      memset(tmp_blend.blendif_parameters, 0, sizeof(tmp_blend.blendif_parameters));
+      memset(tmp_blend.blendif_boost_factors, 0, sizeof(tmp_blend.blendif_boost_factors));
+      tmp_blend.mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+      tmp_blend.mask_id = (ranges ? ranges : grp)->formid;
+      tmp_blend.mask_combine &= ~(DEVELOP_COMBINE_INV | DEVELOP_COMBINE_MASKS_POS | DEVELOP_COMBINE_INCL);
+      tmp_blend.opacity = 100.0f;
+      if(ranges && _channels_group(grp))
+      {
+        temp_ranges = ranges;
+        saved_range_states = g_array_new(FALSE, FALSE, sizeof(int));
+        for(GList *l = ranges->points; l; l = g_list_next(l))
+        {
+          dt_masks_point_group_t *pt = l->data;
+          if(dt_masks_point_is_marker(pt)) continue;
+          g_array_append_val(saved_range_states, pt->state);
+          const gboolean pt_inv = (dt_masks_get_from_id(&_s.dev, pt->formid) == grp && mk_inv) ? !eff_inv : eff_inv;
+          if(pt_inv) pt->state |= DT_MASKS_STATE_INVERSE;
+          else pt->state &= ~DT_MASKS_STATE_INVERSE;
+        }
+      }
+      else if(invert && !mk_inv)
+        tmp_blend.mask_combine |= DEVELOP_COMBINE_MASKS_POS;
+      session_preview_commit(cm, carrier_prev_enabled ? cm->params : cm->default_params, &tmp_blend, TRUE);
+    }
   }
   int pw = 0, ph = 0;
   dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &pw, &ph);
@@ -5197,7 +5303,7 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, ox, oy, rw, rh, scale, DT_DEVICE_NONE))
     {
       *err = g_strdup("the mask render failed");
-      return FALSE;
+      goto cleanup;
     }
     piece = NULL;
     for(GList *n = _s.ppipe.nodes; n && !piece; n = g_list_next(n))
@@ -5205,23 +5311,25 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
       dt_dev_pixelpipe_iop_t *pc = n->data;
       const dt_develop_blend_params_t *bp = pc->module->blend_params;
       if(mod ? pc->enabled && pc->module == mod
+             : carrier ? pc == carrier
              : pc->enabled && bp && masks_instance_group(pc->module) == grp && _mask_instance_tag(pc->module, name))
         piece = pc;
     }
     if(!piece)
     {
       *err = g_strdup_printf("mask '%s' drives nothing that is on", name);
-      return FALSE;
+      goto cleanup;
     }
     mask = piece->raster_masks ? g_hash_table_lookup(piece->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID)) : NULL;
   }
   if(!mask)
   {
     *err = g_strdup_printf("no mask kept for '%s'", name);
-    return FALSE;
+    goto cleanup;
   }
   const _working_t w = { .roi = piece->processed_roi_out, .pw = pw, .ph = ph, .piece = piece };
-  const float opacity = fmaxf(1e-3f, piece->module->blend_params->opacity / 100.0f);
+  const dt_develop_blend_params_t *pbp = piece->blendop_data;
+  const float opacity = fmaxf(1e-3f, pbp->opacity / 100.0f);
   const int gw = *width, gh = *height;
   const size_t n = (size_t)gw * gh;
   // the grid's points as fractions of the whole shown image
@@ -5249,10 +5357,43 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     const float v = (top * (1.0f - ay) + bot * ay) / opacity;
     map[k] = (uint8_t)CLAMP(v * 255.0f + 0.5f, 0.0f, 255.0f);
   }
-  const gboolean ok = engine_transient_write(out, map, n, NULL, 0);
+  ok = engine_transient_write(out, map, n, NULL, 0);
   g_free(map);
   g_free(pts);
   if(!ok) *err = g_strdup_printf("could not write '%s'", out);
+cleanup:
+  if(saved_range_states && temp_ranges)
+  {
+    guint idx = 0;
+    for(GList *l = temp_ranges->points; l && idx < saved_range_states->len; l = g_list_next(l))
+    {
+      dt_masks_point_group_t *pt = l->data;
+      if(dt_masks_point_is_marker(pt)) continue;
+      pt->state = g_array_index(saved_range_states, int, idx++);
+    }
+    g_array_free(saved_range_states, TRUE);
+  }
+  if(carrier)
+  {
+    int inv_order = carrier->module->iop_order;
+    if(carrier->raster_masks) g_hash_table_remove(carrier->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+    session_preview_commit(carrier->module, carrier->module->params, carrier->module->blend_params, carrier_prev_enabled);
+    for(guint i = 0; muted && i < muted->len; i++)
+    {
+      dt_dev_pixelpipe_iop_t *pc = g_ptr_array_index(muted, i);
+      pc->enabled = TRUE;
+      inv_order = MIN(inv_order, pc->module->iop_order);
+    }
+    dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, inv_order, "mask map ");
+  }
+  if(muted) g_ptr_array_free(muted, TRUE);
+  if(temp_off)
+  {
+    if(temp_off->raster_masks) g_hash_table_remove(temp_off->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+    session_preview_commit(temp_off->module, temp_off->module->params, temp_off->module->blend_params, FALSE);
+    dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, temp_off->module->iop_order, "mask map ");
+  }
+  _s.ppipe.store_all_raster_masks = prev_store;
   return ok;
 }
 

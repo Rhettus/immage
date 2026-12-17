@@ -134,7 +134,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSettings, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
+import { aiRefine, type Backdrop, channelActive, flipMode, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
@@ -2424,20 +2424,22 @@ export default function App() {
   // last one stays up until the next arrives
   // zoomed in, a range mask's map too: the engine's ranges map is of the
   // whole image, too coarse for the part shown
-  const wantsFinal = (m: Mask) => isRefined(m) || readsBackdrop(m) || (!!shownView && !shownView.fit && m.shapes.some(isRange));
-  const [finalMap, setFinalMap] = useState<{ name: string; map: RangeMap; session: Session } | null>(null);
+  const wantsFinal = (m: Mask) => isRefined(m) || readsBackdrop(m) || hasPixels(m)
+    || (!!shownView && !shownView.fit && m.shapes.some(isRange));
+  const [finalMap, setFinalMap] = useState<{ name: string; shapes: Shape[]; invert: boolean;
+                                             map: RangeMap; session: Session } | null>(null);
   // the mask whose map the engine could not make, which its shapes show instead
   const [finalMissing, setFinalMissing] = useState<string | null>(null);
   const finalWant = useRef(0);
   const finalBusy = useRef(false);
-  const finalTarget = useRef("");
+  const finalTarget = useRef<{ name: string; shapes: Shape[]; invert: boolean } | null>(null);
   const finalView = useRef(shownView);
   useEffect(() => {
     const s = session.current, f = full.current;
     const target = peekMask ?? selMask;
     if (!s || !f || !shownView || !masksMode || !target || !wantsFinal(target) || target.hidden
         || (!maskShown && !peekMask && !maskEditingShown)) return;
-    finalTarget.current = target.name;
+    finalTarget.current = { name: target.name, shapes: target.shapes, invert: target.invert };
     finalView.current = shownView;
     finalWant.current++;
     if (finalBusy.current) return;
@@ -2449,17 +2451,19 @@ export default function App() {
           done = finalWant.current;
           // the mask's latest settings reach the engine first
           while (s.masksPending) await new Promise((r) => setTimeout(r, 30));
-          const name = finalTarget.current, v = finalView.current!;
+          const { name, shapes, invert } = finalTarget.current!;
+          const v = finalView.current!;
           const stopped = s.stopBase();
           // the window the sharp render shows, at its scale, so the
           // refinements come out as they did in it
           try {
-            const buf = await track(commands.maskMap(name, null, v.width, v.height, { x: v.x, y: v.y, scale: v.scale }));
+            const buf = await track(commands.maskMap(name, null, v.width, v.height,
+                                                     { x: v.x, y: v.y, scale: v.scale }, invert));
             const head = new DataView(buf, 0, 8);
             const width = head.getUint32(0, true), height = head.getUint32(4, true);
             const fw = v.scale * f.w, fh = v.scale * f.h;
             const at: Region = [v.x / fw, v.y / fh, (v.x + width) / fw, (v.y + height) / fh];
-            setFinalMap({ name, map: { width, height, data: new Uint8Array(buf, 8), at }, session: s });
+            setFinalMap({ name, shapes, invert, map: { width, height, data: new Uint8Array(buf, 8), at }, session: s });
             setFinalMissing(null);
             // keep showing it a moment once it is in
             if (refiningRef.current) refined();
@@ -3176,7 +3180,7 @@ export default function App() {
           const width = 640, height = Math.max(1, Math.round((width * f.h) / f.w));
           let data: Uint8Array;
           try {
-            data = new Uint8Array(await commands.maskMap(null, maskOp, width, height, null), 8);
+            data = new Uint8Array(await commands.maskMap(null, maskOp, width, height, null, null), 8);
           } catch {
             // no mask of its own (masking at 0): all of it, or none when off
             const on = mapsFor(maskOp).some((m) => m.enabled?.(s.values));
@@ -10628,11 +10632,14 @@ export default function App() {
                              mask={masks.find((m) => m.name === maskSel) ?? null} peek={peekMask}
                              ranges={rangeFor === (peekMask ?? selMask)?.name ? rangeMap : null}
                              final={finalMap && finalMap.session === session.current && finalMap.name === (peekMask ?? selMask)?.name
+                                    && finalMap.shapes === (peekMask ?? selMask)?.shapes
+                                    && finalMap.invert === (peekMask ?? selMask)?.invert
                                     && wantsFinal(peekMask ?? selMask!) ? finalMap.map : null}
                              awaitFinal={(() => {
                                const t = peekMask ?? selMask;
-                               return !!t && (isRefined(t) || readsBackdrop(t)) && !t.hidden && finalMissing !== t.name
-                                 && !(finalMap && finalMap.session === session.current && finalMap.name === t.name);
+                               return !!t && (isRefined(t) || readsBackdrop(t) || hasPixels(t)) && !t.hidden && finalMissing !== t.name
+                                 && !(finalMap && finalMap.session === session.current && finalMap.name === t.name
+                                      && finalMap.shapes === t.shapes && finalMap.invert === t.invert);
                              })()}
                              onPick={(x, y) => void pickRange(x, y)}
                              onObject={(p) => void selectObject(p)}

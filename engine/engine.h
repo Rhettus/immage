@@ -557,7 +557,7 @@ gboolean masks_range_map(JsonArray *ranges, const int width, const int height, c
                          const char *mask, const char *out, char **err);
 gboolean masks_zones(const int width, const int height, const float w, const _stage_t stage,
                      const char *out, JsonBuilder *b, char **err);
-gboolean masks_mask_map(const char *name, const char *op, int *width, int *height,
+gboolean masks_mask_map(const char *name, const char *op, const gboolean invert, int *width, int *height,
                         const double vscale, const int vx, const int vy, const char *out, char **err);
 gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean invert, char **err);
 

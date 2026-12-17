@@ -286,11 +286,12 @@ const COMMANDS = {
   // u32 width and height, then a byte a point
   range_map: async ({ ranges, width, height, retouchInput, layer, stage, mask }) =>
     sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, layer: layer ?? 0, ...(stage != null ? { stage } : {}), ...(mask != null ? { mask } : {}), out: range })),
-  mask_map: async ({ name, op, width, height, view }) => {
+  mask_map: async ({ name, op, width, height, view, invert }) => {
     const req = { cmd: "mask_map", width, height, out: range };
     if (name != null) req.name = name;
     if (op != null) req.op = op;
     if (view) for (const k of ["x", "y", "scale"]) req[k] = view[k];
+    if (invert != null) req.invert = invert;
     const r = await request(req);
     return sized(r.width ?? width, r.height ?? height, r);
   },

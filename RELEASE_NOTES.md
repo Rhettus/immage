@@ -136,6 +136,11 @@ Bug fixes
 - **Statistics:** Opening photos from an Immage Accelerator folder in the grid
   now uses the Accelerator's thumbnails instead of rendering new ones from the
   share.
+- **Masks:** The mask overlay for AI selections and **Fit to Background**
+  masks now shows the actual mask—including soft hair or fur edges and
+  background cutoff—even before you move an adjustment slider or refine the
+  mask. Before, it showed only the coarse outline guide until an adjustment
+  was made.
 - On Windows, the Tethering panel no longer flickers when Immage cannot open
   the camera's USB connection.
 
