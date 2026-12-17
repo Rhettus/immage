@@ -94,8 +94,8 @@ In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the ac
 
 | Key | Action |
 | --- | --- |
-| ← → | Previous or next photo |
-| 0 - 5 | Rating, for every selected photo |
+| ← → | In the editor, open the previous or next photo from the one you are editing |
+| 0 - 5 | Set the star rating, including while cropping. In the Library, rate the selection. Use 0 to clear stars. |
 | 6 - 9 | Red, yellow, green or blue label, for every selected photo |
 | X | Reject |
 | ⌘-click | In the filmstrip: add a photo to the selection, or take it out |

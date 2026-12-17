@@ -110,6 +110,9 @@ Improvements
 
 Bug fixes
 
+- After opening a photo from the Library grid, the Left and Right arrow
+  keys step from the photo you opened.
+- The editor’s 0–5 keys rate the open photo, including while cropping.
 - **Retouch:** Undoing a spot deletion and its preceding layer move restores
   the same spot on its previous wavelet layer. Shape edits carry through
   when you move the spot to a detail layer.

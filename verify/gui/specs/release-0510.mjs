@@ -20,7 +20,7 @@ const thumb = title => `${GRID} .thumb[data-imgid][title=${JSON.stringify(title)
 export const release0510Fixtures = {
   'grid-transform': ['tf-1', 'tf-2', 'tf-3'],
   'batch-metadata': ['bm-1', 'bm-2', 'bm-3'],
-  'crop-rating-keys': ['cr-1', 'cr-2'],
+  'crop-rating-keys': ['cr-1', 'cr-2', 'cr-3'],
 };
 
 async function enterGrid(t, count) {
@@ -407,9 +407,60 @@ export async function cropRatingKeys(t) {
   await t.evidence('crop-rating-keys-rated');
   await t.driver.keys('0');
   await until(async () => await stars(t, target) === 0, 'key 0 clears the rating');
-  // back to the editor, and out of Crop, as found
-  await t.driver.keys('g');
-  await until(async () => !await present(t, GRID), 'back in the editor');
-  if (await present(t, '.crop-buttons')) await textButton(t, '.crop-buttons', 'Cancel');
-  t.measure({ name: 'crop-rating-keys' });
+  const order = await titles(t);
+  assert.ok(order.length >= 3, 'the grid has a middle photo');
+  const [previous, middle, next] = order;
+  const tile = await reveal(t, thumb(middle));
+  await t.driver.point(tile.x, tile.y, 2);
+  await until(async () => !await present(t, GRID), 'double-click opens the middle photo for editing');
+  const active = '.filmstrip:not(.grid) .thumb.active';
+  const activeTitle = () => t.driver.observe(s => document.querySelector(s)?.title ?? null, active);
+  await until(async () => await activeTitle() === middle, 'middle photo is open');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === next, 'Right opens the next photo from the middle');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === middle, 'Left opens the middle photo again');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === previous, 'Left opens the preceding photo');
+  await settledPhoto(t);
+  const editStars = () => t.driver.observe(s =>
+    document.querySelector(s)?.querySelectorAll('.thumb-stars button.on').length ?? -1, active);
+  for (const n of [1, 2, 3, 4, 5]) {
+    await t.driver.keys(String(n));
+    await until(async () => await editStars() === n, `editor key ${n} gives ${n} stars`);
+  }
+  await click(t, 'button[data-tour="crop"]');
+  await until(() => present(t, '.crop-overlay'), 'Crop is active in the editor');
+  await t.driver.keys('2');
+  await until(async () => await editStars() === 2, '2 rates the open photo while cropping');
+  await t.driver.keys('0');
+  await until(async () => await editStars() === 0, '0 clears the rating while cropping');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await enterGrid(t, 3);
+  await t.driver.chord(CONTROL, 'a');
+  await t.driver.keys('3');
+  await until(async () => await stars(t, middle) === 3 && await stars(t, next) === 3, 'the test photos have three stars');
+  await openFind(t);
+  await category(t, 'Rating & flags');
+  await click(t, '.find-pop .fe-stars button[aria-label="3 stars and up"]');
+  const filteredTile = await reveal(t, thumb(middle));
+  await t.driver.point(filteredTile.x, filteredTile.y, 2);
+  await until(async () => !await present(t, GRID) && await activeTitle() === middle, 'open the middle filtered photo');
+  await settledPhoto(t);
+  await t.driver.keys('2');
+  await until(async () => await activeTitle() === null, 'the open photo drops out of the filtered strip');
+  await t.driver.keys('3');
+  await until(async () => await activeTitle() === middle && await editStars() === 3, '3 rates the open photo even while it is filtered out');
+  await t.driver.keys('2');
+  await until(async () => await activeTitle() === null, 'the open photo is filtered out again');
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === next, 'Right steps from the filtered-out photo to its next neighbor');
+  await settledPhoto(t);
+  await enterGrid(t, 3);
+  await openFind(t);
+  await click(t, '.find-pop .find-clear');
+  t.measure({ name: 'crop-rating-keys', previous, middle, next });
 }

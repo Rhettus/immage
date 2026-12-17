@@ -297,9 +297,10 @@ selected photos, reads them back one photo at a time, and edits and clears one
 photo's Lens (copies `bm-1` to `bm-3`). `collections-menu` drives the saved
 filter right-click menu: Rename, Update from current Find, Move up and down,
 Delete with its confirmation, and the hover-only delete cross.
-`crop-rating-keys` enters Crop, returns to the grid and presses 1 to 5 and 0 on
-a selected photo (copies `cr-1` and `cr-2`). They right-click, so they keep to
-the usual caveat that later drags in the same launch may lose their press.
+`crop-rating-keys` checks grid ratings after leaving Crop, arrows after
+double-clicking a middle photo, and editor ratings with Crop active or the
+photo filtered out. It uses copies `cr-1` to `cr-3`.
+Right-click cases may affect later drags in the same launch.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
 counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether

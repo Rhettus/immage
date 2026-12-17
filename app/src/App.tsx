@@ -9164,8 +9164,12 @@ export default function App() {
     // a click there opens its photo only once the open finishes, and a range
     // picked meanwhile, or with a rejected open photo filtered out, was left out
     const keyPhoto = () => {
+      if (!gridRef.current) {
+        const current = inspectedRef.current;
+        return current && isOpen(current) ? current : imagesRef.current.find((i) => isOpen(i)) ?? null;
+      }
       const open = openPhoto(), sel = selectionRef.current;
-      if (!gridRef.current || !sel.size || (open && sel.has(open.imgid))) return open;
+      if (!sel.size || (open && sel.has(open.imgid))) return open;
       const list = shownRef.current;
       return list.find((i) => i.imgid === pickAnchor.current && sel.has(i.imgid)) ?? list.find((i) => sel.has(i.imgid)) ?? open;
     };
@@ -9330,6 +9334,14 @@ export default function App() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (adjustKeyRef.current(e)) { e.preventDefault(); return; }
+      const rating = /^(?:Digit|Numpad)([0-5])$/.exec(e.code);
+      if (rating && !e.shiftKey && (!e.code.startsWith("Numpad") || e.key === rating[1])) {
+        if (keyPhoto()) {
+          e.preventDefault();
+          if (!e.repeat) run(`rate-${rating[1]}` as ActionId);
+        }
+        return;
+      }
       if (e.code === "KeyP") {
         const photo = !e.shiftKey && !e.repeat && !croppingRef.current ? keyPhoto() : null;
         if (photo && canMark(photo)) {
@@ -9488,12 +9500,36 @@ export default function App() {
             setSelection(new Set([next.imgid]));
           }
         } else {
-          const next = list[Math.min(list.length - 1, Math.max(0, at + stepDir.current))];
-          if (next) { e.preventDefault(); void openEntry(next); }
+          const current = keyPhoto();
+          const cells = editorCellsRef.current;
+          let index = cells.findIndex((i) => "imgid" in i ? isOpen(i)
+            : current ? knownKey(i) === knownKey(current) : !i.copy && i.path === currentRef.current?.path);
+          if (index < 0 && current) {
+            const head = [...partnersRef.current].find(([, members]) => members.some((i) => i.imgid === current.imgid))?.[0];
+            index = cells.findIndex((i) => "imgid" in i && i.imgid === head);
+          }
+          // A filter can remove the open photo while it is being edited.
+          // Find its neighbors in capture order without reopening the folder.
+          let ordered = cells;
+          if (index < 0 && current) {
+            const visible = new Set(cells.flatMap((i) => "imgid" in i ? [i.imgid] : []));
+            ordered = withKnown(imagesRef.current.filter((i) => visible.has(i.imgid) || i.imgid === current.imgid),
+              cells.filter((i): i is Known => !("imgid" in i)));
+            index = ordered.findIndex((i) => "imgid" in i && isOpen(i));
+          }
+          if (index < 0) return;
+          e.preventDefault();
+          let next = ordered[index + stepDir.current];
+          while (next && !("imgid" in next) && next.copy) {
+            index += stepDir.current;
+            next = ordered[index + stepDir.current];
+          }
+          if (!next) return;
+          if ("imgid" in next) void openEntry(next);
+          else void openFile(next.path);
         }
       }
       else if (!keyPhoto()) return;
-      else if (e.key >= "0" && e.key <= "5") run(`rate-${e.key}` as ActionId);
       else if (e.key >= "6" && e.key <= "9") run((["label-red", "label-yellow", "label-green", "label-blue"] as const)[Number(e.key) - 6]);
       else if (e.key === "x" || e.key === "X") run("reject");
     };
@@ -9648,6 +9684,7 @@ export default function App() {
   // Auto Cull's review by set reaches the grid through one door (useCullReview.ts, cullEdits.ts): the selection and
   // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
   const shownRef = useRef<ImageEntry[]>([]);
+  const editorCellsRef = useRef<(ImageEntry | Known)[]>([]);
   const cullChangesRef = useRef<(c: CullChange[]) => void>(() => {});
   useCullReview({
     bySet, reviewList, blocks, selection, setSelection: (s) => setSelection(s), selectionRef, keyboardFocus, pickAnchor, shownRef,
@@ -9914,6 +9951,7 @@ export default function App() {
         // a raw's companions, stacked behind it
         .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
   shownRef.current = shown;
+  editorCellsRef.current = cells;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
   // its entry whichever folder is shown
   const listedEntry = images.find((i) => isOpen(i, current)) ?? null;

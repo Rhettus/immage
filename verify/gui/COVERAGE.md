@@ -16,7 +16,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | grid-transform | 0.51.0 Grid Transform submenu: two of three copies rotated twice, flipped and turned back, each step redrawing both thumbnails (successive rotations), the third unchanged | Written, not yet run |
 | batch-metadata | Several selected photos: Editing N photos line, every text field written to all on Enter or blur, Mixed for differing values, a single photo unchanged | Passed live (run 2026-12-16T03-04-03.227Z) |
 | collections-menu | 0.51.0 Collections saved-filter right-click menu: Rename, Update from current Find, Move up and down, Delete; the remove button only on hover | Written, not yet run |
-| crop-rating-keys | 0.51.0 Crop no longer blocks the Grid's 1-5 rating keys | Written, not yet run |
+| crop-rating-keys | Ratings in Grid, Edit and Crop. Arrows from a photo opened in the middle of the grid and after the open photo drops out of a rating filter | Passed 2026-12-17T17-29-07.154Z_5fe3f8cd_4a6013b9 |
 | japanese-screens, portuguese-screens | 0.51.0 languages: the italian-screens walk in Japanese and Portuguese | Written, not yet run |
 | export-dng | 0.51.0 DNG in Export's Format menu and the options it hides; settings only | Written, not yet run |
 | export-caption-fit | 0.51.0 Export caption controls stay inside their card, with a long caption | Written, not yet run |
