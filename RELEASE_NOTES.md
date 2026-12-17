@@ -87,8 +87,7 @@ Improvements
   chart button at the top right of the Library panel, the rail, the **View**
   menu or a folder's menu. The idea for its two week charts comes from
   [Immich Insights](https://github.com/laurinml/Immich-Insights). Thanks to @ssarangi (#147).
-- **Title bar:** The title strip and the window's title name the open folder or
-  photo.
+- **Window title:** The window's title names the open folder or photo.
 - **Segmented selectors:** Multi-option selectors in **Preferences**, **Export**,
   **Print**, **Tethering**, and the editing panels now use a consistent row of
   segmented buttons, replacing several short dropdown menus.
