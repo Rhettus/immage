@@ -2000,16 +2000,16 @@ export type ModuleStateReply = {
 	now: ModuleState,
 };
 
-export type MorfPhotoStatus = {
-	settings: Config,
-	hasKey: boolean,
-	hasStoredKey: boolean,
-};
-
 export type MonochromePickReply = {
 	a: number,
 	b: number,
 	size: number,
+};
+
+export type MorfPhotoStatus = {
+	settings: Config,
+	hasKey: boolean,
+	hasStoredKey: boolean,
 };
 
 export type MoveFailure = {
