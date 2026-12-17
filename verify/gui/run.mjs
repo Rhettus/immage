@@ -487,6 +487,10 @@ try {
     for (let i = 0; i < readingCount; i++) await link(copiedFixture, join(fixtures, readingName(i) + ext));
     report.gridReturnReadingFixtures = readingCount;
   }
+  if (selectedCases.includes('crop-from-grid-info')) {
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    await copyFile(copiedFixture, join(fixtures, `crop-grid-2${ext}`));
+  }
   if (selectedCases.includes('library-menu-rate')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));

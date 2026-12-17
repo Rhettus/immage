@@ -244,6 +244,7 @@ export const cases = {
   'module-switch': { scope: 'panel icon and menu: options, check, Escape, pick, Set as default stored in Preferences', liveValidated: true,
     limitation: 'Global Contrast only; masks and the other tools share the component.' },
   'crop-guides': {scope:'first-entry crop guides and handles',commits:['323cfa9'],liveValidated:false},
+  'crop-from-grid-info': {scope:'open Crop & Geometry directly from Library view (active photo and newly selected photo) and verify Info Overlay stays visible above crop-overlay and cycles with I',commits:[],liveValidated:true,verification:'Linux ARM64 VM, system WebKitGTK, maximized workspace 9: passed in run 2026-12-17T05-07-24.039Z_f9a92af2_62f8c877 (with startup and crop-rating-keys).'},
   'crop-locked': {scope:'all locked corners, single-axis inward drags',commits:['b22bd4b'],liveValidated:false},
   'crop-portrait': {scope:'EXIF portrait orientation, resize all edges',commits:['1f2f8b8'],fixture:'portrait',liveValidated:false},
   'crop-options': {scope:'every aspect, custom entry, cancel, rotation/flip',liveValidated: true, verification: 'Linux ARM64 VM, system WebKitGTK, maximized workspace 9: passed at 10057fcf in run 2026-12-14T22-20-55.611Z_10057fcf_605ace7b.'},

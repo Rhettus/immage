@@ -468,6 +468,12 @@ export default function App() {
     if ((k === "find" || k === "right") && !layout[k]) revealRightPanel();
     setLayout((l) => ({ ...l, [k]: !l[k] }));
   };
+  const ensureRightOpen = () => {
+    if (layoutRef.current.right) return;
+    slide();
+    revealRightPanel();
+    setLayout((l) => (l.right ? l : { ...l, right: true }));
+  };
   // Lightroom's Tab and ⇧Tab: the panels away, and back as they were
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -491,6 +497,7 @@ export default function App() {
   // showing it, slide the panel shut
   const showRight = (mode: RightMode, forceOpen = false) => {
     if (mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+    cropRequestRef.current++;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
@@ -683,7 +690,13 @@ export default function App() {
   const statsOpenRef = useRef(false);
   statsOpenRef.current = statsOpen;
   // whatever shows the grid or the photo leaves Statistics
-  const setGrid = (on: boolean) => { setStatsOpen(false); showGrid(on); };
+  const setGrid = (on: boolean) => {
+    statsOpenRef.current = false;
+    setStatsOpen(false);
+    gridRef.current = on;
+    showGrid(on);
+    if (on) cropRequestRef.current++;
+  };
   // The toolbar overrides the saved grid preference for this app session.
   const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
   const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
@@ -2535,6 +2548,7 @@ export default function App() {
   const cropOverlayBox = useRef<HTMLDivElement>(null);
   const [cropReady, setCropReady] = useState(false);
   const croppingRef = useRef(false);
+  const cropRequestRef = useRef(0);
   // Lightroom's Full Screen Preview (F): the photo alone on black, with the
   // window taken full screen unless it already was (preview_fullscreen in
   // main.rs, which also keeps the keyboard with the page)
@@ -2554,6 +2568,7 @@ export default function App() {
     if (on === previewRef.current) return;
     previewRef.current = on;
     if (on) {
+      cropRequestRef.current++;
       if (croppingRef.current) leaveCrop(true);
       setMaskTool(null);
       setPicking(false);
@@ -3360,6 +3375,9 @@ export default function App() {
     // Present completed edits immediately; fading reveals an older overview
     // and makes each render flash back to the previous image.
     updatePlacement();
+    // Leaving Grid into Crop can fire viewer ResizeObserver before this frame
+    // lands, publishing the identical placement while sharpMeta is still null.
+    if (croppingRef.current && sharpMeta.current && full.current) setCropReady(true);
     // a fitted frame is the whole image, so it serves as the base, the
     // histogram and the navigator straight away; the sharper base follows
     // once editing pauses
@@ -4387,7 +4405,7 @@ export default function App() {
     // second would find the first's open under way, take the session before
     // it for this photo's and give the cell its id, so the first's own id
     // never reached the cell and the open photo had no cell
-    if (resolving.current.has(i.imgid)) return;
+    if (resolving.current.has(i.imgid)) return false;
     resolving.current.add(i.imgid);
     try {
       let resolved: Awaited<ReturnType<typeof resolve>> | undefined;
@@ -4401,10 +4419,10 @@ export default function App() {
       });
       const s = session.current;
       if (!openedPhoto || !resolved || !s || currentRef.current?.path !== resolved.path
-          || currentRef.current.imgid !== s.imgid) return;
+          || currentRef.current.imgid !== s.imgid) return false;
       const { path, downloaded } = resolved;
       const m = await commands.meta(s.imgid).then((x) => x.image).catch(() => null);
-      if (session.current !== s) return;
+      if (session.current !== s) return false;
       const opened: Partial<ImageEntry> = m ? { rating: m.rating, rejected: m.rejected, labels: m.labels, edited: m.edited,
                                                width: m.width, height: m.height, exif: m.exif, keywords: m.keywords, version: m.version, copy: m.copy } : {};
       updateImages(imagesRef.current.map((x) => (x.imgid === i.imgid
@@ -4412,8 +4430,10 @@ export default function App() {
         : x)));
       setSelection(new Set([s.imgid]));
       loader.current!.request([s.imgid], true);
+      return true;
     } catch (e) {
       setStatus(t("app.status.immichError", { error: e }));
+      return false;
     } finally {
       resolving.current.delete(i.imgid);
     }
@@ -4609,6 +4629,9 @@ export default function App() {
     if (statsOpenRef.current) return;
     statsFromPhoto.current = !gridRef.current;
     if (rightMode === "print") setRightMode("adjust");
+    cropRequestRef.current++;
+    gridRef.current = true;
+    statsOpenRef.current = true;
     showGrid(true);
     setStatsOpen(true);
   };
@@ -6347,6 +6370,7 @@ export default function App() {
       zoomRef.current = "fit";
       setZoomState("fit");
       center.current = { x: 0.5, y: 0.5 };
+      placementRef.current = null;
       full.current = null;
       viewZ.current = 0;
       baseMeta.current = null;
@@ -7377,6 +7401,7 @@ export default function App() {
     return () => { if (!croppingRef.current) s.bypass("crop", false); };
   }, [negWhole, cropping, current]);   // eslint-disable-line react-hooks/exhaustive-deps
   const openNegative = (forceOpen = false) => {
+    cropRequestRef.current++;
     const shown = rightOpen && rightMode === "negative" && !croppingRef.current;
     if ((forceOpen || !shown) && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
       setNegNoWarn(false);
@@ -8781,20 +8806,60 @@ export default function App() {
   };
 
   const enterCrop = () => {
+    if (croppingRef.current) return;
+    const enterCropSession = (s: Session) => {
+      ensureRightOpen();
+      setBaMode("off");
+      setCompare(null);
+      // Preserve the displayed crop orientation before clearing its placement.
+      const p = placementRef.current;
+      prepareCropView();
+      loadCrop(s.values);
+      // the guide starts in the photo's orientation: the image shown until
+      // crop is bypassed below is the crop as it stands, or the whole photo
+      const portrait = p ? p.fullHeight > p.fullWidth : (() => {
+        const ctx = s.context;
+        if (!ctx) return false;
+        const rotated = (ctx.orientation & 4) !== 0;
+        const w = (rotated ? ctx.sensorHeight : ctx.sensorWidth) * ((s.values.crop_r ?? 1) - (s.values.crop_l ?? 0));
+        const h = (rotated ? ctx.sensorWidth : ctx.sensorHeight) * ((s.values.crop_b ?? 1) - (s.values.crop_t ?? 0));
+        return h > w;
+      })();
+      setCropPortrait(portrait);
+      croppingRef.current = true;
+      setCropping(true);
+      s.bypass("crop", true);
+    };
+    if (gridRef.current) {
+      if (inspectedRef.current && isVideo(inspectedRef.current)) return;
+      const target = photoToOpenOnLeaveGrid(
+        gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i),
+      );
+      if (target && !photoOnly(target)) return;
+      if (!target && !session.current) return;
+      const req = ++cropRequestRef.current;
+      gridRef.current = false;
+      setGrid(false);
+      ensureRightOpen();
+      if (!target) {
+        const s = session.current;
+        if (s) enterCropSession(s);
+        return;
+      }
+      const opening = openEntry(target);
+      const gen = openGen.current;
+      void opening.then((ok) => {
+        if (!ok || cropRequestRef.current !== req || openGen.current !== gen) return;
+        if (gridRef.current || statsOpenRef.current || previewRef.current || croppingRef.current) return;
+        const s = session.current;
+        if (s) enterCropSession(s);
+      });
+      return;
+    }
     const s = session.current;
-    if (!s || gridRef.current || croppingRef.current) return;
-    setBaMode("off");
-    setCompare(null);
-    // Preserve the displayed crop orientation before clearing its placement.
-    const p = placementRef.current;
-    prepareCropView();
-    loadCrop(s.values);
-    // the guide starts in the photo's orientation: the image shown until
-    // crop is bypassed below is the crop as it stands, or the whole photo
-    setCropPortrait(!!p && p.fullHeight > p.fullWidth);
-    croppingRef.current = true;
-    setCropping(true);
-    s.bypass("crop", true);
+    if (!s) return;
+    ++cropRequestRef.current;
+    enterCropSession(s);
   };
 
   // the crop tool's guide and aspect from the photo's crop settings
@@ -8843,6 +8908,7 @@ export default function App() {
   };
 
   const leaveCrop = (apply: boolean) => {
+    cropRequestRef.current++;
     const s = session.current;
     if (!s || !croppingRef.current) return;
     let areaBox: [number, number, number, number] | null = null;
@@ -9791,16 +9857,6 @@ export default function App() {
     if (focusMode || !findPanelExpanded) findReopenQuiet.current = true;
     showCullRun();
   };
-  const hasPhoto = current !== null;
-  const disabledMenuActions = useMemo(
-    () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
-      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
-    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running],
-  );
-  disabledMenuActionsRef.current = disabledMenuActions;
-  useEffect(() => {
-    if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
-  }, [disabledMenuActions]);
   // a folder that is only browsed has a line over its grid saying so, until the line is closed
   const browsing = browseNote && !immich && folder !== null && volumes.get(folder)?.online !== false && indexUi.browsing(folder);
   const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
@@ -9884,6 +9940,17 @@ export default function App() {
     });
   };
   const videoSelected = !!gridEntry && isVideo(gridEntry);
+  const hasPhoto = current !== null;
+  const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
+  const disabledMenuActions = useMemo(
+    () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
+      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop),
+    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop],
+  );
+  disabledMenuActionsRef.current = disabledMenuActions;
+  useEffect(() => {
+    if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
+  }, [disabledMenuActions]);
   leaveGridRef.current = () => {
     const target = photoToOpenOnLeaveGrid(gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i));
     setGrid(false);
@@ -10752,7 +10819,7 @@ export default function App() {
             </div>
           )}
           {/* the split views and compare label their halves in this corner */}
-          {current && infoMode < 2 && !cropping && compare === null && (baMode === "off" || baMode === "overlay") && (
+          {current && infoMode < 2 && compare === null && (baMode === "off" || baMode === "overlay") && (
             <InfoOverlay mode={infoMode} name={`${fileName}${copyName(currentEntry)}`} dir={fileDir ?? ""}
                          entry={currentEntry} />
           )}
@@ -11635,7 +11702,7 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && rightMode === "adjust" ? " on" : ""}`} title={t("app.rail.adjustments")}
                 data-tour="adjust" disabled={videoSelected} onClick={() => showRight("adjust")}>
           <SlidersIcon /></button>
-        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={grid || !current}
+        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={videoSelected || (!current && !gridEntry)}
                 onClick={() => (cropping ? leaveCrop(true) : enterCrop())}><CropIcon /></button>
         <button className={`tool${rightOpen && !cropping && masksMode ? " on" : ""}`} title={t("app.rail.masks")} data-tour="masks"
                 disabled={videoSelected || !current} onClick={() => showRight("masks")}><LayersIcon /></button>

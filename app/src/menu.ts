@@ -190,17 +190,19 @@ export function nativeAccel(shortcut: string): string | undefined {
 export type { NativeItem, NativeMenu };
 
 export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCullingPhotos: boolean, cropping: boolean, preview: boolean,
-                                    cull: { photos: boolean; running: boolean } = { photos: hasCullingPhotos, running: false }): ReadonlySet<ActionId> {
+                                    cull: { photos: boolean; running: boolean } = { photos: hasCullingPhotos, running: false },
+                                    canCrop = hasPhoto): ReadonlySet<ActionId> {
   const disabled = new Set<ActionId>();
   if (!grid || !hasCullingPhotos) disabled.add("culling-preview");
   // Auto Cull needs listed photos on this computer, and runs one cull at a time
   if (!grid || !cull.photos || cull.running) disabled.add("auto-cull");
   if (!preview && (grid || !hasPhoto)) disabled.add("fullscreen-preview");
   if (grid || !hasPhoto) {
-    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof", "crop"] as const) {
+    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof"] as const) {
       disabled.add(id);
     }
   }
+  if (!canCrop) disabled.add("crop");
   if (cropping) {
     for (const id of ["grid", "before-after", "compare"] as const) disabled.add(id);
   }

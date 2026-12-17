@@ -136,6 +136,12 @@ Bug fixes
   **grid view**) or pressing **G** while **Crop** is open now discards any
   unapplied crop and opens Library view instead of doing nothing. Thanks to
   @cjoliprsf (#144).
+- **Crop & Geometry:** Selecting **Crop & Geometry** in the tool rail, pressing
+  **R**, or choosing **Photo › Crop & Geometry** now works from Library view by
+  opening the selected or active photo directly in the crop tool, while still
+  closing Crop if Library view opens so Grid shortcuts keep working.
+- **Crop & Geometry:** The **Info Overlay** (**I**) now stays visible and
+  un-dimmed while cropping.
 - **Statistics:** Opening photos from an Immage Accelerator folder in the grid
   now uses the Accelerator's thumbnails instead of rendering new ones from the
   share.

@@ -1811,7 +1811,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the info over the photo (I), as Lightroom writes it */
 .info-overlay {
-  position: absolute; top: 12px; left: 14px; z-index: 5; max-width: calc(100% - 28px);
+  position: absolute; top: 12px; left: 14px; z-index: 6; max-width: calc(100% - 28px);
   pointer-events: none; color: var(--accent, #fff); font-size: 13px; line-height: 1.45;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 1px rgba(0, 0, 0, 0.9);
 }

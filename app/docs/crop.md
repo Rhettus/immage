@@ -6,8 +6,9 @@ Crop, straighten, rotate and flip the photo.
 the usual keys: R opens it, X swaps landscape and portrait, and holding ⇧ draws a
 straighten line.
 
-Open a photo for editing, then select **Crop & Geometry** on the rail or press
-R. While cropping, the whole photo shows with the crop frame on top.
+Select **Crop & Geometry** on the rail or press R, either in the editor or with a
+photo selected in Library view. While cropping, the whole photo shows with the
+crop frame on top.
 
 ![The crop tool with its rule-of-thirds guides, and the Crop panel with crop and transform controls](images/crop.png)
 <!-- screenshot: Crop tool on a landscape photo, guides showing, the Crop panel with Done -->

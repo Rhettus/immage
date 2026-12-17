@@ -443,3 +443,95 @@ export async function cropGuidedUpright(t) {
   await settledPhoto(t, p => p.hash === baseline.hash);
   await textButton(t, '.crop-buttons', 'Done');
 }
+
+export async function cropFromGridInfo(t) {
+  const GRID = '.filmstrip.grid';
+  const present = (sel) => t.driver.observe(s => !!document.querySelector(s), sel);
+  const infoState = () => t.driver.observe(() => {
+    const info = document.querySelector('.info-overlay');
+    const crop = document.querySelector('.crop-overlay');
+    if (!info) return { shown: false, cropZ: crop ? Number(getComputedStyle(crop).zIndex) : null };
+    const r = info.getBoundingClientRect();
+    const cs = getComputedStyle(info);
+    return {
+      shown: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && Number(cs.opacity) > 0,
+      name: info.querySelector('.info-name')?.textContent?.trim() ?? '',
+      text: info.textContent?.trim() ?? '',
+      zIndex: Number(cs.zIndex),
+      pointerEvents: cs.pointerEvents,
+      cropZ: crop ? Number(getComputedStyle(crop).zIndex) : null,
+    };
+  });
+
+  await settledPhoto(t);
+  // startup hides the Info Overlay (mode 2) for privacy; turn it on (mode 0) before entering Library
+  if (!(await infoState()).shown) {
+    await t.driver.keys('i');
+    await until(async () => (await infoState()).shown, 'Info overlay enabled before Library');
+  }
+  // Enter Library (Grid) view via the Library rail button
+  if (!await present(GRID)) {
+    await click(t, 'button[data-tour="library"]');
+    await until(() => present(GRID), 'Library grid opens');
+  }
+  const cropBtnInGrid = await t.driver.observe(inspect, 'button[data-tour="crop"]');
+  assert.equal(cropBtnInGrid.disabled, false, 'Crop & Geometry rail button must be enabled in Library view');
+
+  // 1. Click Crop directly from Library view on the currently open photo
+  await click(t, 'button[data-tour="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens directly from Library view');
+  const g1 = await until(() => t.driver.observe(geometry), 'crop geometry ready');
+  assert(g1.rect.width > 50 && g1.rect.height > 50, 'crop rect rendered');
+
+  // Verify Info Overlay is visible and stacked above .crop-overlay without blocking pointer events
+  const info1 = await until(async () => {
+    const s = await infoState();
+    return s.shown ? s : null;
+  }, 'Info overlay visible during Crop');
+  assert(info1.name.length > 0, 'Info overlay displays filename');
+  assert(info1.zIndex > (info1.cropZ ?? 0), `Info overlay z-index (${info1.zIndex}) must be above crop-overlay (${info1.cropZ})`);
+  assert.equal(info1.pointerEvents, 'none', 'Info overlay keeps pointer-events: none');
+
+  // Cycle Info Overlay with I while in Crop (mode 0 -> mode 1 -> hidden -> mode 0)
+  // Run before t.evidence(), which intentionally hides Info Overlay for path privacy.
+  await t.driver.keys('i');
+  const infoMode1 = await until(async () => {
+    const s = await infoState();
+    return s.shown && s.text !== info1.text ? s : null;
+  }, 'I cycles Info overlay to mode 1 during Crop');
+  await t.driver.keys('i');
+  await until(async () => !(await infoState()).shown, 'I hides Info overlay during Crop');
+  await t.driver.keys('i');
+  await until(async () => (await infoState()).shown, 'I restores Info overlay during Crop');
+  await t.evidence('crop-from-grid-info-open');
+  // t.evidence() hid Info Overlay for path privacy; re-enable it before testing the second Grid photo
+  if (!(await infoState()).shown) {
+    await t.driver.keys('i');
+    await until(async () => (await infoState()).shown, 'Info overlay re-enabled after evidence');
+  }
+
+  // 2. Return to Library view, select the second copy (crop-grid-2.*), and click Crop directly
+  await click(t, 'button[data-tour="library"]');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'Library button returns to Grid and closes Crop');
+  const secondThumb = await until(() => t.driver.observe((gridSel) => {
+    const el = [...document.querySelectorAll(`${gridSel} .thumb[data-imgid]`)].find(e => /^crop-grid-2\./i.test(e.title));
+    return el ? { imgid: el.dataset.imgid, title: el.title } : null;
+  }, GRID), 'second copy thumbnail in Grid');
+  await click(t, `${GRID} .thumb[data-imgid="${secondThumb.imgid}"]`);
+  await click(t, 'button[data-tour="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens on newly selected Grid photo');
+  const info2 = await until(async () => {
+    const s = await infoState();
+    return s.shown && s.name === secondThumb.title ? s : null;
+  }, `Info overlay shows newly opened photo (${secondThumb.title}) in Crop`);
+  await t.evidence('crop-from-grid-second-photo');
+
+  // Clean up: exit Crop and hide Info Overlay again (mode 2)
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop');
+  while ((await infoState()).shown) {
+    await t.driver.keys('i');
+    await new Promise(r => setTimeout(r, 150));
+  }
+  t.measure({ name: 'crop-from-grid-info', info1, infoMode1, info2 });
+}
