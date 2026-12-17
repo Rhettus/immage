@@ -117,9 +117,10 @@ const seconds = (s: string | null) => {
 let nextId = -1;
 const assets = new Map<number, string>();
 
-function entry(a: Asset): ImageEntry {
+function entry(a: Asset, map: PathMap): ImageEntry {
   const imgid = nextId--;
   assets.set(imgid, a.id);
+  const plan = planOpen(a.path, map);
   const exif: Exif = {
     maker: a.exif.make ?? "", model: a.exif.model ?? "", lens: a.exif.lens ?? "", exposure: seconds(a.exif.exposure),
     aperture: a.exif.aperture ?? 0, iso: a.exif.iso ?? 0, focal_length: a.exif.focal ?? 0, exposure_bias: 0,
@@ -130,7 +131,7 @@ function entry(a: Asset): ImageEntry {
     edited: false, width: a.width, height: a.height, exif,
     media_kind: a.mediaKind,
     ...(a.videoMetadata ?? {}),
-    remote: { assetId: a.id, originalPath: a.path, localPath: a.localPath },
+    remote: { assetId: a.id, originalPath: a.path, localPath: a.localPath, ...("local" in plan ? { mappedPath: plan.local } : {}) },
   };
 }
 
@@ -144,8 +145,9 @@ export function nativeSearchArgs(s: ImmichSearch, next: string | null) {
   };
 }
 export async function search(s: ImmichSearch, next: string | null): Promise<Page> {
-  const r = await commands.immichSearch(nativeSearchArgs(s, next), await pathMap());
-  return { entries: r.items.map(entry), next: r.next };
+  const map = await pathMap();
+  const r = await commands.immichSearch(nativeSearchArgs(s, next), map);
+  return { entries: r.items.map((a) => entry(a, map)), next: r.next };
 }
 
 // an entry not yet opened: a search result, still the server's

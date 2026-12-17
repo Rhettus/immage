@@ -175,7 +175,7 @@ import { SavedFiltersPanel } from "./SavedFiltersPanel";
 import { addSaved, savedForDigit, skippedNote, updateSaved, useSaved } from "./savedFilters";
 import { createCombinedSearchCoordinator } from "./combinedSearch";
 import { indexChanged, localSearch, similarSearch, similarUnavailable, type SimilarSeed } from "./localSearch";
-import { preserveSearchEntries, remoteFieldsKnown, searchIdentity } from "./searchIdentity";
+import { preferSearchEntry, preserveSearchEntries, remoteFieldsKnown, searchEntries, searchIdentity } from "./searchIdentity";
 import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as searchImmichPage, searchUrl, storeSearch, type ImmichSearch } from "./immich";
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
@@ -4337,6 +4337,7 @@ export default function App() {
       },
     },
     verifiedIdentity: searchIdentity,
+    prefer: preferSearchEntry,
     restartOn: (source, error) => source === "local" && indexChanged(error),
     onUpdate: state => {
       const q = state.query as SearchQuery | null;
@@ -4344,7 +4345,9 @@ export default function App() {
       const sources = Object.entries(state.sources);
       const busy = sources.some(([, v]) => v.status === "searching");
       const next = sources.some(([, v]) => v.next) ? "more" : null;
-      const list = preserveSearchEntries(state.results.map(r => r.item), imagesRef.current);
+      const entries = searchEntries(state.results, imagesRef.current,
+        (cell) => selectionRef.current.has(cell.imgid) || isOpen(cell));
+      const list = preserveSearchEntries(entries, imagesRef.current);
       updateImages(list);
       loader.current?.request(list.map(i => i.imgid));
       setImmich({ search: q.form, next, busy });

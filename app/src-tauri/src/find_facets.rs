@@ -10,7 +10,8 @@
 //! counted over the photos every filter but its own admits, so choosing a camera
 //! narrows the lenses and the other cameras stay listed. Photos under a mapped
 //! morfPhoto folder are counted by SQL over the local copy
-//! (`mirror_query::Source::facets`); the photos of Immage's own cache (every
+//! (`mirror_query::Source::facets`); the Library Index's photos that the cache
+//! has not read come from `index_query`; the photos of Immage's own cache (every
 //! other root, and a mapped folder whose copy is not complete yet) are counted
 //! in Rust with `search_filters::passes`, batch by batch, outside the cache's
 //! lock.
@@ -28,6 +29,7 @@
 use crate::{
     clip_providers,
     immich_search::SearchArgs,
+    index_query::{Judge, Known},
     local_search::{self, LocalSearchArgs},
     local_search_cmds, mirror_overrides::Overrides, mirror_query,
     morf_photo,
@@ -352,8 +354,12 @@ pub(crate) fn facets(
     let search = args.search();
     search.validate()?;
     let lists = args.lists()?;
-    let (roots, hidden) = clip_providers::library_roots(runtime);
+    let (mut roots, hidden) = clip_providers::library_roots(runtime);
     let morf = morf_photo::load(runtime);
+    let index = crate::index_query::Source::open(runtime, morf.configured_root().as_deref());
+    if let Some(index) = &index {
+        index.add_roots(&mut roots);
+    }
     let filters = args.filters.canonical();
     let mut tallies = Tallies::new();
 
@@ -378,8 +384,6 @@ pub(crate) fn facets(
         source.facets(&filters, &args.remote, &hidden, &lists, &mut tallies, cancelled)?;
     }
 
-    // Immage's own photo cache, for everything the local copy did not count
-    let Some(cache) = cache else { return Ok(tallies.reply(&lists)) };
     let skip: &[(PathBuf, bool)] = source.as_ref().map_or(&[], |s| s.scopes.as_slice());
     let variants: Vec<(List, GridFilter, SearchArgs)> = lists
         .iter()
@@ -388,6 +392,29 @@ pub(crate) fn facets(
             (l, f, r)
         })
         .collect();
+    // the Library Index's photos that the cache has not read
+    if let Some(index) = &index {
+        let judges: Vec<(List, Judge)> = variants.iter().map(|(list, f, r)| (*list, Judge::new(f, r))).collect();
+        index.rows(&search, None, 0, cache, cancelled, &mut |row| {
+            let path = Path::new(&row.image.path);
+            if local_search::in_scope(path, &search, &roots, &hidden) && !covered(skip, path) {
+                for (list, judge) in &judges {
+                    // a camera body is listed for every photo, known or not: only for those read
+                    let listed = match row.known {
+                        Known::All => true,
+                        Known::Sidecar => *list != List::Bodies,
+                        Known::Name => *list == List::Kinds,
+                    };
+                    if listed && judge.passes(&row) {
+                        tally_image(&mut tallies, *list, &row.image, None);
+                    }
+                }
+            }
+            true
+        })?;
+    }
+    // Immage's own photo cache, for everything the local copy did not count
+    let Some(cache) = cache else { return Ok(tallies.reply(&lists)) };
     let mut after = 0;
     loop {
         if cancelled() {

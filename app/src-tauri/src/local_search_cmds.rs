@@ -3,6 +3,7 @@
 use crate::{
     clip_providers::{self, ActiveProviders, ClipProvider, ImmichCoverage},
     immich_upload::Immich,
+    index_query,
     local_search::{
         self, LocalHit, LocalPage, LocalSearchArgs, ProviderMetadata, INDEX_CHANGED,
         SIMILAR_UNAVAILABLE,
@@ -484,6 +485,9 @@ fn run_local_query(
             // blocks this search
             app.state::<AppState>().mirror.kick();
         }
+    }
+    if vector.is_none() {
+        provider.index = index_query::Source::open(runtime, morf_config.configured_root().as_deref());
     }
     let mut page =
         local_search::retrieve_with_provider(cache, args, roots, hidden, vector, &provider, cancelled)?;
@@ -1036,8 +1040,20 @@ pub async fn local_search(
                 if cancelled() {
                     return Err("Search cancelled".into());
                 }
-                let (roots, hidden) = clip_providers::library_roots(&runtime);
+                let (mut roots, hidden) = clip_providers::library_roots(&runtime);
                 let morf_config = morf_photo::load(&runtime);
+                // Metadata queries read the Library Index, so its folders are
+                // searched too, listed in Folders or not. Smart search does not,
+                // and must not send them to a server either.
+                let smart = args.seeded() || (args.mode == "smart" && !args.text.trim().is_empty());
+                let index = if smart {
+                    None
+                } else {
+                    index_query::Source::open(&runtime, morf_config.configured_root().as_deref())
+                };
+                if let Some(index) = index {
+                    index.add_roots(&mut roots);
+                }
                 if args.seeded() {
                     // Show more like this: every source ranks by the photo
                     let providers = clip_providers.resolve(&app, &runtime);
@@ -1305,6 +1321,7 @@ mod tests {
             subject: "original".into(),
             score: 0.0,
             image: serde_json::from_value(image).unwrap(),
+            index_only: false,
         }
     }
 

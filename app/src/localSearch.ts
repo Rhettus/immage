@@ -37,6 +37,7 @@ export async function localSearch(q: ImmichSearch, filters: Filter, folder: stri
         localIndex: hit.asset_id && hit.variant_id
           ? { assetId: hit.asset_id, variantId: hit.variant_id, subject: hit.subject }
           : undefined,
+        ...(hit.index_only ? { indexOnly: true } : {}),
       } satisfies ImageEntry)),
       next: page.next,
     };

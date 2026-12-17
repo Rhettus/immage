@@ -372,7 +372,8 @@ requires its optional model; filename and metadata searches do not.
 ### Search and filters
 
 Type in Find's search box; results update after a short pause or when you press
-Enter. Set **Search in** to **This folder** or **All folders**. With Immich
+Enter. Set **Search in** to **This folder** or **All folders**, which includes
+the folders of the [Library Index](library-index.md#find). With Immich
 configured, **Immich** and **Both** are also available. Choose a library in the
 **Immich library** picker. The Analysis icon shows local Smart search progress
 and pauses/resumes background analysis.

@@ -10,11 +10,16 @@ export type CombinedSourceState<T> = {
   loadingMore: boolean;
 };
 
+// `replaced` is the earlier source's item, when a later one's is shown in its place (`prefer`)
+export type CombinedResult<TSources extends Record<string, unknown>> = {
+  item: TSources[keyof TSources]; score: number; sources: Array<keyof TSources>; replaced?: TSources[keyof TSources];
+};
+
 export type CombinedSearchState<TSources extends Record<string, unknown>> = {
   generation: number;
   query: unknown;
   sources: { [K in keyof TSources]: CombinedSourceState<TSources[K]> };
-  results: Array<{ item: TSources[keyof TSources]; score: number; sources: Array<keyof TSources> }>;
+  results: Array<CombinedResult<TSources>>;
 };
 
 export type CombinedSource<TQuery, TItem> = (query: TQuery, next: string | null, signal: AbortSignal) => Promise<CombinedSourcePage<TItem>>;
@@ -23,8 +28,11 @@ type CoordinatorOptions<TQuery, TSources extends Record<string, unknown>> = {
   sources: { [K in keyof TSources]: CombinedSource<TQuery, TSources[K]> };
   onUpdate?: (state: CombinedSearchState<TSources>) => void;
   // Return a key only when identity has been positively verified. Null keeps
-  // the result distinct even if other metadata happens to look alike.
-  verifiedIdentity?: (source: keyof TSources, item: TSources[keyof TSources]) => string | null;
+  // the result distinct even if other metadata happens to look alike. With
+  // several keys, sharing any one of them makes two results the same.
+  verifiedIdentity?: (source: keyof TSources, item: TSources[keyof TSources]) => string | string[] | null;
+  // Whether a merged result shows `next` instead of `shown`, the earlier source's.
+  prefer?: (shown: TSources[keyof TSources], next: TSources[keyof TSources]) => boolean;
   rankConstant?: number;
   // An error after which a source restarts once from its first page, e.g. its
   // index changed mid-scan. A later page's failure replaces that source's items
@@ -52,21 +60,24 @@ export function createCombinedSearchCoordinator<TQuery, TSources extends Record<
   const snapshot = (): CombinedSearchState<TSources> => state;
   const publish = () => { options.onUpdate?.(state); };
   const recompute = () => {
-    type Aggregate = { item: TSources[keyof TSources]; score: number; sources: Array<keyof TSources> };
+    type Aggregate = CombinedResult<TSources>;
     const ranked: Aggregate[] = [];
     const verified = new Map<string, Aggregate>();
     for (const source of keys) {
       const rows = state.sources[source].items as TSources[keyof TSources][];
       rows.forEach((item, index) => {
         const add = 1 / (rankConstant + index + 1);
-        const id = options.verifiedIdentity?.(source, item) ?? null;
-        const prior = id === null ? undefined : verified.get(id);
+        const ids = [options.verifiedIdentity?.(source, item) ?? []].flat();
+        const prior = ids.map((id) => verified.get(id)).find((entry) => entry);
         if (prior) {
-          if (!prior.sources.includes(source)) { prior.score += add; prior.sources.push(source); }
+          if (!prior.sources.includes(source)) {
+            prior.score += add; prior.sources.push(source);
+            if (options.prefer?.(prior.item, item)) { prior.replaced = prior.item; prior.item = item; }
+          }
         } else {
           const entry: Aggregate = { item, score: add, sources: [source] };
           ranked.push(entry);
-          if (id !== null) verified.set(id, entry);
+          for (const id of ids) verified.set(id, entry);
         }
       });
     }

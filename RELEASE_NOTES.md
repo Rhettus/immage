@@ -86,6 +86,10 @@ Improvements
   part, being indexed, not connected or indexed by Immage Accelerator, whose
   folder joins by itself. Your photos are only read. Unindexed folders keep
   the standard folder icon and work as before. Thanks to @ssarangi (#145).
+- **Find:** **All folders** also searches the Library Index, so Find lists
+  photos in folders you have never opened, and while their drive is away: by
+  file name, rating, label, keyword, camera, lens, exposure, date and the other
+  filters. Thanks to @ssarangi (#149).
 - **Statistics:** See which cameras, lenses, settings, hours and places you
   shoot with, and which frames you keep. It opens in the grid's place: click a
   folder to see only its photos, click any part of a chart to filter the page,

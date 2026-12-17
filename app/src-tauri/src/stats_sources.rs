@@ -49,9 +49,9 @@ pub struct Loaded {
 }
 
 /// One Catalog source's folder, as the stored state has it (`catalog_stats::root_of`).
-struct CatalogRoot {
-    id: i64,
-    root: String,
+pub(crate) struct CatalogRoot {
+    pub(crate) id: i64,
+    pub(crate) root: String,
 }
 
 fn catalog_path(runtime: &Path) -> PathBuf {
@@ -69,6 +69,15 @@ fn catalog_roots(runtime: &Path) -> Vec<CatalogRoot> {
         .filter(|s| s.kind != ACCELERATOR)
         .map(|s| CatalogRoot { id: s.id, root: crate::catalog_stats::root_of(s, &availability(&table, s, &system_uuid_of)) })
         .filter(|r| !r.root.is_empty())
+        .collect()
+}
+
+/// The Catalog's folders whose photos are its own: one inside the Accelerator's folder (added before that was set
+/// up) is left out, as the Catalog does not scan it either. Find reads the same ones (index_query.rs).
+pub(crate) fn index_roots(runtime: &Path, accelerator: Option<&Path>) -> Vec<CatalogRoot> {
+    catalog_roots(runtime)
+        .into_iter()
+        .filter(|r| accelerator.is_none_or(|a| crate::catalog_container::accelerator_overlap(Some(a), Path::new(&r.root)).is_none()))
         .collect()
 }
 
@@ -271,12 +280,8 @@ pub fn load(inputs: &Inputs, cache_rows: &CacheRows) -> Result<Loaded, String> {
         roots.push(root.to_string_lossy().into_owned());
     }
 
-    // 2. the Catalog's sources; one inside the Accelerator's folder (added before it was set up) is not read,
-    // as the Catalog does not scan it either
-    let catalog: Vec<CatalogRoot> = catalog_roots(inputs.runtime)
-        .into_iter()
-        .filter(|r| accelerator.as_deref().is_none_or(|a| crate::catalog_container::accelerator_overlap(Some(a), Path::new(&r.root)).is_none()))
-        .collect();
+    // 2. the Catalog's sources
+    let catalog = index_roots(inputs.runtime, accelerator.as_deref());
     read_catalog(inputs.runtime, &catalog, &mut parsed, &mut pending)?;
     roots.extend(catalog.iter().map(|r| r.root.clone()));
 
