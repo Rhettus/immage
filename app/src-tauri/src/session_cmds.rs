@@ -223,6 +223,7 @@ pub(crate) async fn colorequal_hue_pick(state: State<'_, AppState>, imgid: i64, 
 
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn colorbalance_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                      name: String, field: String, sample_hue: bool,
                                      area: [serde_json::Number; 4], epoch: u64)
