@@ -1993,7 +1993,7 @@ index afc732a245..efc7900b73 100644
    // Update the slider visually
    DT_ENTER_GUI_UPDATE();
 diff --git a/src/iop/retouch.c b/src/iop/retouch.c
-index 0dc96d9aa9..1c023a90db 100644
+index 0dc96d9aa9..d17beb10d5 100644
 --- a/src/iop/retouch.c
 +++ b/src/iop/retouch.c
 @@ -172,7 +172,11 @@ typedef struct dt_iop_retouch_gui_data_t
@@ -2018,27 +2018,24 @@ index 0dc96d9aa9..1c023a90db 100644
  }
 
  void cleanup_pipe(dt_iop_module_t *self,
-@@ -3692,6 +3696,19 @@ cleanup:
+@@ -3692,6 +3696,16 @@ cleanup:
    dt_free_align(img_dest);
  }
 
 +// The headless engine uses a follower piece for a single CPU display
 +// request. Its live module parameters and history remain untouched.
-+#if defined(_WIN32)
-+__declspec(dllexport)
-+#else
-+__attribute__((visibility("default")))
-+#endif
++#pragma GCC visibility push(default)
 +void immage_retouch_display_scale(dt_dev_pixelpipe_iop_t *piece, const int scale)
 +{
 +  dt_iop_retouch_data_t *data = piece->data;
 +  data->headless_display_scale = scale;
 +}
++#pragma GCC visibility pop
 +
  static void rt_process_forms(float *layer, dwt_params_t *const wt_p, const int scale1)
  {
    int scale = scale1;
-@@ -3914,6 +3931,9 @@ void process(dt_iop_module_t *self,
+@@ -3914,6 +3928,9 @@ void process(dt_iop_module_t *self,
    retouch_user_data_t usr_data = { 0 };
    dwt_params_t *dwt_p = NULL;
 
@@ -2048,7 +2045,7 @@ index 0dc96d9aa9..1c023a90db 100644
    const gboolean display_wavelet_scale = g && dt_iop_has_focus(self) ? g->display_wavelet_scale : FALSE;
 
    // we will do all the clone, heal, etc on the input image,
-@@ -3935,28 +3955,26 @@ void process(dt_iop_module_t *self,
+@@ -3935,28 +3952,26 @@ void process(dt_iop_module_t *self,
                              && g->suppress_mask
                              && dt_iop_has_focus(self)
                              && (piece->pipe == self->dev->full.pipe));
