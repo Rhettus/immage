@@ -4336,6 +4336,7 @@
   "fields.panel.advancedEditsHint": "Modifiche fatte in modalità Avanzata che questi cursori non possono mostrare",
   "fields.panel.advancedEdit": "{count} modifica avanzata qui continua a essere applicata. Modalità modifica…",
   "fields.panel.advancedEdits": "{count} modifiche avanzate qui continuano a essere applicate. Modalità modifica…",
+  "fields.colorbalance.pickOppositeColor": "Preleva il colore opposto dalla foto",
   "fields.colorequal.pickHue": "Mostra la tonalità dalla foto",
   "fields.colorequal.pickWhiteLevel": "Scegli il livello del bianco dalla foto",
   "fields.agx.pickPivot": "Scegli l’esposizione del fulcro",

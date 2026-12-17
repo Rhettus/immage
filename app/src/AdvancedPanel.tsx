@@ -493,7 +493,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
-                onLevelPick={["profile_gamma", "agx", "colorequal"].includes(i.op) ? (field) => {
+                onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb"].includes(i.op) ? (field) => {
                   const apply = (picked: Record<string, number>) => {
                     const { sensorWidth: width, sensorHeight: height } = session!.context;
                     const edit = Object.keys(picked).length === 1
@@ -502,6 +502,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                     applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
                   };
                   if (i.op === "agx") session!.agxPick(i, field, apply);
+                  else if (i.op === "colorbalancergb") session!.colorbalancePick(i, field, apply);
                   else if (i.op === "colorequal") session!.colorequalWhitePick(i, (value) => apply({ [field]: value }));
                   else session!.profilegammaPick(i, field, (value) => apply({ [field]: value }));
                 } : undefined}

@@ -140,6 +140,7 @@ export const commands = {
 	profilegammaAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ProfilegammaAutoReply>("profilegamma_auto", { imgid, priority, name, epoch }),
 	profilegammaPick: (imgid: number, priority: number, name: string, field: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("profilegamma_pick", { imgid, priority, name, field, area, epoch }),
 	colorequalHuePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<[number, number, number] | null>("colorequal_hue_pick", { imgid, priority, name, area, epoch }),
+	colorbalancePick: (imgid: number, priority: number, name: string, field: string, sampleHue: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<{ [key in string]: number }>("colorbalance_pick", { imgid, priority, name, field, sampleHue, area, epoch }),
 	colorequalWhitePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("colorequal_white_pick", { imgid, priority, name, area, epoch }),
 	monochromePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<MonochromePickReply>("monochrome_pick", { imgid, priority, name, area, epoch }),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),

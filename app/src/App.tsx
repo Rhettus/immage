@@ -3648,7 +3648,7 @@ export default function App() {
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
   // Card pickers share the photo-area gesture, including a small box on click.
-  const moduleAreaPick = useRef<((box: [number, number, number, number]) => void) | null>(null);
+  const moduleAreaPick = useRef<((box: [number, number, number, number], sampleHue: boolean) => void) | null>(null);
   const [wbPicking, setWbPickingState] = useState(false);
   const wbPickingRef = useRef(false);
   const setWbPicking = (on: boolean) => {
@@ -8752,7 +8752,7 @@ export default function App() {
       // a click reads a few pixels round the point
       const clicked = Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4, r = clicked ? 0.004 : 0;
       void pick([clamp(Math.min(d.ix, ix) - r), clamp(Math.min(d.iy, iy) - r),
-                       clamp(Math.max(d.ix, ix) + r), clamp(Math.max(d.iy, iy) + r)]);
+                       clamp(Math.max(d.ix, ix) + r), clamp(Math.max(d.iy, iy) + r)], e.ctrlKey || e.metaKey);
       return;
     }
     if (lineRef.current) { finishStraighten(); return; }

@@ -90,6 +90,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::profilegamma_auto,
         crate::session_cmds::profilegamma_pick,
         crate::session_cmds::colorequal_hue_pick,
+        crate::session_cmds::colorbalance_pick,
         crate::session_cmds::colorequal_white_pick,
         crate::session_cmds::monochrome_pick,
         crate::session_cmds::render,

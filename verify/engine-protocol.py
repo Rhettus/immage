@@ -59,7 +59,7 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorequal_hue_pick colorequal_white_pick presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorbalance_pick colorequal_hue_pick colorequal_white_pick presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
@@ -828,6 +828,35 @@ class Run:
         assert not ask('colorequal_white_pick', **target, box=left_box)['ok']
         ask('close')
 
+    def colorbalance_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 Color balance rgb pickers', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorbalance.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorbalancergb', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorbalancergb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left, right = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        for region in ('global', 'shadows', 'midtones', 'highlights'):
+            hue, chroma = f'{region}_H', f'{region}_C'
+            direct = ask('colorbalance_pick', **target, field=hue, box=left, sample_hue=True)['edit']
+            opposite = ask('colorbalance_pick', **target, field=hue, box=left)['edit']
+            assert set(direct) == set(opposite) == {hue, chroma}
+            assert 0 <= direct[hue] < 360 and 0 <= opposite[hue] < 360
+            assert abs(abs(direct[hue] - opposite[hue]) - 180) < 1e-4
+            assert direct[chroma] == opposite[chroma] > 0
+        for field in ('white_fulcrum', 'grey_fulcrum'):
+            low = ask('colorbalance_pick', **target, field=field, box=left)['edit'][field]
+            high = ask('colorbalance_pick', **target, field=field, box=right)['edit'][field]
+            assert low < high, (field, low, high)
+        assert not ask('colorbalance_pick', **target, field='contrast', box=left)['ok']
+        assert not ask('colorbalance_pick', **(target | {'name': 'wrong'}), field='global_H', box=left)['ok']
+        assert ask('set', op='colorbalancergb', enabled=False, params={})['ok']
+        assert not ask('colorbalance_pick', **target, field='global_H', box=left)['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1023,6 +1052,7 @@ class Run:
         self.profilegamma_auto_cases()
         self.monochrome_pick_cases()
         self.colorequal_white_pick_cases()
+        self.colorbalance_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

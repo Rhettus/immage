@@ -22,7 +22,7 @@ window.IMMAGE_THEMES = [
    "focus": "#a3a3a3",
    "error": "#ef7777",
    "success": "#78bb87",
-   "graph-bg": "#181818",
+   "graph-bg": "#181818", // Shared plot surface for the Color equalizer and Color balance rgb
    "graph-grid": "#262626"
   }
  },

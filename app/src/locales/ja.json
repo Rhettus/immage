@@ -4609,6 +4609,7 @@
   "fields.panel.advancedEditsHint": "これらのスライダーでは表示できない詳細（アドバンスト）モードでの編集",
   "fields.panel.advancedEdit": "ここにある {count} 件の詳細編集がレンダリングを継続します。編集モード…",
   "fields.panel.advancedEdits": "ここにある {count} 件の詳細編集がレンダリングを継続します。編集モード…",
+  "fields.colorbalance.pickOppositeColor": "写真から補色を選択",
   "fields.colorequal.pickHue": "写真の色相を表示",
   "fields.colorequal.pickWhiteLevel": "写真から白レベルを選択",
   "fields.agx.pickPivot": "ピボットの露出を取得",

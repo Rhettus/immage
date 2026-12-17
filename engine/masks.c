@@ -4699,6 +4699,63 @@ gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, con
   return TRUE;
 }
 
+gboolean masks_colorbalance_pick(dt_iop_module_t *target, const float area[4], const char *field,
+                                 gboolean sample_hue, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs enabled color balance rgb");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color balance picker area is outside the module input");
+    return FALSE;
+  }
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("no working profile for color balance picker");
+    return FALSE;
+  }
+
+  const gboolean white = !strcmp(field, "white_fulcrum");
+  const gboolean gray = !strcmp(field, "grey_fulcrum");
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, ych = { 0 };
+  // Match colorbalancergb.c's pipe_RGB_to_Ych and color_picker_apply.
+  dt_ioppr_rgb_matrix_to_xyz(pick[white ? DT_PICK_MAX : DT_PICK_MEAN], xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  XYZ_to_Ych(xyz_d65, ych);
+  const float value = white ? log2f(ych[0]) : gray ? ych[0]
+                            : rad2degf(get_hue_angle_from_Ych(ych)) + 30.f + (sample_hue ? 0.f : 180.f);
+  const float chroma = ych[1] * ych[0];
+  if(!isfinite(value) || (!white && !gray && !isfinite(chroma)))
+  {
+    *err = g_strdup("color balance picker could not calculate the requested value");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "edit");
+  json_builder_begin_object(b);
+  if(white || gray) masks_add_num(b, field, value);
+  else
+  {
+    char *chroma_field = g_strdup(field);
+    chroma_field[strlen(field) - 1] = 'C';
+    masks_add_num(b, field, value - 360.f * floorf(value / 360.f));
+    masks_add_num(b, chroma_field, chroma);
+    g_free(chroma_field);
+  }
+  json_builder_end_object(b);
+  return TRUE;
+}
+
 gboolean masks_colorequal_pick(dt_iop_module_t *target, const float area[4], gboolean hue, JsonBuilder *b, char **err)
 {
   if(!target->enabled)

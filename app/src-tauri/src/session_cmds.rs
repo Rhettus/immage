@@ -223,6 +223,19 @@ pub(crate) async fn colorequal_hue_pick(state: State<'_, AppState>, imgid: i64, 
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn colorbalance_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, field: String, sample_hue: bool,
+                                     area: [serde_json::Number; 4], epoch: u64)
+                                     -> Result<std::collections::HashMap<String, serde_json::Number>, String> {
+    let req = json!({ "cmd": "colorbalance_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "field": field, "sample_hue": sample_hue, "box": area });
+    state.request_in_epoch("colorbalance_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply["edit"].clone())
+            .map_err(|e| format!("colorbalance_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn colorequal_white_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                          name: String, area: [serde_json::Number; 4],
                                          epoch: u64) -> Result<serde_json::Number, String> {

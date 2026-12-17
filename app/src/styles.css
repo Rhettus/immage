@@ -3478,6 +3478,12 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* a module card's graph (ModuleLayout.graph) and point curve (curves), above its fields */
 .module-card-curve { margin: 4px 0 8px; }
 .module-card-graph .contrast-equalizer { margin: 4px 0 8px; }
+.color-balance-range-graph {
+  aspect-ratio: 256 / 122;
+  background: var(--graph-bg);
+  max-width: 260px;
+  margin-inline: auto;
+}
 .module-card-curve .colorequal-curve { aspect-ratio: 256 / 136; background: var(--graph-bg); }
 .module-card-curve .toneequal-curve { aspect-ratio: 2 / 1; }
 .module-card-curve .point-curve { display: block; width: 100%; max-width: 260px; margin: 6px auto; }

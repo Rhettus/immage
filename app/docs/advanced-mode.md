@@ -279,7 +279,26 @@ Besides exposure, the Basic group has these darktable modules:
   double-click it to set chroma to 0. The wheel's edge is the end of the
   chroma slider, and a larger chroma typed in shows at the edge. Masks has the **Saturation
   formula**, the shadows and highlights fall-off, the mask and contrast gray
-  fulcrums and the **White fulcrum**.
+  fulcrums and the **White fulcrum**. The **Luminance ranges** graph shows how
+  the shadows, midtones and highlights overlap. Dark tones are on the left
+  and bright tones are on the right.
+
+### Sample a grading color or tonal reference
+
+Use a color from the photo to set a color wheel or set the tonal references
+for grading.
+
+1. Open **Color balance rgb** in **Basic** or **Color Grading** and turn it on.
+2. In **4 ways**, select **Pick opposite color from photo** below the **Hue**
+   slider for the wheel you want to set. Click or drag over a color to set
+   the wheel to its opposite. Hold **Ctrl** (Windows/Linux) or **Command**
+   (macOS) while sampling to use the color itself.
+3. In **Masks**, select **Pick white point from image** below **White fulcrum**
+   and drag over a bright area. Select **Pick medium gray point from image**
+   below **Contrast gray fulcrum** and drag over the reference for contrast.
+
+Each pick is one undo step.
+
 ## Tone Curve modules
 
 The Tone Curve group has these darktable modules:

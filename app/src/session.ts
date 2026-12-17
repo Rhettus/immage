@@ -427,7 +427,7 @@ export class Session {
   catTrouble = new Map<number, number>();
   // the white balance card asks the viewer to pick an area of the photo
   onWbAreaPick: (() => void) | null = null;
-  onModuleAreaPick: ((apply: (area: [number, number, number, number]) => void) => void) | null = null;
+  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean) => void) => void) | null = null;
   private wbTimer: ReturnType<typeof setTimeout> | undefined;
   async refreshWb() {
     clearTimeout(this.wbTimer);
@@ -812,6 +812,11 @@ export class Session {
     }), ({ hue }) => apply(hue));
   }
 
+  colorbalancePick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    this.pickModuleArea((area, epoch, sampleHue) =>
+      commands.colorbalancePick(this.imgid, instance.priority, instance.name, field, sampleHue, area, epoch), apply);
+  }
+
   colorequalWhitePick(instance: Pick<Instance, "priority" | "name">, apply: (value: number) => void) {
     this.pickModuleArea((area, epoch) =>
       commands.colorequalWhitePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
@@ -822,14 +827,14 @@ export class Session {
       commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
   }
 
-  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number) => Promise<T | null>,
+  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean) => Promise<T | null>,
                             apply: (value: T) => void) {
     const epoch = this.readoutEpoch(), activity = this.pipeActivity;
     if (epoch === null || this.dead || this.viewing) return;
-    this.onModuleAreaPick?.(async (area) => {
+    this.onModuleAreaPick?.(async (area, sampleHue) => {
       if (this.readoutEpoch() !== epoch || this.pipeActivity !== activity) return;
       try {
-        const result = await this.readModule(() => read(area, epoch));
+        const result = await this.readModule(() => read(area, epoch, sampleHue));
         if (result !== null) apply(result);
       } catch (error) {
         this.onError(String(error));

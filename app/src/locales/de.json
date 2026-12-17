@@ -4597,6 +4597,7 @@
   "fields.panel.advancedEditsHint": "Im erweiterten Modus vorgenommene Bearbeitungen, die diese Regler nicht anzeigen können",
   "fields.panel.advancedEdit": "{count} erweiterte Bearbeitung hier bleibt wirksam. Bearbeitungsmodus…",
   "fields.panel.advancedEdits": "{count} erweiterte Bearbeitungen hier bleiben wirksam. Bearbeitungsmodus…",
+  "fields.colorbalance.pickOppositeColor": "Komplementärfarbe aus dem Foto wählen",
   "fields.colorequal.pickHue": "Farbton aus dem Foto anzeigen",
   "fields.colorequal.pickWhiteLevel": "Weißwert aus dem Foto wählen",
   "fields.agx.pickPivot": "Drehpunktbelichtung wählen",

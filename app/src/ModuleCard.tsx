@@ -24,6 +24,7 @@ import { ModuleClusters } from "./ModuleClusters";
 import { ModuleBands } from "./ModuleBands";
 import { MonochromeFilter } from "./MonochromeFilter";
 import { ToneEqualizerCurve } from "./ToneEqualizerCurve";
+import { ColorBalanceRangeGraph } from "./ColorBalanceRangeGraph";
 import { ColorEqualizerCurve } from "./ColorEqualizerCurve";
 import { EQ_CHANNELS, eqPaths, type EqChannel } from "./colorequal";
 import { ModuleGraph } from "./ModuleGraph";
@@ -158,6 +159,12 @@ const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
   curve_pivot_x: "fields.agx.pickPivot",
   curve_pivot_y_linear_output: "fields.agx.pickPivotAndOutput",
+  global_H: "fields.colorbalance.pickOppositeColor",
+  shadows_H: "fields.colorbalance.pickOppositeColor",
+  midtones_H: "fields.colorbalance.pickOppositeColor",
+  highlights_H: "fields.colorbalance.pickOppositeColor",
+  white_fulcrum: "darktable.pick.white.point.from.image.6b8c1bd408",
+  grey_fulcrum: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
   white_level: "fields.colorequal.pickWhiteLevel",
   grey_point: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
   shadows_range: "darktable.pick.black.point.from.image.e93035c094",
@@ -587,6 +594,13 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                 <Fragment key={l.path}>
                   {bands}
                   {title && <div className="module-card-section">{fieldText(title)}</div>}
+                  {layout.op === "colorbalancergb" && title === "Luminance ranges"
+                    && ["shadows_weight", "highlights_weight", "mask_grey_fulcrum"].every((path) => fields.has(path)) && (
+                    <ColorBalanceRangeGraph
+                      shadows={state.params.shadows_weight ?? state.defaults.shadows_weight}
+                      highlights={state.params.highlights_weight ?? state.defaults.highlights_weight}
+                      fulcrum={state.params.mask_grey_fulcrum ?? state.defaults.mask_grey_fulcrum} />
+                  )}
                   {wheel && fields.has(wheel.hue) && fields.has(wheel.chroma) && (() => {
                     const top = layout.fields.find((x) => x.path === wheel.chroma)?.soft?.[1] ?? fields.get(wheel.chroma)!.max ?? 1;
                     const hue = state.params[wheel.hue] ?? 0, chroma = state.params[wheel.chroma] ?? 0;

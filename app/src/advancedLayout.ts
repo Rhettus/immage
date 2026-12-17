@@ -563,8 +563,7 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // colorbalancergb.c gui_init (a notebook of master, 4 ways and masks
     // pages); gui_changed only repaints slider backgrounds. left out: the
-    // luminance range graph, the mask preview and hue picker buttons, and the
-    // mask preview settings (checker colors and size, kept in darktablerc)
+    // mask preview buttons and the mask preview settings (checker colors and size, kept in darktablerc)
     op: "colorbalancergb", group: "basic", title: "Color balance rgb",
     fields: COLORBALANCERGB, wheels: CB_WHEELS,
   },

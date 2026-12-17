@@ -56,6 +56,29 @@ export async function colorEqualizerPickers(t) {
   });
 }
 
+export async function colorBalancePickers(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'basic', 'colorbalancergb');
+    await turnOn(t, card.sel);
+    await click(t, `${card.sel} [data-value="Masks"]`);
+    const graph = `${card.sel} [data-curve="colorbalancergb"]`;
+    const shadowCurve = () => t.driver.observe(s =>
+      document.querySelector(`${s} [data-range="0"]`)?.getAttribute('points'), graph);
+    const before = await until(shadowCurve, 'Color balance luminance ranges');
+    await setLevel(t, card.sel, 'shadows_weight', 1.5, 150);
+    assert.notEqual(await shadowCurve(), before, 'Shadows fall-off changes the range graph');
+    await pickLevel(t, card.sel, 'white_fulcrum', 2);
+    await pickLevel(t, card.sel, 'grey_fulcrum', 0.49, 49);
+    await click(t, `${card.sel} [data-value="4 ways"]`);
+    const oldChroma = (await readout(t, card.sel, 'global_C'))?.shown;
+    await pickLevel(t, card.sel, 'global_H', 320);
+    assert.notEqual((await readout(t, card.sel, 'global_C'))?.shown, oldChroma);
+    await undoRedo(t, 'undo');
+    await until(async () => (await readout(t, card.sel, 'global_H'))?.shown === 320
+      && (await readout(t, card.sel, 'global_C'))?.shown === oldChroma, 'Undo restores hue and chroma');
+  });
+}
+
 export async function levelAreaPickers(t) {
   if (!t.fixture.raw) throw new Blocked('level-area-pickers needs a RAW fixture');
   await inAdvanced(t, async () => {

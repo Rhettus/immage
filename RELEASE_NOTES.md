@@ -30,6 +30,9 @@ Improvements
   **Brightness** curve in **HSL / Color** or **B&W**. Pick a bright area
   from the photo to set **White level** for brightness corrections, or
   sample a color to see its hue range on the graph.
+- **Color balance rgb:** Pick grading colors, white and contrast gray from
+  the photo. The **Masks** tab graphs how shadows, midtones and highlights
+  overlap as you adjust their luminance ranges.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
   black relative exposures together, or pick a dark or bright area to set
   either exposure individually. Pick a photo area to set the curve pivot
