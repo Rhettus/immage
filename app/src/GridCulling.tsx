@@ -16,10 +16,11 @@ import { bestOf, decide, holdTarget, markReviewed, membersOf, runKey } from "./c
 import { BLUR, blurStopOf, decisionKey, inBlurStop, stopAfterSet, type Stop } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { AUTO_ADVANCE_KEY, PAN_SLOP, autoAdvanceStep, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
+import { AUTO_ADVANCE_KEY, PAIR_FORMAT_KEY, PAN_SLOP, autoAdvanceStep, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, parsePairFormat, pickCullingTarget, fitLightbox, keywordTargets, preferredStackMember, PreviewQueue, wheelZoom, type PairFormat } from "./culling";
 import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
+import { SegmentedControl } from "./SegmentedControl";
 import { formatNumber, t } from "./i18n";
 import { IS_MAC } from "./keys";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
@@ -97,6 +98,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const detailed = zoom !== null;
   const cameraFit = cameraPreviews && !detailed;
   const [variants, setVariants] = useState<Record<number, number>>({});
+  // preferred file in RAW+JPEG pairs; remembered across sessions
+  const [pairFormat, setPairFormatState] = useState<PairFormat>(() => {
+    try { return parsePairFormat(settings.get(PAIR_FORMAT_KEY)); } catch { return "raw"; }
+  });
+  const setPairFormat = (next: PairFormat) => {
+    setPairFormatState(next);
+    try { settings.set(PAIR_FORMAT_KEY, next); } catch { /* not kept */ }
+    zoomAnchor.current = null;
+    setZoom(null);
+    setVariants({});
+  };
   // the review bar's Start review walks the plan's sets even in Folder order; that ends with the lightbox
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -116,7 +128,19 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     }) : stacks.get(entry.imgid) ?? [];
     return [entry, ...backing];
   };
-  const displayEntry = (entry: ImageEntry) => membersOfStack(entry).find((i) => i.imgid === variants[entry.imgid]) ?? entry;
+  const hasPairs = useMemo(() => {
+    for (const members of stacks.values()) {
+      if (members.some((m) => { const k = fileKind(m.filename); return k === "JPEG" || k === "HEIF"; })) return true;
+    }
+    if (reviewing) {
+      for (const d of decisions.values()) {
+        if (d.backing.some((p) => { const k = fileKind(p.path); return k === "JPEG" || k === "HEIF"; })) return true;
+      }
+    }
+    return false;
+  }, [stacks, reviewing, decisions]);
+  const displayEntry = (entry: ImageEntry) =>
+    preferredStackMember(membersOfStack(entry), pairFormat, variants[entry.imgid], fileKind);
   const filePicker = (entry: ImageEntry, className: string) => {
     const members = membersOfStack(entry);
     const file = displayEntry(entry);
@@ -539,8 +563,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const w = walkRef.current;
     const nextSet = w ? (direction.current > 0 ? w.next : w.prev) : null;
     const after = nextSet != null && scope ? scope(nextSet)?.list ?? [] : [];
-    return cullingReadAhead(images.filter(i => !isVideo(i)), photo ?? entry.imgid, direction.current, after.filter(i => !isVideo(i)),
+    const plan = cullingReadAhead(images.filter(i => !isVideo(i)), photo ?? entry.imgid, direction.current, after.filter(i => !isVideo(i)),
       { memory: Math.max(count, CULL_MEMORY_AHEAD), behind: both ? Math.max(count, 1) : 0, disk: CULL_DISK_AHEAD });
+    return {
+      memory: plan.memory.map(displayEntry),
+      disk: plan.disk.map(displayEntry),
+    };
   };
   // read-ahead's far half: previews rendered into the disk cache at background priority, never decoded here
   const warmAhead = (list: ImageEntry[], size: number, compare: boolean) => {
@@ -757,7 +785,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     };
     void show().catch(e => { if (!stale) { setError(String(e)); setBusy(false); } });
     return () => { stale = true; clearTimeout(timer); q.replace(); };
-  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry, video, remotePhoto, compareOn]);
+  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, pairFormat, retry, video, remotePhoto, compareOn]);
   // Compare keeps its zoom from one reject to the next, so the same detail is compared; one photo starts at Fit
   useEffect(() => { if (!compareOn) setZoom(null); }, [photo]);
   useEffect(() => () => { queue.current.replace(); ++previewEpoch.current; pendingPreviews.current.clear(); for (const bitmap of previews.current.values()) bitmap.close(); previews.current.clear(); ++keywordGeneration.current; }, []);
@@ -810,6 +838,18 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           onChange={(e) => setSplits(Number(e.currentTarget.value))} />
         <span className="lbc-splits-count" aria-hidden="true">{formatNumber(splits)}</span>
       </div>}
+      {!video && !remotePhoto && hasPairs && <SegmentedControl<PairFormat>
+        size="small"
+        inline
+        label={t("library.culling.pairFormat")}
+        title={t("library.culling.pairFormatHint")}
+        value={pairFormat}
+        onChange={setPairFormat}
+        data={{ "data-culling-pair-format": pairFormat }}
+        options={[
+          { value: "raw", label: t("library.culling.pairFormatRaw") },
+          { value: "jpeg", label: t("library.culling.pairFormatJpeg") },
+        ]} />}
       {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
         aria-label={t("library.culling.cameraPreviews")}
         title={t("library.culling.cameraPreviewsHint")}

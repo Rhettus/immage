@@ -1021,6 +1021,12 @@ and select its JPEG, AI Denoise DNG or another companion. In **Compare**,
 each pane has its own filename menu when it shows a stack. **Keep** and
 **Reject** apply to the whole stack during Auto Cull review.
 
+When a folder contains RAW+JPEG or RAW+HEIF pairs, the culling preview
+toolbar shows a **RAW** / **JPEG** switch (**Pair format**) to show the RAW or
+JPEG file first in pairs. Immage remembers your choice across sessions. Solo RAW
+photos still show the RAW file, and the filename menu above a photo can still
+override that photo on its own.
+
 The grid selection is preserved. The lightbox bottom bar has the same star icons
 and color swatches as the main grid bar. Click a star to rate (click the same
 star again to clear), or click a swatch to toggle that color label. Rating

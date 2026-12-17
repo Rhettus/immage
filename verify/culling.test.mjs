@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { letterOf } from '../app/src/cullKeys.ts';
-import { cullingKey, pickCullingTarget, fallbackPhoto, autoAdvanceStep, autoAdvanceTarget, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, PreviewQueue } from '../app/src/culling.ts';
+import { cullingKey, pickCullingTarget, fallbackPhoto, autoAdvanceStep, autoAdvanceTarget, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, parsePairFormat, preferredStackMember, PreviewQueue } from '../app/src/culling.ts';
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith('./')) {
@@ -542,4 +542,39 @@ test('actual handler: Compare arrows walk all frames in cv.strip and Auto advanc
   f.env.photo = 11; f.env.subject = strip[1]; f.env.current = strip[1];
   f.press('x');
   assert.deepEqual(f.calls, [['decide', true, 'reject'], ['reviewedNext']]);
+});
+
+test('culling pair format: defaults to raw, parses persisted choice, and prioritizes jpeg/heif or raw with override', () => {
+  assert.equal(parsePairFormat(null), 'raw');
+  assert.equal(parsePairFormat(undefined), 'raw');
+  assert.equal(parsePairFormat('raw'), 'raw');
+  assert.equal(parsePairFormat('other'), 'raw');
+  assert.equal(parsePairFormat('jpeg'), 'jpeg');
+
+  const kindOf = (name) => {
+    if (/\.(jpe?g|jpe)$/i.test(name)) return 'JPEG';
+    if (/\.(heic|heif|hif)$/i.test(name)) return 'HEIF';
+    if (/\.(orf|dng|arw|cr2|nef|ori)$/i.test(name)) return 'RAW';
+    return 'OTHER';
+  };
+  const raw = { imgid: 1, filename: 'P100.ORF' };
+  const jpg = { imgid: 2, filename: 'P100.JPG' };
+  const heif = { imgid: 3, filename: 'P100.HEIC' };
+  const denoise = { imgid: 4, filename: 'P100_raw-denoise.dng' };
+  const ori = { imgid: 5, filename: 'P100.ORI' };
+
+  assert.equal(preferredStackMember([raw, jpg], 'raw', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, heif], 'jpeg', undefined, kindOf), heif);
+  assert.equal(preferredStackMember([raw, heif, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, denoise, jpg], 'raw', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw, denoise, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, ori], 'jpeg', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw], 'jpeg', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([jpg], 'raw', undefined, kindOf), jpg);
+  // per-photo override wins over global preference until cleared
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', raw.imgid, kindOf), raw);
+  assert.equal(preferredStackMember([raw, jpg], 'raw', jpg.imgid, kindOf), jpg);
+  // unknown override falls back to global preference
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', 999, kindOf), jpg);
 });

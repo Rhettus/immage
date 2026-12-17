@@ -49,6 +49,10 @@ Improvements
   until you turn it on. In Auto Cull Compare mode, it also steps through every
   frame in the set after **K**, **X**, or **B**, and marks the set reviewed and
   opens the next set when reaching the end.
+- **Culling:** A new **RAW / JPEG** switch (**Pair format**) in the culling
+  preview toolbar lets you switch between showing the RAW or JPEG file first
+  for RAW+JPEG pairs. Immage remembers your choice across sessions and falls
+  back to RAW for unpaired photos.
 - **Auto Cull:** The culling lightbox's **Single / Compare** switch is now a
   **Splits** slider from **1** (Single view) to **6** panes side by side. In
   look-alike sets, the **Best** frame stays anchored in the first pane while

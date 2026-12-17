@@ -503,6 +503,20 @@ try {
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
   }
+  if (selectedCases.includes('culling-pair-format')) {
+    const corpus = join(root, 'benchmarking/corpus');
+    const names = await readdir(corpus).catch(() => []);
+    const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
+    if (!raw) throw new Blocked('culling-pair-format needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in benchmarking/corpus/');
+    const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
+    const sampleJpg = join(root, 'app/sample/stairs-to-mountain.jpg');
+    for (const stem of ['pair-01', 'pair-02']) {
+      await copyFile(join(corpus, raw), join(fixtures, stem + ext));
+      await copyFile(sampleJpg, join(fixtures, stem + '.JPG'));
+    }
+    await copyFile(join(corpus, raw), join(fixtures, 'solo-03' + ext));
+    report.cullingPairFormatFixtures = { raw, pairs: [`pair-01${ext}`, `pair-02${ext}`], solo: `solo-03${ext}` };
+  }
   // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
   // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
