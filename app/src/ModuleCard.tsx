@@ -112,6 +112,47 @@ function RetouchPreview({ count, priority, photo, params, settle }: {
   );
 }
 
+function ToneMaskPreview({ photo, revision, params, read }: {
+  photo: object | null | undefined;
+  revision: number;
+  params: AdvancedState["params"];
+  read: () => Promise<ArrayBuffer | null>;
+}) {
+  const label = tr("darktable.display.exposure.mask.b475b4c813");
+  const [shown, setShown] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const reader = useRef(read);
+  reader.current = read;
+  useEffect(() => {
+    if (!shown) return;
+    let live = true;
+    setStatus("loading");
+    void reader.current().then((frame) => {
+      if (!live) return;
+      const node = canvas.current;
+      if (!frame || !node) { setStatus("failed"); return; }
+      const header = new DataView(frame);
+      node.width = header.getUint32(0, true);
+      node.height = header.getUint32(4, true);
+      node.getContext("2d")?.putImageData(
+        new ImageData(new Uint8ClampedArray(frame, FRAME_HEAD), node.width, node.height), 0, 0);
+      setStatus("ready");
+    }).catch(() => { if (live) setStatus("failed"); });
+    return () => { live = false; };
+  }, [shown, photo, revision, params]);
+  return <>
+    <Toggle control={{ id: "adv:tone-mask-preview", label, min: 0, max: 1, step: 1, format: formatNumber }}
+      value={Number(shown)} neutral={0} disabled={false} values={params} onChange={(value) => setShown(value === 1)} />
+    {shown && <>
+      {status !== "ready" && <div role="status">
+        {tr(status === "loading" ? "library.culling.loading" : "fields.toneequal.previewFailed")}
+      </div>}
+      <canvas ref={canvas} hidden={status !== "ready"} className="tone-mask-preview" aria-label={label} />
+    </>}
+  </>;
+}
+
 const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   range_black_relative_ev: "darktable.pick.the.black.point.8e5d1fc7f2",
   range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
@@ -230,7 +271,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, onProfilegammaAuto, onLevelPick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, onProfilegammaAuto, onLevelPick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -279,6 +320,9 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onLevelPick?: (field: string) => void;
   onMonochromePick?: () => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
+  toneequalRevision?: number;
+  readToneequalHistogram?: () => Promise<number[] | null>;
+  readToneequalMask?: () => Promise<ArrayBuffer | null>;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -484,7 +528,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               if (layout.op === "colorequal" && l.path === "smoothing_hue" && tab !== "Hue") return null;
               if (layout.op === "toneequal" && l.path === "smoothing") {
                 return fields.has(l.path) && tab === l.tab
-                  ? <ToneEqualizerCurve key={l.path} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+                  ? <ToneEqualizerCurve key={l.path} state={state} disabled={fixed && !state.enabled} onFields={onFields}
+                    photo={photo} revision={toneequalRevision} readHistogram={open && state.enabled ? readToneequalHistogram : undefined} />
                   : null;
               }
               if (l.file) {
@@ -588,6 +633,9 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && tab === "Masking" && state.enabled && readToneequalMask && (
+            <ToneMaskPreview photo={photo} revision={toneequalRevision} params={state.params} read={readToneequalMask} />
+          )}
           {open && layout.op === "retouch" && (
             <RetouchShapes count={Math.max(0, Math.min(15, state.params.num_scales ?? 0))}
                            state={state} onFields={onFields} />

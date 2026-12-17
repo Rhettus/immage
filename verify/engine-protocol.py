@@ -711,6 +711,29 @@ class Run:
         assert ask('set', op='toneequal', enabled=True, params={'details': 4}, label='enable EIGF')['ok']
         module = next(m for m in ask('instances')['instances'] if m['op'] == 'toneequal')
         target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        frame = Path(self.tmp) / 'tone-preview.rgba'
+
+        def render(**options):
+            assert ask('render', width=64, height=48, rgba=str(frame), **options)['ok']
+            return frame.read_bytes()
+
+        def saved_params():
+            return ask('module_state', op='toneequal', priority=target['priority'])['now']
+
+        original_params = saved_params()
+        normal = render()
+        diagnostic = render(tone_mask=target)
+        assert diagnostic != normal
+        assert render(draft=True) == normal, 'mask display must not affect draft renders'
+        assert render() == normal, 'mask display must not affect ordinary renders'
+        assert not ask('render', tone_mask=target | {'imgid': imgid + 1}, label='stale mask photo')['ok']
+        histogram = ask('toneequal_auto', **target, action='histogram', label='mask histogram')['bins']
+        assert len(histogram) == 256 and sum(histogram) == 64 * 48
+        assert sum(count > 0 for count in histogram) > 1
+        assert saved_params() == original_params, 'diagnostics must leave module settings unchanged'
+        assert ask('set', op='toneequal', params={'exposure_boost': 1}, label='shift mask exposure')['ok']
+        assert ask('toneequal_auto', **target, action='histogram')['bins'] != histogram
+        assert render(tone_mask=target) != diagnostic
         for action in ('exposure', 'contrast'):
             result = ask('toneequal_auto', **target, action=action, label=f'auto {action}')
             assert result['ok'] and -16 <= result['value'] <= 16, result

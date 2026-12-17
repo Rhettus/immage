@@ -32,6 +32,7 @@
   --warn: #f5b041;        /* warning banners, notes, hints (#8a5000 in light scheme) */
   --graph-bg: #181818; /* neutral plot surface, including the Color equalizer */
   --graph-grid: #262626;
+  /* The Tone equalizer histogram uses --text-2 at 38% opacity. */
   --guide: 255, 255, 255; /* S: overlay guides over the photo, as r, g, b */
 
   /* ---- Semantic aliases & non-theme accent colors */

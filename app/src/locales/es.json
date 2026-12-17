@@ -1,4 +1,5 @@
 {
+  "fields.toneequal.previewFailed": "No se pudo mostrar la máscara de exposición.",
   "fields.retouch.original": "Imagen original",
   "fields.retouch.shapeNumber": "Forma {number}",
   "fields.retouch.inactiveScale": "Escala {scale} (inactiva)",

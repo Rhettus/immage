@@ -136,6 +136,7 @@ export const commands = {
 	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
 	agxPick: (imgid: number, priority: number, name: string, pivot: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_pick", { imgid, priority, name, pivot, area, epoch }),
 	toneequalAuto: (imgid: number, priority: number, name: string, action: string, epoch: number) => __TAURI_INVOKE<number>("toneequal_auto", { imgid, priority, name, action, epoch }),
+	toneequalHistogram: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<number[]>("toneequal_histogram", { imgid, priority, name, epoch }),
 	profilegammaAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ProfilegammaAutoReply>("profilegamma_auto", { imgid, priority, name, epoch }),
 	profilegammaPick: (imgid: number, priority: number, name: string, field: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("profilegamma_pick", { imgid, priority, name, field, area, epoch }),
 	monochromePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<MonochromePickReply>("monochrome_pick", { imgid, priority, name, area, epoch }),
@@ -2688,6 +2689,7 @@ export type RenderRequest = {
 	width: number,
 	height: number,
 	wavelet?: WaveletPreview | null,
+	toneMask?: ToneMaskPreview | null,
 	scale?: number | null,
 	x?: number | null,
 	y?: number | null,
@@ -3212,6 +3214,12 @@ export type Timing = {
 	pipe: string,
 	gpu: boolean,
 	tiled: boolean,
+};
+
+export type ToneMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
 };
 
 export type TopImages = {

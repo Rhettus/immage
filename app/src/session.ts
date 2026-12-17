@@ -774,6 +774,16 @@ export class Session {
     return this.readModule((epoch) => commands.toneequalAuto(this.imgid, instance.priority, instance.name, action, epoch));
   }
 
+  toneequalHistogram(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.toneequalHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
+  toneequalMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, toneMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
   profilegammaAuto(instance: Pick<Instance, "priority" | "name">) {
     return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
   }
@@ -816,10 +826,11 @@ export class Session {
     });
   }
 
-  private async readModule<T>(read: (epoch: number) => Promise<T>): Promise<T | null> {
+  private async readModule<T>(read: (epoch: number) => Promise<T>, flush = true): Promise<T | null> {
     const epoch = this.readoutEpoch();
     if (epoch === null || this.dead || this.before || this.viewing) return null;
-    this.flushEdits();
+    // Passive diagnostics yield to the normal edit and preview schedule.
+    if (flush) this.flushEdits();
     const activity = this.pipeActivity;
     const current = () => !this.dead && !this.before && !this.viewing
       && this.readoutEpoch() === epoch && this.pipeActivity === activity;

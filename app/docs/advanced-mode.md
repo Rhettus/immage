@@ -307,7 +307,8 @@ The Tone Curve group has these darktable modules:
   mode **R**, **G** and **B** tabs pick the channel. The graph shows no
   histogram.
 - **Tone equalizer**: **Simple** sets the nine bands from −8 EV to +0 EV.
-  **Advanced** shows the same adjustment as a curve, with mask exposure
+  **Advanced** shows the same adjustment as a curve over the exposure mask
+  histogram, with mask exposure
   and contrast compensation below it. **Auto mask exposure** centers the
   mask across the curve. With **Guided filter** or **Exposure-independent
   guided filter**, **Auto mask contrast** adjusts how far the mask spreads
@@ -755,7 +756,20 @@ Lighten or darken a range of tones with a smooth transition into neighboring ton
    curve develops unwanted waves.
 
 Double-click the curve to reset the nine bands. **Curve smoothing** keeps
-its value. The exposure mask preview is still pending.
+its value.
+
+### See how Tone equalizer groups exposures
+
+Use the exposure mask to see which parts of the photo respond to the same band.
+
+1. Enable **Tone equalizer** and open **Masking**.
+2. Turn on **Display exposure mask**. The grayscale preview shows which
+   parts of the photo the module treats as shadows, midtones or highlights.
+   The edited photo stays visible beside it.
+3. Open **Advanced** to see how the mask's exposures are distributed across
+   the curve. Use **Mask exposure compensation** to shift the distribution
+   or **Mask contrast compensation** to change its spread when the selected
+   filter supports it.
 
 ## Adjust a color range with Color equalizer
 

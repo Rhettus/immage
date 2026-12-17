@@ -4599,6 +4599,34 @@ gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBu
   return TRUE;
 }
 
+gboolean masks_toneequal_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  gboolean (*read_bins)(const dt_dev_pixelpipe_iop_t *, const float *, const dt_iop_roi_t *, int *, size_t) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_toneequal_histogram", (gpointer *)&read_bins))
+  {
+    *err = g_strdup("tone equalizer histogram is unavailable");
+    return FALSE;
+  }
+
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  int bins[256];
+  if(!piece || memcmp(&piece->processed_roi_in, &w.roi, sizeof(w.roi))
+     || !read_bins(piece, w.data, &w.roi, bins, G_N_ELEMENTS(bins)))
+  {
+    *err = g_strdup("tone equalizer could not calculate the histogram");
+    return FALSE;
+  }
+
+  json_builder_set_member_name(b, "bins");
+  json_builder_begin_array(b);
+  for(size_t i = 0; i < G_N_ELEMENTS(bins); i++) json_builder_add_int_value(b, bins[i]);
+  json_builder_end_array(b);
+  return TRUE;
+}
+
 gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
                                  JsonBuilder *b, char **err)
 {

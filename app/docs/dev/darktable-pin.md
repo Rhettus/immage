@@ -25,6 +25,9 @@ check the result.
   Retouch exposes the existing CPU wavelet display
   (`src/iop/retouch.c`, `immage_retouch_display_scale`) via a per-piece
   setting on the diagnostic follower.
+  Tone equalizer exposes its existing luminance mask display and histogram
+  calculation (`src/iop/toneequal.c`) to the headless engine. Mask display
+  uses the CPU path on the diagnostic follower.
   Folder metadata, the tag check of raw loads
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while

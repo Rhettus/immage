@@ -625,7 +625,7 @@ export const LAYOUTS: ModuleLayout[] = [
     // show_guiding_controls (the guided filter settings hide for no filter,
     // and mask contrast compensation shows only for the guided filter and
     // EIGF). The Advanced curve and its transformed smoothing slider share
-    // the same bands as Simple. The exposure mask display is pending.
+    // the same bands as Simple. Mask display and histogram are readouts.
     op: "toneequal", group: "tonecurve", title: "Tone equalizer",
     fields: [
       // dt_bauhaus_widget_set_label names the simple page's bands by their EV

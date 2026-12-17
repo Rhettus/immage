@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useLayoutEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Slider } from "./Controls";
 import { fieldText } from "./fieldText";
 import { formatNumber, t } from "./i18n";
@@ -19,10 +19,28 @@ const smoothing: Control = {
 };
 let nextGesture = 0;
 
-export function ToneEqualizerCurve({ state, disabled, onFields }: {
+export function ToneEqualizerCurve({ state, disabled, onFields, photo, revision, readHistogram }: {
   state: AdvancedState; disabled: boolean;
+  photo?: object | null; revision: number;
+  readHistogram?: () => Promise<number[] | null>;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string, gesture?: number) => void;
 }) {
+  const [bins, setBins] = useState<number[] | null>(null);
+  const reader = useRef(readHistogram);
+  reader.current = readHistogram;
+  const reading = !!readHistogram;
+  useEffect(() => {
+    setBins(null);
+    if (!reading) return;
+    let live = true;
+    void reader.current?.().then((histogram) => {
+      if (live) setBins(histogram);
+    }).catch(() => { if (live) setBins(null); });
+    return () => { live = false; };
+  }, [reading, photo, revision, state.params]);
+  const peak = bins ? Math.max(1, ...bins) : 1;
+  const histogramPath = bins && bins.length > 1 ? `M0 ${H} ${bins.map((bin, i) =>
+    `L${i * W / (bins.length - 1)} ${H * (1 - 0.96 * bin / peak)}`).join(" ")} L${W} ${H} Z` : null;
   const defaults = TONE_BANDS.map((path) => state.defaults[path] ?? 0);
   const bands = TONE_BANDS.map((path, i) => state.params[path] ?? defaults[i]);
   const defaultSigma = state.defaults.smoothing ?? TONE_SIGMA;
@@ -95,6 +113,8 @@ export function ToneEqualizerCurve({ state, disabled, onFields }: {
         {[0.25, 0.5, 0.75].map((y) => (
           <line key={y} x1={0} x2={W} y1={y * H} y2={y * H} className={y === 0.5 ? "identity" : "grid"} />
         ))}
+        {reading && histogramPath && <path d={histogramPath} className="tone-mask-histogram"
+          role="img" aria-label={fieldText("Histogram")} />}
         {path && <path d={path} className="line" />}
         {TONE_BAND_EV.map((ev, i) => (
           <circle key={ev} className="pt"

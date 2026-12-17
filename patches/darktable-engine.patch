@@ -1685,7 +1685,78 @@ index 6dc3283cf3..cf49ef79f6 100644
 diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 --- a/src/iop/toneequal.c
 +++ b/src/iop/toneequal.c
-@@ -2468,48 +2468,12 @@
+@@ -202,7 +202,20 @@
+   int iterations;
+   dt_iop_luminance_mask_method_t method;
+   dt_iop_toneequalizer_filter_t details;
++  gboolean immage_display_mask;
+ } dt_iop_toneequalizer_data_t;
++
++#pragma GCC visibility push(default)
++void immage_toneequal_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display);
++gboolean immage_toneequal_histogram(const dt_dev_pixelpipe_iop_t *piece, const float *rgb,
++                                    const dt_iop_roi_t *roi, int *bins, size_t count);
++#pragma GCC visibility pop
++
++void immage_toneequal_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display)
++{
++  dt_iop_toneequalizer_data_t *data = piece->data;
++  data->immage_display_mask = display;
++}
+
+
+ typedef struct dt_iop_toneequalizer_global_data_t
+@@ -1179,15 +1192,10 @@
+   }
+
+   // Display output
+-  if(self->dev->gui_attached && dt_pipe_is_full(piece->pipe))
+-  {
+-    if(mask_display)
+-    {
+-      display_luminance_mask(in, luminance, out, roi_in, roi_out);
+-      piece->pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
+-    }
+-    else
+-      apply_toneequalizer(in, luminance, out, roi_in, roi_out, d);
++  if(d->immage_display_mask || (mask_display && self->dev->gui_attached && dt_pipe_is_full(piece->pipe)))
++  {
++    display_luminance_mask(in, luminance, out, roi_in, roi_out);
++    piece->pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
+   }
+   else
+   {
+@@ -2096,6 +2104,29 @@
+     // store the max numbers of elements in bins for later normalization
+     *max_histogram = histogram[i] > *max_histogram ? histogram[i] : *max_histogram;
+   }
++}
++
++gboolean immage_toneequal_histogram(const dt_dev_pixelpipe_iop_t *piece, const float *rgb,
++                                    const dt_iop_roi_t *roi, int *bins, size_t count)
++{
++  const dt_iop_toneequalizer_data_t *data = piece->data;
++  if(count != UI_SAMPLES || roi->width < 1 || roi->height < 1
++     || data->method < DT_TONEEQ_MEAN || data->method >= DT_TONEEQ_LAST)
++    return FALSE;
++  const size_t pixels = (size_t)roi->width * roi->height;
++  float *mask = dt_alloc_align_float(pixels);
++  if(!mask) return FALSE;
++  compute_luminance_mask(rgb, mask, roi->width, roi->height, data);
++  // Map non-finite and non-positive samples to the lower histogram tail
++  // before log2f and the conversion to an integer bin.
++  DT_OMP_FOR_SIMD()
++  for(size_t i = 0; i < pixels; i++)
++    if(!isfinite(mask[i]) || mask[i] <= 0.f) mask[i] = 0x1p-10f;
++  int peak;
++  float low, high;
++  compute_log_histogram_and_stats(mask, bins, pixels, &peak, &low, &high);
++  dt_free_align(mask);
++  return TRUE;
+ }
+
+ static inline void update_histogram(dt_iop_module_t *const self)
+@@ -2468,48 +2499,12 @@
    dt_iop_color_picker_reset(self, TRUE);
  }
 
@@ -1739,7 +1810,7 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
    const float e = exp2f(p->exposure_boost);
    const float c = exp2f(p->contrast_boost);
    // revert current transformation
-@@ -2521,7 +2485,132 @@
+@@ -2521,7 +2516,132 @@
    const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
    const float mix = fd_old * s2 +  ld_old * s1;
 
@@ -1873,7 +1944,7 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 
    // Update the GUI stuff
    DT_ENTER_GUI_UPDATE();
-@@ -2570,37 +2659,7 @@
+@@ -2570,37 +2690,7 @@
    update_histogram(self);
    dt_iop_gui_leave_critical_section(self);
 

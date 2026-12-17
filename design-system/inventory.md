@@ -34,7 +34,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx, SavedFiltersPanel.tsx (Collections row menu: Rename, Update from current Find, Move up, Move down, Delete) | 2099-2123, `.saved-filter-menu` | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
-| Histogram | Molecule | HistogramView.tsx, histogram.ts | 256-289 | Seen |
+| Histogram | Molecule | HistogramView.tsx, histogram.ts, ToneEqualizerCurve.tsx | Editor histogram and muted exposure histogram behind the Tone equalizer curve | Seen (editor), Source (Tone equalizer) |
 | Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, ColorEqualizerCurve.tsx, SaturationCurve.tsx, ToneEqualizerCurve.tsx, MonochromeFilter.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
 | Color wheel | Molecule | ColorWheel.tsx | — | Inferred |
 | Navigator | Molecule | Navigator.tsx | 151-185 | Seen |

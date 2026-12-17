@@ -855,20 +855,44 @@ static gboolean _cmd_order(JsonObject *req, JsonBuilder *b, char **err)
   return session_order(req, b, err);
 }
 
+static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err);
+
 static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 {
   JsonObject *wavelet = json_object_has_member(req, "wavelet")
     ? json_object_get_object_member(req, "wavelet") : NULL;
+  JsonObject *tone_mask = json_object_has_member(req, "tone_mask")
+    ? json_object_get_object_member(req, "tone_mask") : NULL;
+  if(wavelet && tone_mask)
+  {
+    *err = g_strdup("select one render diagnostic");
+    return FALSE;
+  }
+  const gboolean diagnostic = wavelet || tone_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
-  dt_engine_follower_t *f = wavelet || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
+  dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
   if(f && !session_follower_ready(f, err)) return FALSE;
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
   void (*display_scale)(dt_dev_pixelpipe_iop_t *, int) = NULL;
   int wavelet_scale = 0;
+  dt_dev_pixelpipe_iop_t *tone_piece = NULL;
+  void (*display_tone_mask)(dt_dev_pixelpipe_iop_t *, gboolean) = NULL;
+  if(tone_mask)
+  {
+    dt_iop_module_t *m = _auto_target(tone_mask, "toneequal", err);
+    if(!m) return FALSE;
+    tone_piece = session_piece(pipe, m);
+    if(!tone_piece || !tone_piece->enabled || !m->so->module
+       || !g_module_symbol(m->so->module, "immage_toneequal_display_mask", (gpointer *)&display_tone_mask))
+    {
+      *err = g_strdup("tone equalizer mask preview is unavailable");
+      return FALSE;
+    }
+  }
   if(wavelet)
   {
     const gint64 requested = json_object_get_int_member_with_default(wavelet, "scale", 0);
@@ -900,7 +924,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   }
 // the export pipe's device priority, which allows the GPU; the full
 // pipes' allows it only with the app's GPU edits (engine.rs, gpu_edits)
-  const int devid = wavelet ? DT_DEVICE_CPU : f == &_s.base && dt_opencl_running()
+  const int devid = diagnostic ? DT_DEVICE_CPU : f == &_s.base && dt_opencl_running()
     ? dt_opencl_lock_device(DT_DEV_PIXELPIPE_EXPORT) : DT_DEVICE_NONE;
 // "skip": ops left out of this one frame, every instance, so a slider
 // drag need not wait on grain or diffuse. "retouch:fill" leaves out only
@@ -922,7 +946,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   for(GList *n = skip ? pipe->nodes : NULL; n; n = g_list_next(n))
   {
     dt_dev_pixelpipe_iop_t *piece = n->data;
-    if(!piece->enabled || piece == wavelet_piece) continue;
+    if(!piece->enabled || piece == wavelet_piece || piece == tone_piece) continue;
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
@@ -960,16 +984,31 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
                                   &wavelet_scale, sizeof(wavelet_scale));
     display_scale(wavelet_piece, wavelet_scale);
   }
+  dt_hash_t tone_hash = DT_INVALID_HASH;
+  if(tone_piece)
+  {
+    dt_dev_pixelpipe_cache_flush(pipe);
+    tone_hash = tone_piece->hash;
+    tone_piece->hash = dt_hash(tone_hash, "tone_mask", 9);
+    display_tone_mask(tone_piece, TRUE);
+  }
   const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
                               json_object_get_int_member_with_default(req, "height", 2048),
                               json_object_get_double_member_with_default(req, "scale", 0.0),
                               json_object_get_int_member_with_default(req, "x", 0),
                               json_object_get_int_member_with_default(req, "y", 0),
-                              wavelet ? NULL : have, &w, &h, &ox, &oy, &kept, sink, err);
+                              diagnostic ? NULL : have, &w, &h, &ox, &oy, &kept, sink, err);
   if(wavelet_piece)
   {
     display_scale(wavelet_piece, 0);
     wavelet_piece->hash = wavelet_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
+  if(tone_piece)
+  {
+    display_tone_mask(tone_piece, FALSE);
+    tone_piece->hash = tone_hash;
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }
@@ -1226,6 +1265,11 @@ static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *action = json_object_get_string_member_with_default(req, "action", NULL);
+  if(!g_strcmp0(action, "histogram"))
+  {
+    dt_iop_module_t *target = _auto_target(req, "toneequal", err);
+    return target && masks_toneequal_histogram(target, b, err);
+  }
   const gboolean contrast = !g_strcmp0(action, "contrast");
   if(!contrast && g_strcmp0(action, "exposure"))
   {

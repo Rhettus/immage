@@ -20,7 +20,9 @@ Improvements
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**
-  to fit the mask to the photo.
+  to fit the mask to the photo. The histogram behind the curve shows how
+  the mask spreads across the exposure bands. Turn on **Display exposure
+  mask** in **Masking** to see the mask beside the edited photo.
 - **Monochrome:** Drag the virtual color filter to choose which colors render
   lighter in black and white, or pick a color from the photo. Scroll over
   the filter to adjust its size.

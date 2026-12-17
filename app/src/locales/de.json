@@ -1,4 +1,5 @@
 {
+  "fields.toneequal.previewFailed": "Die Belichtungsmaske konnte nicht angezeigt werden.",
   "fields.retouch.original": "Originalbild",
   "fields.retouch.shapeNumber": "Form {number}",
   "fields.retouch.inactiveScale": "Ebene {scale} (inaktiv)",

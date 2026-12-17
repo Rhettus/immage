@@ -439,6 +439,12 @@ export const cases = {
   'advanced-checker': { liveValidated: true, verification: 'Linux system WebKitGTK with the synthetic 24-patch chart. Run 2026-11-19T05-35-30.529Z_a2e454a_07fd0c27.',
     scope: 'Color calibration chart overlay, drag a chart corner, profile quality, accept, undo and validate',
     limitation: 'Run with --fixture checker, which generates the 24-patch target.' },
+  'toneequal-diagnostics': {
+    liveValidated: true,
+    verification: 'Linux ARM64 system WebKitGTK, workspace 9, workspace 1 restored. Run 2026-12-17T16-56-08.620Z_13a350b5_90c19ea4.',
+    scope: 'Tone equalizer exposure histogram, refresh after Auto mask exposure, and exposure mask preview with the ordinary photo still visible.',
+    limitation: 'Use a fresh color fixture with a range of tones.',
+  },
   'retouch-shape-scales': {
     liveValidated: true,
     verification: 'Linux ARM64 system WebKitGTK, workspace 9 floating/maximized, workspace 1 restored. Run 2026-12-17T14-22-03.180Z_6887f6c3_776c8957.',

@@ -62,7 +62,7 @@ import { advancedPresets } from './specs/advanced-presets.mjs';
 import { editingPresets } from './specs/editing-presets.mjs';
 import { advancedTonemapper } from './specs/advanced-tonemapper.mjs';
 import { tonemapperLdr, tonemapperRawGuard } from './specs/tonemapper-guard.mjs';
-import { advancedGroups, advancedModuleControls } from './specs/advanced-groups.mjs';
+import { advancedGroups, advancedModuleControls, toneequalDiagnostics } from './specs/advanced-groups.mjs';
 import { advancedModuleOrder } from './specs/advanced-module-order.mjs';
 import { advancedSearch } from './specs/advanced-search.mjs';
 import { advancedHidden } from './specs/advanced-hidden.mjs';
@@ -283,6 +283,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'tonemapper-raw-guard': tonemapperRawGuard,
   'advanced-groups': advancedGroups,
   'advanced-module-controls': advancedModuleControls,
+  'toneequal-diagnostics': toneequalDiagnostics,
   'advanced-search': advancedSearch,
   'advanced-hidden': advancedHidden,
   'advanced-sync': advancedSync,

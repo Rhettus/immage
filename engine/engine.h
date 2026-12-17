@@ -549,6 +549,7 @@ gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage
                       char **err);
 gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], gboolean pivot, JsonBuilder *b, char **err);
 gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBuilder *b, char **err);
+gboolean masks_toneequal_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err);
 gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
                                  JsonBuilder *b, char **err);
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);

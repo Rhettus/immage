@@ -258,6 +258,52 @@ export async function advancedGroups(t) {
   }
 }
 
+export async function toneequalDiagnostics(t) {
+  await settledPhoto(t);
+  await openTool(t, 'adjust');
+  const mode = await waitSetting(t, KEY, () => true, 'settings file readable');
+  try {
+    if (mode !== 'advanced') await setMode(t, 'Advanced');
+    await openTool(t, 'adjust');
+    const te = await addAndCheck(t, 'tonecurve', 'toneequal', 'Tone equalizer',
+      { controls: ['shadows'], tabs: ['Simple', 'Advanced', 'Masking'] }, false);
+    const tabs = `${te.sel} .module-card-tabs [role=tab]`;
+    const readHistogram = () => t.driver.observe(s => document.querySelector(s)?.getAttribute('d'),
+      `${te.sel} .tone-mask-histogram`);
+    await click(t, `${tabs}:nth-child(2)`);
+    const histogram = await until(readHistogram, 'Tone equalizer histogram appears behind the curve');
+    await t.evidence('toneequal-histogram');
+    await click(t, `${te.sel} [data-control-id="adv:auto-exposure_boost"]`);
+    await until(async () => {
+      const path = await readHistogram();
+      return path && path !== histogram;
+    }, 'Histogram refreshes after changing mask exposure');
+
+    const normal = await settledPhoto(t);
+    await click(t, `${tabs}:nth-child(3)`);
+    const toggle = `${te.sel} [data-control-id="adv:tone-mask-preview"] input`;
+    await click(t, toggle);
+    await until(() => t.driver.observe(s => {
+      const canvas = document.querySelector(s);
+      if (!canvas || canvas.hidden || !canvas.width || !canvas.height) return false;
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let low = 255, high = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        low = Math.min(low, pixels[i]);
+        high = Math.max(high, pixels[i]);
+      }
+      return high - low > 10;
+    }, `${te.sel} .tone-mask-preview`), 'Exposure mask appears as a non-flat preview');
+    assert.ok(meanError(await settledPhoto(t), normal) < 0.1, 'The photo preview stays in its ordinary view');
+    await t.evidence('toneequal-mask');
+    await click(t, toggle);
+    await until(() => t.driver.observe(s => !document.querySelector(s), `${te.sel} .tone-mask-preview`),
+      'Exposure mask preview closes');
+  } finally {
+    if (mode !== 'advanced') await setMode(t, 'Simple');
+  }
+}
+
 export async function advancedModuleControls(t) {
   await settledPhoto(t);
   await openTool(t, 'adjust');

@@ -108,7 +108,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
 fixed workflow. Advanced mode adds darktable’s own modules, including a Tone
-equalizer curve for tone adjustments and Color equalizer curves for hue,
+equalizer curve with an exposure histogram and mask preview, and Color
+equalizer curves for hue,
 saturation and brightness. AgX can set exposure levels and the curve pivot
 from areas of the photo. In Technical, Unbreak input profile can set
 logarithmic levels from areas of the photo. In Detail, you can adjust and

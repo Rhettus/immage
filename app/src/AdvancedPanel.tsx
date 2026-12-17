@@ -302,7 +302,6 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     })().catch(() => {});
     return () => { live = false; };
   }, [session, id]);
-  void revision;
   // a card for each instance the photo uses: on, in its history, or added or
   // changed here. the rest wait in Add module. cards follow the group's
   // curated order, a module's instances together in pipe order
@@ -506,6 +505,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
                 onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
+                toneequalRevision={revision}
+                readToneequalHistogram={i.op === "toneequal" ? () => session!.toneequalHistogram(i) : undefined}
+                readToneequalMask={i.op === "toneequal" ? () => session!.toneequalMask(i) : undefined}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
@@ -574,7 +576,6 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
   const signature = session?.instances.filter((i) => i.owner === "mask" && i.mask === mask)
     .map((i) => `${i.op}#${i.priority}`).join(",") ?? "";
   const [loaded, setLoaded] = useState<{ session: Session; mask: string; signature: string; schemas: Map<string, ModuleSchema> } | null>(null);
-  void revision;
   useEffect(() => {
     if (!session) return;
     let live = true;
@@ -644,6 +645,9 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         instance={i} layout={layout} schema={schema} state={state} siblings={siblings.length} index={siblingIndex}
         focus={focused?.key === key ? focused.nonce : undefined}
         photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
+        toneequalRevision={revision}
+        readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
+        readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}
