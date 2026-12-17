@@ -511,6 +511,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 toneequalRevision={revision}
                 readToneequalHistogram={i.op === "toneequal" ? () => session!.toneequalHistogram(i) : undefined}
                 readToneequalMask={i.op === "toneequal" ? () => session!.toneequalMask(i) : undefined}
+                readColorequalMask={i.op === "colorequal" ? (mode) => session!.colorequalMask(i, mode) : undefined}
+                colorequalRevision={revision}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
@@ -651,6 +653,8 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         toneequalRevision={revision}
         readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
         readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}
+        readColorequalMask={i.op === "colorequal" ? (mode) => s.colorequalMask(i, mode) : undefined}
+        colorequalRevision={revision}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}

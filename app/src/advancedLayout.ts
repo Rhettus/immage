@@ -675,7 +675,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // saturation and brightness by -100 so 1.0 reads 0%. the four guided
     // filter sliders hide with use_filter. ModuleCard draws the active tab's
     // node graph and shows smoothing_hue on Hue. The color and white level
-    // pickers sample the photo through the module input.
+    // pickers sample the photo through the module input. The guided-filter
+    // previews follow the active channel and appear while the filter is on.
     op: "colorequal", group: "hsl", title: "Color equalizer",
     fields: COLOREQUAL,
   },

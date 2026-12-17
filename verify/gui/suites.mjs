@@ -461,6 +461,12 @@ export const cases = {
     scope: 'Luminance range graph responds to Shadows fall-off. Sample White fulcrum, Contrast gray fulcrum and global hue/chroma. Undo restores hue and chroma together.',
     limitation: 'Use a saturated color fixture. Native protocol covers all four hue/chroma fields and both hue modes.',
   },
+  'color-equalizer-masks': {
+    liveValidated: true,
+    verification: 'Linux ARM64, system WebKitGTK, synthetic color RAW. Passed in run 2026-12-17T21-47-00.589Z_c0bd960b_80e56187. Workspace 1 restored.',
+    scope: 'Switch between adjustment and saturation weighting previews and between channel tabs. Check the main photo, toggle the preview off, and disable the guided filter.',
+    limitation: 'Use a color photo with varied pixel values. The native protocol checks all six preview modes.',
+  },
   'color-equalizer-pickers': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, 2146×1152 viewport and synthetic color RAW. Passed in run 2026-12-17T19-50-58.805Z_b64120e5_847777c0. Workspace 1 restored.',

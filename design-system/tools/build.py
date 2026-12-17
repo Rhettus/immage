@@ -1477,7 +1477,9 @@ def color_equalizer_curve():
         + sl('Node placement',-23,23,0,0,'deg',1)
         + '<button class="btn" type="button" disabled>Show hue from photo</button>'
         + '<h4>Options</h4>' + sl('White level',-2,2,1,1,'EV',0.1)
-        + '<button class="btn" type="button" disabled>Pick white level from photo</button>')
+        + '<button class="btn" type="button" disabled>Pick white level from photo</button>'
+        + '<label class="toggle"><span>Preview saturation weighting</span><input class="switch" type="checkbox"></label>'
+        + '<label class="toggle"><span>Preview adjustment</span><input class="switch" type="checkbox"></label>')
 
 def crop():
     return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'

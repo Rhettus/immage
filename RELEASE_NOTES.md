@@ -29,7 +29,8 @@ Improvements
 - **Color equalizer:** Drag a color point on the **Hue**, **Saturation** or
   **Brightness** curve in **HSL / Color** or **B&W**. Pick a bright area
   from the photo to set **White level** for brightness corrections, or
-  sample a color to see its hue range on the graph.
+  sample a color to see its hue range on the graph. Preview the adjustment
+  or its saturation weighting beside the photo while using the guided filter.
 - **Color balance rgb:** Pick grading colors, white and contrast gray from
   the photo. The **Masks** tab graphs how shadows, midtones and highlights
   overlap as you adjust their luminance ranges.

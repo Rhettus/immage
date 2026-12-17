@@ -112,7 +112,8 @@ fixed workflow. Advanced mode adds darktable’s own modules, including a Tone
 equalizer curve with an exposure histogram and mask preview, and Color
 equalizer curves for hue,
 saturation and brightness. Sample the photo to set the white level or
-locate a hue range on the graph. Color balance rgb can sample grading colors
+locate a hue range on the graph. Preview guided-filter adjustments and
+saturation weighting beside the photo. Color balance rgb can sample grading colors
 and tonal references from the photo and graph the luminance ranges. AgX can set exposure levels and the curve pivot
 from areas of the photo. In Technical, Unbreak input profile can set
 logarithmic levels from areas of the photo. In Detail, you can adjust and

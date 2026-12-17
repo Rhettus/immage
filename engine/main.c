@@ -863,12 +863,14 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? json_object_get_object_member(req, "wavelet") : NULL;
   JsonObject *tone_mask = json_object_has_member(req, "tone_mask")
     ? json_object_get_object_member(req, "tone_mask") : NULL;
-  if(wavelet && tone_mask)
+  JsonObject *color_mask = json_object_has_member(req, "color_mask")
+    ? json_object_get_object_member(req, "color_mask") : NULL;
+  if((wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) > 1)
   {
     *err = g_strdup("select one render diagnostic");
     return FALSE;
   }
-  const gboolean diagnostic = wavelet || tone_mask;
+  const gboolean diagnostic = wavelet || tone_mask || color_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -892,6 +894,28 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
       *err = g_strdup("tone equalizer mask preview is unavailable");
       return FALSE;
     }
+  }
+  dt_dev_pixelpipe_iop_t *color_piece = NULL;
+  void (*display_color_mask)(dt_dev_pixelpipe_iop_t *, int) = NULL;
+  int color_mode = 0;
+  if(color_mask)
+  {
+    const gint64 mode = json_object_get_int_member_with_default(color_mask, "mode", 0);
+    if(mode < 1 || mode == 4 || mode > 7)
+    {
+      *err = g_strdup("invalid Color equalizer mask mode");
+      return FALSE;
+    }
+    dt_iop_module_t *m = _auto_target(color_mask, "colorequal", err);
+    if(!m) return FALSE;
+    color_piece = session_piece(pipe, m);
+    if(!color_piece || !color_piece->enabled || !m->so->module
+       || !g_module_symbol(m->so->module, "immage_colorequal_display_mask", (gpointer *)&display_color_mask))
+    {
+      *err = g_strdup("Color equalizer mask preview is unavailable");
+      return FALSE;
+    }
+    color_mode = mode;
   }
   if(wavelet)
   {
@@ -992,6 +1016,14 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     tone_piece->hash = dt_hash(tone_hash, "tone_mask", 9);
     display_tone_mask(tone_piece, TRUE);
   }
+  dt_hash_t color_hash = DT_INVALID_HASH;
+  if(color_piece)
+  {
+    dt_dev_pixelpipe_cache_flush(pipe);
+    color_hash = color_piece->hash;
+    color_piece->hash = dt_hash(dt_hash(color_hash, "color_mask", 10), &color_mode, sizeof(color_mode));
+    display_color_mask(color_piece, color_mode);
+  }
   const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
                               json_object_get_int_member_with_default(req, "height", 2048),
                               json_object_get_double_member_with_default(req, "scale", 0.0),
@@ -1009,6 +1041,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     display_tone_mask(tone_piece, FALSE);
     tone_piece->hash = tone_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
+  if(color_piece)
+  {
+    display_color_mask(color_piece, 0);
+    color_piece->hash = color_hash;
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }

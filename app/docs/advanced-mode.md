@@ -814,3 +814,20 @@ Use a bright area of the photo to set the white level for brightness corrections
 1. Open **Color equalizer** in **HSL / Color** or **B&W** and turn on the module.
 2. Under **Options**, select **Pick white level from photo**.
 3. Drag a box over a bright area. **White level** updates from the selection.
+
+### Preview how the guided filter affects a color range
+
+See where a Color equalizer adjustment applies while you refine it.
+
+1. Turn on **Color equalizer** in **HSL / Color** or **B&W**. Select **Hue**,
+   **Saturation** or **Brightness**.
+2. Turn on **Use guided filter** under **Options**.
+3. Select **Preview adjustment** to see changes for the selected tab.
+   Red marks increases and blue marks decreases.
+4. Select **Preview saturation weighting** to see where saturation allows
+   the filter to apply the adjustment. On **Saturation** and **Brightness**,
+   red marks areas where the filter allows more of the adjustment and blue
+   marks areas where it allows less. The green curve shows how the weighting
+   changes with saturation. On **Hue**, the preview shows the hue adjustment.
+5. Select the active preview again to close it. The main photo shows the
+   edited result throughout.

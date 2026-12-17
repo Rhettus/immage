@@ -2151,3 +2151,35 @@ index 0dc96d9aa9..d17beb10d5 100644
      piece->pipe->bypass_blendif = TRUE;
      usr_data.mask_display = TRUE;
    }
+diff --git a/src/iop/colorequal.c b/src/iop/colorequal.c
+index e3da82e938..6f2794827b 100644
+--- a/src/iop/colorequal.c
++++ b/src/iop/colorequal.c
+@@ -175,8 +175,18 @@ typedef struct dt_iop_colorequal_data_t
+   float threshold;
+   float max_brightness;
+   float contrast;
++  int immage_mask_mode;
+ } dt_iop_colorequal_data_t;
+
++// Set only on Immage's CPU diagnostic follower.
++void immage_colorequal_display_mask(dt_dev_pixelpipe_iop_t *piece, int mode);
++G_MODULE_EXPORT
++void immage_colorequal_display_mask(dt_dev_pixelpipe_iop_t *piece, int mode)
++{
++  dt_iop_colorequal_data_t *d = piece->data;
++  d->immage_mask_mode = mode;
++}
++
+ typedef struct dt_iop_colorequal_global_data_t
+ {
+   int ce_init_covariance;
+@@ -1028,7 +1038,7 @@ void process(dt_iop_module_t *self,
+   const dt_iop_colorequal_gui_data_t *g = self->gui_data;
+   const gboolean fullpipe = dt_pipe_is_full(piece->pipe);
+
+-  int mask_mode = 0;
++  int mask_mode = d->immage_mask_mode;
+   if(self->dev->gui_attached && g && fullpipe)
+   {
+     dt_iop_gui_enter_critical_section(self);

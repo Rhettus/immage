@@ -826,6 +826,13 @@ export type ClipProvider = "morfPhoto" | "immich" | "local";
 
 export type ColorLabel = "red" | "yellow" | "green" | "blue" | "purple";
 
+export type ColorMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
+	mode: number,
+};
+
 export type ColorProfiles = {
 	input: ([string, number])[],
 	working: ([string, number])[],
@@ -2699,6 +2706,7 @@ export type RenderRequest = {
 	height: number,
 	wavelet?: WaveletPreview | null,
 	toneMask?: ToneMaskPreview | null,
+	colorMask?: ColorMaskPreview | null,
 	scale?: number | null,
 	x?: number | null,
 	y?: number | null,

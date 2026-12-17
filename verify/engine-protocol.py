@@ -824,6 +824,29 @@ class Run:
         assert exposed['ok'] and abs(exposed['value'] - left['value'] - 1) < 1e-4, (exposed, left)
         assert not ask('colorequal_white_pick', **(target | {'name': 'wrong'}), box=left_box)['ok']
         assert not ask('colorequal_white_pick', **target, box=[0, 0, 0, 1])['ok']
+        frame = Path(self.tmp) / 'color-preview.rgba'
+
+        def render(**options):
+            assert ask('render', width=64, height=48, rgba=str(frame), **options)['ok']
+            return frame.read_bytes()
+
+        assert ask('set', op='colorequal', params={
+            'hue_red': 30, 'sat_red': 1.8, 'bright_red': 0.6,
+        })['ok']
+        normal = render()
+        params = ask('module_state', op='colorequal', priority=target['priority'])['now']
+        previews = {}
+        for mode in (1, 2, 3, 5, 6, 7):
+            previews[mode] = render(color_mask=target | {'mode': mode})
+            assert previews[mode] != normal, mode
+            assert render(draft=True) == normal, ('diagnostic leaked into draft', mode)
+        assert previews[2] != previews[3]
+        assert previews[6] != previews[7]
+        assert render() == normal
+        assert ask('module_state', op='colorequal', priority=target['priority'])['now'] == params
+        for invalid in ({'mode': 0}, {'mode': 4}, {'mode': 8}, {'imgid': imgid + 1}, {'name': 'wrong'}):
+            assert not ask('render', color_mask=target | {'mode': 1} | invalid)['ok'], invalid
+        assert not ask('render', color_mask=target | {'mode': 1}, tone_mask=target)['ok']
         assert ask('set', op='colorequal', enabled=False, params={})['ok']
         assert not ask('colorequal_white_pick', **target, box=left_box)['ok']
         ask('close')

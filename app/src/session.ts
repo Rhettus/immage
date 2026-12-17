@@ -784,6 +784,12 @@ export class Session {
     }), false);
   }
 
+  colorequalMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, colorMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
+    }), false);
+  }
+
   profilegammaAuto(instance: Pick<Instance, "priority" | "name">) {
     return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
   }

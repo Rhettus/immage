@@ -113,23 +113,24 @@ function RetouchPreview({ count, priority, photo, params, settle }: {
   );
 }
 
-function ToneMaskPreview({ photo, revision, params, read }: {
+function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, kind }: {
   photo: object | null | undefined;
   revision: number;
   params: AdvancedState["params"];
-  read: () => Promise<ArrayBuffer | null>;
+  mode: number;
+  read: (mode: number) => Promise<ArrayBuffer | null>;
+  label: string;
+  failed: string;
+  kind: "toneequal" | "colorequal";
 }) {
-  const label = tr("darktable.display.exposure.mask.b475b4c813");
-  const [shown, setShown] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
   const reader = useRef(read);
   reader.current = read;
   useEffect(() => {
-    if (!shown) return;
     let live = true;
     setStatus("loading");
-    void reader.current().then((frame) => {
+    void reader.current(mode).then((frame) => {
       if (!live) return;
       const node = canvas.current;
       if (!frame || !node) { setStatus("failed"); return; }
@@ -141,16 +142,52 @@ function ToneMaskPreview({ photo, revision, params, read }: {
       setStatus("ready");
     }).catch(() => { if (live) setStatus("failed"); });
     return () => { live = false; };
-  }, [shown, photo, revision, params]);
+  }, [mode, photo, revision, params]);
+  return <>
+    {status !== "ready" && <div role="status">{status === "loading" ? tr("library.culling.loading") : failed}</div>}
+    <canvas ref={canvas} hidden={status !== "ready"} className="tone-mask-preview"
+      data-module-mask={kind} data-mode={mode} aria-label={label} />
+  </>;
+}
+
+function ToneMaskPreview({ photo, revision, params, read }: {
+  photo: object | null | undefined;
+  revision: number;
+  params: AdvancedState["params"];
+  read: () => Promise<ArrayBuffer | null>;
+}) {
+  const label = tr("darktable.display.exposure.mask.b475b4c813");
+  const [shown, setShown] = useState(false);
   return <>
     <Toggle control={{ id: "adv:tone-mask-preview", label, min: 0, max: 1, step: 1, format: formatNumber }}
       value={Number(shown)} neutral={0} disabled={false} values={params} onChange={(value) => setShown(value === 1)} />
-    {shown && <>
-      {status !== "ready" && <div role="status">
-        {tr(status === "loading" ? "library.culling.loading" : "fields.toneequal.previewFailed")}
-      </div>}
-      <canvas ref={canvas} hidden={status !== "ready"} className="tone-mask-preview" aria-label={label} />
-    </>}
+    {shown && <ModuleMaskImage kind="toneequal" photo={photo} revision={revision} params={params}
+      mode={1} read={read} label={label} failed={tr("fields.toneequal.previewFailed")} />}
+  </>;
+}
+
+function ColorMaskPreview({ photo, revision, params, read, channel }: {
+  photo: object | null | undefined;
+  revision: number;
+  params: AdvancedState["params"];
+  read: (mode: number) => Promise<ArrayBuffer | null>;
+  channel: EqChannel;
+}) {
+  const [selection, setSelection] = useState<"effect" | "weight" | null>(null);
+  const labels = {
+    effect: tr("fields.colorequal.previewEffect"),
+    weight: tr("fields.colorequal.previewWeight"),
+  };
+  const channelMode = { Hue: 1, Saturation: 2, Brightness: 3 }[channel];
+  const mode = channelMode + (selection === "weight" ? 4 : 0);
+  return <>
+    {(["weight", "effect"] as const).map((kind) => (
+      <Toggle key={kind} control={{ id: `adv:color-mask-${kind}`, label: labels[kind],
+        min: 0, max: 1, step: 1, format: formatNumber }} value={Number(selection === kind)}
+        neutral={0} disabled={false} values={params} onChange={(value) => setSelection(value ? kind : null)} />
+    ))}
+    {selection && <ModuleMaskImage key={mode} kind="colorequal" photo={photo} revision={revision}
+      params={params} mode={mode} read={read} label={labels[selection]} failed={tr("fields.colorequal.previewFailed")} />}
   </>;
 }
 
@@ -279,7 +316,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -332,6 +369,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   toneequalRevision?: number;
   readToneequalHistogram?: () => Promise<number[] | null>;
   readToneequalMask?: () => Promise<ArrayBuffer | null>;
+  readColorequalMask?: (mode: number) => Promise<ArrayBuffer | null>;
+  colorequalRevision?: number;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -660,6 +699,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && state.enabled && state.params.use_filter && readColorequalMask
+            && tab && Object.hasOwn(EQ_CHANNELS, tab) ? (
+            <ColorMaskPreview photo={photo} revision={colorequalRevision} params={state.params}
+              read={readColorequalMask} channel={tab as EqChannel} />
+          ) : null}
           {open && tab === "Masking" && state.enabled && readToneequalMask && (
             <ToneMaskPreview photo={photo} revision={toneequalRevision} params={state.params} read={readToneequalMask} />
           )}

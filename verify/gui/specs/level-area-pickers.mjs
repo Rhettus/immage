@@ -5,7 +5,7 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -53,6 +53,41 @@ export async function colorEqualizerPickers(t) {
     await until(() => exists(t, `${card.sel} [data-picked-hue]`), "Color equalizer graph shows the picked hue");
     assert.equal((await readout(t, card.sel, 'white_level'))?.shown, 2);
     await t.evidence('picked-color-equalizer-hue');
+  });
+}
+
+export async function colorEqualizerMasks(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'hsl', 'colorequal');
+    await turnOn(t, card.sel);
+    const toggle = (kind) => `${card.sel} [data-control-id="adv:color-mask-${kind}"] input`;
+    const preview = `${card.sel} [data-module-mask="colorequal"]`;
+    const visibleMask = (mode) => until(() => t.driver.observe(({ selector, mode }) => {
+      const canvas = document.querySelector(selector);
+      if (!canvas || canvas.hidden || Number(canvas.dataset.mode) !== mode) return false;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      return data.some((value, i) => i % 4 !== 3 && value !== data[i % 4]);
+    }, { selector: preview, mode }), `Color equalizer preview mode ${mode} has photo pixels`);
+
+    const normal = await settledPhoto(t);
+    await click(t, toggle('effect'));
+    await visibleMask(1);
+    await click(t, `${card.sel} [data-value="Saturation"]`);
+    await visibleMask(2);
+    await click(t, toggle('weight'));
+    await visibleMask(6);
+    assert.equal(await t.driver.observe(selector => document.querySelector(selector)?.checked, toggle('effect')), false);
+    await click(t, `${card.sel} [data-value="Brightness"]`);
+    await visibleMask(7);
+    assert.ok(meanError(await settledPhoto(t), normal) < 0.1, "The photo keeps its edited view");
+    await t.evidence('color-equalizer-weighting');
+    await click(t, toggle('weight'));
+    await until(async () => !await exists(t, preview), 'Color equalizer preview closes');
+    await click(t, toggle('effect'));
+    await visibleMask(3);
+    await click(t, `${card.sel} [data-control-id="adv:use_filter"] input`);
+    await until(async () => !await exists(t, preview) && !await exists(t, toggle('effect')),
+      'Turning off the guided filter closes and hides the preview');
   });
 }
 

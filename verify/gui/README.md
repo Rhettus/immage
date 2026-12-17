@@ -40,6 +40,8 @@ graph, white and gray picks, and a hue/chroma pick with undo.
 Run `--case color-equalizer-pickers` with a fixture that has visible color
 near its center. The case picks White level from the photo, undoes the edit,
 and checks that a hue sample appears on the Color equalizer graph.
+Run `--case color-equalizer-masks` to check guided-filter previews on the
+three color tabs, including switching modes and closing the preview.
 
 The `ai-mask-paste` case needs an installed
 `build/ai-models/mask-object-sam21-small/` model. The runner copies it into the
