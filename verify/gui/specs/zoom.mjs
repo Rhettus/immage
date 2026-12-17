@@ -251,7 +251,6 @@ function navRow() {
     ['title', head.querySelector(':scope > span:first-child')],
     ...[...head.querySelectorAll('.nav-zooms button')].map(b => [b.textContent, b]),
     ['face', head.querySelector('.nav-pick')], ['arrow', head.querySelector('.nav-more')],
-    ['stats', head.querySelector('.library-stats')],
     ['pin', head.querySelector('.pin')],
   ].filter(([, e]) => e).map(([name, e]) => ({ name, ...box(e) }));
   const title = head.querySelector(':scope > span:first-child'), text = document.createRange();
@@ -272,7 +271,7 @@ function rowProblems(row) {
     if (x > 0.5 && y > 0.5) out.push(`${a.name} overlaps ${b.name}`);
   }
   if (row.title.natural > row.title.box + 0.5) out.push(`the title is cut to ${row.title.box.toFixed(1)} of ${row.title.natural.toFixed(1)} px`);
-  const zooms = row.parts.filter(p => !['title', 'stats', 'pin'].includes(p.name));
+  const zooms = row.parts.filter(p => !['title', 'pin'].includes(p.name));
   if (new Set(zooms.map(p => Math.round(p.top))).size > 1) out.push('the zoom buttons wrap onto two lines');
   return out;
 }

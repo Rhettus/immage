@@ -7721,7 +7721,6 @@
   "stats.places.errorTitle": "Could not load this area",
   "stats.places.empty.title": "No photos have GPS yet",
   "stats.places.empty.body": "Add a location to photos in the Metadata panel and they appear on this map.",
-  "app.rail.stats": "statistics",
   "app.status.statsEmpty": "Those photos are no longer in the search index. Reopen Statistics to refresh it.",
   "catalog.folder.stats": "Statistics for this folder",
   "stats.open.library": "Statistics for your library",

@@ -52,7 +52,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   JPEG exports can also include the subject distance recorded by your camera.
 - **See how you shoot** in [Statistics](app/docs/statistics.md): your cameras,
   lenses, settings, hours and places, and your top images, over your folders
-  and the Library Index, all read on your computer.
+  and the Library Index, all read on your computer. Open Statistics from the
+  chart button in the right-hand Library panel.
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
   photos in the grid, groups look-alikes, and proposes keepers and rejects to
   review, change by hand (mark sets reviewed, move frames, merge or split sets,

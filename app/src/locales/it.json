@@ -7721,7 +7721,6 @@
   "stats.places.errorTitle": "Impossibile caricare questa zona",
   "stats.places.empty.title": "Nessuna foto ha ancora il GPS",
   "stats.places.empty.body": "Aggiungi una posizione alle foto nel pannello Metadati e compariranno su questa mappa.",
-  "app.rail.stats": "statistiche",
   "app.status.statsEmpty": "Quelle foto non sono più nell'indice di ricerca. Riapri Statistiche per aggiornarlo.",
   "catalog.folder.stats": "Statistiche per questa cartella",
   "stats.open.library": "Statistiche della tua libreria",

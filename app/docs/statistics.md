@@ -5,16 +5,16 @@ which cameras and lenses you use, which focal lengths you keep, and how many
 of your frames you rate as keepers. It takes the place of the photo grid, beside
 the Folders list. Open it from:
 
-- the chart button at the top right of the **Library** panel: your whole library;
+- the chart button between the grid layout toggle and the pin in the right-hand
+  **Library** panel, for your whole library;
 - **Statistics for this folder** in a folder's right-click menu;
-- the chart button on the rail, under Library, or **View › Statistics**: what
-  you last looked at.
+- **View › Statistics**, for what you last looked at.
 
 While it is open, click a folder in **Folders** to see only that folder and the
 ones inside it. A folder whose drive is away works too, if it is in the Library
 Index. The x beside **Showing** goes back to the whole library.
 
-**Done**, the rail's chart button or Esc closes it and shows what was there
+**Done** or Esc closes it and shows what was there
 before; **Library view** and G show the grid. The panels and menu commands that
 act on photos wait until then, as the grid is not in view.
 

@@ -146,7 +146,7 @@ button { font: inherit; color: inherit; }
 /* ------------------------------------------------------------ left */
 
 .left-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
-/* the Library grid's top-right tools row, in place of the Navigator */
+/* Keep the left panel pin available while the Library grid hides the Navigator. */
 .left-head { justify-content: flex-end; padding: 8px 12px 0; }
 
 .group-label {
@@ -1558,8 +1558,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .rail { position: relative; z-index: 40; }
 .window { overflow: hidden; }
-.panel-head .pin.on, .nav-head .pin.on, .toolbar .pin.on,
-.panel-head .library-stats.on, .nav-head .library-stats.on { color: var(--accent); }
+.panel-head .pin.on, .nav-head .pin.on, .toolbar .pin.on { color: var(--accent); }
 /* the filmstrip, floating, rises from behind the toolbar over the photo */
 .center { position: relative; }
 .toolbar { position: relative; z-index: 40; }

@@ -48,16 +48,18 @@ export async function justifiedLayout(t) {
   assert.equal(await mode(t), 'grid');
   const placement = await t.driver.observe(s => {
     const button = document.querySelector(s);
-    const left = document.querySelector('aside.left');
+    const stats = button?.nextElementSibling;
     const pin = button?.parentElement?.querySelector('.pin');
     return {
-      navigatorFirst: left?.firstElementChild?.matches('.navigator'),
-      pinInNavigator: !left?.querySelector('.pin') || !!left.querySelector('.navigator .nav-head .pin'),
-      besideRightPin: !pin || button.nextElementSibling === pin,
+      statsBetweenLayoutAndPin: stats?.matches('button.library-stats') && (!pin || stats.nextElementSibling === pin),
+      statsButtons: document.querySelectorAll('.library-stats').length,
+      statsOnRail: !!document.querySelector('.rail .stats-toggle'),
       tooltip: button?.title,
     };
   }, layoutButton);
-  assert(placement.navigatorFirst && placement.pinInNavigator && placement.besideRightPin);
+  assert(placement.statsBetweenLayoutAndPin, 'Statistics follows the layout toggle and precedes the pin');
+  assert.equal(placement.statsButtons, 1, 'the Library header owns the Statistics button');
+  assert(!placement.statsOnRail, 'Statistics has no rail button');
   assert(placement.tooltip, 'layout toggle has a tooltip');
   await t.driver.chord('\uE009', 'a');
   const beforeCount = await t.driver.observe(s => [...document.querySelectorAll(s)].filter(e => e.matches('.active, .selected')).length, copiedTiles);

@@ -7721,7 +7721,6 @@
   "stats.places.errorTitle": "この地域を読み込めませんでした",
   "stats.places.empty.title": "GPS 情報のある写真はまだありません",
   "stats.places.empty.body": "メタデータパネルで写真に位置情報を追加すると、この地図に表示されます。",
-  "app.rail.stats": "統計",
   "app.status.statsEmpty": "これらの写真はもう検索インデックスにありません。統計を開き直して更新してください。",
   "catalog.folder.stats": "このフォルダーの統計",
   "stats.open.library": "ライブラリの統計",

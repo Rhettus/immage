@@ -10163,6 +10163,9 @@ export default function App() {
           changeLibraryLayout(mode);
           setLibraryLayout(mode);
         }} />
+        <button type="button" className="tool library-stats"
+                aria-label={t("stats.open.library")} title={t("stats.open.library")}
+                onClick={() => openStats(null)}><StatsIcon /></button>
         {pinButton("find")}
       </div>
     </div>
@@ -10436,28 +10439,14 @@ export default function App() {
       <div className={`slot left-slot${layout.left ? "" : " closed"}${floating.left ? " floating" : ""}`
                       + `${floating.left && revealed.left ? " revealed" : ""}`}>
       <aside className="left" ref={leftAside} style={{ width: layout.leftWidth }}>
-        {/* the grid has no photo to zoom: the Navigator gives its room to the
-            cards, and the library statistics button and pin move to a row of
-            their own. The Navigator stays mounted, hidden, since its canvas is
-            the photo's small copy that renders and the Denoise dialog draw into */}
+        {/* The grid hides the Navigator but keeps its canvas mounted for
+            the photo preview and Denoise dialog. The pin stays accessible. */}
         {grid && <div className="panel-head left-head"><div className="head-tools">
-          <button type="button" className={`tool library-stats${statsOpen && statsFolder === null ? " on" : ""}`}
-                  aria-label={t("stats.open.library")}
-                  aria-pressed={statsOpen && statsFolder === null}
-                  title={t("stats.open.library")}
-                  onClick={() => openStats(null)}><StatsIcon /></button>
           {pinButton("left")}
         </div></div>}
         <div style={{ display: grid ? "none" : "contents" }}>
         <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current}
-                   tools={!grid && <>
-                     <button type="button" className={`tool library-stats${statsOpen && statsFolder === null ? " on" : ""}`}
-                             aria-label={t("stats.open.library")}
-                             aria-pressed={statsOpen && statsFolder === null}
-                             title={t("stats.open.library")}
-                             onClick={() => openStats(null)}><StatsIcon /></button>
-                     {pinButton("left")}
-                   </>}
+                   tools={!grid && pinButton("left")}
                    onZoom={(z) => { if (z !== "fit" && z !== "half") navZoom.current = z; setZoom(z); }}
                    onPan={(x, y, done) => {
                      center.current = clampViewCenter({ x, y });
@@ -11693,8 +11682,6 @@ export default function App() {
                 }}>
           <LibraryIcon />
         </button>
-        <button className={`tool stats-toggle${statsOpen ? " on" : ""}`} aria-pressed={statsOpen} title={t("app.rail.stats")}
-                onClick={() => { if (statsOpen) closeStats(); else openStats(); }}><StatsIcon /></button>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
         {/* the tools work on the open photo, not its cell: one opened before
