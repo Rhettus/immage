@@ -3973,7 +3973,7 @@ export default function App() {
   // folder could not be read
   const shownGen = useRef(0);
   // the photos "Open in grid" brought from Statistics, in the folder's place until another list shows
-  const [statsResult, showStatsPhotos] = useState<{ id: number; title: string; count: number } | null>(null);
+  const [statsResult, showStatsPhotos] = useState<{ id: number; title: string; count: number; previousFolder: string | null } | null>(null);
   const statsResultRef = useRef(statsResult);
   const setStatsResult = (r: typeof statsResult) => { statsResultRef.current = r; showStatsPhotos(r); };
   const showFolder = async (dir: string, again = false,
@@ -4637,7 +4637,24 @@ export default function App() {
   };
   const openStatsRef = useRef(openStats);
   openStatsRef.current = openStats;
+  const clearStatsResult = () => {
+    const prev = statsResultRef.current?.previousFolder ?? null;
+    setStatsResult(null);
+    if (prev) {
+      void showFolder(prev);
+    } else {
+      shownGen.current++;
+      loader.current?.clear();
+      setSelection(new Set());
+      updateImages([]);
+    }
+  };
   const closeStats = () => {
+    if (statsResultRef.current) {
+      clearStatsResult();
+      setStatsOpen(false);
+      return;
+    }
     if (statsFromPhoto.current && session.current) setGrid(false);
     else setStatsOpen(false);
   };
@@ -4650,6 +4667,7 @@ export default function App() {
       const { entries: list } = await gridEntries(ids, (h) => commands.statsGridEntries(h));
       if (gen !== shownGen.current) return;
       if (!list.length) { setStatus(t("app.status.statsEmpty")); return; }
+      const previousFolder = folderRef.current ?? statsResultRef.current?.previousFolder ?? null;
       combined.current?.cancel();
       window.clearTimeout(immichTimer.current);
       setImmich(null);
@@ -4660,7 +4678,7 @@ export default function App() {
       folderRef.current = null;
       setFolder(null);
       setFolderSource(null);
-      setStatsResult({ id: gen, title, count: list.length });
+      setStatsResult({ id: gen, title, count: list.length, previousFolder });
       setGrid(true);
       updateImages(list);
     } catch (e) {
@@ -10968,6 +10986,7 @@ export default function App() {
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
+            <RemoveButton label={t("stats.closeGrid")} onClick={clearStatsResult} />
           </section>}
           {grid && !cull.plan && !statsResult && browsing && <section className="browse-note" aria-label={t("catalog.prefs.title")}>
             <span><b>{baseName(folder!)}</b> {t("catalog.browse.note")}</span>

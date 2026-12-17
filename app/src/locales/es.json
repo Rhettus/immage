@@ -7729,6 +7729,7 @@
   "catalog.folder.stats": "Estadísticas de esta carpeta",
   "stats.open.library": "Estadísticas de tu biblioteca",
   "stats.back": "Volver a Estadísticas",
+  "stats.closeGrid": "Cerrar resultados de Estadísticas",
   "stats.scope.showing": "Mostrando",
   "stats.scope.allDates": "Todas las fechas",
   "stats.scope.showAll": "Mostrar toda la biblioteca",

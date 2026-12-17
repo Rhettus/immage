@@ -192,9 +192,12 @@ all** removes all, and Esc removes the last one added (a second Esc closes the
 view). The bar always shows how many photos match and how many of them are top
 images. **Open N in grid** shows the matching photos in the grid, best rated
 first, as search results are, and opens them like any other photo (edits go to
-the photo's own sidecar). It shows at most 20,000 photos; with more matches,
-narrow the filter. The Grid button on a maker row opens just that maker's
-photos.
+the photo's own sidecar). A bar above the grid shows **Back to Statistics**,
+the match count, and a close button to leave the results and return to the
+folder you were viewing. Pressing **Done** or Esc in Statistics also closes
+open Statistics results and returns to your folder. It shows at most 20,000
+photos; with more matches, narrow the filter. The Grid button on a maker row
+opens just that maker's photos.
 
 ## Folder, dates, top images and labels
 

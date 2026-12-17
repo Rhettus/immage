@@ -150,6 +150,9 @@ Bug fixes
 - **Statistics:** Opening photos from an Immage Accelerator folder in the grid
   now uses the Accelerator's thumbnails instead of rendering new ones from the
   share.
+- **Statistics:** The **Back to Statistics** bar above the grid now has a close
+  button that returns to the folder you were viewing, matches the panel bar
+  styling, and is cleared when you select **Done** in Statistics.
 - **Masks:** The mask overlay for AI selections and **Fit to Background**
   masks now shows the actual mask—including soft hair or fur edges and
   background cutoff—even before you move an adjustment slider or refine the

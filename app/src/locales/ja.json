@@ -7729,6 +7729,7 @@
   "catalog.folder.stats": "このフォルダーの統計",
   "stats.open.library": "ライブラリの統計",
   "stats.back": "統計に戻る",
+  "stats.closeGrid": "統計の結果を閉じる",
   "stats.scope.showing": "表示中",
   "stats.scope.allDates": "すべての日付",
   "stats.scope.showAll": "ライブラリ全体を表示",

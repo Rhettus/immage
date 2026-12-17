@@ -4651,8 +4651,9 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 .idx-parts button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 30px; padding-block: 0; padding-inline: 8px 10px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .idx-parts button:hover, .idx-parts button:focus-visible { background: var(--hover); }
 .idx-parts .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the line over the grid of a folder that is only browsed */
-.browse-note { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--card); color: var(--text-2); font-size: var(--fs-small); }
+/* the line over the grid of a folder that is only browsed, or Statistics results */
+.browse-note { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel); border-block-end: 1px solid var(--inset); color: var(--text-2); font-size: var(--fs-small); }
+.browse-note .btn { flex: none; white-space: nowrap; }
 .browse-note span { flex: 1; min-width: 0; }
 .browse-note b { color: var(--text); font-weight: 600; }
 .browse-note .remove-button { visibility: visible; opacity: 1; }
