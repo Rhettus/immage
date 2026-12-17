@@ -14,7 +14,7 @@ registerHooks({
     return next(spec, ctx);
   },
 });
-const { NO_OFFSET, clampCenter, followB, leadA, panCenters, mapAnchor, fitScaleOf, partnerScale, scrollCenter, scrollFor, hasOffset } =
+const { NO_OFFSET, clampCenter, followB, leadA, panCenters, mapAnchor, mapAnchorBetween, followOffset, updateSoloOffset, computeOffsetsFromCenters, fitScaleOf, partnerScale, scrollCenter, scrollFor, hasOffset } =
   await import('../app/src/compareAlign.ts');
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -150,4 +150,33 @@ test('panCenters with pane bounds stops both panes at their frame edges', () => 
   near(r.a.x, 0.75); near(r.a.y, 0.25);
   near(r.b.x, 0.75); near(r.b.y, 0.25);
   assert.deepEqual(r.offset, NO_OFFSET);
+});
+
+test('N-pane mapAnchorBetween and followOffset map between arbitrary pane offsets', () => {
+  const offs = [NO_OFFSET, pt(0.1, -0.05), pt(-0.2, 0.15)];
+  const a = { ix: 0.5, iy: 0.5, sx: 100, sy: 80 };
+  const mapped12 = mapAnchorBetween(a, offs[1], offs[2]);
+  near(mapped12.ix, 0.2); near(mapped12.iy, 0.7);
+  const f12 = followOffset(pt(0.5, 0.5), offs[1], offs[2]);
+  near(f12.x, 0.2); near(f12.y, 0.7);
+  assert.deepEqual(followOffset(pt(0.95, 0.1), NO_OFFSET, pt(0.2, -0.3)), pt(1, 0));
+});
+
+test('updateSoloOffset updates pane offsets cleanly for solo pans on pane 0 and other panes', () => {
+  const start = [NO_OFFSET, pt(0.1, 0), pt(-0.05, 0.1)];
+  // solo pan on pane 1 leaves pane 2 offset unchanged
+  const after1 = updateSoloOffset(start, 1, pt(0.5, 0.5), pt(0.65, 0.4));
+  assert.deepEqual(after1[0], NO_OFFSET);
+  near(after1[1].x, 0.25); near(after1[1].y, -0.1);
+  assert.deepEqual(after1[2], start[2]);
+  // solo pan on pane 0 shifts all other offsets by -delta
+  const after0 = updateSoloOffset(after1, 0, pt(0.5, 0.5), pt(0.6, 0.5));
+  assert.deepEqual(after0[0], NO_OFFSET);
+  near(after0[1].x, 0.15); near(after0[1].y, -0.1);
+  near(after0[2].x, -0.15); near(after0[2].y, 0.1);
+  // computeOffsetsFromCenters produces offsets relative to center 0
+  const fromCenters = computeOffsetsFromCenters([pt(0.5, 0.5), pt(0.7, 0.4), pt(0.4, 0.6)]);
+  assert.deepEqual(fromCenters[0], NO_OFFSET);
+  near(fromCenters[1].x, 0.2); near(fromCenters[1].y, -0.1);
+  near(fromCenters[2].x, -0.1); near(fromCenters[2].y, 0.1);
 });

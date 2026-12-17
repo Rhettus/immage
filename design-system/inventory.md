@@ -18,8 +18,8 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Segmented control | Atom | SegmentedControl.tsx (canonical; Preferences.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx, CullOptions.tsx, editing panels, tethering) | 489-537, 1471-1474 | Seen |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
-| Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts filenames on the action row, centers zoom, and shows crispness beside the per-photo controls and review progress with the current set number beside Reviewed) | Seen |
-| Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare has a filename selector in each pane that shows a stack. Previous opens the previous set in Compare. The footer shows the set strip (`CullSetStrip`): each segment opens its set. |
+| Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts set progress and active filename in the header beside the 1–6 Splits slider and Full screen toggle, per-pane stack selector, crispness, and decision controls, active pane highlight, and centered zoom) | Seen |
+| Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare shows 2 to 6 panes with a filename selector, crispness score, and Keep/Reject/Make best buttons inside each pane. Previous opens the previous set in Compare. The footer shows the set strip (`CullSetStrip`): each segment opens its set. |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
 | Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |

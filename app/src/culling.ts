@@ -84,17 +84,29 @@ export function fallbackPhoto<T extends { imgid: number }>(images: T[], previous
   return images[Math.min(previousIndex, images.length - 1)]?.imgid ?? null;
 }
 
-// Auto advance: after a rating, label, pick or reject key changed the shown photo, the id of the photo to open next
-// (null: stay). `images` is the list before the change, `direction` the last arrow direction. Nothing moves when the
-// option is off, the key repeated, the photo is remote (the key changed nothing) or Compare is on.
+// Auto advance: after a rating, label, pick, reject, keep or best key changed the shown photo, the id of the photo
+// to open next (null: stay, or in Compare going forward at the end of the set, move to the next set). `images` is the
+// list before the change, `strip` the Compare set's frames, `direction` the last arrow direction. Nothing moves when
+// the option is off, the key repeated, or the photo is remote (the key changed nothing).
 export function autoAdvanceTarget<T extends { imgid: number }>(s: {
   on: boolean; repeat: boolean; remote: boolean; compare: boolean;
-  images: T[]; photo: number | null; direction: 1 | -1;
+  images: readonly T[]; strip?: readonly T[]; photo: number | null; direction: 1 | -1;
 }): number | null {
-  if (!s.on || s.repeat || s.remote || s.compare || s.photo === null) return null;
-  const at = s.images.findIndex((i) => i.imgid === s.photo);
+  if (!s.on || s.repeat || s.remote || s.photo === null) return null;
+  const list = s.compare && s.strip ? s.strip : s.images;
+  const at = list.findIndex((i) => i.imgid === s.photo);
   if (at < 0) return null;
-  return s.images[at + s.direction]?.imgid ?? null;
+  return list[at + s.direction]?.imgid ?? null;
+}
+
+export function autoAdvanceStep<T extends { imgid: number }>(s: {
+  on: boolean; repeat: boolean; remote: boolean; compare: boolean;
+  images: readonly T[]; strip?: readonly T[]; photo: number | null; direction: 1 | -1;
+}): { photo: number | null; reviewNext: boolean } {
+  const next = autoAdvanceTarget(s);
+  if (next !== null) return { photo: next, reviewNext: false };
+  const reviewNext = s.on && !s.repeat && !s.remote && s.compare && s.photo !== null && s.direction > 0;
+  return { photo: null, reviewNext };
 }
 
 export const AUTO_ADVANCE_KEY = "immage.cullingAutoAdvance";

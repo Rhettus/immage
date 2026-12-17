@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowRight, Camera, Check, CircleHelp, Flag, SkipForward, SlidersHorizontal, Tag, X } from "lucide-react";
+import { ArrowRight, Camera, Check, CircleHelp, Flag, Maximize2, Minimize2, SkipForward, SlidersHorizontal, Tag, X } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
@@ -10,16 +11,15 @@ import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
 import { cullState, openCheat, openMenu, showToast, useCull, useDecisions, useReviewing, setBlurChecked, setWalk } from "./cullStore";
 import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
-import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
+import { compareView, DEFAULT_SPLITS, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, MAX_SPLITS, MIN_SPLITS, paneSize, parseLightboxSplits, stepAllFrames } from "./cullLightbox";
 import { bestOf, decide, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
 import { BLUR, blurStopOf, decisionKey, inBlurStop, stopAfterSet, type Stop } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { AUTO_ADVANCE_KEY, PAN_SLOP, autoAdvanceTarget, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
+import { AUTO_ADVANCE_KEY, PAN_SLOP, autoAdvanceStep, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
-import { SegmentedControl } from "./SegmentedControl";
 import { formatNumber, t } from "./i18n";
 import { IS_MAC } from "./keys";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
@@ -147,15 +147,52 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // the inspector's column is folded to one line over the photo until it is opened; the choice is kept
   const [inspectorOpen, setInspectorOpenState] = useState(() => { try { return settings.get(INSPECTOR_OPEN_KEY) === "1"; } catch { return false; } });
   const setInspectorOpen = (on: boolean) => { setInspectorOpenState(on); try { settings.set(INSPECTOR_OPEN_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
-  // Compare: the set's best beside the suggested reject, or a blur reject beside the nearest kept frame
-  const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "compare"; } });
-  const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
-  const cv = reviewing && head && !video && !remotePhoto ? compareView(head, images, gridImages, decisions) : null;
-  const compareOn = !!cv && lbView === "compare";
-  // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
-  const subject = compareOn && cv.kind === "set" ? cv.right ?? head! : head;
-  // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
-  // right-hand one, or the strip's frame a right-click opened the menu for, until that menu closes
+  // Splits (1 = Single, 2..6 = Compare panes); migrated from legacy single/compare settings
+  const [splits, setSplitsState] = useState<number>(() => {
+    try { return parseLightboxSplits(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return DEFAULT_SPLITS; }
+  });
+  const lastCompareSplits = useRef<number>(splits >= 2 ? splits : DEFAULT_SPLITS);
+  const setSplits = (n: number) => {
+    const clamped = Math.min(MAX_SPLITS, Math.max(MIN_SPLITS, Math.round(n)));
+    if (clamped >= 2) lastCompareSplits.current = clamped;
+    setSplitsState(clamped);
+    try { settings.set(LIGHTBOX_VIEW_KEY, String(clamped)); } catch { /* not kept */ }
+  };
+  const [lbFullscreen, setLbFullscreenState] = useState(false);
+  const lbFullscreenRef = useRef(false);
+  const madeFullscreen = useRef(false);
+  const setLbFullscreen = (on: boolean) => {
+    if (on === lbFullscreenRef.current) return;
+    lbFullscreenRef.current = on;
+    setLbFullscreenState(on);
+    if (on) {
+      try {
+        void getCurrentWindow().isFullscreen().then((full) => {
+          if (full || !lbFullscreenRef.current) return;
+          madeFullscreen.current = true;
+          void commands.previewFullscreen(true);
+        }).catch(() => {});
+      } catch { /* outside Tauri */ }
+    } else if (madeFullscreen.current) {
+      madeFullscreen.current = false;
+      try { void commands.previewFullscreen(false); } catch { /* outside Tauri */ }
+    }
+  };
+  useEffect(() => {
+    if (photo === null && lbFullscreenRef.current) setLbFullscreen(false);
+  }, [photo]);
+  useEffect(() => () => {
+    if (madeFullscreen.current) {
+      madeFullscreen.current = false;
+      try { void commands.previewFullscreen(false); } catch { /* outside Tauri */ }
+    }
+  }, []);
+  const cv = reviewing && head && !video && !remotePhoto ? compareView(head, images, gridImages, decisions, splits) : null;
+  const compareOn = !!cv && splits >= 2;
+  // In both Single and Compare modes, the open photo (`head`) is the active photo that keys and inspector act on
+  const subject = head;
+  // while the lightbox is open over a review, its active photo is what More, its menus and the set keys act on
+  // (or the strip's frame a right-click opened the menu for, until that menu closes)
   const openCullMenu = useCull().menu;
   const [menuFor, setMenuFor] = useState<number | null>(null);
   useEffect(() => { if (!openCullMenu) setMenuFor(null); }, [openCullMenu]);
@@ -174,7 +211,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   useEffect(() => () => editedPreviews.culling(false, false), []);
   // The frame is fixed for the window size, independent of photo or preview
   // dimensions, so swapping photos and zooming never moves the toolbar.
-  const fitted = fitLightbox(windowSize.width, windowSize.height);
+  const fitted = lbFullscreen ? { width: windowSize.width, height: windowSize.height } : fitLightbox(windowSize.width, windowSize.height);
   const zoomShow = useRef<(scale: number, isFit: boolean) => void>(() => {});
   const compareFit = useRef<() => number>(() => 1);
   const fullSize = () => {
@@ -251,9 +288,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const detail = (event as CustomEvent<{ imgid?: number; compare?: boolean }>).detail;
       const target = cullingTarget(detail?.imgid) ?? images[0];
       if (!target) return;
-      // Compare is an explicit request from the culling set UI; do not let the
-      // user's last lightbox choice turn that request into Single.
-      if (detail?.compare) setLbView("compare");
+      // Compare is an explicit request from the culling set UI; if currently Single (1), switch back to the last
+      // Compare split count (default 2), otherwise keep the current 2..6 count.
+      if (detail?.compare && splits === 1) setSplits(lastCompareSplits.current);
       direction.current = 1; setPhoto(target.imgid);
     };
     window.addEventListener("grid-culling-open", open);
@@ -371,10 +408,15 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       if (kind === "swallow") return;
       e.preventDefault();
       // Auto advance: the next photo is taken from the list as it is now; if the change drops this photo from a
-      // filtered list, the photo shown is already the next one, so the fallback effect (previousIndex) has nothing to do
+      // filtered list, the photo shown is already the next one, so the fallback effect (previousIndex) has nothing to do.
+      // In Compare mode, advance along cv.strip and when going past the end of the set, mark Reviewed and advance.
       const advance = () => {
-        const to = autoAdvanceTarget({ on: autoAdvance, repeat: e.repeat, remote: remotePhoto, compare: compareOn, images, photo, direction: direction.current });
-        if (to !== null) setPhoto(to);
+        const step = autoAdvanceStep({
+          on: autoAdvance, repeat: e.repeat, remote: remotePhoto, compare: compareOn,
+          images, strip: cv?.strip, photo, direction: direction.current,
+        });
+        if (step.photo !== null) setPhoto(step.photo);
+        else if (step.reviewNext) void reviewedNext();
       };
       switch (action?.type) {
         case "closeKeywords": ++keywordGeneration.current; setTargets([]); break;
@@ -393,8 +435,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         case "toggleZoom": if (video || remotePhoto) break; zoomAnchor.current = null; setZoom(zoomRef.current === null ? 1 : null); break;
         case "step": {
           if (compareOn && cv && subject) {
-            // Compare steps through the suggested rejects, not every photo
-            const to = rejectStep(cv.rejects, subject, action.by);
+            // Compare steps through all frames in the set / stop strip
+            const to = stepAllFrames(cv.strip, subject, action.by);
             if (to) { direction.current = action.by; setPhoto(to.imgid); }
             break;
           }
@@ -451,14 +493,24 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const to = e.key === "]" ? w?.next : e.key === "[" ? w?.prev : undefined;
       if (to != null) { e.preventDefault(); e.stopImmediatePropagation(); direction.current = e.key === "]" ? 1 : -1; setPhoto(to); return; }
       const d = reviewDecision();
+      const advanceReview = () => {
+        const step = autoAdvanceStep({
+          on: autoAdvance, repeat: false, remote: remotePhoto, compare: compareOn,
+          images, strip: cv?.strip, photo, direction: direction.current,
+        });
+        if (step.photo !== null) setPhoto(step.photo);
+        else if (step.reviewNext) void reviewedNext();
+      };
       if (letterOf(e) === "k" && d && reviewing) {
         e.preventDefault(); e.stopImmediatePropagation();
         if (d.status !== "keep") decideCull(d, "keep");
+        advanceReview();
         return;
       }
       if (letterOf(e) !== "b" || !d || !reviewing) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (!(d.best && d.status === "keep" || d.group === null)) void overrideDecision(d, "keep", true, onCullChanges).catch((err) => setError(String(err)));
+      if (d.group !== null) advanceReview();
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -739,22 +791,30 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   }} />;
   const lightboxActions = current && (
     <div className="culling-actions">
-      {cv && <SegmentedControl
-        size="small"
-        className="lbc-switch"
-        label={t("cull.lightbox.view")}
-        value={lbView}
-        onChange={(v) => setLbView(v as LightboxView)}
-        options={(["single", "compare"] as const).map((v) => ({
-          value: v,
-          label: t(`cull.lightbox.${v}`),
-        }))}
-      />}
+      {cv && <div className="lbc-splits" title={t("cull.lightbox.splitsHint")}>
+        <span className="lbc-splits-label">{t("cull.lightbox.splits")}</span>
+        <input type="range" min={MIN_SPLITS} max={MAX_SPLITS} step={1} value={splits}
+          aria-label={t("cull.lightbox.splits")}
+          aria-valuetext={t("cull.lightbox.splitsValue", { n: splits })}
+          onPointerDown={(e) => {
+            const el = e.currentTarget;
+            const release = () => {
+              el.blur();
+              window.removeEventListener("pointerup", release);
+              window.removeEventListener("pointercancel", release);
+            };
+            window.addEventListener("pointerup", release);
+            window.addEventListener("pointercancel", release);
+          }}
+          onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); }}
+          onChange={(e) => setSplits(Number(e.currentTarget.value))} />
+        <span className="lbc-splits-count" aria-hidden="true">{formatNumber(splits)}</span>
+      </div>}
       {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
         aria-label={t("library.culling.cameraPreviews")}
         title={t("library.culling.cameraPreviewsHint")}
         onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
-      {!remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={autoAdvance}
+      {!remotePhoto && <button type="button" className="tool" aria-pressed={autoAdvance}
         aria-label={t("library.culling.autoAdvance")}
         title={t("library.culling.autoAdvanceHint")}
         onClick={() => setAutoAdvance(!autoAdvance)}><SkipForward size={16} aria-hidden="true" /></button>}
@@ -766,16 +826,22 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         aria-expanded={inspectorOpen} aria-label={t(inspectorOpen ? "cull.inspector.collapse" : "cull.inspector.expand")}
         title={t(inspectorOpen ? "cull.inspector.collapse" : "cull.inspector.expand")}
         onClick={() => setInspectorOpen(!inspectorOpen)}><CircleHelp size={18} aria-hidden="true" /></button>}
+      <button type="button" className="tool" aria-pressed={lbFullscreen}
+        aria-label={t(lbFullscreen ? "library.culling.exitFullscreen" : "library.culling.fullscreen")}
+        title={t(lbFullscreen ? "library.culling.exitFullscreen" : "library.culling.fullscreen")}
+        onClick={() => setLbFullscreen(!lbFullscreen)}>
+        {lbFullscreen ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+      </button>
       <button type="button" className="tool" aria-label={t("library.culling.close")}
         title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
     </div>
   );
   const shared = lists.length === targets.length ? (lists[0] ?? []).filter(k => lists.every(l => l.includes(k))) : [];
   return <>
-    {head && current && <div className="modal-backdrop culling-backdrop"
+    {head && current && <div className={`modal-backdrop culling-backdrop${lbFullscreen ? " culling-fullscreen" : ""}`}
       onClick={e => { if (e.target === e.currentTarget) setPhoto(null); }} role="dialog" aria-modal="true" aria-label={t("library.culling.preview")}>
       {([-1, 1] as const).map(dir => {
-        const next = images[images.indexOf(head) + dir];
+        const next = compareOn && cv && subject ? stepAllFrames(cv.strip, subject, dir) : images[images.indexOf(head) + dir];
         return <button key={dir} className={`culling-arrow ${dir < 0 ? "previous" : "next"}`}
           style={dir < 0 ? { left: `max(4px, calc(50% - ${fitted.width / 2 + 40}px))` }
             : { right: `max(4px, calc(50% - ${fitted.width / 2 + 40}px))` }}
@@ -785,7 +851,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       })}
       {/* a plain wrapper (display: contents) unless a cull is reviewed, so the lightbox keeps its place either way */}
       <div className={`culling-body${reviewing ? " reviewing" : ""}`} style={reviewing ? fitted : undefined}>
-      <div className="culling-lightbox" style={reviewing ? undefined : fitted}>
+      <div className={`culling-lightbox${lbFullscreen ? " culling-fullscreen" : ""}`} style={reviewing ? undefined : fitted}>
         {!compareOn && <div className="culling-toolbar">
           <div className="culling-photo-info">
             {filePicker(head, "culling-filename")}

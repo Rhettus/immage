@@ -14,7 +14,7 @@ registerHooks({
     return next(spec, ctx);
   },
 });
-const { compareView, nearestKept, paneSize, rejectStep, parseLightboxView } = await import('../app/src/cullLightbox.ts');
+const { compareGrid, compareView, nearestKept, paneSize, parseLightboxSplits, rejectStep, stepAllFrames } = await import('../app/src/cullLightbox.ts');
 const { decisionKey } = await import('../app/src/cullModel.ts');
 
 const d = (path, o = {}) => ({ path, version: 0, status: 'keep', group: null, best: false, reason: 'unique', ...o });
@@ -80,8 +80,59 @@ test('a single keeper or a photo without a decision has no Compare view', () => 
   assert.equal(compareView(k, [k], [k], plan()), null);
 });
 
-test('the remembered view defaults to Single', () => {
-  assert.deepEqual([parseLightboxView(null), parseLightboxView('single'), parseLightboxView('x')], ['compare', 'single', 'compare']);
+test('the remembered splits migrate legacy names, clamp 1..6, and default to 2', () => {
+  assert.deepEqual(
+    [null, 'single', 'compare', '1', '3', '6', '0', '9', 'x'].map(parseLightboxSplits),
+    [2, 1, 2, 1, 3, 6, 1, 6, 2],
+  );
+});
+
+test('compareGrid chooses columns and rows for 1 to 6 panes', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(compareGrid), [
+    { cols: 1, rows: 1 },
+    { cols: 2, rows: 1 },
+    { cols: 3, rows: 1 },
+    { cols: 2, rows: 2 },
+    { cols: 3, rows: 2 },
+    { cols: 3, rows: 2 },
+  ]);
+});
+
+test('duplicate set panes anchor Best in pane 0 and page remaining frames in windows of splits - 1', () => {
+  const f = [1, 2, 3, 4, 5, 6].map((n) => img(n, `f${n}`));
+  const p = plan(
+    d('f1', { group: 1, best: true }),
+    d('f2', { group: 1, status: 'reject', reason: 'duplicate' }),
+    d('f3', { group: 1 }),
+    d('f4', { group: 1, status: 'reject', reason: 'duplicate' }),
+    d('f5', { group: 1, status: 'reject', reason: 'duplicate' }),
+    d('f6', { group: 1, status: 'reject', reason: 'duplicate' }),
+  );
+  // splits = 3 => pageSize = 2: [best, o0, o1], [best, o2, o3], [best, o4]
+  assert.deepEqual(compareView(f[0], f, f, p, 3).panes.map((x) => x.imgid), [1, 2, 3]);
+  assert.deepEqual(compareView(f[2], f, f, p, 3).panes.map((x) => x.imgid), [1, 2, 3]);
+  assert.deepEqual(compareView(f[3], f, f, p, 3).panes.map((x) => x.imgid), [1, 4, 5]);
+  assert.deepEqual(compareView(f[5], f, f, p, 3).panes.map((x) => x.imgid), [1, 6]);
+  // small sets do not pad with empty boxes
+  assert.deepEqual(compareView(a, [a, e, b], [a, e, b], set, 6).panes.map((x) => x.imgid), [1, 4, 2]);
+});
+
+test('blur stop keeps nearestKept at 2 splits and pages blurry frames at 3+ splits', () => {
+  const b = [10, 11, 12, 13, 14].map((n) => img(n, `b${n}`, `2026:01:01 10:00:${n}`));
+  const k = img(20, 'k', '2026:01:01 10:00:00');
+  const p = plan(...b.map((x) => d(x.path, { status: 'reject', reason: 'blurry' })), d('k'));
+  assert.deepEqual(compareView(b[0], b, [k, ...b], p, 2).panes.map((x) => x.imgid), [10, 20]);
+  assert.deepEqual(compareView(b[1], b, [k, ...b], p, 3).panes.map((x) => x.imgid), [10, 11, 12]);
+  assert.deepEqual(compareView(b[4], b, [k, ...b], p, 3).panes.map((x) => x.imgid), [13, 14]);
+});
+
+test('stepAllFrames walks every frame in strip order and stops at the ends', () => {
+  const strip = [a, e, b, c];
+  assert.equal(stepAllFrames(strip, a, -1), null);
+  assert.equal(stepAllFrames(strip, a, 1).imgid, 4);
+  assert.equal(stepAllFrames(strip, e, 1).imgid, 2);
+  assert.equal(stepAllFrames(strip, c, 1), null);
+  assert.equal(stepAllFrames(strip, img(99, 'z'), 1), null);
 });
 
 test('paneSize keeps portrait and cropped bitmap aspect ratios even when library dimensions are unrotated landscape', () => {

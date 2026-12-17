@@ -3612,6 +3612,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   padding: 12px;
   box-sizing: border-box;
 }
+.modal-backdrop.culling-backdrop.culling-fullscreen { padding: 0; background: var(--bg, #202020); }
+.culling-lightbox.culling-fullscreen { max-inline-size: 100%; max-block-size: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.culling-backdrop.culling-fullscreen .cull-side { border-radius: 0; border-block: 0; border-inline-end: 0; box-shadow: none; }
+.culling-backdrop.culling-fullscreen .culling-arrow { z-index: 2; }
 .culling-video-viewport { flex: 1; min-height: 0; }
 .culling-video { position: relative; width: 100%; height: 100%; background: #000; }
 .culling-video > video { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -4238,12 +4242,27 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-region-label { position: absolute; inset-block-start: 6px; inset-inline-start: 6px; padding: 0 8px; height: 22px; display: inline-flex; align-items: center;
   border-radius: 6px; background: #101010e0; color: #fff; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 
-/* the lightbox's Compare view (LightboxCompare.tsx): two panes with one zoom, the set's frames, the decision buttons */
-.lbc-switch { flex: none; }
-.lbc-switch button { padding-inline: 10px; }
-.lbc { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; container-type: inline-size; }
-.lbc-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr); align-items: center; gap: 8px; }
-.lbc-header-end { display: flex; align-items: center; gap: 8px; }
+/* the lightbox's Compare view (LightboxCompare.tsx): 2–6 panes with one zoom, the set's frames, per-pane decision buttons */
+.lbc-splits {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  block-size: 28px;
+  padding-inline: 8px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-ctl);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.lbc-splits-label { color: var(--text-2); white-space: nowrap; }
+.lbc-splits input[type="range"] { inline-size: 72px; block-size: 18px; margin: 0; accent-color: var(--accent); }
+.lbc-splits-count { min-inline-size: 1.5ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lbc { flex: 1; min-block-size: 0; display: flex; flex-direction: column; gap: 8px; container-type: inline-size; }
+.lbc-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-inline-size: 0; }
+.lbc-header-info { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-inline-size: 0; }
+.lbc-header-name { color: var(--text); font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
 .culling-stack-file {
   min-inline-size: 0;
   max-inline-size: min(28vw, 28ch);
@@ -4254,21 +4273,40 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   border-radius: 7px;
   font: inherit;
 }
-.lbc-header-end .lbc-name { min-inline-size: 8ch; }
-.lbc-header .culling-actions { flex: none; flex-wrap: nowrap; }
-.lbc-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.lbc-pane-decisions { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.lbc-pane-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-inline-size: 0; }
+.lbc-header .culling-actions { flex: none; flex-wrap: nowrap; align-items: center; }
+.lbc-panes {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--lbc-cols, 2), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--lbc-rows, 1), minmax(0, 1fr));
+  gap: 8px;
+}
+.lbc-pane {
+  margin: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: calc(var(--radius-ctl) + 2px);
+  box-sizing: border-box;
+}
+.lbc-pane.active { border-color: var(--accent); }
+.lbc-pane-head { display: flex; align-items: center; gap: 8px; min-inline-size: 0; flex: none; }
+.lbc-pane-head .culling-stack-file { max-inline-size: 100%; }
+.lbc-pane-controls { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-inline-size: 0; }
 .lbc-pane-controls .cull-decide { flex: 0 1 auto; min-inline-size: 0; flex-wrap: wrap; }
-.lbc-pane { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
-.lbc-view { flex: 1; min-height: 0; overflow: auto; background: #000; border-radius: var(--radius-ctl); position: relative; }
+.lbc-view { flex: 1; min-block-size: 0; overflow: auto; background: #000; border-radius: var(--radius-ctl); position: relative; }
 /* centred while it fits, scrollable to every edge once it does not (grid centring would clip the start) */
-.lbc-fill { min-width: 100%; min-height: 100%; width: max-content; height: max-content; display: grid; place-items: center; }
-.lbc-frame { position: relative; display: grid; width: max-content; height: max-content; }
-.lbc-frame canvas { max-width: none; flex-shrink: 0; }
+.lbc-fill { min-inline-size: 100%; min-block-size: 100%; inline-size: max-content; block-size: max-content; display: grid; place-items: center; }
+.lbc-frame { position: relative; display: grid; inline-size: max-content; block-size: max-content; }
+.lbc-frame canvas { max-inline-size: none; flex-shrink: 0; }
 .lbc-empty { margin: 0; padding: 12px; color: var(--text-2); font-size: var(--fs-small); text-align: center; }
-.lbc-meta { margin-inline-start: auto; font-size: var(--fs-micro); color: var(--text-2); }
-.lbc-name { color: var(--text); font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lbc-meta { margin-inline-start: auto; flex: none; font-size: var(--fs-micro); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lbc-name { color: var(--text); font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
 .lbc-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding-block: 2px; }
 .lbc-frame-btn { position: relative; flex: none; width: 76px; height: 54px; padding: 0; background: var(--inset); border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; }
 .lbc-frame-btn.on { border-color: var(--accent); }

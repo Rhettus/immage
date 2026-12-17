@@ -59,6 +59,32 @@ export function mapAnchor(anchor: Anchor, off: Pt, from: Pane): Anchor {
   return { ...anchor, ix: clamp01(anchor.ix + k * off.x), iy: clamp01(anchor.iy + k * off.y) };
 }
 
+// N-pane helpers: each pane i stores its offset relative to pane 0 (offsets[0] = NO_OFFSET)
+export function mapAnchorBetween(anchor: Anchor, fromOffset: Pt, toOffset: Pt): Anchor {
+  return {
+    ...anchor,
+    ix: clamp01(anchor.ix + (toOffset.x - fromOffset.x)),
+    iy: clamp01(anchor.iy + (toOffset.y - fromOffset.y)),
+  };
+}
+
+export function followOffset(center: Pt, fromOffset: Pt, toOffset: Pt): Pt {
+  return clampPt({ x: center.x + (toOffset.x - fromOffset.x), y: center.y + (toOffset.y - fromOffset.y) });
+}
+
+export function updateSoloOffset(offsets: readonly Pt[], soloIndex: number, oldCenter: Pt, newCenter: Pt): Pt[] {
+  const dx = newCenter.x - oldCenter.x, dy = newCenter.y - oldCenter.y;
+  if (soloIndex === 0) {
+    return offsets.map((o, i) => (i === 0 ? NO_OFFSET : { x: o.x - dx, y: o.y - dy }));
+  }
+  return offsets.map((o, i) => (i === soloIndex ? { x: o.x + dx, y: o.y + dy } : o));
+}
+
+export function computeOffsetsFromCenters(centers: readonly Pt[]): Pt[] {
+  const c0 = centers[0] ?? { x: 0.5, y: 0.5 };
+  return centers.map((c, i) => (i === 0 ? NO_OFFSET : { x: c.x - c0.x, y: c.y - c0.y }));
+}
+
 // Fit of a photo of `s` pixels in a pane of `w` x `h` device pixels less `margin`, as device pixels per photo pixel;
 // never past 100% or the drawn bitmap's own pixels (`bw` wide), so a preview is not upscaled
 export function fitScaleOf(w: number, h: number, margin: number, s: { w: number; h: number; bw?: number }): number {

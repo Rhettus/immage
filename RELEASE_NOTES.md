@@ -30,8 +30,16 @@ Improvements
   and stays untouched unless you type in it. **Apply to selected** is gone. Thanks to @cjoliprsf (#144).
 - **Culling:** A new **Auto advance** button in the culling preview moves to
   the next photo after a rating, color label, pick or reject key. It follows
-  the last arrow direction, stays on the last photo, and is off until you turn
-  it on.
+  the last arrow direction, stays on the last photo in Single view, and is off
+  until you turn it on. In Auto Cull Compare mode, it also steps through every
+  frame in the set after **K**, **X**, or **B**, and marks the set reviewed and
+  opens the next set when reaching the end.
+- **Auto Cull:** The culling lightbox's **Single / Compare** switch is now a
+  **Splits** slider from **1** (Single view) to **6** panes side by side. In
+  look-alike sets, the **Best** frame stays anchored in the first pane while
+  remaining frames page beside or below it; click any pane or use the arrow keys
+  to make a photo active, and use the new **Full screen** button in the
+  lightbox toolbar to fill the screen.
 - **Transform:** A new **Shear** slider in **Manual** slants the photo sideways,
   to fix a skewed scan or a facade that still leans after keystone
   correction. It is also in Crop's Transform controls and in Advanced mode's

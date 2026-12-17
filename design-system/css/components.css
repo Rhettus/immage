@@ -1044,17 +1044,24 @@ label.om-exposure-row { cursor: pointer; }
 .om-live-grid line { stroke: #fff; stroke-opacity: 0.7; stroke-width: 1; vector-effect: non-scaling-stroke; }
 
 /* Auto Cull Compare in Culling Preview */
-.cull-compare-demo .lbc-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr); align-items: center; gap: 8px; padding-block: 6px; }
+.cull-compare-demo .lbc-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 6px; }
+.cull-compare-demo .lbc-header-info { display: flex; align-items: baseline; gap: 8px; min-inline-size: 0; }
+.cull-compare-demo .lbc-header-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cull-compare-demo .lbc-splits { display: inline-flex; align-items: center; gap: 6px; padding-inline: 8px; block-size: 28px; background: var(--inset); border: 1px solid var(--border); border-radius: var(--radius-ctl); font-size: .85em; }
+.cull-compare-demo .lbc-splits input[type="range"] { inline-size: 64px; }
+.cull-compare-demo .lbc-splits-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cull-compare-demo .culling-stack-file { justify-self: start; max-inline-size: 100%; }
-.cull-compare-demo .lbc-header-end, .cull-compare-demo .culling-actions,
+.cull-compare-demo .culling-actions,
 .cull-compare-demo .lbc-nav, .cull-compare-demo .lbc-review { display: flex; align-items: center; gap: 8px; }
 .cull-compare-demo .culling-actions { margin-inline-start: auto; }
-.cull-compare-demo .lbc-panes, .cull-compare-demo .lbc-pane-decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cull-compare-demo .lbc-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cull-compare-demo .lbc-pane { margin: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 6px; }
+.cull-compare-demo .lbc-pane.active { border-color: var(--accent); }
+.cull-compare-demo .lbc-pane-head { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
 .cull-compare-demo .lbc-pane-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 4px; }
 .cull-compare-demo .btn.best[aria-pressed="true"] { background: #f2b01e; color: #1a1300; border-color: transparent; }
 .cull-compare-demo .btn.reject[aria-pressed="true"] { background: #c42b31; color: #fff; border-color: transparent; }
 .cull-compare-demo .lbc-meta { margin-inline-start: auto; color: var(--text-2); font-size: .85em; }
-.cull-compare-demo .lbc-pane { margin: 0; }
 .cull-compare-demo .lbc-name { font-weight: 600; }
 .cull-compare-demo .photo-fake { height: auto; aspect-ratio: 3 / 2; }
 .cull-compare-demo .lbc-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding-block: 8px; }

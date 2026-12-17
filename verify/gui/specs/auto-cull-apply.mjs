@@ -8,7 +8,7 @@ import { until } from '../support/webdriver.mjs';
 import { click, inspect } from '../support/controls.mjs';
 import { choose } from '../support/scenario.mjs';
 import { dismissTour } from './smoke.mjs';
-import { SHARP, SOFT, allTiles, arrange, clickTile, closeLightbox, openCulling, openLightbox, run, tile } from './auto-cull.mjs';
+import { SHARP, SOFT, allTiles, arrange, clickTile, closeLightbox, openCulling, openLightbox, run, setSplits, tile } from './auto-cull.mjs';
 
 const NAMES = [...SHARP, ...SOFT];
 // RAW+JPEG pairs (the runner copies a corpus RAW with a .JPG twin): one stack tile each, the RAW its cover
@@ -64,19 +64,21 @@ async function rateStackJpeg(t, stem, hasDenoise = false) {
 async function compareStackSelector(t) {
   await clickTile(t, STARRED_PAIRS[0]);
   await t.driver.keys('f');
-  await until(() => t.driver.observe(s => !!document.querySelector(s), `${PREVIEW} .lbc-switch`),
-    'the starred stack has a Single/Compare switch');
-  const compare = `${PREVIEW} .lbc-switch button:last-child`;
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', compare)) await click(t, compare);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), `${PREVIEW} .lbc-splits input[type="range"]`),
+    'the starred stack has a Splits slider');
+  if (await t.driver.observe(s => Number(document.querySelector(s)?.value) < 2, `${PREVIEW} .lbc-splits input[type="range"]`)) {
+    await setSplits(t, 2);
+  }
   await until(() => t.driver.observe(s => !!document.querySelector(s), `${PREVIEW} .lbc-pane`),
     'the starred stack opens in Compare');
   const options = await t.driver.observe(s => [...document.querySelectorAll(s)]
-    .map(select => [...select.options].map(option => option.label)), `${PREVIEW} .lbc-header select.culling-stack-file`);
+    .map(select => [...select.options].map(option => option.label)), `${PREVIEW} .lbc-pane select.culling-stack-file`);
   assert(options.some(labels => labels.includes(`${STARRED_PAIRS[0]}.JPG`) && labels.includes(STACK_DENOISE)),
     `a Compare pane lists the starred stack JPEG and denoise DNG: ${JSON.stringify(options)}`);
   await t.evidence('auto-cull-apply-compare-stack-selector');
-  const single = `${PREVIEW} .lbc-switch button:first-child`;
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', single)) await click(t, single);
+  if (await t.driver.observe(s => document.querySelector(s)?.value !== '1', `${PREVIEW} .lbc-splits input[type="range"]`)) {
+    await setSplits(t, 1);
+  }
   await until(() => t.driver.observe((pane, filename) => !document.querySelector(pane)
     && !!document.querySelector(filename), `${PREVIEW} .lbc-pane`, `${PREVIEW} .culling-filename`), 'Single view is selected for review keys');
   await closeLightbox(t, 'Compare stack selector');

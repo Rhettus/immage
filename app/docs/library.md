@@ -865,28 +865,34 @@ The review bar above the grid shows where you are and what to do next.
    count, when it appears, lists notes about the run. Nothing changes on your
    photos until you apply.
 2. Select **Start review**. The culling lightbox opens in **Compare** on the
-   first set. The set's Best frame is on the left and a suggested reject is on
-   the right. When the set has no suggested rejects, another photo of the set
-   is on the right, marked **Keep**.
-3. Choose **Keep**, **Reject**, or **Make best** for the photo on the right.
-   Press **K**, **X**, or **B** instead if you prefer. Step through the
-   suggested rejects with the arrow keys.
+   first set (2 splits by default). Drag the **Splits** slider in the top-right
+   toolbar from **1** (Single view) up to **6** to view up to six photos side
+   by side. In a set, the **Best** frame stays in the first pane and the other
+   frames page beside or below it.
+3. Click any pane (or step through every frame of the set with the left and right
+   arrow keys) to make that photo active; the active pane has a highlighted
+   border. Click the active pane to toggle Fit and **100%** zoom, or use
+   **Keep**, **Reject**, or **Make best** (**K**, **X**, or **B**) on any
+   pane. The keyboard shortcuts and inspector act on the active photo.
+   Select **Full screen** in the top-right toolbar to expand the lightbox to
+   fill the screen.
 4. Select **Reviewed →** (**Ctrl+Enter**, or **Cmd+Enter** on Mac) to mark
    the set as checked and open the next set that is not checked.
 5. If Auto Cull rejected photos for blur that are not in any set, the last
-   stop is **Blurry photos**. Step through them with the arrow keys and
-   choose **Keep** or **Reject** for each. Select **Reject all blurry** to
-   reject every one at once. Select **Checked, back to grid** to mark the stop
-   checked and close the lightbox. Without blurry photos, the lightbox closes
-   after the last set.
+   stop is **Blurry photos**. At **2** splits, the active blurry photo sits
+   beside the nearest kept frame; at **3** to **6** splits, blurry photos page
+   together. Step through them with the arrow keys and choose **Keep** or
+   **Reject** for each. Select **Reject all blurry** to reject every one at
+   once. Select **Checked, back to grid** to mark the stop checked and close
+   the lightbox. Without blurry photos, the lightbox closes after the last set.
 6. When every set and the blurry photos are checked, the bar shows the photos to reject and to keep. Select **Apply…**. The dialog lists the flags Apply will set. Choose the
    rating and color for highlights, then select **Apply**.
 
-In Compare, both photos zoom and pan together, as in the editor's Compare
+In Compare, all displayed panes zoom and pan together, as in the editor's Compare
 (see [Compare two photos up close](workspace.md#compare-two-photos-up-close)).
-To line up a subject that moved between the two shots, hold **Shift** and
-drag with the middle mouse button on one photo. See
-[Line up a subject that moved](workspace.md#line-up-a-subject-that-moved).
+To line up a subject that moved between shots, hold **Shift** and
+drag with the middle mouse button (or hold **Shift + Space** and drag) on one
+pane. See [Line up a subject that moved](workspace.md#line-up-a-subject-that-moved).
 
 The segments in the bar, and in the lightbox, show one set each. The wider
 last segment, when there is one, is **Blurry photos**. A filled segment is a
@@ -1068,8 +1074,11 @@ the next set, as the arrow keys do. A rating key moves on even when the photo
 already has that rating, so you can confirm a rating and continue. Clicking
 the stars or the reject button does not move on, and neither does holding a
 key down.
-Auto advance does nothing in **Compare**, which keeps its own steps. It is off
-until you turn it on, and Immage remembers your choice.
+In **Compare**, Auto advance also steps through every frame in the set or blurry
+stop after **K**, **X**, **B**, a rating, a color label, or **P**. After the
+last frame going forward, it marks the set **Reviewed** and opens the next
+unreviewed set. Auto advance is off until you turn it on, and Immage remembers
+your choice.
 
 The existing grid thumbnail appears immediately at Fit size while a larger preview loads,
 so sharper pixels do not make the photo grow. Nearby screen previews stay in memory
