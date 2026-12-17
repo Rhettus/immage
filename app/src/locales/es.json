@@ -4590,6 +4590,8 @@
   "fields.panel.advancedEditsHint": "Ediciones hechas en modo avanzado que estos controles deslizantes no pueden mostrar",
   "fields.panel.advancedEdit": "{count} edición avanzada aquí sigue aplicándose. Modo de edición…",
   "fields.panel.advancedEdits": "{count} ediciones avanzadas aquí siguen aplicándose. Modo de edición…",
+  "fields.agx.pickPivot": "Elegir la exposición del punto de giro",
+  "fields.agx.pickPivotAndOutput": "Elegir el punto de giro e igualar el brillo",
   "fields.advanced.technical": "Técnico",
   "fields.advanced.search": "Buscar módulos",
   "fields.advanced.openPhoto": "Abre una foto para añadir módulos",

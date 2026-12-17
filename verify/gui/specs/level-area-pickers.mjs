@@ -5,16 +5,16 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo } from '../support/cards.mjs';
 
-async function setLevel(t, card, field, value) {
+async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
-  await until(async () => (await readout(t, card, field))?.shown === value, `${field} set to ${value}`);
+  await until(async () => (await readout(t, card, field))?.shown === shown, `${field} set to ${shown}`);
   await settledPhoto(t);
 }
 
-async function pickLevel(t, card, field, previous) {
-  await setLevel(t, card, field, previous);
+async function pickLevel(t, card, field, value, previous = value) {
+  await setLevel(t, card, field, value, previous);
   await click(t, `${card} [data-control-id="adv:pick-${field}"]`);
   const viewer = await reveal(t, 'main.viewer.picking');
   await t.driver.drag({ x: viewer.x - 38, y: viewer.y - 22 }, { x: viewer.x + 38, y: viewer.y + 22 });
@@ -46,6 +46,22 @@ export async function levelAreaPickers(t) {
     await pickLevel(t, agx.sel, 'range_black_relative_ev', -19);
     await pickLevel(t, agx.sel, 'range_white_relative_ev', 9);
     await autoLevels(t, agx.sel, 'agx-auto', 'range_white_relative_ev', 9);
+
+    const pivotOutput = (await readout(t, agx.sel, 'curve_pivot_y_linear_output'))?.shown;
+    assert(Number.isFinite(pivotOutput), 'The pivot output readout is available');
+    await pickLevel(t, agx.sel, 'curve_pivot_x', 0.1);
+    assert.equal((await readout(t, agx.sel, 'curve_pivot_y_linear_output'))?.shown, pivotOutput,
+      'Picking the input pivot leaves the target output alone');
+    await setLevel(t, agx.sel, 'curve_pivot_x', 0.1);
+    await pickLevel(t, agx.sel, 'curve_pivot_y_linear_output', 0.85, 85);
+    assert.notEqual((await readout(t, agx.sel, 'curve_pivot_x'))?.shown, 0.1,
+      'Picking the pivot output also moves the input pivot');
+    await undoRedo(t, 'undo');
+    await until(async () =>
+      (await readout(t, agx.sel, 'curve_pivot_x'))?.shown === 0.1 &&
+      (await readout(t, agx.sel, 'curve_pivot_y_linear_output'))?.shown === 85,
+    'Undo restores both pivot values together');
+    await settledPhoto(t);
 
     const profile = await openCard(t, 'technical', 'profile_gamma');
     await turnOn(t, profile.sel);

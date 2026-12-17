@@ -163,8 +163,8 @@ pub(crate) async fn agx_auto_instance(state: State<'_, AppState>, imgid: i64, pr
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn agx_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
-                            name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<AgxAutoReply, String> {
-    let req = json!({ "cmd": "agx_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+                            name: String, pivot: bool, area: [serde_json::Number; 4], epoch: u64) -> Result<AgxAutoReply, String> {
+    let req = json!({ "cmd": "agx_pick", "imgid": imgid, "priority": priority, "name": name, "pivot": pivot, "box": area });
     state.request_in_epoch("agx_pick", req, Some(epoch), |reply|
         serde_json::from_value(reply).map_err(|e| format!("agx_pick: unexpected reply: {e}")))
 }

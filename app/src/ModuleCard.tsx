@@ -39,6 +39,8 @@ import { fieldText } from "./fieldText";
 const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   range_black_relative_ev: "darktable.pick.the.black.point.8e5d1fc7f2",
   range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
+  curve_pivot_x: "fields.agx.pickPivot",
+  curve_pivot_y_linear_output: "fields.agx.pickPivotAndOutput",
   grey_point: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
   shadows_range: "darktable.pick.black.point.from.image.e93035c094",
   dynamic_range: "darktable.pick.white.point.from.image.6b8c1bd408",

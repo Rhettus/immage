@@ -4329,6 +4329,8 @@
   "fields.panel.advancedEditsHint": "Modifiche fatte in modalità Avanzata che questi cursori non possono mostrare",
   "fields.panel.advancedEdit": "{count} modifica avanzata qui continua a essere applicata. Modalità modifica…",
   "fields.panel.advancedEdits": "{count} modifiche avanzate qui continuano a essere applicate. Modalità modifica…",
+  "fields.agx.pickPivot": "Scegli l’esposizione del fulcro",
+  "fields.agx.pickPivotAndOutput": "Scegli il fulcro e mantieni la luminosità",
   "fields.advanced.technical": "Tecnico",
   "fields.advanced.search": "Cerca moduli",
   "fields.advanced.openPhoto": "Apri una foto per aggiungere moduli",

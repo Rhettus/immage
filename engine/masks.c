@@ -4384,7 +4384,7 @@ static gboolean _default_picker_box(const _working_t *w, const dt_iop_module_t *
 // over darktable's default picker box, 2% in from each edge (lib.c,
 // dt_lib_colorpicker_reset_box_area), denoised as its picker asks, and
 // the darkest and brightest channel as black and white relative exposure
-gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], gboolean pivot, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *agx = target ? target : session_module("agx", err);
   if(!agx) return FALSE;
@@ -4407,6 +4407,21 @@ gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], JsonBuilde
   }
   lib_colorpicker_stats pick;
   dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  if(pivot)
+  {
+    gboolean (*pick_pivot)(const dt_iop_module_t *, dt_aligned_pixel_t,
+                           const dt_iop_order_iccprofile_info_t *, float *, float *) = NULL;
+    const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+    float x, y;
+    if(!agx->so->module || !g_module_symbol(agx->so->module, "immage_agx_pick_pivot", (gpointer *)&pick_pivot)
+       || !pick_pivot(agx, pick[DT_PICK_MEAN], profile, &x, &y))
+    {
+      *err = g_strdup("AgX could not calculate the pivot");
+      return FALSE;
+    }
+    masks_add_num(b, "pivot_x", x);
+    masks_add_num(b, "pivot_y", y);
+  }
   const float black = fminf(pick[DT_PICK_MIN][0], fminf(pick[DT_PICK_MIN][1], pick[DT_PICK_MIN][2]));
   const float white = fmaxf(pick[DT_PICK_MAX][0], fmaxf(pick[DT_PICK_MAX][1], pick[DT_PICK_MAX][2]));
   // agx.c's _epsilon

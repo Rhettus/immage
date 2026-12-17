@@ -4602,6 +4602,8 @@
   "fields.panel.advancedEditsHint": "これらのスライダーでは表示できない詳細（アドバンスト）モードでの編集",
   "fields.panel.advancedEdit": "ここにある {count} 件の詳細編集がレンダリングを継続します。編集モード…",
   "fields.panel.advancedEdits": "ここにある {count} 件の詳細編集がレンダリングを継続します。編集モード…",
+  "fields.agx.pickPivot": "ピボットの露出を取得",
+  "fields.agx.pickPivotAndOutput": "ピボットを取得して明るさを合わせる",
   "fields.advanced.technical": "テクニカル",
   "fields.advanced.search": "モジュールを検索",
   "fields.advanced.openPhoto": "写真を開いてモジュールを追加",

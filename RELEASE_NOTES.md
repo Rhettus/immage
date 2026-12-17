@@ -28,7 +28,8 @@ Improvements
   **Brightness** curve in **HSL / Color** or **B&W**.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
   black relative exposures together, or pick a dark or bright area to set
-  either exposure individually.
+  either exposure individually. Pick a photo area to set the curve pivot
+  with or without matching the current curve’s brightness.
 - **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
   merge point on an existing Retouch edit while keeping its shapes.
 - **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**

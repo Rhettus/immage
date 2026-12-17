@@ -545,7 +545,7 @@ void masks_to_working(const _working_t *w, float *pts, const size_t n);
 void masks_blend_values(const _working_t *w, const float *rgb_in, float *Y, dt_aligned_pixel_t JzCzhz);
 gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage_t stage, JsonBuilder *b,
                       char **err);
-gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
+gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], gboolean pivot, JsonBuilder *b, char **err);
 gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBuilder *b, char **err);
 gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
                                  JsonBuilder *b, char **err);

@@ -134,7 +134,7 @@ export const commands = {
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
-	agxPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_pick", { imgid, priority, name, area, epoch }),
+	agxPick: (imgid: number, priority: number, name: string, pivot: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_pick", { imgid, priority, name, pivot, area, epoch }),
 	toneequalAuto: (imgid: number, priority: number, name: string, action: string, epoch: number) => __TAURI_INVOKE<number>("toneequal_auto", { imgid, priority, name, action, epoch }),
 	profilegammaAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ProfilegammaAutoReply>("profilegamma_auto", { imgid, priority, name, epoch }),
 	profilegammaPick: (imgid: number, priority: number, name: string, field: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("profilegamma_pick", { imgid, priority, name, field, area, epoch }),
@@ -483,6 +483,8 @@ export type AcceleratorPart = {
 export type AgxAutoReply = {
 	black_ev: number,
 	white_ev: number,
+	pivot_x?: number | null,
+	pivot_y?: number | null,
 };
 
 export type AgxPresetsReply = {

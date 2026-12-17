@@ -771,10 +771,16 @@ export class Session {
     return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
   }
 
-  agxPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (value: number) => void) {
-    this.pickModuleArea(async (area, epoch) => {
-      const reply = await commands.agxPick(this.imgid, instance.priority, instance.name, area, epoch);
-      return field === "range_black_relative_ev" ? reply.black_ev : reply.white_ev;
+  agxPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    const pickOutput = field === "curve_pivot_y_linear_output";
+    const pivot = pickOutput || field === "curve_pivot_x";
+    this.pickModuleArea(async (area, epoch): Promise<Params | null> => {
+      const reply = await commands.agxPick(this.imgid, instance.priority, instance.name, pivot, area, epoch);
+      if (!pivot) return { [field]: field === "range_black_relative_ev" ? reply.black_ev : reply.white_ev };
+      if (reply.pivot_x == null || (pickOutput && reply.pivot_y == null)) return null;
+      return pickOutput && reply.pivot_y != null
+        ? { curve_pivot_x: reply.pivot_x, curve_pivot_y_linear_output: reply.pivot_y }
+        : { curve_pivot_x: reply.pivot_x };
     }, apply);
   }
 
@@ -788,7 +794,7 @@ export class Session {
       commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
   }
 
-  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number) => Promise<T>,
+  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number) => Promise<T | null>,
                             apply: (value: T) => void) {
     const epoch = this.readoutEpoch(), activity = this.pipeActivity;
     if (epoch === null || this.dead || this.viewing) return;

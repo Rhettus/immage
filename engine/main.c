@@ -1169,9 +1169,9 @@ static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err
 
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, NULL, b, err);
+  if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, NULL, FALSE, b, err);
   dt_iop_module_t *target = _auto_target(req, "agx", err);
-  return target && masks_agx_auto(target, NULL, b, err);
+  return target && masks_agx_auto(target, NULL, FALSE, b, err);
 }
 
 static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
@@ -1220,7 +1220,8 @@ static gboolean _cmd_agx_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "agx", err);
   float area[4];
-  return target && _read_picker_area(req, area, err) && masks_agx_auto(target, area, b, err);
+  return target && _read_picker_area(req, area, err) && masks_agx_auto(
+    target, area, json_object_get_boolean_member_with_default(req, "pivot", FALSE), b, err);
 }
 
 static gboolean _cmd_profilegamma_auto(JsonObject *req, JsonBuilder *b, char **err)

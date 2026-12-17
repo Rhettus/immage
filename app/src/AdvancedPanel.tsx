@@ -494,13 +494,15 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
                 onLevelPick={i.op === "profile_gamma" || i.op === "agx" ? (field) => {
-                  const apply = (value: number) => {
+                  const apply = (picked: Record<string, number>) => {
                     const { sensorWidth: width, sensorHeight: height } = session!.context;
-                    const edit = editOf(layout, field, value, state.params, { width, height });
+                    const edit = Object.keys(picked).length === 1
+                      ? editOf(layout, field, picked[field], state.params, { width, height })
+                      : picked;
                     applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
                   };
                   if (i.op === "agx") session!.agxPick(i, field, apply);
-                  else session!.profilegammaPick(i, field, apply);
+                  else session!.profilegammaPick(i, field, (value) => apply({ [field]: value }));
                 } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
                 onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}

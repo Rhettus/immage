@@ -4329,6 +4329,8 @@
   "fields.panel.advancedEditsHint": "Edições feitas no modo Avançado que estes controles não podem exibir",
   "fields.panel.advancedEdit": "{count} edição avançada aqui continua renderizando. Modo de edição…",
   "fields.panel.advancedEdits": "{count} edições avançadas aqui continuam renderizando. Modo de edição…",
+  "fields.agx.pickPivot": "Escolher a exposição do pivô",
+  "fields.agx.pickPivotAndOutput": "Escolher o pivô e igualar o brilho",
   "fields.advanced.technical": "Técnico",
   "fields.advanced.search": "Pesquisar módulos",
   "fields.advanced.openPhoto": "Abrir uma foto para adicionar módulos",

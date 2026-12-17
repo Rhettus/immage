@@ -246,7 +246,11 @@ Besides exposure, the Basic group has these darktable modules:
     both values together. To set either level on its own, select **Pick the
     black point** or **Pick the white point** and drag over a dark or bright
     area of the photo. The pivot stays at the same exposure when it fits
-    within the new range.
+    within the new range. Under **Basic curve parameters**, select **Pick pivot
+    exposure** and drag over an area to move the pivot to that exposure.
+    Select **Pick pivot and match brightness** to also match the brightness
+    that the current curve gives that exposure. Undo restores both pivot
+    values together.
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
   - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and

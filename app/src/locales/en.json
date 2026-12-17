@@ -4592,6 +4592,8 @@
   "fields.panel.advancedEditsHint": "Edits made in Advanced mode that these sliders cannot show",
   "fields.panel.advancedEdit": "{count} advanced edit here keeps rendering. Editing mode…",
   "fields.panel.advancedEdits": "{count} advanced edits here keep rendering. Editing mode…",
+  "fields.agx.pickPivot": "Pick pivot exposure",
+  "fields.agx.pickPivotAndOutput": "Pick pivot and match brightness",
   "fields.advanced.technical": "Technical",
   "fields.advanced.search": "Search modules",
   "fields.advanced.openPhoto": "Open a photo to add modules",

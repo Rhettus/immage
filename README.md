@@ -108,7 +108,8 @@ Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
 fixed workflow. Advanced mode adds darktable’s own modules, including a Tone
 equalizer curve for tone adjustments and Color equalizer curves for hue,
-saturation and brightness. In Technical, Unbreak input profile can set
+saturation and brightness. AgX can set exposure levels and the curve pivot
+from areas of the photo. In Technical, Unbreak input profile can set
 logarithmic levels from areas of the photo. In Detail, you can adjust wavelet scales on
 existing darktable Retouch edits. Photographers who need every pipeline
 control can continue editing in a compatible version of darktable.

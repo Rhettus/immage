@@ -223,6 +223,10 @@ pub struct SampleReply {
 pub struct AgxAutoReply {
     pub black_ev: Number,
     pub white_ev: Number,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot_x: Option<Number>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot_y: Option<Number>,
 }
 
 #[derive(Serialize, Deserialize, Type)]

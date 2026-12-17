@@ -4592,6 +4592,8 @@
   "fields.panel.advancedEditsHint": "Corrections faites en mode Avancé que ces curseurs ne peuvent pas afficher",
   "fields.panel.advancedEdit": "{count} correction avancée continue d’être appliquée. Mode de retouche…",
   "fields.panel.advancedEdits": "{count} corrections avancées continuent d’être appliquées. Mode de retouche…",
+  "fields.agx.pickPivot": "Prélever l’exposition du pivot",
+  "fields.agx.pickPivotAndOutput": "Prélever le pivot et conserver la luminosité",
   "fields.advanced.technical": "Technique",
   "fields.advanced.search": "Rechercher des modules",
   "fields.advanced.openPhoto": "Ouvrez une photo pour ajouter des modules",

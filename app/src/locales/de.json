@@ -4590,6 +4590,8 @@
   "fields.panel.advancedEditsHint": "Im erweiterten Modus vorgenommene Bearbeitungen, die diese Regler nicht anzeigen können",
   "fields.panel.advancedEdit": "{count} erweiterte Bearbeitung hier bleibt wirksam. Bearbeitungsmodus…",
   "fields.panel.advancedEdits": "{count} erweiterte Bearbeitungen hier bleiben wirksam. Bearbeitungsmodus…",
+  "fields.agx.pickPivot": "Drehpunktbelichtung wählen",
+  "fields.agx.pickPivotAndOutput": "Drehpunkt wählen und Helligkeit abgleichen",
   "fields.advanced.technical": "Technisch",
   "fields.advanced.search": "Module suchen",
   "fields.advanced.openPhoto": "Öffnen Sie ein Foto, um Module hinzuzufügen",

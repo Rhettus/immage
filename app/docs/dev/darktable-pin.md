@@ -20,6 +20,8 @@ check the result.
   libtiff read photos rather than memory-map them, so a network share
   dropping fails a read instead of killing the engine
   (`src/common/exif.cc`, `_open_read`; `src/imageio/imageio_tiff.c`).
+  The AgX module exposes its SDR pivot-picker calculation to the headless
+  engine (`src/iop/agx.c`, `immage_agx_pick_pivot`).
   Folder metadata, the tag check of raw loads
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while

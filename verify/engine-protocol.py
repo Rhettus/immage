@@ -687,6 +687,11 @@ class Run:
         assert sampled['ok'] and all(sampled[field] == first[field] for field in ('black_ev', 'white_ev')), sampled
         area = ask('agx_pick', **identity, box=[.1, .1, .3, .3], label='pick smaller area')
         assert area['ok'] and any(area[field] != sampled[field] for field in ('black_ev', 'white_ev')), area
+        pivot = ask('agx_pick', **identity, pivot=True, box=[.1, .1, .3, .3], label='pick pivot')
+        assert pivot['ok'] and 0 < pivot['pivot_x'] < 1 and 0 < pivot['pivot_y'] < 1, pivot
+        other_pivot = ask('agx_pick', **identity, pivot=True, box=[.7, .7, .9, .9], label='pick another pivot')
+        assert other_pivot['ok'] and other_pivot['pivot_x'] != pivot['pivot_x'], other_pivot
+        assert 'pivot_x' not in area and 'pivot_y' not in area, area
         assert not ask('agx_pick', **identity, box=[1, 0, 0, 1], label='invalid picker rectangle')['ok']
         assert not tune(target, 'wrong AgX name', name='Old name')['ok']
         assert not tune(target, 'wrong AgX photo', imgid=imgid + 1)['ok']

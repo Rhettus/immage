@@ -1912,3 +1912,83 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 
    // Update the GUI stuff
    DT_ENTER_GUI_UPDATE();
+diff --git a/src/iop/agx.c b/src/iop/agx.c
+index afc732a245..efc7900b73 100644
+--- a/src/iop/agx.c
++++ b/src/iop/agx.c
+@@ -1315,31 +1315,37 @@ static void _read_exposure_params_callback(GtkWidget *widget,
+   }
+ }
+
+-// move only the pivot's relative (input) exposure, and recalculate its output based on mid-gray
++// The SDR pivot picked by both darktable and Immage.
++#pragma GCC visibility push(default)
++gboolean immage_agx_pick_pivot(const dt_iop_module_t *self, dt_aligned_pixel_t color,
++                               const dt_iop_order_iccprofile_info_t *profile,
++                               float *x, float *y)
++{
++  const dt_iop_agx_params_t *p = self->params;
++  const float range = p->range_white_relative_ev - p->range_black_relative_ev;
++  if(!profile || !(range > 0.f)) return FALSE;
++  const float luminance = _luminance_from_profile(color, profile);
++  const float ev = CLAMPF(log2f(fmaxf(_epsilon, luminance) / 0.18f),
++                         p->range_black_relative_ev, p->range_white_relative_ev);
++  *x = (ev - p->range_black_relative_ev) / range;
++  if(y)
++  {
++    const tone_mapping_params_t curve = _calculate_tone_mapping_params(p);
++    *y = powf(_apply_curve(*x, &curve), p->curve_gamma);
++  }
++  return isfinite(*x) && (!y || isfinite(*y));
++}
++#pragma GCC visibility pop
++
++// Move the pivot and preserve the previous curve's output at the picked exposure.
+ static void _apply_auto_pivot_xy(dt_iop_module_t *self, const dt_iop_order_iccprofile_info_t *profile)
+ {
+   dt_iop_agx_params_t *p = self->params;
+   const dt_iop_agx_gui_data_t *g = self->gui_data;
+-
+-  // Calculate norm and EV of the picked color
+-  const float picked_input_luminance = _luminance_from_profile(self->picked_color, profile);
+-  const float picked_ev = CLAMPF(log2f(fmaxf(_epsilon, picked_input_luminance) / 0.18f),
+-                                  p->range_black_relative_ev,
+-                                  p->range_white_relative_ev);
+-  const float range = p->range_white_relative_ev - p->range_black_relative_ev;
+-  const float picked_pivot_x = (picked_ev - p->range_black_relative_ev) / range;
+-
+-  // the SDR curve, also with HDR output: pivot target output is an SDR
+-  // value, and the pick must not depend on the display it was made on
+-  const tone_mapping_params_t tone_mapping_params =
+-     _calculate_tone_mapping_params(p);
+-
+-  // see where the target_pivot is currently mapped
+-  const float target_y = _apply_curve(picked_pivot_x, &tone_mapping_params);
+-  // try to avoid changing the brightness of the pivot
+-  const float target_y_linearised = powf(target_y, p->curve_gamma);
+-  p->curve_pivot_y_linear_output = target_y_linearised;
+-  p->curve_pivot_x = picked_pivot_x;
++  float x, y;
++  if(!immage_agx_pick_pivot(self, self->picked_color, profile, &x, &y)) return;
++  p->curve_pivot_x = x;
++  p->curve_pivot_y_linear_output = y;
+
+   DT_ENTER_GUI_UPDATE();
+   dt_bauhaus_slider_set(g->basic_curve_controls.curve_pivot_x,
+@@ -1355,13 +1361,9 @@ static void _apply_auto_pivot_x(dt_iop_module_t *self, const dt_iop_order_iccpro
+   dt_iop_agx_params_t *p = self->params;
+   const dt_iop_agx_gui_data_t *g = self->gui_data;
+
+-  const float picked_input_luminance = _luminance_from_profile(self->picked_color, profile);
+-  const float picked_ev = CLAMPF(log2f(fmaxf(_epsilon, picked_input_luminance) / 0.18f),
+-                                  p->range_black_relative_ev,
+-                                  p->range_white_relative_ev);
+-  const float range = p->range_white_relative_ev - p->range_black_relative_ev;
+-
+-  p->curve_pivot_x = (picked_ev - p->range_black_relative_ev) / range;
++  float x;
++  if(!immage_agx_pick_pivot(self, self->picked_color, profile, &x, NULL)) return;
++  p->curve_pivot_x = x;
+
+   // Update the slider visually
+   DT_ENTER_GUI_UPDATE();

@@ -442,8 +442,8 @@ export const cases = {
     limitation: 'Needs a JPEG fixture. Restores the starting mode in a finally.' },
   'level-area-pickers': {
     liveValidated: true,
-    verification: 'Passed on Linux ARM64 with system WebKitGTK at 1706×915 on the synthetic hot-pixel RAW. Run 2026-12-17T06-04-09.033Z_a9f1286a_a16cbdce. Workspace 1 restored.',
-    scope: 'Drag a photo area for both AgX exposure levels and each Unbreak input profile logarithmic level. Both Auto tune levels buttons update their module. Wait for the slider readouts and a settled photo after each action.',
+    verification: 'Passed on Linux ARM64 with system WebKitGTK at 1706×915 on the synthetic hot-pixel RAW. Run 2026-12-17T06-25-48.096Z_2e727940_221b29e7. Workspace 1 restored.',
+    scope: 'Drag a photo area for both AgX exposure levels, both AgX pivot controls, and each Unbreak input profile logarithmic level. Both Auto tune levels buttons update their module. Undo restores both pivot values after the output pick.',
     limitation: 'Requires a fresh color RAW fixture. The synthetic 1024×576 hot-pixel DNG is suitable.',
   },
   'advanced-raw-cards': { liveValidated: true, verification: 'Linux system WebKitGTK; empty workspace 9 floating/maximized, original workspace 2 restored. Run 2026-11-18T18-53-31.815Z_b9bddda_d4b17d8b (mire1.cr2 raw fixture).', scope: 'Advanced editing mode raw cards: Raw denoise wavelet curves (tabs, a drag raises a knot and changes the frame, undo, redo, double-click reset); white balance Finetune for the camera preset of a raw photo that has presets; the Prepare data for color calibration checkbox (changes the frame, brings up darktable\'s warning while white balance is not prepared, hidden in camera reference); the From the white balance module illuminant, the lock another illuminant puts on the white balance card, and Simple\'s Temp following the module',
