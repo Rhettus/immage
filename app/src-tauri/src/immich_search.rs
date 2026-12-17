@@ -690,6 +690,7 @@ impl Immich {
                     subject: "original".into(),
                     score,
                     image,
+                    index_only: false,
                 });
             }
         }

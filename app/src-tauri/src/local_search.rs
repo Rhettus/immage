@@ -114,6 +114,10 @@ pub struct LocalHit {
     pub subject: String,
     pub score: f64,
     pub image: LibraryImage,
+    /// Known from the Library Index alone (index_query.rs): never read by
+    /// Immage, and its drive may be away. An Immich result of the same photo is
+    /// the one to show.
+    pub index_only: bool,
 }
 #[derive(Serialize, specta::Type)]
 pub struct LocalPage {
@@ -411,6 +415,7 @@ pub fn retrieve_with_provider(
                         subject: args.subject.clone(),
                         score: 0.0,
                         image,
+                        index_only: false,
                     },
                 });
             }
@@ -439,6 +444,7 @@ pub fn retrieve_with_provider(
                     subject: args.subject.clone(),
                     score: 0.0,
                     image: image.clone(),
+                    index_only: false,
                 },
             });
             if heap.len() == needed {
@@ -535,6 +541,7 @@ pub fn retrieve_with_provider(
                     subject: args.subject.clone(),
                     score,
                     image,
+                    index_only: false,
                 },
             });
             if vector.is_none() && heap.len() == needed { break 'scan; }
@@ -548,11 +555,12 @@ pub fn retrieve_with_provider(
     if let (None, Some(index), true) = (&vector, &provider.index, heap.len() < needed) {
         let after = cursor.as_ref().map_or(0, |c| (c.variant_id - INDEX_BASE).max(0));
         let narrow = Some((&filters, filename_query.as_deref()));
+        let judge = crate::index_query::Judge::new(&filters, &args.remote);
         index.rows(args, narrow, after, Some(cache), &cancelled, &mut |row| {
             let path = Path::new(&row.image.path);
             if in_scope(path, args, roots, hidden)
                 && !provider.covers(path)
-                && row.passes(&filters, &args.remote)
+                && judge.passes(&row)
                 && matches(&row.image, None)
             {
                 heap.push(Ranked {
@@ -564,6 +572,7 @@ pub fn retrieve_with_provider(
                         subject: args.subject.clone(),
                         score: 0.0,
                         image: row.image,
+                        index_only: true,
                     },
                 });
             }

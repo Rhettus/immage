@@ -132,6 +132,14 @@ in your **Folders** list.
 - A photo whose file information is not read yet is found by its name and type.
 - The index does not hold titles and captions. The filters for them match only
   photos whose folder you have opened.
+- A file whose header Immage cannot read is found by its name, its type and what
+  its sidecar says. It is not listed under filters for something missing, such
+  as **Unrated** or **No keywords**.
+- With **Search in** set to **Both**, a photo that [Immich](immich.md) has too
+  is listed once, as Immich's result: it shows Immich's thumbnail, and opens
+  while the drive is away. This needs Immich's folder mapping.
+- **Smart** search does not use the index: it searches the folders of your
+  **Folders** list, as before.
 - A result on a drive that is away is listed, but cannot be opened until the
   drive is back.
 

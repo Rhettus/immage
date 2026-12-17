@@ -41,17 +41,49 @@ pub(crate) struct Source {
     roots: Vec<CatalogRoot>,
 }
 
-/// A photo of the index: its row id, and whether its header was read.
+/// What the index knows of a photo.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Known {
+    /// the name alone: its header was not read yet, or could not be
+    Name,
+    /// no header Immage can parse, so what is there came from its sidecar and what is not there is unknown
+    Sidecar,
+    All,
+}
+
 pub(crate) struct Row {
     pub(crate) id: i64,
-    pub(crate) read: bool,
+    pub(crate) known: Known,
     pub(crate) image: LibraryImage,
 }
 
-impl Row {
-    /// Whether the photo matches, as `passes` decides; `filter` in its `canonical` form.
-    pub(crate) fn passes(&self, filter: &GridFilter, remote: &SearchArgs) -> bool {
-        (self.read || names_only(filter, remote)) && sf::passes(&self.image, None, filter, remote)
+/// A query's filters (`GridFilter` in its `canonical` form) and what they ask of a
+/// photo not fully read, worked out once for all its rows.
+pub(crate) struct Judge<'a> {
+    filter: &'a GridFilter,
+    remote: &'a SearchArgs,
+    names_only: bool,
+    asks_for_absence: bool,
+}
+
+impl<'a> Judge<'a> {
+    pub(crate) fn new(filter: &'a GridFilter, remote: &'a SearchArgs) -> Self {
+        let f = filter;
+        Judge {
+            filter,
+            remote,
+            names_only: names_only(filter, remote),
+            asks_for_absence: f.unrated || f.no_keywords || f.unlabeled || f.gps == "none" || f.edited == "unedited",
+        }
+    }
+
+    /// Whether the photo matches, as `search_filters::passes` decides.
+    pub(crate) fn passes(&self, row: &Row) -> bool {
+        (match row.known {
+            Known::Name => self.names_only,
+            Known::Sidecar => !self.asks_for_absence,
+            Known::All => true,
+        }) && sf::passes(&row.image, None, self.filter, self.remote)
     }
 }
 
@@ -304,8 +336,12 @@ impl Stored {
         if !crate::library_cmds::library_candidate(file) {
             return None;
         }
-        // a file no header was read from can still have a sidecar
-        let read = !matches!(self.state, 0 | 2);
+        // catalog_db.rs, `v2_metadata`: 3 and 5 are files the extractor cannot read
+        let known = match self.state {
+            1 | 4 => Known::All,
+            3 | 5 => Known::Sidecar,
+            _ => Known::Name,
+        };
         let written = (self.make.unwrap_or_default(), self.model.unwrap_or_default());
         let (maker, model) = match names.cameras.get(&written) {
             Some(known) => known.clone(),
@@ -366,7 +402,7 @@ impl Stored {
         // not the Accelerator's photo, and the index reads no captions
         image.morfphoto_preview = None;
         image.metadata = None;
-        Some(Row { id: self.id, read, image })
+        Some(Row { id: self.id, known, image })
     }
 }
 
@@ -471,6 +507,24 @@ mod tests {
         let both = ["a.jpg", "b.jpg"];
         assert_eq!(names(&l, &find(GridFilter { kinds: vec!["JPG".into()], ..Default::default() })), both);
         assert_eq!(names(&l, &find(GridFilter { rejected: "hide".into(), edited: "all".into(), gps: "any".into(), ..Default::default() })), both);
+        for f in [
+            GridFilter { unrated: true, ..Default::default() },
+            GridFilter { no_keywords: true, ..Default::default() },
+            GridFilter { unlabeled: true, ..Default::default() },
+            GridFilter { gps: "none".into(), ..Default::default() },
+            GridFilter { edited: "unedited".into(), ..Default::default() },
+        ] {
+            assert!(names(&l, &find(f)).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_parsed_is_not_said_to_lack_anything() {
+        let l = library(&[("a.jpg", 3, 0, 1), ("b.jpg", 5, 0, 1)]);
+        l._db.exec(|c| c.execute("UPDATE photos SET rating = 4 WHERE id = 2", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
+        assert_eq!(names(&l, &find(GridFilter::default())), ["a.jpg", "b.jpg"]);
+        // what its sidecar says is known
+        assert_eq!(names(&l, &find(GridFilter { min_rating: 4, ..Default::default() })), ["b.jpg"]);
         for f in [
             GridFilter { unrated: true, ..Default::default() },
             GridFilter { no_keywords: true, ..Default::default() },

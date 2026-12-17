@@ -29,6 +29,7 @@
 use crate::{
     clip_providers,
     immich_search::SearchArgs,
+    index_query::{Judge, Known},
     local_search::{self, LocalSearchArgs},
     local_search_cmds, mirror_overrides::Overrides, mirror_query,
     morf_photo,
@@ -393,12 +394,18 @@ pub(crate) fn facets(
         .collect();
     // the Library Index's photos that the cache has not read
     if let Some(index) = &index {
+        let judges: Vec<(List, Judge)> = variants.iter().map(|(list, f, r)| (*list, Judge::new(f, r))).collect();
         index.rows(&search, None, 0, cache, cancelled, &mut |row| {
             let path = Path::new(&row.image.path);
             if local_search::in_scope(path, &search, &roots, &hidden) && !covered(skip, path) {
-                for (list, f, r) in &variants {
-                    // nothing but the type is known of a photo not read yet
-                    if (row.read || *list == List::Kinds) && row.passes(f, r) {
+                for (list, judge) in &judges {
+                    // a camera body is listed for every photo, known or not: only for those read
+                    let listed = match row.known {
+                        Known::All => true,
+                        Known::Sidecar => *list != List::Bodies,
+                        Known::Name => *list == List::Kinds,
+                    };
+                    if listed && judge.passes(&row) {
                         tally_image(&mut tallies, *list, &row.image, None);
                     }
                 }

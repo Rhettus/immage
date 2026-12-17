@@ -1731,6 +1731,12 @@ export type LocalHit = {
 	subject: string,
 	score: number | null,
 	image: LibraryImage,
+	/**
+	 *  Known from the Library Index alone (index_query.rs): never read by
+	 *  Immage, and its drive may be away. An Immich result of the same photo is
+	 *  the one to show.
+	 */
+	index_only: boolean,
 };
 
 export type LocalPage = {

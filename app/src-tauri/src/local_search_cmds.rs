@@ -1042,8 +1042,16 @@ pub async fn local_search(
                 }
                 let (mut roots, hidden) = clip_providers::library_roots(&runtime);
                 let morf_config = morf_photo::load(&runtime);
-                // the Library Index's folders are searched too, listed in Folders or not
-                if let Some(index) = index_query::Source::open(&runtime, morf_config.configured_root().as_deref()) {
+                // Metadata queries read the Library Index, so its folders are
+                // searched too, listed in Folders or not. Smart search does not,
+                // and must not send them to a server either.
+                let smart = args.seeded() || (args.mode == "smart" && !args.text.trim().is_empty());
+                let index = if smart {
+                    None
+                } else {
+                    index_query::Source::open(&runtime, morf_config.configured_root().as_deref())
+                };
+                if let Some(index) = index {
                     index.add_roots(&mut roots);
                 }
                 if args.seeded() {
@@ -1313,6 +1321,7 @@ mod tests {
             subject: "original".into(),
             score: 0.0,
             image: serde_json::from_value(image).unwrap(),
+            index_only: false,
         }
     }
 
