@@ -6,18 +6,91 @@ save and reopen, the comparison eye hides every layer, and the retouch
 pickers read the layer asked for. No GUI is launched."""
 import argparse
 import base64
+from copy import deepcopy
 import importlib
 import json
 import os
 from pathlib import Path
 import selectors
+import struct
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree as ET
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'verify'))
 tiff = importlib.import_module('transform-sampling').tiff
+
+DT = '{http://darktable.sf.net/}'
+RDF = '{http://www.w3.org/1999/02/22-rdf-syntax-ns#}'
+
+
+def xmp_blob(text):
+    if text.startswith('gz'):
+        return zlib.decompress(base64.b64decode(text[4:]))
+    return bytes.fromhex(text)
+
+
+def xmp_forms(sidecar):
+    masks = ET.parse(sidecar).find(f'.//{DT}masks_history/{RDF}Seq')
+    return {int(form.get(DT + 'mask_id')): form.attrib for form in masks}
+
+
+def replace_form_id(blob, before, after):
+    old = struct.pack('<i', before)
+    assert blob.count(old) == 1
+    return blob.replace(old, struct.pack('<i', after))
+
+
+def populate_native_retouch_instance(source, dest, priority, circle_id, brush_id):
+    """Populate a named Retouch instance with a separate ellipse and path group."""
+    for _, namespace in ET.iterparse(source, events=['start-ns']):
+        ET.register_namespace(*namespace)
+    tree = ET.parse(source)
+    masks = tree.find(f'.//{DT}masks_history/{RDF}Seq')
+    by_id = {int(form.get(DT + 'mask_id')): form for form in masks}
+    circle, brush = by_id[circle_id], by_id[brush_id]
+    group = next(f for f in masks if f.get(DT + 'mask_name') == 'immage spots')
+    group_id = int(group.get(DT + 'mask_id'))
+    new_group, ellipse_id, path_id = max(by_id) + 1, max(by_id) + 2, max(by_id) + 3
+    group_copy = deepcopy(group)
+    members = xmp_blob(group.get(DT + 'mask_points'))
+    for original, replacement in [(circle_id, ellipse_id), (brush_id, path_id)]:
+        members = replace_form_id(members, original, replacement)
+    # Each group's own ID is also stored in both of its points.
+    members = members.replace(struct.pack('<i', group_id), struct.pack('<i', new_group))
+    group_copy.set(DT + 'mask_id', str(new_group))
+    group_copy.set(DT + 'mask_points', members.hex())
+    masks.append(group_copy)
+
+    # v7 native mask point layouts from darktable/src/develop/masks.h.
+    ellipse = struct.pack('<6fi', .27, .30, .08, .04, 23., .015, 1)
+    path = b''.join(struct.pack('<8fi', x, y, x, y, x, y, .015, .02, 2)
+                    for x, y in [(.66, .26), (.72, .27), (.74, .36), (.65, .34)])
+    for template, form_id, kind, name, points, count in [
+        (circle, ellipse_id, 32 | 8, 'Imported ellipse', ellipse, 1),
+        (brush, path_id, 2 | 8, 'Imported path', path, 4),
+    ]:
+        form = deepcopy(template)
+        for key, value in dict(mask_id=form_id, mask_type=kind, mask_name=name,
+                               mask_points=points.hex(), mask_nb=count).items():
+            form.set(DT + key, str(value))
+        masks.append(form)
+
+    history = tree.find(f'.//{DT}history/{RDF}Seq')
+    base, native = (
+        next(f for f in reversed(history) if f.get(DT + 'operation') == 'retouch'
+             and f.get(DT + 'multi_priority') == str(index))
+        for index in [0, priority])
+    params = replace_form_id(xmp_blob(base.get(DT + 'params')), circle_id, ellipse_id)
+    params = replace_form_id(params, brush_id, path_id)
+    blend = replace_form_id(xmp_blob(base.get(DT + 'blendop_params')), group_id, new_group)
+    for key, value in dict(params=params.hex(), blendop_params=blend.hex()).items():
+        native.set(DT + key, str(value))
+    tree.write(dest, encoding='utf-8', xml_declaration=True)
+    return ellipse_id, path_id
 
 
 def main():
@@ -117,6 +190,9 @@ def main():
                 reopen()
                 before = retouch_state()
                 shapes = request({'cmd': 'spots'})['spots']
+                assert all(isinstance(shape['form_id'], int) for shape in shapes)
+                sidecar = work / 'photo.tif.xmp'
+                original_forms = xmp_forms(sidecar)
                 before_frame = pixels()
                 wavelet = pixels(wavelet={'priority': 0, 'scale': 1})
                 residual = pixels(wavelet={'priority': 0, 'scale': 4})
@@ -150,6 +226,71 @@ def main():
                 reopen()
                 assert retouch_state() == before
                 assert request({'cmd': 'spots'})['spots'] == shapes
+                # A Basic edit can already be queued when the circle moves.
+                # The stale projection must not recreate the moved circle.
+                set_retouch({field: 2})
+                scaled_params = retouch_state()['params']
+                adjusted_brush = dict(shapes[1], opacity=.75)
+                request({'cmd': 'spots', 'spots': [shapes[0], adjusted_brush]})
+                assert shape_scales() == scales | {field: 2}
+                assert retouch_state()['params'] == scaled_params
+                assert request({'cmd': 'spots'})['spots'] == [adjusted_brush]
+                set_retouch({field: 0})
+                assert request({'cmd': 'spots'})['spots'] == [shapes[0], adjusted_brush]
+                reopen()
+                assert shape_scales() == scales
+                assert request({'cmd': 'spots'})['spots'] == [shapes[0], adjusted_brush]
+                saved_forms = xmp_forms(sidecar)
+                for shape in shapes:
+                    form_id = shape['form_id']
+                    assert saved_forms[form_id] == original_forms[form_id]
+                moved_source = dict(shapes[0], sx=.41)
+                request({'cmd': 'spots', 'spots': [moved_source, adjusted_brush]})
+                after = request({'cmd': 'spots'})['spots']
+                assert [s['form_id'] for s in after] == [s['form_id'] for s in shapes]
+                assert abs(after[0]['sx'] - moved_source['sx']) < 1e-5
+                assert after[1] == adjusted_brush
+
+                priority = request({'cmd': 'instance', 'action': 'new', 'op': 'retouch', 'priority': 0})['priority']
+                request({'cmd': 'instance', 'action': 'rename', 'op': 'retouch',
+                         'priority': priority, 'name': 'Imported details'})
+                request({'cmd': 'save'})
+                imported = work / 'imported.tif'
+                imported.write_bytes(photo.read_bytes())
+                ellipse_id, path_id = populate_native_retouch_instance(
+                    work / 'photo.tif.xmp', work / 'imported.tif.xmp', priority,
+                    shapes[0]['form_id'], shapes[1]['form_id'])
+                request({'cmd': 'open', 'path': str(imported)})
+                base = retouch_state()
+                named = f'retouch@{priority}'
+                ellipse, path = f'shape_scale:{ellipse_id}', f'shape_scale:{path_id}'
+
+                def named_state():
+                    return request({'cmd': 'module_state', 'op': 'retouch', 'priority': priority})['now']
+
+                def named_scales():
+                    return request({'cmd': 'get', 'modules': {named: ['shape_scales']}})['modules'][named]['params']
+
+                def move_named(params):
+                    request({'cmd': 'set', 'op': 'retouch', 'priority': priority, 'params': params})
+
+                original = named_state()
+                original_frame = pixels()
+                assert named_scales() == {ellipse: 0, path: 0}
+                move_named({ellipse: 2, path: 4})
+                scaled = named_state()
+                scaled_frame = pixels()
+                assert scaled_frame != original_frame
+                assert retouch_state() == base and scaled['blend'] == original['blend']
+                assert named_scales() == {ellipse: 2, path: 4}
+                request({'cmd': 'save'})
+                request({'cmd': 'open', 'path': str(other)})
+                request({'cmd': 'open', 'path': str(imported)})
+                assert named_state() == scaled and pixels() == scaled_frame
+                assert named_scales() == {ellipse: 2, path: 4}
+                move_named({ellipse: 0, path: 0})
+                assert named_state() == original and pixels() == original_frame
+                assert retouch_state() == base
                 request({'cmd': 'quit'})
                 child.wait(timeout=15)
                 assert child.returncode == 0

@@ -1271,6 +1271,12 @@ the request into `shape_scale:<form ID>` entries. Writing one of those fields
 resolves the form in the addressed instance and updates its existing
 `rt_forms` scale. The native shape, opacity and group order stay intact.
 The card does not yet use this interface for shape editing.
+The Basic Heal/Clone projection includes the native form ID. A Basic
+write preserves that ID and the shape's place in the group. When the
+projected geometry is unchanged, the write retains the native form. A
+mode edit updates the algorithm and an opacity edit updates the group
+point. The writer skips submitted forms on a nonzero scale.
+
 | [ModuleGraph.tsx](../../src/ModuleGraph.tsx) | `graph`: Simple's contrast equalizer or saturation curve, or the color zones curves ([ColorZonesCurve.tsx](../../src/ColorZonesCurve.tsx)), on an Advanced card. It reads the card's params into the graph's values and writes an edit back through the module's manifest map (graphMaps.ts), so both modes edit the same params the same way. |
 | [ModuleLevels.tsx](../../src/ModuleLevels.tsx) | `levels`: rgblevels' black, gray and white handles over a grid, with R, G and B tabs only for independent channels (math in levels.ts). |
 | [ModulePatches.tsx](../../src/ModulePatches.tsx) | `patches`: color look up table's patch grid (after colorchecker.c): a click selects a patch, double-click puts its target back, right-click deletes it; sliders for the target and a relative or absolute target menu (math in colorchecker.ts). The picker that finds a patch from the photo is not here. |

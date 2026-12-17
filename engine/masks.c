@@ -1848,6 +1848,120 @@ static gboolean _spot_fields(dt_iop_module_t *m, const size_t k, const dt_masks_
   return TRUE;
 }
 
+// One Basic spot projected into the shown image.
+static gboolean _spot_json(JsonBuilder *b, dt_iop_module_t *m, const dt_masks_form_t *f,
+                           const dt_masks_point_group_t *gp, const int k, const gboolean fill,
+                           const int layer, char **err)
+{
+  const float pw = _s.pipe.processed_width;
+  const float imin = MIN(_s.pipe.iwidth, _s.pipe.iheight);
+  double algo = 0;
+  gchar field[64];
+  g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
+  if(!session_read_field(m, field, FALSE, &algo, err)) return FALSE;
+  float x, y, len, ang;
+  json_builder_begin_object(b);
+  if(!fill)
+  {
+    json_builder_set_member_name(b, "form_id");
+    json_builder_add_int_value(b, f->formid);
+  }
+  json_builder_set_member_name(b, "mode");
+  json_builder_add_string_value(b, algo == _RT_CLONE ? "clone" : algo == _RT_BLUR ? "blur"
+                                                       : algo == _RT_FILL ? "fill" : "heal");
+  masks_add_num(b, "opacity", gp->opacity);
+  if(!fill)
+  {
+    _to_shown(f->source[0], f->source[1], &x, &y);
+    masks_add_num(b, "sx", x);
+    masks_add_num(b, "sy", y);
+  }
+  else
+  {
+    json_builder_set_member_name(b, "layer");
+    json_builder_add_int_value(b, layer);
+    static const char *const names[] = { "blur_type", "blur_radius", "fill_mode", "fill_brightness" };
+    for(int i = 0; i < 4; i++)
+    {
+      double v = 0;
+      if((algo == _RT_BLUR) != (i < 2)) continue;
+      g_snprintf(field, sizeof(field), "rt_forms[%d].%s", k, names[i]);
+      if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
+      // the enums as whole numbers, as the client takes them
+      if(i == 0 || i == 2)
+      {
+        json_builder_set_member_name(b, names[i]);
+        json_builder_add_int_value(b, (gint64)v);
+      }
+      else
+        masks_add_num(b, names[i], v);
+    }
+    if(algo == _RT_FILL)
+    {
+      json_builder_set_member_name(b, "fill_color");
+      json_builder_begin_array(b);
+      for(int c = 0; c < 3; c++)
+      {
+        double v = 0;
+        g_snprintf(field, sizeof(field), "rt_forms[%d].fill_color[%d]", k, c);
+        if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
+        json_builder_add_double_value(b, v);
+      }
+      json_builder_end_array(b);
+    }
+  }
+  if(f->type & DT_MASKS_CIRCLE)
+  {
+    const dt_masks_point_circle_t *c = f->points->data;
+    const float r = c->radius + c->border;
+    _to_shown(c->center[0], c->center[1], &x, &y);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "circle");
+    masks_add_num(b, "x", x);
+    masks_add_num(b, "y", y);
+    _to_shown_vec(c->center[0], c->center[1], r * imin, 0.0f, &len, &ang);
+    masks_add_num(b, "r", len / pw);
+    masks_add_num(b, "feather", c->border / fmaxf(r, 1e-6f));
+  }
+  else if(f->type & DT_MASKS_BRUSH)
+  {
+    const dt_masks_point_brush_t *p0 = f->points->data;
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "brush");
+    _to_shown_vec(p0->corner[0], p0->corner[1], p0->border[0] * imin, 0.0f, &len, &ang);
+    masks_add_num(b, "size", 2.0f * len / pw);
+    masks_add_num(b, "feather", 1.0f - p0->hardness);
+    json_builder_set_member_name(b, "points");
+    json_builder_begin_array(b);
+    for(const GList *q = f->points; q; q = g_list_next(q))
+    {
+      const dt_masks_point_brush_t *pt = q->data;
+      _to_shown(pt->corner[0], pt->corner[1], &x, &y);
+      json_builder_begin_array(b);
+      json_builder_add_double_value(b, x);
+      json_builder_add_double_value(b, y);
+      json_builder_end_array(b);
+    }
+    json_builder_end_array(b);
+  }
+  json_builder_end_object(b);
+  return TRUE;
+}
+
+static gboolean _spot_same_geometry(JsonObject *projected, JsonObject *submitted)
+{
+  static const char *const fields[] = {
+    "type", "sx", "sy", "x", "y", "r", "size", "points", "feather",
+  };
+  for(size_t i = 0; i < G_N_ELEMENTS(fields); i++)
+  {
+    JsonNode *before = json_object_get_member(projected, fields[i]);
+    JsonNode *after = json_object_get_member(submitted, fields[i]);
+    if(before != after && (!before || !after || !json_node_equal(before, after))) return FALSE;
+  }
+  return TRUE;
+}
+
 // instance `m` (the base retouch, or a fill and blur layer's, `layer`, when
 // `fill`) with `spots` in place of the spots the client edits on it
 static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolean fill, const int layer,
@@ -1869,8 +1983,15 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     g_strlcpy(grp->name, group, sizeof(grp->name));
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }
-  // the spots the client edits go, to be made again; the others stay, in
-  // their order, their rt_forms entries kept whole
+  // Keep native forms and their full Retouch parameters for spots whose
+  // Basic projection was retained. Only replace shapes with changed geometry.
+  g_autoptr(GHashTable) submitted_by_id = g_hash_table_new(g_direct_hash, g_direct_equal);
+  for(guint i = 0; !fill && i < spots->len; i++)
+  {
+    JsonObject *o = g_ptr_array_index(spots, i);
+    const gint64 id = json_object_get_int_member_with_default(o, "form_id", 0);
+    if(id > 0 && id <= INT_MAX) g_hash_table_insert(submitted_by_id, GINT_TO_POINTER(id), o);
+  }
   uint8_t *kept = g_malloc0(esize * count);
   size_t nk = 0;
   GList *keep = NULL;
@@ -1882,6 +2003,37 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     const int k = f ? _rt_index(m, count, gp->formid, fill, &ours, err) : -1;
     // darktable's ellipse and path spots are not the client's to edit
     ours = ours && f && (f->type & (DT_MASKS_CIRCLE | DT_MASKS_BRUSH));
+    JsonObject *submitted = g_hash_table_lookup(submitted_by_id, GINT_TO_POINTER(gp->formid));
+    if(k >= 0 && ours && submitted && !*err)
+    {
+      g_autoptr(JsonBuilder) builder = json_builder_new();
+      if(_spot_json(builder, m, f, gp, k, FALSE, 0, err))
+      {
+        g_autoptr(JsonNode) projected = json_builder_get_root(builder);
+        JsonObject *before = json_node_get_object(projected);
+        if(!_spot_same_geometry(before, submitted))
+        {
+          dt_masks_form_t *replacement = _spot_shape(submitted, FALSE, err);
+          if(replacement)
+          {
+            replacement->formid = f->formid;
+            g_strlcpy(replacement->name, f->name, sizeof(replacement->name));
+            g_list_find(_s.dev.forms, f)->data = replacement;
+            dt_masks_free_form(f);
+          }
+        }
+        const char *mode = json_object_get_string_member_with_default(submitted, "mode", "heal");
+        if(!*err && g_strcmp0(mode, json_object_get_string_member(before, "mode")))
+        {
+          char field[64];
+          g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
+          session_write_field(m, field, !g_strcmp0(mode, "clone") ? _RT_CLONE : _RT_HEAL, err);
+        }
+        gp->opacity = CLAMP(json_object_get_double_member_with_default(submitted, "opacity", 1.0), 0.0, 1.0);
+        ours = FALSE;
+      }
+    }
+    if(k >= 0 && !ours && submitted) g_ptr_array_remove(spots, submitted);
     if(*err)
     {
       g_free(kept);
@@ -1997,103 +2149,16 @@ static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean f
     return FALSE;
   }
   const dt_masks_form_t *grp = m->blend_params ? dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id) : NULL;
-  const float pw = _s.pipe.processed_width;
-  const float imin = MIN(_s.pipe.iwidth, _s.pipe.iheight);
   for(const GList *l = grp && (grp->type & DT_MASKS_GROUP) ? grp->points : NULL; l; l = g_list_next(l))
   {
     const dt_masks_point_group_t *gp = l->data;
     const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, gp->formid);
     if(!f || !f->points || !(f->type & (DT_MASKS_CIRCLE | DT_MASKS_BRUSH))) continue;
-    // darktable's own spots too, those masks_spots_set() would remake
     gboolean ours = FALSE;
     const int k = _rt_index(m, count, f->formid, fill, &ours, err);
     if(*err) return FALSE;
     if(k < 0 || !ours) continue;
-    double algo = 0;
-    gchar field[64];
-    g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
-    if(!session_read_field(m, field, FALSE, &algo, err)) return FALSE;
-    float x, y, len, ang;
-    json_builder_begin_object(b);
-    json_builder_set_member_name(b, "mode");
-    json_builder_add_string_value(b, algo == _RT_CLONE ? "clone" : algo == _RT_BLUR ? "blur"
-                                                         : algo == _RT_FILL ? "fill" : "heal");
-    masks_add_num(b, "opacity", gp->opacity);
-    if(!fill)
-    {
-      _to_shown(f->source[0], f->source[1], &x, &y);
-      masks_add_num(b, "sx", x);
-      masks_add_num(b, "sy", y);
-    }
-    else
-    {
-      json_builder_set_member_name(b, "layer");
-      json_builder_add_int_value(b, layer);
-      static const char *const names[] = { "blur_type", "blur_radius", "fill_mode", "fill_brightness" };
-      for(int i = 0; i < 4; i++)
-      {
-        double v = 0;
-        if((algo == _RT_BLUR) != (i < 2)) continue;
-        g_snprintf(field, sizeof(field), "rt_forms[%d].%s", k, names[i]);
-        if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
-        // the enums as whole numbers, as the client takes them
-        if(i == 0 || i == 2)
-        {
-          json_builder_set_member_name(b, names[i]);
-          json_builder_add_int_value(b, (gint64)v);
-        }
-        else
-          masks_add_num(b, names[i], v);
-      }
-      if(algo == _RT_FILL)
-      {
-        json_builder_set_member_name(b, "fill_color");
-        json_builder_begin_array(b);
-        for(int c = 0; c < 3; c++)
-        {
-          double v = 0;
-          g_snprintf(field, sizeof(field), "rt_forms[%d].fill_color[%d]", k, c);
-          if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
-          json_builder_add_double_value(b, v);
-        }
-        json_builder_end_array(b);
-      }
-    }
-    if(f->type & DT_MASKS_CIRCLE)
-    {
-      const dt_masks_point_circle_t *c = f->points->data;
-      const float r = c->radius + c->border;
-      _to_shown(c->center[0], c->center[1], &x, &y);
-      json_builder_set_member_name(b, "type");
-      json_builder_add_string_value(b, "circle");
-      masks_add_num(b, "x", x);
-      masks_add_num(b, "y", y);
-      _to_shown_vec(c->center[0], c->center[1], r * imin, 0.0f, &len, &ang);
-      masks_add_num(b, "r", len / pw);
-      masks_add_num(b, "feather", c->border / fmaxf(r, 1e-6f));
-    }
-    else if(f->type & DT_MASKS_BRUSH)
-    {
-      const dt_masks_point_brush_t *p0 = f->points->data;
-      json_builder_set_member_name(b, "type");
-      json_builder_add_string_value(b, "brush");
-      _to_shown_vec(p0->corner[0], p0->corner[1], p0->border[0] * imin, 0.0f, &len, &ang);
-      masks_add_num(b, "size", 2.0f * len / pw);
-      masks_add_num(b, "feather", 1.0f - p0->hardness);
-      json_builder_set_member_name(b, "points");
-      json_builder_begin_array(b);
-      for(const GList *q = f->points; q; q = g_list_next(q))
-      {
-        const dt_masks_point_brush_t *pt = q->data;
-        _to_shown(pt->corner[0], pt->corner[1], &x, &y);
-        json_builder_begin_array(b);
-        json_builder_add_double_value(b, x);
-        json_builder_add_double_value(b, y);
-        json_builder_end_array(b);
-      }
-      json_builder_end_array(b);
-    }
-    json_builder_end_object(b);
+    if(!_spot_json(b, m, f, gp, k, fill, layer, err)) return FALSE;
   }
   return TRUE;
 }

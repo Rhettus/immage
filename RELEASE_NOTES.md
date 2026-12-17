@@ -107,6 +107,8 @@ Improvements
 
 Bug fixes
 
+- **Heal and Clone:** Keep the original shape of imported spots when you
+  edit another spot or change only opacity.
 - **AI Denoise:** The denoised DNG now carries over all edits from the RAW,
   including **Lens Corrections**, orientation flips, drawn masks, and recent
   adjustments such as Exposure. Before, lens corrections and flips were

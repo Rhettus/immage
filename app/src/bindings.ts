@@ -2958,6 +2958,7 @@ export type Spot = {
 	sy?: number | null,
 	feather: number,
 	opacity: number,
+	form_id?: number | null,
 } & SpotFill | {
 	type: "brush",
 } & {
@@ -2968,6 +2969,7 @@ export type Spot = {
 	sy?: number | null,
 	feather: number,
 	opacity: number,
+	form_id?: number | null,
 } & SpotFill;
 
 export type SpotFill = {

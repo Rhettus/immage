@@ -74,6 +74,10 @@ for new spots and clears a selection of another mode, so choosing Blur
 never turns a fill spot into a blur spot.
 **Delete selected spots** removes the whole selection.
 
+When you edit a Heal or Clone spot, other imported Heal and Clone spots keep
+their original shape. Changing only the opacity also keeps the selected
+spot's shape.
+
 ### Fill
 
 - **Fill with**: **Color** paints the spot with a color. **Erase** paints a
