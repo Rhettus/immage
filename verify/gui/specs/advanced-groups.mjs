@@ -257,3 +257,66 @@ export async function advancedGroups(t) {
     } catch { /* the failure above is the one to report */ }
   }
 }
+
+export async function advancedModuleControls(t) {
+  await settledPhoto(t);
+  await openTool(t, 'adjust');
+  const mode = await waitSetting(t, KEY, () => true, 'settings file readable');
+  try {
+    if (mode !== 'advanced') await setMode(t, 'Advanced');
+    await openTool(t, 'adjust');
+    const te = await addAndCheck(t, 'tonecurve', 'toneequal', 'Tone equalizer',
+      { controls: ['shadows'], tabs: ['Simple', 'Advanced', 'Masking'] }, false);
+    const beforeCurve = await settledPhoto(t);
+    await click(t, `${te.sel} .module-card-tabs [role=tab]:nth-child(2)`);
+    const toneGraph = `${te.sel} [data-curve="toneequal"]`;
+    const toneNode = `${toneGraph} [role="slider"][aria-label="-4 EV"]`;
+    const band = await reveal(t, toneNode);
+    await t.driver.drag(band, { x: band.x, y: band.y - 18 });
+    await settledPhoto(t, p => meanError(p, beforeCurve) > .5);
+    await t.evidence('toneequal-advanced-curve');
+    const exposureBefore = (await card(t, te.sel)).controls.find(x => x.id === 'exposure_boost').value;
+    await click(t, `${te.sel} [data-control-id="adv:auto-exposure_boost"]`);
+    await until(async () => {
+      const controls = (await card(t, te.sel)).controls;
+      return controls.find(x => x.id === 'exposure_boost')?.value !== exposureBefore;
+    }, 'Tone equalizer Auto exposure applies compensation');
+    await t.evidence('toneequal-auto-exposure');
+
+    const eq = await addAndCheck(t, 'hsl', 'colorequal', 'Color equalizer',
+      { controls: [], tabs: null }, false);
+    for (const [index, channel] of ['Hue', 'Saturation', 'Brightness'].entries()) {
+      await click(t, `${eq.sel} .module-card-tabs [role=tab]:nth-child(${index + 1})`);
+      const graph = `${eq.sel} [data-curve="colorequal"]`;
+      await until(() => t.driver.observe(s => document.querySelector(`${s} svg`)?.getAttribute('aria-label'), graph)
+        .then(label => label === channel), `Color equalizer ${channel} graph`);
+      const node = `${graph} [data-node^="${['hue', 'sat', 'bright'][index]}_orange"]`;
+      const value = () => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-valuenow'), node);
+      const original = await value();
+      assert.notEqual(original, null, `${channel} has an orange node`);
+      const point = await reveal(t, node);
+      await t.driver.drag(point, { x: point.x, y: point.y + 12 });
+      await until(async () => (await value()) !== original, `Color equalizer ${channel} node changes`);
+      await t.evidence(`colorequal-${channel.toLowerCase()}`);
+    }
+
+    const mono = await addAndCheck(t, 'bw', 'monochrome', 'Monochrome',
+      { controls: ['highlights', 'monochrome-picker'], tabs: [] }, false);
+    const filter = `${mono.sel} .point-curve`;
+    const filterLabel = () => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-label'), filter);
+    const beforeFilter = await filterLabel();
+    const center = await reveal(t, filter);
+    await t.driver.drag(center, { x: center.x + 30, y: center.y - 20 });
+    await until(async () => { const label = await filterLabel(); return label && label !== beforeFilter; }, 'Monochrome filter updates');
+    await t.evidence('monochrome-filter');
+    const beforePick = await filterLabel();
+    await click(t, `${mono.sel} [data-control-id="adv:monochrome-picker"]`);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 25, y: viewer.y - 25 }, { x: viewer.x + 25, y: viewer.y + 25 });
+    await until(async () => { const label = await filterLabel(); return label && label !== beforePick; }, 'Monochrome photo-area pick updates filter');
+    await t.evidence('monochrome-area-pick');
+
+  } finally {
+    if (mode !== 'advanced') await setMode(t, 'Simple');
+  }
+}
