@@ -938,16 +938,18 @@ close the lightbox. These choices change Auto Cull's suggestion, not the
 photo's Pick or Reject flags. Changing set membership or the Best frame clears
 the checked mark.
 
-Select **X** at the right of the bar to close the review. **Keep review for
-later** closes it and keeps your changes; open the Culling card and select
-**Resume review** to continue. **Discard review** closes it and forgets it,
-so it does not return when you reopen the folder. Your photos are not changed
-by either choice, and a discarded review that was already applied keeps its
-flags.
+Select **X** at the right of the bar to close the review, or **Done** after
+applying. Closing the review expands the **Culling** card. **Keep review for
+later** closes it and keeps your changes; select **Resume review** in the
+Culling card to continue. **Discard review** closes it and forgets it, so it
+does not return when you reopen the folder. Your photos are not changed by
+either choice, and a discarded review that was already applied keeps its flags.
 
-Opening the **Find** card or switching to editing also closes the review, as
-**Keep review for later** does. The grid returns to the view you had before
-the review. Open the Culling card and select **Resume review** to continue.
+Opening the **Find** card during or after a review keeps the open folder and
+returns the grid to the position you had before the review. Opening **Find** or
+switching to editing during a review also closes the review, as **Keep review
+for later** does. Open the Culling card and select **Resume review** to
+continue.
 
 Your changes carry into a later cull of the same folder when the photos still
 match. Apply writes Reject flags and the chosen highlight rating and label. It

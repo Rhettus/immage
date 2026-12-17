@@ -118,6 +118,11 @@ Bug fixes
 - **Culling:** In the culling preview, holding down **X** or a color label key
   no longer switches the reject flag or label on and off repeatedly. One
   press changes it once.
+- **Auto Cull:** Exiting a culling review with **Done** or **Discard review**
+  now expands the **Culling** card, matching **Keep review for later**. Opening
+  **Find** during or after a culling review now keeps the open folder and your
+  scroll position instead of switching back to a saved **All folders** scope
+  and jumping to the top.
 - **Lens Corrections:** **Other mounts** no longer lists lenses whose only
   profile was measured on a smaller sensor than the photo's. Choosing one
   corrected nothing. Thanks to @cjoliprsf (#143).

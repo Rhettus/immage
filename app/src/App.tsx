@@ -805,6 +805,10 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(loadFocusMode);
   const [cullingExpanded, setCullingExpanded] = useState(false);
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
+  // Find folded by Culling / Focus mode, or after leaving a culling review:
+  // expanding Find again keeps the folder browsed instead of switching back to
+  // a saved library-wide Search in scope and jumping to the top.
+  const findReopenQuiet = useRef(false);
   // bumped to close GridCulling's lightbox from outside
   const [lightboxClose, setLightboxClose] = useState(0);
   // leaving the review for Find or editing puts the grid back as it was before it; the review is kept for the
@@ -820,6 +824,9 @@ export default function App() {
     const open = { culling: cullingExpanded, find: findPanelExpanded };
     const solo = focusMode ? !alt && !open[panel] : alt;
     const next = solo ? { culling: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
+    if (panel === "culling" && open.find && !next.find) findReopenQuiet.current = true;
+    if (panel === "find" && !next.find) findReopenQuiet.current = false;
+    if (panel === "find" && next.find && cullState().plan && !cullState().applying) findReopenQuiet.current = true;
     setCullingExpanded(next.culling); setFindPanelExpanded(next.find);
     if (panel === "find" && next.find) parkReview();
   };
@@ -4846,7 +4853,8 @@ export default function App() {
   useEffect(() => {
     if (findOpenSeen.current !== findOpen) {
       findOpenSeen.current = findOpen;
-      findShownSinceOpen.current = false;
+      findShownSinceOpen.current = findOpen && findReopenQuiet.current;
+      if (findOpen) findReopenQuiet.current = false;
     }
     if (restoringLibrary || !findVisible) return;
     // an Immich scope waits for the server: this showing still counts as the first
@@ -9607,7 +9615,10 @@ export default function App() {
   // the Culling card opens, where the run's options are
   const showCullRun = () => {
     revealRightPanel(); setCullingExpanded(true);
-    if (focusMode) setFindPanelExpanded(false);
+    if (focusMode) {
+      if (findPanelExpanded) findReopenQuiet.current = true;
+      setFindPanelExpanded(false);
+    }
   };
   const showCullRunRef = useRef(showCullRun);
   showCullRunRef.current = showCullRun;
@@ -9770,8 +9781,11 @@ export default function App() {
     const session = cullState().plan?.session;
     // back to the grid: the lightbox, when it is open over the review, closes with it
     setLightboxClose((n) => n + 1);
+    cullRestoreTried.current = folderRef.current;
     if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id));
-    else { showPlan(null); showCullRun(); }
+    else showPlan(null);
+    if (focusMode || !findPanelExpanded) findReopenQuiet.current = true;
+    showCullRun();
   };
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
@@ -10903,6 +10917,7 @@ export default function App() {
                          ? JSON.stringify([folder, includeSub]) : null}
                        restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading || restoringLibrary}
                        libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
+                       reviewFiltered={reviewing && cull.chip !== "all"}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
                          // By set, a set's header or tiles, the singles or a set's rejects take the drop

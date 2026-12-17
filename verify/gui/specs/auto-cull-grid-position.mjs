@@ -141,10 +141,19 @@ export async function autoCullGridPosition(t) {
   await pause(800);
   back = await t.driver.observe(view);
   await t.evidence('gp-after-close');
-  // closing the review leaves Find folded: opening it by hand would bring back the saved All folders scope, and the grid
-  // still lists the folder browsed (the first photo check below)
+  // closing the review expands Culling and leaves Find folded; opening Find afterwards keeps This folder and the scroll spot
+  assert(await t.driver.observe(() => !!document.querySelector('.culling-card .panel-title-label[aria-expanded="true"]')), 'Culling card is expanded after closing the review');
   assert(await t.driver.observe(() => !!document.querySelector('.find-pop .panel-title-label[aria-expanded="false"]')), 'Find stays folded after closing the review');
   console.log('CHECK-B', JSON.stringify({ before: before.first, back: back.first, topBefore: before.top, topBack: back.top, max: back.max }));
   assert.equal(back.first?.imgid, before.first.imgid, `the same first photo is in view (${before.first.title} before, ${back.first?.title} after)`);
   assert(Math.abs(back.first.offset - before.first.offset) <= 6, `its offset matches (${before.first.offset} -> ${back.first.offset})`);
+
+  // C. clicking Find after closing the review keeps This folder and the previous scroll position
+  await click(t, '.find-pop .panel-title-label');
+  await until(() => t.driver.observe(() => !!document.querySelector('.find-pop .panel-title-label[aria-expanded="true"]')), 'Find expands');
+  await pause(800);
+  const afterFind = await t.driver.observe(view);
+  assert.equal(await t.driver.observe(scope), 'folder', 'Search in stays This folder when opening Find after culling review');
+  assert.equal(afterFind.first?.imgid, before.first.imgid, `opening Find keeps the same first photo in view (${before.first.title} before, ${afterFind.first?.title} after)`);
+  assert(Math.abs(afterFind.first.offset - before.first.offset) <= 6, `opening Find keeps the scroll offset (${before.first.offset} -> ${afterFind.first.offset})`);
 }
