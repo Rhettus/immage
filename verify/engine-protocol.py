@@ -853,7 +853,7 @@ class Run:
 
     def colorbalance_pick_cases(self):
         def ask(cmd, **fields):
-            return self.run_one('12 Color balance rgb pickers', R(cmd, **fields))[0]
+            return self.run_one('12 Color balance RGB', R(cmd, **fields))[0]
 
         photo = Path(self.tmp) / 'colorbalance.tif'
         photo.write_bytes(background.tiff(64, 48))
@@ -876,7 +876,35 @@ class Run:
             assert low < high, (field, low, high)
         assert not ask('colorbalance_pick', **target, field='contrast', box=left)['ok']
         assert not ask('colorbalance_pick', **(target | {'name': 'wrong'}), field='global_H', box=left)['ok']
+        frame = Path(self.tmp) / 'color-balance-mask.rgba'
+
+        def render(**options):
+            reply = ask('render', width=64, height=48, draft=True, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            assert (reply['width'], reply['height']) == (64, 48), reply
+            data = frame.read_bytes()
+            assert len(data) == 64 * 48 * 4
+            return data
+
+        before = render()
+        params = ask('module_state', op='colorbalancergb', priority=target['priority'])['now']
+        mask = target | {'mode': 1, 'checkerSize': 8, 'checker1': [1, 1, 1], 'checker2': [.18, .18, .18]}
+        previews = [render(color_balance_mask=mask | {'mode': mode}) for mode in (1, 2, 3)]
+        assert len(set([before, *previews])) == 4
+        assert render(color_balance_mask=mask) == previews[0]
+        assert render(color_balance_mask=mask | {'checkerSize': 16}) != previews[0]
+        assert render(color_balance_mask=mask | {'checker1': [1, 0, 0]}) != previews[0]
+        assert ask('module_state', op='colorbalancergb', priority=target['priority'])['now'] == params
+        assert render() == before
+        assert ask('set', op='colorbalancergb', params={'shadows_weight': 1.5})['ok']
+        assert render(color_balance_mask=mask) != previews[0]
+        for invalid in ({'mode': 4}, {'mode': 1.5}, {'checkerSize': 1}, {'checkerSize': 8.5},
+                        {'checker1': ['1', 0, 0]}, {'checker2': [0, 0, 2]}, {'checker2': [0, 0]},
+                        {'imgid': imgid + 1}, {'name': 'wrong'}):
+            assert not ask('render', color_balance_mask=mask | invalid)['ok'], invalid
+        assert not ask('render', color_balance_mask=mask, tone_mask=target)['ok']
         assert ask('set', op='colorbalancergb', enabled=False, params={})['ok']
+        assert not ask('render', color_balance_mask=mask)['ok']
         assert not ask('colorbalance_pick', **target, field='global_H', box=left)['ok']
         ask('close')
 

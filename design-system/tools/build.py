@@ -1459,7 +1459,8 @@ def color_balance_range_graph():
         + sl('Shadows fall-off',0,300,100,100,'pct')
         + sl('Highlights fall-off',0,300,100,100,'pct')
         + sl('White fulcrum',-2,2,0,0,'EV',0.1)
-        + '<button class="btn" type="button" disabled>Pick white point from image</button>')
+        + '<button class="btn" type="button" disabled>Pick white point from image</button>'
+        + pref_row('Mask preview', select('Mask preview', ('Off', 'Shadows', 'Midtones', 'Highlights'))))
 
 def color_equalizer_curve():
     hue_axis = [0, 30, 55, 110, 180, 225, 267, 310, 360]
@@ -1566,7 +1567,7 @@ AUDIT_ORGANISMS = [
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
-    ('c-color-balance-ranges','Color balance rgb luminance ranges','See how shadows, midtones and highlights overlap.',color_balance_range_graph()),
+    ('c-color-balance-ranges','Color balance rgb luminance ranges','See how shadows, midtones and highlights overlap and select a mask to preview.',color_balance_range_graph()),
     ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically. The shaded range shows hues sampled from the photo.',color_equalizer_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',
         accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),

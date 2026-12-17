@@ -299,6 +299,20 @@ for grading.
 
 Each pick is one undo step.
 
+### Preview a grading mask
+
+See which areas of the photo fall within a tonal range while you grade.
+
+1. Open **Color balance rgb** in **Basic** or **Color Grading** and turn it on.
+2. Open **Masks**. Under **Mask preview**, choose **Shadows**, **Midtones** or
+   **Highlights**. The preview appears in the card and the main photo stays
+   visible. Areas where more of the photo shows through receive more of the
+   grading adjustments for that tonal range.
+3. Adjust **Checker color 1**, **Checker color 2** or **Checker size** to make
+   the mask easier to see as you refine the luminance ranges.
+4. Select **Off** to close the preview. The preview controls are temporary and
+   have no effect on the edit or export.
+
 ## Tone Curve modules
 
 The Tone Curve group has these darktable modules:

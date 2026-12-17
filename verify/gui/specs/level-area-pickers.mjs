@@ -5,7 +5,7 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, colorButton } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -88,6 +88,53 @@ export async function colorEqualizerMasks(t) {
     await click(t, `${card.sel} [data-control-id="adv:use_filter"] input`);
     await until(async () => !await exists(t, preview) && !await exists(t, toggle('effect')),
       'Turning off the guided filter closes and hides the preview');
+  });
+}
+
+export async function colorBalanceMasks(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'basic', 'colorbalancergb');
+    await turnOn(t, card.sel);
+    await click(t, `${card.sel} [data-value="Masks"]`);
+    const normal = await settledPhoto(t);
+    const preview = `${card.sel} [data-module-mask="colorbalancergb"]`;
+    const select = (label) => pick(t, card.sel, 'adv:color-balance-mask', label);
+    const pixels = (mode) => t.driver.observe(({ selector, mode }) => {
+      const canvas = document.querySelector(selector);
+      if (!canvas || canvas.hidden || Number(canvas.dataset.mode) !== mode) return null;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let signature = 0;
+      for (let i = 0; i < data.length; i += 4) signature = (signature * 31 + data[i]) >>> 0;
+      return String(signature);
+    }, { selector: preview, mode });
+    const signatures = [];
+    for (const [label, mode] of [[/Shadows/i, 1], [/Midtones/i, 2], [/Highlights/i, 3]]) {
+      await select(label);
+      signatures.push(await until(() => pixels(mode), `${label} checkerboard pixels`));
+    }
+    assert.equal(new Set(signatures).size, 3, 'Each tonal range has distinct coverage');
+    for (const [id, value] of [[1, '#ffffff'], [2, '#2e2e2e']]) {
+      const swatch = await colorButton(t, card.sel, `color-balance-checker-${id}`);
+      assert.equal(swatch?.value, value);
+      assert.equal(swatch.disabled, false);
+    }
+    await type(t, card.sel, 'color-balance-checker-size', '19');
+    await until(async () => {
+      const signature = await pixels(3);
+      return signature != null && signature !== signatures[2];
+    }, 'Checker size changes the preview pixels');
+    assert.equal((await readout(t, card.sel, 'color-balance-checker-size'))?.shown, 19);
+    assert.ok(meanError(await settledPhoto(t), normal) < 0.1, 'The photo keeps its edited view');
+    await t.evidence('color-balance-checkerboard');
+    await select(/^Off$/i);
+    await until(async () => !await exists(t, preview), 'Color balance preview closes');
+
+    const grading = await openCard(t, 'colorgrading', 'colorbalancergb');
+    await click(t, `${grading.sel} [data-value="Masks"]`);
+    await pick(t, grading.sel, 'adv:color-balance-mask', /Shadows/i);
+    await until(() => t.driver.observe(s =>
+      !!document.querySelector(`${s} [data-module-mask="colorbalancergb"]:not([hidden])`), grading.sel),
+    'Color Grading shows the Shadows preview');
   });
 }
 

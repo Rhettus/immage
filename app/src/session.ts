@@ -20,7 +20,7 @@ import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
-import type { CustomHslColor } from "./bindings";
+import type { ColorBalanceMaskPreview, CustomHslColor } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
@@ -787,6 +787,16 @@ export class Session {
   colorequalMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
     return this.readModule(() => renderFrame({
       width: 960, height: 960, colorMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
+    }), false);
+  }
+
+  colorBalanceMask(
+    instance: Pick<Instance, "priority" | "name">,
+    settings: Pick<ColorBalanceMaskPreview, "mode" | "checker1" | "checker2" | "checkerSize">,
+  ) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960,
+      colorBalanceMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, ...settings },
     }), false);
   }
 

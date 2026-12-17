@@ -33,7 +33,8 @@ Improvements
   or its saturation weighting beside the photo while using the guided filter.
 - **Color balance rgb:** Pick grading colors, white and contrast gray from
   the photo. The **Masks** tab graphs how shadows, midtones and highlights
-  overlap as you adjust their luminance ranges.
+  overlap as you adjust their luminance ranges. Preview each mask beside the
+  photo with adjustable checker colors and size.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
   black relative exposures together, or pick a dark or bright area to set
   either exposure individually. Pick a photo area to set the curve pivot

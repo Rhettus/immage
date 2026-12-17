@@ -330,6 +330,18 @@ pub struct ColorMaskPreview {
     pub mode: u32,
 }
 
+#[derive(Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorBalanceMaskPreview {
+    pub imgid: i64,
+    pub priority: i32,
+    pub name: String,
+    pub mode: u32,
+    pub checker1: [Number; 3],
+    pub checker2: [Number; 3],
+    pub checker_size: u32,
+}
+
 // the frame the page asks `render` for: the whole image fitted into
 // width x height, or, with a scale (1.0 is 100%), the width x height window at
 // (x, y) of the scaled image
@@ -344,6 +356,8 @@ pub struct RenderRequest {
     pub tone_mask: Option<ToneMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_mask: Option<ColorMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_balance_mask: Option<ColorBalanceMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

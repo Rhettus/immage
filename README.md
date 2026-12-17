@@ -114,7 +114,9 @@ equalizer curves for hue,
 saturation and brightness. Sample the photo to set the white level or
 locate a hue range on the graph. Preview guided-filter adjustments and
 saturation weighting beside the photo. Color balance rgb can sample grading colors
-and tonal references from the photo and graph the luminance ranges. AgX can set exposure levels and the curve pivot
+and tonal references from the photo, graph the luminance ranges and preview
+shadows, midtones and highlights masks beside the photo. AgX can set exposure
+levels and the curve pivot
 from areas of the photo. In Technical, Unbreak input profile can set
 logarithmic levels from areas of the photo. In Detail, you can adjust and
 preview wavelet scales and move existing Retouch shapes between layers.

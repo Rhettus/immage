@@ -562,8 +562,7 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // colorbalancergb.c gui_init (a notebook of master, 4 ways and masks
-    // pages); gui_changed only repaints slider backgrounds. left out: the
-    // mask preview buttons and the mask preview settings (checker colors and size, kept in darktablerc)
+    // pages); the Masks tab adds the checkerboard previews in ModuleCard.
     op: "colorbalancergb", group: "basic", title: "Color balance rgb",
     fields: COLORBALANCERGB, wheels: CB_WHEELS,
   },

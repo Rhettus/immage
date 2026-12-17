@@ -513,6 +513,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 readToneequalMask={i.op === "toneequal" ? () => session!.toneequalMask(i) : undefined}
                 readColorequalMask={i.op === "colorequal" ? (mode) => session!.colorequalMask(i, mode) : undefined}
                 colorequalRevision={revision}
+                readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => session!.colorBalanceMask(i, settings) : undefined}
+                colorBalanceRevision={revision}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
@@ -655,6 +657,8 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}
         readColorequalMask={i.op === "colorequal" ? (mode) => s.colorequalMask(i, mode) : undefined}
         colorequalRevision={revision}
+        readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => s.colorBalanceMask(i, settings) : undefined}
+        colorBalanceRevision={revision}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}

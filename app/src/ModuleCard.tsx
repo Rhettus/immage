@@ -12,6 +12,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
 import type { DtPreset, Instance, ModuleSchema, SchemaField, WbPreset } from "./commands";
+import type { Session } from "./session";
 import type { Control, Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
@@ -121,7 +122,7 @@ function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, k
   read: (mode: number) => Promise<ArrayBuffer | null>;
   label: string;
   failed: string;
-  kind: "toneequal" | "colorequal";
+  kind: "toneequal" | "colorequal" | "colorbalancergb";
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -271,7 +272,51 @@ const WB_LOCKED_FIELDS = new Set(["wb_tune", "temp_k", "tint", "red", "green", "
 const startWbPick = (photo?: object | null) => (photo as { onWbAreaPick?: (() => void) | null } | null | undefined)?.onWbAreaPick?.();
 
 const toHex = (v: number[]) => "#" + v.map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0")).join("");
-const fromHex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const fromHex = (h: string): [number, number, number] => {
+  const channel = (start: number) => parseInt(h.slice(start, start + 2), 16) / 255;
+  return [channel(1), channel(3), channel(5)];
+};
+
+type ReadColorBalanceMask = (settings: Parameters<Session["colorBalanceMask"]>[1]) => Promise<ArrayBuffer | null>;
+
+function ColorBalanceMask({ photo, revision, params, read }: {
+  photo: object | null | undefined;
+  revision: number;
+  params: AdvancedState["params"];
+  read: ReadColorBalanceMask;
+}) {
+  const [mode, setMode] = useState(0);
+  const [checker1, setChecker1] = useState<[number, number, number]>([1, 1, 1]);
+  const [checker2, setChecker2] = useState<[number, number, number]>([0.18, 0.18, 0.18]);
+  const [checkerSize, setCheckerSize] = useState(8);
+  const label = tr("fields.colorbalancergb.maskPreview");
+  const labels = [tr("prefs.off"), tr("fields.text.shadows.2a19bd"), tr("fields.text.midtones.0368b3"),
+    tr("fields.text.highlights.6e5178")];
+  return <>
+    <Choice control={{ id: "adv:color-balance-mask", label, menu: true,
+      options: labels.map((text, value) => [text, value]), min: 0, max: 3, step: 1, format: formatNumber }}
+      value={mode} neutral={0} disabled={false} values={params} onChange={setMode} />
+    {mode !== 0 && <>
+      {([
+        [1, tr("fields.colorbalancergb.checkerColor1"), checker1, setChecker1],
+        [2, tr("fields.colorbalancergb.checkerColor2"), checker2, setChecker2],
+      ] as const).map(([id, colorLabel, color, setColor]) => (
+        <label key={id} className="choice-row" data-control-id={`adv:color-balance-checker-${id}`}>
+          <span>{colorLabel}</span>
+          <input className="color-pick" type="color" value={toHex(color)}
+            onChange={(e) => setColor(fromHex(e.currentTarget.value))} />
+        </label>
+      ))}
+      <Slider control={{ id: "adv:color-balance-checker-size", label: tr("fields.colorbalancergb.checkerSize"),
+        min: 2, max: 32, step: 1, format: (value) => `${formatNumber(value)} ${tr("darktable.px.6ee2cc105a")}` }}
+        value={checkerSize} neutral={8} disabled={false} values={params} onChange={setCheckerSize} />
+      <ModuleMaskImage key={`${mode}:${checkerSize}:${checker1}:${checker2}`} kind="colorbalancergb"
+        photo={photo} revision={revision} params={params} mode={mode}
+        read={() => read({ mode, checker1, checker2, checkerSize })}
+        label={`${label} · ${labels[mode]}`} failed={tr("fields.colorbalancergb.maskPreviewFailed")} />
+    </>}
+  </>;
+}
 
 // the schema entry of a layout path: an array element ("red[2]") takes its
 // array's type, range and that element's default
@@ -316,7 +361,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -371,6 +416,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   readToneequalMask?: () => Promise<ArrayBuffer | null>;
   readColorequalMask?: (mode: number) => Promise<ArrayBuffer | null>;
   colorequalRevision?: number;
+  readColorBalanceMask?: ReadColorBalanceMask;
+  colorBalanceRevision?: number;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -704,6 +751,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             <ColorMaskPreview photo={photo} revision={colorequalRevision} params={state.params}
               read={readColorequalMask} channel={tab as EqChannel} />
           ) : null}
+          {open && tab === "Masks" && state.enabled && readColorBalanceMask && (
+            <ColorBalanceMask photo={photo} revision={colorBalanceRevision} params={state.params}
+              read={readColorBalanceMask} />
+          )}
           {open && tab === "Masking" && state.enabled && readToneequalMask && (
             <ToneMaskPreview photo={photo} revision={toneequalRevision} params={state.params} read={readToneequalMask} />
           )}

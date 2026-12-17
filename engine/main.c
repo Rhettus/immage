@@ -857,6 +857,23 @@ static gboolean _cmd_order(JsonObject *req, JsonBuilder *b, char **err)
 
 static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err);
 
+static gboolean _read_checker_color(JsonObject *req, const char *key, float color[3])
+{
+  JsonNode *node = json_object_get_member(req, key);
+  JsonArray *rgb = node && JSON_NODE_HOLDS_ARRAY(node) ? json_node_get_array(node) : NULL;
+  if(!rgb || json_array_get_length(rgb) != 3) return FALSE;
+  for(guint c = 0; c < 3; c++)
+  {
+    JsonNode *channel = json_array_get_element(rgb, c);
+    const GType type = JSON_NODE_HOLDS_VALUE(channel) ? json_node_get_value_type(channel) : G_TYPE_INVALID;
+    if(type != G_TYPE_DOUBLE && type != G_TYPE_INT64) return FALSE;
+    const double value = json_node_get_double(channel);
+    if(!(value >= 0.0 && value <= 1.0)) return FALSE;
+    color[c] = value;
+  }
+  return TRUE;
+}
+
 static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 {
   JsonObject *wavelet = json_object_has_member(req, "wavelet")
@@ -865,12 +882,14 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? json_object_get_object_member(req, "tone_mask") : NULL;
   JsonObject *color_mask = json_object_has_member(req, "color_mask")
     ? json_object_get_object_member(req, "color_mask") : NULL;
-  if((wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) > 1)
+  JsonObject *balance_mask = json_object_has_member(req, "color_balance_mask")
+    ? json_object_get_object_member(req, "color_balance_mask") : NULL;
+  if((wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) + (balance_mask != NULL) > 1)
   {
     *err = g_strdup("select one render diagnostic");
     return FALSE;
   }
-  const gboolean diagnostic = wavelet || tone_mask || color_mask;
+  const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -916,6 +935,38 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
       return FALSE;
     }
     color_mode = mode;
+  }
+  dt_dev_pixelpipe_iop_t *balance_piece = NULL;
+  void (*display_balance_mask)(dt_dev_pixelpipe_iop_t *, int, int, const float *, const float *) = NULL;
+  int balance_mode = 0, checker_size = 0;
+  float checker_1[3], checker_2[3];
+  if(balance_mask)
+  {
+    JsonNode *mode_node = json_object_get_member(balance_mask, "mode");
+    JsonNode *size_node = json_object_get_member(balance_mask, "checkerSize");
+    const gint64 mode = mode_node && json_node_get_value_type(mode_node) == G_TYPE_INT64
+      ? json_node_get_int(mode_node) : 0;
+    const gint64 size = size_node && json_node_get_value_type(size_node) == G_TYPE_INT64
+      ? json_node_get_int(size_node) : 0;
+    if(mode < 1 || mode > 3 || size < 2 || size > 32
+       || !_read_checker_color(balance_mask, "checker1", checker_1)
+       || !_read_checker_color(balance_mask, "checker2", checker_2))
+    {
+      *err = g_strdup("invalid Color balance RGB mask settings");
+      return FALSE;
+    }
+    dt_iop_module_t *m = _auto_target(balance_mask, "colorbalancergb", err);
+    if(!m) return FALSE;
+    balance_piece = session_piece(pipe, m);
+    if(!balance_piece || !balance_piece->enabled || !m->so->module
+       || !g_module_symbol(m->so->module, "immage_colorbalancergb_display_mask",
+                           (gpointer *)&display_balance_mask))
+    {
+      *err = g_strdup("Color balance RGB mask preview is unavailable");
+      return FALSE;
+    }
+    balance_mode = mode;
+    checker_size = size;
   }
   if(wavelet)
   {
@@ -970,7 +1021,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   for(GList *n = skip ? pipe->nodes : NULL; n; n = g_list_next(n))
   {
     dt_dev_pixelpipe_iop_t *piece = n->data;
-    if(!piece->enabled || piece == wavelet_piece || piece == tone_piece) continue;
+    if(!piece->enabled || piece == wavelet_piece || piece == tone_piece || piece == balance_piece) continue;
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
@@ -1024,6 +1075,18 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     color_piece->hash = dt_hash(dt_hash(color_hash, "color_mask", 10), &color_mode, sizeof(color_mode));
     display_color_mask(color_piece, color_mode);
   }
+  dt_hash_t balance_hash = DT_INVALID_HASH;
+  if(balance_piece)
+  {
+    dt_dev_pixelpipe_cache_flush(pipe);
+    balance_hash = balance_piece->hash;
+    dt_hash_t hash = dt_hash(balance_hash, "color_balance_mask", sizeof("color_balance_mask") - 1);
+    hash = dt_hash(hash, &balance_mode, sizeof(balance_mode));
+    hash = dt_hash(hash, &checker_size, sizeof(checker_size));
+    hash = dt_hash(hash, checker_1, sizeof(checker_1));
+    balance_piece->hash = dt_hash(hash, checker_2, sizeof(checker_2));
+    display_balance_mask(balance_piece, balance_mode, checker_size, checker_1, checker_2);
+  }
   const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
                               json_object_get_int_member_with_default(req, "height", 2048),
                               json_object_get_double_member_with_default(req, "scale", 0.0),
@@ -1048,6 +1111,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     display_color_mask(color_piece, 0);
     color_piece->hash = color_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
+  if(balance_piece)
+  {
+    display_balance_mask(balance_piece, 0, 0, NULL, NULL);
+    balance_piece->hash = balance_hash;
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }

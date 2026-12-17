@@ -455,6 +455,12 @@ export const cases = {
     limitation: 'Uses a fresh photo. Imported forms and scale moves are outside this case.' },
   'advanced-curve-cards': { liveValidated: true, verification: 'Linux system WebKitGTK; empty workspace 9 floating/maximized, original workspace 4 restored. Run 2026-11-14T00-11-50.069Z_88d5dce_994d6107 (JPEG fixture stairs-to-mountain.jpg).', scope: 'Advanced editing mode curve and levels cards: RGB levels handles (a drag on the white handle brightens the frame, undo, redo, double-click reset, R/G/B tabs for independent channels); Denoise (profiled) wavelet curves appear only for the wavelets modes, a drag raises a knot and changes the frame, another tab keeps its own curve, undo, redo and double-click reset',
     limitation: 'Needs a JPEG fixture. Restores the starting mode in a finally.' },
+  'color-balance-masks': {
+    liveValidated: true,
+    verification: 'Linux ARM64, system WebKitGTK, synthetic color RAW. Passed in run 2026-12-17T22-04-22.050Z_7406731e_2b7a4117.',
+    scope: 'In Basic switch among the three tonal mask previews, check both swatches, change checker size, verify the edited photo, and turn the preview off. Open a preview from Color Grading.',
+    limitation: 'Native color dialogs are outside the GUI runner boundary. Native protocol covers custom colors.',
+  },
   'color-balance-pickers': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic color RAW. Passed in run 2026-12-17T21-35-06.442Z_ac5cab0b_eefad7c8. Workspace 1 restored.',

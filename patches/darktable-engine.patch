@@ -2183,3 +2183,87 @@ index e3da82e938..6f2794827b 100644
    if(self->dev->gui_attached && g && fullpipe)
    {
      dt_iop_gui_enter_critical_section(self);
+diff --git a/src/iop/colorbalancergb.c b/src/iop/colorbalancergb.c
+index d193f62018..3c5703ac7d 100644
+--- a/src/iop/colorbalancergb.c
++++ b/src/iop/colorbalancergb.c
+@@ -154,10 +154,32 @@ typedef struct dt_iop_colorbalancergb_data_t
+   dt_aligned_pixel_t checker_color_1, checker_color_2;
+   dt_iop_colorbalancrgb_saturation_t saturation_formula;
+   size_t checker_size;
++  int immage_mask_mode;
++  size_t immage_checker_size;
++  dt_aligned_pixel_t immage_checker_1, immage_checker_2;
+   gboolean lut_inited;
+   struct dt_iop_order_iccprofile_info_t *work_profile;
+ } dt_iop_colorbalancergb_data_t;
+
++// Set only on Immage's CPU diagnostic follower.
++void immage_colorbalancergb_display_mask(dt_dev_pixelpipe_iop_t *piece, int mode, int size,
++                                       const float *checker_1, const float *checker_2);
++G_MODULE_EXPORT
++void immage_colorbalancergb_display_mask(dt_dev_pixelpipe_iop_t *piece, int mode, int size,
++                                       const float *checker_1, const float *checker_2)
++{
++  dt_iop_colorbalancergb_data_t *d = piece->data;
++  d->immage_mask_mode = mode;
++  if(!mode) return;
++  d->immage_checker_size = size;
++  for(int c = 0; c < 3; c++)
++  {
++    d->immage_checker_1[c] = checker_1[c];
++    d->immage_checker_2[c] = checker_2[c];
++  }
++  d->immage_checker_1[3] = d->immage_checker_2[3] = 1.f;
++}
++
+ typedef struct dt_iop_colorbalance_global_data_t
+ {
+   int kernel_colorbalance_rgb;
+@@ -643,7 +665,12 @@ void process(dt_iop_module_t *self,
+
+   gboolean mask_display = FALSE;
+   dt_iop_colorbalancergb_mask_data_t mask_type = MASK_NONE;
+-  if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
++  if(d->immage_mask_mode)
++  {
++    mask_display = TRUE;
++    mask_type = d->immage_mask_mode - 1;
++  }
++  else if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
+   {
+     dt_iop_gui_enter_critical_section(self);
+     mask_display = g->mask_display;
+@@ -652,7 +679,10 @@ void process(dt_iop_module_t *self,
+   }
+
+   // pixel size of the checker background
+-  const size_t checker_1 = mask_display ? DT_PIXEL_APPLY_DPI(d->checker_size) : 0;
++  const size_t checker_1 = d->immage_mask_mode ? d->immage_checker_size
++    : mask_display ? DT_PIXEL_APPLY_DPI(d->checker_size) : 0;
++  const float *const checker_color_1 = d->immage_mask_mode ? d->immage_checker_1 : d->checker_color_1;
++  const float *const checker_color_2 = d->immage_mask_mode ? d->immage_checker_2 : d->checker_color_2;
+   const size_t checker_2 = 2 * checker_1;
+
+   const float L_white = Y_to_dt_UCS_L_star(d->white_fulcrum);
+@@ -920,16 +950,16 @@ void process(dt_iop_module_t *self,
+       if(i % checker_1 < i % checker_2)
+       {
+         if(j % checker_1 < j % checker_2)
+-          copy_pixel(color, d->checker_color_2);
++          copy_pixel(color, checker_color_2);
+         else
+-          copy_pixel(color, d->checker_color_1);
++          copy_pixel(color, checker_color_1);
+       }
+       else
+       {
+         if(j % checker_1 < j % checker_2)
+-          copy_pixel(color, d->checker_color_1);
++          copy_pixel(color, checker_color_1);
+         else
+-          copy_pixel(color, d->checker_color_2);
++          copy_pixel(color, checker_color_2);
+       }
+
+       float opacity = opacities[mask_type];

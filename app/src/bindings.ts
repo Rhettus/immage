@@ -824,6 +824,16 @@ export type ChosenFile = {
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
 
+export type ColorBalanceMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
+	mode: number,
+	checker1: [number, number, number],
+	checker2: [number, number, number],
+	checkerSize: number,
+};
+
 export type ColorLabel = "red" | "yellow" | "green" | "blue" | "purple";
 
 export type ColorMaskPreview = {
@@ -2707,6 +2717,7 @@ export type RenderRequest = {
 	wavelet?: WaveletPreview | null,
 	toneMask?: ToneMaskPreview | null,
 	colorMask?: ColorMaskPreview | null,
+	colorBalanceMask?: ColorBalanceMaskPreview | null,
 	scale?: number | null,
 	x?: number | null,
 	y?: number | null,

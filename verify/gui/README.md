@@ -35,7 +35,9 @@ node verify/gui/run.mjs --config verify/gui/local.json --case masks,panel-scroll
 ```
 
 Run `--case color-balance-pickers` with a color photo to check the luminance
-graph, white and gray picks, and a hue/chroma pick with undo.
+graph, white and gray picks, and a hue/chroma pick with undo. Run
+`--case color-balance-masks` for the three checkerboard mask previews and
+checker size.
 
 Run `--case color-equalizer-pickers` with a fixture that has visible color
 near its center. The case picks White level from the photo, undoes the edit,

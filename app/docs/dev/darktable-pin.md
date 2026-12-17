@@ -29,7 +29,10 @@ check the result.
   calculation (`src/iop/toneequal.c`) to the headless engine. Mask display
   uses the CPU path on the diagnostic follower. Color equalizer exposes
   its existing guided-filter diagnostic through the same CPU follower
-  (`src/iop/colorequal.c`, `immage_colorequal_display_mask`).
+  (`src/iop/colorequal.c`, `immage_colorequal_display_mask`). Color balance RGB
+  takes the mask range and checkerboard settings from the diagnostic follower
+  and uses darktable's existing CPU mask compositing
+  (`src/iop/colorbalancergb.c`, `immage_colorbalancergb_display_mask`).
   Folder metadata, the tag check of raw loads
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while
