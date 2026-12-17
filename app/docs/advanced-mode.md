@@ -446,8 +446,16 @@ The Detail group has these darktable modules:
   0 to 15. Set **Merge from** to choose the first scale to combine with
   the higher scales. Set it to 0 to keep the scales separate. Lowering
   **Scales** also lowers **Merge from** if needed. Both controls preserve
-  the saved shapes. To preview individual scales or edit shapes, open
-  the photo in darktable.
+  the saved shapes.
+
+### Preview a Retouch wavelet layer
+
+Inspect the detail or residual from an existing Retouch edit.
+
+1. Open **Detail** in Advanced mode and expand **Retouch**.
+2. Set **Scales** to at least 1 and turn on **Wavelet preview**.
+3. Choose a numbered scale or **Residual** under **Wavelet layer**. The
+   preview appears in the card alongside the edited photo.
 - **Sharpen**: **Radius**, **Amount** and **Threshold**. Simple's Sharpening
   with sharpen uses the first instance, so a change on one shows on the
   other.

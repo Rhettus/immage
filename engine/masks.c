@@ -1689,6 +1689,63 @@ static int _rt_index(dt_iop_module_t *m, const size_t count, const dt_mask_id_t 
   return -1;
 }
 
+gboolean masks_retouch_scales_json(JsonBuilder *b, dt_iop_module_t *m, char **err)
+{
+  size_t size = 0, count = 0;
+  if(!_rt_forms(m, &size, &count))
+  {
+    *err = g_strdup("retouch has no rt_forms");
+    return FALSE;
+  }
+  const dt_masks_form_t *group = dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id);
+  for(const GList *l = group && (group->type & DT_MASKS_GROUP) ? group->points : NULL; l; l = l->next)
+  {
+    const dt_masks_point_group_t *point = l->data;
+    const dt_masks_form_t *shape = dt_masks_get_from_id(&_s.dev, point->formid);
+    if(!shape || !shape->points) continue;
+    gboolean basic = FALSE;
+    const int index = _rt_index(m, count, shape->formid, FALSE, &basic, err);
+    if(*err) return FALSE;
+    if(index < 0) continue;
+    char key[64];
+    double scale = 0.0;
+    g_snprintf(key, sizeof(key), "rt_forms[%d].scale", index);
+    if(!session_read_field(m, key, FALSE, &scale, err)) return FALSE;
+    g_snprintf(key, sizeof(key), "shape_scale:%d", shape->formid);
+    masks_add_num(b, key, scale);
+  }
+  return TRUE;
+}
+
+gboolean masks_retouch_move(dt_iop_module_t *m, const char *id, const double scale, char **err)
+{
+  char *end = NULL;
+  const gint64 formid = g_ascii_strtoll(id, &end, 10);
+  size_t size = 0, count = 0;
+  if(end == id || *end || formid < 1 || formid > INT_MAX ||
+     !isfinite(scale) || scale != floor(scale) || scale < 0 || scale > 16 ||
+     !_rt_forms(m, &size, &count))
+  {
+    *err = g_strdup("invalid Retouch shape or scale");
+    return FALSE;
+  }
+  const dt_masks_form_t *group = dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id);
+  for(const GList *l = group && (group->type & DT_MASKS_GROUP) ? group->points : NULL; l; l = l->next)
+  {
+    const dt_masks_point_group_t *point = l->data;
+    if(point->formid != formid) continue;
+    gboolean basic = FALSE;
+    const int index = _rt_index(m, count, point->formid, FALSE, &basic, err);
+    if(*err) return FALSE;
+    if(index < 0) break;
+    char key[64];
+    g_snprintf(key, sizeof(key), "rt_forms[%d].scale", index);
+    return session_write_field(m, key, scale, err);
+  }
+  *err = g_strdup("Retouch shape is no longer in this instance");
+  return FALSE;
+}
+
 // one spot from the client, in shown-image units:
 //   circle: x, y, r (radius, a fraction of the shown width)
 //   brush:  points [[x, y], ...], size (diameter, a fraction of the width)

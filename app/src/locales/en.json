@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "Wavelet preview",
+  "fields.retouch.layer": "Wavelet layer",
+  "fields.retouch.residual": "Residual",
+  "fields.retouch.previewFailed": "Could not preview this wavelet layer.",
   "fields.toneequal.autoExposure": "Auto mask exposure",
   "fields.toneequal.autoContrast": "Auto mask contrast",
   "fields.monochrome.filter": "Virtual color filter",

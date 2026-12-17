@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click } from '../support/controls.mjs';
+import { click, openTool } from '../support/controls.mjs';
 import { settledPhoto } from './smoke.mjs';
 import * as read from '../support/observations.mjs';
 import { inAdvanced, openCard, turnOn, meanError, undoRedo, count, exists, pick, pointAt, dragAt, type, readout } from '../support/cards.mjs';
@@ -112,5 +112,31 @@ export async function advancedCurveCards(t) {
     await until(async () => !(await exists(t, `${dn.sel} [data-bands="denoiseprofile"]`)), 'no wavelet curves for non-local means');
     await pick(t, dn.sel, 'adv:mode', /^wavelets$/i);
     await bandsCase(t, dn, 'denoiseprofile', 'denoiseprofile', .001);
+  });
+}
+
+export async function retouchWavelet(t) {
+  await openTool(t, 'heal');
+  await pointAt(t, 'svg.spot-svg', .5, .5);
+  await until(() => exists(t, 'svg.spot-svg circle.spot-pin'), 'Heal spot added');
+  await openTool(t, 'adjust');
+  await inAdvanced(t, async () => {
+    const { sel } = await openCard(t, 'detail', 'retouch');
+    await type(t, sel, 'num_scales', '3');
+    const base = await settledPhoto(t);
+    const toggle = `${sel} [data-control-id="adv:wavelet-preview"] input`;
+    const canvas = `${sel} canvas.retouch-wavelet-preview:not([hidden])`;
+    const pixels = () => t.driver.observe(s => document.querySelector(s)?.toDataURL() ?? null, canvas);
+    await click(t, toggle);
+    const detail = await until(pixels, 'Retouch detail scale preview');
+    await pick(t, sel, 'adv:wavelet-scale', /^Residual$/);
+    await until(async () => {
+      const next = await pixels();
+      return next && next !== detail;
+    }, 'Retouch residual preview differs from the detail preview');
+    assert.equal((await settledPhoto(t)).hash, base.hash, 'the diagnostic leaves the edited canvas unchanged');
+    await t.evidence('retouch-wavelet-residual');
+    await click(t, toggle);
+    assert(!await exists(t, canvas), 'closing the diagnostic removes its canvas');
   });
 }

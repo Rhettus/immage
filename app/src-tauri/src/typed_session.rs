@@ -309,6 +309,12 @@ pub struct PreviewReply {
     pub height: u64,
 }
 
+#[derive(Serialize, Deserialize, Type)]
+pub struct WaveletPreview {
+    pub priority: u32,
+    pub scale: u32,
+}
+
 // the frame the page asks `render` for: the whole image fitted into
 // width x height, or, with a scale (1.0 is 100%), the width x height window at
 // (x, y) of the scaled image
@@ -317,6 +323,8 @@ pub struct PreviewReply {
 pub struct RenderRequest {
     pub width: u32,
     pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wavelet: Option<WaveletPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

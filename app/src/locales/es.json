@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "Vista previa de ondículas",
+  "fields.retouch.layer": "Capa de ondículas",
+  "fields.retouch.residual": "Residual",
+  "fields.retouch.previewFailed": "No se pudo mostrar esta capa de ondículas.",
   "fields.toneequal.autoExposure": "Exposición automática de la máscara",
   "fields.toneequal.autoContrast": "Contraste automático de la máscara",
   "fields.monochrome.filter": "Filtro de color virtual",

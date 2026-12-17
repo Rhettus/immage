@@ -31,7 +31,8 @@ Improvements
   either exposure individually. Pick a photo area to set the curve pivot
   with or without matching the current curve’s brightness.
 - **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
-  merge point on an existing Retouch edit while keeping its shapes.
+  merge point on an existing Retouch edit while keeping its shapes. Preview
+  individual detail layers or the residual in the Retouch card.
 - **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**
   to set middle gray, black and dynamic range in one step, or pick an area
   of the photo for each level individually.

@@ -2687,6 +2687,7 @@ export type RenameRow = {
 export type RenderRequest = {
 	width: number,
 	height: number,
+	wavelet?: WaveletPreview | null,
 	scale?: number | null,
 	x?: number | null,
 	y?: number | null,
@@ -3301,6 +3302,11 @@ export type Volume = {
 export type Watermarks = {
 	markers: ChosenFile[],
 	dirs: string[],
+};
+
+export type WaveletPreview = {
+	priority: number,
+	scale: number,
 };
 
 export type WbPreset = {

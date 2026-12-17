@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "Aperçu des ondelettes",
+  "fields.retouch.layer": "Niveau d’ondelettes",
+  "fields.retouch.residual": "Résidu",
+  "fields.retouch.previewFailed": "Impossible d’afficher ce niveau d’ondelettes.",
   "fields.toneequal.autoExposure": "Exposition automatique du masque",
   "fields.toneequal.autoContrast": "Contraste automatique du masque",
   "fields.monochrome.filter": "Filtre de couleur virtuel",

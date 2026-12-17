@@ -70,7 +70,7 @@ import { advancedSync } from './specs/advanced-sync.mjs';
 import { advancedEditors } from './specs/advanced-editors.mjs';
 import { advancedColorCards } from './specs/advanced-color-cards.mjs';
 import { advancedChecker } from './specs/advanced-checker.mjs';
-import { advancedCurveCards } from './specs/advanced-curve-cards.mjs';
+import { advancedCurveCards, retouchWavelet } from './specs/advanced-curve-cards.mjs';
 import { advancedRawCards } from './specs/advanced-raw-cards.mjs';
 import { levelAreaPickers } from './specs/level-area-pickers.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
@@ -290,6 +290,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'advanced-color-cards': advancedColorCards,
   'advanced-checker': advancedChecker,
   'advanced-curve-cards': advancedCurveCards,
+  'retouch-wavelet': retouchWavelet,
   'advanced-raw-cards': advancedRawCards,
   'level-area-pickers': levelAreaPickers,
   'advanced-file-cards': advancedFileCards,

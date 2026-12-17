@@ -1992,3 +1992,94 @@ index afc732a245..efc7900b73 100644
 
    // Update the slider visually
    DT_ENTER_GUI_UPDATE();
+diff --git a/src/iop/retouch.c b/src/iop/retouch.c
+index 0dc96d9aa9..1c023a90db 100644
+--- a/src/iop/retouch.c
++++ b/src/iop/retouch.c
+@@ -172,7 +172,11 @@ typedef struct dt_iop_retouch_gui_data_t
+   GtkWidget *sl_mask_opacity; // draw mask opacity
+ } dt_iop_retouch_gui_data_t;
+
+-typedef struct dt_iop_retouch_params_t dt_iop_retouch_data_t;
++typedef struct dt_iop_retouch_data_t
++{
++  dt_iop_retouch_params_t params;
++  int headless_display_scale;
++} dt_iop_retouch_data_t;
+
+ typedef struct dt_iop_retouch_global_data_t
+ {
+@@ -2278,7 +2282,7 @@ void init_pipe(dt_iop_module_t *self,
+                dt_dev_pixelpipe_t *pipe,
+                dt_dev_pixelpipe_iop_t *piece)
+ {
+-  piece->data = malloc(sizeof(dt_iop_retouch_data_t));
++  piece->data = calloc(1, sizeof(dt_iop_retouch_data_t));
+ }
+
+ void cleanup_pipe(dt_iop_module_t *self,
+@@ -3692,6 +3696,19 @@ cleanup:
+   dt_free_align(img_dest);
+ }
+
++// The headless engine uses a follower piece for a single CPU display
++// request. Its live module parameters and history remain untouched.
++#if defined(_WIN32)
++__declspec(dllexport)
++#else
++__attribute__((visibility("default")))
++#endif
++void immage_retouch_display_scale(dt_dev_pixelpipe_iop_t *piece, const int scale)
++{
++  dt_iop_retouch_data_t *data = piece->data;
++  data->headless_display_scale = scale;
++}
++
+ static void rt_process_forms(float *layer, dwt_params_t *const wt_p, const int scale1)
+ {
+   int scale = scale1;
+@@ -3914,6 +3931,9 @@ void process(dt_iop_module_t *self,
+   retouch_user_data_t usr_data = { 0 };
+   dwt_params_t *dwt_p = NULL;
+
++  const dt_iop_retouch_data_t *data = piece->data;
++  const gboolean headless_preview = !g && data->headless_display_scale > 0;
++  const int display_scale = headless_preview ? data->headless_display_scale : p->curr_scale;
+   const gboolean display_wavelet_scale = g && dt_iop_has_focus(self) ? g->display_wavelet_scale : FALSE;
+
+   // we will do all the clone, heal, etc on the input image,
+@@ -3935,28 +3955,26 @@ void process(dt_iop_module_t *self,
+                             && g->suppress_mask
+                             && dt_iop_has_focus(self)
+                             && (piece->pipe == self->dev->full.pipe));
+-  usr_data.display_scale = p->curr_scale;
++  usr_data.display_scale = display_scale;
+
+   // init the decompose routine
+   dwt_p = dt_dwt_init(in_retouch, roi_rt->width, roi_rt->height, 4, p->num_scales,
+-                      (!display_wavelet_scale
+-                       || !dt_pipe_is_full(piece->pipe))
+-                      ? 0
+-                      : p->curr_scale,
++                      headless_preview || (display_wavelet_scale && dt_pipe_is_full(piece->pipe))
++                      ? display_scale : 0,
+                       p->merge_from_scale, &usr_data,
+                       roi_in->scale / piece->iscale);
+   if(dwt_p == NULL) goto cleanup;
+
+   // check if this module should expose mask.
+-  if(dt_pipe_is_full(piece->pipe) && g
++  if(headless_preview || (dt_pipe_is_full(piece->pipe) && g
+      && (g->mask_display || display_wavelet_scale)
+-     && dt_iop_has_focus(self) && (piece->pipe == self->dev->full.pipe))
++     && dt_iop_has_focus(self) && (piece->pipe == self->dev->full.pipe)))
+   {
+     for(size_t j = 0; j < (size_t)roi_rt->width * roi_rt->height * 4; j += 4)
+       in_retouch[j + 3] = 0.f;
+
+     piece->pipe->mask_display =
+-      g->mask_display ? DT_DEV_PIXELPIPE_DISPLAY_MASK : DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
++      g && g->mask_display ? DT_DEV_PIXELPIPE_DISPLAY_MASK : DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
+     piece->pipe->bypass_blendif = TRUE;
+     usr_data.mask_display = TRUE;
+   }

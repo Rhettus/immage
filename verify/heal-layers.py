@@ -5,6 +5,7 @@ retouch instance with its own settings, spots keep their layer through a
 save and reopen, the comparison eye hides every layer, and the retouch
 pickers read the layer asked for. No GUI is launched."""
 import argparse
+import base64
 import importlib
 import json
 import os
@@ -92,10 +93,67 @@ def main():
                 assert len(got['layers']) == 3, got
                 request({'cmd': 'spots', 'spots': []})
                 assert pixels() == unedited, 'no spots must leave the photo unedited'
+                # Set up a Retouch sidecar, then exercise native field edits
+                # on the reopened recipe. Moving a shape must only change its
+                # scale and must leave the group and source geometry intact.
+                circle = {'type': 'circle', 'mode': 'clone', 'x': .27, 'y': .30,
+                          'sx': .36, 'sy': .41, 'r': .07, 'opacity': .65, 'feather': .28}
+                brush = {'type': 'brush', 'mode': 'heal', 'points': [[.7, .3], [.74, .34]],
+                         'sx': .58, 'sy': .22, 'size': .08, 'opacity': .51, 'feather': .43}
+                request({'cmd': 'spots', 'spots': [circle, brush]})
+
+                def set_retouch(params):
+                    request({'cmd': 'set', 'op': 'retouch', 'priority': 0, 'params': params})
+
+                def retouch_state():
+                    return request({'cmd': 'module_state', 'op': 'retouch', 'priority': 0})['now']
+
+                def reopen():
+                    request({'cmd': 'save'})
+                    request({'cmd': 'open', 'path': str(other)})
+                    request({'cmd': 'open', 'path': str(photo)})
+
+                set_retouch({'num_scales': 3})
+                reopen()
+                before = retouch_state()
+                shapes = request({'cmd': 'spots'})['spots']
+                before_frame = pixels()
+                wavelet = pixels(wavelet={'priority': 0, 'scale': 1})
+                residual = pixels(wavelet={'priority': 0, 'scale': 4})
+                assert wavelet != residual and wavelet != before_frame
+                assert pixels(draft=True) == before_frame, 'diagnostic frames must not affect draft renders'
+                assert retouch_state() == before
+                def shape_scales():
+                    return request({'cmd': 'get', 'modules': {'retouch@0': ['shape_scales']}})['modules']['retouch@0']['params']
+
+                scales = shape_scales()
+                assert list(scales.values()) == [0, 0]
+                field = next(iter(scales))
+                set_retouch({field: 2})
+                moved = retouch_state()
+                was_bytes = base64.b64decode(before['params'])
+                moved_bytes = base64.b64decode(moved['params'])
+                assert len(was_bytes) == len(moved_bytes)
+                assert [(a, b) for a, b in zip(was_bytes, moved_bytes) if a != b] == [(0, 2)]
+                assert moved['blend'] == before['blend']
+                assert request({'cmd': 'spots'})['spots'] == shapes[1:]
+                moved_frame = pixels()
+                assert moved_frame != before_frame
+                reopen()
+                assert retouch_state() == moved
+                assert shape_scales() == scales | {field: 2}
+                assert pixels() == moved_frame
+                set_retouch({field: 0})
+                assert retouch_state() == before
+                assert request({'cmd': 'spots'})['spots'] == shapes
+                assert pixels() == before_frame
+                reopen()
+                assert retouch_state() == before
+                assert request({'cmd': 'spots'})['spots'] == shapes
                 request({'cmd': 'quit'})
                 child.wait(timeout=15)
                 assert child.returncode == 0
-                print('Heal layers passed; no GUI launched')
+                print('Heal layers and native Retouch scale moves passed; no GUI launched')
             except BaseException:
                 log.flush()
                 print((work / 'engine.log').read_text()[-6000:], file=sys.stderr)

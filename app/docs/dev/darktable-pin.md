@@ -22,6 +22,9 @@ check the result.
   (`src/common/exif.cc`, `_open_read`; `src/imageio/imageio_tiff.c`).
   The AgX module exposes its SDR pivot-picker calculation to the headless
   engine (`src/iop/agx.c`, `immage_agx_pick_pivot`).
+  Retouch exposes the existing CPU wavelet display
+  (`src/iop/retouch.c`, `immage_retouch_display_scale`) via a per-piece
+  setting on the diagnostic follower.
   Folder metadata, the tag check of raw loads
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while

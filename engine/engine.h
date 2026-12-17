@@ -529,6 +529,8 @@ gboolean masks_spots_json(JsonBuilder *b, char **err);
 dt_iop_module_t *masks_fill_instance(const int layer);
 gboolean masks_is_fill_instance(const dt_iop_module_t *m);
 void masks_retouch_layer(const int layer);
+gboolean masks_retouch_scales_json(JsonBuilder *b, dt_iop_module_t *m, char **err);
+gboolean masks_retouch_move(dt_iop_module_t *m, const char *id, double scale, char **err);
 gboolean masks_spots_enable(const gboolean on, char **err);
 gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err);
 gboolean masks_holds_hsl_settings(const char *op, const char *multi_name);

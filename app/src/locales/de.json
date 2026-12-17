@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "Wavelet-Vorschau",
+  "fields.retouch.layer": "Wavelet-Ebene",
+  "fields.retouch.residual": "Restbild",
+  "fields.retouch.previewFailed": "Diese Wavelet-Ebene konnte nicht angezeigt werden.",
   "fields.toneequal.autoExposure": "Automatische Maskenbelichtung",
   "fields.toneequal.autoContrast": "Automatischer Maskenkontrast",
   "fields.monochrome.filter": "Virtueller Farbfilter",

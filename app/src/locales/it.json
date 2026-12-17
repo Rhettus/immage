@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "Anteprima wavelet",
+  "fields.retouch.layer": "Livello wavelet",
+  "fields.retouch.residual": "Residuo",
+  "fields.retouch.previewFailed": "Impossibile visualizzare questo livello wavelet.",
   "fields.toneequal.autoExposure": "Esposizione automatica della maschera",
   "fields.toneequal.autoContrast": "Contrasto automatico della maschera",
   "fields.monochrome.filter": "Filtro colore virtuale",

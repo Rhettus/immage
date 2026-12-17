@@ -33,8 +33,63 @@ import { ModulePhoto } from "./ModulePhoto";
 import type { ImageEntry } from "./library";
 import { graphFields } from "./graphMaps";
 import { LensPicker } from "./LensPicker";
-import { t as tr } from "./i18n";
+import { formatNumber, t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
+import { FRAME_HEAD, renderFrame } from "./sharedFrames";
+
+function RetouchPreview({ count, priority, photo, params, settle }: {
+  count: number;
+  priority: number;
+  photo: object | null | undefined;
+  params: AdvancedState["params"];
+  settle: () => Promise<void>;
+}) {
+  const [selection, setSelection] = useState(1);
+  const [shown, setShown] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const wait = useRef(settle);
+  wait.current = settle;
+  const scale = Math.min(selection, count + 1);
+  useEffect(() => {
+    if (!shown) return;
+    let live = true;
+    setStatus("loading");
+    void (async () => {
+      await wait.current();
+      if (!live) return;
+      const frame = await renderFrame({ width: 960, height: 960, wavelet: { priority, scale } });
+      const node = canvas.current;
+      if (!live || !node) return;
+      const header = new DataView(frame);
+      node.width = header.getUint32(0, true);
+      node.height = header.getUint32(4, true);
+      node.getContext("2d")?.putImageData(
+        new ImageData(new Uint8ClampedArray(frame, FRAME_HEAD), node.width, node.height), 0, 0);
+      setStatus("ready");
+    })().catch(() => { if (live) setStatus("failed"); });
+    return () => { live = false; };
+  }, [shown, scale, priority, photo, params]);
+  const options: [string, number][] = Array.from({ length: count }, (_, i) => [formatNumber(i + 1), i + 1]);
+  options.push([tr("fields.retouch.residual"), count + 1]);
+  return (
+    <>
+      <Toggle control={{ id: "adv:wavelet-preview", label: tr("fields.retouch.preview"),
+        min: 0, max: 1, step: 1, format: formatNumber }} value={Number(shown)}
+        neutral={0} disabled={false} values={params} onChange={(value) => setShown(value === 1)} />
+      {shown && <>
+        <Choice control={{ id: "adv:wavelet-scale", label: tr("fields.retouch.layer"), menu: true, options,
+          min: 1, max: count + 1, step: 1, format: formatNumber }} value={scale}
+          neutral={1} disabled={false} values={params} onChange={setSelection} />
+        {status !== "ready" && <div role="status">
+          {tr(status === "loading" ? "library.culling.loading" : "fields.retouch.previewFailed")}
+        </div>}
+        <canvas ref={canvas} hidden={status !== "ready"} className="retouch-wavelet-preview"
+                aria-label={tr("fields.retouch.preview")} />
+      </>}
+    </>
+  );
+}
 
 const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   range_black_relative_ev: "darktable.pick.the.black.point.8e5d1fc7f2",
@@ -512,6 +567,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && layout.op === "retouch" && state.enabled && state.params.num_scales >= 1 && settle && (
+            <RetouchPreview count={Math.min(15, state.params.num_scales)} priority={instance.priority}
+                            photo={photo} params={state.params} settle={settle} />
+          )}
           {open && !maskOwned && !simple && layout.op === "channelmixerrgb" && layout.group === "basic" && settle && (
             <ModuleChecker key={instance.priority} priority={instance.priority} state={state}
                            settle={settle} onFields={onFields} />

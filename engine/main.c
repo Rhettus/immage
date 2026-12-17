@@ -857,13 +857,40 @@ static gboolean _cmd_order(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 {
+  JsonObject *wavelet = json_object_has_member(req, "wavelet")
+    ? json_object_get_object_member(req, "wavelet") : NULL;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
-  dt_engine_follower_t *f = json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
+  dt_engine_follower_t *f = wavelet || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
   if(f && !session_follower_ready(f, err)) return FALSE;
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
+  dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
+  void (*display_scale)(dt_dev_pixelpipe_iop_t *, int) = NULL;
+  int wavelet_scale = 0;
+  if(wavelet)
+  {
+    const gint64 requested = json_object_get_int_member_with_default(wavelet, "scale", 0);
+    const gint64 priority = json_object_get_int_member_with_default(wavelet, "priority", 0);
+    if(requested < 1 || requested > 16 || priority < 0 || priority > INT_MAX)
+    {
+      *err = g_strdup("invalid Retouch wavelet selection");
+      return FALSE;
+    }
+    dt_iop_module_t *m = session_module_at("retouch", priority, err);
+    double count = 0;
+    if(!m || !session_read_field(m, "num_scales", FALSE, &count, err)) return FALSE;
+    wavelet_piece = session_piece(pipe, m);
+    if(!wavelet_piece || !wavelet_piece->enabled || count < 1 || requested > count + 1 ||
+       !m->so->module || !g_module_symbol(m->so->module, "immage_retouch_display_scale",
+                                         (gpointer *)&display_scale) || !display_scale)
+    {
+      *err = g_strdup("Retouch wavelet preview is unavailable");
+      return FALSE;
+    }
+    wavelet_scale = requested;
+  }
 // a base's id, which `cancel_base` names; without one it runs to the end
   const gint64 base_id = f == &_s.base ? json_object_get_int_member_with_default(req, "id", 0) : 0;
   if(base_id && !_base_start(base_id))
@@ -873,7 +900,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   }
 // the export pipe's device priority, which allows the GPU; the full
 // pipes' allows it only with the app's GPU edits (engine.rs, gpu_edits)
-  const int devid = f == &_s.base && dt_opencl_running()
+  const int devid = wavelet ? DT_DEVICE_CPU : f == &_s.base && dt_opencl_running()
     ? dt_opencl_lock_device(DT_DEV_PIXELPIPE_EXPORT) : DT_DEVICE_NONE;
 // "skip": ops left out of this one frame, every instance, so a slider
 // drag need not wait on grain or diffuse. "retouch:fill" leaves out only
@@ -895,7 +922,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   for(GList *n = skip ? pipe->nodes : NULL; n; n = g_list_next(n))
   {
     dt_dev_pixelpipe_iop_t *piece = n->data;
-    if(!piece->enabled) continue;
+    if(!piece->enabled || piece == wavelet_piece) continue;
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
@@ -920,12 +947,32 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // PPM and non-byte consumers retain their ordinary owned back buffer.
   preview_output_t *sink = rgba && !ppm ? &output : NULL;
   const int cl_errors = darktable.opencl->error_count;
+  dt_hash_t wavelet_hash = DT_INVALID_HASH;
+  const dt_dev_pixelpipe_display_mask_t saved_display = pipe->mask_display;
+  const gboolean saved_bypass = pipe->bypass_blendif;
+  if(wavelet_piece)
+  {
+    // A diagnostic changes display state as well as pixels. Process its
+    // follower afresh and keep its output off ordinary frame cachelines.
+    dt_dev_pixelpipe_cache_flush(pipe);
+    wavelet_hash = wavelet_piece->hash;
+    wavelet_piece->hash = dt_hash(dt_hash(wavelet_hash, "wavelet", 7),
+                                  &wavelet_scale, sizeof(wavelet_scale));
+    display_scale(wavelet_piece, wavelet_scale);
+  }
   const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
                               json_object_get_int_member_with_default(req, "height", 2048),
                               json_object_get_double_member_with_default(req, "scale", 0.0),
                               json_object_get_int_member_with_default(req, "x", 0),
                               json_object_get_int_member_with_default(req, "y", 0),
-                              have, &w, &h, &ox, &oy, &kept, sink, err);
+                              wavelet ? NULL : have, &w, &h, &ox, &oy, &kept, sink, err);
+  if(wavelet_piece)
+  {
+    display_scale(wavelet_piece, 0);
+    wavelet_piece->hash = wavelet_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
   if(base_id && _base_end() && !ok)
   {
     // a stop on the GPU leaves the previous module's cacheline holding a

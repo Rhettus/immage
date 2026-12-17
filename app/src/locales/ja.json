@@ -1,4 +1,8 @@
 {
+  "fields.retouch.preview": "ウェーブレットのプレビュー",
+  "fields.retouch.layer": "ウェーブレットのレイヤー",
+  "fields.retouch.residual": "残差",
+  "fields.retouch.previewFailed": "このウェーブレットレイヤーをプレビューできませんでした。",
   "fields.toneequal.autoExposure": "マスク露出を自動調整",
   "fields.toneequal.autoContrast": "マスクコントラストを自動調整",
   "fields.monochrome.filter": "仮想カラーフィルター",

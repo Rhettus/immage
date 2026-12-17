@@ -236,8 +236,9 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
     let mut req = json!({ "cmd": "render", "width": width, "height": height, "rgba": state.frame_path });
+    if let Some(wavelet) = wavelet { req["wavelet"] = json!(wavelet); }
     if let Some(id) = diagnostic_request { req["diagnostic_request"] = json!(id); }
     if let Some(skip) = skip {
         req["skip"] = json!(skip);

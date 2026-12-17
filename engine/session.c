@@ -905,6 +905,8 @@ static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const 
 gboolean session_write_field(dt_iop_module_t *mod, const char *name, const double num,
                              char **err)
 {
+  if(!g_strcmp0(mod->op, "retouch") && g_str_has_prefix(name, "shape_scale:"))
+    return masks_retouch_move(mod, name + strlen("shape_scale:"), num, err);
   if(!g_strcmp0(mod->op, "temperature")) wb_show_own(mod);
   if(!g_strcmp0(mod->op, "colorin")
      && (!g_strcmp0(name, "input_profile") || !g_strcmp0(name, "working_profile")))
@@ -2079,6 +2081,15 @@ gboolean session_get(JsonObject *ops, JsonBuilder *b, char **err)
       for(guint i = 0; fields && i < json_array_get_length(fields); i++)
       {
         const char *name = json_array_get_string_element(fields, i);
+        if(!g_strcmp0(mod->op, "retouch") && !g_strcmp0(name, "shape_scales"))
+        {
+          if(!pass && !missing && !masks_retouch_scales_json(b, mod, err))
+          {
+            g_list_free(names);
+            return FALSE;
+          }
+          continue;
+        }
         double num = 0.0;
         if(!session_read_field(mod, name, pass || missing, &num, err)) { g_list_free(names); return FALSE; }
         json_builder_set_member_name(b, name);

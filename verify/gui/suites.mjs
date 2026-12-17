@@ -438,6 +438,8 @@ export const cases = {
   'advanced-checker': { liveValidated: true, verification: 'Linux system WebKitGTK with the synthetic 24-patch chart. Run 2026-11-19T05-35-30.529Z_a2e454a_07fd0c27.',
     scope: 'Color calibration chart overlay, drag a chart corner, profile quality, accept, undo and validate',
     limitation: 'Run with --fixture checker, which generates the 24-patch target.' },
+  'retouch-wavelet': { liveValidated: true, verification: 'Linux ARM64 system WebKitGTK, workspace 9 floating/maximized, workspace 1 restored. Run 2026-12-17T06-40-33.013Z_0edf3aef_0036ff0f.', scope: 'Advanced Retouch detail and residual wavelet previews after adding a Heal spot. The edited canvas keeps its normal render.',
+    limitation: 'Uses a fresh photo. Imported forms and scale moves are outside this case.' },
   'advanced-curve-cards': { liveValidated: true, verification: 'Linux system WebKitGTK; empty workspace 9 floating/maximized, original workspace 4 restored. Run 2026-11-14T00-11-50.069Z_88d5dce_994d6107 (JPEG fixture stairs-to-mountain.jpg).', scope: 'Advanced editing mode curve and levels cards: RGB levels handles (a drag on the white handle brightens the frame, undo, redo, double-click reset, R/G/B tabs for independent channels); Denoise (profiled) wavelet curves appear only for the wavelets modes, a drag raises a knot and changes the frame, another tab keeps its own curve, undo, redo and double-click reset',
     limitation: 'Needs a JPEG fixture. Restores the starting mode in a finally.' },
   'level-area-pickers': {
