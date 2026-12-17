@@ -19,7 +19,7 @@ function fixture() {
     perf:{time(_name,fn){return fn();}},
     useCallback:callback=>callback,
     draftShown:ref(true),dragging:ref(false),session:ref(null),
-    baModeRef:ref('off'),gridRef:ref(false),loupeEnabledRef:ref(false),
+    baModeRef:ref('off'),gridRef:ref(false),croppingRef:ref(false),setCropReady(){},loupeEnabledRef:ref(false),
     loupeCanvas:ref(null),loupeMeta:ref(null),setLoupeShown(){},
     clipRef:ref({low:false,high:false}),
     canvas:ref({width:2,height:2,dataset:{},getContext(){return {putImageData(){calls.push(['cpu']);}};}}),
