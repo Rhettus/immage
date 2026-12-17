@@ -191,6 +191,10 @@ export class Session {
   private unsaved = false;
   // the engine this session opened its photo in is gone (abandon)
   private dead = false;
+  // The editor supplies its current engine epoch only while this session owns it.
+  readoutEpoch: () => number | null = () => null;
+  private pipeActivity = 0;
+
   // modules switched off for the moment without touching their settings,
   // such as crop while the crop tool shows the whole image
   private bypassed = new Set<string>();
@@ -416,6 +420,7 @@ export class Session {
   catTrouble = new Map<number, number>();
   // the white balance card asks the viewer to pick an area of the photo
   onWbAreaPick: (() => void) | null = null;
+  onModuleAreaPick: ((apply: (area: [number, number, number, number]) => void) => void) | null = null;
   private wbTimer: ReturnType<typeof setTimeout> | undefined;
   async refreshWb() {
     clearTimeout(this.wbTimer);
@@ -637,6 +642,7 @@ export class Session {
   private editFrame: number | null = null;
   private coalesceWait?: number;
   private submitEdits(coalesce: boolean) {
+    this.pipeActivity++;
     // An in-flight job already batches input until it completes. Leave no
     // animation callback blocking its next round once the engine is free.
     // flushEdits also lets the busy pump cancel an obsolete base immediately.
@@ -751,6 +757,50 @@ export class Session {
       await new Promise((r) => setTimeout(r, 20));
     }
     if (this.backgroundFailure) throw Error(this.backgroundFailure);
+  }
+
+  agxAutoLevels(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.agxAutoInstance(this.imgid, instance.priority, instance.name, epoch));
+  }
+
+  toneequalAuto(instance: Pick<Instance, "priority" | "name">, action: "exposure" | "contrast") {
+    return this.readModule((epoch) => commands.toneequalAuto(this.imgid, instance.priority, instance.name, action, epoch));
+  }
+
+  profilegammaAuto(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
+  }
+
+  monochromePick(instance: Pick<Instance, "priority" | "name">, apply: (edit: Record<string, number>) => void) {
+    const imgid = this.imgid, epoch = this.readoutEpoch(), activity = this.pipeActivity;
+    if (epoch === null || this.dead || this.viewing) return;
+    this.onModuleAreaPick?.(async (area) => {
+      if (this.readoutEpoch() !== epoch || this.pipeActivity !== activity) return;
+      try {
+        const result = await this.readModule(() => commands.monochromePick(imgid, instance.priority, instance.name, area, epoch));
+        if (result) apply(result);
+      } catch (error) {
+        this.onError(String(error));
+      }
+    });
+  }
+
+  private async readModule<T>(read: (epoch: number) => Promise<T>): Promise<T | null> {
+    const epoch = this.readoutEpoch();
+    if (epoch === null || this.dead || this.before || this.viewing) return null;
+    this.flushEdits();
+    const activity = this.pipeActivity;
+    const current = () => !this.dead && !this.before && !this.viewing
+      && this.readoutEpoch() === epoch && this.pipeActivity === activity;
+    try {
+      await this.settled();
+      if (!current()) return null;
+      const result = await read(epoch);
+      return current() && this.idle ? result : null;
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    }
   }
 
   async refreshMaskStates() {
@@ -2349,6 +2399,7 @@ export class Session {
 
   private async pump() {
     if (this.backgroundFailure || this.dead) return;
+    this.pipeActivity++;
     if (this.busy) {
       perf.event("pump.busy", { base: !!this.base, editPending: this.editPending });
       // the base can take seconds and would be stale: stopped, it is
@@ -2916,6 +2967,7 @@ export class Session {
 
   async close(confirmSave = false) {
     if (this.dead) return;
+    this.readoutEpoch = () => null;
     this.requestRender();
     window.clearTimeout(this.saveTimer);
     if (this.before) this.showBefore(null);

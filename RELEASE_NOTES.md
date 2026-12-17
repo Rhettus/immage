@@ -17,6 +17,21 @@ Improvements
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.
   The dialog lists only the formats and bit depths your copy of Immage can
   write; some Linux builds cannot write HEIF, or only at 8 bit.
+- **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
+  darken a range of tones. **Curve smoothing** adjusts the transition into
+  neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**
+  to fit the mask to the photo.
+- **Monochrome:** Drag the virtual color filter to choose which colors render
+  lighter in black and white, or pick a color from the photo. Scroll over
+  the filter to adjust its size.
+- **Color equalizer:** Drag a color point on the **Hue**, **Saturation** or
+  **Brightness** curve in **HSL / Color** or **B&W**.
+- **AgX:** Select **Auto tune levels** in **Settings** to set the white and
+  black relative exposures together.
+- **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
+  merge point on an existing Retouch edit while keeping its shapes.
+- **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**
+  to set middle gray, black and dynamic range in one step.
 - **Editing Presets:** Point at a preset in the **Editing Presets** list to
   preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**

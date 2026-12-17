@@ -1682,3 +1682,233 @@ index 6dc3283cf3..cf49ef79f6 100644
  void init_presets(dt_iop_module_so_t *self)
  {
    /* The scene-referred preset below exists only under one workflow, so the
+diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
+--- a/src/iop/toneequal.c
++++ b/src/iop/toneequal.c
+@@ -2468,48 +2468,12 @@
+   dt_iop_color_picker_reset(self, TRUE);
+ }
+
+-static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
+-{
+-  dt_iop_toneequalizer_params_t *p = self->params;
+-  dt_iop_toneequalizer_gui_data_t *g = self->gui_data;
+-
+-  DT_GUARD_GUI_UPDATE();
+-
+-  dt_iop_request_focus(self);
+-
+-  if(!self->enabled)
+-  {
+-    // activate module and do nothing
+-    DT_ENTER_GUI_UPDATE();
+-    dt_bauhaus_slider_set(g->exposure_boost, p->exposure_boost);
+-    DT_LEAVE_GUI_UPDATE();
+-
+-    invalidate_luminance_cache(self);
+-    dt_dev_add_history_item(darktable.develop, self, TRUE);
+-    return;
+-  }
+-
+-  dt_iop_gui_enter_critical_section(self);
+-  if(!g->luminance_valid || dt_pipe_processing(self->dev->full.pipe) || !g->histogram_valid)
+-  {
+-    dt_iop_gui_leave_critical_section(self);
+-    dt_control_log(_("wait for the preview to finish recomputing"));
+-    return;
+-  }
+-
+-  // The goal is to get the exposure distribution centered on the equalizer view
+-  // to spread it over as many nodes as possible for better exposure control.
+-  // Controls nodes are between -8 and 0 EV,
+-  // so we aim at centering the exposure distribution on -4 EV
+-
+-  g->histogram_valid = FALSE;
+-
+-  update_histogram(self);
+-  dt_iop_gui_leave_critical_section(self);
+-
++static float _auto_exposure_boost(const dt_iop_toneequalizer_params_t *p,
++                                  const float low, const float high)
++{
+   // calculate exposure correction
+-  const float fd_new = exp2f(g->histogram_first_decile);
+-  const float ld_new = exp2f(g->histogram_last_decile);
++  const float fd_new = exp2f(low);
++  const float ld_new = exp2f(high);
+   const float e = exp2f(p->exposure_boost);
+   const float c = exp2f(p->contrast_boost);
+   // revert current transformation
+@@ -2521,7 +2485,132 @@
+   const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
+   const float mix = fd_old * s2 +  ld_old * s1;
+
+-  p->exposure_boost = log2f(CONTRAST_FULCRUM * (s1 + s2) / mix);
++  return log2f(CONTRAST_FULCRUM * (s1 + s2) / mix);
++}
++
++static float _auto_contrast_boost(const dt_iop_toneequalizer_params_t *p,
++                                  const float low, const float high)
++{
++  // calculate contrast correction
++  const float fd_new = exp2f(low);
++  const float ld_new = exp2f(high);
++  const float e = exp2f(p->exposure_boost);
++  float c = exp2f(p->contrast_boost);
++  // revert current transformation
++  const float fd_old = ((fd_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
++  const float ld_old = ((ld_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
++
++  // calculate correction
++  const float s1 = CONTRAST_FULCRUM - exp2f(-7.0);
++  const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
++  const float mix = fd_old * s2 +  ld_old * s1;
++
++  c = log2f(mix / (CONTRAST_FULCRUM * (ld_old - fd_old)) / c);
++
++  // when adding contrast, blur filters modify the histogram in a way
++  // difficult to predict here we implement a heuristic correction
++  // based on a set of images and regression analysis
++  if(p->details == DT_TONEEQ_EIGF && c > 0.0f)
++  {
++    const float correction = -0.0276f + 0.01823 * p->feathering + (0.7566f - 1.0f) * c;
++    if(p->feathering < 5.0f)
++      c += correction;
++    else if(p->feathering < 10.0f)
++      c += correction * (2.0f - p->feathering / 5.0f);
++  }
++  else if(p->details == DT_TONEEQ_GUIDED && c > 0.0f)
++      c = 0.0235f + 1.1225f * c;
++
++  return p->contrast_boost + c;
++}
++
++// The headless engine supplies a whole-image preview at this module's input.
++#pragma GCC visibility push(default)
++gboolean immage_toneequal_auto(const dt_dev_pixelpipe_iop_t *piece,
++                               const float *rgb, const dt_iop_roi_t *roi,
++                               const gboolean contrast, float *value);
++#pragma GCC visibility pop
++
++gboolean immage_toneequal_auto(const dt_dev_pixelpipe_iop_t *piece,
++                               const float *rgb, const dt_iop_roi_t *roi,
++                               const gboolean contrast, float *value)
++{
++  const dt_iop_toneequalizer_params_t *p = piece->module->params;
++  const dt_iop_toneequalizer_data_t *data = piece->data;
++  if((contrast && p->details != DT_TONEEQ_GUIDED && p->details != DT_TONEEQ_EIGF)
++     || data->method < DT_TONEEQ_MEAN || data->method >= DT_TONEEQ_LAST)
++    return FALSE;
++  const size_t pixels = (size_t)roi->width * roi->height;
++  // A smaller histogram has no samples in either of the two tails.
++  if(pixels < 20) return FALSE;
++  float *mask = dt_alloc_align_float(pixels);
++  if(!mask) return FALSE;
++
++  // The caller supplies the just-processed ROI, with the filter radius
++  // already set by modify_roi_in().
++  compute_luminance_mask(rgb, mask, roi->width, roi->height, data);
++  for(size_t i = 0; i < pixels; i++)
++  {
++    if(!isfinite(mask[i]) || mask[i] <= 0.f)
++    {
++      dt_free_align(mask);
++      return FALSE;
++    }
++  }
++
++  int histogram[UI_SAMPLES] DT_ALIGNED_ARRAY;
++  int peak;
++  float low, high;
++  compute_log_histogram_and_stats(mask, histogram, pixels, &peak, &low, &high);
++  dt_free_align(mask);
++
++  if(high < low || (contrast && high == low)) return FALSE;
++  const float correction = contrast ? _auto_contrast_boost(p, low, high) : _auto_exposure_boost(p, low, high);
++  if(!isfinite(correction)) return FALSE;
++  *value = CLAMPF(correction, -16.f, 16.f);
++  return TRUE;
++}
++
++static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
++{
++  dt_iop_toneequalizer_params_t *p = self->params;
++  dt_iop_toneequalizer_gui_data_t *g = self->gui_data;
++
++  DT_GUARD_GUI_UPDATE();
++
++  dt_iop_request_focus(self);
++
++  if(!self->enabled)
++  {
++    // activate module and do nothing
++    DT_ENTER_GUI_UPDATE();
++    dt_bauhaus_slider_set(g->exposure_boost, p->exposure_boost);
++    DT_LEAVE_GUI_UPDATE();
++
++    invalidate_luminance_cache(self);
++    dt_dev_add_history_item(darktable.develop, self, TRUE);
++    return;
++  }
++
++  dt_iop_gui_enter_critical_section(self);
++  if(!g->luminance_valid || dt_pipe_processing(self->dev->full.pipe) || !g->histogram_valid)
++  {
++    dt_iop_gui_leave_critical_section(self);
++    dt_control_log(_("wait for the preview to finish recomputing"));
++    return;
++  }
++
++  // The goal is to get the exposure distribution centered on the equalizer view
++  // to spread it over as many nodes as possible for better exposure control.
++  // Controls nodes are between -8 and 0 EV,
++  // so we aim at centering the exposure distribution on -4 EV
++
++  g->histogram_valid = FALSE;
++
++  update_histogram(self);
++  dt_iop_gui_leave_critical_section(self);
++
++  p->exposure_boost = _auto_exposure_boost(p, g->histogram_first_decile, g->histogram_last_decile);
+
+   // Update the GUI stuff
+   DT_ENTER_GUI_UPDATE();
+@@ -2570,37 +2659,7 @@
+   update_histogram(self);
+   dt_iop_gui_leave_critical_section(self);
+
+-  // calculate contrast correction
+-  const float fd_new = exp2f(g->histogram_first_decile);
+-  const float ld_new = exp2f(g->histogram_last_decile);
+-  const float e = exp2f(p->exposure_boost);
+-  float c = exp2f(p->contrast_boost);
+-  // revert current transformation
+-  const float fd_old = ((fd_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
+-  const float ld_old = ((ld_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
+-
+-  // calculate correction
+-  const float s1 = CONTRAST_FULCRUM - exp2f(-7.0);
+-  const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
+-  const float mix = fd_old * s2 +  ld_old * s1;
+-
+-  c = log2f(mix / (CONTRAST_FULCRUM * (ld_old - fd_old)) / c);
+-
+-  // when adding contrast, blur filters modify the histogram in a way
+-  // difficult to predict here we implement a heuristic correction
+-  // based on a set of images and regression analysis
+-  if(p->details == DT_TONEEQ_EIGF && c > 0.0f)
+-  {
+-    const float correction = -0.0276f + 0.01823 * p->feathering + (0.7566f - 1.0f) * c;
+-    if(p->feathering < 5.0f)
+-      c += correction;
+-    else if(p->feathering < 10.0f)
+-      c += correction * (2.0f - p->feathering / 5.0f);
+-  }
+-  else if(p->details == DT_TONEEQ_GUIDED && c > 0.0f)
+-      c = 0.0235f + 1.1225f * c;
+-
+-  p->contrast_boost += c;
++  p->contrast_boost = _auto_contrast_boost(p, g->histogram_first_decile, g->histogram_last_decile);
+
+   // Update the GUI stuff
+   DT_ENTER_GUI_UPDATE();

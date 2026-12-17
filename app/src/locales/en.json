@@ -1,4 +1,10 @@
 {
+  "fields.toneequal.autoExposure": "Auto mask exposure",
+  "fields.toneequal.autoContrast": "Auto mask contrast",
+  "fields.monochrome.filter": "Virtual color filter",
+  "fields.monochrome.pickAreaHint": "Drag over a color in the photo, or press Esc to cancel",
+  "fields.monochrome.filterHelp": "Drag or use the arrow keys to move the filter. Scroll or use Page Up and Page Down to resize it. Double-click or press Home to reset it.",
+  "fields.monochrome.filterValue": "{a}, {b} · Size {size}",
   "menu.preferences": "Preferences…",
   "menu.import": "Import Photos…",
   "menu.add-folder": "Add Folder…",

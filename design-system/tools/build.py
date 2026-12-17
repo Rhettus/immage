@@ -1444,6 +1444,19 @@ def tone_curve():
         '<div id="tone-param" role="tabpanel" aria-labelledby="param-tab" hidden>'
         + ''.join(sl(label,-100,100,0,0,'signed') for label in ('Highlights','Lights','Darks','Shadows'))+'</div>')
 
+def color_equalizer_curve():
+    hue_axis = [0, 30, 55, 110, 180, 225, 267, 310, 360]
+    stops = ''.join(f'<stop offset="{i / 8}" stop-color="hsl({h} 80% 52%)"/>' for i, h in enumerate(hue_axis))
+    nodes = ''.join(f'<circle class="pt" cx="{max(4, min(252, i * 32))}" cy="{y}" r="4"/>'
+                    for i, y in enumerate([68, 68, 45, 49, 69, 76, 68, 68, 68]))
+    return panel('Color equalizer', '<svg class="curve color-equalizer-curve" viewBox="0 0 256 136" '
+        'role="img" aria-label="Saturation curve with fixed color points">'
+        '<defs><linearGradient id="color-equalizer-hue-axis">' + stops + '</linearGradient></defs>'
+        '<path class="identity" d="M0 68H256"/>'
+        '<path class="line" d="M0 68Q18 73 32 68T64 45T96 49T128 69T160 76T192 68T224 68T256 68"/>'
+        + nodes + '<rect x="0" y="131" width="256" height="5" fill="url(#color-equalizer-hue-axis)"/></svg>'
+        + sl('Node placement',-23,23,0,0,'deg',1))
+
 def crop():
     return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
         + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
@@ -1529,6 +1542,7 @@ AUDIT_ORGANISMS = [
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
+    ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically.',color_equalizer_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',
         accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),
     ('c-advanced','Advanced module stack','The ten group cards, search row, Module order tool, and empty group are seen in capture 56. Module cards, Add module, and search results are source only. The keyboard-operable folds are recommended. Use the Module Order dialog to reorder the pipe.',advanced()),

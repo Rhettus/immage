@@ -1143,10 +1143,87 @@ static gboolean _cmd_tone_key(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err)
+{
+  JsonNode *priority = json_object_get_member(req, "priority");
+  JsonNode *imgid = json_object_get_member(req, "imgid");
+  JsonNode *name = json_object_get_member(req, "name");
+  if(!JSON_NODE_HOLDS_VALUE(priority) || json_node_get_value_type(priority) != G_TYPE_INT64
+     || json_node_get_int(priority) < 0 || json_node_get_int(priority) > G_MAXINT
+     || !imgid || !JSON_NODE_HOLDS_VALUE(imgid) || json_node_get_value_type(imgid) != G_TYPE_INT64
+     || json_node_get_int(imgid) != _s.imgid
+     || !name || !JSON_NODE_HOLDS_VALUE(name) || json_node_get_value_type(name) != G_TYPE_STRING)
+  {
+    *err = g_strdup_printf("invalid %s auto target", op);
+    return NULL;
+  }
+  dt_iop_module_t *module = dt_iop_get_module_by_op_priority(_s.dev.iop, op, json_node_get_int(priority));
+  if(!module || g_list_find(_s.deleted, module)
+     || g_strcmp0(module->multi_name_hand_edited ? module->multi_name : "", json_node_get_string(name)))
+  {
+    *err = g_strdup_printf("%s auto target no longer matches", op);
+    return NULL;
+  }
+  return module;
+}
+
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!masks_agx_auto(b, err)) return FALSE;
-  return TRUE;
+  if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, b, err);
+  dt_iop_module_t *target = _auto_target(req, "agx", err);
+  return target && masks_agx_auto(target, b, err);
+}
+
+static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
+{
+  const char *action = json_object_get_string_member_with_default(req, "action", NULL);
+  const gboolean contrast = !g_strcmp0(action, "contrast");
+  if(!contrast && g_strcmp0(action, "exposure"))
+  {
+    *err = g_strdup("invalid tone equalizer auto adjustment");
+    return FALSE;
+  }
+  dt_iop_module_t *target = _auto_target(req, "toneequal", err);
+  return target && masks_toneequal_auto(target, contrast, b, err);
+}
+
+static gboolean _cmd_profilegamma_auto(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "profile_gamma", err);
+  return target && masks_profilegamma_auto(target, b, err);
+}
+
+static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "monochrome", err);
+  if(!target) return FALSE;
+
+  JsonNode *node = json_object_get_member(req, "box");
+  JsonArray *box = node && JSON_NODE_HOLDS_ARRAY(node) ? json_node_get_array(node) : NULL;
+  float area[4];
+  if(!box || json_array_get_length(box) != G_N_ELEMENTS(area))
+  {
+    *err = g_strdup("invalid monochrome picker area");
+    return FALSE;
+  }
+  for(guint i = 0; i < G_N_ELEMENTS(area); i++)
+  {
+    JsonNode *coord = json_array_get_element(box, i);
+    const GType type = JSON_NODE_HOLDS_VALUE(coord) ? json_node_get_value_type(coord) : G_TYPE_INVALID;
+    const double value = type == G_TYPE_DOUBLE || type == G_TYPE_INT64 ? json_node_get_double(coord) : -1.0;
+    if(!(value >= 0.0 && value <= 1.0))
+    {
+      *err = g_strdup("invalid monochrome picker coordinate");
+      return FALSE;
+    }
+    area[i] = value;
+  }
+  if(area[0] >= area[2] || area[1] >= area[3])
+  {
+    *err = g_strdup("empty monochrome picker area");
+    return FALSE;
+  }
+  return masks_monochrome_pick(target, area, b, err);
 }
 
 static gboolean _cmd_upright(JsonObject *req, JsonBuilder *b, char **err)
@@ -1484,6 +1561,9 @@ static const eng_cmd_t _commands[] =
   { "spot_source", _cmd_spot_source, _CMD_NEEDS_OPEN },
   { "masks", _cmd_masks, _CMD_NEEDS_OPEN },
   { "sample", _cmd_sample, _CMD_NEEDS_OPEN },
+  { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },
+  { "profilegamma_auto", _cmd_profilegamma_auto, _CMD_NEEDS_OPEN },
+  { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },

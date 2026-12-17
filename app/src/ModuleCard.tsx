@@ -22,6 +22,10 @@ import { ModulePatches } from "./ModulePatches";
 import { ModuleChecker } from "./ModuleChecker";
 import { ModuleClusters } from "./ModuleClusters";
 import { ModuleBands } from "./ModuleBands";
+import { MonochromeFilter } from "./MonochromeFilter";
+import { ToneEqualizerCurve } from "./ToneEqualizerCurve";
+import { ColorEqualizerCurve } from "./ColorEqualizerCurve";
+import { EQ_CHANNELS, eqPaths, type EqChannel } from "./colorequal";
 import { ModuleGraph } from "./ModuleGraph";
 import { ModuleFile } from "./ModuleFile";
 import { ModuleAlign } from "./ModuleAlign";
@@ -31,6 +35,48 @@ import { graphFields } from "./graphMaps";
 import { LensPicker } from "./LensPicker";
 import { t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
+
+function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
+  run: () => Promise<T | null>;
+  apply: (value: T) => void;
+  label: string;
+  id: string;
+  disabled: boolean;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<symbol | null>(null);
+  useEffect(() => () => { request.current = null; }, []);
+
+  const auto = async () => {
+    if (request.current) return;
+    const token = Symbol();
+    request.current = token;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await run();
+      if (request.current === token && result !== null) apply(result);
+    } catch (reason) {
+      if (request.current === token) setError(tr("app.status.autoError", { error: String(reason) }));
+    } finally {
+      if (request.current === token) {
+        request.current = null;
+        setPending(false);
+      }
+    }
+  };
+
+  return (
+    <>
+      <button type="button" className="btn" data-control-id={id}
+              disabled={disabled || pending} aria-busy={pending} onClick={() => void auto()}>
+        {pending ? tr("app.status.working") : label}
+      </button>
+      {error && <div role="status">{error}</div>}
+    </>
+  );
+}
 
 // the card's fields as the controls the rest of the app draws
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,7 +144,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, onProfilegammaAuto, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -143,6 +189,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   importPreset: (xml: string) => Promise<DtPreset[]>;
   onPreset: (name: string) => void;
   onTurn?: (how: Turn) => void;
+  onAgxAuto?: () => Promise<{ black_ev: number; white_ev: number } | null>;
+  onMonochromePick?: () => void;
+  onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
+  onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
   // folded unless edited or just added; the user's own fold wins after that
@@ -257,16 +307,18 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
           </button>
         )}
         {(simple || (siblings > 1 && instance.priority === 0)) && <span className="module-card-tag" title={tr("fields.module.simpleHint")}>{tr("fields.module.simple")}</span>}
-        {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }} />}
-        <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
-                onClick={(e) => { e.stopPropagation(); onReset(); }}>
-          <RotateCcw size={14} strokeWidth={1.8} />
-        </button>
-        <InstanceMenu name={name} oneInstance={!!schema.flags.one_instance} first={instance.priority === 0}
-                      canUp={index > 0} canDown={index < siblings - 1}
-                      maskOwned={maskOwned}
-                      pinned={pinned}
-                      onPick={(c) => { if (c === "rename") { ended.current = false; setRenaming(true); } else if (c === "pin") onTogglePin?.(); else onInstance(c); }} />
+        {!layout.existingOnly && <>
+          {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }} />}
+          <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
+                  onClick={(e) => { e.stopPropagation(); onReset(); }}>
+            <RotateCcw size={14} strokeWidth={1.8} />
+          </button>
+          <InstanceMenu name={name} oneInstance={!!schema.flags.one_instance} first={instance.priority === 0}
+                        canUp={index > 0} canDown={index < siblings - 1}
+                        maskOwned={maskOwned}
+                        pinned={pinned}
+                        onPick={(c) => { if (c === "rename") { ended.current = false; setRenaming(true); } else if (c === "pin") onTogglePin?.(); else onInstance(c); }} />
+        </>}
         <Chevron open={open} />
       </div>
       <Collapse open={open}>
@@ -307,11 +359,24 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               options={tabs.map((t) => ({ value: t, label: fieldText(t) }))}
             />
           )}
+          {layout.op === "colorequal" && tab && Object.hasOwn(EQ_CHANNELS, tab)
+            && eqPaths(tab as EqChannel).every((path) => fields.has(path)) && (
+            <ColorEqualizerCurve key={tab} state={state} channel={tab as EqChannel}
+                                 disabled={fixed && !state.enabled} onFields={onFields} />
+          )}
           {layout.curves && [layout.curves.count(0), layout.curves.node(0, 0, "x")].every((p) => fields.has(p.replace(/\[.*$/, ""))) && (
             <ModuleCurves op={layout.op} curves={layout.curves} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
           )}
           {layout.graph && graphFields(layout.graph).every((f) => fields.has(f)) && (
             <ModuleGraph kind={layout.graph} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+          )}
+          {layout.op === "monochrome" && ["a", "b", "size"].every((name) => fields.has(name)) && (
+            <MonochromeFilter
+              values={{ a: state.params.a ?? state.defaults.a, b: state.params.b ?? state.defaults.b, size: state.params.size ?? state.defaults.size }}
+              defaults={{ a: state.defaults.a, b: state.defaults.b, size: state.defaults.size }}
+              disabled={fixed && !state.enabled}
+              onChange={(edit, gesture) => onFields(edit, gesture !== undefined, "monochrome-filter", gesture)}
+            />
           )}
           {layout.patches && fields.has("target_L") && fields.has("num_patches") && (
             <ModulePatches state={state} disabled={fixed && !state.enabled} onFields={onFields} />
@@ -329,6 +394,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             // a section heading shows once, above the first of its fields shown
             let heading: string | undefined;
             return layout.fields.map((l) => {
+              if (layout.op === "colorequal" && l.path === "smoothing_hue" && tab !== "Hue") return null;
+              if (layout.op === "toneequal" && l.path === "smoothing") {
+                return fields.has(l.path) && tab === l.tab
+                  ? <ToneEqualizerCurve key={l.path} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+                  : null;
+              }
               if (l.file) {
                 if (l.tab && l.tab !== tab) return null;
                 return <ModuleFile key={l.path} kind={l.file} label={fieldText(l.label)} priority={instance.priority} photo={photo ?? null}
@@ -392,6 +463,30 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
                     : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
                     : <Slider {...props} onChange={set(true)} />}
+                  {onMonochromePick && l.path === "highlights" && (
+                    <button type="button" className="btn" data-control-id="adv:monochrome-picker"
+                            disabled={!state.enabled} onClick={onMonochromePick}>
+                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    </button>
+                  )}
+                  {open && onAgxAuto && l.path === "dynamic_range_scaling" && (
+                    <ModuleAutoButton key={instance.name} run={onAgxAuto} disabled={!state.enabled}
+                      id="adv:agx-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
+                      apply={({ black_ev, white_ev }) => onFields({
+                        range_black_relative_ev: black_ev, range_white_relative_ev: white_ev,
+                      }, false, `agx-auto:${performance.now()}`)} />
+                  )}
+                  {open && onToneequalAuto && (l.path === "exposure_boost" || l.path === "contrast_boost") && (
+                    <ModuleAutoButton key={instance.name} disabled={!state.enabled} id={`adv:auto-${l.path}`}
+                      label={tr(l.path === "exposure_boost" ? "fields.toneequal.autoExposure" : "fields.toneequal.autoContrast")}
+                      run={() => onToneequalAuto(l.path === "exposure_boost" ? "exposure" : "contrast")}
+                      apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />
+                  )}
+                  {open && onProfilegammaAuto && l.path === "security_factor" && (
+                    <ModuleAutoButton key={instance.name} run={onProfilegammaAuto} disabled={!state.enabled}
+                      id="adv:profilegamma-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
+                      apply={(edit) => onFields(edit, false, `profilegamma-auto:${performance.now()}`)} />
+                  )}
                   {layout.levels?.after === l.path && fields.has("levels") && (
                     <ModuleLevels op={layout.op} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
                   )}

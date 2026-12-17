@@ -376,6 +376,7 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 
 /* Point curve (PointCurve.tsx; S:570-589, 1208-1212) */
 .curve { display: block; width: 100%; max-width: 260px; aspect-ratio: 1; height: auto; background: var(--ui-window-171717, #171717); border-radius: 8px; cursor: crosshair; touch-action: none; }
+.curve.color-equalizer-curve { aspect-ratio: 256 / 136; background: var(--graph-bg); cursor: default; }
 .curve .grid { stroke: var(--hover, #2a2a2a); stroke-width: 1; }
 .curve .identity { stroke: var(--border, #333); stroke-width: 1; }
 .curve .line { stroke: var(--accent); stroke-width: 2; fill: none; vector-effect: non-scaling-stroke; }

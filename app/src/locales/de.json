@@ -1,4 +1,10 @@
 {
+  "fields.toneequal.autoExposure": "Automatische Maskenbelichtung",
+  "fields.toneequal.autoContrast": "Automatischer Maskenkontrast",
+  "fields.monochrome.filter": "Virtueller Farbfilter",
+  "fields.monochrome.pickAreaHint": "Ziehe über eine Farbe im Foto oder drücke Esc zum Abbrechen",
+  "fields.monochrome.filterHelp": "Ziehe den Filter oder verschiebe ihn mit den Pfeiltasten. Ändere seine Größe mit dem Mausrad oder mit Bild auf und Bild ab. Setze ihn mit einem Doppelklick oder der Pos1-Taste zurück.",
+  "fields.monochrome.filterValue": "{a}, {b} · Größe {size}",
   "menu.preferences": "Einstellungen…",
   "menu.import": "Fotos importieren…",
   "menu.add-folder": "Ordner hinzufügen…",

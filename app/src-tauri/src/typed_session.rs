@@ -225,6 +225,20 @@ pub struct AgxAutoReply {
     pub white_ev: Number,
 }
 
+#[derive(Serialize, Deserialize, Type)]
+pub struct MonochromePickReply {
+    pub a: Number,
+    pub b: Number,
+    pub size: Number,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ProfilegammaAutoReply {
+    pub grey_point: Number,
+    pub shadows_range: Number,
+    pub dynamic_range: Number,
+}
+
 // `save`'s reply: whether the photo now reads as edited (darktable's history
 // hash)
 #[derive(Serialize, Deserialize, Type)]

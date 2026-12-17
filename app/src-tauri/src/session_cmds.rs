@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -148,6 +148,44 @@ pub(crate) async fn color_profiles(state: State<'_, AppState>) -> Result<ColorPr
 pub(crate) async fn agx_auto(state: State<'_, AppState>) -> Result<AgxAutoReply, String> {
     let reply = state.request("agx_auto", json!({ "cmd": "agx_auto" }))?;
     serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}"))
+}
+
+// Sample the enabled AgX instance in the current editor's pipe.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn agx_auto_instance(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, epoch: u64) -> Result<AgxAutoReply, String> {
+    let req = json!({ "cmd": "agx_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("agx_auto_instance", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn toneequal_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, action: String, epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "toneequal_auto", "imgid": imgid, "priority": priority,
+                      "name": name, "action": action });
+    state.request_in_epoch("toneequal_auto", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "toneequal_auto: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profilegamma_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, epoch: u64) -> Result<ProfilegammaAutoReply, String> {
+    let req = json!({ "cmd": "profilegamma_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("profilegamma_auto", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("profilegamma_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn monochrome_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                    name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<MonochromePickReply, String> {
+    let req = json!({ "cmd": "monochrome_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("monochrome_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("monochrome_pick: unexpected reply: {e}")))
 }
 
 // points (x, y pairs, 0-1) between the shown image and the input image

@@ -1,4 +1,10 @@
 {
+  "fields.toneequal.autoExposure": "マスク露出を自動調整",
+  "fields.toneequal.autoContrast": "マスクコントラストを自動調整",
+  "fields.monochrome.filter": "仮想カラーフィルター",
+  "fields.monochrome.pickAreaHint": "写真の色の上をドラッグします。Esc キーでキャンセルできます",
+  "fields.monochrome.filterHelp": "ドラッグまたは矢印キーでフィルターを移動します。スクロールまたは Page Up と Page Down キーでサイズを変更します。ダブルクリックまたは Home キーでリセットします。",
+  "fields.monochrome.filterValue": "{a}, {b} · サイズ {size}",
   "menu.preferences": "設定…",
   "menu.import": "写真をインポート…",
   "menu.add-folder": "フォルダーを追加…",

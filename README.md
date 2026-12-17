@@ -106,9 +106,11 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
-fixed workflow, and Advanced mode adds darktable’s own modules; photographers
-who need every pipeline control can continue editing in a compatible version of
-darktable.
+fixed workflow. Advanced mode adds darktable’s own modules, including a Tone
+equalizer curve for tone adjustments and Color equalizer curves for hue,
+saturation and brightness. In Detail, you can adjust wavelet scales on
+existing darktable Retouch edits. Photographers who need every pipeline
+control can continue editing in a compatible version of darktable.
 
 **Using darktable already?** Try Immage on copies first. Immage 0.50.1 uses
 darktable development revision `b06f8befde`, and stable releases may not read its newer
