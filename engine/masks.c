@@ -222,26 +222,27 @@ static gboolean _has_members(const dt_masks_form_t *root)
 
 // dt_masks_create() with an id no form or group marker of the develop holds:
 // darktable numbers forms from the clock (time() plus a counter from zero), so
+static gboolean _form_id_taken(const int id)
+{
+  for(const GList *l = _s.dev.forms; l; l = g_list_next(l))
+  {
+    const dt_masks_form_t *form = l->data;
+    if(form->formid == id) return TRUE;
+    if(!(form->type & DT_MASKS_GROUP)) continue;
+    for(const GList *p = form->points; p; p = g_list_next(p))
+      if(((const dt_masks_point_group_t *)p->data)->formid == id) return TRUE;
+  }
+  return FALSE;
+}
+
 // an engine restarted within seconds of a save makes ids the loaded edit
 // already uses, and the new form then answers to the old one's id
 static dt_masks_form_t *_new_form(const dt_masks_type_t type)
 {
   dt_masks_form_t *f = dt_masks_create(type);
   if(!f) return NULL;
-  for(;;)
-  {
-    gboolean taken = FALSE;
-    for(const GList *l = _s.dev.forms; l && !taken; l = g_list_next(l))
-    {
-      const dt_masks_form_t *o = l->data;
-      taken = o->formid == f->formid;
-      if(taken || !(o->type & DT_MASKS_GROUP)) continue;
-      for(const GList *p = o->points; p && !taken; p = g_list_next(p))
-        taken = ((const dt_masks_point_group_t *)p->data)->formid == f->formid;
-    }
-    if(!taken) return f;
-    f->formid++;
-  }
+  while(_form_id_taken(f->formid)) f->formid++;
+  return f;
 }
 
 // `f` and every form under it into `set`
@@ -1965,7 +1966,7 @@ static gboolean _spot_same_geometry(JsonObject *projected, JsonObject *submitted
 // instance `m` (the base retouch, or a fill and blur layer's, `layer`, when
 // `fill`) with `spots` in place of the spots the client edits on it
 static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolean fill, const int layer,
-                             char **err)
+                             GHashTable *observed, char **err)
 {
   size_t esize = 0, count = 0;
   uint8_t *rt = _rt_forms(m, &esize, &count);
@@ -2033,6 +2034,10 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
         ours = FALSE;
       }
     }
+    // A Basic write can omit a form that entered scale zero after its
+    // projection was read. Only an observed form can be deleted by omission.
+    if(!submitted && observed && !g_hash_table_contains(observed, GINT_TO_POINTER(gp->formid)))
+      ours = FALSE;
     if(k >= 0 && !ours && submitted) g_ptr_array_remove(spots, submitted);
     if(*err)
     {
@@ -2065,6 +2070,8 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     JsonObject *o = g_ptr_array_index(spots, k);
     dt_masks_form_t *f = _spot_shape(o, fill, err);
     if(!f) return FALSE;
+    const gint64 id = json_object_get_int_member_with_default(o, "form_id", 0);
+    if(!fill && id > 0 && id <= INT_MAX && !_form_id_taken(id)) f->formid = id;
     g_snprintf(f->name, sizeof(f->name), fill ? "immage fill #%u" : "immage spot #%u", k + 1);
     _s.dev.forms = g_list_append(_s.dev.forms, f);
     dt_masks_point_group_t *gp = calloc(1, sizeof(dt_masks_point_group_t));
@@ -2105,7 +2112,7 @@ static dt_iop_module_t *_fill_make(const int layer, char **err)
   return m;
 }
 
-gboolean masks_spots_set(JsonArray *spots, char **err)
+gboolean masks_spots_set(JsonArray *spots, JsonArray *observed_form_ids, char **err)
 {
   dt_iop_module_t *m = session_module("retouch", err);
   if(!m) return FALSE;
@@ -2120,15 +2127,25 @@ gboolean masks_spots_set(JsonArray *spots, char **err)
     const int layer = CLAMP(json_object_get_int_member_with_default(o, "layer", 0), 0, MASKS_FILL_LAYERS - 1);
     g_ptr_array_add(!g_strcmp0(mode, "fill") || !g_strcmp0(mode, "blur") ? fills[layer] : plain, o);
   }
+  g_autoptr(GHashTable) observed = NULL;
+  if(observed_form_ids)
+  {
+    observed = g_hash_table_new(g_direct_hash, g_direct_equal);
+    for(guint i = 0; i < json_array_get_length(observed_form_ids); i++)
+    {
+      const gint64 id = json_array_get_int_element(observed_form_ids, i);
+      if(id > 0 && id <= INT_MAX) g_hash_table_add(observed, GINT_TO_POINTER(id));
+    }
+  }
   gboolean ok = TRUE;
   // a photo with fill and blur spots only needs no heal instance of its own
   if(plain->len || _spots_group(m, _SPOTS_GROUP))
-    ok = _spots_write(m, plain, FALSE, 0, err);
+    ok = _spots_write(m, plain, FALSE, 0, observed, err);
   for(int l = 0; ok && l < MASKS_FILL_LAYERS; l++)
   {
     dt_iop_module_t *fm = fills[l]->len ? _fill_make(l, err) : masks_fill_instance(l);
     if(fills[l]->len && !fm) ok = FALSE;
-    else if(fm) ok = _spots_write(fm, fills[l], TRUE, l, err);
+    else if(fm) ok = _spots_write(fm, fills[l], TRUE, l, NULL, err);
   }
   g_ptr_array_free(plain, TRUE);
   for(int l = 0; l < MASKS_FILL_LAYERS; l++) g_ptr_array_free(fills[l], TRUE);

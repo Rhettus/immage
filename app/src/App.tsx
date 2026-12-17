@@ -1320,7 +1320,8 @@ export default function App() {
         }
       } else {
         const { sx, sy } = await commands.spotSource(spot);
-        made = { ...spot, sx, sy } as Spot;
+        const random = crypto.getRandomValues(new Uint32Array(1))[0];
+        made = { ...spot, sx, sy, form_id: 1 + (random >>> 2) } as Spot;
       }
       record(["spot:create"]);
       s.setSpots([...s.spots, made]);
@@ -6505,7 +6506,11 @@ export default function App() {
         const why = e.replace(/^error:\s*/i, "");
         setSaveError(why.charAt(0).toUpperCase() + why.slice(1));
       };
-      s.onShapes = () => { syncMasks(); syncSpots(); };
+      s.onShapes = (spotMembershipChanged) => {
+        if (spotMembershipChanged) setSpotSel(null);
+        syncMasks();
+        syncSpots();
+      };
       // a module the History panel changed: its sliders, if it has any
       s.onModules = () => {
         if (session.current !== s) return;
@@ -6696,7 +6701,7 @@ export default function App() {
   // alike. a run of changes to the same thing (a slider drag, a curve or
   // shape drag, the white balance picker settling) is one step
   // `label` names the change that follows the state, for the History panel
-  type Snap = { values: Values; masks: Mask[]; customHsl: CustomHslColor[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
+  type Snap = { values: Values; masks: Mask[]; customHsl: CustomHslColor[]; spots: Spot[]; spotsRevision: symbol; spotPresence: ReadonlyMap<number, boolean>; layers: FillSettings[]; look: { name: string | null; path: string | null };
                 lookAmount: number; label: string;
                 // the History panel's switched instances, and those deleted
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
@@ -6705,7 +6710,7 @@ export default function App() {
                 advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
-    layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
+    spotsRevision: s.spotsRevision, spotPresence: s.spotPresence, layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
     modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: new Map(s.advanced),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
@@ -6799,8 +6804,8 @@ export default function App() {
     }
     s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined);
     s.deleted = new Set(target.deleted);
-    if (JSON.stringify(target.spots) !== JSON.stringify(s.spots)) {
-      s.setSpots(target.spots);
+    if (target.spotsRevision !== s.spotsRevision) {
+      s.setSpots(target.spots, { revision: target.spotsRevision, presence: target.spotPresence });
       syncSpots();
       setSpotSel(null);
     }
@@ -7203,6 +7208,11 @@ export default function App() {
       setStatus(message);
     }
   };
+  const retouchScaleChanged = (a: Snap, b: Snap) => [...a.advanced].some(([key, card]) => {
+    const next = b.advanced.get(key);
+    return card.op === "retouch" && next && Object.entries(card.params).some(([field, value]) =>
+      field.startsWith("shape_scale:") && field in next.params && value !== next.params[field]);
+  });
   // `steps` at once, as a click in the History panel: only the state
   // arrived at is sent
   const stepHistory = async (back: boolean, steps = 1) => {
@@ -7211,7 +7221,7 @@ export default function App() {
     if (!from.length) return;
     leaveBefore();
     for (let k = 0; k < steps && from.length; k++) {
-      const s = session.current;
+      const s: Session | null = session.current;
       if (!s) break;
       const target = from[from.length - 1];
       // a paste is undone by reopening the photo, which would end the crop
@@ -7250,7 +7260,8 @@ export default function App() {
         let next = target;
         // Ordinary spans still jump straight to their final state. Native
         // batch edges must be crossed separately, after pending edits settle.
-        while (k + 1 < steps && from.length && !from[from.length - 1].batch) {
+        while (k + 1 < steps && from.length && !from[from.length - 1].batch &&
+               !retouchScaleChanged(at, next) && !retouchScaleChanged(next, from[from.length - 1])) {
           const following = from.pop()!;
           to.push({ ...next, label: following.label });
           next = following;
@@ -7260,6 +7271,16 @@ export default function App() {
         restore(next);
         if (croppingRef.current) followCrop(was, { ...was, ...next.values });
         setStatus(t(back ? "app.status.statusUndo" : "app.status.statusRedo"));
+        // Replay crossings in order. An intermediate snapshot can expose a
+        // Basic spot that is absent at both ends of the jump.
+        if (k + 1 < steps && from.length > 0 &&
+            (retouchScaleChanged(at, next) || retouchScaleChanged(next, from[from.length - 1]))) {
+          pastingRef.current = true;
+          try { await s.settled(); }
+          catch { break; } // Session already reported the error.
+          finally { pastingRef.current = false; }
+          if (session.current !== s) return;
+        }
       }
     }
     u.key = "";

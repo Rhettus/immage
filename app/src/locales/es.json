@@ -1,4 +1,7 @@
 {
+  "fields.retouch.original": "Imagen original",
+  "fields.retouch.shapeNumber": "Forma {number}",
+  "fields.retouch.inactiveScale": "Escala {scale} (inactiva)",
   "fields.retouch.preview": "Vista previa de ondículas",
   "fields.retouch.layer": "Capa de ondículas",
   "fields.retouch.residual": "Residual",

@@ -1105,9 +1105,11 @@ static gboolean _cmd_combine(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_spots(JsonObject *req, JsonBuilder *b, char **err)
 {
-// with `spots`, they replace the image's; the reply is them as kept
+// With spots, write the Basic projection and return the resulting spots.
+  // An optional observed ID list scopes removal by omission for Heal/Clone.
   if(json_object_has_member(req, "spots")
-     && !masks_spots_set(json_object_get_array_member(req, "spots"), err))
+     && !masks_spots_set(json_object_get_array_member(req, "spots"),
+                         json_object_get_array_member(req, "observed_form_ids"), err))
     return FALSE;
   if(!masks_spots_json(b, err)) return FALSE;
   return TRUE;

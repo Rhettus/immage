@@ -237,6 +237,11 @@ def main():
                 assert request({'cmd': 'spots'})['spots'] == [adjusted_brush]
                 set_retouch({field: 0})
                 assert request({'cmd': 'spots'})['spots'] == [shapes[0], adjusted_brush]
+                # The reverse crossing can add a spot the Basic edit has
+                # never seen. Its omission must not remove that native form.
+                request({'cmd': 'spots', 'spots': [adjusted_brush],
+                         'observed_form_ids': [adjusted_brush['form_id']]})
+                assert request({'cmd': 'spots'})['spots'] == [shapes[0], adjusted_brush]
                 reopen()
                 assert shape_scales() == scales
                 assert request({'cmd': 'spots'})['spots'] == [shapes[0], adjusted_brush]

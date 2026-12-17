@@ -317,7 +317,7 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
   if (c.menu) return (
     <div className="choice-row" data-control-id={c.id}>
       <span title={fieldText(c.note ?? "")}>{fieldText(c.label)}</span>
-      <select title={c.note ? fieldText(c.note) : undefined} className="field" value={value} disabled={disabled} onChange={(e) => {
+      <select aria-label={fieldText(c.label)} title={c.note ? fieldText(c.note) : undefined} className="field" value={value} disabled={disabled} onChange={(e) => {
         const v = Number(e.target.value);
         if (c.loadPreset && (v === LOAD_PRESET || v === DELETE_PRESET)) {
           e.target.value = String(value);

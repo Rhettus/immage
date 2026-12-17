@@ -1,4 +1,7 @@
 {
+  "fields.retouch.original": "元の画像",
+  "fields.retouch.shapeNumber": "図形 {number}",
+  "fields.retouch.inactiveScale": "スケール {scale}（無効）",
   "fields.retouch.preview": "ウェーブレットのプレビュー",
   "fields.retouch.layer": "ウェーブレットのレイヤー",
   "fields.retouch.residual": "残差",

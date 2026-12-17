@@ -256,7 +256,7 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
   const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
   return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
-    ...(layout.graph ? GRAPHS[layout.graph].fields : [])];
+    ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
 // the cards opened or folded by hand, by group and instance, while the app

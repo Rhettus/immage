@@ -285,3 +285,49 @@ test("abandoned Session ignores teardown calls without touching the engine", asy
   assert.deepEqual(await s.copyAdvanced(), []);
   await s.close();
 });
+
+test("undo of a stale Basic edit preserves a shape returned to Original image", { timeout: 120000 }, async (t) => {
+  if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
+  const dir = mkdtempSync(join(tmpdir(), "immage-retouch-session-"));
+  const errors = [];
+  startEngine(engine, join(dir, "runtime"));
+  let s;
+  try {
+    const path = join(dir, "photo.jpg");
+    copyFileSync(join(root, "app/sample/stairs-to-mountain.jpg"), path);
+    s = await Session.open(path, null, view, () => {}, (e) => errors.push(String(e)), true);
+    await s.settled();
+    s.endBaseline();
+    const circle = { type: "circle", mode: "heal", form_id: 12345,
+      x: .3, y: .4, r: .02, sx: .35, sy: .45, feather: .5, opacity: 1 };
+    const other = { ...circle, mode: "clone", form_id: 12346, x: .65, sx: .61 };
+    s.setSpots([circle, other]);
+    await s.settled();
+    await s.loadAdvanced("retouch", 0, ["num_scales", "shape_scales"]);
+    const field = `shape_scale:${circle.form_id}`;
+    s.setFields("retouch", 0, { num_scales: 3, [field]: 2 });
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [other.form_id]);
+
+    s.setFields("retouch", 0, { [field]: 0 }, true);
+    const before = { spots: s.spots, revision: s.spotsRevision, presence: s.spotPresence };
+    s.setSpots([{ ...s.spots[0], opacity: .75 }]);
+    const after = { spots: s.spots, revision: s.spotsRevision, presence: s.spotPresence };
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [circle.form_id, other.form_id]);
+    assert.equal(s.spots[1].opacity, .75);
+    s.setSpots(before.spots, before);
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [circle.form_id, other.form_id]);
+    assert.equal(s.spots[1].opacity, 1);
+    s.setSpots(after.spots, after);
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [circle.form_id, other.form_id]);
+    assert.equal(s.spots[1].opacity, .75);
+    assert.deepEqual(errors, []);
+  } finally {
+    s?.abandon();
+    stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

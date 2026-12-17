@@ -1,4 +1,7 @@
 {
+  "fields.retouch.original": "Original image",
+  "fields.retouch.shapeNumber": "Shape {number}",
+  "fields.retouch.inactiveScale": "Scale {scale} (inactive)",
   "fields.retouch.preview": "Wavelet preview",
   "fields.retouch.layer": "Wavelet layer",
   "fields.retouch.residual": "Residual",

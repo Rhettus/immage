@@ -345,10 +345,13 @@ pub(crate) async fn spektra_fetch(state: State<'_, AppState>, action: String) ->
 // its fill and blur spots share
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn spots(state: State<'_, AppState>, spots: Option<Vec<Spot>>) -> Result<SpotsReply, String> {
+pub(crate) async fn spots(state: State<'_, AppState>, spots: Option<Vec<Spot>>, observed_form_ids: Option<Vec<i32>>) -> Result<SpotsReply, String> {
     let mut req = json!({ "cmd": "spots" });
     if let Some(s) = spots {
         req["spots"] = json!(s);
+        if let Some(ids) = observed_form_ids {
+            req["observed_form_ids"] = json!(ids);
+        }
     }
     let reply = state.request("spots", req)?;
     serde_json::from_value::<SpotsReply>(reply).map_err(|e| format!("spots: unexpected reply: {e}"))

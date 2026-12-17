@@ -392,6 +392,13 @@ export class Session {
     }
   }
   private spotsDirty = false;
+  private observedSpotIds = new Set<number>();
+  private spotsRefresh = false;
+  // A projection refresh after an Advanced edit is not a Basic history step.
+  spotsRevision = Symbol();
+  spotPresence: ReadonlyMap<number, boolean> = new Map();
+  private createdSpotIds = new Set<number>();
+  private openedRetouchScales = new Map<string, Params>();
   // the layers whose settings the engine has yet to hear
   private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
@@ -404,7 +411,7 @@ export class Session {
   // lens or perspective correction changes; they are read back from the
   // engine once it has the new one
   private reshape = false;
-  onShapes: (() => void) | null = null;
+  onShapes: ((spotMembershipChanged?: boolean) => void) | null = null;
 
   // the photo's white balance is set in the white balance module with color
   // calibration off: temperature on, neither camera reference (wb.c's
@@ -519,7 +526,7 @@ export class Session {
     }
     if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
-    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null)));
+    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null, null)));
     if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null))).colors;
     await s.refreshWb();
     s.requestRender();
@@ -863,7 +870,7 @@ export class Session {
   get idle() {
     return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
-      && !this.spotsPending && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
+      && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
       && !this.modulePending.length && !this.resetModulesPending;
   }
 
@@ -899,7 +906,33 @@ export class Session {
     void this.pump();
   }
 
-  setSpots(spots: Spot[]) {
+  setSpots(spots: Spot[], restore?: { revision: symbol; presence: ReadonlyMap<number, boolean> }) {
+    if (restore) {
+      // A snapshot may predate a projection refresh. Its missing forms are
+      // deletions only if the Basic edit actually changed their presence.
+      for (const id of new Set([...this.spotPresence.keys(), ...restore.presence.keys()])) {
+        const present = (state: ReadonlyMap<number, boolean>) => state.get(id) ?? !this.createdSpotIds.has(id);
+        if (present(this.spotPresence) && !present(restore.presence)) this.observedSpotIds.add(id);
+      }
+      this.spotPresence = restore.presence;
+      this.spotsRevision = restore.revision;
+      this.spotsRefresh = true;
+    } else {
+      const before = new Set(this.spots.flatMap((spot) => spot.form_id == null ? [] : [spot.form_id]));
+      const after = new Set(spots.flatMap((spot) => spot.form_id == null ? [] : [spot.form_id]));
+      const presence = new Map(this.spotPresence);
+      for (const id of before) {
+        this.observedSpotIds.add(id);
+        if (!after.has(id)) presence.set(id, false);
+      }
+      for (const id of after) {
+        if (before.has(id)) continue;
+        if (!presence.has(id)) this.createdSpotIds.add(id);
+        presence.set(id, true);
+      }
+      this.spotPresence = presence;
+      this.spotsRevision = Symbol();
+    }
     this.spots = orderSpots(spots);
     this.spotsDirty = true;
     this.needRender = true;
@@ -1633,10 +1666,25 @@ export class Session {
   async loadAdvanced(op: string, priority: number, fields: string[]) {
     const key = `${op}#${priority}`;
     this.advancedFields.set(key, fields);
+    const before = this.advanced.get(key);
     const reply = await traced("get_params", () => commands.getParams({ [`${op}@${priority}`]: fields }));
+    // An external card reload can finish after the pump dispatched a newer
+    // optimistic edit and removed it from advancedDirty.
+    if (op === "retouch" && before !== this.advanced.get(key)) return this.advanced.get(key);
     const info = reply.modules[`${op}@${priority}`];
-    if (info) this.advanced.set(key, { op, priority, enabled: this.maskCardEnabled(op, priority, info.enabled),
-      params: { ...info.params }, defaults: { ...info.defaults } });
+    if (info) {
+      const pending = op === "retouch" ? this.advancedDirty.get(key) : undefined;
+      const enabled = pending?.enabled ?? this.maskCardEnabled(op, priority, info.enabled);
+      this.advanced.set(key, { op, priority, enabled,
+        params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults } });
+      if (op === "retouch") {
+        const opened = this.openedRetouchScales.get(key) ?? {};
+        for (const [field, value] of Object.entries(info.params)) {
+          if (field.startsWith("shape_scale:") && !(field in opened)) opened[field] = value;
+        }
+        this.openedRetouchScales.set(key, opened);
+      }
+    }
     return this.advanced.get(key);
   }
 
@@ -1681,13 +1729,25 @@ export class Session {
   restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
                   customAgx: boolean, colorBalance?: HistoryColorBalance) {
     const replayBalance = colorBalance && rewritten.has("colorbalancergb");
+    // Older snapshots can predate opening the Retouch card. Supply only the
+    // original assignments for shapes still known to the live instance.
+    target = new Map(target);
+    for (const [key, opened] of this.openedRetouchScales) {
+      const now = this.advanced.get(key);
+      if (!now) continue;
+      const want = target.get(key);
+      const scales = Object.fromEntries(Object.entries(opened)
+        .filter(([field]) => field in now.params));
+      target.set(key, { ...now, ...want, params: { ...scales, ...want?.params } });
+    }
     for (const [key, want] of target) {
       const now = this.advanced.get(key);
       if (!now || (replayBalance && key === "colorbalancergb#0")) continue;
       // Mapped writes can overwrite fields that match the current card.
       const replay = customAgx && key === "agx#0" && rewritten.has("agx");
       const params = replay ? want.params
-        : Object.fromEntries(Object.entries(want.params).filter(([p, x]) => now.params[p] !== x));
+        : Object.fromEntries(Object.entries(want.params).filter(([p, x]) =>
+          now.params[p] !== x && (!p.startsWith("shape_scale:") || p in now.params)));
       if (replay || Object.keys(params).length || want.enabled !== now.enabled)
         this.setAdvanced(want.op, want.priority, params, want.enabled);
     }
@@ -2450,7 +2510,7 @@ export class Session {
     try {
       while (this.dirty.size || this.needRender || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
              || this.fitView || this.wantLook !== undefined
-             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.customHslPending
+             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.spotsRefresh || this.customHslPending
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
@@ -2514,11 +2574,18 @@ export class Session {
           this.needRender = true;
           continue;
         }
-        if (this.spotsPending) {
+        const scalesPending = [...this.advancedDirty.values()].some(({ op, params }) =>
+          op === "retouch" && Object.keys(params).some((field) => field.startsWith("shape_scale:")));
+        if (this.spotsPending && !scalesPending) {
           const dirty = this.spotsDirty, fillDirty = [...this.fillDirty], on = !this.before;
           this.spotsDirty = false;
           this.fillDirty.clear();
-          if (dirty) await this.pumpTyped("spots", () => commands.spots(this.spots));
+          if (dirty) {
+            const spots = this.spots, observed = [...this.observedSpotIds];
+            this.observedSpotIds.clear();
+            await this.pumpTyped("spots", () => commands.spots(spots, observed));
+            if (this.advancedFields.has("retouch#0")) this.advancedStale.add("retouch#0");
+          }
           // after the spots: the first fill or blur spot makes the instance
           // these are the settings of
           for (const layer of fillDirty) {
@@ -2754,6 +2821,8 @@ export class Session {
             const wireEnabled = inst?.owner === "mask" && inst.mask
               ? enabled && !this.mask(inst.mask)?.hidden && !this.before : enabled;
             await this.pumpTyped("set_params", () => commands.setParams({ op, priority, params, enabled: wireEnabled }));
+            if (op === "retouch" && priority === 0 &&
+                Object.keys(params).some((field) => field.startsWith("shape_scale:"))) this.spotsRefresh = true;
             // Simple's sliders on the same instance read it again
             if (priority === 0 && boundFields()[op]) await this.reread(op, readSliders);
             // a lens pick also sets the lens method and geometry, which the card reads back
@@ -2797,11 +2866,25 @@ export class Session {
           this.onModules?.();
           continue;
         }
+        if (this.spotsRefresh) {
+          const spots = this.spots;
+          this.spotsRefresh = false;
+          const reply = await this.pumpTyped("spots", () => commands.spots(null, null));
+          if (spots === this.spots) {
+            this.spots = orderSpots(reply.spots);
+            const membershipChanged = spots.length !== this.spots.length ||
+              spots.some((spot, i) => spot.form_id !== this.spots[i].form_id);
+            this.onShapes?.(membershipChanged);
+          } else {
+            this.spotsRefresh = true;
+          }
+          continue;
+        }
         if (this.reshapeDue && !this.dirty.size) {
           this.reshape = false;
           const task = perf.begin("pump.task", { operation:"loadMasks", blockingPump:true });
           try { await this.loadMasks(); } finally { perf.finish(task); }
-          this.readSpots(await this.pumpTyped("spots", () => commands.spots(null)));
+          this.readSpots(await this.pumpTyped("spots", () => commands.spots(null, null)));
           this.onShapes?.();
           continue;
         }

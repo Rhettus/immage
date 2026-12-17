@@ -32,7 +32,8 @@ Improvements
   with or without matching the current curve’s brightness.
 - **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
   merge point on an existing Retouch edit while keeping its shapes. Preview
-  individual detail layers or the residual in the Retouch card.
+  individual detail layers or the residual in the Retouch card. Move existing
+  shapes between the original image, detail scales and residual, with undo.
 - **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**
   to set middle gray, black and dynamic range in one step, or pick an area
   of the photo for each level individually.

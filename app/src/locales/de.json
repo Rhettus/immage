@@ -1,4 +1,7 @@
 {
+  "fields.retouch.original": "Originalbild",
+  "fields.retouch.shapeNumber": "Form {number}",
+  "fields.retouch.inactiveScale": "Ebene {scale} (inaktiv)",
   "fields.retouch.preview": "Wavelet-Vorschau",
   "fields.retouch.layer": "Wavelet-Ebene",
   "fields.retouch.residual": "Restbild",

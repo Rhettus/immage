@@ -447,15 +447,6 @@ The Detail group has these darktable modules:
   the higher scales. Set it to 0 to keep the scales separate. Lowering
   **Scales** also lowers **Merge from** if needed. Both controls preserve
   the saved shapes.
-
-### Preview a Retouch wavelet layer
-
-Inspect the detail or residual from an existing Retouch edit.
-
-1. Open **Detail** in Advanced mode and expand **Retouch**.
-2. Set **Scales** to at least 1 and turn on **Wavelet preview**.
-3. Choose a numbered scale or **Residual** under **Wavelet layer**. The
-   preview appears in the card alongside the edited photo.
 - **Sharpen**: **Radius**, **Amount** and **Threshold**. Simple's Sharpening
   with sharpen uses the first instance, so a change on one shows on the
   other.
@@ -489,6 +480,34 @@ Inspect the detail or residual from an existing Retouch edit.
   Preferences set it to contrast equalizer.
 - **Lowpass**: **Radius**, **Soften with**, **Contrast**, **Brightness** and
   **Saturation**.
+
+### Preview a Retouch wavelet layer
+
+Inspect the detail or residual from an existing Retouch edit.
+
+1. Open **Detail** in Advanced mode and expand **Retouch**.
+2. Set **Scales** to at least 1 and turn on **Wavelet preview**.
+3. Choose a numbered scale or **Residual** under **Wavelet layer**. The
+   preview appears in the card alongside the edited photo.
+
+### Move a Retouch shape to another wavelet layer
+
+Apply an existing correction to a different level of detail.
+
+1. Open **Detail** in Advanced mode and expand **Retouch**. For a photo
+   without a Retouch edit, make a spot with **Heal** first.
+2. Set **Scales** to at least 1. The number of scales determines the
+   layers available in each **Shape** menu.
+3. Find the numbered shape and choose its layer. Choose **Original image**
+   for the full image, a numbered scale for its detail, or **Residual**
+   for the broad tones left over after the detail is removed.
+4. Check the photo. Use **Undo** to restore the previous layer assignment.
+
+Basic **Heal** and **Clone** show circles and brush strokes assigned to
+**Original image** on the main Retouch instance. Immage saves layer
+assignments with the photo's other edits. If you lower **Scales** and an
+assignment becomes inactive, raise **Scales** again or move the shape to
+an available layer.
 
 ## Lens modules
 

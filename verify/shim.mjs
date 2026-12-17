@@ -222,7 +222,8 @@ const COMMANDS = {
     return request(req);
   },
   masks: async ({ fields }) => (await request({ cmd: "masks", fields })).masks,
-  spots: async ({ spots } = {}) => await request({ cmd: "spots", ...(spots ? { spots } : {}) }),
+  spots: ({ spots, observedFormIds } = {}) => request({ cmd: "spots",
+    ...(spots ? { spots } : {}), ...(observedFormIds ? { observed_form_ids: observedFormIds } : {}) }),
   spots_fill: async ({ layer, blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", layer: layer ?? 0, ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
   hsl_custom: ({ mask, colors, bwMode } = {}) => request({ cmd: "hsl_custom", ...(mask != null ? { mask } : {}), ...(colors != null ? { colors } : {}), ...(bwMode != null ? { bwMode } : {}) }),
   spots_enable: ({ on }) => request({ cmd: "spots_enable", on }),

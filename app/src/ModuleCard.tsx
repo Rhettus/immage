@@ -37,6 +37,27 @@ import { formatNumber, t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 
+function RetouchShapes({ count, state, onFields }: {
+  count: number;
+  state: AdvancedState;
+  onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
+}) {
+  const shapes = Object.entries(state.params).filter(([field]) => field.startsWith("shape_scale:"));
+  const options: [string, number][] = [[tr("fields.retouch.original"), 0]];
+  for (let scale = 1; scale <= count; scale++) options.push([formatNumber(scale), scale]);
+  if (count > 0) options.push([tr("fields.retouch.residual"), count + 1]);
+  return shapes.map(([field, scale], index) => {
+    const choices: [string, number][] = scale > (count ? count + 1 : 0)
+      ? [...options, [tr("fields.retouch.inactiveScale", { scale: formatNumber(scale) }), scale]]
+      : options;
+    return <Choice key={field} control={{
+      id: `adv:${field}`, label: tr("fields.retouch.shapeNumber", { number: formatNumber(index + 1) }),
+      menu: true, options: choices, min: 0, max: 16, step: 1, format: formatNumber,
+    }} value={scale} neutral={0} disabled={!state.enabled || choices.length === 1} values={state.params}
+      onChange={(value) => onFields({ [field]: value }, false, `${field}:${performance.now()}`)} />;
+  });
+}
+
 function RetouchPreview({ count, priority, photo, params, settle }: {
   count: number;
   priority: number;
@@ -567,6 +588,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && layout.op === "retouch" && (
+            <RetouchShapes count={Math.max(0, Math.min(15, state.params.num_scales ?? 0))}
+                           state={state} onFields={onFields} />
+          )}
           {open && layout.op === "retouch" && state.enabled && state.params.num_scales >= 1 && settle && (
             <RetouchPreview count={Math.min(15, state.params.num_scales)} priority={instance.priority}
                             photo={photo} params={state.params} settle={settle} />

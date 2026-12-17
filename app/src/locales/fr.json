@@ -1,4 +1,7 @@
 {
+  "fields.retouch.original": "Image originale",
+  "fields.retouch.shapeNumber": "Forme {number}",
+  "fields.retouch.inactiveScale": "Échelle {scale} (inactive)",
   "fields.retouch.preview": "Aperçu des ondelettes",
   "fields.retouch.layer": "Niveau d’ondelettes",
   "fields.retouch.residual": "Résidu",

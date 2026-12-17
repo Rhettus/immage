@@ -112,7 +112,8 @@ equalizer curve for tone adjustments and Color equalizer curves for hue,
 saturation and brightness. AgX can set exposure levels and the curve pivot
 from areas of the photo. In Technical, Unbreak input profile can set
 logarithmic levels from areas of the photo. In Detail, you can adjust and
-preview wavelet scales on existing Retouch edits. Photographers who need every pipeline
+preview wavelet scales and move existing Retouch shapes between layers.
+Photographers who need every pipeline
 control can continue editing in a compatible version of darktable.
 
 **Using darktable already?** Try Immage on copies first. Immage 0.50.1 uses
