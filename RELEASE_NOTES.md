@@ -108,6 +108,9 @@ Improvements
 
 Bug fixes
 
+- **Retouch:** Undoing a spot deletion and its preceding layer move restores
+  the same spot on its previous wavelet layer. Shape edits carry through
+  when you move the spot to a detail layer.
 - **Heal and Clone:** Keep the original shape of imported spots when you
   edit another spot or change only opacity.
 - **AI Denoise:** The denoised DNG now carries over all edits from the RAW,

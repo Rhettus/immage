@@ -1616,7 +1616,7 @@ export class Session {
   instances: Instance[] = [];
   advanced = new Map<string, AdvancedState>();
   private advancedFields = new Map<string, string[]>();
-  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean }>();
+  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean; fromBasic?: Set<string> }>();
   // cards whose instance another edit changed (a Simple slider on the same
   // module, a reset): read back once the engine has it
   private advancedStale = new Set<string>();
@@ -1724,16 +1724,32 @@ export class Session {
       params: { ...info.params, ...mapped?.params, ...advanced?.params } };
   }
 
+  historyAdvanced() {
+    const cards = new Map(this.advanced);
+    const retouch = cards.get("retouch#0");
+    if (retouch) {
+      const params = { ...retouch.params };
+      // A Basic undo can recreate a form before the Advanced card rereads it.
+      for (const spot of this.spots) {
+        if (hasSource(spot) && spot.form_id != null && spot.form_id > 0)
+          params[`shape_scale:${spot.form_id}`] ??= 0;
+      }
+      cards.set("retouch#0", { ...retouch, params });
+    }
+    return cards;
+  }
+
   // undo: put the cards back as a snapshot had them, after any module
   // state it restores (the pump sends module_state first)
   restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
                   customAgx: boolean, colorBalance?: HistoryColorBalance) {
     const replayBalance = colorBalance && rewritten.has("colorbalancergb");
+    const current = this.historyAdvanced();
     // Older snapshots can predate opening the Retouch card. Supply only the
     // original assignments for shapes still known to the live instance.
     target = new Map(target);
     for (const [key, opened] of this.openedRetouchScales) {
-      const now = this.advanced.get(key);
+      const now = current.get(key);
       if (!now) continue;
       const want = target.get(key);
       const scales = Object.fromEntries(Object.entries(opened)
@@ -1741,7 +1757,7 @@ export class Session {
       target.set(key, { ...now, ...want, params: { ...scales, ...want?.params } });
     }
     for (const [key, want] of target) {
-      const now = this.advanced.get(key);
+      const now = current.get(key);
       if (!now || (replayBalance && key === "colorbalancergb#0")) continue;
       // Mapped writes can overwrite fields that match the current card.
       const replay = customAgx && key === "agx#0" && rewritten.has("agx");
@@ -1809,7 +1825,19 @@ export class Session {
     const card = this.advanced.get(key);
     if (card) this.advanced.set(key, { ...card, enabled, params: { ...card.params, ...params } });
     const queued = this.advancedDirty.get(key);
-    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: { ...queued?.params, ...params } });
+    const pending = { ...queued?.params, ...params };
+    const fromBasic = key === "retouch#0" ? queued?.fromBasic ?? new Set<string>() : undefined;
+    if (fromBasic) {
+      for (const [field, scale] of Object.entries(params)) {
+        if (!field.startsWith("shape_scale:")) continue;
+        if (!(field in (queued?.params ?? {})) && (card?.params[field] ?? 0) === 0)
+          fromBasic.add(field);
+        // Undo and redo can cancel a pending move off zero before a form
+        // recreated by Basic exists in the engine.
+        if (scale === 0 && fromBasic.has(field)) delete pending[field];
+      }
+    }
+    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: pending, fromBasic });
     this.needRender = true;
     this.submitEdits(coalesce);
   }
@@ -2574,9 +2602,10 @@ export class Session {
           this.needRender = true;
           continue;
         }
-        const scalesPending = [...this.advancedDirty.values()].some(({ op, params }) =>
-          op === "retouch" && Object.keys(params).some((field) => field.startsWith("shape_scale:")));
-        if (this.spotsPending && !scalesPending) {
+        const retouch = this.advancedDirty.get("retouch#0");
+        const returnsToBasic = retouch && Object.entries(retouch.params).some(
+          ([field, scale]) => scale === 0 && field.startsWith("shape_scale:"));
+        if (this.spotsPending && !returnsToBasic) {
           const dirty = this.spotsDirty, fillDirty = [...this.fillDirty], on = !this.before;
           this.spotsDirty = false;
           this.fillDirty.clear();
@@ -2799,6 +2828,21 @@ export class Session {
           if (balance) this.rememberColorBalance(balance);
           const sent = [...this.advancedDirty.values()];
           this.advancedDirty.clear();
+          if (returnsToBasic && this.spotsDirty) {
+            // Return incoming forms to zero so Basic can edit them. Keep
+            // outgoing forms there until their own Basic writes are applied.
+            const outgoing: Params = {};
+            for (const spot of this.spots) {
+              if (!hasSource(spot) || spot.form_id == null) continue;
+              const field = `shape_scale:${spot.form_id}`;
+              const scale = retouch.params[field];
+              if (typeof scale !== "number" || scale === 0) continue;
+              outgoing[field] = scale;
+              delete retouch.params[field];
+            }
+            if (Object.keys(outgoing).length)
+              this.advancedDirty.set("retouch#0", { ...retouch, params: outgoing });
+          }
           for (const { op, priority, params, enabled, readSliders } of sent) {
             const key = `${op}#${priority}`;
             const inst = this.instances.find((i) => i.op === op && i.priority === priority);

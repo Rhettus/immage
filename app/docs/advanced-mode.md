@@ -505,7 +505,9 @@ Apply an existing correction to a different level of detail.
 
 Basic **Heal** and **Clone** show circles and brush strokes assigned to
 **Original image** on the main Retouch instance. Immage saves layer
-assignments with the photo's other edits. If you lower **Scales** and an
+assignments with the photo's other edits. If you delete a spot after moving
+it to **Original image**, use **Undo** once to recover the spot and again to
+restore its previous layer. If you lower **Scales** and an
 assignment becomes inactive, raise **Scales** again or move the shape to
 an available layer.
 

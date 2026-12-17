@@ -6711,7 +6711,7 @@ export default function App() {
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     spotsRevision: s.spotsRevision, spotPresence: s.spotPresence, layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
-    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: new Map(s.advanced),
+    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
   const undo = useRef<{ past: Snap[]; future: Snap[]; key: string; at: number }>(

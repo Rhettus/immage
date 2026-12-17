@@ -193,6 +193,20 @@ export async function retouchShapeScales(t) {
     await spotCount(1, 'undo move to Original image');
     await undoRedo(t, 'redo');
     await spotCount(2, 'redo move to Original image');
+    await pointAt(t, 'svg.spot-svg', .35, .4);
+    await click(t, '.heal-actions button:first-child');
+    await spotCount(1, 'delete the returned shape');
+    await settledPhoto(t);
+    await undoRedo(t, 'undo');
+    await undoRedo(t, 'undo');
+    await spotCount(1, 'undo deletion and return the same shape to detail');
+    await openTool(t, 'adjust');
+    await openCard(t, 'detail', 'retouch');
+    await layer(first, '2');
+    assert.deepEqual(new Set(await shapeRows(sel)), new Set([first, second]));
+    await undoRedo(t, 'redo');
+    await layer(first, 'Original image');
+    await settledPhoto(t);
     await openTool(t, 'adjust');
     await openCard(t, 'detail', 'retouch');
     await pick(t, sel, second, /^Residual$/);
@@ -205,7 +219,7 @@ export async function retouchShapeScales(t) {
   await startup(t);
   await inAdvanced(t, async () => {
     const { sel } = await openCard(t, 'detail', 'retouch');
-    assert.deepEqual(await shapeRows(sel), [first, second], 'same native shapes after restart');
+    assert.deepEqual(new Set(await shapeRows(sel)), new Set([first, second]), 'same native shapes after restart');
     assert.equal((await choice(t, sel, first)).current, 'Original image');
     assert.equal((await choice(t, sel, second)).current, 'Residual');
   });

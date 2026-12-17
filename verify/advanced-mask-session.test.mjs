@@ -286,7 +286,7 @@ test("abandoned Session ignores teardown calls without touching the engine", asy
   await s.close();
 });
 
-test("undo of a stale Basic edit preserves a shape returned to Original image", { timeout: 120000 }, async (t) => {
+test("Retouch preserves shapes across pending Basic edits and history crossings", { timeout: 120000 }, async (t) => {
   if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
   const dir = mkdtempSync(join(tmpdir(), "immage-retouch-session-"));
   const errors = [];
@@ -324,6 +324,63 @@ test("undo of a stale Basic edit preserves a shape returned to Original image", 
     await s.settled();
     assert.deepEqual(s.spots.map((spot) => spot.form_id), [circle.form_id, other.form_id]);
     assert.equal(s.spots[1].opacity, .75);
+
+    const original = s.historyAdvanced();
+    s.setFields("retouch", 0, { [field]: 2 });
+    await s.settled();
+    const detail = s.historyAdvanced();
+    s.setFields("retouch", 0, { [field]: 0 });
+    await s.settled();
+    const beforeDelete = { spots: s.spots, revision: s.spotsRevision, presence: s.spotPresence };
+    s.setSpots(s.spots.filter((spot) => spot.form_id !== circle.form_id));
+    await s.settled();
+    assert.equal(field in s.advanced.get("retouch#0").params, false);
+
+    // Restore the Basic spot and then the detail assignment before the pump
+    // has refreshed the Advanced card with the recreated ID.
+    s.setSpots(beforeDelete.spots, beforeDelete);
+    const restored = s.historyAdvanced();
+    assert.equal(restored.get("retouch#0").params[field], 0);
+    s.restoreAdvanced(detail, new Set(), false);
+    await s.settled();
+    assert.equal(s.advanced.get("retouch#0").params[field], 2);
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [other.form_id]);
+
+    s.restoreAdvanced(restored, new Set(), false);
+    await s.settled();
+    assert.deepEqual(new Set(s.spots.map((spot) => spot.form_id)), new Set([circle.form_id, other.form_id]));
+
+    // Block the pump behind a preceding Advanced write so the Basic update
+    // and the outgoing layer move are both queued at its next iteration.
+    s.setFields("retouch", 0, { num_scales: 4 });
+    s.setSpots(s.spots.map((spot) => spot.form_id === circle.form_id ? { ...spot, r: .04 } : spot));
+    s.setFields("retouch", 0, { [field]: 2 });
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => spot.form_id), [other.form_id]);
+    s.restoreAdvanced(original, new Set(), false);
+    await s.settled();
+    assert.ok(Math.abs(s.spots.find((spot) => spot.form_id === circle.form_id).r - .04) < 1e-6);
+
+    s.setSpots(s.spots.filter((spot) => spot.form_id !== circle.form_id));
+    await s.settled();
+    s.setFields("retouch", 0, { num_scales: 4 });
+    s.setSpots(beforeDelete.spots, beforeDelete);
+    s.restoreAdvanced(detail, new Set(), false);
+    s.restoreAdvanced(restored, new Set(), false);
+    await s.settled();
+    assert.equal(s.advanced.get("retouch#0").params[field], 0);
+
+    const otherField = `shape_scale:${other.form_id}`;
+    s.setFields("retouch", 0, { [otherField]: 2 });
+    await s.settled();
+    s.setFields("retouch", 0, { num_scales: 4 });
+    s.setSpots([{ ...circle, r: .06 }, { ...other, opacity: .5 }]);
+    s.setFields("retouch", 0, { [field]: 2, [otherField]: 0 });
+    await s.settled();
+    assert.deepEqual(s.spots.map((spot) => [spot.form_id, spot.opacity]), [[other.form_id, .5]]);
+    s.setFields("retouch", 0, { [field]: 0 });
+    await s.settled();
+    assert.ok(Math.abs(s.spots.find((spot) => spot.form_id === circle.form_id).r - .06) < 1e-6);
     assert.deepEqual(errors, []);
   } finally {
     s?.abandon();

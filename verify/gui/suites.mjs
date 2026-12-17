@@ -441,8 +441,8 @@ export const cases = {
     limitation: 'Run with --fixture checker, which generates the 24-patch target.' },
   'retouch-shape-scales': {
     liveValidated: true,
-    verification: 'Linux ARM64 system WebKitGTK, workspace 9 floating/maximized, workspace 1 restored. Run 2026-12-17T14-08-09.148Z_e709f360_0d714c04.',
-    scope: 'Move existing forms across scale zero, make an independent Basic edit, undo and redo, and reopen the saved photo to check assignments and form identity.',
+    verification: 'Linux ARM64 system WebKitGTK, workspace 9 floating/maximized, workspace 1 restored. Run 2026-12-17T14-22-03.180Z_6887f6c3_776c8957.',
+    scope: 'Move existing forms across scale zero, make an independent Basic edit, undo and redo, undo deletion and the preceding move of the same form, and reopen the saved photo to check assignments and form identity.',
     limitation: 'The GUI case makes its own Heal forms. Native imported ellipse and path data are exercised by verify/heal-layers.py.',
   },
   'retouch-wavelet': { liveValidated: true, verification: 'Linux ARM64 system WebKitGTK, workspace 9 floating/maximized, workspace 1 restored. Run 2026-12-17T06-40-33.013Z_0edf3aef_0036ff0f.', scope: 'Advanced Retouch detail and residual wavelet previews after adding a Heal spot. The edited canvas keeps its normal render.',
