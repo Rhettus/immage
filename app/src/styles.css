@@ -146,7 +146,7 @@ button { font: inherit; color: inherit; }
 /* ------------------------------------------------------------ left */
 
 .left-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
-/* the Library grid's pin row, in place of the Navigator */
+/* the Library grid's top-right tools row, in place of the Navigator */
 .left-head { justify-content: flex-end; padding: 8px 12px 0; }
 
 .group-label {
@@ -227,17 +227,20 @@ button { font: inherit; color: inherit; }
 .nav-split svg { position: absolute; inset-inline-end: 2px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
 .nav-pick:hover:not(:disabled), .nav-more:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .nav-pick:disabled, .nav-split:has(:disabled) { color: var(--text-3); cursor: default; }
-.nav-head .pin { grid-column: 3; grid-row: 1; }
+.nav-head .head-tools { grid-column: 3; grid-row: 1; justify-self: end; gap: 4px; }
 /* narrower than other segmented buttons, so the title, five buttons and the
-   split button share one row at the default panel width */
+   split button share one row when there is room */
 .nav-head .nav-zooms.segmented button { padding-inline: 4px; }
 /* the zoom row moves under the title once they no longer fit side by side;
-   sooner when the auto-hide pin also sits in the row */
+   sooner as top-right tools sit in the row */
 @container (max-width: 236px) {
   .nav-head .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
-@container (max-width: 264px) {
-  .nav-head:has(> .pin) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+@container (max-width: 268px) {
+  .nav-head:has(> .head-tools) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+}
+@container (max-width: 300px) {
+  .nav-head:has(> .head-tools > .pin) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
 /* a fixed 3:2 box, the thumbnail fitted inside it, so a portrait photo
    doesn't stretch the navigator down the panel */
@@ -1555,7 +1558,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .rail { position: relative; z-index: 40; }
 .window { overflow: hidden; }
-.panel-head .pin.on, .nav-head .pin.on, .toolbar .pin.on { color: var(--accent); }
+.panel-head .pin.on, .nav-head .pin.on, .toolbar .pin.on,
+.panel-head .library-stats.on, .nav-head .library-stats.on { color: var(--accent); }
 /* the filmstrip, floating, rises from behind the toolbar over the photo */
 .center { position: relative; }
 .toolbar { position: relative; z-index: 40; }

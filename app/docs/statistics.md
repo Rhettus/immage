@@ -5,7 +5,7 @@ which cameras and lenses you use, which focal lengths you keep, and how many
 of your frames you rate as keepers. It takes the place of the photo grid, beside
 the Folders list. Open it from:
 
-- the chart button in the **Folders** heading: your whole library;
+- the chart button at the top right of the **Library** panel: your whole library;
 - **Statistics for this folder** in a folder's right-click menu;
 - the chart button on the rail, under Library, or **View › Statistics**: what
   you last looked at.

@@ -77,8 +77,8 @@ Improvements
   folder to see only its photos, click any part of a chart to filter the page,
   and open the matches in the grid. It counts your folders, the Library Index
   and Immage Accelerator's folder without opening a photo. Open it from the
-  chart button beside **Folders**, the rail, the **View** menu or a folder's
-  menu. The idea for its two week charts comes from
+  chart button at the top right of the Library panel, the rail, the **View**
+  menu or a folder's menu. The idea for its two week charts comes from
   [Immich Insights](https://github.com/laurinml/Immich-Insights). Thanks to @ssarangi (#147).
 - **Title bar:** The title strip and the window's title name the open folder or
   photo.

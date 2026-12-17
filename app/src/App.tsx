@@ -10369,12 +10369,27 @@ export default function App() {
                       + `${floating.left && revealed.left ? " revealed" : ""}`}>
       <aside className="left" ref={leftAside} style={{ width: layout.leftWidth }}>
         {/* the grid has no photo to zoom: the Navigator gives its room to the
-            cards, and the pin moves to a row of its own. The Navigator stays
-            mounted, hidden, since its canvas is the photo's small copy that
-            renders and the Denoise dialog draw into */}
-        {grid && autoHide && <div className="panel-head left-head"><div className="head-tools">{pinButton("left")}</div></div>}
+            cards, and the library statistics button and pin move to a row of
+            their own. The Navigator stays mounted, hidden, since its canvas is
+            the photo's small copy that renders and the Denoise dialog draw into */}
+        {grid && <div className="panel-head left-head"><div className="head-tools">
+          <button type="button" className={`tool library-stats${statsOpen && statsFolder === null ? " on" : ""}`}
+                  aria-label={t("stats.open.library")}
+                  aria-pressed={statsOpen && statsFolder === null}
+                  title={t("stats.open.library")}
+                  onClick={() => openStats(null)}><StatsIcon /></button>
+          {pinButton("left")}
+        </div></div>}
         <div style={{ display: grid ? "none" : "contents" }}>
-        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current} pin={!grid && pinButton("left")}
+        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current}
+                   tools={!grid && <>
+                     <button type="button" className={`tool library-stats${statsOpen && statsFolder === null ? " on" : ""}`}
+                             aria-label={t("stats.open.library")}
+                             aria-pressed={statsOpen && statsFolder === null}
+                             title={t("stats.open.library")}
+                             onClick={() => openStats(null)}><StatsIcon /></button>
+                     {pinButton("left")}
+                   </>}
                    onZoom={(z) => { if (z !== "fit" && z !== "half") navZoom.current = z; setZoom(z); }}
                    onPan={(x, y, done) => {
                      center.current = clampViewCenter({ x, y });
@@ -10382,7 +10397,7 @@ export default function App() {
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
         </div>
-        {/* the Navigator, or the grid's pin row, holds the pin, so only the cards below it scroll */}
+        {/* the Navigator, or the grid's header row, holds the top-right tools, so only the cards below it scroll */}
         <div className="left-scroll" ref={leftScroll}>
         {/* these act on the photos of the grid, which Statistics covers */}
         <div style={{ display: statsOpen ? "none" : "contents" }}>
@@ -10435,7 +10450,6 @@ export default function App() {
         <div className="panel folders-panel" data-tour="folders">
           <PanelHead title={t("app.library.folders")} open={foldersOpen} onToggle={(alt) => toggleLeft("folders", alt)}>
             {!foldersOpen && <SectionStatus {...indexUi.status} />}
-            <PanelAction label={t("stats.open.library")} on={statsOpen && statsFolder === null} onClick={() => openStats(null)}><StatsIcon /></PanelAction>
             <PanelAction label={t("app.library.refreshFolders")}
                          onClick={() => {
                            setFolderRefresh((n) => n + 1);

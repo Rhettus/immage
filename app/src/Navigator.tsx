@@ -13,9 +13,9 @@ const loadPick = () => { const n = Number(settings.get(PICK)); return ZOOM_MENU.
 
 // the whole image, the zoom levels, and a rectangle over the part the
 // viewer shows; dragging the rectangle pans
-export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, onPan }: {
+export function Navigator({ thumb, zoom, placement: p, disabled, tools, onZoom, onPan }: {
   thumb: React.RefObject<HTMLCanvasElement | null>; zoom: Zoom; placement: Placement | null;
-  pin?: React.ReactNode;
+  tools?: React.ReactNode;
   disabled: boolean; onZoom: (z: Zoom) => void; onPan: (x: number, y: number, done: boolean) => void;
 }) {
   // the split button's face: the menu level last picked
@@ -70,7 +70,7 @@ export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, on
             <ChevronDown size={11} aria-hidden="true" />
           </span>
         </span>
-        {pin}
+        {tools && <div className="head-tools">{tools}</div>}
       </div>
       <div className="nav-image">
         <div className="nav-pic"
