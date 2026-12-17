@@ -4384,7 +4384,7 @@ static gboolean _default_picker_box(const _working_t *w, const dt_iop_module_t *
 // over darktable's default picker box, 2% in from each edge (lib.c,
 // dt_lib_colorpicker_reset_box_area), denoised as its picker asks, and
 // the darkest and brightest channel as black and white relative exposure
-gboolean masks_agx_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
+gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
 {
   dt_iop_module_t *agx = target ? target : session_module("agx", err);
   if(!agx) return FALSE;
@@ -4400,7 +4400,7 @@ gboolean masks_agx_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
             : !_working_at(&w, _STAGE_TONEMAPPER, err)) return FALSE;
   int box[4] = { (int)(0.02f * w.roi.width), (int)(0.02f * w.roi.height),
                        (int)(0.98f * w.roi.width), (int)(0.98f * w.roi.height) };
-  if(target && !_default_picker_box(&w, target, box))
+  if(target && !(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
   {
     *err = g_strdup("AgX auto tune area is outside the module input");
     return FALSE;
@@ -4445,7 +4445,8 @@ gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBu
   return TRUE;
 }
 
-gboolean masks_profilegamma_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
+gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
+                                 JsonBuilder *b, char **err)
 {
   if(!target->enabled)
   {
@@ -4466,37 +4467,53 @@ gboolean masks_profilegamma_auto(dt_iop_module_t *target, JsonBuilder *b, char *
   _working_t w;
   if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
   int box[4];
-  if(!_default_picker_box(&w, target, box))
+  if(!(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
   {
-    *err = g_strdup("input profile auto tune area is outside the module input");
+    *err = g_strdup("input profile picker area is outside the module input");
     return FALSE;
   }
 
-  // profile_gamma.c's apply_autotune uses the maximum channel of each
-  // statistic from a DT_COLOR_PICKER_AREA sample, with no denoising.
+  // profile_gamma.c uses the maximum channel of each RGB statistic, without
+  // denoising. Individual black and white picks use the existing middle gray,
+  // and the white pick uses the existing black exposure.
   lib_colorpicker_stats pick;
   dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
-  const float grey_point = 100.f * max3f(pick[DT_PICK_MEAN]);
-  const float black = max3f(pick[DT_PICK_MIN]);
-  const float white = max3f(pick[DT_PICK_MAX]);
-  if(!isfinite(grey_point) || grey_point <= 0.f || !isfinite(black) || !isfinite(white) || !isfinite(security))
+  const gboolean pick_gray = !field || !strcmp(field, "grey_point");
+  const gboolean pick_black = !field || !strcmp(field, "shadows_range");
+  const gboolean pick_white = !field || !strcmp(field, "dynamic_range");
+  double gray = 100.f * max3f(pick[DT_PICK_MEAN]);
+  if(!pick_gray && !session_read_field(target, "grey_point", FALSE, &gray, err)) return FALSE;
+  if(!isfinite(gray) || gray <= 0.0)
   {
-    *err = g_strdup("input profile auto tune could not measure the selected area");
+    *err = g_strdup("input profile picker needs a valid middle gray");
     return FALSE;
   }
+  if(field && pick_gray)
+  {
+    masks_add_num(b, "value", gray);
+    return TRUE;
+  }
+
   const float noise = powf(2.f, -16.f);
   const float safety = 1.f + (float)security / 100.f;
-  const float shadows_range = Log2Thres(black / (grey_point / 100.f), noise) * safety;
-  const float white_ev = Log2Thres(white / (grey_point / 100.f), noise) * safety;
-  const float dynamic_range = white_ev - shadows_range;
-  if(!isfinite(shadows_range) || !isfinite(dynamic_range))
+  const float black = max3f(pick[DT_PICK_MIN]);
+  const float white = max3f(pick[DT_PICK_MAX]);
+  double shadows = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  if(!pick_black && !session_read_field(target, "shadows_range", FALSE, &shadows, err)) return FALSE;
+  const float dynamic_range = Log2Thres(white / ((float)gray / 100.f), noise) * safety - (float)shadows;
+  if(!isfinite(shadows) || (pick_black && !isfinite(black))
+     || (pick_white && (!isfinite(white) || !isfinite(dynamic_range))))
   {
-    *err = g_strdup("input profile auto tune could not calculate the exposure range");
+    *err = g_strdup("input profile picker could not calculate the exposure range");
     return FALSE;
   }
-  masks_add_num(b, "grey_point", grey_point);
-  masks_add_num(b, "shadows_range", shadows_range);
-  masks_add_num(b, "dynamic_range", dynamic_range);
+  if(field) masks_add_num(b, "value", pick_black ? shadows : dynamic_range);
+  else
+  {
+    masks_add_num(b, "grey_point", gray);
+    masks_add_num(b, "shadows_range", shadows);
+    masks_add_num(b, "dynamic_range", dynamic_range);
+  }
   return TRUE;
 }
 

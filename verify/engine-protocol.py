@@ -53,13 +53,13 @@ ROOT = background.ROOT
 
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
-agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
+agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release faces_infer folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-presets print print_profile_add print_profiles printer printers profilegamma_auto quit range_map
+presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
@@ -682,6 +682,12 @@ class Run:
         second = tune(target, 'target second AgX')
         assert legacy['ok'] and first['ok'] and second['ok'], (legacy, first, second)
         assert first['black_ev'] != second['black_ev'], (first, second)
+        identity = {'imgid': imgid, 'priority': base['priority'], 'name': base['name']}
+        sampled = ask('agx_pick', **identity, box=[.02, .02, .98, .98], label='pick default box')
+        assert sampled['ok'] and all(sampled[field] == first[field] for field in ('black_ev', 'white_ev')), sampled
+        area = ask('agx_pick', **identity, box=[.1, .1, .3, .3], label='pick smaller area')
+        assert area['ok'] and any(area[field] != sampled[field] for field in ('black_ev', 'white_ev')), area
+        assert not ask('agx_pick', **identity, box=[1, 0, 0, 1], label='invalid picker rectangle')['ok']
         assert not tune(target, 'wrong AgX name', name='Old name')['ok']
         assert not tune(target, 'wrong AgX photo', imgid=imgid + 1)['ok']
         assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
@@ -739,9 +745,28 @@ class Run:
         assert adjusted['ok'] and adjusted['grey_point'] == initial['grey_point'], adjusted
         for field in ('shadows_range', 'dynamic_range'):
             assert abs(adjusted[field] - 1.5 * initial[field]) < 1e-5, (initial, adjusted)
+        # All three picks over the default area reproduce Auto when each
+        # subsequent pick is given the previous field's measured value.
+        area = [.02, .02, .98, .98]
+
+        def pick(field, label=None, **overrides):
+            return ask('profilegamma_pick', label=label or field,
+                       **(target | {'field': field, 'box': area} | overrides))
+
+        for field in ('grey_point', 'shadows_range', 'dynamic_range'):
+            result = pick(field)
+            assert result['ok'] and abs(result['value'] - adjusted[field]) < 1e-5, result
+            assert ask('set', op='profile_gamma', params={field: result['value']},
+                       label=f'apply {field}')['ok']
+        local = pick('grey_point', 'pick a different area', box=[.1, .1, .3, .3])
+        assert local['ok'] and abs(local['value'] - adjusted['grey_point']) > 1e-3, local
+        assert not pick('security_factor', 'unknown picker field')['ok']
+        assert not pick('grey_point', 'empty picker area', box=[.2, .2, .2, .6])['ok']
+        assert not pick('grey_point', 'stale picker target', name='wrong')['ok']
         assert not ask('profilegamma_auto', **(target | {'name': 'wrong'}), label='stale target')['ok']
         assert ask('set', op='profile_gamma', params={'mode': 1}, label='enable gamma mode')['ok']
         assert not ask('profilegamma_auto', **target, label='auto tune in gamma mode')['ok']
+        assert not pick('grey_point', 'picker in gamma mode')['ok']
         assert ask('set', op='profile_gamma', enabled=False, label='disable input profile correction')['ok']
         assert not ask('profilegamma_auto', **target, label='disabled target')['ok']
         ask('close')

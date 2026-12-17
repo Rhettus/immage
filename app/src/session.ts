@@ -771,14 +771,32 @@ export class Session {
     return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
   }
 
+  agxPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (value: number) => void) {
+    this.pickModuleArea(async (area, epoch) => {
+      const reply = await commands.agxPick(this.imgid, instance.priority, instance.name, area, epoch);
+      return field === "range_black_relative_ev" ? reply.black_ev : reply.white_ev;
+    }, apply);
+  }
+
+  profilegammaPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (value: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.profilegammaPick(this.imgid, instance.priority, instance.name, field, area, epoch), apply);
+  }
+
   monochromePick(instance: Pick<Instance, "priority" | "name">, apply: (edit: Record<string, number>) => void) {
-    const imgid = this.imgid, epoch = this.readoutEpoch(), activity = this.pipeActivity;
+    this.pickModuleArea((area, epoch) =>
+      commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number) => Promise<T>,
+                            apply: (value: T) => void) {
+    const epoch = this.readoutEpoch(), activity = this.pipeActivity;
     if (epoch === null || this.dead || this.viewing) return;
     this.onModuleAreaPick?.(async (area) => {
       if (this.readoutEpoch() !== epoch || this.pipeActivity !== activity) return;
       try {
-        const result = await this.readModule(() => commands.monochromePick(imgid, instance.priority, instance.name, area, epoch));
-        if (result) apply(result);
+        const result = await this.readModule(() => read(area, epoch));
+        if (result !== null) apply(result);
       } catch (error) {
         this.onError(String(error));
       }

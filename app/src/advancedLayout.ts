@@ -373,7 +373,7 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // agx.c gui_init, _add_exposure_box, _create_basic_curve_controls_box, _create_advanced_box,
     // _add_look_box, _create_primaries_page, _update_redraw_dynamic_gui; default preferences, so
-    // no Curve tab. left out: the curve graph, individual pickers and the read exposure, reset primaries
+    // no Curve tab. left out: the curve graph, pivot pickers and the read exposure, reset primaries
     // and set from above buttons (not params). pivot x shows offset + x * range in EV from the
     // white and black params (_update_pivot_slider_settings), so only its hard range is static
     op: "agx", group: "basic", title: "AgX",
@@ -418,6 +418,16 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "blue_outset", label: "Blue purity boost", tab: "Primaries", section: "After tone mapping", unit: "%", digits: 2, showIf: (p) => !p.disable_primaries_adjustments && !p.completely_reverse_primaries },
       { path: "blue_unrotation", label: "Blue reverse rotation", tab: "Primaries", section: "After tone mapping", factor: 57.29578, unit: "°", digits: 1, showIf: (p) => !p.disable_primaries_adjustments && !p.completely_reverse_primaries },
     ],
+    // agx.c's _update_pivot_x keeps the pivot at the same exposure,
+    // clamped to the new interval when an endpoint moves past it.
+    derive: (p, _size, before): Record<string, number> => {
+      const black = p.range_black_relative_ev, white = p.range_white_relative_ev;
+      const oldBlack = before.range_black_relative_ev, oldWhite = before.range_white_relative_ev;
+      if (black === oldBlack && white === oldWhite) return {};
+      const pivot = oldBlack + before.curve_pivot_x * (oldWhite - oldBlack);
+      if (!(white > black) || !Number.isFinite(pivot)) return {};
+      return { curve_pivot_x: Math.min(1, Math.max(0, (pivot - black) / (white - black))) };
+    },
   },
   {
     // sigmoid.c gui_init (look, color processing, collapsible primaries then display luminance
@@ -1471,10 +1481,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // "gamma" (linear, gamma) or "log" (grey point, black relative exposure,
     // dynamic range, then the optimize automatically section)
     // the stack page is chosen by mode (gui_changed)
-    // the single-field pickers on grey_point, shadows_range and dynamic_range
-    // are pending; changing
-    // security_factor also rescales dynamic_range and shadows_range in
-    // gui_changed, which derive below does
+    // ModuleCard shows area pickers for the three logarithmic levels.
+    // Changing security_factor rescales both ranges in gui_changed.
     // the label of security_factor and the three log sliders come from the
     // schema descriptions (middle gray luma, black relative exposure, dynamic
     // range, safety factor); linear and gamma have empty descriptions

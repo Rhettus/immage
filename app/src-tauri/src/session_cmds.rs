@@ -162,6 +162,15 @@ pub(crate) async fn agx_auto_instance(state: State<'_, AppState>, imgid: i64, pr
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn agx_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                            name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<AgxAutoReply, String> {
+    let req = json!({ "cmd": "agx_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("agx_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("agx_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn toneequal_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
                                   name: String, action: String, epoch: u64) -> Result<serde_json::Number, String> {
     let req = json!({ "cmd": "toneequal_auto", "imgid": imgid, "priority": priority,
@@ -177,6 +186,17 @@ pub(crate) async fn profilegamma_auto(state: State<'_, AppState>, imgid: i64, pr
     let req = json!({ "cmd": "profilegamma_auto", "imgid": imgid, "priority": priority, "name": name });
     state.request_in_epoch("profilegamma_auto", req, Some(epoch), |reply|
         serde_json::from_value(reply).map_err(|e| format!("profilegamma_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profilegamma_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, field: String, area: [serde_json::Number; 4],
+                                     epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "profilegamma_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "field": field, "box": area });
+    state.request_in_epoch("profilegamma_pick", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "profilegamma_pick: unexpected reply".into()))
 }
 
 #[tauri::command]

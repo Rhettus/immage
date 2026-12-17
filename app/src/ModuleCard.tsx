@@ -36,6 +36,14 @@ import { LensPicker } from "./LensPicker";
 import { t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
 
+const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
+  range_black_relative_ev: "darktable.pick.the.black.point.8e5d1fc7f2",
+  range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
+  grey_point: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
+  shadows_range: "darktable.pick.black.point.from.image.e93035c094",
+  dynamic_range: "darktable.pick.white.point.from.image.6b8c1bd408",
+};
+
 function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
   run: () => Promise<T | null>;
   apply: (value: T) => void;
@@ -144,7 +152,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, onProfilegammaAuto, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, onProfilegammaAuto, onLevelPick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -190,6 +198,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onPreset: (name: string) => void;
   onTurn?: (how: Turn) => void;
   onAgxAuto?: () => Promise<{ black_ev: number; white_ev: number } | null>;
+  onLevelPick?: (field: string) => void;
   onMonochromePick?: () => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
@@ -443,6 +452,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               const set = (coalesce: boolean) => (v: number) => l.wb === "setting" && v === 1 ? startWbPick(photo) : l.clears
                 ? onFields({ [l.path]: v, ...Object.fromEntries(l.clears.map((c) => [c, 0])) }, coalesce, l.path)
                 : onField(l.path, v, coalesce);
+              const pickLabel = onLevelPick && LEVEL_PICK_LABELS[l.path];
               const title = l.section && l.section !== heading ? l.section : undefined;
               heading = l.section;
               const wheel = title ? layout.wheels?.find((w) => w.section === title) : undefined;
@@ -481,6 +491,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       label={tr(l.path === "exposure_boost" ? "fields.toneequal.autoExposure" : "fields.toneequal.autoContrast")}
                       run={() => onToneequalAuto(l.path === "exposure_boost" ? "exposure" : "contrast")}
                       apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />
+                  )}
+                  {onLevelPick && pickLabel && (
+                    <button type="button" className="btn" data-control-id={`adv:pick-${l.path}`}
+                            disabled={!state.enabled} onClick={() => onLevelPick(l.path)}>
+                      {tr(pickLabel)}
+                    </button>
                   )}
                   {open && onProfilegammaAuto && l.path === "security_factor" && (
                     <ModuleAutoButton key={instance.name} run={onProfilegammaAuto} disabled={!state.enabled}

@@ -2,7 +2,7 @@
   "fields.toneequal.autoExposure": "Exposição automática da máscara",
   "fields.toneequal.autoContrast": "Contraste automático da máscara",
   "fields.monochrome.filter": "Filtro de cor virtual",
-  "fields.monochrome.pickAreaHint": "Arraste sobre uma cor na foto ou carregue em Esc para cancelar",
+  "fields.module.pickAreaHint": "Arraste sobre uma área da foto ou pressione Esc para cancelar",
   "fields.monochrome.filterHelp": "Arraste o filtro ou use as teclas de seta para o mover. Use a roda do rato ou as teclas Page Up e Page Down para ajustar o tamanho. Faça duplo clique ou prima Home para repor o filtro.",
   "fields.monochrome.filterValue": "{a}, {b} · Tamanho {size}",
   "menu.preferences": "Preferências…",

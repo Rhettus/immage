@@ -493,6 +493,15 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
+                onLevelPick={i.op === "profile_gamma" || i.op === "agx" ? (field) => {
+                  const apply = (value: number) => {
+                    const { sensorWidth: width, sensorHeight: height } = session!.context;
+                    const edit = editOf(layout, field, value, state.params, { width, height });
+                    applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
+                  };
+                  if (i.op === "agx") session!.agxPick(i, field, apply);
+                  else session!.profilegammaPick(i, field, apply);
+                } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
                 onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}

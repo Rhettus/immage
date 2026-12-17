@@ -1169,9 +1169,9 @@ static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err
 
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, b, err);
+  if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, NULL, b, err);
   dt_iop_module_t *target = _auto_target(req, "agx", err);
-  return target && masks_agx_auto(target, b, err);
+  return target && masks_agx_auto(target, NULL, b, err);
 }
 
 static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
@@ -1187,43 +1187,67 @@ static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
   return target && masks_toneequal_auto(target, contrast, b, err);
 }
 
-static gboolean _cmd_profilegamma_auto(JsonObject *req, JsonBuilder *b, char **err)
+static gboolean _read_picker_area(JsonObject *req, float area[4], char **err)
 {
-  dt_iop_module_t *target = _auto_target(req, "profile_gamma", err);
-  return target && masks_profilegamma_auto(target, b, err);
-}
-
-static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err)
-{
-  dt_iop_module_t *target = _auto_target(req, "monochrome", err);
-  if(!target) return FALSE;
-
   JsonNode *node = json_object_get_member(req, "box");
   JsonArray *box = node && JSON_NODE_HOLDS_ARRAY(node) ? json_node_get_array(node) : NULL;
-  float area[4];
-  if(!box || json_array_get_length(box) != G_N_ELEMENTS(area))
+  if(!box || json_array_get_length(box) != 4)
   {
-    *err = g_strdup("invalid monochrome picker area");
+    *err = g_strdup("invalid picker area");
     return FALSE;
   }
-  for(guint i = 0; i < G_N_ELEMENTS(area); i++)
+  for(guint i = 0; i < 4; i++)
   {
     JsonNode *coord = json_array_get_element(box, i);
     const GType type = JSON_NODE_HOLDS_VALUE(coord) ? json_node_get_value_type(coord) : G_TYPE_INVALID;
     const double value = type == G_TYPE_DOUBLE || type == G_TYPE_INT64 ? json_node_get_double(coord) : -1.0;
     if(!(value >= 0.0 && value <= 1.0))
     {
-      *err = g_strdup("invalid monochrome picker coordinate");
+      *err = g_strdup("invalid picker coordinate");
       return FALSE;
     }
     area[i] = value;
   }
   if(area[0] >= area[2] || area[1] >= area[3])
   {
-    *err = g_strdup("empty monochrome picker area");
+    *err = g_strdup("empty picker area");
     return FALSE;
   }
-  return masks_monochrome_pick(target, area, b, err);
+  return TRUE;
+}
+
+static gboolean _cmd_agx_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "agx", err);
+  float area[4];
+  return target && _read_picker_area(req, area, err) && masks_agx_auto(target, area, b, err);
+}
+
+static gboolean _cmd_profilegamma_auto(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "profile_gamma", err);
+  return target && masks_profilegamma_auto(target, NULL, NULL, b, err);
+}
+
+static gboolean _cmd_profilegamma_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  const char *field = json_object_get_string_member_with_default(req, "field", "");
+  if(g_strcmp0(field, "grey_point") && g_strcmp0(field, "shadows_range") && g_strcmp0(field, "dynamic_range"))
+  {
+    *err = g_strdup("invalid input profile picker field");
+    return FALSE;
+  }
+  dt_iop_module_t *target = _auto_target(req, "profile_gamma", err);
+  float area[4];
+  return target && _read_picker_area(req, area, err)
+         && masks_profilegamma_auto(target, field, area, b, err);
+}
+
+static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "monochrome", err);
+  float area[4];
+  return target && _read_picker_area(req, area, err) && masks_monochrome_pick(target, area, b, err);
 }
 
 static gboolean _cmd_upright(JsonObject *req, JsonBuilder *b, char **err)
@@ -1564,9 +1588,11 @@ static const eng_cmd_t _commands[] =
   { "sample", _cmd_sample, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },
   { "profilegamma_auto", _cmd_profilegamma_auto, _CMD_NEEDS_OPEN },
+  { "profilegamma_pick", _cmd_profilegamma_pick, _CMD_NEEDS_OPEN },
   { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
+  { "agx_pick", _cmd_agx_pick, _CMD_NEEDS_OPEN },
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },
   { "points", _cmd_points, _CMD_NEEDS_OPEN },
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },

@@ -243,7 +243,10 @@ Besides exposure, the Basic group has these darktable modules:
     **Primaries** (before and after tone mapping). Select **Auto tune levels**
     under **Input exposure range** to set the white and black relative
     exposures from the photo as it enters this AgX instance. Undo restores
-    both values together.
+    both values together. To set either level on its own, select **Pick the
+    black point** or **Pick the white point** and drag over a dark or bright
+    area of the photo. The pivot stays at the same exposure when it fits
+    within the new range.
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
   - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and
@@ -602,9 +605,23 @@ The Technical group, only in Advanced, has these darktable modules:
 - **Unbreak input profile**: **Mode**. Logarithmic shows **Middle gray
   luma**, **Black relative exposure**, **Dynamic range** and, under
   **Optimize automatically**, **Safety factor**, which scales both ranges
-  as you change it. Gamma shows **Linear** and **Gamma**. Select **Auto tune levels** to set middle gray, black and dynamic range
-  together from the photo in Logarithmic mode. The individual pickers are
-  still pending.
+  as you change it. Gamma shows **Linear** and **Gamma**.
+
+### Set logarithmic input levels from an area of the photo
+
+Use parts of the photo as references for middle gray, black and white.
+
+1. Open **Technical > Unbreak input profile** in Advanced mode, turn on
+   the module and select **Logarithmic** under **Mode**.
+2. Select **Pick medium gray point from image** and drag over an area that
+   should represent middle gray. **Middle gray luma** updates.
+3. Select **Pick black point from image** and drag over a dark area.
+   **Black relative exposure** updates.
+4. Select **Pick white point from image** and drag over a bright area.
+   **Dynamic range** updates using the current middle gray and black.
+
+You can use any picker on its own. Select **Auto tune levels** to set all
+three levels together from the photo.
 
 ## Instances
 

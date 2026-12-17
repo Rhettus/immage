@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+import assert from 'node:assert/strict';
+import { until } from '../support/webdriver.mjs';
+import { settledPhoto } from './smoke.mjs';
+import { Blocked } from '../support/scenario.mjs';
+import { click, reveal } from '../support/controls.mjs';
+import { inAdvanced, openCard, turnOn, readout, type } from '../support/cards.mjs';
+
+async function setLevel(t, card, field, value) {
+  await type(t, card, field, String(value));
+  await until(async () => (await readout(t, card, field))?.shown === value, `${field} set to ${value}`);
+  await settledPhoto(t);
+}
+
+async function pickLevel(t, card, field, previous) {
+  await setLevel(t, card, field, previous);
+  await click(t, `${card} [data-control-id="adv:pick-${field}"]`);
+  const viewer = await reveal(t, 'main.viewer.picking');
+  await t.driver.drag({ x: viewer.x - 38, y: viewer.y - 22 }, { x: viewer.x + 38, y: viewer.y + 22 });
+  const result = await until(async () => {
+    const level = (await readout(t, card, field))?.shown;
+    return Number.isFinite(level) && level !== previous && { level };
+  }, `${field} changed from the photo area`);
+  await settledPhoto(t);
+  t.measure({ name: field, before: previous, picked: result.level });
+  await t.evidence(`picked-${field}`);
+}
+
+async function autoLevels(t, card, id, field, previous) {
+  await setLevel(t, card, field, previous);
+  await click(t, `${card} [data-control-id="adv:${id}"]`);
+  await until(async () => {
+    const level = (await readout(t, card, field))?.shown;
+    return Number.isFinite(level) && level !== previous;
+  }, `${id} changes ${field}`);
+  await settledPhoto(t);
+  await t.evidence(id);
+}
+
+export async function levelAreaPickers(t) {
+  if (!t.fixture.raw) throw new Blocked('level-area-pickers needs a RAW fixture');
+  await inAdvanced(t, async () => {
+    const agx = await openCard(t, 'basic', 'agx');
+    await turnOn(t, agx.sel);
+    await pickLevel(t, agx.sel, 'range_black_relative_ev', -19);
+    await pickLevel(t, agx.sel, 'range_white_relative_ev', 9);
+    await autoLevels(t, agx.sel, 'agx-auto', 'range_white_relative_ev', 9);
+
+    const profile = await openCard(t, 'technical', 'profile_gamma');
+    await turnOn(t, profile.sel);
+    assert(await readout(t, profile.sel, 'grey_point'), 'Unbreak Input Profile starts in logarithmic mode');
+    await pickLevel(t, profile.sel, 'grey_point', 75);
+    await pickLevel(t, profile.sel, 'shadows_range', -15);
+    await pickLevel(t, profile.sel, 'dynamic_range', 14);
+    await autoLevels(t, profile.sel, 'profilegamma-auto', 'grey_point', 75);
+  });
+}

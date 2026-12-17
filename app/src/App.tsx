@@ -6417,7 +6417,7 @@ export default function App() {
         moduleAreaPick.current = apply;
         setPicking(false);
         setWbPicking(true);
-        setStatus(t("fields.monochrome.pickAreaHint"));
+        setStatus(t("fields.module.pickAreaHint"));
       };
       s.onCopy = (f) => {
         if (frameOwner.current !== token) return;

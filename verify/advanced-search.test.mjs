@@ -30,6 +30,16 @@ const layouts = [
   L('five', 'zzz', 'Radius ghost'),
 ];
 
+test('AgX keeps the pivot exposure when an endpoint moves', () => {
+  const agx = layoutFor('agx', 'basic');
+  const size = { width: 100, height: 100 };
+  const before = { range_black_relative_ev: -8, range_white_relative_ev: 4, curve_pivot_x: .5 };
+  assert.deepEqual(editOf(agx, 'range_white_relative_ev', 2, before, size),
+    { range_white_relative_ev: 2, curve_pivot_x: .6 });
+  assert.deepEqual(editOf(agx, 'range_black_relative_ev', -1, before, size),
+    { range_black_relative_ev: -1, curve_pivot_x: 0 });
+});
+
 test('fewer than two characters finds nothing', () => {
   assert.deepEqual(searchModules(layouts, groups, ''), []);
   assert.deepEqual(searchModules(layouts, groups, ' r '), []);

@@ -27,11 +27,13 @@ Improvements
 - **Color equalizer:** Drag a color point on the **Hue**, **Saturation** or
   **Brightness** curve in **HSL / Color** or **B&W**.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
-  black relative exposures together.
+  black relative exposures together, or pick a dark or bright area to set
+  either exposure individually.
 - **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
   merge point on an existing Retouch edit while keeping its shapes.
 - **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**
-  to set middle gray, black and dynamic range in one step.
+  to set middle gray, black and dynamic range in one step, or pick an area
+  of the photo for each level individually.
 - **Editing Presets:** Point at a preset in the **Editing Presets** list to
   preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**
