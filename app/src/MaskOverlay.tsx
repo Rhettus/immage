@@ -57,23 +57,30 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   // a press on the image or a handle: the overlay shows whatever its toggle
   // says until the release
   const [pressed, setPressed] = useState(false);
-  // the pointer over the image: the selected shape's guides and handles
-  // show, and over the panels they step aside so the edit can be seen
-  const [hover, setHover] = useState(false);
+  // Handles can extend into the blank space around the photo.
+  const [viewerHovered, setViewerHovered] = useState(false);
   const hoverPick = useRef(onHoverPick);
   hoverPick.current = onHoverPick;
   useEffect(() => {
+    const viewer = boxRef.current?.closest(".viewer");
     const onMove = (e: PointerEvent) => {
       const r = boxRef.current?.getBoundingClientRect();
-      // zoomed in, the box runs on under the panels beside the viewer
-      const viewer = boxRef.current?.closest(".viewer");
-      const inside = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
-        && !!viewer && e.target instanceof Node && viewer.contains(e.target);
-      setHover(inside);
-      hoverPick.current?.(inside ? [(e.clientX - r!.left) / r!.width, (e.clientY - r!.top) / r!.height] : null);
+      const overViewer = !!viewer && e.target instanceof Node && viewer.contains(e.target);
+      setViewerHovered(overViewer);
+      const overPhoto = overViewer && r && r.width > 0 && r.height > 0
+        && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      hoverPick.current?.(overPhoto ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : null);
     };
+    const onLeave = () => {
+      setViewerHovered(false);
+      hoverPick.current?.(null);
+    };
+    viewer?.addEventListener("pointerleave", onLeave);
     window.addEventListener("pointermove", onMove);
-    return () => window.removeEventListener("pointermove", onMove);
+    return () => {
+      viewer?.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("pointermove", onMove);
+    };
   }, [boxRef]);
   const drag = useRef<{ kind: string; k: number; start: [number, number]; shape: Shape } | null>(null);
 
@@ -365,8 +372,8 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
         {tool && <rect className="mask-catch" x={0} y={0} width={W} height={H} />}
         {/* the overlay shows the mask; guides only while the pointer is
             near, for the feather and edges the handles move */}
-        {!tool && sel && (hover || pressed) && !isRange(sel) && guides(sel)}
-        {!tool && sel && (hover || pressed) && handles(sel, selected)}
+        {!tool && sel && (viewerHovered || pressed) && !isRange(sel) && guides(sel)}
+        {!tool && sel && (viewerHovered || pressed) && handles(sel, selected)}
         {/* a gradient being dragged out shows its guides and handles as it
             grows, for show only: the drag is still drawing it */}
         {tool && !painting && draft && (draft.type === "gradient" || draft.type === "ellipse") && (

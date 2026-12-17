@@ -110,6 +110,8 @@ Improvements
 
 Bug fixes
 
+- **Masks:** You can now grab shape handles that extend past the photo border
+  into the empty canvas.
 - After opening a photo from the Library grid, the Left and Right arrow
   keys step from the photo you opened.
 - The editor’s 0–5 keys rate the open photo, including while cropping.

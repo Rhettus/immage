@@ -122,13 +122,13 @@ Radial Gradient to keep the change on the subject alone.
 Each part of the mask is listed under it, with a **+** / **−** switch. Hover
 a part to show **×**, which deletes it.
 
-On the photo, drag a shape's handles: the center moves it, the edges size
-it, the arrow rotates it, and the outer ring sets its feather. The
-handles show while the pointer is over the photo, and step aside while it
-is over the panels, so the adjustment can be seen. A drag may run past the
-photo's edge into the empty canvas; on release a center or an end left off the
-photo snaps back to the nearest point on it. Drawing a shape or boxing an object
-works the same way.
+Drag a shape's handles to adjust it. Drag the center to move it, an edge
+handle to resize it, the arrow to rotate it, or the feather handle to
+adjust its feather. Handles stay visible over the photo and the empty
+canvas around it, so you can grab them beyond the photo border. Move the
+pointer over the panels to see the adjustment without the handles.
+If you drag the center of a **Radial Gradient** or **Linear Gradient**
+past the photo border, it snaps back to the border when you release it.
 
 ## The mask list
 
