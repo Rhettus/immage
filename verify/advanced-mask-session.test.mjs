@@ -47,6 +47,41 @@ const { replaceMasks } = await import("../app/src/batchPaste.ts");
 const { localFields } = await import("../app/src/manifest.ts");
 process.env.OMP_NUM_THREADS = "2";
 
+test("AgX readouts discard replies after editor activity or engine replacement", async () => {
+  const { commands } = await import("../app/src/commands.ts");
+  const original = commands.agxAutoInstance;
+  const instance = { priority: 3, name: "Second AgX" };
+  const levels = { black_ev: -8, white_ev: 2 };
+  try {
+    for (const change of ["none", "edit", "epoch", "abandon", "photo"]) {
+      const session = new Session(view, () => {}, assert.fail);
+      session.imgid = 7;
+      let epoch = 1;
+      session.readoutEpoch = () => epoch;
+      let ready;
+      let reply;
+      const sent = new Promise((resolve) => { ready = resolve; });
+      commands.agxAutoInstance = (...args) => {
+        assert.deepEqual(args, [7, 3, "Second AgX", 1]);
+        return new Promise((resolve) => {
+          reply = resolve;
+          ready();
+        });
+      };
+      const result = session.agxAutoLevels(instance);
+      await sent;
+      if (change === "edit") session.flushEdits();
+      if (change === "epoch") epoch++;
+      if (change === "abandon") session.abandon();
+      if (change === "photo") session.readoutEpoch = () => null;
+      reply(levels);
+      assert.deepEqual(await result, change === "none" ? levels : null, change);
+    }
+  } finally {
+    commands.agxAutoInstance = original;
+  }
+});
+
 test("Advanced mask Session lifecycle", { timeout: 300000 }, async (t) => {
   if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
   const dir = mkdtempSync(join(tmpdir(), "immage-mask-session-"));

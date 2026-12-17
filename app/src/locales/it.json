@@ -1,4 +1,10 @@
 {
+  "fields.toneequal.autoExposure": "Esposizione automatica della maschera",
+  "fields.toneequal.autoContrast": "Contrasto automatico della maschera",
+  "fields.monochrome.filter": "Filtro colore virtuale",
+  "fields.monochrome.pickAreaHint": "Trascina su un colore nella foto o premi Esc per annullare",
+  "fields.monochrome.filterHelp": "Trascina il filtro o usa i tasti freccia per spostarlo. Usa la rotellina o i tasti Pag Su e Pag Giù per ridimensionarlo. Fai doppio clic o premi Home per ripristinarlo.",
+  "fields.monochrome.filterValue": "{a}, {b} · Dimensione {size}",
   "menu.preferences": "Preferenze…",
   "menu.import": "Importa foto…",
   "menu.add-folder": "Aggiungi cartella…",

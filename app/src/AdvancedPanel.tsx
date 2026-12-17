@@ -254,7 +254,8 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const levels = layout.levels ? [0, 1, 2].flatMap((c) => [0, 1, 2].map((k) => `levels[${c}][${k}]`)) : [];
   const b = layout.bands;
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
-  return [...layout.fields.flatMap(layoutPaths), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+  const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
+  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
     ...(layout.graph ? GRAPHS[layout.graph].fields : [])];
 };
 
@@ -292,6 +293,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
       for (const i of insts) {
         const layout = i.owner === null ? layoutFor(i.op, id) : undefined;
         if (!layout) continue;
+        if (layout.existingOnly && !i.in_history && !i.enabled) continue;
         // the schema even with no instance to show: Add module needs it
         found.set(i.op, await schemaOf(i.op));
         if (shows(layout, i)) await session.loadAdvanced(i.op, i.priority, cardFields(layout));
@@ -310,7 +312,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
       if (!layout || !shows(layout, i)) return [];
       const schema = loaded.schemas.get(i.op);
       const state = session.advanced.get(`${i.op}#${i.priority}`);
-      return layout && schema && state ? [{ i, layout, schema, state }] : [];
+      if (!schema || !state) return [];
+      if (layout.existingOnly && !i.in_history && !state.enabled) return [];
+      return [{ i, layout, schema, state }];
     })
     : [];
   const tmAllowed = (op: string) => !TONE_MAPPER_OPS.has(op) || !!session?.toneMappable;
@@ -320,7 +324,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const pinnedSet = loadPinnedModules();
   const shown = (c: typeof all[number]) =>
     c.state.enabled || c.i.in_history || session!.cardsShown.has(`${c.i.op}#${c.i.priority}`)
-    || (c.i.priority === 0 && !c.layout.instance && isPinned(pinnedSet, id, c.i.op) && c.i.switchable !== false && tmAllowed(c.i.op));
+    || (c.i.priority === 0 && !c.layout.instance && !c.layout.existingOnly
+      && isPinned(pinnedSet, id, c.i.op) && c.i.switchable !== false && tmAllowed(c.i.op));
   // a family member that is off gives way to one that is on
   const familyOn = (f: { ops: string[] }) => all.some((c) => f.ops.includes(c.i.op) && c.state.enabled);
   const cards = all.filter((c) => {
@@ -352,6 +357,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const add = (op: string) => {
     if (!tmAllowed(op)) return;
     const l = layoutFor(op, id)!;
+    if (l.existingOnly) return;
     if (l.instance) {
       session!.addNamedModule(op, l.instance.name);
       onSimple!(l.instance.add, `Add module: ${l.title}`);
@@ -369,6 +375,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     guardToneMapper(op, 0, l.title, doAdd, doSwitch);
   };
   const choices = visibleLayouts(groupLayouts(id), hiddenSet).flatMap((l) => {
+    if (l.existingOnly) return [];
     // a named card's instance may not exist yet: the module's first says
     // whether darktable can apply it
     const first = session?.instances.find((i) => i.op === l.op && i.priority === 0);
@@ -416,6 +423,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
           {cards.length === 0 && choices.length === 0 && <div className="advanced-empty">{t("fields.advanced.noModules")}</div>}
           {cards.map(({ i, layout, schema, state }) => {
             const key = `${i.op}#${i.priority}`;
+            const cardSchema = i.op === "retouch" ? {
+              ...schema,
+              fields: schema.fields.map((field) => field.path === "merge_from_scale"
+                ? { ...field, max: Math.max(0, Math.min(15, state.params.num_scales ?? state.defaults.num_scales ?? 0)) }
+                : field),
+            } : schema;
             const sib = cards.filter((c) => c.i.op === i.op).map((c) => c.i);
             const index = sib.indexOf(i);
             const onInstance = (c: InstanceChoice, name?: string) => {
@@ -424,7 +437,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 rename: "Rename instance", up: "Move instance", down: "Move instance", delete: "Delete instance",
                 remove: "Remove from mask", reset: "Reset module", pin: "Toggle pin" };
               if (c === "remove" || c === "reset" || c === "pin") return;
-              if ((c === "new" || c === "duplicate") && !tmAllowed(i.op)) return;
+              if ((c === "new" || c === "duplicate") && (layout.existingOnly || !tmAllowed(i.op))) return;
               const runInstance = () => {
                 // each action its own step, however quickly the next follows
                 record?.([`adv:${key}:${c}:${performance.now()}`], `${steps[c]}: ${layout.title}`);
@@ -469,15 +482,20 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
             };
             return (
               <ModuleCard key={key} folds={folds} hidden={isHidden(hiddenSet, id, i.op)}
-                pinned={!layout.instance && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
-                onTogglePin={!layout.instance && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
+                pinned={!layout.instance && !layout.existingOnly && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
+                onTogglePin={!layout.instance && !layout.existingOnly && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
                 blockEnable={!tmAllowed(i.op)} blockReason={tmReason(i.op)}
-                instance={i} layout={layout} schema={schema} state={state}
+                instance={i} layout={layout} schema={cardSchema} state={state}
                 family={(() => {
                   const f = familyOf(i.op);
                   return f && familyOptions(f, i.op).length > 1 ? { label: f.label, options: familyOptions(f, i.op), onPick: (to: string) => switchTo(cards.find((c) => c.i === i)!, f, to) } : undefined;
                 })()}
                 photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
+                onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
+                  applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
+                onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
+                onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
+                onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
                   applyFieldEdit(editOf(layout, path, v, state.params, { width: c.sensorWidth, height: c.sensorHeight }), coalesce, path);

@@ -82,6 +82,8 @@ export type ModuleLayout = {
   group: string;   // the panel (manifest.ts) whose Advanced group holds the card
   title: string;
   fields: LayoutField[];
+  // An editor for instances already used by the photo, with no Add module entry.
+  existingOnly?: boolean;
   // the card is for Immage's instance so named (Simple's B&W "bw"), which
   // the module's other cards leave out; Add module sets these Simple values,
   // which make it
@@ -371,7 +373,7 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // agx.c gui_init, _add_exposure_box, _create_basic_curve_controls_box, _create_advanced_box,
     // _add_look_box, _create_primaries_page, _update_redraw_dynamic_gui; default preferences, so
-    // no Curve tab. left out: the curve graph, all pickers and the read exposure, reset primaries
+    // no Curve tab. left out: the curve graph, individual pickers and the read exposure, reset primaries
     // and set from above buttons (not params). pivot x shows offset + x * range in EV from the
     // white and black params (_update_pivot_slider_settings), so only its hard range is static
     op: "agx", group: "basic", title: "AgX",
@@ -612,9 +614,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // toneequal.c gui_init (the simple, advanced and masking pages) and
     // show_guiding_controls (the guided filter settings hide for no filter,
     // and mask contrast compensation shows only for the guided filter and
-    // EIGF). left out: the advanced page's curve graph, which needs a curve
-    // editor; curve smoothing (a slider computed from smoothing, not the
-    // param itself); the mask display toggle and the two auto-adjust buttons
+    // EIGF). The Advanced curve and its transformed smoothing slider share
+    // the same bands as Simple. The exposure mask display is pending.
     op: "toneequal", group: "tonecurve", title: "Tone equalizer",
     fields: [
       // dt_bauhaus_widget_set_label names the simple page's bands by their EV
@@ -627,6 +628,7 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "highlights", label: "-2 EV", tab: "Simple", unit: "EV" },
       { path: "whites", label: "-1 EV", tab: "Simple", unit: "EV" },
       { path: "speculars", label: "+0 EV", tab: "Simple", unit: "EV" },
+      { path: "smoothing", label: "curve smoothing", tab: "Advanced" },
       { path: "exposure_boost", label: "Mask exposure compensation", tab: "Advanced", soft: [-4, 4], unit: "EV" },
       { path: "contrast_boost", label: "Mask contrast compensation", tab: "Advanced", soft: [-2, 2], unit: "EV",
         showIf: (p) => p.details === 2 || p.details === 4 },
@@ -662,12 +664,9 @@ export const LAYOUTS: ModuleLayout[] = [
     // collapsible "options". the percent sliders have a hard max <= 10, so
     // set_format gives them factor 100 (not repeated); _init_sliders offsets
     // saturation and brightness by -100 so 1.0 reads 0%. the four guided
-    // filter sliders hide with use_filter (gui_changed). smoothing_hue shows
-    // only on the graph's hue page (g->channel, a gui state not a param), so
-    // it is listed unconditionally. left out: the hue/saturation/brightness
-    // graph itself (needs a custom editor, drawn with a node-dragging curve
-    // per page), the node placement and white level pickers and the two mask
-    // preview quad buttons (not params)
+    // filter sliders hide with use_filter. ModuleCard draws the active tab's
+    // node graph and shows smoothing_hue on Hue. The photo pickers and mask
+    // preview buttons are separate from the parameter controls.
     op: "colorequal", group: "hsl", title: "Color equalizer",
     fields: COLOREQUAL,
   },
@@ -846,8 +845,8 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // monochrome.c gui_init: the highlights slider under the filter graph.
-    // left out: a, b and size, the virtual color filter's place and size,
-    // which the graph sets by dragging and scrolling
+    // ModuleCard draws the virtual filter over a, b and size. The
+    // photo picker reads this instance's input Lab.
     op: "monochrome", group: "bw", title: "Monochrome",
     fields: [
       { path: "highlights", label: "Highlights" },
@@ -943,6 +942,23 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "cs_center", label: "Sharp center", section: "Capture sharpen controls", unit: "%", digits: 0,
         showIf: (p) => CAPTURE(p) && p.cs_boost !== 0 },
     ],
+  },
+  {
+    // retouch.c's wavelet bar limits the decomposition to 15 and updates
+    // merge_from_scale in the same change when the scale count drops.
+    op: "retouch", group: "detail", title: "Retouch", existingOnly: true,
+    fields: [
+      { path: "num_scales", label: "scales:", soft: [0, 15], digits: 0 },
+      { path: "merge_from_scale", label: "merge from:", soft: [0, 15], digits: 0 },
+    ],
+    derive: (p) => {
+      const num_scales = Math.max(0, Math.min(15, Math.round(p.num_scales)));
+      const merge_from_scale = Math.max(0, Math.min(num_scales, Math.round(p.merge_from_scale)));
+      return {
+        ...(num_scales !== p.num_scales ? { num_scales } : {}),
+        ...(merge_from_scale !== p.merge_from_scale ? { merge_from_scale } : {}),
+      };
+    },
   },
   {
     // sharpen.c gui_init: three sliders, no visibility rules. Simple's
@@ -1455,8 +1471,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // "gamma" (linear, gamma) or "log" (grey point, black relative exposure,
     // dynamic range, then the optimize automatically section)
     // the stack page is chosen by mode (gui_changed)
-    // omitted: the "auto tune levels" button and the color pickers attached to
-    // grey_point, shadows_range and dynamic_range (not params); changing
+    // the single-field pickers on grey_point, shadows_range and dynamic_range
+    // are pending; changing
     // security_factor also rescales dynamic_range and shadows_range in
     // gui_changed, which derive below does
     // the label of security_factor and the three log sliders come from the

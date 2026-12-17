@@ -1,0 +1,12 @@
+[
+ {
+  "label": "10 Input profile auto / auto tune levels",
+  "reply": {
+   "dynamic_range": 6.681277751922607,
+   "grey_point": 34.5599365234375,
+   "ms": 0.0,
+   "ok": true,
+   "shadows_range": -5.277843952178955
+  }
+ }
+]

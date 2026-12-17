@@ -20,6 +20,7 @@
 // masks and local adjustments: shapes, combined masks, spots, ranges, zones and sampling
 
 #include "engine.h"
+#include "common/math.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
 static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
@@ -3825,6 +3826,10 @@ static dt_dev_pixelpipe_iop_t *_stage_piece(const _stage_t stage, const dt_iop_m
     {
       if(pc->module->iop_order >= negadoctor->iop_order) break;
     }
+    else if(stage == _STAGE_RGB_INPUT || stage == _STAGE_LAB_INPUT)
+    {
+      if(pc->module == anchor) break;
+    }
     else if(stage == _STAGE_COLORMAPPING || stage == _STAGE_TEMPERATURE || stage == _STAGE_CHECKER_INPUT
             || stage == _STAGE_RETOUCH_IN || stage == _STAGE_HSL_IN)
     {
@@ -3904,9 +3909,11 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   dt_iop_module_t *reader = NULL;
   _stage_piece(eff_stage, anchor, placement, ashift, negadoctor, &reader);
   dt_iop_module_t *last = _s.dev.history_last_module;
-  // Upright and both retouch pickers map coordinates into the producer's
+  // Upright, analysis of module inputs, and both retouch pickers use a producer's
   // region, which can start away from the origin after a crop.
-  const gboolean allow_offset = stage == _STAGE_ASHIFT || stage == _STAGE_RETOUCH || stage == _STAGE_RETOUCH_IN;
+  const gboolean allow_offset = stage == _STAGE_ASHIFT || stage == _STAGE_RETOUCH
+                                || stage == _STAGE_RETOUCH_IN || stage == _STAGE_RGB_INPUT
+                                || stage == _STAGE_LAB_INPUT;
   // a render served from the cache leaves pieces made since (a new
   // instance remakes them all) with no region and their output uncached,
   // and the others with the region of the last render that ran them, such
@@ -3973,10 +3980,10 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // read that way. the conversion is kept until the next one
   static float *converted = NULL;
   static dt_iop_buffer_dsc_t converted_dsc;
-  if(stage == _STAGE_COLORMAPPING)
+  if(stage == _STAGE_COLORMAPPING || stage == _STAGE_LAB_INPUT)
   {
-    // colormapping.c works on Lab (default_colorspace), which the pipe
-    // converts its input to; read it as that
+    // Keep Lab inputs as the producer handed them on. If the producer was
+    // in RGB, convert it to Lab as the pixelpipe does for these modules.
     if(dsc->cst == IOP_CS_RGB)
     {
       if(converted) dt_free_align(converted);
@@ -3987,8 +3994,14 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
         return FALSE;
       }
       dt_iop_colorspace_type_t cst = IOP_CS_RGB;
-      dt_ioppr_transform_image_colorspace(piece->module, data, converted, roi.width, roi.height, IOP_CS_RGB,
-                                          IOP_CS_LAB, &cst, dt_ioppr_get_pipe_work_profile_info(&_s.ppipe));
+      dt_ioppr_transform_image_colorspace(stage == _STAGE_LAB_INPUT ? anchor : piece->module,
+                                          data, converted, roi.width, roi.height, IOP_CS_RGB, IOP_CS_LAB,
+                                          &cst, dt_ioppr_get_pipe_work_profile_info(&_s.ppipe));
+      if(stage == _STAGE_LAB_INPUT && cst != IOP_CS_LAB)
+      {
+        *err = g_strdup("could not convert the module input to Lab");
+        return FALSE;
+      }
       converted_dsc = *dsc;
       converted_dsc.cst = IOP_CS_LAB;
       data = converted;
@@ -3996,7 +4009,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
     }
     if(dsc->cst != IOP_CS_LAB)
     {
-      *err = g_strdup("the image is not in Lab at color mapping's input");
+      *err = g_strdup_printf("the image is not in Lab at %s input", anchor->op);
       return FALSE;
     }
     w->data = data;
@@ -4032,6 +4045,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // ahead of colorin there is no working profile, nor need of one: line
   // detection reads the camera's RGB as it is
   if(stage != _STAGE_ASHIFT && stage != _STAGE_CHECKER_INPUT && stage != _STAGE_CHECKER_OUTPUT
+     && stage != _STAGE_RGB_INPUT
      && !dt_develop_blendif_init_masking_profile(piece, &w->profile, DEVELOP_BLEND_CS_RGB_SCENE))
   {
     *err = g_strdup("no masking profile");
@@ -4316,13 +4330,63 @@ gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage
   return TRUE;
 }
 
+// Use the picker box in the final image and map it to the module input, as
+// dt_color_picker_backtransform_box() and dt_color_picker_box() do.
+static gboolean _picker_box(const _working_t *w, const dt_iop_module_t *module,
+                              const float area[4], int box[4])
+{
+  const float left = area[0] * w->pw;
+  const float top = area[1] * w->ph;
+  const float right = area[2] * w->pw;
+  const float bottom = area[3] * w->ph;
+  DT_ALIGNED_ARRAY float corners[8] = { left, top, right, bottom, right, top, left, bottom };
+  if(!dt_dev_distort_backtransform_plus(&_s.dev, &_s.ppipe, 0, DT_DEV_TRANSFORM_DIR_ALL, corners, 4))
+    return FALSE;
+  for(int i = 0; i < 8; i += 2)
+  {
+    corners[i] = CLAMP(corners[i], 0.f, (float)_s.ppipe.iwidth);
+    corners[i + 1] = CLAMP(corners[i + 1], 0.f, (float)_s.ppipe.iheight);
+  }
+  if(!dt_dev_distort_transform_plus(&_s.dev, &_s.ppipe, module->iop_order,
+                                    DT_DEV_TRANSFORM_DIR_BACK_EXCL, corners, 4))
+    return FALSE;
+
+  const int extent[2] = { w->roi.width, w->roi.height };
+  const int origin[2] = { w->roi.x, w->roi.y };
+  for(int axis = 0; axis < 2; axis++)
+  {
+    // Order the coordinates along each axis, then average the two at each edge.
+    float values[4];
+    for(int i = 0; i < 4; i++)
+    {
+      const float value = corners[2 * i + axis];
+      if(!isfinite(value)) return FALSE;
+      int j = i;
+      for(; j > 0 && values[j - 1] > value; j--) values[j] = values[j - 1];
+      values[j] = value;
+    }
+    const float start = .5f * (values[0] + values[1]) * w->roi.scale - origin[axis];
+    const float end = .5f * (values[2] + values[3]) * w->roi.scale - origin[axis];
+    if(start >= extent[axis] || end < 0.f) return FALSE;
+    box[axis] = CLAMP((int)start, 0, extent[axis] - 1);
+    box[axis + 2] = CLAMP((int)end, box[axis] + 1, extent[axis]);
+  }
+  return TRUE;
+}
+
+static gboolean _default_picker_box(const _working_t *w, const dt_iop_module_t *module, int box[4])
+{
+  const float area[4] = { .02f, .02f, .98f, .98f };
+  return _picker_box(w, module, area, box);
+}
+
 // AgX's "auto tune levels" (agx.c, _apply_auto_tune_exposure): its input
 // over darktable's default picker box, 2% in from each edge (lib.c,
 // dt_lib_colorpicker_reset_box_area), denoised as its picker asks, and
 // the darkest and brightest channel as black and white relative exposure
-gboolean masks_agx_auto(JsonBuilder *b, char **err)
+gboolean masks_agx_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
 {
-  dt_iop_module_t *agx = session_module("agx", err);
+  dt_iop_module_t *agx = target ? target : session_module("agx", err);
   if(!agx) return FALSE;
   if(!agx->enabled)
   {
@@ -4332,9 +4396,15 @@ gboolean masks_agx_auto(JsonBuilder *b, char **err)
   double scaling = 0.0;
   if(!session_read_field(agx, "dynamic_range_scaling", FALSE, &scaling, err)) return FALSE;
   _working_t w;
-  if(!_working_at(&w, _STAGE_TONEMAPPER, err)) return FALSE;
-  const int box[4] = { (int)(0.02f * w.roi.width), (int)(0.02f * w.roi.height),
+  if(target ? !_working_at_module(&w, _STAGE_RGB_INPUT, target, err)
+            : !_working_at(&w, _STAGE_TONEMAPPER, err)) return FALSE;
+  int box[4] = { (int)(0.02f * w.roi.width), (int)(0.02f * w.roi.height),
                        (int)(0.98f * w.roi.width), (int)(0.98f * w.roi.height) };
+  if(target && !_default_picker_box(&w, target, box))
+  {
+    *err = g_strdup("AgX auto tune area is outside the module input");
+    return FALSE;
+  }
   lib_colorpicker_stats pick;
   dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
   const float black = fminf(pick[DT_PICK_MIN][0], fminf(pick[DT_PICK_MIN][1], pick[DT_PICK_MIN][2]));
@@ -4343,6 +4413,136 @@ gboolean masks_agx_auto(JsonBuilder *b, char **err)
   const float eps = 1e-6f;
   masks_add_num(b, "black_ev", CLAMPF(log2f(fmaxf(eps, black) / 0.18f) * (1.f + scaling), -20.f, -0.1f));
   masks_add_num(b, "white_ev", CLAMPF(log2f(fmaxf(eps, white) / 0.18f) * (1.f + scaling), 0.1f, 20.f));
+  return TRUE;
+}
+
+gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto adjustment needs an enabled tone equalizer");
+    return FALSE;
+  }
+  gboolean (*adjust)(const dt_dev_pixelpipe_iop_t *, const float *, const dt_iop_roi_t *, gboolean, float *) = NULL;
+  if(!target->so->module || !g_module_symbol(target->so->module, "immage_toneequal_auto", (gpointer *)&adjust))
+  {
+    *err = g_strdup("tone equalizer auto adjustment is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  // The RGB input stage invalidates the producer and downstream outputs, so
+  // the target filter settings and input ROI were computed for this preview.
+  const dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  float value;
+  if(!piece || memcmp(&piece->processed_roi_in, &w.roi, sizeof(w.roi))
+     || !adjust(piece, w.data, &w.roi, contrast, &value))
+  {
+    *err = g_strdup("tone equalizer could not calculate the auto adjustment");
+    return FALSE;
+  }
+  masks_add_num(b, "value", value);
+  return TRUE;
+}
+
+gboolean masks_profilegamma_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto tune needs an enabled input profile correction");
+    return FALSE;
+  }
+  double mode, security;
+  if(!session_read_field(target, "mode", FALSE, &mode, err)
+     || !session_read_field(target, "security_factor", FALSE, &security, err))
+    return FALSE;
+  // PROFILEGAMMA_LOG is the only mode with the logarithmic Auto tune control.
+  if(mode != 0.0)
+  {
+    *err = g_strdup("input profile auto tune needs logarithmic mode");
+    return FALSE;
+  }
+
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_default_picker_box(&w, target, box))
+  {
+    *err = g_strdup("input profile auto tune area is outside the module input");
+    return FALSE;
+  }
+
+  // profile_gamma.c's apply_autotune uses the maximum channel of each
+  // statistic from a DT_COLOR_PICKER_AREA sample, with no denoising.
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const float grey_point = 100.f * max3f(pick[DT_PICK_MEAN]);
+  const float black = max3f(pick[DT_PICK_MIN]);
+  const float white = max3f(pick[DT_PICK_MAX]);
+  if(!isfinite(grey_point) || grey_point <= 0.f || !isfinite(black) || !isfinite(white) || !isfinite(security))
+  {
+    *err = g_strdup("input profile auto tune could not measure the selected area");
+    return FALSE;
+  }
+  const float noise = powf(2.f, -16.f);
+  const float safety = 1.f + (float)security / 100.f;
+  const float shadows_range = Log2Thres(black / (grey_point / 100.f), noise) * safety;
+  const float white_ev = Log2Thres(white / (grey_point / 100.f), noise) * safety;
+  const float dynamic_range = white_ev - shadows_range;
+  if(!isfinite(shadows_range) || !isfinite(dynamic_range))
+  {
+    *err = g_strdup("input profile auto tune could not calculate the exposure range");
+    return FALSE;
+  }
+  masks_add_num(b, "grey_point", grey_point);
+  masks_add_num(b, "shadows_range", shadows_range);
+  masks_add_num(b, "dynamic_range", dynamic_range);
+  return TRUE;
+}
+
+gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled monochrome module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("monochrome picker area is outside the module input");
+    return FALSE;
+  }
+
+  // monochrome.c uses an area picker in Lab without denoising.
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  double a = pick[DT_PICK_MEAN][1];
+  double chroma_b = pick[DT_PICK_MEAN][2];
+  const float da = pick[DT_PICK_MAX][1] - pick[DT_PICK_MIN][1];
+  const float db = pick[DT_PICK_MAX][2] - pick[DT_PICK_MIN][2];
+  if(!isfinite(a) || !isfinite(chroma_b) || !isfinite(da) || !isfinite(db))
+  {
+    *err = g_strdup("monochrome picker could not measure the selected area");
+    return FALSE;
+  }
+  double size = CLAMP((da + db) / 128.0, .5, 3.0);
+  double old_a, old_b;
+  if(!session_read_field(target, "a", FALSE, &old_a, err)
+     || !session_read_field(target, "b", FALSE, &old_b, err))
+    return FALSE;
+  if(fabs(a - old_a) < .0001 && fabs(chroma_b - old_b) < .0001)
+  {
+    // The pinned picker keeps the previous filter when the center matches.
+    a = old_a;
+    chroma_b = old_b;
+    if(!session_read_field(target, "size", FALSE, &size, err)) return FALSE;
+  }
+  masks_add_num(b, "a", a);
+  masks_add_num(b, "b", chroma_b);
+  masks_add_num(b, "size", size);
   return TRUE;
 }
 

@@ -133,6 +133,10 @@ export const commands = {
 	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null, mask: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer, mask }),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
+	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
+	toneequalAuto: (imgid: number, priority: number, name: string, action: string, epoch: number) => __TAURI_INVOKE<number>("toneequal_auto", { imgid, priority, name, action, epoch }),
+	profilegammaAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ProfilegammaAutoReply>("profilegamma_auto", { imgid, priority, name, epoch }),
+	monochromePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<MonochromePickReply>("monochrome_pick", { imgid, priority, name, area, epoch }),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
 	cancelBase: () => __TAURI_INVOKE<null>("cancel_base"),
 	save: () => __TAURI_INVOKE<SaveReply>("save"),
@@ -2002,6 +2006,12 @@ export type MorfPhotoStatus = {
 	hasStoredKey: boolean,
 };
 
+export type MonochromePickReply = {
+	a: number,
+	b: number,
+	size: number,
+};
+
 export type MoveFailure = {
 	name: string,
 	error: string,
@@ -2601,6 +2611,12 @@ export type ProbeReply = {
 	dimensions: number,
 	image_dimensions: number,
 	elapsed_ms: number | null,
+};
+
+export type ProfilegammaAutoReply = {
+	grey_point: number,
+	shadows_range: number,
+	dynamic_range: number,
 };
 
 export type Progress = {

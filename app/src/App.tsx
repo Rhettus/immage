@@ -3618,10 +3618,15 @@ export default function App() {
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
-  // the white balance card's picker: a box dragged over the photo, or a click
+  // Card pickers share the photo-area gesture, including a small box on click.
+  const moduleAreaPick = useRef<((box: [number, number, number, number]) => void) | null>(null);
   const [wbPicking, setWbPickingState] = useState(false);
   const wbPickingRef = useRef(false);
-  const setWbPicking = (on: boolean) => { wbPickingRef.current = on; setWbPickingState(on); };
+  const setWbPicking = (on: boolean) => {
+    if (!on) moduleAreaPick.current = null;
+    wbPickingRef.current = on;
+    setWbPickingState(on);
+  };
   const wbDrag = useRef<{ ix: number; iy: number; x: number; y: number } | null>(null);
   const [wbBox, setWbBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
 
@@ -6364,7 +6369,20 @@ export default function App() {
         baseLowRes.current = false;
         prefetchNext(s);
       };
-      s.onWbAreaPick = () => { setWbPicking(true); setStatus(t("fields.module.wb.pickAreaHint")); };
+      s.onWbAreaPick = () => {
+        moduleAreaPick.current = null;
+        setWbPicking(true);
+        setStatus(t("fields.module.wb.pickAreaHint"));
+      };
+      s.onModuleAreaPick = (apply) => {
+        if (session.current !== s) return;
+        wbDrag.current = null;
+        setWbBox(null);
+        moduleAreaPick.current = apply;
+        setPicking(false);
+        setWbPicking(true);
+        setStatus(t("fields.monochrome.pickAreaHint"));
+      };
       s.onCopy = (f) => {
         if (frameOwner.current !== token) return;
         const cc = copyCanvas.current, gen = ++copyGen.current;
@@ -6443,6 +6461,12 @@ export default function App() {
       if (reload && pasteUndoSession.current) s.inheritUndo(pasteUndoSession.current);
       const prevSession = session.current;
       session.current = s;
+      if (moduleAreaPick.current) {
+        setWbPicking(false);
+        wbDrag.current = null;
+        setWbBox(null);
+      }
+      s.readoutEpoch = () => session.current === s && !lost.current ? engine.current.epoch : null;
       s.lookPath = looksRef.current.find((l) => l.name === s.look)?.path ?? null;
       setMasks(s.masks);
       setCustomHsl(s.customHsl);
@@ -8645,10 +8669,11 @@ export default function App() {
       const clamp = (v: number) => Math.min(1, Math.max(0, v));
       wbDrag.current = null;
       setWbBox(null);
+      const pick = moduleAreaPick.current ?? pickWbArea;
       setWbPicking(false);
       // a click reads a few pixels round the point
       const clicked = Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4, r = clicked ? 0.004 : 0;
-      void pickWbArea([clamp(Math.min(d.ix, ix) - r), clamp(Math.min(d.iy, iy) - r),
+      void pick([clamp(Math.min(d.ix, ix) - r), clamp(Math.min(d.iy, iy) - r),
                        clamp(Math.max(d.ix, ix) + r), clamp(Math.max(d.iy, iy) + r)]);
       return;
     }
@@ -11450,6 +11475,8 @@ export default function App() {
                             onCustomize={() => { setPrefsCard("advanced-modules"); setPrefsOpen("modules"); }}
                             applicable={(op) => {
                               if (TONE_MAPPER_OPS.has(op) && !session.current?.toneMappable) return false;
+                              if (LAYOUTS.some((layout) => layout.op === op && layout.existingOnly))
+                                return !!session.current?.instances.some((i) => i.op === op && i.owner === null && (i.enabled || i.in_history));
                               const i = session.current?.instances.find((x) => x.op === op && x.priority === 0);
                               return !!i && i.switchable !== false;
                             }}

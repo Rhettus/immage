@@ -240,7 +240,10 @@ Besides exposure, the Basic group has these darktable modules:
     offering to **Switch to** the new tone mapper, **Enable anyway** or
     **Cancel**.
   - AgX: **Settings** (input exposure range, curve settings and look) and
-    **Primaries** (before and after tone mapping).
+    **Primaries** (before and after tone mapping). Select **Auto tune levels**
+    under **Input exposure range** to set the white and black relative
+    exposures from the photo as it enters this AgX instance. Undo restores
+    both values together.
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
   - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and
@@ -296,13 +299,15 @@ The Tone Curve group has these darktable modules:
   between them. Double-click puts the channel's handles back. In independent
   mode **R**, **G** and **B** tabs pick the channel. The graph shows no
   histogram.
-- **Tone equalizer**: tabs **Simple** (the nine bands, -8 EV to +0 EV),
-  **Advanced** (mask exposure and contrast compensation) and **Masking** (the
-  luminance estimator, preserve details and, with a filter chosen, its
-  diffusion, smoothing diameter, edge refinement and quantization). Its curve
-  graph, curve smoothing, mask display and auto-adjust buttons are not on the
-  card yet. Basic's Highlights and Shadows with tone equalizer chosen edits the
-  same module.
+- **Tone equalizer**: **Simple** sets the nine bands from −8 EV to +0 EV.
+  **Advanced** shows the same adjustment as a curve, with mask exposure
+  and contrast compensation below it. **Auto mask exposure** centers the
+  mask across the curve. With **Guided filter** or **Exposure-independent
+  guided filter**, **Auto mask contrast** adjusts how far the mask spreads
+  across the curve. **Masking** controls how the module
+  separates tones, with **Luminance estimator**, **Preserve details** and
+  options for the selected filter. Basic's **Highlights** and **Shadows**
+  also edit this module when you choose **Tone equalizer**.
 - **Shadows and highlights**: **Shadows**, **Highlights**, **White point
   adjustment**, **Soften with**, **Radius**, **Compress** and the shadows and
   highlights color adjustments. Basic's Highlights and Shadows with shadows
@@ -312,11 +317,12 @@ The Tone Curve group has these darktable modules:
 
 The HSL / Color group has these darktable modules:
 
-- **Color equalizer**: **Node placement**, tabs **Hue**, **Saturation** and
-  **Brightness** with a slider per hue (red to magenta), then the options:
-  **White level**, **Hue curve** and **Use guided filter** with its radius,
-  threshold and contrast settings. The node graph and its pickers are not on
-  the card yet; Simple's HSL / Color edits the same module.
+- **Color equalizer**: the **Hue**, **Saturation** and **Brightness** tabs
+  each show a curve with one point per color. **Node placement** shifts the
+  colors that the points affect. The sliders below the graph adjust the same
+  points. **Options** includes **White level** and the guided filter settings.
+  The **Hue** tab also offers **Hue curve** to adjust transitions between
+  colors. Simple's HSL / Color edits the same module.
 - **Saturation curve**: a graph of the **Saturation** and **Brilliance**
   curves (pick one from the menu; click to add a point, drag to move one,
   double-click a point or drag it off the graph to remove it), then
@@ -395,8 +401,7 @@ The B&W group has these darktable modules:
 - **Color equalizer**: the same instance as the HSL / Color group's card,
   with **Brightness** first, since Simple's B&W Mix sliders set its
   brightness. A change on one card shows on the other.
-- **Monochrome**: **Highlights**, how much to keep the highlights. The color
-  filter graph is not available in the card.
+- **Monochrome**: **Highlights**, how much to keep the highlights, and a **Virtual color filter**. Drag the filter toward a color to render that color lighter in black and white. Scroll over the filter to change its size, or double-click to reset it. With the filter focused, use the arrow keys to move it, Page Up or Page Down to resize it, and Home to reset it. To choose a color from the photo, select **Pick color from image** and drag over the area to sample.
 
 ## Color Grading modules
 
@@ -429,6 +434,13 @@ The Detail group has these darktable modules:
   methods and changes one for another sensor type to its nearest. Simple's
   Lens Corrections > Demosaic sets the same Method, from your sensor's
   methods.
+- **Retouch** appears for photos with an existing Retouch edit. Set
+  **Scales** to choose how many levels of detail the edit separates, from
+  0 to 15. Set **Merge from** to choose the first scale to combine with
+  the higher scales. Set it to 0 to keep the scales separate. Lowering
+  **Scales** also lowers **Merge from** if needed. Both controls preserve
+  the saved shapes. To preview individual scales or edit shapes, open
+  the photo in darktable.
 - **Sharpen**: **Radius**, **Amount** and **Threshold**. Simple's Sharpening
   with sharpen uses the first instance, so a change on one shows on the
   other.
@@ -590,8 +602,9 @@ The Technical group, only in Advanced, has these darktable modules:
 - **Unbreak input profile**: **Mode**. Logarithmic shows **Middle gray
   luma**, **Black relative exposure**, **Dynamic range** and, under
   **Optimize automatically**, **Safety factor**, which scales both ranges
-  as you change it; gamma shows **Linear** and **Gamma**. The card does
-  not have darktable's auto tune button or its pickers.
+  as you change it. Gamma shows **Linear** and **Gamma**. Select **Auto tune levels** to set middle gray, black and dynamic range
+  together from the photo in Logarithmic mode. The individual pickers are
+  still pending.
 
 ## Instances
 
@@ -676,3 +689,35 @@ that carry drawn or raster masks.
 
 Saved presets live in Immage’s darktable data and are included in backups
 that include that data.
+
+
+## Adjust neighboring tones with Tone equalizer
+
+Lighten or darken a range of tones with a smooth transition into neighboring tones.
+
+1. Open **Tone equalizer** in Advanced mode and select its **Advanced** tab.
+2. Drag up to lighten or down to darken. Drag on the left side for shadows
+   or on the right side for highlights. The curve and the bands on the
+   **Simple** tab change together. You can also focus a band on the curve
+   and use the Up and Down arrow keys.
+3. Adjust **Curve smoothing** to change how neighboring tones blend.
+   Higher values give more gradual transitions. Lower the value if the
+   curve develops unwanted waves.
+
+Double-click the curve to reset the nine bands. **Curve smoothing** keeps
+its value. The exposure mask preview is still pending.
+
+## Adjust a color range with Color equalizer
+
+Change a color's hue, saturation or brightness while keeping nearby colors
+blended smoothly.
+
+1. Open **Color equalizer** in the **HSL / Color** or **B&W** group.
+2. Select **Hue**, **Saturation** or **Brightness**. Use the color strip
+   under the curve to find the point closest to the color you want to adjust.
+3. Drag the point up or down. The matching slider changes as you drag. You
+   can also focus a point and use the Up and Down arrow keys.
+4. Adjust **Node placement** if you need to center the points on different colors.
+
+Double-click a point to reset it. Double-click the graph away from any point
+to reset all points on the current tab.

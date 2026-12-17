@@ -30,7 +30,7 @@
   --error: #ef7777;       /* danger buttons, reject tools, errors */
   --success: #78bb87;     /* positive status hints and pills */
   --warn: #f5b041;        /* warning banners, notes, hints (#8a5000 in light scheme) */
-  --graph-bg: #181818;
+  --graph-bg: #181818; /* neutral plot surface, including the Color equalizer */
   --graph-grid: #262626;
   --guide: 255, 255, 255; /* S: overlay guides over the photo, as r, g, b */
 

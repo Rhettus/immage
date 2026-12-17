@@ -1,4 +1,5 @@
 /* Built-in themes, copied from app/src/themes.ts BUILTIN_THEMES and app/src/themes/*.json @ 30d9d123, in the app's order. */
+/* Graph background and grid follow the theme. The Color equalizer hue axis shows the same colors across themes. */
 window.IMMAGE_THEMES = [
  {
   "id": "dark",

@@ -57,11 +57,11 @@ agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release faces_infer folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
-mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
+mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-presets print print_profile_add print_profiles printer printers quit range_map
+presets print print_profile_add print_profiles printer printers profilegamma_auto quit range_map
 remove_copy render sample save set sidecars softproof spektra_fetch
-spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key watermarks wb_presets
+spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -659,6 +659,119 @@ class Run:
         for req in reqs:
             self.run_one(name, req)
 
+    def agx_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 AgX auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'agx.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='agx', enabled=True, params={}, label='enable base AgX')['ok']
+        assert ask('set', op='agx', instance='Target', enabled=True,
+                   params={'dynamic_range_scaling': 0.5}, label='enable second AgX')['ok']
+        modules = ask('instances')['instances']
+        base = next(m for m in modules if m['op'] == 'agx' and m['priority'] == 0)
+        target = next(m for m in modules if m['op'] == 'agx' and m['name'] == 'Target')
+
+        def tune(instance, label, **overrides):
+            fields = {'imgid': imgid, 'priority': instance['priority'], 'name': instance['name']}
+            return ask('agx_auto', label=label, **(fields | overrides))
+
+        legacy = ask('agx_auto', label='legacy AgX')
+        first = tune(base, 'target base AgX')
+        second = tune(target, 'target second AgX')
+        assert legacy['ok'] and first['ok'] and second['ok'], (legacy, first, second)
+        assert first['black_ev'] != second['black_ev'], (first, second)
+        assert not tune(target, 'wrong AgX name', name='Old name')['ok']
+        assert not tune(target, 'wrong AgX photo', imgid=imgid + 1)['ok']
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        assert tune(target, 'target second AgX on cropped photo')['ok']
+        assert ask('set', op='agx', priority=target['priority'], enabled=False, label='disable second AgX')['ok']
+        assert not tune(target, 'disabled AgX')['ok']
+        ask('close')
+
+    def toneequal_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('9 Tone equalizer auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'toneequal.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='toneequal', enabled=True, params={'details': 4}, label='enable EIGF')['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'toneequal')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        for action in ('exposure', 'contrast'):
+            result = ask('toneequal_auto', **target, action=action, label=f'auto {action}')
+            assert result['ok'] and -16 <= result['value'] <= 16, result
+        assert not ask('toneequal_auto', **(target | {'name': 'wrong'}), action='exposure', label='stale target')['ok']
+        assert ask('set', op='toneequal', params={'details': 0}, label='no guided filter')['ok']
+        assert not ask('toneequal_auto', **target, action='contrast', label='contrast without guided filter')['ok']
+        assert ask('toneequal_auto', **target, action='exposure', label='exposure without guided filter')['ok']
+        assert ask('set', op='toneequal', enabled=False, params={}, label='disable tone equalizer')['ok']
+        assert not ask('toneequal_auto', **target, action='exposure', label='disabled target')['ok']
+        ask('close')
+
+        flat = Path(self.tmp) / 'toneequal-flat.tif'
+        pixels = 64 * 48 * 3
+        flat.write_bytes(background.tiff(64, 48)[:-pixels] + bytes([128]) * pixels)
+        target['imgid'] = ask('open', path=str(flat), label='open flat photo')['imgid']
+        assert ask('set', op='toneequal', enabled=True, params={'details': 2}, label='enable guided filter')['ok']
+        flat_contrast = ask('toneequal_auto', **target, action='contrast', label='contrast on flat photo')
+        assert not flat_contrast['ok'], flat_contrast
+        assert ask('toneequal_auto', **target, action='exposure', label='exposure on flat photo')['ok']
+        ask('close')
+
+    def profilegamma_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('10 Input profile auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'profilegamma.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='profile_gamma', enabled=True,
+                   params={'mode': 0, 'security_factor': 0}, label='enable logarithmic mode')['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'profile_gamma')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        initial = ask('profilegamma_auto', **target, label='auto tune levels')
+        assert initial['ok'] and initial['grey_point'] > 0 and initial['dynamic_range'] > 0, initial
+        assert ask('set', op='profile_gamma', params={'security_factor': 50}, label='set safety factor')['ok']
+        adjusted = ask('profilegamma_auto', **target, label='auto tune with safety factor')
+        assert adjusted['ok'] and adjusted['grey_point'] == initial['grey_point'], adjusted
+        for field in ('shadows_range', 'dynamic_range'):
+            assert abs(adjusted[field] - 1.5 * initial[field]) < 1e-5, (initial, adjusted)
+        assert not ask('profilegamma_auto', **(target | {'name': 'wrong'}), label='stale target')['ok']
+        assert ask('set', op='profile_gamma', params={'mode': 1}, label='enable gamma mode')['ok']
+        assert not ask('profilegamma_auto', **target, label='auto tune in gamma mode')['ok']
+        assert ask('set', op='profile_gamma', enabled=False, label='disable input profile correction')['ok']
+        assert not ask('profilegamma_auto', **target, label='disabled target')['ok']
+        ask('close')
+
+    def monochrome_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'monochrome.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='monochrome', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'monochrome')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('monochrome_pick', **target, box=left_box, label='pick left')
+        right = ask('monochrome_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and right['ok'], (left, right)
+        assert 0.5 <= left['size'] <= 3 and 0.5 <= right['size'] <= 3, (left, right)
+        assert abs(left['a'] - right['a']) + abs(left['b'] - right['b']) > 5, (left, right)
+        assert ask('set', op='exposure', enabled=True, params={'exposure': 1})['ok']
+        exposed = ask('monochrome_pick', **target, box=left_box, label='pick after RGB exposure')
+        assert exposed['ok'], exposed
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        assert ask('monochrome_pick', **target, box=right_box, label='pick cropped photo')['ok']
+        assert not ask('monochrome_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0, 0, 0, 1]):
+            assert not ask('monochrome_pick', **target, box=box, label=f'invalid area {box}')['ok']
+        ask('close')
+
     def order_cases(self, photo):
         """A module's move, a refused one, the reset, and a custom order that
         survives a save and reopen, each read back with `order_info`."""
@@ -823,6 +936,10 @@ class Run:
         original = next(image for image in reloaded if image['version'] == 0)
         assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
         assert original['metadata']['title'] == '', original
+        self.agx_auto_cases()
+        self.toneequal_auto_cases()
+        self.profilegamma_auto_cases()
+        self.monochrome_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

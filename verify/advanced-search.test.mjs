@@ -18,7 +18,7 @@ registerHooks({
 });
 
 const { searchModules } = await import('../app/src/advancedSearch.ts');
-const { LAYOUTS } = await import('../app/src/advancedLayout.ts');
+const { editOf, layoutFor, LAYOUTS } = await import('../app/src/advancedLayout.ts');
 
 const L = (op, group, title, labels = []) => ({ op, group, title, fields: labels.map((label) => ({ path: label, label })) });
 const groups = [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }];
@@ -61,4 +61,17 @@ test('modules in a group the panel does not list are left out; the list is limit
 test('the real layout table: lowpass is found in Detail', () => {
   const hits = searchModules(LAYOUTS, [{ id: 'detail', title: 'Detail' }], 'lowpass');
   assert.ok(hits.length && hits[0].op === 'lowpass' && hits[0].groupTitle === 'Detail', JSON.stringify(hits));
+});
+
+
+test('existing Retouch can change the scale count and merge start in one edit', () => {
+  const retouch = layoutFor('retouch', 'detail');
+  assert.equal(retouch.existingOnly, true);
+  assert.deepEqual(retouch.fields.map(({ path }) => path), ['num_scales', 'merge_from_scale']);
+  const size = { width: 1, height: 1 };
+  const before = { num_scales: 9, merge_from_scale: 6, 'rt_forms[0].scale': 3 };
+  assert.deepEqual(editOf(retouch, 'num_scales', 4, before, size), { num_scales: 4, merge_from_scale: 4 });
+  assert.deepEqual(editOf(retouch, 'num_scales', 0, before, size), { num_scales: 0, merge_from_scale: 0 });
+  assert.deepEqual(editOf(retouch, 'num_scales', 20, before, size), { num_scales: 15 });
+  assert.deepEqual(editOf(retouch, 'merge_from_scale', 12, before, size), { merge_from_scale: 9 });
 });
