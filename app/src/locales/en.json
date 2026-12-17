@@ -5461,7 +5461,7 @@
   "app.compare.rendering": "rendering…",
   "app.compare.editAndCompare": "edit this one, and compare against the other",
   "app.compare.hint": "compare with another photo (C): in the grid, select one or two photos first; while comparing, click one in the filmstrip, or step with ← →. Zoom and pan move both photos",
-  "app.compare.panHint": "Zoom and pan move both photos. Shift + middle-drag, or Shift + Space-drag, moves only this one.",
+  "app.compare.panHint": "Zoom and pan move both photos. Middle-drag, or Shift + Space-drag, moves only this one.",
   "app.panel.swapOrientation": "swap orientation (X)",
   "app.panel.width": "width",
   "app.panel.height": "height",

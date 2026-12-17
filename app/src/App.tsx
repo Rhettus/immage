@@ -8576,11 +8576,11 @@ export default function App() {
     return true;
   };
   // Space held (or middle mouse button) on a zoomed photo: pan, before any overlay or tool sees the press
-  // a drag's part in Compare: the pane it is on, B's centre, and whether Shift keeps it to that pane
+  // a drag's part in Compare: the pane it is on, B's centre, and whether middle-drag or Shift + Space keeps it to that pane
   const compareDrag = (e: React.PointerEvent<HTMLElement>, onB: boolean) => {
     if (compareRef.current === null) return {};
     const b = candCenter();
-    return { b: onB, bx: b.x, by: b.y, solo: e.shiftKey };
+    return { b: onB, bx: b.x, by: b.y, solo: e.button === 1 || (e.shiftKey && spaceHeldRef.current) };
   };
   const onSpacePanDown = (e: React.PointerEvent<HTMLElement>) => {
     const middle = e.button === 1;

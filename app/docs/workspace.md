@@ -123,9 +123,9 @@ Move only one photo so its subject sits in the same place as in the other
 photo. Use this when the camera moved a little between the two shots.
 
 1. Zoom in on both photos, as in the task above.
-2. Hold **Shift** and drag with the middle mouse button on the photo you
-   want to move. Without a middle button, hold **Shift** and **Space**, then
-   drag with the left button.
+2. Drag with the middle mouse button on the photo you want to move. Without
+   a middle button, hold **Shift** and **Space**, then drag with the left
+   button.
 3. Check that the subject is in the same place in both halves.
 
 After you line up, zooming and panning keep the two photos lined up on that

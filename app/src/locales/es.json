@@ -5459,7 +5459,7 @@
   "app.compare.rendering": "renderizando…",
   "app.compare.editAndCompare": "edita esta foto y compárala con la otra",
   "app.compare.hint": "comparar con otra foto (C): en la cuadrícula, selecciona primero una o dos fotos; al comparar, haz clic en una de la tira de imágenes o cambia con ← →. El zoom y el desplazamiento mueven ambas fotos",
-  "app.compare.panHint": "El zoom y el desplazamiento afectan a ambas fotos. Mayús + arrastrar con el botón central, o Mayús + Espacio + arrastrar, mueve solo esta.",
+  "app.compare.panHint": "El zoom y el desplazamiento afectan a ambas fotos. Arrastrar con el botón central, o Mayús + Espacio + arrastrar, mueve solo esta.",
   "app.panel.swapOrientation": "cambiar orientación (X)",
   "app.panel.width": "ancho",
   "app.panel.height": "alto",

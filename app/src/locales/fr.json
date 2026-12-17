@@ -5461,7 +5461,7 @@
   "app.compare.rendering": "rendu…",
   "app.compare.editAndCompare": "retoucher celle-ci et la comparer à l’autre",
   "app.compare.hint": "comparer avec une autre photo (C) : dans la grille, sélectionnez d’abord une ou deux photos ; pendant la comparaison, cliquez sur une photo du film ou passez de l’une à l’autre avec ← →. Le zoom et le déplacement agissent sur les deux photos",
-  "app.compare.panHint": "Le zoom et le déplacement s'appliquent aux deux photos. Maj + glisser avec le bouton central, ou Maj + Espace + glisser, ne déplace que celle-ci.",
+  "app.compare.panHint": "Le zoom et le déplacement s'appliquent aux deux photos. Glisser avec le bouton central, ou Maj + Espace + glisser, ne déplace que celle-ci.",
   "app.panel.swapOrientation": "inverser l’orientation (X)",
   "app.panel.width": "largeur",
   "app.panel.height": "hauteur",

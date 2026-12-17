@@ -184,15 +184,25 @@ function Pane({ entry, tag, decision, active, onActivate, zoom, anchor, offsets,
          }}
          onPointerDown={(e) => {
            panned.current = false;
-           // a drag pans the zoomed photo (all panes); a press that hardly moves stays a click, which zooms or activates.
-           // The middle button pans as Space does; with Shift (and Shift + Space) it pans this pane alone
+           // a left-drag (or Space + drag) pans all zoomed panes together; a press that hardly moves stays a click,
+           // which zooms or activates. Middle-drag (or Shift + Space + drag) pans this pane alone
            if (!zoomed || (e.button !== 0 && e.button !== 1)) return;
            const middle = e.button === 1;
            if (middle) e.preventDefault();
-           solo.current = e.shiftKey && (middle || space.current.current);
+           solo.current = middle || (e.shiftKey && space.current.current);
            const el = e.currentTarget; el.setPointerCapture(e.pointerId);
            const x = e.clientX, y = e.clientY, left = el.scrollLeft, top = el.scrollTop;
+           const end = () => {
+             setPanning(false);
+             solo.current = false;
+             el.removeEventListener("pointermove", move);
+             el.removeEventListener("pointerup", end);
+             el.removeEventListener("pointercancel", end);
+             el.removeEventListener("lostpointercapture", end);
+             if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+           };
            const move = (ev: PointerEvent) => {
+             if (ev.pointerType === "mouse" && ev.buttons === 0) { end(); return; }
              if (!panned.current) {
                if (!middle && !space.current.current && Math.hypot(ev.clientX - x, ev.clientY - y) < PAN_SLOP) return;
                panned.current = true; setPanning(true);
@@ -201,8 +211,10 @@ function Pane({ entry, tag, decision, active, onActivate, zoom, anchor, offsets,
              // now, while the drag knows whether it moves this pane alone; the scroll event then finds it done
              onScroll(el, solo.current);
            };
-           const end = () => { setPanning(false); solo.current = false; el.removeEventListener("pointermove", move); el.removeEventListener("lostpointercapture", end); };
-           el.addEventListener("pointermove", move); el.addEventListener("lostpointercapture", end);
+           el.addEventListener("pointermove", move);
+           el.addEventListener("pointerup", end);
+           el.addEventListener("pointercancel", end);
+           el.addEventListener("lostpointercapture", end);
          }}>
       <div className="lbc-fill"><div className="lbc-frame"><canvas ref={canvas} /><CullOverlay decision={decision} show={outline} /></div></div>
       {state === "failed" && <p className="lbc-empty" role="alert">{t("cull.compare.failed")}</p>}

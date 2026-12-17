@@ -5198,7 +5198,7 @@
   "app.compare.rendering": "renderizando…",
   "app.compare.editAndCompare": "editar esta e comparar com a outra",
   "app.compare.hint": "comparar com outra foto (C): na grade, selecione primeiro uma ou duas fotos; ao comparar, clique em uma na tira de fotos ou alterne com ← →. O zoom e o deslocamento movem as duas fotos",
-  "app.compare.panHint": "O zoom e o deslocamento afetam as duas fotos. Shift + arrastar com o botão do meio, ou Shift + Espaço + arrastar, move apenas esta.",
+  "app.compare.panHint": "O zoom e o deslocamento afetam as duas fotos. Arrastar com o botão do meio, ou Shift + Espaço + arrastar, move apenas esta.",
   "app.panel.swapOrientation": "inverter orientação (X)",
   "app.panel.width": "largura",
   "app.panel.height": "altura",

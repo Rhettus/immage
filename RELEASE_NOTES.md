@@ -55,6 +55,9 @@ Improvements
   remaining frames page beside or below it; click any pane or use the arrow keys
   to make a photo active, and use the new **Full screen** button in the
   lightbox toolbar to fill the screen.
+- **Compare:** In both editor Compare and Auto Cull Compare, dragging with the
+  middle mouse button now pans only the photo under the pointer without holding
+  Shift, while left-dragging continues to pan all panes in sync.
 - **Transform:** A new **Shear** slider in **Manual** slants the photo sideways,
   to fix a skewed scan or a facade that still leans after keystone
   correction. It is also in Crop's Transform controls and in Advanced mode's

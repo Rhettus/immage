@@ -5471,7 +5471,7 @@
   "app.compare.rendering": "レンダリング中…",
   "app.compare.editAndCompare": "これを編集し、もう一方と比較する",
   "app.compare.hint": "別の写真と比較 (C)：グリッドでは先に写真を1枚または2枚選択します。比較中はフィルムストリップの写真をクリックするか、← → で切り替えます。ズームとパンは両方の写真に適用されます",
-  "app.compare.panHint": "ズームと移動は両方の写真に適用されます。Shiftを押しながら中ボタンでドラッグするか、Shift + スペースキーでドラッグすると、この写真だけが動きます。",
+  "app.compare.panHint": "ズームと移動は両方の写真に適用されます。中ボタンでドラッグするか、Shift + スペースキーでドラッグすると、この写真だけが動きます。",
   "app.panel.swapOrientation": "向きを反転 (X)",
   "app.panel.width": "幅",
   "app.panel.height": "高さ",

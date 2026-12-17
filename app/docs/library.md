@@ -890,9 +890,9 @@ The review bar above the grid shows where you are and what to do next.
 
 In Compare, all displayed panes zoom and pan together, as in the editor's Compare
 (see [Compare two photos up close](workspace.md#compare-two-photos-up-close)).
-To line up a subject that moved between shots, hold **Shift** and
-drag with the middle mouse button (or hold **Shift + Space** and drag) on one
-pane. See [Line up a subject that moved](workspace.md#line-up-a-subject-that-moved).
+To line up a subject that moved between shots, drag with the middle mouse
+button (or hold **Shift + Space** and drag) on one pane. See [Line up a
+subject that moved](workspace.md#line-up-a-subject-that-moved).
 
 The segments in the bar, and in the lightbox, show one set each. The wider
 last segment, when there is one, is **Blurry photos**. A filled segment is a

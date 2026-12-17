@@ -51,7 +51,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | \ | Before |
 | Y | Next before / after view: side by side, split left / right, split top / bottom |
 | C | Compare with another photo (← → step it, Esc leaves) |
-| Shift+middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
+| Middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
 | J | Show or hide shadow and highlight clipping |
 | H | Next scope: histogram, waveform, RGB parade, vectorscope, waveform + vectorscope (⇧H back) |
 | I | Cycle the info over the photo: file and capture, exposure and lens, none |
