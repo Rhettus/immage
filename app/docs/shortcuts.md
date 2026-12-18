@@ -109,7 +109,7 @@ In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the ac
 
 | Key | Action |
 | --- | --- |
-| W | White balance picker (Esc cancels) |
+| W | White balance picker (click again, outside the photo, or Esc to stop) |
 | Double-click | A slider or its name: reset it |
 | Double-click | A slider's value: type one |
 | ⇧-drag | A slider: a tenth of the movement, for fine changes |

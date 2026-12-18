@@ -186,6 +186,7 @@ identifiers.
 | `animateTo`, `setZoom` | eased zoom; renders wait until it settles |
 | `openFile` / `openEntry` | open a photo: the filmstrip's thumbnail as a stand-in, `Session.open`, then the new-photo defaults (tone mapper, profile, exposure compensation, preset, Edit In returns); once it is idle, `prefetchNext` has the engine decode the photos the arrow keys open next (Preferences' Read ahead) |
 | `change` / `changeMany` | every control edit: undo step, `values` state, `Session.set` |
+| Simple/Negative WB picker | Persistent repeated picking with a pipette and approximate Kelvin overlay. `baseImage()` shares one cached base-canvas readback between the card probe, click and animation-frame hover sampling. `previewWB` feeds the existing refinement; `previewTemperature` converts Negative's D50-relative result back to Kelvin. `wbTarget` is cleared on photo open/close/change, snapshot restore, and any newer edit (including quiet automatic rounds) so old refinement cannot write into another photo, reapply Undo, or overwrite a newer edit. This newer-edit-wins rule can stop a pick at an intermediate value when another setting changes before refinement converges. Each pick has a gesture number: its refinement rounds share one Undo step, and separate picks do not. Advanced and other one-shot pickers are unchanged. |
 | undo (`record`, `restore`, `Snap`) | snapshots of values, masks, spots and look |
 | before/after, compare | `setBaMode`, `setBefore` (`Session.showBefore`), `toggleCompare`. The Compare candidate pane follows the editor's zoom and pan through [compareAlign.ts](../../src/compareAlign.ts) and loads its full-resolution render through the same pane loader as [LightboxCompare.tsx](../../src/LightboxCompare.tsx) |
 | crop and turns | `enterCrop`, `leaveCrop`, `turn` (`Session.turned`) |
@@ -239,7 +240,7 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [manifest.ts](../../src/manifest.ts) | The panels and controls (`panels`, `Control`), and the `ModuleMap`s that translate control values to darktable params and back (`modules`, per-mask `localMaps`). `boundFields` lists every field the app reads. `"op#name"` is a named module instance. |
-| [wb.ts](../../src/wb.ts) | Temp/Tint and color calibration's illuminant. |
+| [wb.ts](../../src/wb.ts) | Temp/Tint and color calibration's illuminant. `previewWB` shares the Basic/Negative pick calculation with the live readout; `previewTemperature` converts Negative's D50-relative preview back to Kelvin. Later render refinement can still move the result, so the pointer value is approximate. |
 | [tonecurve.ts](../../src/tonecurve.ts) | Parametric and point curves and tonecurve nodes. |
 | [transform.ts](../../src/transform.ts), [colorgrading.ts](../../src/colorgrading.ts) | Rotate/ashift and auto-crop; color balance hues. |
 | [colorequal.ts](../../src/colorequal.ts) | HSL and the B&W Mix at the hues their bands are named for: the mix of the color equalizer's eight nodes each slider sets (`toNodes`) and back (`fromNodes`), fitted to darktable's own curve through them. |

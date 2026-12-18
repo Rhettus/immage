@@ -284,8 +284,11 @@ moves it toward magenta to the right and green to the left.
   photo area you picked in Border & Photo Area; if none was picked, the
   status line suggests cropping first and Auto runs on the whole frame. If
   there is nothing usable to read, the status line says so.
-- The **eyedropper** sets them from a spot you click on something that should
-  be neutral, white or gray. Escape cancels it.
+- The **eyedropper** stays active for repeated picks on something that should
+  be neutral, white or gray. An approximate Kelvin temperature and a pipette
+  follow the pointer over the photo. If you change another setting while a pick
+  is still settling, the newer setting wins and the pick stops settling. Click
+  the eyedropper again, click outside the photo, or press Escape to stop.
 
 This is the step to use instead of exporting the positive and balancing it
 as a photo. The settings are part of the edit: they are copied with the

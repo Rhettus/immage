@@ -44,6 +44,7 @@
   --label-red: #e5484d; --label-yellow: #f5c518; --label-green: #46a758; --label-blue: #3e7bfa; --label-purple: #9b5de5; /* L:68 LABEL_COLORS */
   --ch-r: #ff6b6b; --ch-g: #5fd068; --ch-b: #6b9bff; /* S: .curve .line.ch0-2 */
   --scrim: rgba(0, 0, 0, 0.55); /* S: .modal-backdrop, dialog::backdrop */
+  /* The WB pipette/readout reuses --accent, --panel, --text and --fs-small; no picker-specific tokens (S: .wb-pointer). */
 
   /* ---- Type (S :root "the type scale: every text's size is one of these") */
   --font: "Poppins", -apple-system, "Helvetica Neue", sans-serif; /* S body */

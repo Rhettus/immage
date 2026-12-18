@@ -101,7 +101,7 @@ import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
 import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
-import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
+import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTemperature, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
 
@@ -189,7 +189,7 @@ import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
 // the menu commands that still mean something over Statistics; the others act on photos it covers
@@ -3667,7 +3667,11 @@ export default function App() {
   // `anchor` is the camera's own setting when the camera balanced the photo
   // itself; Auto then only nudges it toward the estimate (anchored())
   const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null;
-                           box?: [number, number, number, number] | null; quiet?: boolean } | null>(null);
+                           box?: [number, number, number, number] | null; quiet?: boolean; gesture?: number } | null>(null);
+  // Only refinement's own synchronous write may keep its target alive. Any
+  // newer edit, including a quiet automatic round, cancels the remaining rounds
+  // instead of splitting the pick across Undo steps or overwriting newer values.
+  const wbRefinementWrite = useRef(false);
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
@@ -3683,6 +3687,20 @@ export default function App() {
   };
   const wbDrag = useRef<{ ix: number; iy: number; x: number; y: number } | null>(null);
   const [wbBox, setWbBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  // One cached readback serves the card probe, a WB click and its live
+  // readout. The readout is refreshed on animation frames, not per event.
+  const basePixels = useRef<{ tick: number; img: ImageData } | null>(null);
+  const baseImage = () => {
+    const bc = baseCanvas.current;
+    if (!bc || !bc.width || !bc.height) return null;
+    if (basePixels.current?.tick !== baseTick || basePixels.current.img.width !== bc.width
+        || basePixels.current.img.height !== bc.height)
+      basePixels.current = { tick: baseTick, img: bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height) };
+    return basePixels.current.img;
+  };
+  const [wbPointer, setWbPointer] = useState<{ x: number; y: number; temp: number | null; flipX: boolean; flipY: boolean } | null>(null);
+  const wbPointerAt = useRef<{ x: number; y: number } | null>(null);
+  const wbPointerRaf = useRef(0);
 
   const refineWB = (px: Uint8ClampedArray, width: number, height: number) => {
     const t = wbTarget.current, s = session.current;
@@ -3690,14 +3708,18 @@ export default function App() {
     // against the new values; the next one will do
     if (!t || !s || s.pending) return;
     // a balance the app starts itself joins the step that caused it
-    const write = (f: () => void) => (t.quiet ? quietly(f) : f());
+    const write = (f: () => void) => {
+      wbRefinementWrite.current = true;
+      try { if (t.quiet) quietly(f); else f(); }
+      finally { wbRefinementWrite.current = false; }
+    };
     const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height, t.box);
     // a converted negative's white balance is its own pair (neg_temp,
     // neg_tint), D50-relative and with no camera anchor to keep
     const neg = s.values.neg_on === 1;
     const ids = neg ? ["neg_temp", "neg_tint"] : ["temp", "tint"];
     const cur: WB = { temp: s.values[ids[0]], tint: s.values[ids[1]] };
-    const next = rgb && (neg ? neutralizeNegative(cur, rgb) : neutralize(cur, rgb));
+    const next = previewWB(cur, rgb, neg);
     const settled = !!next && (neg ? Math.abs(next.temp - cur.temp) <= 1 && Math.abs(next.tint - cur.tint) <= 1
                                    : wbConverged(cur, next));
     if (!next || settled || t.round >= (neg ? NEGATIVE_WB_REFINEMENTS : WB_REFINEMENTS)) {
@@ -3708,17 +3730,17 @@ export default function App() {
       }
       if (t.anchor && !neg) {
         const a = anchored(t.anchor, next ?? cur);
-        write(() => changeMany([["temp", a.temp], ["tint", a.tint]]));
+        write(() => changeMany([["temp", a.temp], ["tint", a.tint]], undefined, t.gesture));
       }
       return;
     }
     t.round++;
-    write(() => changeMany([[ids[0], next.temp], [ids[1], next.tint]]));
+    write(() => changeMany([[ids[0], next.temp], [ids[1], next.tint]], undefined, t.gesture));
   };
 
   const startWB = async (at: { ix: number; iy: number } | null, quiet = false) => {
-    const bc = baseCanvas.current, s = session.current;
-    if (!bc || !bc.width || !s) return;
+    const s = session.current;
+    if (!s) return;
     let anchor: WB | null = null;
     if (!at && s.values.neg_on !== 1) {
       // "Auto", "AUTO1", "Auto (white priority)": the camera judged the light
@@ -3736,10 +3758,62 @@ export default function App() {
     if (!at && s.values.neg_on === 1 && s.uncropped()) {
       if (negArea) box = negArea; else setStatus(translate("app.status.negAutoCropFirst"));
     }
-    wbTarget.current = { at, round: 0, anchor, box, quiet };
-    const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
+    const img = baseImage();
+    if (!img) return;
+    // One gesture covers this pick's refinement rounds; the next pick gets a
+    // new gesture and therefore its own Undo step even within one second.
+    wbTarget.current = { at, round: 0, anchor, box, quiet, gesture: at ? performance.now() : undefined };
     refineWB(img.data, img.width, img.height);
   };
+
+  const clearWbPointer = () => {
+    wbPointerAt.current = null;
+    setWbPointer(null);
+  };
+  const readWbPointer = (clientX: number, clientY: number) => {
+    const s = session.current, v = viewer.current;
+    if (!pickingRef.current || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
+    const { sx, sy } = paneXY(clientX, clientY);
+    const { ix, iy } = imageAt(sx, sy);
+    if (ix < 0 || ix > 1 || iy < 0 || iy > 1) { setWbPointer(null); return; }
+    const bounds = v.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
+    const flipX = x > bounds.width - 140, flipY = y > bounds.height - 56;
+    const img = baseImage();
+    const rgb = img && sampleSpot(img.data, img.width, img.height, ix, iy);
+    const neg = s.values.neg_on === 1;
+    const cur: WB = neg ? { temp: s.values.neg_temp, tint: s.values.neg_tint } : { temp: s.values.temp, tint: s.values.tint };
+    const next = s.pending ? null : previewTemperature(cur, rgb, neg);
+    setWbPointer({ x, y, temp: next ?? null, flipX, flipY });
+  };
+  const moveWbPointer = (e: React.PointerEvent<HTMLElement>) => {
+    if (!pickingRef.current) { if (wbPointerAt.current) clearWbPointer(); return; }
+    const target = e.target as Element | null;
+    // The click path excludes these targets too; do not draw a readout through
+    // a compare pane, a label, Crop, or an active pan.
+    if (drag.current?.space || croppingRef.current || target?.closest?.(".split-label") || inCand(e)) {
+      if (wbPointerAt.current) clearWbPointer();
+      return;
+    }
+    wbPointerAt.current = { x: e.clientX, y: e.clientY };
+    if (wbPointerRaf.current) return;
+    wbPointerRaf.current = requestAnimationFrame(() => {
+      wbPointerRaf.current = 0;
+      const at = wbPointerAt.current;
+      if (at) readWbPointer(at.x, at.y);
+    });
+  };
+  useEffect(() => { if (!picking) clearWbPointer(); }, [picking]);
+  // Keep the pipette while a new render is pending, but not a temperature
+  // computed against the previous correction. baseTick refreshes it at rest.
+  useEffect(() => { setWbPointer((p) => p ? { ...p, temp: null } : p); }, [values]);
+  useEffect(() => {
+    const at = wbPointerAt.current;
+    if (at && pickingRef.current) readWbPointer(at.x, at.y);
+  }, [baseTick]);
+  useEffect(() => {
+    wbTarget.current = null;
+    if (pickingRef.current) setPicking(false);
+  }, [current]);
 
   const showOverview = useCallback((f: Frame) => {
     if (autoPending.current) {
@@ -5600,6 +5674,7 @@ export default function App() {
   const closePhoto = async (confirmSave = false) => {
     const s = session.current;
     if (!s) return;
+    wbTarget.current = null;
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
     session.current = null;
@@ -6334,6 +6409,9 @@ export default function App() {
     const alreadyOpen = (path: string, id: number | null) =>
       !!session.current && cur?.path === path && (id === null || cur.imgid === id);
     if (!remote && !reload && alreadyOpen(path, originalId(path))) return true;
+    // A refinement belongs to the photo and gesture that started it. It must
+    // not continue into another open, even when that open later fails.
+    wbTarget.current = null;
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
@@ -6547,6 +6625,7 @@ export default function App() {
       };
       if (reload && pasteUndoSession.current) s.inheritUndo(pasteUndoSession.current);
       const prevSession = session.current;
+      wbTarget.current = null;
       session.current = s;
       if (moduleAreaPick.current) {
         setWbPicking(false);
@@ -6777,6 +6856,9 @@ export default function App() {
     ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
+    // A newer edit wins: invalidate the earlier pick's remaining rounds before
+    // this edit changes values or Undo grouping, including quiet automatic rounds.
+    if (wbTarget.current && !wbRefinementWrite.current) wbTarget.current = null;
     const s = session.current;
     if (!s || holdRecord.current) return;
     // what Immage gave a new photo stays its unedited state; this is the
@@ -6796,6 +6878,8 @@ export default function App() {
   };
   // jump to a recorded state: only what differs is sent
   const restore = (target: Snap) => {
+    // Undo/redo replaces the values a refinement would refine from.
+    wbTarget.current = null;
     const s = session.current;
     if (!s) return;
     const entries = Object.entries(target.values).filter(([id, v]) => s.values[id] !== v);
@@ -7247,6 +7331,7 @@ export default function App() {
     if (!session.current || pastingRef.current) return;
     const u = undo.current, from = back ? u.past : u.future, to = back ? u.future : u.past;
     if (!from.length) return;
+    wbTarget.current = null;
     leaveBefore();
     for (let k = 0; k < steps && from.length; k++) {
       const s: Session | null = session.current;
@@ -8587,20 +8672,16 @@ export default function App() {
   const wantBwColor = wantProbe && bwMode && openPanels.has("bw");
   const probeAt = useRef<{ x: number; y: number } | null>(null);
   const probeRaf = useRef(0);
-  const basePixels = useRef<{ tick: number; img: ImageData } | null>(null);
   const bwColor = useRef<{ frame: Frame | null; stale: boolean; busy: boolean; timer: number }>(
     { frame: null, stale: true, busy: false, timer: 0 });
   useEffect(() => { bwColor.current.stale = true; }, [values]);
   useEffect(() => { bwColor.current.frame = null; }, [current]);
   useEffect(() => { if (!wantProbe) { probeAt.current = null; setProbe(null); } }, [wantProbe]);
   const readProbe = (clientX: number, clientY: number) => {
-    const bc = baseCanvas.current;
-    if (!bc || !bc.width || !full.current || !viewZ.current) { setProbe(null); return; }
+    const img = baseImage();
+    if (!img || !full.current || !viewZ.current) { setProbe(null); return; }
     const { sx, sy } = paneXY(clientX, clientY);
     const { ix, iy } = imageAt(sx, sy);
-    if (basePixels.current?.tick !== baseTick || basePixels.current.img.width !== bc.width)
-      basePixels.current = { tick: baseTick, img: bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height) };
-    const img = basePixels.current.img;
     const rgb = pixelAt(img.data, img.width, img.height, ix, iy);
     if (!rgb) { setProbe(null); return; }
     let orig: RGB | null = null;
@@ -8685,12 +8766,36 @@ export default function App() {
     if (onB && !candGeom.current) return false;
     e.stopPropagation();
     e.preventDefault();
+    if (pickingRef.current) clearWbPointer();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, cx: center.current.x, cy: center.current.y, moved: false, space: true,
                      ...compareDrag(e, onB) };
     setSpaceDragging(true);
     return true;
   };
+  // A persistent WB picker ends on a press outside the photo. A press in the
+  // viewer's gray margin only dismisses it, rather than also zooming or
+  // straightening; a press on an outside panel keeps its normal action.
+  useEffect(() => {
+    if (!picking) return;
+    const outside = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-wb-picker]") || target?.closest?.(".cand-pane")) return;
+      const v = viewer.current;
+      if (!v || !v.contains(target)) { setPicking(false); return; }
+      const dismiss = () => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPicking(false);
+      };
+      if (!full.current || !viewZ.current) { dismiss(); return; }
+      const { sx, sy } = paneXY(e.clientX, e.clientY);
+      const { ix, iy } = imageAt(sx, sy);
+      if (ix < 0 || ix > 1 || iy < 0 || iy > 1) dismiss();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [picking]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
     if (!current || croppingRef.current || !viewZ.current) return;
@@ -8721,9 +8826,11 @@ export default function App() {
       return;
     }
     if (pickingRef.current) {
+      if (e.button === 2) { setPicking(false); return; }
+      if (e.button !== 0) return;
       const { sx, sy } = paneXY(e.clientX, e.clientY);
       const { ix, iy } = imageAt(sx, sy);
-      if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1) { setPicking(false); void startWB({ ix, iy }); }
+      if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1) void startWB({ ix, iy });
       return;
     }
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -8733,6 +8840,7 @@ export default function App() {
   };
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     moveProbe(e);
+    moveWbPointer(e);
     if (wbDrag.current) {
       const v = viewer.current!.getBoundingClientRect(), d = wbDrag.current;
       setWbBox({ left: Math.min(d.x, e.clientX) - v.left, top: Math.min(d.y, e.clientY) - v.top,
@@ -9289,7 +9397,7 @@ export default function App() {
       "before-after": () => { if (!croppingRef.current) cycleBaModeRef.current(); },
       "compare": () => { if (!croppingRef.current) toggleCompareRef.current(); },
       "wb-picker": () => {
-        if (session.current) setPicking(!pickingRef.current);
+        if (session.current && !gridRef.current) setPicking(!pickingRef.current);
       },
       "next-scope": () => {
         if (!session.current) return;
@@ -9445,8 +9553,9 @@ export default function App() {
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
       if (pickingRef.current && e.key === "Escape") { setPicking(false); return; }
       if (hslPickRef.current && e.key === "Escape") { setHslPick(null); return; }
-      // W picks white balance from the image, as in Lightroom
-      if ((e.key === "w" || e.key === "W") && session.current) {
+      // W picks white balance from the image, as in Lightroom. Match the
+      // physical key so non-Latin layouts keep the shortcut.
+      if (e.code === "KeyW" && session.current) {
         run("wb-picker");
         return;
       }
@@ -10722,14 +10831,22 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
               }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }} onPointerLeave={leaveProbe}>
+              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }}
+              onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
+          {wbPointer && picking && !spaceHeld && !spaceDragging && (
+            <div className={`wb-pointer${wbPointer.flipX ? " flip-x" : ""}${wbPointer.flipY ? " flip-y" : ""}`}
+                 style={{ insetInlineStart: wbPointer.x, insetBlockStart: wbPointer.y }} aria-hidden="true">
+              <PipetteIcon />
+              {wbPointer.temp !== null && <span>{t("fields.wb.pointerTemperature", { temperature: formatNumber(wbPointer.temp, { maximumFractionDigits: 0 }) })}</span>}
+            </div>
+          )}
           {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
           {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}

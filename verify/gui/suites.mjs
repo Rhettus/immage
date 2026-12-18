@@ -484,6 +484,12 @@ export const cases = {
     limitation: 'Use a color fixture with saturation in the center of the photo.',
   },
   'exposure-area-mapping': { scope: 'Correct exposure by picking a photo area, undo, measure lightness without changing exposure, and check automatic exposure readout on RAW.', liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW, workspace 1 restored. Passed in run 2026-12-18T01-32-46.185Z_56c0bd7a_c74532a9.' },
+  'wb-picker': {
+    scope: 'Simple and Negative WB: repeated picks stay armed, live approximate Kelvin and pipette overlay follow the pointer, button/W/Escape/margin/outside-panel dismissal, and one Undo step per pick',
+    fixture: 'color JPEG; run again with --fixture negative for the Negative WB branch', liveValidated: true,
+    verification: 'Linux ARM64, system WebKitGTK, 1706×911 viewport, workspace 1 restored. Simple JPEG passed in run 2026-12-18T19-31-37.677Z_41b22dae_c18fae1f; synthetic Negative TIFF passed the same full assertions in run 2026-12-18T19-35-15.900Z_41b22dae_659e3110.',
+    limitation: 'Checks the DOM overlay and computed cursor. Right-click dismissal is code-reviewed but not driven because WebKitWebDriver disturbs subsequent pointer input. Native cursor appearance remains a manual cross-platform check.',
+  },
   'agx-diagnostics': { liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW, 1706×911 viewport, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.', scope: 'AgX graph refresh, Read exposure, primaries configurations, Set from above and Undo.', limitation: 'Requires a RAW fixture.' },
   'filmic-base-levels': {
     liveValidated: true,

@@ -1696,7 +1696,24 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .wb-tools .tool.on { background: var(--inset); color: var(--accent); }
 .wb-tools .wb-label { color: var(--text-2); font-size: var(--fs-small); }
 .wb-tools select { flex: 1; }
-.viewer.picking, .viewer.picking canvas { cursor: crosshair; }
+.viewer.picking:not(.wb-picking), .viewer.picking:not(.wb-picking) canvas { cursor: crosshair; }
+/* Simple and Negative WB draw their own pipette over the photo. Elsewhere in
+   the viewer the usual zoom/pan cursor remains, including outside the image. */
+.viewer.wb-picking.zoom-fit { cursor: zoom-in; }
+.viewer.wb-picking.zoom-in { cursor: grab; }
+/* Until the first hover creates the overlay, keep a visible fallback cursor. */
+.viewer.wb-picking canvas.layer { cursor: crosshair; }
+.viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
+.viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
+.viewer.space-pan .wb-pointer { display: none; }
+.wb-pointer { position: absolute; z-index: 7; width: 0; height: 0; pointer-events: none; }
+.wb-pointer .icon { position: absolute; inset-inline-start: -3px; inset-block-start: -21px; width: 20px; height: 20px;
+  color: var(--accent); filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 1px 2px rgb(0 0 0 / 70%)); }
+.wb-pointer span { position: absolute; inset-inline-start: 12px; inset-block-start: 4px; padding: 2px 5px;
+  border-radius: 4px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text);
+  font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-pointer.flip-x span { inset-inline-start: auto; inset-inline-end: 12px; }
+.wb-pointer.flip-y span { inset-block-start: auto; inset-block-end: 4px; }
 .wb-area-box { position: absolute; z-index: 5; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); pointer-events: none; }
 /* Preferences' Neutral Gray canvas: 18% gray, sRGB 118 */
 .viewer.canvas-gray { background: #767676; }

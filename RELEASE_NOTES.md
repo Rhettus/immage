@@ -7,6 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **White Balance:** The eyedropper stays active for repeated picks, shows an
+  approximate temperature beside the pointer, and uses a pipette pointer.
+  Click the picker again, click outside the photo, or press Esc to stop.
+  Thanks to @cjoliprsf (#152).
 - **Base curve:** Shape the tonal response by adding, moving and removing
   curve points, and choose the interpolation method in Advanced mode.
 - **Import:** A new **Also copy to a backup folder** option under

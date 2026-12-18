@@ -157,8 +157,12 @@ for **B&W Mix**.
   again on top of it. For darktable's usual setup, choose Camera reference or
   check Prepare data for color calibration in the Advanced white balance card,
   or turn color calibration on.
-- The eyedropper (W) picks a neutral spot: click something that should be
-  gray. It refuses a clipped or black spot. Esc cancels.
+- The eyedropper (W) stays active for repeated picks: click something that
+  should be gray, see the result, then try another spot. An approximate
+  temperature follows the pointer, and the pointer becomes a pipette over the
+  photo. It refuses a clipped or black spot. If you change another setting while
+  a pick is still settling, the newer setting wins and the pick stops settling.
+  Click the eyedropper again, click outside the photo, or press Esc to stop.
 - The **WB** menu has **As Shot**, **Auto**, **Daylight**, **Cloudy**,
   **Shade**, **Tungsten**, **Fluorescent** and **Flash**.
 - **Auto** judges the light by the brightest unclipped parts of the photo.

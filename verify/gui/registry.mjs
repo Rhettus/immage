@@ -35,7 +35,7 @@ import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
 import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo } from './specs/crop.mjs';
-import { rangeContract,choiceContract } from './specs/ranges.mjs';
+import { rangeContract,choiceContract,wbPicker } from './specs/ranges.mjs';
 import * as workflows from './specs/workflows.mjs';
 import * as dialogs from './specs/dialogs.mjs';
 import * as regressions from './specs/regressions.mjs';
@@ -306,6 +306,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'filmic-base-levels': filmicBaseLevels,
   'agx-diagnostics': agxDiagnostics,
   'exposure-area-mapping': exposureAreaMapping,
+  'wb-picker': wbPicker,
   'color-harmonizer': colorHarmonizer,
   'graduated-density': graduatedDensity,
   'vignette': vignetteOverlay,

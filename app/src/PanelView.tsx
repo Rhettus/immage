@@ -59,7 +59,7 @@ export function WBTools({ values, asShot, picking, disabled, negative, onPick, o
   return (
     <div className="wb-tools">
       <button className={`tool${picking ? " on" : ""}`} disabled={disabled} onClick={onPick}
-              title={t("fields.wb.pickHint")}><PipetteIcon /></button>
+              data-wb-picker aria-pressed={picking} title={t("fields.wb.pickHint")}><PipetteIcon /></button>
       <span className="wb-label">{t("fields.wb.short")}</span>
       <select value={negative ? "Custom" : current} disabled={disabled}
               onChange={(e) => {

@@ -88,3 +88,17 @@ test('the absolute tint limit defaults to Basic\'s +-150', () => {
   const rgb = [0.3, 0.6, 0.3];
   assert.ok(Math.abs(W.neutralize(wb, rgb).tint) <= 150);
 });
+
+test('the live picker preview uses the same Basic and Negative math as a pick', () => {
+  const basic = { temp: 6500, tint: 0 };
+  const negative = { temp: 0, tint: 0 };
+  const rgb = [0.62, 0.5, 0.4];
+  assert.deepEqual(W.previewWB(basic, rgb), W.neutralize(basic, rgb));
+  assert.deepEqual(W.previewWB(negative, rgb, true), W.neutralizeNegative(negative, rgb));
+  const local = W.neutralizeNegative(negative, rgb);
+  const [x, y] = W.localIlluminant(local.temp, local.tint);
+  assert.equal(W.previewTemperature(negative, rgb, true), W.readWB({ illuminant: W.ILLUMINANT_CUSTOM, x, y }).temp);
+  assert.equal(W.previewTemperature(basic, rgb), W.neutralize(basic, rgb).temp);
+  assert.equal(W.previewWB(basic, null), null);
+  assert.equal(W.previewWB(basic, [0.01, 0.01, 0.01]), null);
+});

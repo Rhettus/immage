@@ -1597,6 +1597,7 @@ AUDIT_ORGANISMS = [
     ('c-advanced','Advanced module stack','The ten group cards, search row, Module order tool, and empty group are seen in capture 56. Module cards, Add module, and search results are source only. The keyboard-operable folds are recommended. Use the Module Order dialog to reorder the pipe.',advanced()),
 ]
 PATTERN_EXAMPLES = [
+    ('White Balance picker pointer','<div style="position:relative;min-height:72px;border-radius:6px;background:var(--graph-bg)"><div class="wb-pointer" style="inset-inline-start:96px;inset-block-start:36px"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/><path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></svg><span>≈ 5,500 K</span></div></div>'),
     ('Viewer error strip','<div class="viewer-error" role="status"><strong>Preview unavailable</strong><span>Immage couldn’t open this photo.</span></div>'),
     ('Thumbnail loading progress','<div class="thumb-progress"><label for="loading-thumbs">Loading thumbnails · 12 of 30</label><progress id="loading-thumbs" value="12" max="30">40%</progress></div>'),
     ('Tour spotlight and callouts','<p>Follow the <a href="#c-banner">seven-step tour</a>. Steps 4 and 6 show handwritten callouts and arrows.</p>'),

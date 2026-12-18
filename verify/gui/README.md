@@ -48,6 +48,13 @@ three color tabs, including switching modes and closing the preview.
 Run `--case exposure-area-mapping` to check area correction, undo, measurement
 and the automatic exposure readout on a RAW fixture.
 
+Run `--case wb-picker` with a color JPEG, then again with `--fixture negative`
+for Negative WB. Both branches check repeated picks, the approximate live
+Kelvin readout, fallback and pipette cursors, Undo/redo, and button, W, Escape,
+viewer-margin and outside-tool dismissal. Right-click is not driven because
+WebKitWebDriver disturbs subsequent pointer input; native cursor appearance
+remains a manual check.
+
 Run `--case filmic-base-levels` with a fresh color RAW to exercise the Base
 curve, Filmic RGB graph views, nonoverlapping range labels, scene pickers and
 reconstruction mask, and RGB levels pickers and Auto levels.

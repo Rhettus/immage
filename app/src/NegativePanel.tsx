@@ -213,7 +213,7 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
             <button className="btn small" disabled={off || !converted} title={t("fields.negative.wbAutoHint")}
                     onClick={onWbAuto}><WandSparkles size={13} strokeWidth={1.8} />{t("fields.negative.wbAuto")}</button>
             <button className={`tool${wbPicking ? " on" : ""}`} disabled={off || !converted}
-                    title={t("fields.negative.wbPickHint")} onClick={onWbPick}>
+                    data-wb-picker aria-pressed={wbPicking} title={t("fields.negative.wbPickHint")} onClick={onWbPick}>
               <Pipette size={14} strokeWidth={1.8} /></button>
           </div>
           <div className="neg-sub">{t("fields.negative.tone")}</div>

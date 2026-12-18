@@ -270,3 +270,21 @@ export function neutralizeNegative(local: WB, rgb: [number, number, number]): WB
   const hold = (v: number) => Math.round(Math.min(NEGATIVE_WB_RANGE, Math.max(-NEGATIVE_WB_RANGE, v)));
   return { temp: hold(r.temp), tint: hold(r.tint) };
 }
+
+// the Temp/Tint a spot would start from, for the picker and its live readout.
+// Later refinement renders can still move the result, so the readout is an
+// estimate rather than a promise of the final settled value.
+export function previewWB(current: WB, rgb: [number, number, number] | null, negative = false): WB | null {
+  if (!rgb) return null;
+  return negative ? neutralizeNegative(current, rgb) : neutralize(current, rgb);
+}
+
+// The Negative sliders are D50-relative, not Kelvin. Convert their preview
+// back through the illuminant before showing a temperature beside the pointer.
+export function previewTemperature(current: WB, rgb: [number, number, number] | null, negative = false): number | null {
+  const next = previewWB(current, rgb, negative);
+  if (!next) return null;
+  if (!negative) return next.temp;
+  const [x, y] = localIlluminant(next.temp, next.tint);
+  return readWB({ illuminant: ILLUMINANT_CUSTOM, x, y }).temp;
+}

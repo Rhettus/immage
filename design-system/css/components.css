@@ -711,6 +711,15 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .help-example summary { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
 .help-popover { max-width: 270px; margin-top: 6px; padding: 9px 12px; border: 1px solid var(--border); background: var(--card); border-radius: 8px; box-shadow: var(--shadow-tip); }
 .help-popover p { margin: 4px 0; }
+/* White Balance pointer (production .wb-pointer): pipette and approximate Kelvin */
+.viewer.wb-picking canvas.layer { cursor: crosshair; }
+.viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
+.viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
+.wb-pointer { position: absolute; z-index: 7; width: 0; height: 0; pointer-events: none; }
+.wb-pointer .icon { position: absolute; inset-inline-start: -3px; inset-block-start: -21px; width: 20px; height: 20px; color: var(--accent); filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 1px 2px rgb(0 0 0 / 70%)); }
+.wb-pointer span { position: absolute; inset-inline-start: 12px; inset-block-start: 4px; padding: 2px 5px; border-radius: 4px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-pointer.flip-x span { inset-inline-start: auto; inset-inline-end: 12px; }
+.wb-pointer.flip-y span { inset-block-start: auto; inset-block-end: 4px; }
 .viewer-error, .thumb-progress { display: flex; flex-wrap: wrap; gap: 8px; padding: 7px 10px; background: var(--window); color: var(--text-2); border-radius: 6px; }
 .viewer-error { border-inline-start: 3px solid var(--error); }
 .thumb-progress progress { accent-color: var(--accent); }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { inspect, click, reveal, rangeSelector, openTool } from '../support/controls.mjs';
+import { inspect, click, reveal, rangeSelector, openTool, undoRedo } from '../support/controls.mjs';
 import { Blocked, panel, expandSections, textButton, choose, openStep } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
@@ -417,5 +417,132 @@ async function choiceBody(t, definition) {
         await settledPhoto(t);
       }
     }
+  }
+}
+
+// Issue #152: Simple and Negative WB stay armed for repeated picks, show a
+// live approximate Kelvin readout and draw their own pipette over the photo.
+const wbState = (t, button) => t.driver.observe((selector) => {
+  const pointer = document.querySelector('.wb-pointer');
+  const canvas = document.querySelector('main.viewer canvas.layer.sharp');
+  const picker = document.querySelector(selector);
+  return {
+    active: picker?.getAttribute('aria-pressed') === 'true',
+    viewer: !!document.querySelector('main.viewer.wb-picking'),
+    pointer: !!pointer,
+    icon: !!pointer?.querySelector('svg.icon'),
+    text: pointer?.querySelector('span')?.textContent ?? null,
+    cursor: canvas ? getComputedStyle(canvas).cursor : null,
+  };
+}, button);
+
+const wbWait = (t, button, on) => until(async () => {
+  const state = await wbState(t, button);
+  return state.active === on && state.viewer === on && (on || !state.pointer);
+}, `WB picker ${on ? 'armed' : 'disarmed'}`);
+
+async function wbPoint(t, fx, fy) {
+  const canvas = await reveal(t, 'main.viewer canvas.layer.sharp');
+  return { x: canvas.bounds.x + canvas.bounds.width * fx, y: canvas.bounds.y + canvas.bounds.height * fy };
+}
+
+async function exerciseWbPicker(t, button) {
+  const baseline = await settledPhoto(t);
+  await click(t, button);
+  await wbWait(t, button, true);
+  assert.equal((await wbState(t, button)).cursor, 'crosshair',
+    'the canvas keeps a visible fallback cursor before the first hover');
+  const a = await wbPoint(t, .18, .18), b = await wbPoint(t, .18, .82);
+
+  await t.driver.move(a.x, a.y);
+  const firstRead = await until(async () => {
+    const state = await wbState(t, button);
+    return state.pointer && state.icon && state.cursor === 'none' && state.text?.includes('K') && state;
+  }, 'WB pipette and live temperature over the first spot');
+  await t.driver.move(b.x, b.y);
+  const secondRead = await until(async () => {
+    const state = await wbState(t, button);
+    return state.text && state.text !== firstRead.text && state;
+  }, 'WB live temperature follows the pointer to a different spot');
+  t.measure({ name: 'wb-live-readout', first: firstRead.text, second: secondRead.text });
+  await t.evidence('wb-live-readout');
+
+  await t.driver.point(a.x, a.y);
+  const first = await settledPhoto(t, (photo) => photo.hash !== baseline.hash);
+  await wbWait(t, button, true);
+  await t.driver.move(b.x, b.y);
+  await t.driver.point(b.x, b.y);
+  const second = await settledPhoto(t, (photo) => photo.hash !== first.hash && photo.hash !== baseline.hash);
+  await wbWait(t, button, true);
+  t.measure({ name: 'wb-repeated-picks', baseline: baseline.hash, first: first.hash, second: second.hash });
+  await t.evidence('wb-repeated-picks');
+
+  {
+    // Each pick is one Undo step; its refinement rounds must not reapply it.
+    await undoRedo(t, 'undo');
+    await settledPhoto(t, (photo) => photo.hash === first.hash);
+    await wbWait(t, button, true);
+    await undoRedo(t, 'undo');
+    await settledPhoto(t, (photo) => photo.hash === baseline.hash);
+    await undoRedo(t, 'redo');
+    await settledPhoto(t, (photo) => photo.hash === first.hash);
+    await undoRedo(t, 'redo');
+    await settledPhoto(t, (photo) => photo.hash === second.hash);
+    await t.evidence('wb-pick-undo-redo');
+
+    await click(t, button);
+    await wbWait(t, button, false);
+    await t.driver.keys('w');
+    await wbWait(t, button, true);
+    await t.driver.keys('\uE00C');
+    await wbWait(t, button, false);
+
+    // A margin press dismisses only the picker: it must not zoom the photo.
+    await click(t, button);
+    await wbWait(t, button, true);
+    const margin = await t.driver.observe(() => {
+      const viewer = document.querySelector('main.viewer').getBoundingClientRect();
+      const canvas = document.querySelector('main.viewer canvas.layer.sharp').getBoundingClientRect();
+      return [
+        { x: viewer.left + 4, y: viewer.top + 4 }, { x: viewer.right - 4, y: viewer.top + 4 },
+        { x: viewer.left + 4, y: viewer.bottom - 4 }, { x: viewer.right - 4, y: viewer.bottom - 4 },
+      ].find((p) => p.x < canvas.left || p.x > canvas.right || p.y < canvas.top || p.y > canvas.bottom) ?? null;
+    });
+    assert(margin, 'the fitted photo has a viewer margin for the outside-click check');
+    const zoomBefore = await t.driver.observe(() => document.querySelector('main.viewer').classList.contains('zoom-fit'));
+    await t.driver.point(margin.x, margin.y);
+    await wbWait(t, button, false);
+    await settledPhoto(t, (photo) => photo.hash === second.hash);
+    assert.equal(await t.driver.observe(() => document.querySelector('main.viewer').classList.contains('zoom-fit')), zoomBefore,
+      'dismissing in the margin leaves zoom unchanged');
+    await t.evidence('wb-margin-dismiss');
+
+    // An outside tool keeps its normal action while it dismisses the picker.
+    await click(t, button);
+    await wbWait(t, button, true);
+    await openTool(t, 'presets');
+    await wbWait(t, button, false);
+    await t.evidence('wb-outside-panel-dismiss');
+  }
+}
+
+export async function wbPicker(t) {
+  const negative = t.fixture.name === 'negative';
+  try {
+    let button;
+    if (negative) {
+      const { prepareNegative } = await import('./workflows.mjs');
+      await prepareNegative(t);
+      await openStep(t, '.negative', 'adjust');
+      button = '.negative [data-wb-picker]';
+    } else {
+      await openTool(t, 'adjust');
+      const basic = await panel(t, 'basic');
+      await expandSections(t, basic);
+      button = `${basic} [data-wb-picker]`;
+    }
+    await exerciseWbPicker(t, button);
+  } finally {
+    await t.driver.keys('\uE00C').catch(() => {});
   }
 }
