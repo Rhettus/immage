@@ -177,6 +177,10 @@ Bug fixes
   **grid view**) or pressing **G** while **Crop** is open now discards any
   unapplied crop and opens Library view instead of doing nothing. Thanks to
   @cjoliprsf (#144).
+- **Library view:** Multi-selected thumbnails in the grid and filmstrip now
+  keep a clear tinted highlight background across all themes, and the active
+  photo keeps its full highlight when part of a multi-selection. Thanks to
+  @cjoliprsf (#143).
 - **Crop & Geometry:** Selecting **Crop & Geometry** in the tool rail, pressing
   **R**, or choosing **Photo › Crop & Geometry** now works from Library view by
   opening the selected or active photo directly in the crop tool, while still

@@ -396,10 +396,10 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .thumb-image { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 10px; }
 .thumb-image .pic { width: 100%; height: 100%; border-radius: 1px; background: linear-gradient(160deg, #6d7da0 0%, #c9a46a 45%, #3b2f22 55%, #1a1612 100%); }
 .thumb-image .pic.b { background: linear-gradient(170deg, #b8c6cf 0%, #e7ecee 40%, #8a9a7a 60%, #b56a9a 100%); }
+.thumb.selected { background: color-mix(in srgb, var(--track, #2e2e2e) 70%, var(--ui-panel-1c1c1c, #1c1c1c)); box-shadow: inset 0 0 0 1px var(--ui-border-4a4a4a, #4a4a4a); }
+.thumb.selected .thumb-image .pic { outline: 1px solid var(--ui-focus-9a9a9a, #9a9a9a); outline-offset: 1px; }
 .thumb.active { background: var(--track, #2e2e2e); }
 .thumb.active .thumb-image .pic { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
-.thumb.selected { background: var(--ui-inset-282828, #282828); box-shadow: inset 0 0 0 1px var(--ui-border-4a4a4a, #4a4a4a); }
-.thumb.selected .thumb-image .pic { outline: 1px solid var(--ui-focus-9a9a9a, #9a9a9a); outline-offset: 1px; }
 .thumb.rejected .thumb-image .pic { opacity: 0.35; }
 .thumb .placeholder { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 2px; background: var(--inset, #262626); color: var(--ui-text-3-4a4a4a, #4a4a4a); animation: thumb-wait 1.6s ease-in-out infinite; }
 @keyframes thumb-wait { 50% { color: var(--ui-text-3-5e5e5e, #5e5e5e); } }

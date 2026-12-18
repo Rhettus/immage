@@ -760,10 +760,10 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
   cursor: pointer;
 }
 .thumb:hover { background: var(--ui-inset-242424, #242424); }
-.thumb.active { background: var(--track, #2e2e2e); }
 /* selected along with the open photo, for ratings */
-.thumb.selected { background: var(--ui-inset-282828, #282828); box-shadow: inset 0 0 0 1px var(--ui-border-4a4a4a, #4a4a4a); }
+.thumb.selected { background: color-mix(in srgb, var(--track, #2e2e2e) 70%, var(--ui-panel-1c1c1c, #1c1c1c)); box-shadow: inset 0 0 0 1px var(--ui-border-4a4a4a, #4a4a4a); }
 .thumb.selected .thumb-image canvas { outline: 1px solid var(--ui-focus-9a9a9a, #9a9a9a); outline-offset: 1px; }
+.thumb.active { background: var(--track, #2e2e2e); }
 .thumb-head, .thumb-foot {
   flex: none; display: flex; align-items: center; gap: 6px; height: 18px; padding: 0 7px;
   font-size: var(--fs-micro); line-height: 1;
