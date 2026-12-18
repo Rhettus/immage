@@ -21,6 +21,11 @@ Improvements
   write; some Linux builds cannot write HEIF, or only at 8 bit.
 - **RGB levels:** Pick black, gray and white points on the photo, or set
   levels automatically from the whole photo or a selected area.
+- **Color harmonizer:** Adjust anchor and custom hues on the RYB wheel, pick
+  hues directly from the photo, preview harmony swatches, and run **Auto
+  detect** to fit a harmony rule to the photo.
+- **Graduated density:** Drag the gradient line and rotation handles directly
+  on the photo, and pick tint hue and saturation from the photo.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

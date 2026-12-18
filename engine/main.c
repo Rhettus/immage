@@ -1544,6 +1544,44 @@ static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err
   return target && _read_picker_area(req, area, err) && masks_monochrome_pick(target, area, b, err);
 }
 
+static gboolean _cmd_colorharmonizer_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorharmonizer", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_colorharmonizer_pick(target, area, b, err);
+}
+
+static gboolean _cmd_colorharmonizer_auto(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorharmonizer", err);
+  return target && masks_colorharmonizer_auto(target, b, err);
+}
+
+static gboolean _cmd_graduatednd_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "graduatednd", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_graduatednd_pick(target, area, b, err);
+}
+
+static gboolean _cmd_graduatednd_points(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "graduatednd", err);
+  if(!target) return FALSE;
+  const gboolean to_grad = !g_strcmp0(json_object_get_string_member_with_default(req, "mode", "from_grad"), "to_grad");
+  if(to_grad)
+  {
+    const float xa = (float)json_object_get_double_member_with_default(req, "xa", 0.1);
+    const float ya = (float)json_object_get_double_member_with_default(req, "ya", 0.5);
+    const float xb = (float)json_object_get_double_member_with_default(req, "xb", 0.9);
+    const float yb = (float)json_object_get_double_member_with_default(req, "yb", 0.5);
+    return masks_graduatednd_points(target, TRUE, xa, ya, xb, yb, b, err);
+  }
+  const float rotation = (float)json_object_get_double_member_with_default(req, "rotation", 0.0);
+  const float offset = (float)json_object_get_double_member_with_default(req, "offset", 50.0);
+  return masks_graduatednd_points(target, FALSE, rotation, offset, 0.0f, 0.0f, b, err);
+}
+
 static gboolean _cmd_upright(JsonObject *req, JsonBuilder *b, char **err)
 {
   JsonArray *guides = json_object_has_member(req, "guides")
@@ -1883,6 +1921,10 @@ static const eng_cmd_t _commands[] =
   { "colorequal_hue_pick", _cmd_colorequal_hue_pick, _CMD_NEEDS_OPEN },
   { "colorbalance_pick", _cmd_colorbalance_pick, _CMD_NEEDS_OPEN },
   { "colorequal_white_pick", _cmd_colorequal_white_pick, _CMD_NEEDS_OPEN },
+  { "colorharmonizer_pick", _cmd_colorharmonizer_pick, _CMD_NEEDS_OPEN },
+  { "colorharmonizer_auto", _cmd_colorharmonizer_auto, _CMD_NEEDS_OPEN },
+  { "graduatednd_pick", _cmd_graduatednd_pick, _CMD_NEEDS_OPEN },
+  { "graduatednd_points", _cmd_graduatednd_points, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },
   { "profilegamma_auto", _cmd_profilegamma_auto, _CMD_NEEDS_OPEN },
   { "profilegamma_pick", _cmd_profilegamma_pick, _CMD_NEEDS_OPEN },

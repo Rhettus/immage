@@ -16,6 +16,7 @@ import type { Session } from "./session";
 import type { Control, Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
+import { getHarmonyNodes, rybHueTrack, rybToUcs, ucsHueToCss, ucsToRyb } from "./colorharmonizer";
 import { ColorWheel } from "./ColorWheel";
 import { ModuleCurves } from "./ModuleCurves";
 import { ModuleLevels } from "./ModuleLevels";
@@ -635,14 +636,14 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
     return { ...base, kind: "choice", min: 0, max: Math.max(...options.map(([, v]) => v)), step: 1,
              options, inline: options.length > 3, menu: options.length > 3 };
   }
-  return { ...base, kind: "slider" };
+  return { ...base, kind: "slider", ...(l.track ? { track: l.track } : {}) };
 }
 
 // `siblings` is how many instances of the module the group shows, `index`
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -709,6 +710,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   readColorBalanceMask?: ReadColorBalanceMask;
   colorBalanceRevision?: number;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
+  onHarmonizerAuto?: () => Promise<{ rule: number; anchor_hue: number } | null>;
+  onHarmonizerPick?: (field: string) => void;
+  onGraduatedndPick?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
   // folded unless edited or just added; the user's own fold wins after that
@@ -718,6 +723,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const ended = useRef(false);
   const open = (folds ? folds.open : fold) ?? (folds?.closed ? false : edited);
   const setOpen = (v: boolean, alt = false) => { if (folds) folds.onFold(v, alt); else setFold(v); };
+  const openCb = useRef(onOpenChange);
+  openCb.current = onOpenChange;
+  useEffect(() => {
+    openCb.current?.(open);
+    return () => { openCb.current?.(false); };
+  }, [open]);
   const [exposureInfo, setExposureInfo] = useState<{ photo: typeof photo; info: ExposureInfoReply } | null>(null);
   const [exposureTarget, setExposureTarget] = useState(lastExposureTarget);
   const changeExposureTarget = (value: number) => {
@@ -1085,6 +1096,99 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       {tr("darktable.pick.color.from.image.c2b9529ae8")}
                     </button>
                   )}
+                  {layout.op === "graduatednd" && l.path === "hue" && onGraduatedndPick && (
+                    <button type="button" className="btn" data-control-id="adv:pick-graduatednd-hue"
+                            disabled={!state.enabled} onClick={onGraduatedndPick}>
+                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    </button>
+                  )}
+                  {layout.op === "colorharmonizer" && l.path === "rule" && (() => {
+                    const rule = Math.round(state.params.rule ?? 3);
+                    const anchorUcs = state.params.anchor_hue ?? 0.1;
+                    const customHues = [0, 1, 2, 3].map((k) => state.params[`custom_hue[${k}]`] ?? k * 0.25);
+                    const numCustom = Math.min(4, Math.max(2, Math.round(state.params.num_custom_nodes ?? 4)));
+                    const nodes = getHarmonyNodes(rule, anchorUcs, customHues, numCustom);
+                    const anchorDeg = +(ucsToRyb(anchorUcs) * 360).toFixed(1);
+                    const track = rybHueTrack();
+                    return (
+                      <div className="ch-controls">
+                        {onHarmonizerAuto && (
+                          <ModuleAutoButton key={instance.name} run={onHarmonizerAuto} disabled={!state.enabled}
+                            id="adv:colorharmonizer-auto" label={tr("advanced.colorharmonizer.autoDetect")}
+                            apply={(res) => onFields({ rule: res.rule, anchor_hue: res.anchor_hue }, false, `colorharmonizer-auto:${performance.now()}`)} />
+                        )}
+                        {rule !== 9 && (
+                          <>
+                            <div className="ch-hue-row">
+                              <Slider
+                                control={{
+                                  id: "adv:anchor_hue", label: tr("advanced.colorharmonizer.anchorHue"),
+                                  kind: "slider", min: 0, max: 360, step: 0.5, track,
+                                  format: (v: number) => `${v.toFixed(1)}°`,
+                                }}
+                                value={anchorDeg}
+                                neutral={+(ucsToRyb(state.defaults.anchor_hue ?? 0.1) * 360).toFixed(1)}
+                                values={state.params}
+                                disabled={fixed && !state.enabled}
+                                onChange={(deg) => onField("anchor_hue", rybToUcs(deg / 360), true)}
+                              />
+                              {onHarmonizerPick && (
+                                <button type="button" className="btn ch-pick-btn" data-control-id="adv:pick-anchor_hue"
+                                        disabled={!state.enabled} onClick={() => onHarmonizerPick("anchor_hue")}
+                                        title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                                        aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                                  <PipetteIcon />
+                                </button>
+                              )}
+                            </div>
+                            <div className="ch-swatches" data-control-id="adv:colorharmonizer-swatches">
+                              {nodes.map((h, idx) => (
+                                <span key={idx} className="ch-swatch" style={{ background: ucsHueToCss(h) }} />
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
+                  {layout.op === "colorharmonizer" && l.path === "num_custom_nodes" && Math.round(state.params.rule ?? 3) === 9 && (() => {
+                    const numCustom = Math.min(4, Math.max(2, Math.round(state.params.num_custom_nodes ?? 4)));
+                    const track = rybHueTrack();
+                    return (
+                      <div className="ch-custom-list">
+                        {Array.from({ length: numCustom }, (_, idx) => {
+                          const path = `custom_hue[${idx}]`;
+                          const ucs = state.params[path] ?? idx * 0.25;
+                          const deg = +(ucsToRyb(ucs) * 360).toFixed(1);
+                          return (
+                            <div key={path} className="ch-custom-row">
+                              <span className="ch-swatch" style={{ background: ucsHueToCss(ucs) }} />
+                              <Slider
+                                control={{
+                                  id: `adv:${path}`, label: tr("advanced.colorharmonizer.customHue", { index: idx + 1 }),
+                                  kind: "slider", min: 0, max: 360, step: 0.5, track,
+                                  format: (v: number) => `${v.toFixed(1)}°`,
+                                }}
+                                value={deg}
+                                neutral={+(ucsToRyb(state.defaults[path] ?? idx * 0.25) * 360).toFixed(1)}
+                                values={state.params}
+                                disabled={fixed && !state.enabled}
+                                onChange={(v) => onField(path, rybToUcs(v / 360), true)}
+                              />
+                              {onHarmonizerPick && (
+                                <button type="button" className="btn ch-pick-btn" data-control-id={`adv:pick-${path}`}
+                                        disabled={!state.enabled} onClick={() => onHarmonizerPick(path)}
+                                        title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                                        aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                                  <PipetteIcon />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                   {open && onAgxReadExposure && l.path === "dynamic_range_scaling" && (
                     <ModuleAutoButton run={onAgxReadExposure} disabled={!state.enabled} id="adv:agx-read-exposure"
                       label={tr("darktable.read.exposure.deb065ee1a")}

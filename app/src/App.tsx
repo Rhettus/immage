@@ -11,7 +11,8 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { GraduatedNdOverlay, type GraduatedNdPoints } from "./GraduatedNdOverlay";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
@@ -2914,9 +2915,28 @@ export default function App() {
   // the vignette's guides, while its panel is open and it does something,
   // and Grain, which shares the panel, was not the last thing changed
   const [grainLast, setGrainLast] = useState(false);
+  const [gndActive, setGndActive] = useState<import("./commands").Instance | null>(null);
+  const [gndPoints, setGndPoints] = useState<GraduatedNdPoints | null>(null);
+  useEffect(() => subscribeActiveGraduatednd(setGndActive), []);
+  const gndState = gndActive && session.current ? session.current.advanced.get(`${gndActive.op}#${gndActive.priority}`) : undefined;
+  const gndRot = gndState?.params.rotation ?? 0;
+  const gndOff = gndState?.params.offset ?? 50;
+  const gndEnabled = !!gndState?.enabled;
+  useEffect(() => {
+    const s = session.current;
+    if (!gndActive || !gndEnabled || !s || !current) { setGndPoints(null); return; }
+    let live = true;
+    void s.graduatedndPoints(gndActive, "from_grad", gndRot, gndOff).then((res) => {
+      if (!live || !res) return;
+      if (typeof res.xa === "number" && typeof res.ya === "number" && typeof res.xb === "number" && typeof res.yb === "number") {
+        setGndPoints({ xa: res.xa, ya: res.ya, xb: res.xb, yb: res.yb });
+      }
+    });
+    return () => { live = false; };
+  }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, gndActive, gndPoints]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -10890,6 +10910,39 @@ export default function App() {
                                  }} />
               </div>
             )}
+            {gndActive && gndPoints && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced" && (() => {
+              const s = session.current!;
+              const st = s.advanced.get(`${gndActive.op}#${gndActive.priority}`);
+              if (!st?.enabled) return null;
+              return (
+                <div className="mask-box" ref={maskBox}>
+                  <GraduatedNdOverlay
+                    width={full.current.w}
+                    height={full.current.h}
+                    rotation={st.params.rotation ?? 0}
+                    offset={st.params.offset ?? 50}
+                    density={st.params.density ?? 1}
+                    hardness={st.params.hardness ?? 0}
+                    points={gndPoints}
+                    onDragPoints={(pts, preserveRotation) => {
+                      void s.graduatedndPoints(gndActive, "to_grad", pts.xa, pts.ya, pts.xb, pts.yb).then((res) => {
+                        if (!res) return;
+                        const edit: Record<string, number> = { offset: res.offset };
+                        if (!preserveRotation) edit.rotation = res.rotation;
+                        s.setFields(gndActive.op, gndActive.priority, edit, true);
+                      });
+                    }}
+                    onCommit={() => {
+                      record([`${gndActive.op}#${gndActive.priority}:placement`], "Graduated density");
+                    }}
+                    onWheelAdjust={(field, val) => {
+                      record([`${gndActive.op}#${gndActive.priority}:${field}`], "Graduated density");
+                      s.setFields(gndActive.op, gndActive.priority, { [field]: val }, true);
+                    }}
+                  />
+                </div>
+              );
+            })()}
           </div>
           {sheet?.fits && (
             <div className="print-align" style={sheet.area}>

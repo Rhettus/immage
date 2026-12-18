@@ -2909,6 +2909,18 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .vig-svg .vig-hit:active { cursor: grabbing; }
 .vig-svg .vig-center .vig-line.under { fill: rgba(0, 0, 0, 0.45); stroke: none; }
 .vig-svg .vig-dot { fill: rgb(var(--guide)); stroke: none; pointer-events: all; cursor: move; }
+/* Graduated density on-photo placement overlay */
+.gnd-svg { pointer-events: all; }
+.gnd-svg .gnd-hit-line { pointer-events: stroke; cursor: move; }
+.gnd-svg .gnd-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.55); pointer-events: all; cursor: grab; }
+.gnd-svg .gnd-handle.hover, .gnd-svg .gnd-handle:active { fill: var(--accent); cursor: grabbing; }
+/* Color harmonizer hue rows and swatches */
+.ch-controls, .ch-custom-list { display: flex; flex-direction: column; gap: 6px; margin-block: 4px; }
+.ch-hue-row, .ch-custom-row { display: flex; align-items: center; gap: 6px; }
+.ch-hue-row > :first-child, .ch-custom-row > .slider-row { flex: 1; min-width: 0; }
+.ch-swatches { display: flex; align-items: center; gap: 6px; padding-block: 2px; }
+.ch-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.25); flex-shrink: 0; }
+.ch-pick-btn { padding: 4px 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* Export: presets on the left, Lightroom's sections, the preview */
 .modal.export { width: min(1240px, calc(100vw - 32px)); height: min(840px, calc(100vh - 48px)); max-height: none; }
 .modal.export .modal-head { padding-bottom: 12px; border-bottom: 1px solid var(--inset, #262626); }

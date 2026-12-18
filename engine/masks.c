@@ -22,6 +22,8 @@
 #include "engine.h"
 #include "common/rgb_norms.h"
 #include "common/math.h"
+#include "common/color_harmony.h"
+#include "common/color_ryb.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
 static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
@@ -5059,6 +5061,387 @@ gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], Jso
   masks_add_num(b, "a", a);
   masks_add_num(b, "b", chroma_b);
   masks_add_num(b, "size", size);
+  return TRUE;
+}
+
+// --- Color harmonizer: RYB/UCS LUTs, hue picker, and auto-detect (matches colorharmonizer.c) ---
+#define _CH_LUT_SIZE 720
+static gboolean _ch_luts_ready = FALSE;
+static float _ch_ucs_to_ryb[_CH_LUT_SIZE];
+static float _ch_ryb_to_ucs[_CH_LUT_SIZE];
+
+static float _ch_hue_dist(float a, float b)
+{
+  float d = fabsf(a - b);
+  return d > 0.5f ? 1.0f - d : d;
+}
+
+static float _ch_hue_lerp(float a, float b, float t)
+{
+  float d = b - a;
+  if(d > 0.5f) d -= 1.0f;
+  else if(d < -0.5f) d += 1.0f;
+  float r = a + d * t;
+  r -= floorf(r);
+  return r;
+}
+
+static float _ch_find_max_chroma(float ucs_hue)
+{
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  const float H = ucs_hue * DT_2PI_F - M_PI_F;
+  float lo = 0.0f, hi = 2.0f;
+  for(int iter = 0; iter < 16; iter++)
+  {
+    const float mid = 0.5f * (lo + hi);
+    const dt_aligned_pixel_t jch = { 0.65f, mid, H, 0.0f };
+    dt_aligned_pixel_t srgb = { 0 };
+    dt_UCS_JCH_to_sRGB(jch, L_white, srgb);
+    if(srgb[0] >= 0.0f && srgb[0] <= 1.0f
+       && srgb[1] >= 0.0f && srgb[1] <= 1.0f
+       && srgb[2] >= 0.0f && srgb[2] <= 1.0f)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return lo;
+}
+
+static void _ch_build_luts(void)
+{
+  if(_ch_luts_ready) return;
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  for(int i = 0; i < _CH_LUT_SIZE; i++)
+  {
+    const float ucs_hue = (float)i / (float)_CH_LUT_SIZE;
+    const float H = ucs_hue * DT_2PI_F - M_PI_F;
+    const float C = _ch_find_max_chroma(ucs_hue) * 0.85f;
+    const dt_aligned_pixel_t jch = { 0.65f, C, H, 0.0f };
+    dt_aligned_pixel_t srgb = { 0 }, lin = { 0 }, hcv = { 0 };
+    dt_UCS_JCH_to_sRGB(jch, L_white, srgb);
+    for(int c = 0; c < 3; c++) srgb[c] = CLAMP(srgb[c], 0.0f, 1.0f);
+    dt_sRGB_to_linear_sRGB(srgb, lin);
+    dt_RGB_2_HCV(lin, hcv);
+    _ch_ucs_to_ryb[i] = dt_rgb_hue_to_ryb_hue(hcv[0]);
+  }
+  for(int j = 0; j < _CH_LUT_SIZE; j++)
+  {
+    const float target = (float)j / (float)_CH_LUT_SIZE;
+    float best_d = 2.0f;
+    int best_i = 0;
+    for(int i = 0; i < _CH_LUT_SIZE; i++)
+    {
+      const float d = _ch_hue_dist(_ch_ucs_to_ryb[i], target);
+      if(d < best_d) { best_d = d; best_i = i; }
+    }
+    _ch_ryb_to_ucs[j] = (float)best_i / (float)_CH_LUT_SIZE;
+  }
+  _ch_luts_ready = TRUE;
+}
+
+static float _ch_ucs_to_ryb_fast(float ucs_hue)
+{
+  _ch_build_luts();
+  ucs_hue -= floorf(ucs_hue);
+  const float f = ucs_hue * (float)_CH_LUT_SIZE;
+  const int i0 = ((int)floorf(f)) % _CH_LUT_SIZE;
+  const int i1 = (i0 + 1) % _CH_LUT_SIZE;
+  return _ch_hue_lerp(_ch_ucs_to_ryb[i0], _ch_ucs_to_ryb[i1], f - floorf(f));
+}
+
+static float _ch_ryb_to_ucs_fast(float ryb_hue)
+{
+  _ch_build_luts();
+  ryb_hue -= floorf(ryb_hue);
+  const float f = ryb_hue * (float)_CH_LUT_SIZE;
+  const int i0 = ((int)floorf(f)) % _CH_LUT_SIZE;
+  const int i1 = (i0 + 1) % _CH_LUT_SIZE;
+  return _ch_hue_lerp(_ch_ryb_to_ucs[i0], _ch_ryb_to_ucs[i1], f - floorf(f));
+}
+
+gboolean masks_colorharmonizer_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color harmonizer module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color harmonizer picker could not read the working profile");
+    return FALSE;
+  }
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color harmonizer picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t px_rgb = { fmaxf(pick[DT_PICK_MEAN][0], 0.0f),
+                                fmaxf(pick[DT_PICK_MEAN][1], 0.0f),
+                                fmaxf(pick[DT_PICK_MEAN][2], 0.0f), 0.0f };
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, xyy = { 0 }, jch = { 0 };
+  dt_ioppr_rgb_matrix_to_xyz(px_rgb, xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  dt_D65_XYZ_to_xyY(xyz_d65, xyy);
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  xyY_to_dt_UCS_JCH(xyy, L_white, jch);
+  float hue = (jch[2] + M_PI_F) / DT_2PI_F;
+  if(!isfinite(hue))
+  {
+    *err = g_strdup("color harmonizer picker could not calculate a hue");
+    return FALSE;
+  }
+  hue -= floorf(hue);
+  masks_add_num(b, "hue", hue);
+  return TRUE;
+}
+
+gboolean masks_colorharmonizer_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto-detect needs an enabled color harmonizer module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color harmonizer picker could not read the working profile");
+    return FALSE;
+  }
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  float histo[360] = { 0 };
+  const size_t npix = (size_t)w.roi.width * (size_t)w.roi.height;
+  for(size_t k = 0; k < npix; k++)
+  {
+    const float *px = w.data + k * 4;
+    dt_aligned_pixel_t rgb = { fmaxf(px[0], 0.0f), fmaxf(px[1], 0.0f), fmaxf(px[2], 0.0f), 0.0f };
+    dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, xyy = { 0 }, jch = { 0 };
+    dt_ioppr_rgb_matrix_to_xyz(rgb, xyz_d50, profile->matrix_in_transposed,
+                               profile->lut_in, profile->unbounded_coeffs_in,
+                               profile->lutsize, profile->nonlinearlut);
+    XYZ_D50_to_D65(xyz_d50, xyz_d65);
+    dt_D65_XYZ_to_xyY(xyz_d65, xyy);
+    xyY_to_dt_UCS_JCH(xyy, L_white, jch);
+    if(isfinite(jch[1]) && isfinite(jch[2]) && jch[1] > 0.01f)
+    {
+      float h = (jch[2] + M_PI_F) / DT_2PI_F;
+      h -= floorf(h);
+      int bin = (int)floorf(h * 360.0f) % 360;
+      if(bin < 0) bin += 360;
+      histo[bin] += jch[1];
+    }
+  }
+  for(int pass = 0; pass < 3; pass++)
+  {
+    float tmp[360];
+    for(int i = 0; i < 360; i++)
+      tmp[i] = (histo[(i + 359) % 360] + histo[i] + histo[(i + 1) % 360]) / 3.0f;
+    memcpy(histo, tmp, sizeof(histo));
+  }
+  float total = 0.0f;
+  for(int i = 0; i < 360; i++) total += histo[i];
+  if(total <= 0.0f)
+  {
+    *err = g_strdup("color harmonizer auto-detect found no chromatic pixels");
+    return FALSE;
+  }
+  _ch_build_luts();
+  int best_rule = 3;
+  float best_anchor = 0.1f;
+  float best_score = -1.0f;
+  for(int r = 0; r < 9; r++)
+  {
+    for(int a = 0; a < 360; a++)
+    {
+      const float anchor = (float)a / 360.0f;
+      const int rotation = ((int)roundf(_ch_ucs_to_ryb_fast(anchor) * 360.0f)) % 360;
+      float node_angles[4] = { 0 };
+      int num_nodes = 0;
+      dt_color_harmony_get_sector_angles((dt_color_harmony_type_t)(r + 1), rotation, node_angles, &num_nodes);
+      if(num_nodes <= 0) continue;
+      float nodes[4];
+      for(int n = 0; n < num_nodes; n++) nodes[n] = _ch_ryb_to_ucs_fast(node_angles[n]);
+      const float sigma = 0.5f / (float)num_nodes;
+      const float inv_2s2 = 1.0f / (2.0f * sigma * sigma);
+      float weighted = 0.0f;
+      for(int bin = 0; bin < 360; bin++)
+      {
+        if(histo[bin] <= 0.0f) continue;
+        const float bh = ((float)bin + 0.5f) / 360.0f;
+        float max_w = 0.0f;
+        for(int n = 0; n < num_nodes; n++)
+        {
+          const float d = _ch_hue_dist(bh, nodes[n]);
+          const float wgt = expf(-d * d * inv_2s2);
+          if(wgt > max_w) max_w = wgt;
+        }
+        weighted += histo[bin] * max_w;
+      }
+      const float score = weighted / total;
+      if(score > best_score)
+      {
+        best_score = score;
+        best_rule = r;
+        best_anchor = anchor;
+      }
+    }
+  }
+  json_builder_set_member_name(b, "rule");
+  json_builder_add_int_value(b, best_rule);
+  masks_add_num(b, "anchor_hue", best_anchor);
+  return TRUE;
+}
+
+// --- Graduated density: hue/saturation picker & on-photo geometry (matches graduatednd.c) ---
+gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled graduated density module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("graduated density picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  float H = 0.0f, S = 0.0f, L = 0.0f;
+  rgb2hsl(pick[DT_PICK_MEAN], &H, &S, &L);
+  if(!isfinite(H) || !isfinite(S))
+  {
+    *err = g_strdup("graduated density picker could not measure the selected point");
+    return FALSE;
+  }
+  masks_add_num(b, "hue", CLAMP(H, 0.0f, 1.0f));
+  masks_add_num(b, "saturation", CLAMP(S, 0.0f, 1.0f));
+  return TRUE;
+}
+
+gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
+                                  float a, float b_val, float c, float d, JsonBuilder *b, char **err)
+{
+  dt_dev_pixelpipe_t *pipe = &_s.ppipe;
+  if(!pipe || pipe->backbuf_width <= 0 || pipe->backbuf_height <= 0)
+  {
+    *err = g_strdup("preview pipe is not ready for graduated density geometry");
+    return FALSE;
+  }
+  dt_dev_pixelpipe_iop_t *piece = NULL;
+  for(GList *n = pipe->nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *p = n->data;
+    if(p && p->module == target) { piece = p; break; }
+  }
+  const float wp = piece && piece->buf_out.width > 0 ? (float)piece->buf_out.width : (float)pipe->backbuf_width;
+  const float hp = piece && piece->buf_out.height > 0 ? (float)piece->buf_out.height : (float)pipe->backbuf_height;
+  const float wd = (float)pipe->backbuf_width;
+  const float ht = (float)pipe->backbuf_height;
+
+  if(to_grad)
+  {
+    // (a, b_val) = (xa, ya), (c, d) = (xb, yb) in normalized shown-image [0..1]
+    float pts[4] = { a * wd, b_val * ht, c * wd, d * ht };
+    if(piece)
+      dt_dev_distort_backtransform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+    const float ua = pts[0] / wp, va = pts[1] / hp;
+    const float ub = pts[2] / wp, vb = pts[3] / hp;
+    const float v = atan2f(vb - va, ub - ua);
+    float rotation = rad2degf(-v);
+    if(rotation > 180.0f) rotation -= 360.0f;
+    if(rotation < -180.0f) rotation += 360.0f;
+    const float offset = 50.0f * (-2.0f * sinf(v) * ua + sinf(v) - cosf(v) + 1.0f + 2.0f * cosf(v) * va);
+    masks_add_num(b, "rotation", rotation);
+    masks_add_num(b, "offset", offset);
+    return TRUE;
+  }
+
+  // from_grad: a = rotation (deg), b_val = offset
+  const float rotation = a;
+  const float offset = b_val;
+  const float v = deg2radf(-rotation);
+  const float sinv = sinf(v);
+  const float cosv = cosf(v);
+  float xx1 = 0.0f, yy1 = 0.0f, xx2 = 0.0f, yy2 = 0.0f;
+  if(fabsf(sinv) < 1e-5f)
+  {
+    if(cosv > 0.0f)
+    {
+      yy1 = yy2 = hp * offset / 100.0f;
+      xx1 = 0.1f * wp; xx2 = 0.9f * wp;
+    }
+    else
+    {
+      yy1 = yy2 = hp * (1.0f - offset / 100.0f);
+      xx1 = 0.9f * wp; xx2 = 0.1f * wp;
+    }
+  }
+  else if(fabsf(cosv) < 1e-5f)
+  {
+    if(sinv < 0.0f)
+    {
+      xx1 = xx2 = wp * offset / 100.0f;
+      yy1 = 0.9f * hp; yy2 = 0.1f * hp;
+    }
+    else
+    {
+      xx1 = xx2 = wp * (1.0f - offset / 100.0f);
+      yy1 = 0.1f * hp; yy2 = 0.9f * hp;
+    }
+  }
+  else
+  {
+    // Intersect line with y = 0 and y = hp, then clip to [0, wp] x [0, hp]
+    xx1 = (sinv - cosv + 1.0f - offset / 50.0f) * wp * 0.5f / sinv;
+    yy1 = 0.0f;
+    xx2 = (sinv + cosv + 1.0f - offset / 50.0f) * wp * 0.5f / sinv;
+    yy2 = hp;
+    // Clip to x in [0, wp]
+    if(xx1 < 0.0f || xx1 > wp)
+    {
+      const float cx = xx1 < 0.0f ? 0.0f : wp;
+      const float t = (cx - xx1) / (xx2 - xx1);
+      if(isfinite(t)) { xx1 = cx; yy1 = yy1 + t * (yy2 - yy1); }
+    }
+    if(xx2 < 0.0f || xx2 > wp)
+    {
+      const float cx = xx2 < 0.0f ? 0.0f : wp;
+      const float t = (cx - xx1) / (xx2 - xx1);
+      if(isfinite(t)) { xx2 = cx; yy2 = yy1 + t * (yy2 - yy1); }
+    }
+    const float dx = xx2 - xx1, dy = yy2 - yy1;
+    xx1 += dx * 0.1f; yy1 += dy * 0.1f;
+    xx2 -= dx * 0.1f; yy2 -= dy * 0.1f;
+    const gboolean want_ltr = (rotation > -90.0f && rotation < 90.0f);
+    if((want_ltr && xx1 > xx2) || (!want_ltr && xx1 < xx2))
+    {
+      float tx = xx1, ty = yy1;
+      xx1 = xx2; yy1 = yy2;
+      xx2 = tx; yy2 = ty;
+    }
+  }
+  float pts[4] = { xx1, yy1, xx2, yy2 };
+  if(piece)
+    dt_dev_distort_transform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+  masks_add_num(b, "xa", pts[0] / wd);
+  masks_add_num(b, "ya", pts[1] / ht);
+  masks_add_num(b, "xb", pts[2] / wd);
+  masks_add_num(b, "yb", pts[3] / ht);
   return TRUE;
 }
 

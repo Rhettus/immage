@@ -311,6 +311,46 @@ pub(crate) async fn monochrome_pick(state: State<'_, AppState>, imgid: i64, prio
         serde_json::from_value(reply).map_err(|e| format!("monochrome_pick: unexpected reply: {e}")))
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorharmonizer_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "colorharmonizer_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorharmonizer_pick", req, Some(epoch), |reply|
+        reply["hue"].as_number().cloned().ok_or_else(|| "colorharmonizer_pick: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorharmonizer_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorharmonizer_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("colorharmonizer_auto", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn graduatednd_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "graduatednd_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("graduatednd_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn graduatednd_points(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                       name: String, mode: String,
+                                       a: f64, b: f64, c: f64, d: f64, epoch: u64) -> Result<Value, String> {
+    let req = if mode == "to_grad" {
+        json!({ "cmd": "graduatednd_points", "imgid": imgid, "priority": priority, "name": name,
+                "mode": "to_grad", "xa": a, "ya": b, "xb": c, "yb": d })
+    } else {
+        json!({ "cmd": "graduatednd_points", "imgid": imgid, "priority": priority, "name": name,
+                "mode": "from_grad", "rotation": a, "offset": b })
+    };
+    state.request_in_epoch("graduatednd_points", req, Some(epoch), Ok)
+}
+
 // points (x, y pairs, 0-1) between the shown image and the input image
 // before any distortion; `to` is "shown" or "input"
 #[tauri::command]

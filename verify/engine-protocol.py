@@ -59,7 +59,7 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render rgblevels_pick sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
@@ -1053,6 +1053,98 @@ class Run:
         assert not ask('colorbalance_pick', **target, field='global_H', box=left)['ok']
         ask('close')
 
+    def colorharmonizer_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('13 Color harmonizer', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorharmonizer.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorharmonizer', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorharmonizer')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorharmonizer_pick', **target, box=left_box, label='pick left')
+        right = ask('colorharmonizer_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] < 1, left
+        assert right['ok'] and 0 <= right['hue'] < 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05, (left, right)
+        point = ask('colorharmonizer_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] < 1, point
+        auto = ask('colorharmonizer_auto', **target, label='auto detect')
+        assert auto['ok'] and isinstance(auto['rule'], int) and 0 <= auto['rule'] <= 8 and 0 <= auto['anchor_hue'] < 1, auto
+        assert not ask('colorharmonizer_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        assert not ask('colorharmonizer_auto', **(target | {'name': 'wrong'}), label='stale auto target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('colorharmonizer_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='colorharmonizer', enabled=False, params={})['ok']
+        assert not ask('colorharmonizer_pick', **target, box=left_box, label='disabled pick')['ok']
+        assert not ask('colorharmonizer_auto', **target, label='disabled auto')['ok']
+        ask('close')
+
+        flat = Path(self.tmp) / 'colorharmonizer-flat.tif'
+        pixels = 64 * 48 * 3
+        flat.write_bytes(background.tiff(64, 48)[:-pixels] + bytes([128]) * pixels)
+        flat_id = ask('open', path=str(flat), label='open flat photo')['imgid']
+        assert ask('set', op='colorharmonizer', enabled=True, params={})['ok']
+        flat_mod = next(m for m in ask('instances')['instances'] if m['op'] == 'colorharmonizer')
+        flat_target = {'imgid': flat_id, 'priority': flat_mod['priority'], 'name': flat_mod['name']}
+        assert not ask('colorharmonizer_auto', **flat_target, label='auto on flat photo')['ok']
+        ask('close')
+
+    def graduatednd_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('14 Graduated density', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'graduatednd.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='graduatednd', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'graduatednd')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('graduatednd_pick', **target, box=left_box, label='pick left')
+        right = ask('graduatednd_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('graduatednd_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+
+        fg = ask('graduatednd_points', **target, mode='from_grad', rotation=0.0, offset=50.0, label='from_grad horizontal')
+        assert fg['ok'] and all(k in fg for k in ('xa', 'ya', 'xb', 'yb')), fg
+        assert abs(fg['ya'] - 0.5) < 1e-4 and abs(fg['yb'] - 0.5) < 1e-4 and fg['xa'] < fg['xb'], fg
+        tg = ask('graduatednd_points', **target, mode='to_grad', xa=fg['xa'], ya=fg['ya'], xb=fg['xb'], yb=fg['yb'],
+                 label='to_grad horizontal')
+        assert tg['ok'] and abs(tg['rotation']) < 1e-3 and abs(tg['offset'] - 50.0) < 1e-3, tg
+
+        for rot, off in ((30.0, 40.0), (90.0, 30.0)):
+            fg_case = ask('graduatednd_points', **target, mode='from_grad', rotation=rot, offset=off,
+                          label=f'from_grad {rot}')
+            assert fg_case['ok'] and all(k in fg_case for k in ('xa', 'ya', 'xb', 'yb')), fg_case
+            tg_case = ask('graduatednd_points', **target, mode='to_grad',
+                          xa=fg_case['xa'], ya=fg_case['ya'], xb=fg_case['xb'], yb=fg_case['yb'],
+                          label=f'to_grad {rot}')
+            assert tg_case['ok'] and abs(tg_case['rotation'] - rot) < 1e-2 and abs(tg_case['offset'] - off) < 1e-2, tg_case
+
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        fg_crop = ask('graduatednd_points', **target, mode='from_grad', rotation=15.0, offset=55.0,
+                      label='from_grad cropped')
+        assert fg_crop['ok'], fg_crop
+        tg_crop = ask('graduatednd_points', **target, mode='to_grad',
+                      xa=fg_crop['xa'], ya=fg_crop['ya'], xb=fg_crop['xb'], yb=fg_crop['yb'],
+                      label='to_grad cropped')
+        assert tg_crop['ok'] and abs(tg_crop['rotation'] - 15.0) < 1e-1 and abs(tg_crop['offset'] - 55.0) < 1e-1, (fg_crop, tg_crop)
+
+        assert not ask('graduatednd_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        assert not ask('graduatednd_points', **(target | {'name': 'wrong'}), mode='from_grad', rotation=0.0, offset=50.0,
+                       label='stale points target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('graduatednd_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='graduatednd', enabled=False, params={})['ok']
+        assert not ask('graduatednd_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1252,6 +1344,8 @@ class Run:
         self.monochrome_pick_cases()
         self.colorequal_white_pick_cases()
         self.colorbalance_pick_cases()
+        self.colorharmonizer_cases()
+        self.graduatednd_cases()
         self.state('5 dated', [R('quit')])
 
 

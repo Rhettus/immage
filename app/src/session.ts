@@ -886,6 +886,38 @@ export class Session {
       commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
   }
 
+  colorharmonizerAuto(instance: Pick<Instance, "priority" | "name">): Promise<{ rule: number; anchor_hue: number } | null> {
+    return this.readModule(async (epoch) => {
+      const r = await commands.colorharmonizerAuto(this.imgid, instance.priority, instance.name, epoch) as { rule?: number; anchor_hue?: number };
+      if (typeof r?.rule !== "number" || typeof r?.anchor_hue !== "number") return null;
+      return { rule: r.rule, anchor_hue: r.anchor_hue };
+    });
+  }
+
+  colorharmonizerPick(instance: Pick<Instance, "priority" | "name">, apply: (hue: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.colorharmonizerPick(this.imgid, instance.priority, instance.name, area, epoch), apply, true);
+  }
+
+  graduatedndPick(instance: Pick<Instance, "priority" | "name">, apply: (edit: { hue: number; saturation: number }) => void) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.graduatedndPick(this.imgid, instance.priority, instance.name, area, epoch) as { hue?: number; saturation?: number };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return { hue: r.hue, saturation: r.saturation };
+    }, apply, true);
+  }
+
+  graduatedndPoints(
+    instance: Pick<Instance, "priority" | "name">,
+    mode: "from_grad" | "to_grad",
+    a: number, b: number, c = 0, d = 0,
+  ): Promise<Record<string, number> | null> {
+    return this.readModule(async (epoch) => {
+      const r = await commands.graduatedndPoints(this.imgid, instance.priority, instance.name, mode, a, b, c, d, epoch);
+      return (r && typeof r === "object" ? r : null) as Record<string, number> | null;
+    }, false);
+  }
+
   private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean) => Promise<T | null>,
                             apply: (value: T) => void, point = false) {
     const epoch = this.readoutEpoch(), activity = this.pipeActivity;

@@ -7,6 +7,7 @@ import { PanelHead } from "./PanelCard";
 import { commands, type ModuleSchema } from "./commands";
 import { ModuleCard } from "./ModuleCard";
 import type { InstanceChoice } from "./InstanceMenu";
+import type { Instance } from "./commands";
 import type { Session } from "./session";
 import type { Turn } from "./manifest";
 import { checkerBoxPaths } from "./ModuleChecker";
@@ -255,7 +256,7 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const b = layout.bands;
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
   const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
-  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...(layout.op === "colorharmonizer" ? ["anchor_hue", "custom_hue[0]", "custom_hue[1]", "custom_hue[2]", "custom_hue[3]"] : []), ...(layout.op === "graduatednd" ? ["offset"] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
     ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
@@ -263,9 +264,22 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
 // runs: a group folded and shown again keeps its cards as they were left
 const cardFolds = new Map<string, boolean>();
 
-export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos }: {
+let activeGraduatednd: Instance | null = null;
+const graduatedndListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveGraduatednd(inst: Instance | null) {
+  activeGraduatednd = inst;
+  for (const fn of graduatedndListeners) fn(inst);
+}
+export function subscribeActiveGraduatednd(fn: (inst: Instance | null) => void): () => void {
+  graduatedndListeners.add(fn);
+  fn(activeGraduatednd);
+  return () => { graduatedndListeners.delete(fn); };
+}
+
+export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos, onGraduatedndActive }: {
   id: string; title: string; open: boolean; onToggle: (solo: boolean) => void;
   session?: Session | null; revision?: number; record?: AdvancedEdit;
+  onGraduatedndActive?: (instance: Instance | null) => void;
   onToneMapperGuard?: (req: ToneMapperGuardRequest) => void;
   // Simple's values set as one undo step, for a card of a Simple instance
   onSimple?: (entries: [string, number][], label: string) => void;
@@ -494,6 +508,15 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 onExposurePick={i.op === "exposure" ? (target, apply) => session!.exposurePick(i, target, apply) : undefined}
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
+                onHarmonizerAuto={i.op === "colorharmonizer" ? () => session!.colorharmonizerAuto(i) : undefined}
+                onHarmonizerPick={i.op === "colorharmonizer" ? (field) => session!.colorharmonizerPick(i, (hue) =>
+                  applyFieldEdit({ [field]: hue }, false, `colorharmonizer-pick:${performance.now()}`)) : undefined}
+                onGraduatedndPick={i.op === "graduatednd" ? () => session!.graduatedndPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `graduatednd-pick:${performance.now()}`)) : undefined}
+                onOpenChange={i.op === "graduatednd" ? (isOpen) => {
+                  setActiveGraduatednd(isOpen ? i : null);
+                  onGraduatedndActive?.(isOpen ? i : null);
+                } : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
                 onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {
                   const apply = (picked: Record<string, number>) => {
@@ -671,6 +694,16 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
         readExposureInfo={i.op === "exposure" ? () => s.exposureInfo(i) : undefined}
         onExposurePick={i.op === "exposure" ? (target, apply) => s.exposurePick(i, target, apply) : undefined}
+        onHarmonizerAuto={i.op === "colorharmonizer" ? () => s.colorharmonizerAuto(i) : undefined}
+        onHarmonizerPick={i.op === "colorharmonizer" ? (field) => s.colorharmonizerPick(i, (hue) => {
+          record?.([`mask:${mask}:${key}:harmonizer-pick`], layout.title);
+          s.setFields(i.op, i.priority, { [field]: hue }, false);
+        }) : undefined}
+        onGraduatedndPick={i.op === "graduatednd" ? () => s.graduatedndPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:graduatednd-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null) : undefined}
         toneequalRevision={revision}
         readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
         readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}

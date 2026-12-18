@@ -382,6 +382,18 @@ The Tone Curve group has these darktable modules:
   corresponding tone in the photo. Select **Auto levels** to set the active
   channel from the whole photo, or **Auto region** and drag across an area
   to set levels from that area.
+- **Color harmonizer**: Choose a **Harmony rule** or select **Auto detect** to
+  fit a rule and anchor hue to the photo. Adjust **Anchor hue** on the RYB wheel
+  (or individual **Hue 1**–**Hue 4** sliders in **Custom** mode) and use the
+  pipette button beside any hue slider to pick a hue directly from the photo.
+  The swatches show the active harmony hues, and the **Saturation** section
+  adjusts each node's saturation.
+- **Graduated density**: When the card is open and enabled, a gradient line with
+  two directional handles appears over the photo. Drag either handle to rotate
+  and reposition the line, drag the line itself to shift the offset while
+  keeping the angle, or right-drag on the photo to draw a new line. Use the
+  color picker button under **Hue** to sample both tint hue and saturation from
+  the photo.
 - **Tone equalizer**: **Simple** sets the nine bands from −8 EV to +0 EV.
   **Advanced** shows the same adjustment as a curve over the exposure mask
   histogram, with mask exposure

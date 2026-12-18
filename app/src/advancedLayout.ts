@@ -8,6 +8,7 @@
 // module's gui_init and gui_changed, one entry per module.
 import { autoCrop } from "./transform";
 import type { Turn } from "./manifest";
+import { getHarmonyNodes, nodeSatTrack } from "./colorharmonizer";
 
 export type LayoutField = {
   path: string;    // a schema path, or "name[i]" for one element of an array
@@ -58,6 +59,8 @@ export type LayoutField = {
   grey?: (params: Record<string, number>) => string | null;
   // darktable shows the field only for some settings of the others
   showIf?: (params: Record<string, number>) => boolean;
+  // optional CSS gradient track for sliders
+  track?: string | ((params: Record<string, number>) => string);
 };
 
 // the element paths a field reads and writes
@@ -758,18 +761,20 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // colorharmonizer.c gui_init and _update_visibility: rule, node count
-    // (custom rule only), the four pull sliders, then the collapsible
-    // "saturation" section. a saturation slider shows for each harmony node:
-    // the node count of the rule (get_harmony_nodes with the color_harmony.h
-    // sector table: monochromatic 1, analogous 3, analogous complementary 4,
-    // complementary 2, split complementary 3, dyad 2, triad 3, tetrad 4,
-    // square 4) or num_custom_nodes for custom. left out: anchor_hue and
-    // custom_hue[0..3] (darktable shows them as degrees on an RYB wheel via
-    // _ucs_to_ryb_fast, a nonlinear conversion from the stored UCS hue, so
-    // they need a custom hue editor), the node swatches, the auto detect and
-    // vectorscope sync buttons, and the anchor hue and custom hue pickers
+    // colorharmonizer.c gui_init and _update_visibility: rule, auto-detect,
+    // RYB anchor/custom hue sliders + pickers, swatches, vectorscope sync,
+    // pull sliders, and per-node saturation sliders.
     op: "colorharmonizer", group: "hsl", title: "Color harmonizer",
+    derive: (params, _size, before) => {
+      if (params.rule === 9 && (before.rule ?? 3) !== 9) {
+        const nodes = getHarmonyNodes(before.rule ?? 3, before.anchor_hue ?? 0.1, [], 4);
+        const n = Math.min(4, Math.max(2, nodes.length));
+        const out: Record<string, number> = { num_custom_nodes: n };
+        for (let i = 0; i < n; i++) out[`custom_hue[${i}]`] = nodes[i] ?? nodes[0] ?? 0;
+        return out;
+      }
+      return {};
+    },
     fields: [
       { path: "rule", label: "Harmony rule" },
       { path: "num_custom_nodes", label: "Nodes", digits: 0, showIf: (p) => p.rule === 9 },
@@ -777,10 +782,18 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "pull_width", label: "Pull width", digits: 2 },
       { path: "neutral_protection", label: "Neutral color protection", digits: 2 },
       { path: "smoothing", label: "Smoothing", digits: 2 },
-      { path: "node_saturation[0]", label: "Hue 1", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 0 },
-      { path: "node_saturation[1]", label: "Hue 2", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 1 },
-      { path: "node_saturation[2]", label: "Hue 3", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 2 },
-      { path: "node_saturation[3]", label: "Hue 4", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 3 },
+      { path: "node_saturation[0]", label: "Hue 1", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[0] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 0 },
+      { path: "node_saturation[1]", label: "Hue 2", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[1] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 1 },
+      { path: "node_saturation[2]", label: "Hue 3", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[2] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 2 },
+      { path: "node_saturation[3]", label: "Hue 4", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[3] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 3 },
     ],
   },
   {
@@ -1320,18 +1333,17 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // graduatednd.c gui_init; gui_changed only redraws the line/saturation gradient
-    // rotation is negated (factor -1) and hue shows 0..1 as degrees (factor 360)
-    // not params (omitted): the on-canvas line (drag to define position and rotation),
-    // the hue slider's color picker button
-    // offset has no widget (set only by dragging the line on the canvas)
+    // graduatednd.c gui_init: density, hardness, rotation, hue (with picker),
+    // saturation, plus on-photo line placement (offset has no slider widget).
     op: "graduatednd", group: "effects", title: "Graduated density",
     fields: [
       { path: "density", label: "Density", unit: "EV" },
       { path: "hardness", label: "Hardness", unit: "%" },
       { path: "rotation", label: "Rotation", factor: -1, unit: "°" },
-      { path: "hue", label: "Hue", factor: 360, unit: "°" },
-      { path: "saturation", label: "Saturation", unit: "%" },
+      { path: "hue", label: "Hue", factor: 360, unit: "°",
+        track: "linear-gradient(to right, #ff0000 0%, #ffff00 16.6%, #00ff00 32.2%, #00ffff 49.8%, #0000ff 66.4%, #ff00ff 83%, #ff0000 100%)" },
+      { path: "saturation", label: "Saturation", unit: "%",
+        track: (p) => `linear-gradient(to right, rgb(51,51,51) 0%, hsl(${Math.round((p.hue ?? 0) * 360)}, 100%, 50%) 100%)` },
     ],
   },
   {
