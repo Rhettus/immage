@@ -505,6 +505,24 @@ export const cases = {
     scope: 'Advanced Graduated density: enabling shows the on-photo .gnd-svg overlay and .gnd-handle endpoints, and clicking the photo with the hue/saturation picker updates both hue and saturation with undo.',
     limitation: 'Requires a color fixture.',
   },
+  'vignette': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-13-59.389Z_ef0fe43a_a57632f6.',
+    scope: 'Advanced Vignetting: enabling shows the on-photo .vig-svg overlay, dragging center and ratio handles updates center.x/center.y and whratio, and toggling Automatic ratio disables/enables Width/height ratio and hides/shows ratio handles.',
+    limitation: 'Requires a fixture.',
+  },
+  'splittoning': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-13-59.389Z_ef0fe43a_a57632f6.',
+    scope: 'Advanced Split-toning: Shadows and Highlights color swatches and photo picker buttons render enabled, picking from the photo updates hue, saturation and the color swatch for both Shadows and Highlights, and undo restores Shadows.',
+    limitation: 'Requires a color fixture. Clicking the native color chooser dialog is outside the app-only boundary.',
+  },
+  'colorize': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-13-59.389Z_ef0fe43a_a57632f6.',
+    scope: 'Advanced Colorize: color swatch and photo picker button render enabled, picking from the photo updates hue, saturation and the color swatch, and undo restores them.',
+    limitation: 'Requires a color fixture. Clicking the native color chooser dialog is outside the app-only boundary.',
+  },
   'profiled-denoise-profiles': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',

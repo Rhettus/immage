@@ -1571,6 +1571,20 @@ static gboolean _cmd_graduatednd_pick(JsonObject *req, JsonBuilder *b, char **er
   return target && _read_picker_box(req, area, TRUE, err) && masks_graduatednd_pick(target, area, b, err);
 }
 
+static gboolean _cmd_splittoning_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "splittoning", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_splittoning_pick(target, area, b, err);
+}
+
+static gboolean _cmd_colorize_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorize", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_colorize_pick(target, area, b, err);
+}
+
 static gboolean _cmd_graduatednd_points(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "graduatednd", err);
@@ -1931,6 +1945,8 @@ static const eng_cmd_t _commands[] =
   { "colorharmonizer_pick", _cmd_colorharmonizer_pick, _CMD_NEEDS_OPEN },
   { "colorharmonizer_auto", _cmd_colorharmonizer_auto, _CMD_NEEDS_OPEN },
   { "graduatednd_pick", _cmd_graduatednd_pick, _CMD_NEEDS_OPEN },
+  { "splittoning_pick", _cmd_splittoning_pick, _CMD_NEEDS_OPEN },
+  { "colorize_pick", _cmd_colorize_pick, _CMD_NEEDS_OPEN },
   { "graduatednd_points", _cmd_graduatednd_points, _CMD_NEEDS_OPEN },
   { "channelmixerrgb_pick", _cmd_channelmixerrgb_pick, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },

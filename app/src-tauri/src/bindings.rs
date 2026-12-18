@@ -102,6 +102,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::graduatednd_pick,
         crate::session_cmds::graduatednd_points,
         crate::session_cmds::channelmixerrgb_pick,
+        crate::session_cmds::splittoning_pick,
+        crate::session_cmds::colorize_pick,
         crate::session_cmds::render,
         crate::session_cmds::cancel_base,
         crate::session_cmds::save,

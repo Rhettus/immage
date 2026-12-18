@@ -519,9 +519,12 @@ The Color Grading group has these darktable modules:
   highlights. darktable shows hue and saturation sliders instead of red,
   green and blue by default.
 - **Split-toning**: a hue and saturation for the shadows and for the
-  highlights, then **Balance** and **Compress**.
-- **Colorize**: **Hue**, **Saturation**, **Lightness** and **Source mix**,
-  how much of the photo's own lightness to keep.
+  highlights, with a color swatch and a **Pick color from image** button for
+  each section, then **Balance** and **Compress**.
+- **Colorize**: **Hue** (with a **Pick color from image** button to sample hue
+  and saturation from the photo), **Saturation**, **Lightness**, a color swatch
+  over the combined tone, and **Source mix**, how much of the photo's own
+  lightness to keep.
 
 ## Detail modules
 
@@ -666,8 +669,12 @@ The Effects group has these darktable modules:
 - **Vignetting**: **Fall-off start**, **Fall-off radius**, **Brightness**
   and **Saturation**, then under **Position / form** the **Horizontal
   center** and **Vertical center**, **Shape**, **Automatic ratio**,
-  **Width/height ratio** and **Dithering**. Simple's Post-Crop Vignetting
-  sets the same module, so its sliders move these.
+  **Width/height ratio** (disabled when **Automatic ratio** is enabled) and
+  **Dithering**. When the card is open and enabled, on-photo guides let you
+  drag the center, inner/outer fall-off edges, midpoint, and (when
+  **Automatic ratio** is off) width/height ratio handles directly on the photo.
+  Simple's Post-Crop Vignetting sets the same module, so its sliders move
+  these.
 - **Grain**: **Coarseness** (as an ISO value), **Strength** and **Mid-tones
   bias**. Simple's Grain sets the same module.
 - **Bloom**: **Size**, **Threshold** and **Strength**.

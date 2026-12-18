@@ -18,6 +18,7 @@ import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
 import { ILLUM_CHROMA_HARD_MAX, ILLUM_CHROMA_SOFT_MAX, ILLUM_HUE_MAX, illuminantChromaTrack, illuminantHueTrack, lchToXy, xyYToLch } from "./channelmixerrgb";
 import { getHarmonyNodes, rybHueTrack, rybToUcs, ucsHueToCss, ucsToRyb } from "./colorharmonizer";
+import { hslToRgb, rgbToHsl } from "./hsl";
 import { ColorCorrectionGrid } from "./ColorCorrectionGrid";
 import { LowlightCurve } from "./LowlightCurve";
 import { ColorWheel } from "./ColorWheel";
@@ -646,7 +647,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -717,6 +718,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onHarmonizerPick?: (field: string) => void;
   onGraduatedndPick?: () => void;
   onChannelmixerrgbPick?: () => void;
+  onSplittoningPick?: (section: "shadow" | "highlight") => void;
+  onColorizePick?: () => void;
   onOpenChange?: (open: boolean) => void;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -1199,6 +1202,64 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                             disabled={!state.enabled} onClick={onGraduatedndPick}>
                       {tr("darktable.pick.color.from.image.c2b9529ae8")}
                     </button>
+                  )}
+                  {layout.op === "splittoning" && (l.path === "shadow_hue" || l.path === "highlight_hue") && onSplittoningPick && (() => {
+                    const section = l.path === "shadow_hue" ? "shadow" : "highlight";
+                    return (
+                      <button type="button" className="btn" data-control-id={`adv:pick-splittoning-${section}`}
+                              disabled={!state.enabled} onClick={() => onSplittoningPick(section)}>
+                        {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                      </button>
+                    );
+                  })()}
+                  {layout.op === "splittoning" && (l.path === "shadow_saturation" || l.path === "highlight_saturation") && (() => {
+                    const section = l.path === "shadow_saturation" ? "shadow" : "highlight";
+                    const huePath = `${section}_hue`;
+                    const satPath = `${section}_saturation`;
+                    const hue = state.params[huePath] ?? state.defaults[huePath] ?? 0;
+                    const sat = state.params[satPath] ?? state.defaults[satPath] ?? 0.5;
+                    return (
+                      <div className="choice-row" data-control-id={`adv:splittoning-${section}-color`}>
+                        <span>{tr("darktable.select.tone.color.abb7eb39a0")}</span>
+                        <input
+                          type="color"
+                          className="color-pick"
+                          aria-label={tr("darktable.select.tone.color.abb7eb39a0")}
+                          value={toHex(hslToRgb(hue, sat, 0.5))}
+                          disabled={fixed && !state.enabled}
+                          onChange={(e) => {
+                            const [h, s] = rgbToHsl(...fromHex(e.currentTarget.value));
+                            onFields({ [huePath]: h, [satPath]: s }, false, `splittoning-${section}-color`);
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
+                  {layout.op === "colorize" && l.path === "hue" && onColorizePick && (
+                    <button type="button" className="btn" data-control-id="adv:pick-colorize-hue"
+                            disabled={!state.enabled} onClick={onColorizePick}>
+                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    </button>
+                  )}
+                  {layout.op === "colorize" && l.path === "lightness" && (
+                    <div className="choice-row" data-control-id="adv:colorize-color">
+                      <span>{tr("darktable.select.tone.color.abb7eb39a0")}</span>
+                      <input
+                        type="color"
+                        className="color-pick"
+                        aria-label={tr("darktable.select.tone.color.abb7eb39a0")}
+                        value={toHex(hslToRgb(
+                          state.params.hue ?? state.defaults.hue ?? 0,
+                          state.params.saturation ?? state.defaults.saturation ?? 0.5,
+                          (state.params.lightness ?? state.defaults.lightness ?? 50) / 100,
+                        ))}
+                        disabled={fixed && !state.enabled}
+                        onChange={(e) => {
+                          const [h, s, lig] = rgbToHsl(...fromHex(e.currentTarget.value));
+                          onFields({ hue: h, saturation: s, lightness: +(lig * 100).toFixed(2) }, false, "colorize-color");
+                        }}
+                      />
+                    </div>
                   )}
                   {layout.op === "colorharmonizer" && l.path === "rule" && (() => {
                     const rule = Math.round(state.params.rule ?? 3);

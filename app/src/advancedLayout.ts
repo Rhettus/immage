@@ -9,6 +9,7 @@
 import { autoCrop } from "./transform";
 import type { Turn } from "./manifest";
 import { getHarmonyNodes, nodeSatTrack } from "./colorharmonizer";
+import { HUE_TRACK, saturationTrack, splittoningBalanceTrack } from "./hsl";
 
 export type LayoutField = {
   path: string;    // a schema path, or "name[i]" for one element of an array
@@ -939,25 +940,29 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // splittoning.c gui_init and gui_init_section: shadows and highlights,
-    // each a hue in degrees and a saturation, then the properties section.
-    // left out: the color buttons and pickers beside each section
+    // each a hue in degrees, saturation, color swatch, and photo picker, then
+    // the properties section.
     op: "splittoning", group: "colorgrading", title: "Split-toning",
     fields: [
-      { path: "shadow_hue", label: "Hue", section: "Shadows", factor: 360, unit: "°" },
-      { path: "shadow_saturation", label: "Saturation", section: "Shadows" },
-      { path: "highlight_hue", label: "Hue", section: "Highlights", factor: 360, unit: "°" },
-      { path: "highlight_saturation", label: "Saturation", section: "Highlights" },
-      { path: "balance", label: "Balance", section: "Properties", factor: -100, offset: 100, digits: 4 },
+      { path: "shadow_hue", label: "Hue", section: "Shadows", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "shadow_saturation", label: "Saturation", section: "Shadows",
+        track: (p) => saturationTrack(p.shadow_hue ?? 0) },
+      { path: "highlight_hue", label: "Hue", section: "Highlights", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "highlight_saturation", label: "Saturation", section: "Highlights",
+        track: (p) => saturationTrack(p.highlight_hue ?? 0.2) },
+      { path: "balance", label: "Balance", section: "Properties", factor: -100, offset: 100, digits: 4,
+        track: (p) => splittoningBalanceTrack(p.shadow_hue ?? 0, p.highlight_hue ?? 0.2) },
       { path: "compress", label: "Compress", section: "Properties", unit: "%" },
     ],
   },
   {
-    // colorize.c gui_init: four sliders, nothing hidden. left out: the hue
-    // picker and version, which darktable keeps internally
+    // colorize.c gui_init: four sliders, color swatch, and photo hue/saturation
+    // picker. left out: version, which darktable keeps internally
     op: "colorize", group: "colorgrading", title: "Colorize",
     fields: [
-      { path: "hue", label: "Hue", factor: 360, unit: "°" },
-      { path: "saturation", label: "Saturation", unit: "%" },
+      { path: "hue", label: "Hue", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "saturation", label: "Saturation", unit: "%",
+        track: (p) => saturationTrack(p.hue ?? 0) },
       { path: "lightness", label: "Lightness", unit: "%" },
       { path: "source_lightness_mix", label: "Source mix", unit: "%" },
     ],
@@ -1258,8 +1263,9 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // vignette.c gui_init (four sliders, a "position / form" section, then center, shape,
-    // automatic ratio, ratio and dithering); gui_changed/gui_update only grey out the
-    // ratio slider while autoratio is on (insensitive, not hidden), so there is no showIf
+    // automatic ratio, ratio and dithering); gui_changed/gui_update grey out the
+    // ratio slider while autoratio is on (insensitive, not hidden). On-photo handles
+    // are wired via VignetteOverlay when the card is open and enabled.
     // omitted: unbound (no widget)
     op: "vignette", group: "effects", title: "Vignetting",
     fields: [
@@ -1271,7 +1277,8 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "center.y", label: "Vertical center", section: "Position / form", digits: 3 },
       { path: "shape", label: "Shape", section: "Position / form" },
       { path: "autoratio", label: "Automatic ratio", section: "Position / form" },
-      { path: "whratio", label: "Width/height ratio", section: "Position / form", digits: 3 },
+      { path: "whratio", label: "Width/height ratio", section: "Position / form", digits: 3,
+        grey: (p) => p.autoratio ? "Set by Automatic ratio" : null },
       { path: "dithering", label: "Dithering", section: "Position / form" },
     ],
   },

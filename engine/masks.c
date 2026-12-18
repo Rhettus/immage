@@ -24,6 +24,7 @@
 #include "common/math.h"
 #include "common/color_harmony.h"
 #include "common/color_ryb.h"
+#include "common/colorspaces_inline_conversions.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
 static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
@@ -5303,12 +5304,13 @@ gboolean masks_colorharmonizer_auto(dt_iop_module_t *target, JsonBuilder *b, cha
   return TRUE;
 }
 
-// --- Graduated density: hue/saturation picker & on-photo geometry (matches graduatednd.c) ---
-gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+// --- Graduated density, Split-toning, Colorize: HSL color pickers (match IOPs) ---
+static gboolean _masks_rgb_hsl_pick(dt_iop_module_t *target, const char *label, const float area[4],
+                                    JsonBuilder *b, char **err)
 {
   if(!target->enabled)
   {
-    *err = g_strdup("picker needs an enabled graduated density module");
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
     return FALSE;
   }
   _working_t w;
@@ -5316,7 +5318,7 @@ gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], Js
   int box[4];
   if(!_picker_box(&w, target, area, box))
   {
-    *err = g_strdup("graduated density picker area is outside the module input");
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
     return FALSE;
   }
   lib_colorpicker_stats pick;
@@ -5325,7 +5327,50 @@ gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], Js
   rgb2hsl(pick[DT_PICK_MEAN], &H, &S, &L);
   if(!isfinite(H) || !isfinite(S))
   {
-    *err = g_strdup("graduated density picker could not measure the selected point");
+    *err = g_strdup_printf("%s picker could not measure the selected point", label);
+    return FALSE;
+  }
+  masks_add_num(b, "hue", CLAMP(H, 0.0f, 1.0f));
+  masks_add_num(b, "saturation", CLAMP(S, 0.0f, 1.0f));
+  return TRUE;
+}
+
+gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _masks_rgb_hsl_pick(target, "graduated density", area, b, err);
+}
+
+gboolean masks_splittoning_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _masks_rgb_hsl_pick(target, "split-toning", area, b, err);
+}
+
+gboolean masks_colorize_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled colorize module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("colorize picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t XYZ = { 0.0f };
+  dt_aligned_pixel_t rgb = { 0.0f };
+  dt_Lab_to_XYZ(pick[DT_PICK_MEAN], XYZ);
+  dt_XYZ_to_sRGB(XYZ, rgb);
+  float H = 0.0f, S = 0.0f, L = 0.0f;
+  rgb2hsl(rgb, &H, &S, &L);
+  if(!isfinite(H) || !isfinite(S))
+  {
+    *err = g_strdup("colorize picker could not measure the selected point");
     return FALSE;
   }
   masks_add_num(b, "hue", CLAMP(H, 0.0f, 1.0f));

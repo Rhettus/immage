@@ -921,6 +921,35 @@ export class Session {
     }, apply);
   }
 
+  splittoningPick(
+    instance: Pick<Instance, "priority" | "name">,
+    section: "shadow" | "highlight",
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch): Promise<Record<string, number> | null> => {
+      const r = await commands.splittoningPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        hue?: number; saturation?: number;
+      };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return section === "shadow"
+        ? { shadow_hue: r.hue, shadow_saturation: r.saturation }
+        : { highlight_hue: r.hue, highlight_saturation: r.saturation };
+    }, apply, true);
+  }
+
+  colorizePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: { hue: number; saturation: number }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.colorizePick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        hue?: number; saturation?: number;
+      };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return { hue: r.hue, saturation: r.saturation };
+    }, apply, true);
+  }
+
   graduatedndPoints(
     instance: Pick<Instance, "priority" | "name">,
     mode: "from_grad" | "to_grad",

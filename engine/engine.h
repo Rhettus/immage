@@ -565,6 +565,8 @@ gboolean masks_colorequal_pick(dt_iop_module_t *target, const float area[4], gbo
 gboolean masks_colorharmonizer_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_colorharmonizer_auto(dt_iop_module_t *target, JsonBuilder *b, char **err);
 gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
+gboolean masks_splittoning_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
+gboolean masks_colorize_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err);
 gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);

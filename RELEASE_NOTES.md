@@ -34,6 +34,11 @@ Improvements
 - **Lowlight vision:** Drag the six-node transition curve to blend day and
   night vision across tones, drag the bottom markers to reposition nodes along
   the luminance axis, and scroll to resize the pull radius.
+- **Vignetting:** Expand an enabled **Vignetting** card in Advanced mode to
+  drag the center, inner/outer fall-off, midpoint, and aspect ratio handles
+  directly on the photo.
+- **Split-toning & Colorize:** Pick shadow, highlight, and tint colors from
+  color swatches or directly from the photo.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

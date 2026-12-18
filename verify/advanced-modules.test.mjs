@@ -1988,3 +1988,72 @@ test('Color calibration custom illuminant LCh/xyY math and Color correction AB g
   assert.equal(clampSaturation(10), 3);
   assert.equal(clampSaturation(-10), -3);
 });
+
+test('HSL conversion helpers and Vignette overlay math', async () => {
+  const { hslToRgb, rgbToHsl, HUE_TRACK, saturationTrack, splittoningBalanceTrack } =
+    await import('../app/src/hsl.ts');
+  const { vignetteAxes, vignetteRadiusAt, vignetteAdvancedDragEdit } =
+    await import('../app/src/vignette.ts');
+
+  for (const [h, s, l] of [[0, 1, 0.5], [1 / 3, 0.75, 0.4], [0.65, 0.5, 0.6], [0.9, 0.25, 0.8]]) {
+    const [r, g, b] = hslToRgb(h, s, l);
+    const [bh, bs, bl] = rgbToHsl(r, g, b);
+    const hDiff = Math.min(Math.abs(bh - h), 1 - Math.abs(bh - h));
+    assert.ok(hDiff < 1e-6, `hue round-trip ${h} -> ${bh}`);
+    assert.ok(Math.abs(bs - s) < 1e-6, `sat round-trip ${s} -> ${bs}`);
+    assert.ok(Math.abs(bl - l) < 1e-6, `lig round-trip ${l} -> ${bl}`);
+  }
+  assert.deepEqual(hslToRgb(0.25, 0, 0.4), [0.4, 0.4, 0.4]);
+  assert.match(HUE_TRACK, /^linear-gradient\(to right, /);
+  assert.match(saturationTrack(0.5), /^linear-gradient\(to right, rgb\(51,51,51\) 0%, hsl\(180, 100%, 50%\) 100%\)$/);
+  assert.match(splittoningBalanceTrack(0.1, 0.6), /^linear-gradient\(to right, hsl\(36, 100%, 50%\) 0%, hsl\(216, 100%, 50%\) 100%\)$/);
+
+  assert.deepEqual(vignetteAxes(1200, 800, 1, 0.5), [0.5, 0.5]);
+  const [su, sv] = vignetteAxes(1200, 800, 0, 0.5);
+  assert.ok(Math.abs(su - 0.25) < 1e-6 && Math.abs(sv - 0.75) < 1e-6);
+  // Rectangle shape=0 (clamped exponent q=2000) must stay finite even far from center
+  const rectR = vignetteRadiusAt(0.99, 0.99, 0.5, 0.5, 0.25, 0.25, 0);
+  assert.ok(Number.isFinite(rectR) && Math.abs(rectR - (0.49 / 0.25) * 2 ** (1 / 2000)) < 1e-6, `rectR=${rectR}`);
+
+  // whratio is greyed out when autoratio is on, matching vignette.c gui_update
+  const { LAYOUTS } = await import('../app/src/advancedLayout.ts');
+  const whField = LAYOUTS.find((l) => l.op === 'vignette').fields.find((f) => f.path === 'whratio');
+  assert.equal(whField.grey({ autoratio: 0 }), null);
+  assert.ok(whField.grey({ autoratio: 1 }));
+
+  const base = { scale: 80, falloff_scale: 50, 'center.x': 0, 'center.y': 0, shape: 1, autoratio: 0, whratio: 1 };
+  assert.deepEqual(vignetteAdvancedDragEdit('center', 0.25, 0.75, 1000, 1000, base), { 'center.x': -0.5, 'center.y': 0.5 });
+  assert.deepEqual(vignetteAdvancedDragEdit('start', 0.8, 0.5, 1000, 1000, base), { scale: 60 });
+  assert.deepEqual(vignetteAdvancedDragEdit('end', 1.1, 0.5, 1000, 1000, base), { falloff_scale: 40 });
+  assert.deepEqual(vignetteAdvancedDragEdit('mid', 0.9, 0.5, 1000, 1000, base), { scale: 55 });
+  assert.deepEqual(vignetteAdvancedDragEdit('ratio_x', 0.7625, 0.5, 1000, 1000, base), { whratio: 0.5 });
+  assert.deepEqual(vignetteAdvancedDragEdit('ratio_y', 0.5, 0.2375, 1000, 1000, base), { whratio: 1.5 });
+});
+
+test('Split-toning and Colorize photo pickers and Vignette round-trip in engine', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-vsc-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  const opened = await e.call({ cmd: 'open', path: photo });
+  const imgid = opened.imgid;
+  const insts = (await e.call({ cmd: 'instances' })).instances;
+
+  for (const [op, cmd] of [['splittoning', 'splittoning_pick'], ['colorize', 'colorize_pick']]) {
+    const mod = insts.find((i) => i.op === op && i.priority === 0);
+    assert.ok(mod, `${op} instance missing`);
+    await assert.rejects(e.call({ cmd, imgid, priority: mod.priority, name: mod.name, box: [0.1, 0.1, 0.9, 0.9] }), /enabled/);
+    await e.call({ cmd: 'set', op, priority: mod.priority, enabled: true, params: {} });
+    const res = await e.call({ cmd, imgid, priority: mod.priority, name: mod.name, box: [0.2, 0.2, 0.4, 0.4] });
+    assert.ok(res.hue >= 0 && res.hue <= 1 && res.saturation >= 0 && res.saturation <= 1, `${cmd}: ${JSON.stringify(res)}`);
+  }
+
+  const vigParams = { scale: 65, falloff_scale: 40, 'center.x': -0.2, 'center.y': 0.15, shape: 1.5, autoratio: 0, whratio: 0.75 };
+  await e.call({ cmd: 'set', op: 'vignette', priority: 0, enabled: true, params: vigParams });
+  const got = (await e.call({ cmd: 'get', modules: { 'vignette@0': Object.keys(vigParams) } })).modules['vignette@0'].params;
+  for (const [k, v] of Object.entries(vigParams)) {
+    assert.ok(Math.abs(got[k] - v) < 1e-5, `vignette ${k}: ${got[k]} != ${v}`);
+  }
+});

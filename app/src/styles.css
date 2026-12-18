@@ -2909,6 +2909,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .vig-svg .vig-hit:active { cursor: grabbing; }
 .vig-svg .vig-center .vig-line.under { fill: rgba(0, 0, 0, 0.45); stroke: none; }
 .vig-svg .vig-dot { fill: rgb(var(--guide)); stroke: none; pointer-events: all; cursor: move; }
+.vig-svg .vig-ratio-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.55); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; }
+.vig-svg .vig-ratio-handle.ew { cursor: ew-resize; }
+.vig-svg .vig-ratio-handle.ns { cursor: ns-resize; }
 /* Graduated density on-photo placement overlay */
 .gnd-svg { pointer-events: all; }
 .gnd-svg .gnd-hit-line { pointer-events: stroke; cursor: move; }

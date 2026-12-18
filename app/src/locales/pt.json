@@ -3090,6 +3090,7 @@
   "fields.text.fine.tuning.783095": "Ajuste fino",
   "fields.text.finetune.bd8c6e": "Ajuste fino",
   "fields.text.set_by_the_illuminant.96e58f": "Definido pelo iluminante",
+  "fields.text.set_by_automatic_ratio": "Definido por Proporção automática",
   "fields.text.from_the_white_balance_module.a79935": "Do módulo de balanço de brancos",
   "fields.text.prepare_data_for_color_calibration.4e81f1": "Preparar dados para calibração de cores",
   "fields.text.fix.various.bugs.in.algorithm.78feae": "Corrigir vários bugs no algoritmo",

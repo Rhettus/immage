@@ -359,6 +359,22 @@ pub(crate) async fn channelmixerrgb_pick(state: State<'_, AppState>, imgid: i64,
     state.request_in_epoch("channelmixerrgb_pick", req, Some(epoch), Ok)
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn splittoning_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "splittoning_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("splittoning_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorize_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorize_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorize_pick", req, Some(epoch), Ok)
+}
+
 // points (x, y pairs, 0-1) between the shown image and the input image
 // before any distortion; `to` is "shown" or "input"
 #[tauri::command]

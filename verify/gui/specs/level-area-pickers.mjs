@@ -562,3 +562,203 @@ export async function graduatedDensity(t) {
     await settledPhoto(t);
   });
 }
+
+const HEX = /^#[0-9a-f]{6}$/;
+
+export async function vignetteOverlay(t) {
+  await inAdvanced(t, async () => {
+    const plain = await settledPhoto(t);
+    const card = await openCard(t, 'effects', 'vignette');
+    await turnOn(t, card.sel);
+    const vignetted = await settledPhoto(t, p => meanError(p, plain) > 0.5);
+    t.measure({ name: 'vignette-on', meanAbsoluteError: meanError(vignetted, plain) });
+
+    await until(async () =>
+      await exists(t, '.vig-svg') &&
+      await exists(t, '.vig-svg .vig-dot') &&
+      await exists(t, '.vig-svg .vig-hit.mid') &&
+      await exists(t, '.vig-svg .vig-ratio-handle.ew') &&
+      await exists(t, '.vig-svg .vig-ratio-handle.ns'),
+    'Vignette overlay (.vig-svg, center, mid, ratio handles) appears');
+    const overlay = await box(t, '.vig-svg');
+    assert(overlay.w > 20 && overlay.h > 20, `Vignette overlay bounds: ${JSON.stringify(overlay)}`);
+    await t.evidence('vignette-overlay');
+
+    const centerBefore = {
+      x: (await readout(t, card.sel, 'center.x'))?.shown,
+      y: (await readout(t, card.sel, 'center.y'))?.shown,
+    };
+    const dot = await box(t, '.vig-svg .vig-dot');
+    await t.driver.drag(
+      { x: dot.x + dot.w / 2, y: dot.y + dot.h / 2 },
+      { x: overlay.x + overlay.w * 0.40, y: overlay.y + overlay.h * 0.60 },
+    );
+    const centerAfter = await until(async () => {
+      const cx = (await readout(t, card.sel, 'center.x'))?.shown;
+      const cy = (await readout(t, card.sel, 'center.y'))?.shown;
+      return Number.isFinite(cx) && Number.isFinite(cy) &&
+        Math.abs(cx - centerBefore.x) > 0.05 && Math.abs(cy - centerBefore.y) > 0.05 &&
+        { x: cx, y: cy };
+    }, 'Dragging Vignette center updates center.x and center.y');
+    const recentered = await settledPhoto(t);
+    t.measure({ name: 'vignette-center-drag', centerBefore, centerAfter, meanAbsoluteError: meanError(recentered, vignetted) });
+    await t.evidence('vignette-center-dragged');
+
+    await setLevel(t, card.sel, 'scale', 40);
+    await setLevel(t, card.sel, 'falloff_scale', 20);
+    const whBefore = (await readout(t, card.sel, 'whratio'))?.shown;
+    const ew = await until(async () => {
+      const b = await box(t, '.vig-svg .vig-ratio-handle.ew');
+      return b.w > 0 && b.h > 0 && b;
+    }, 'EW ratio handle visible inside frame');
+    await t.driver.drag(
+      { x: ew.x + ew.w / 2, y: ew.y + ew.h / 2 },
+      { x: ew.x + ew.w / 2 - overlay.w * 0.10, y: ew.y + ew.h / 2 },
+    );
+    const whAfter = await until(async () => {
+      const wh = (await readout(t, card.sel, 'whratio'))?.shown;
+      return Number.isFinite(wh) && Math.abs(wh - whBefore) > 0.05 && wh;
+    }, 'Dragging Vignette ratio handle updates whratio');
+    await settledPhoto(t);
+    t.measure({ name: 'vignette-ratio-drag', whBefore, whAfter });
+    await t.evidence('vignette-ratio-dragged');
+
+    const autoSel = `${card.sel} [data-control-id="adv:autoratio"] input`;
+    const whInput = `${card.sel} [data-control-id="adv:whratio"] input[type=range]`;
+    const isDisabled = () => t.driver.observe(s => !!document.querySelector(s)?.disabled, whInput);
+    const isAuto = () => t.driver.observe(s => !!document.querySelector(s)?.checked, autoSel);
+    assert.equal(await isAuto(), false, 'Automatic ratio starts off');
+    assert.equal(await isDisabled(), false, 'Width/height ratio starts enabled');
+
+    await click(t, autoSel);
+    await until(async () =>
+      await isAuto() === true &&
+      await isDisabled() === true &&
+      !await exists(t, '.vig-svg .vig-ratio-handle.ew'),
+    'Enabling Automatic ratio disables Width/height ratio and hides ratio handles');
+    await settledPhoto(t);
+    await t.evidence('vignette-autoratio-on');
+
+    await click(t, autoSel);
+    await until(async () =>
+      await isAuto() === false &&
+      await isDisabled() === false &&
+      await exists(t, '.vig-svg .vig-ratio-handle.ew'),
+    'Disabling Automatic ratio re-enables Width/height ratio and restores ratio handles');
+    await settledPhoto(t);
+  });
+}
+
+export async function splitToning(t) {
+  await inAdvanced(t, async () => {
+    const plain = await settledPhoto(t);
+    const card = await openCard(t, 'colorgrading', 'splittoning');
+    await turnOn(t, card.sel);
+    const toned = await settledPhoto(t, p => meanError(p, plain) > 0.2);
+    t.measure({ name: 'splittoning-on', meanAbsoluteError: meanError(toned, plain) });
+
+    const shadowPickBtn = `${card.sel} [data-control-id="adv:pick-splittoning-shadow"]`;
+    const highlightPickBtn = `${card.sel} [data-control-id="adv:pick-splittoning-highlight"]`;
+    await until(async () =>
+      await exists(t, `${shadowPickBtn}:not(:disabled)`) &&
+      await exists(t, `${highlightPickBtn}:not(:disabled)`),
+    'Split-toning Shadows and Highlights photo picker buttons enabled');
+
+    const shadowSwatch0 = await colorButton(t, card.sel, 'splittoning-shadow-color');
+    const highlightSwatch0 = await colorButton(t, card.sel, 'splittoning-highlight-color');
+    assert(shadowSwatch0 && HEX.test(shadowSwatch0.value) && !shadowSwatch0.disabled,
+      `Shadows color swatch: ${JSON.stringify(shadowSwatch0)}`);
+    assert(highlightSwatch0 && HEX.test(highlightSwatch0.value) && !highlightSwatch0.disabled,
+      `Highlights color swatch: ${JSON.stringify(highlightSwatch0)}`);
+    await t.evidence('splittoning-initial');
+
+    await setLevel(t, card.sel, 'shadow_hue', 0.5, 180);
+    await setLevel(t, card.sel, 'shadow_saturation', 0.95);
+    const shadowSwatchBefore = await colorButton(t, card.sel, 'splittoning-shadow-color');
+    await click(t, shadowPickBtn);
+    const viewer1 = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer1.x - 40, viewer1.y - 30);
+    const shadowPicked = await until(async () => {
+      const hue = (await readout(t, card.sel, 'shadow_hue'))?.shown;
+      const sat = (await readout(t, card.sel, 'shadow_saturation'))?.shown;
+      const swatch = await colorButton(t, card.sel, 'splittoning-shadow-color');
+      return Number.isFinite(hue) && Number.isFinite(sat) &&
+        hue !== 180 && sat !== 0.95 &&
+        swatch && swatch.value !== shadowSwatchBefore.value &&
+        { hue, sat, swatch: swatch.value };
+    }, 'Split-toning Shadows picker updates hue, saturation and color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'splittoning-shadow-pick', ...shadowPicked });
+    await t.evidence('splittoning-shadow-picked');
+
+    await undoRedo(t, 'undo');
+    await until(async () =>
+      (await readout(t, card.sel, 'shadow_hue'))?.shown === 180 &&
+      (await readout(t, card.sel, 'shadow_saturation'))?.shown === 0.95 &&
+      (await colorButton(t, card.sel, 'splittoning-shadow-color'))?.value === shadowSwatchBefore.value,
+    'Undo restores Split-toning Shadows hue, saturation and swatch');
+
+    await setLevel(t, card.sel, 'highlight_hue', 0.5, 180);
+    await setLevel(t, card.sel, 'highlight_saturation', 0.95);
+    const highlightSwatchBefore = await colorButton(t, card.sel, 'splittoning-highlight-color');
+    await click(t, highlightPickBtn);
+    const viewer2 = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer2.x + 40, viewer2.y + 20);
+    const highlightPicked = await until(async () => {
+      const hue = (await readout(t, card.sel, 'highlight_hue'))?.shown;
+      const sat = (await readout(t, card.sel, 'highlight_saturation'))?.shown;
+      const swatch = await colorButton(t, card.sel, 'splittoning-highlight-color');
+      return Number.isFinite(hue) && Number.isFinite(sat) &&
+        hue !== 180 && sat !== 0.95 &&
+        swatch && swatch.value !== highlightSwatchBefore.value &&
+        { hue, sat, swatch: swatch.value };
+    }, 'Split-toning Highlights picker updates hue, saturation and color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'splittoning-highlight-pick', ...highlightPicked });
+    await t.evidence('splittoning-highlight-picked');
+  });
+}
+
+export async function colorizeCard(t) {
+  await inAdvanced(t, async () => {
+    const plain = await settledPhoto(t);
+    const card = await openCard(t, 'colorgrading', 'colorize');
+    await turnOn(t, card.sel);
+    const colorized = await settledPhoto(t, p => meanError(p, plain) > 0.5);
+    t.measure({ name: 'colorize-on', meanAbsoluteError: meanError(colorized, plain) });
+
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-colorize-hue"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'Colorize photo picker button enabled');
+    const swatch0 = await colorButton(t, card.sel, 'colorize-color');
+    assert(swatch0 && HEX.test(swatch0.value) && !swatch0.disabled,
+      `Colorize color swatch: ${JSON.stringify(swatch0)}`);
+    await t.evidence('colorize-initial');
+
+    await setLevel(t, card.sel, 'hue', 0.5, 180);
+    await setLevel(t, card.sel, 'saturation', 0.95, 95);
+    const swatchBefore = await colorButton(t, card.sel, 'colorize-color');
+    await click(t, pickBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer.x - 40, viewer.y - 30);
+    const picked = await until(async () => {
+      const hue = (await readout(t, card.sel, 'hue'))?.shown;
+      const sat = (await readout(t, card.sel, 'saturation'))?.shown;
+      const swatch = await colorButton(t, card.sel, 'colorize-color');
+      return Number.isFinite(hue) && Number.isFinite(sat) &&
+        hue !== 180 && sat !== 95 &&
+        swatch && swatch.value !== swatchBefore.value &&
+        { hue, sat, swatch: swatch.value };
+    }, 'Colorize picker updates hue, saturation and color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'colorize-pick', ...picked });
+    await t.evidence('colorize-picked');
+
+    await undoRedo(t, 'undo');
+    await until(async () =>
+      (await readout(t, card.sel, 'hue'))?.shown === 180 &&
+      (await readout(t, card.sel, 'saturation'))?.shown === 95 &&
+      (await colorButton(t, card.sel, 'colorize-color'))?.value === swatchBefore.value,
+    'Undo restores Colorize hue, saturation and color swatch');
+    await settledPhoto(t);
+  });
+}

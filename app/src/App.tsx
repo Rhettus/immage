@@ -11,7 +11,7 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import { GraduatedNdOverlay, type GraduatedNdPoints } from "./GraduatedNdOverlay";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
@@ -2918,6 +2918,10 @@ export default function App() {
   const [gndActive, setGndActive] = useState<import("./commands").Instance | null>(null);
   const [gndPoints, setGndPoints] = useState<GraduatedNdPoints | null>(null);
   useEffect(() => subscribeActiveGraduatednd(setGndActive), []);
+  const [vigActive, setVigActive] = useState<import("./commands").Instance | null>(null);
+  useEffect(() => subscribeActiveVignette(setVigActive), []);
+  const vigAdvState = vigActive && session.current ? session.current.advanced.get(`${vigActive.op}#${vigActive.priority}`) : undefined;
+  const vigAdvancedGuides = !!(vigActive && vigAdvState?.enabled && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
   const gndState = gndActive && session.current ? session.current.advanced.get(`${gndActive.op}#${gndActive.priority}`) : undefined;
   const gndRot = gndState?.params.rotation ?? 0;
   const gndOff = gndState?.params.offset ?? 50;
@@ -2934,9 +2938,9 @@ export default function App() {
     });
     return () => { live = false; };
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
-  const vignetteGuides = rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
+  const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, gndActive, gndPoints]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -10910,6 +10914,35 @@ export default function App() {
                                  }} />
               </div>
             )}
+            {vigAdvancedGuides && vigActive && vigAdvState && full.current && session.current && (() => {
+              const s = session.current!;
+              const p = vigAdvState.params;
+              return (
+                <div className="mask-box" ref={maskBox}>
+                  <VignetteOverlay
+                    image={full.current}
+                    alwaysShow
+                    params={{
+                      scale: p.scale ?? 80,
+                      falloff_scale: p.falloff_scale ?? 50,
+                      "center.x": p["center.x"] ?? 0,
+                      "center.y": p["center.y"] ?? 0,
+                      shape: p.shape ?? 1,
+                      autoratio: p.autoratio ?? 0,
+                      whratio: p.whratio ?? 1,
+                    }}
+                    onDragParams={(edit, gesture) => {
+                      record([`${vigActive.op}#${vigActive.priority}:overlay`], "Vignetting", gesture);
+                      s.setFields(vigActive.op, vigActive.priority, edit, true);
+                    }}
+                    onCommitParams={(lastEdit) => {
+                      s.setFields(vigActive.op, vigActive.priority, lastEdit, false);
+                      setHistoryRev((n) => n + 1);
+                    }}
+                  />
+                </div>
+              );
+            })()}
             {gndActive && gndPoints && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced" && (() => {
               const s = session.current!;
               const st = s.advanced.get(`${gndActive.op}#${gndActive.priority}`);

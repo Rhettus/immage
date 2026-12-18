@@ -3090,6 +3090,7 @@
   "fields.text.fine.tuning.783095": "Messa a punto",
   "fields.text.finetune.bd8c6e": "Messa a punto",
   "fields.text.set_by_the_illuminant.96e58f": "Impostato dall'illuminante",
+  "fields.text.set_by_automatic_ratio": "Impostato da Rapporto automatico",
   "fields.text.from_the_white_balance_module.a79935": "Dal modulo bilanciamento del bianco",
   "fields.text.prepare_data_for_color_calibration.4e81f1": "Prepara i dati per la calibrazione colore",
   "fields.text.fix.various.bugs.in.algorithm.78feae": "Correggi vari bug nell'algoritmo",

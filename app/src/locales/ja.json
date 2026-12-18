@@ -3363,6 +3363,7 @@
   "fields.text.fine.tuning.783095": "微調整",
   "fields.text.finetune.bd8c6e": "微調整",
   "fields.text.set_by_the_illuminant.96e58f": "光源によって設定",
+  "fields.text.set_by_automatic_ratio": "自動比率によって設定",
   "fields.text.from_the_white_balance_module.a79935": "ホワイトバランスモジュールから",
   "fields.text.prepare_data_for_color_calibration.4e81f1": "カラーキャリブレーション用データを準備",
   "fields.text.fix.various.bugs.in.algorithm.78feae": "アルゴリズムの各種バグを修正",

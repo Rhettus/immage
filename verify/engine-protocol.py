@@ -59,9 +59,9 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render rgblevels_pick sample save set sidecars softproof spektra_fetch
-spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
+spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -1179,6 +1179,56 @@ class Run:
         assert not ask('channelmixerrgb_pick', **target, box=left_box, label='disabled pick')['ok']
         ask('close')
 
+    def splittoning_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('16 Split-toning pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'splittoning-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='splittoning', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'splittoning')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('splittoning_pick', **target, box=left_box, label='pick left')
+        right = ask('splittoning_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('splittoning_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+        assert not ask('splittoning_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('splittoning_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='splittoning', enabled=False, params={})['ok']
+        assert not ask('splittoning_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
+    def colorize_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('17 Colorize pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorize-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorize', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorize')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorize_pick', **target, box=left_box, label='pick left')
+        right = ask('colorize_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('colorize_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+        assert not ask('colorize_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('colorize_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='colorize', enabled=False, params={})['ok']
+        assert not ask('colorize_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1381,6 +1431,8 @@ class Run:
         self.colorharmonizer_cases()
         self.graduatednd_cases()
         self.channelmixerrgb_pick_cases()
+        self.splittoning_pick_cases()
+        self.colorize_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

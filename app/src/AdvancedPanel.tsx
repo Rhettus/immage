@@ -266,7 +266,8 @@ const cardFolds = new Map<string, boolean>();
 
 let activeGraduatednd: Instance | null = null;
 const graduatedndListeners = new Set<(inst: Instance | null) => void>();
-export function setActiveGraduatednd(inst: Instance | null) {
+export function setActiveGraduatednd(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeGraduatednd || activeGraduatednd.op !== onlyIf.op || activeGraduatednd.priority !== onlyIf.priority)) return;
   activeGraduatednd = inst;
   for (const fn of graduatedndListeners) fn(inst);
 }
@@ -274,6 +275,19 @@ export function subscribeActiveGraduatednd(fn: (inst: Instance | null) => void):
   graduatedndListeners.add(fn);
   fn(activeGraduatednd);
   return () => { graduatedndListeners.delete(fn); };
+}
+
+let activeVignette: Instance | null = null;
+const vignetteListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveVignette(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeVignette || activeVignette.op !== onlyIf.op || activeVignette.priority !== onlyIf.priority)) return;
+  activeVignette = inst;
+  for (const fn of vignetteListeners) fn(inst);
+}
+export function subscribeActiveVignette(fn: (inst: Instance | null) => void): () => void {
+  vignetteListeners.add(fn);
+  fn(activeVignette);
+  return () => { vignetteListeners.delete(fn); };
 }
 
 export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos, onGraduatedndActive }: {
@@ -515,9 +529,15 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   applyFieldEdit(edit, false, `graduatednd-pick:${performance.now()}`)) : undefined}
                 onChannelmixerrgbPick={i.op === "channelmixerrgb" ? () => session!.channelmixerrgbPick(i, (edit) =>
                   applyFieldEdit(edit, false, `channelmixerrgb-pick:${performance.now()}`)) : undefined}
+                onSplittoningPick={i.op === "splittoning" ? (section) => session!.splittoningPick(i, section, (edit) =>
+                  applyFieldEdit(edit, false, `splittoning-pick-${section}:${performance.now()}`)) : undefined}
+                onColorizePick={i.op === "colorize" ? () => session!.colorizePick(i, (edit) =>
+                  applyFieldEdit(edit, false, `colorize-pick:${performance.now()}`)) : undefined}
                 onOpenChange={i.op === "graduatednd" ? (isOpen) => {
-                  setActiveGraduatednd(isOpen ? i : null);
+                  setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i);
                   onGraduatedndActive?.(isOpen ? i : null);
+                } : i.op === "vignette" ? (isOpen) => {
+                  setActiveVignette(isOpen ? i : null, isOpen ? undefined : i);
                 } : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
                 onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {
@@ -709,7 +729,17 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
           record?.([`mask:${mask}:${key}:channelmixerrgb-pick`], layout.title);
           s.setFields(i.op, i.priority, edit, false);
         }) : undefined}
-        onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null) : undefined}
+        onSplittoningPick={i.op === "splittoning" ? (section) => s.splittoningPick(i, section, (edit) => {
+          record?.([`mask:${mask}:${key}:splittoning-pick-${section}`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onColorizePick={i.op === "colorize" ? () => s.colorizePick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:colorize-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i)
+          : i.op === "vignette" ? (isOpen) => setActiveVignette(isOpen ? i : null, isOpen ? undefined : i)
+          : undefined}
         toneequalRevision={revision}
         readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
         readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}
