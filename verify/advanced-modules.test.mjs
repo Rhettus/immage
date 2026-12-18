@@ -2057,3 +2057,106 @@ test('Split-toning and Colorize photo pickers and Vignette round-trip in engine'
     assert.ok(Math.abs(got[k] - v) < 1e-5, `vignette ${k}: ${got[k]} != ${v}`);
   }
 });
+
+test('Framing, Tone curve and RGB curve photo pickers in engine', { skip: skip || false }, async () => {
+  const { curveFn } = await import('../app/src/tonecurve.ts');
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-bt-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const opened = await e.call({ cmd: 'open', path: photo });
+    const imgid = opened.imgid;
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+
+    // Framing (borders)
+    const borders = insts.find((i) => i.op === 'borders' && i.priority === 0);
+    assert.ok(borders, 'borders instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'borders_pick', imgid, priority: borders.priority, name: borders.name, box: [0.5, 0.5, 0.5, 0.5] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'borders', priority: borders.priority, enabled: true, params: {} });
+    const borderPick = await e.call({
+      cmd: 'borders_pick', imgid, priority: borders.priority, name: borders.name, box: [0.25, 0.3, 0.25, 0.3],
+    });
+    for (const c of ['r', 'g', 'b']) {
+      assert.ok(Number.isFinite(borderPick[c]) && borderPick[c] >= 0 && borderPick[c] <= 1, `borders ${c}=${borderPick[c]}`);
+    }
+    await e.call({ cmd: 'set', op: 'borders', priority: borders.priority, enabled: false, params: {} });
+
+    // Tone curve (tonecurve)
+    const tc = insts.find((i) => i.op === 'tonecurve' && i.priority === 0);
+    assert.ok(tc, 'tonecurve instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'tonecurve', priority: tc.priority, enabled: true, params: {} });
+    const tcPick = await e.call({
+      cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(tcPick.min[ch] >= 0 && tcPick.min[ch] <= tcPick.mean[ch] + 1e-6 && tcPick.mean[ch] <= tcPick.max[ch] + 1e-6 && tcPick.max[ch] <= 1,
+        `tonecurve ch=${ch}: ${JSON.stringify(tcPick)}`);
+    }
+    assert.ok(tcPick.max[0] > tcPick.min[0], 'tonecurve L area pick spans a range');
+    const tcPoint = await e.call({
+      cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.5, 0.5, 0.5, 0.5],
+    });
+    assert.ok(tcPoint.mean.every((v) => v >= 0 && v <= 1));
+    await e.call({ cmd: 'set', op: 'tonecurve', priority: tc.priority, enabled: false, params: {} });
+
+    // RGB curve (rgbcurve)
+    const rc = insts.find((i) => i.op === 'rgbcurve' && i.priority === 0);
+    assert.ok(rc, 'rgbcurve instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await assert.rejects(
+      e.call({ cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 0, mode: 0, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'rgbcurve', priority: rc.priority, enabled: true, params: { curve_autoscale: 0 } });
+    const rcLinked = await e.call({
+      cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    assert.ok(rcLinked.min[0] >= 0 && rcLinked.min[0] <= rcLinked.mean[0] + 1e-6 && rcLinked.mean[0] <= rcLinked.max[0] + 1e-6 && rcLinked.max[0] <= 1);
+    assert.equal(rcLinked.mean[1], 0);
+    assert.equal(rcLinked.mean[2], 0);
+
+    for (const [mode, check] of [[0, (x, y) => Math.abs(y - x) < 1e-5], [1, (x, y) => y > x], [-1, (x, y) => y < x]]) {
+      const edit = await e.call({
+        cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 0, mode, box: [0.2, 0.2, 0.6, 0.6],
+      });
+      const n = edit['curve_num_nodes[0]'];
+      assert.ok(n >= 3, `mode=${mode} added nodes: ${n}`);
+      assert.equal(edit['curve_type[0]'], 2);
+      const pts = Array.from({ length: n }, (_, k) => [edit[`curve_nodes[0][${k}].x`], edit[`curve_nodes[0][${k}].y`]]);
+      assert.deepEqual(pts[0], [0, 0]);
+      assert.deepEqual(pts[n - 1], [1, 1]);
+      for (let k = 1; k < n; k++) assert.ok(pts[k][0] > pts[k - 1][0], `strictly increasing x: ${JSON.stringify(pts)}`);
+      const fn = curveFn(2, pts);
+      assert.ok(Number.isFinite(fn(0.5)));
+      assert.ok(pts.slice(1, -1).some(([x, y]) => check(x, y)), `mode=${mode} curve shape: ${JSON.stringify(pts)}`);
+    }
+
+    await e.call({ cmd: 'set', op: 'rgbcurve', priority: rc.priority, enabled: true, params: { curve_autoscale: 1 } });
+    const rcIndep = await e.call({
+      cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(rcIndep.min[ch] >= 0 && rcIndep.min[ch] <= rcIndep.mean[ch] + 1e-6 && rcIndep.mean[ch] <= rcIndep.max[ch] + 1e-6 && rcIndep.max[ch] <= 1);
+    }
+    const greenEdit = await e.call({
+      cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 1, mode: 1, box: [0.2, 0.2, 0.6, 0.6],
+    });
+    assert.ok(greenEdit['curve_num_nodes[1]'] >= 3, `independent green nodes: ${JSON.stringify(greenEdit)}`);
+    assert.equal(greenEdit['curve_num_nodes[0]'], undefined);
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});

@@ -1585,6 +1585,47 @@ static gboolean _cmd_colorize_pick(JsonObject *req, JsonBuilder *b, char **err)
   return target && _read_picker_box(req, area, TRUE, err) && masks_colorize_pick(target, area, b, err);
 }
 
+static gboolean _cmd_borders_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "borders", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_borders_pick(target, area, b, err);
+}
+
+static gboolean _cmd_tonecurve_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "tonecurve", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_tonecurve_pick(target, area, b, err);
+}
+
+static gboolean _cmd_rgbcurve_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "rgbcurve", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_rgbcurve_pick(target, area, b, err);
+}
+
+static gboolean _cmd_rgbcurve_set_values(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "rgbcurve", err);
+  if(!target) return FALSE;
+  JsonNode *channel_node = json_object_get_member(req, "channel");
+  JsonNode *mode_node = json_object_get_member(req, "mode");
+  const gint64 channel = channel_node && JSON_NODE_HOLDS_VALUE(channel_node)
+    && json_node_get_value_type(channel_node) == G_TYPE_INT64 ? json_node_get_int(channel_node) : -1;
+  const gint64 mode = mode_node && JSON_NODE_HOLDS_VALUE(mode_node)
+    && json_node_get_value_type(mode_node) == G_TYPE_INT64 ? json_node_get_int(mode_node) : 99;
+  if(channel < 0 || channel > 2 || mode < -1 || mode > 1)
+  {
+    *err = g_strdup("invalid RGB curve picker channel or mode");
+    return FALSE;
+  }
+  float area[4];
+  return _read_picker_area(req, area, err)
+    && masks_rgbcurve_set_values(target, area, (int)channel, (int)mode, b, err);
+}
+
 static gboolean _cmd_graduatednd_points(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "graduatednd", err);
@@ -1947,6 +1988,10 @@ static const eng_cmd_t _commands[] =
   { "graduatednd_pick", _cmd_graduatednd_pick, _CMD_NEEDS_OPEN },
   { "splittoning_pick", _cmd_splittoning_pick, _CMD_NEEDS_OPEN },
   { "colorize_pick", _cmd_colorize_pick, _CMD_NEEDS_OPEN },
+  { "borders_pick", _cmd_borders_pick, _CMD_NEEDS_OPEN },
+  { "tonecurve_pick", _cmd_tonecurve_pick, _CMD_NEEDS_OPEN },
+  { "rgbcurve_pick", _cmd_rgbcurve_pick, _CMD_NEEDS_OPEN },
+  { "rgbcurve_set_values", _cmd_rgbcurve_set_values, _CMD_NEEDS_OPEN },
   { "graduatednd_points", _cmd_graduatednd_points, _CMD_NEEDS_OPEN },
   { "channelmixerrgb_pick", _cmd_channelmixerrgb_pick, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },

@@ -3672,7 +3672,7 @@ export default function App() {
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
   // Card pickers share the photo-area gesture or sample a single point.
-  const moduleAreaPick = useRef<((box: [number, number, number, number], sampleHue: boolean) => void) | null>(null);
+  const moduleAreaPick = useRef<((box: [number, number, number, number], sampleHue: boolean, shift?: boolean) => void) | null>(null);
   const modulePointPick = useRef(false);
   const [wbPicking, setWbPickingState] = useState(false);
   const wbPickingRef = useRef(false);
@@ -8712,7 +8712,7 @@ export default function App() {
         if (modulePointPick.current) {
           const pick = moduleAreaPick.current;
           setWbPicking(false);
-          pick?.([ix, iy, ix, iy], false);
+          pick?.([ix, iy, ix, iy], false, false);
           return;
         }
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -8792,7 +8792,7 @@ export default function App() {
       // a click reads a few pixels round the point
       const clicked = Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4, r = clicked ? 0.004 : 0;
       void pick([clamp(Math.min(d.ix, ix) - r), clamp(Math.min(d.iy, iy) - r),
-                       clamp(Math.max(d.ix, ix) + r), clamp(Math.max(d.iy, iy) + r)], e.ctrlKey || e.metaKey);
+                       clamp(Math.max(d.ix, ix) + r), clamp(Math.max(d.iy, iy) + r)], e.ctrlKey || e.metaKey, e.shiftKey);
       return;
     }
     if (lineRef.current) { finishStraighten(); return; }

@@ -5378,6 +5378,238 @@ gboolean masks_colorize_pick(dt_iop_module_t *target, const float area[4], JsonB
   return TRUE;
 }
 
+static void _masks_add_vec3(JsonBuilder *b, const char *name, const float v[3])
+{
+  json_builder_set_member_name(b, name);
+  json_builder_begin_array(b);
+  for(int k = 0; k < 3; k++) json_builder_add_double_value(b, v[k]);
+  json_builder_end_array(b);
+}
+
+// borders.c: border and frame line colors are stored as sRGB [r, g, b] in 0..1,
+// sampled from the module's sRGB input (after colorout).
+gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled framing module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("framing picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const float r = pick[DT_PICK_MEAN][0], g = pick[DT_PICK_MEAN][1], bl = pick[DT_PICK_MEAN][2];
+  if(!isfinite(r) || !isfinite(g) || !isfinite(bl))
+  {
+    *err = g_strdup("framing picker could not measure the selected point");
+    return FALSE;
+  }
+  masks_add_num(b, "r", CLAMP(r, 0.0f, 1.0f));
+  masks_add_num(b, "g", CLAMP(g, 0.0f, 1.0f));
+  masks_add_num(b, "b", CLAMP(bl, 0.0f, 1.0f));
+  return TRUE;
+}
+
+// tonecurve.c picker_scale(): L in 0..100 -> 0..1, a/b in -128..128 -> 0..1.
+gboolean masks_tonecurve_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled tone curve module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("tone curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("tone curve picker could not measure the selected area");
+      return FALSE;
+    }
+    const float scaled[3] = {
+      CLAMP(in[0] / 100.0f, 0.0f, 1.0f),
+      CLAMP((in[1] + 128.0f) / 256.0f, 0.0f, 1.0f),
+      CLAMP((in[2] + 128.0f) / 256.0f, 0.0f, 1.0f),
+    };
+    _masks_add_vec3(b, names[s], scaled);
+  }
+  return TRUE;
+}
+
+// rgbcurve.c picker_scale(): scales RGB (independent) or luminance (linked)
+// and optionally compensates middle gray to match the curve graph axes.
+static void _rgbcurve_picker_scale(const float *in, float out[3], const int autoscale,
+                                  const gboolean compensate,
+                                  const dt_iop_order_iccprofile_info_t *work_profile)
+{
+  if(autoscale == 1)
+  {
+    for(int c = 0; c < 3; c++)
+      out[c] = (compensate && work_profile) ? dt_ioppr_compensate_middle_grey(in[c], work_profile) : in[c];
+  }
+  else
+  {
+    const float val = work_profile
+      ? dt_ioppr_get_rgb_matrix_luminance(in, work_profile->matrix_in, work_profile->lut_in,
+                                          work_profile->unbounded_coeffs_in, work_profile->lutsize,
+                                          work_profile->nonlinearlut)
+      : dt_camera_rgb_luminance(in);
+    out[0] = (compensate && work_profile) ? dt_ioppr_compensate_middle_grey(val, work_profile) : val;
+    out[1] = out[2] = 0.0f;
+  }
+  for(int c = 0; c < 3; c++) out[c] = CLAMP(out[c], 0.0f, 1.0f);
+}
+
+static gboolean _rgbcurve_sample(dt_iop_module_t *target, const float area[4],
+                                 int *out_autoscale, float scaled[3][3], char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled RGB curve module");
+    return FALSE;
+  }
+  double autoscale = 0.0, compensate = 0.0;
+  if(!session_read_field(target, "curve_autoscale", FALSE, &autoscale, err)
+     || !session_read_field(target, "compensate_middle_grey", FALSE, &compensate, err))
+    return FALSE;
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("RGB curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("RGB curve picker could not measure the selected area");
+      return FALSE;
+    }
+    _rgbcurve_picker_scale(in, scaled[s], (int)autoscale, compensate != 0.0, work_profile);
+  }
+  *out_autoscale = (int)autoscale;
+  return TRUE;
+}
+
+gboolean masks_rgbcurve_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  int autoscale = 0;
+  float scaled[3][3];
+  if(!_rgbcurve_sample(target, area, &autoscale, scaled, err)) return FALSE;
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++) _masks_add_vec3(b, names[s], scaled[s]);
+  return TRUE;
+}
+
+static void _rgbcurve_insert_node(float xs[20], float ys[20], int *count, const float x, const float y)
+{
+  int sel = *count;
+  for(int k = 0; k < *count; k++)
+  {
+    if(xs[k] > x) { sel = k; break; }
+  }
+  for(int i = *count; i > sel; i--)
+  {
+    xs[i] = xs[i - 1];
+    ys[i] = ys[i - 1];
+  }
+  xs[sel] = x;
+  ys[sel] = y;
+  (*count)++;
+}
+
+// rgbcurve.c color_picker_apply(): builds curve nodes on `channel` from the
+// sampled area (mode: 0 = flat, 1 = positive, -1 = negative).
+gboolean masks_rgbcurve_set_values(dt_iop_module_t *target, const float area[4], int channel, int mode,
+                                   JsonBuilder *b, char **err)
+{
+  if(channel < 0 || channel > 2 || mode < -1 || mode > 1)
+  {
+    *err = g_strdup("invalid RGB curve picker channel or mode");
+    return FALSE;
+  }
+  int autoscale = 0;
+  float scaled[3][3];
+  if(!_rgbcurve_sample(target, area, &autoscale, scaled, err)) return FALSE;
+  const int ch = autoscale == 1 ? channel : 0;
+
+  float xs[20] = { 0.0f, 1.0f };
+  float ys[20] = { 0.0f, 1.0f };
+  int count = 2;
+  const float inc = 0.05f * (float)mode;
+  _rgbcurve_insert_node(xs, ys, &count, scaled[0][ch], scaled[0][ch]);
+  _rgbcurve_insert_node(xs, ys, &count, CLAMP(scaled[1][ch] - inc, 0.0f, 1.0f),
+                        CLAMP(scaled[1][ch] + inc, 0.0f, 1.0f));
+  _rgbcurve_insert_node(xs, ys, &count, scaled[2][ch], scaled[2][ch]);
+  if(count == 5)
+  {
+    _rgbcurve_insert_node(xs, ys, &count,
+                          CLAMP(xs[1] - inc + (xs[3] - xs[1]) * 0.5f, 0.0f, 1.0f),
+                          CLAMP(ys[1] + inc + (ys[3] - ys[1]) * 0.5f, 0.0f, 1.0f));
+  }
+
+  // Keep (0, 0) and (1, 1) endpoints and strictly increasing x (matching
+  // DT_IOP_RGBCURVE_MIN_X_DISTANCE) so flat/saturated picks cannot stall spline fit.
+  const float min_dist = 0.0025f;
+  float out_x[20] = { 0.0f };
+  float out_y[20] = { 0.0f };
+  int out_count = 1;
+  for(int k = 1; k < count - 1; k++)
+  {
+    if(xs[k] - out_x[out_count - 1] > min_dist && 1.0f - xs[k] > min_dist)
+    {
+      out_x[out_count] = xs[k];
+      out_y[out_count] = ys[k];
+      out_count++;
+    }
+  }
+  out_x[out_count] = 1.0f;
+  out_y[out_count] = 1.0f;
+  out_count++;
+
+  char key[48];
+  g_snprintf(key, sizeof(key), "curve_num_nodes[%d]", ch);
+  json_builder_set_member_name(b, key);
+  json_builder_add_int_value(b, out_count);
+  g_snprintf(key, sizeof(key), "curve_type[%d]", ch);
+  json_builder_set_member_name(b, key);
+  json_builder_add_int_value(b, 2); // MONOTONE_HERMITE
+  for(int k = 0; k < out_count; k++)
+  {
+    g_snprintf(key, sizeof(key), "curve_nodes[%d][%d].x", ch, k);
+    masks_add_num(b, key, out_x[k]);
+    g_snprintf(key, sizeof(key), "curve_nodes[%d][%d].y", ch, k);
+    masks_add_num(b, key, out_y[k]);
+  }
+  return TRUE;
+}
+
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err)
 {

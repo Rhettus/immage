@@ -12,11 +12,21 @@ import { t } from "./i18n";
 import { SegmentedControl } from "./SegmentedControl";
 import { fieldText } from "./fieldText";
 import { moduleName } from "./manifest";
+import { PipetteIcon } from "./icons";
 
 type Curves = NonNullable<ModuleLayout["curves"]>;
 
-export function ModuleCurves({ op, curves, state, disabled, onFields }: {
+export type PickedCurveSample = {
+  min: [number, number, number];
+  mean: [number, number, number];
+  max: [number, number, number];
+};
+
+export function ModuleCurves({ op, curves, state, disabled, picked = null, onPick, onSetFromArea, onFields }: {
   op: string; curves: Curves; state: AdvancedState; disabled: boolean;
+  picked?: PickedCurveSample | null;
+  onPick?: () => void;
+  onSetFromArea?: (channel: number) => void;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
 }) {
   const [tab, setTab] = useState(0);
@@ -31,24 +41,47 @@ export function ModuleCurves({ op, curves, state, disabled, onFields }: {
   ]);
   const type = p[curves.type(ch)] ?? d[curves.type(ch)] ?? 2;
   const off = disabled || !curves.editable(p, ch);
+  const pickedRange: [number, number, number] | null = picked
+    ? [picked.mean[ch], picked.min[ch], picked.max[ch]]
+    : null;
   return (
     <div className="module-card-curve" data-curve={op}>
-      {tabs && (
-        <SegmentedControl
-          role="tablist"
-          size="small"
-          className="module-card-tabs"
-          value={ch}
-          onChange={(v) => setTab(Number(v))}
-          options={curves.channels.map((label, i) => ({
-            value: i,
-            label: fieldText(label),
-            ariaControls: `module-curve-tab-${label}`,
-            data: { "data-curve-channel": label },
-          }))}
-        />
+      {(tabs || onPick) && (
+        <div className="module-curve-bar">
+          {tabs && (
+            <SegmentedControl
+              role="tablist"
+              size="small"
+              className="module-card-tabs"
+              value={ch}
+              onChange={(v) => setTab(Number(v))}
+              options={curves.channels.map((label, i) => ({
+                value: i,
+                label: fieldText(label),
+                ariaControls: `module-curve-tab-${label}`,
+                data: { "data-curve-channel": label },
+              }))}
+            />
+          )}
+          {onPick && (
+            <div className="module-curve-pickers">
+              <button
+                type="button"
+                className="btn ch-pick-btn"
+                data-control-id={`adv:pick-${op}`}
+                disabled={!state.enabled}
+                title={t("darktable.pick.color.from.image.c2b9529ae8")}
+                aria-label={t("darktable.pick.color.from.image.c2b9529ae8")}
+                onClick={onPick}
+              >
+                <PipetteIcon />
+              </button>
+            </div>
+          )}
+        </div>
       )}
       <PointCurve points={points} disabled={off} histogram={null} channel={curves.colored ? (ch as 0 | 1 | 2) : null}
+                  pickedRange={pickedRange}
                   edit={curves.movableEnds ? "free" : "pinned"} keepEnds={curves.movableEnds}
                   draw={(pts) => curveFn(type, pts)} label={curves.channels.length === 1
                     ? t("fields.moduleCurve.singleGraph", { module: fieldText(moduleName(op)) })
@@ -66,6 +99,18 @@ export function ModuleCurves({ op, curves, state, disabled, onFields }: {
           {INTERPOLATIONS.map(([label, v]) => <option key={v} value={v}>{fieldText(label)}</option>)}
         </select>
       </div>
+      {onSetFromArea && (
+        <button
+          type="button"
+          className="btn"
+          data-control-id="adv:pick-rgbcurve-set"
+          disabled={!state.enabled}
+          title={t("darktable.create.a.curve.based.on.an.area.from.the.image.drag.to.create.a.f.507394f59d")}
+          onClick={() => onSetFromArea(ch)}
+        >
+          {t("darktable.create.curve.05f8112726")}
+        </button>
+      )}
     </div>
   );
 }

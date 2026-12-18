@@ -30,6 +30,8 @@ export type LayoutField = {
   // (dt_bauhaus_combobox_add), with these names and values; on an enum,
   // the names of the values offered, which darktable gives the menu itself
   choices?: [string, number][];
+  // show an enum or choices control as a dropdown menu even with 3 or fewer options
+  menu?: boolean;
   // input color profile's profile menus: the engine's own field over the
   // module's type and file name (session.c), with the profiles this photo
   // can use as its choices
@@ -603,8 +605,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // tonecurve.c gui_init and gui_changed (preserve colors shows only for
     // RGB, linked channels); the curve is ModuleCurves, whose a and b tabs
     // edit only in the manual Lab mode (tonecurve.c, where autoscale_ab
-    // leaves those curves alone). left out: the scale for graph slider and
-    // the pickers
+    // leaves those curves alone), with a photo color picker for L/a/b markers.
+    // left out: the scale for graph slider
     op: "tonecurve", group: "tonecurve", title: "Tone curve",
     fields: [
       { path: "tonecurve_autoscale_ab", label: "Color space" },
@@ -622,10 +624,11 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // rgbcurve.c gui_init and _rgbcurve_show_hide_controls (preserve colors
     // shows only for linked channels); the curve is ModuleCurves, with the
-    // R, G and B tabs only in the independent mode. left out: the pickers
+    // R, G and B tabs only in the independent mode, and both photo pickers
+    // (show color marker and create curve from area).
     op: "rgbcurve", group: "tonecurve", title: "RGB curve",
     fields: [
-      { path: "curve_autoscale", label: "Mode" },
+      { path: "curve_autoscale", label: "Mode", menu: true },
       { path: "compensate_middle_grey", label: "Compensate middle gray" },
       { path: "preserve_colors", label: "Preserve colors", showIf: (p) => p.curve_autoscale === 0 },
     ],
@@ -1370,8 +1373,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // the aspect_text, pos_h_text and pos_v_text char arrays have no widget of their own;
     // the frame line widgets are greyed out (not hidden) unless size > 0 and 0 < pos_h < 1
     // and 0 < pos_v < 1 (frameReason), so there is no showIf
-    // the color buttons are rgb fields. omitted: the image picker beside each (needs the
-    // color picker), max_border_size (no widget)
+    // the color buttons are rgb fields with photo color pickers beside each.
+    // omitted: max_border_size (no widget)
     op: "borders", group: "effects", title: "Framing",
     fields: [
       { path: "basis", label: "Basis" },

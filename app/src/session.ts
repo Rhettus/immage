@@ -427,7 +427,7 @@ export class Session {
   catTrouble = new Map<number, number>();
   // the white balance card asks the viewer to pick an area of the photo
   onWbAreaPick: (() => void) | null = null;
-  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean) => void, point?: boolean) => void) | null = null;
+  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean, shift?: boolean) => void, point?: boolean) => void) | null = null;
   private wbTimer: ReturnType<typeof setTimeout> | undefined;
   async refreshWb() {
     clearTimeout(this.wbTimer);
@@ -950,6 +950,67 @@ export class Session {
     }, apply, true);
   }
 
+  bordersPick(
+    instance: Pick<Instance, "priority" | "name">,
+    field: "color" | "frame_color",
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch): Promise<Record<string, number> | null> => {
+      const r = await commands.bordersPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        r?: number; g?: number; b?: number;
+      };
+      if (typeof r?.r !== "number" || typeof r?.g !== "number" || typeof r?.b !== "number") return null;
+      return { [`${field}[0]`]: r.r, [`${field}[1]`]: r.g, [`${field}[2]`]: r.b };
+    }, apply, true);
+  }
+
+  tonecurvePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.tonecurvePick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        min?: unknown; mean?: unknown; max?: unknown;
+      };
+      const isVec3 = (v: unknown): v is [number, number, number] =>
+        Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number");
+      if (!isVec3(r?.min) || !isVec3(r?.mean) || !isVec3(r?.max)) return null;
+      return { min: r.min, mean: r.mean, max: r.max };
+    }, apply);
+  }
+
+  rgbcurvePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.rgbcurvePick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        min?: unknown; mean?: unknown; max?: unknown;
+      };
+      const isVec3 = (v: unknown): v is [number, number, number] =>
+        Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number");
+      if (!isVec3(r?.min) || !isVec3(r?.mean) || !isVec3(r?.max)) return null;
+      return { min: r.min, mean: r.mean, max: r.max };
+    }, apply);
+  }
+
+  rgbcurveSetValues(
+    instance: Pick<Instance, "priority" | "name">,
+    channel: number,
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch, ctrl, shift): Promise<Record<string, number> | null> => {
+      const mode = ctrl ? 1 : shift ? -1 : 0;
+      const r = await commands.rgbcurveSetValues(this.imgid, instance.priority, instance.name, channel, mode, area, epoch);
+      if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(r)) {
+        if (k.startsWith("curve_") && typeof v === "number") out[k] = v;
+      }
+      return Object.keys(out).length ? out : null;
+    }, apply);
+  }
+
   graduatedndPoints(
     instance: Pick<Instance, "priority" | "name">,
     mode: "from_grad" | "to_grad",
@@ -961,18 +1022,18 @@ export class Session {
     }, false);
   }
 
-  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean) => Promise<T | null>,
+  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean, shift: boolean) => Promise<T | null>,
                             apply: (value: T) => void, point = false) {
     const epoch = this.readoutEpoch();
     if (epoch === null || this.dead || this.viewing) return;
-    this.onModuleAreaPick?.(async (area, sampleHue) => {
+    this.onModuleAreaPick?.(async (area, sampleHue, shift = false) => {
       const current = () => !this.dead && !this.before && !this.viewing && this.readoutEpoch() === epoch;
       if (!current()) return;
       try {
         this.flushEdits();
         await this.settled();
         if (!current()) return;
-        const result = await read(area, epoch, sampleHue);
+        const result = await read(area, epoch, sampleHue, shift);
         if (current() && result !== null) apply(result);
       } catch (error) {
         if (current()) this.onError(String(error));

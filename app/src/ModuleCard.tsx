@@ -22,7 +22,7 @@ import { hslToRgb, rgbToHsl } from "./hsl";
 import { ColorCorrectionGrid } from "./ColorCorrectionGrid";
 import { LowlightCurve } from "./LowlightCurve";
 import { ColorWheel } from "./ColorWheel";
-import { ModuleCurves } from "./ModuleCurves";
+import { ModuleCurves, type PickedCurveSample } from "./ModuleCurves";
 import { ModuleLevels } from "./ModuleLevels";
 import { ModulePatches } from "./ModulePatches";
 import { ModuleChecker } from "./ModuleChecker";
@@ -632,13 +632,17 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
   const base = { id: `adv:${l.path}`, label: fieldText(l.label), min, max, step: 10 ** -digits / Math.abs(factor),
                  format: (v: number) => `${(v * factor + offset).toFixed(digits)}${unit}`, note: f.description ? fieldText(f.description) : undefined };
   if (f.type === "bool") return { ...base, kind: "toggle", min: 0, max: 1, step: 1 };
-  if (l.choices) return { ...base, kind: "choice", min: 0, max: Math.max(...l.choices.map(([, v]) => v)), step: 1,
-                          options: l.choices, inline: l.choices.length > 3, menu: l.choices.length > 3 };
+  if (l.choices) {
+    const menu = l.menu ?? l.choices.length > 3;
+    return { ...base, kind: "choice", min: 0, max: Math.max(...l.choices.map(([, v]) => v)), step: 1,
+             options: l.choices, inline: menu, menu };
+  }
   if (f.type === "enum") {
     const options = (f.values ?? []).filter((e) => !l.options || l.options.includes(e.value))
       .map((e): [string, number] => [fieldText(sentence(e.description || e.name)), e.value]);
+    const menu = l.menu ?? options.length > 3;
     return { ...base, kind: "choice", min: 0, max: Math.max(...options.map(([, v]) => v)), step: 1,
-             options, inline: options.length > 3, menu: options.length > 3 };
+             options, inline: menu, menu };
   }
   return { ...base, kind: "slider", ...(l.track ? { track: l.track } : {}) };
 }
@@ -647,7 +651,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -720,6 +724,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onChannelmixerrgbPick?: () => void;
   onSplittoningPick?: (section: "shadow" | "highlight") => void;
   onColorizePick?: () => void;
+  onBordersPick?: (field: "color" | "frame_color") => void;
+  onTonecurvePick?: (apply: (picked: PickedCurveSample | null) => void) => void;
+  onRgbcurvePick?: (apply: (picked: PickedCurveSample | null) => void) => void;
+  onRgbcurveSetValues?: (channel: number) => void;
   onOpenChange?: (open: boolean) => void;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -810,6 +818,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const [tab, setTab] = useState(tabs[0]);
   const catHueRef = useRef<number | null>(null);
   const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
+  const [pickedCurve, setPickedCurve] = useState<(PickedCurveSample & { photo: typeof photo }) | null>(null);
   // a module darktable will not let you switch, or one blocked from turning
   // on here (tone mapper on an LDR photo while currently off)
   const fixed = instance.switchable === false || (blockEnable && !state.enabled);
@@ -931,7 +940,20 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                                  pickedHue={state.enabled && pickedHue?.photo === photo ? pickedHue?.range : null} />
           )}
           {layout.curves && [layout.curves.count(0), layout.curves.node(0, 0, "x")].every((p) => fields.has(p.replace(/\[.*$/, ""))) && (
-            <ModuleCurves op={layout.op} curves={layout.curves} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+            <ModuleCurves
+              op={layout.op}
+              curves={layout.curves}
+              state={state}
+              disabled={fixed && !state.enabled}
+              picked={state.enabled && pickedCurve?.photo === photo ? pickedCurve : null}
+              onPick={layout.op === "tonecurve" && onTonecurvePick
+                ? () => { setPickedCurve(null); onTonecurvePick((res) => setPickedCurve(res ? { photo, ...res } : null)); }
+                : layout.op === "rgbcurve" && onRgbcurvePick
+                  ? () => { setPickedCurve(null); onRgbcurvePick((res) => setPickedCurve(res ? { photo, ...res } : null)); }
+                  : undefined}
+              onSetFromArea={layout.op === "rgbcurve" ? onRgbcurveSetValues : undefined}
+              onFields={onFields}
+            />
           )}
           {layout.graph && graphFields(layout.graph).every((f) => fields.has(f)) && (
             <ModuleGraph kind={layout.graph} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
@@ -1039,11 +1061,26 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                 const paths = rgbPaths(l.path);
                 const rgb = paths.map((p) => state.params[p] ?? state.defaults[p] ?? 0);
                 const why = l.grey?.(state.params) ?? undefined;
+                const bordersField = layout.op === "borders" && (l.path === "color" || l.path === "frame_color") ? l.path : null;
+                const pickLabel = bordersField === "color"
+                  ? tr("darktable.pick.border.color.from.image.ae2c31938a")
+                  : bordersField === "frame_color"
+                    ? tr("darktable.pick.frame.line.color.from.image.f75e75b8f5")
+                    : undefined;
                 return (
                   <div key={l.path} className="choice-row" data-control-id={`adv:${l.path}`} title={why}>
                     <span>{fieldText(l.label)}</span>
-                    <input type="color" className="color-pick" value={toHex(rgb)} disabled={(fixed && !state.enabled) || !!why}
-                           onChange={(e) => onFields(Object.fromEntries(paths.map((p, k) => [p, fromHex(e.target.value)[k]])), false, l.path)} />
+                    <span className="rgb-pick-row">
+                      <input type="color" className="color-pick" value={toHex(rgb)} disabled={(fixed && !state.enabled) || !!why}
+                             onChange={(e) => onFields(Object.fromEntries(paths.map((p, k) => [p, fromHex(e.target.value)[k]])), false, l.path)} />
+                      {bordersField && onBordersPick && pickLabel && (
+                        <button type="button" className="btn ch-pick-btn" data-control-id={`adv:pick-borders-${bordersField}`}
+                                disabled={!state.enabled || !!why} onClick={() => onBordersPick(bordersField)}
+                                title={why ?? pickLabel} aria-label={pickLabel}>
+                          <PipetteIcon />
+                        </button>
+                      )}
+                    </span>
                   </div>
                 );
               }

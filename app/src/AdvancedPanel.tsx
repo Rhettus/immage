@@ -533,6 +533,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   applyFieldEdit(edit, false, `splittoning-pick-${section}:${performance.now()}`)) : undefined}
                 onColorizePick={i.op === "colorize" ? () => session!.colorizePick(i, (edit) =>
                   applyFieldEdit(edit, false, `colorize-pick:${performance.now()}`)) : undefined}
+                onBordersPick={i.op === "borders" ? (field) => session!.bordersPick(i, field, (edit) =>
+                  applyFieldEdit(edit, false, `borders-pick-${field}:${performance.now()}`)) : undefined}
+                onTonecurvePick={i.op === "tonecurve" ? (apply) => session!.tonecurvePick(i, apply) : undefined}
+                onRgbcurvePick={i.op === "rgbcurve" ? (apply) => session!.rgbcurvePick(i, apply) : undefined}
+                onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => session!.rgbcurveSetValues(i, channel, (edit) =>
+                  applyFieldEdit(edit, false, `rgbcurve-set-${channel}:${performance.now()}`)) : undefined}
                 onOpenChange={i.op === "graduatednd" ? (isOpen) => {
                   setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i);
                   onGraduatedndActive?.(isOpen ? i : null);
@@ -735,6 +741,16 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         }) : undefined}
         onColorizePick={i.op === "colorize" ? () => s.colorizePick(i, (edit) => {
           record?.([`mask:${mask}:${key}:colorize-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onBordersPick={i.op === "borders" ? (field) => s.bordersPick(i, field, (edit) => {
+          record?.([`mask:${mask}:${key}:borders-pick-${field}`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onTonecurvePick={i.op === "tonecurve" ? (apply) => s.tonecurvePick(i, apply) : undefined}
+        onRgbcurvePick={i.op === "rgbcurve" ? (apply) => s.rgbcurvePick(i, apply) : undefined}
+        onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => s.rgbcurveSetValues(i, channel, (edit) => {
+          record?.([`mask:${mask}:${key}:rgbcurve-set-${channel}`], layout.title);
           s.setFields(i.op, i.priority, edit, false);
         }) : undefined}
         onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i)

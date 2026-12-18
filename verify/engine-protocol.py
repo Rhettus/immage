@@ -54,14 +54,14 @@ ROOT = background.ROOT
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
-ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
+ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
-remove_copy render rgblevels_pick sample save set sidecars softproof spektra_fetch
-spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values sample save set sidecars softproof spektra_fetch
+spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -1229,6 +1229,85 @@ class Run:
         assert not ask('colorize_pick', **target, box=left_box, label='disabled pick')['ok']
         ask('close')
 
+    def borders_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('18 Framing pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'borders-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='borders', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'borders')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('borders_pick', **target, box=[0.1, 0.1, 0.25, 0.9], label='pick left')
+        right = ask('borders_pick', **target, box=[0.75, 0.1, 0.9, 0.9], label='pick right')
+        assert left['ok'] and all(0 <= left[c] <= 1 for c in ('r', 'g', 'b')), left
+        assert right['ok'] and all(0 <= right[c] <= 1 for c in ('r', 'g', 'b')), right
+        assert any(abs(left[c] - right[c]) > 0.05 for c in ('r', 'g', 'b')), (left, right)
+        point = ask('borders_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= point[c] <= 1 for c in ('r', 'g', 'b')), point
+        assert not ask('borders_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('borders_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='borders', enabled=False, params={})['ok']
+        assert not ask('borders_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def tonecurve_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('19 Tone curve pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'tonecurve-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='tonecurve', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'tonecurve')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('tonecurve_pick', **target, box=[0.05, 0.1, 0.2, 0.9], label='pick left')
+        right = ask('tonecurve_pick', **target, box=[0.7, 0.1, 0.9, 0.9], label='pick right')
+        for r in (left, right):
+            assert r['ok'] and all(len(r[k]) == 3 for k in ('min', 'mean', 'max')), r
+            for ch in range(3):
+                assert 0 <= r['min'][ch] <= r['mean'][ch] + 1e-6 and r['mean'][ch] <= r['max'][ch] + 1e-6 and r['max'][ch] <= 1, r
+        assert any(abs(left['mean'][ch] - right['mean'][ch]) > 0.05 for ch in range(3)), (left, right)
+        point = ask('tonecurve_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= v <= 1 for v in point['mean']), point
+        assert not ask('tonecurve_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('tonecurve_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='tonecurve', enabled=False, params={})['ok']
+        assert not ask('tonecurve_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def rgbcurve_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('20 RGB curve pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'rgbcurve-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='rgbcurve', enabled=True, params={'curve_autoscale': 1})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'rgbcurve')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        area = [0.1, 0.1, 0.9, 0.9]
+        picked = ask('rgbcurve_pick', **target, box=area, label='pick area')
+        assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+        for ch in range(3):
+            assert 0 <= picked['min'][ch] <= picked['mean'][ch] + 1e-6 and picked['mean'][ch] <= picked['max'][ch] + 1e-6 and picked['max'][ch] <= 1, picked
+        point = ask('rgbcurve_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= v <= 1 for v in point['mean']), point
+        for mode in (0, 1, -1):
+            built = ask('rgbcurve_set_values', **target, channel=1, mode=mode, box=area, label=f'set values mode={mode}')
+            assert built['ok'] and built.get('curve_num_nodes[1]', 0) >= 3 and built.get('curve_type[1]') == 2, built
+        assert not ask('rgbcurve_set_values', **target, channel=3, mode=0, box=area, label='bad channel')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=2, box=area, label='bad mode')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=0, box=[0.5, 0.5, 0.5, 0.5], label='point box rejected')['ok']
+        assert not ask('rgbcurve_pick', **(target | {'name': 'wrong'}), box=area, label='stale target')['ok']
+        assert ask('set', op='rgbcurve', enabled=False, params={})['ok']
+        assert not ask('rgbcurve_pick', **target, box=area, label='disabled pick')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=0, box=area, label='disabled set')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1433,6 +1512,9 @@ class Run:
         self.channelmixerrgb_pick_cases()
         self.splittoning_pick_cases()
         self.colorize_pick_cases()
+        self.borders_pick_cases()
+        self.tonecurve_pick_cases()
+        self.rgbcurve_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

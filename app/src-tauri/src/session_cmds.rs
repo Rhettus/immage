@@ -375,6 +375,40 @@ pub(crate) async fn colorize_pick(state: State<'_, AppState>, imgid: i64, priori
     state.request_in_epoch("colorize_pick", req, Some(epoch), Ok)
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn borders_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                 name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "borders_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("borders_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tonecurve_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                   name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "tonecurve_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("tonecurve_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rgbcurve_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "rgbcurve_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("rgbcurve_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rgbcurve_set_values(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                        name: String, channel: i32, mode: i32,
+                                        area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "rgbcurve_set_values", "imgid": imgid, "priority": priority, "name": name,
+                      "channel": channel, "mode": mode, "box": area });
+    state.request_in_epoch("rgbcurve_set_values", req, Some(epoch), Ok)
+}
+
 // points (x, y pairs, 0-1) between the shown image and the input image
 // before any distortion; `to` is "shown" or "input"
 #[tauri::command]

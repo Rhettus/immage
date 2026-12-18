@@ -523,6 +523,24 @@ export const cases = {
     scope: 'Advanced Colorize: color swatch and photo picker button render enabled, picking from the photo updates hue, saturation and the color swatch, and undo restores them.',
     limitation: 'Requires a color fixture. Clicking the native color chooser dialog is outside the app-only boundary.',
   },
+  'borders-pickers': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-58-19.920Z_6b2c020b_2f9821ef.',
+    scope: 'Advanced Framing: border color and frame line color photo picker buttons render enabled, picking updates both swatches with undo, and frame line color picker disables when border size is 0.',
+    limitation: 'Requires a color fixture. Clicking the native color chooser dialog is outside the app-only boundary.',
+  },
+  'tonecurve-picker': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-58-19.920Z_6b2c020b_2f9821ef.',
+    scope: 'Advanced Tone curve: photo picker button samples an area and shows the vertical mean/range marker on the L, a, and b curve tabs.',
+    limitation: 'Requires a color fixture.',
+  },
+  'rgbcurve-pickers': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T14-58-19.920Z_6b2c020b_2f9821ef.',
+    scope: 'Advanced RGB curve: photo color picker displays the sampled marker on the graph, and create curve builds nodes from a dragged area with undo in linked and independent modes.',
+    limitation: 'Requires a color fixture.',
+  },
   'profiled-denoise-profiles': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',

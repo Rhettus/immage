@@ -762,3 +762,153 @@ export async function colorizeCard(t) {
     await settledPhoto(t);
   });
 }
+
+export async function bordersPickers(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'effects', 'borders');
+    await turnOn(t, card.sel);
+    await settledPhoto(t);
+
+    const colorPickBtn = `${card.sel} [data-control-id="adv:pick-borders-color"]`;
+    const framePickBtn = `${card.sel} [data-control-id="adv:pick-borders-frame_color"]`;
+    await until(() => exists(t, `${colorPickBtn}:not(:disabled)`), 'Framing border color picker enabled');
+    await until(() => exists(t, `${framePickBtn}:not(:disabled)`), 'Framing frame line color picker enabled');
+
+    const borderBefore = await colorButton(t, card.sel, 'color');
+    assert(borderBefore && HEX.test(borderBefore.value), `border swatch: ${JSON.stringify(borderBefore)}`);
+    await click(t, colorPickBtn);
+    const viewer1 = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer1.x - 40, viewer1.y - 30);
+    const borderPicked = await until(async () => {
+      const swatch = await colorButton(t, card.sel, 'color');
+      return swatch && swatch.value !== borderBefore.value && swatch.value;
+    }, 'Framing border color picker updates color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'borders-color-pick', before: borderBefore.value, picked: borderPicked });
+    await t.evidence('borders-color-picked');
+
+    await undoRedo(t, 'undo');
+    await until(async () => (await colorButton(t, card.sel, 'color'))?.value === borderBefore.value,
+      'Undo restores Framing border color');
+    await settledPhoto(t);
+
+    // Frame line color picker disables alongside frame_color when border size is 0
+    await setLevel(t, card.sel, 'size', 0);
+    await until(() => exists(t, `${framePickBtn}:disabled`), 'Frame line color picker disabled when border size is 0');
+    await undoRedo(t, 'undo');
+    await until(() => exists(t, `${framePickBtn}:not(:disabled)`), 'Frame line color picker re-enabled after undo');
+    await settledPhoto(t);
+
+    const frameBefore = await colorButton(t, card.sel, 'frame_color');
+    assert(frameBefore && HEX.test(frameBefore.value), `frame line swatch: ${JSON.stringify(frameBefore)}`);
+    await click(t, framePickBtn);
+    const viewer2 = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer2.x + 30, viewer2.y + 20);
+    const framePicked = await until(async () => {
+      const swatch = await colorButton(t, card.sel, 'frame_color');
+      return swatch && swatch.value !== frameBefore.value && swatch.value;
+    }, 'Framing frame line color picker updates color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'borders-frame-color-pick', before: frameBefore.value, picked: framePicked });
+    await t.evidence('borders-frame-color-picked');
+  });
+}
+
+export async function tonecurvePicker(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'tonecurve', 'tonecurve');
+    await turnOn(t, card.sel);
+    await settledPhoto(t);
+
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-tonecurve"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'Tone curve photo picker enabled');
+    await click(t, pickBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 45, y: viewer.y - 30 }, { x: viewer.x + 45, y: viewer.y + 30 });
+    const lRange = await until(() => t.driver.observe((s) => {
+      const g = document.querySelector(`${s} [data-curve="tonecurve"] [data-picked-range]`);
+      if (!g) return null;
+      const line = g.querySelector('line');
+      const rect = g.querySelector('rect');
+      return line && { x: Number(line.getAttribute('x1')), width: rect ? Number(rect.getAttribute('width')) : 0 };
+    }, card.sel), 'Tone curve L graph shows sampled marker and range');
+    t.measure({ name: 'tonecurve-picked-L', ...lRange });
+    await t.evidence('tonecurve-picked-L');
+
+    for (const ch of ['a', 'b']) {
+      await click(t, `${card.sel} [data-curve-channel="${ch}"]`);
+      const chRange = await until(() => t.driver.observe((s) => {
+        const g = document.querySelector(`${s} [data-curve="tonecurve"] [data-picked-range]`);
+        const line = g?.querySelector('line');
+        return line && { x: Number(line.getAttribute('x1')) };
+      }, card.sel), `Tone curve ${ch} tab shows sampled marker`);
+      t.measure({ name: `tonecurve-picked-${ch}`, ...chRange });
+    }
+    await t.evidence('tonecurve-picked-b');
+  });
+}
+
+export async function rgbcurvePickers(t) {
+  await inAdvanced(t, async () => {
+    const plain = await settledPhoto(t);
+    const card = await openCard(t, 'tonecurve', 'rgbcurve');
+    await turnOn(t, card.sel);
+    await settledPhoto(t);
+
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-rgbcurve"]`;
+    const setBtn = `${card.sel} [data-control-id="adv:pick-rgbcurve-set"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'RGB curve color picker enabled');
+    await until(() => exists(t, `${setBtn}:not(:disabled)`), 'RGB curve create curve picker enabled');
+
+    // 1. Sample color marker on the graph
+    await click(t, pickBtn);
+    const viewer1 = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer1.x - 45, y: viewer1.y - 30 }, { x: viewer1.x + 45, y: viewer1.y + 30 });
+    const marker = await until(() => t.driver.observe((s) => {
+      const g = document.querySelector(`${s} [data-curve="rgbcurve"] [data-picked-range]`);
+      const line = g?.querySelector('line');
+      return line && { x: Number(line.getAttribute('x1')) };
+    }, card.sel), 'RGB curve graph shows sampled marker');
+    t.measure({ name: 'rgbcurve-picked', ...marker });
+    await t.evidence('rgbcurve-picked');
+
+    // 2. Create curve from area (linked mode) and undo
+    const nodesBefore = await count(t, `${card.sel} [data-curve="rgbcurve"] circle.pt`);
+    await click(t, setBtn);
+    const viewer2 = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer2.x - 45, y: viewer2.y - 30 }, { x: viewer2.x + 45, y: viewer2.y + 30 });
+    const nodesAfter = await until(async () => {
+      const n = await count(t, `${card.sel} [data-curve="rgbcurve"] circle.pt`);
+      return n > nodesBefore && n;
+    }, 'RGB curve create curve adds sampled nodes');
+    await settledPhoto(t);
+    const linkedErr = await t.driver.observe(() => {
+      const s = document.querySelector('.status')?.textContent ?? '';
+      return /error|fail|could not|unable/i.test(s) ? s : '';
+    });
+    assert(!linkedErr, `RGB curve create curve status error: ${linkedErr}`);
+    t.measure({ name: 'rgbcurve-set-values', nodesBefore, nodesAfter });
+    await t.evidence('rgbcurve-created-curve');
+
+    await undoRedo(t, 'undo');
+    await until(async () => (await count(t, `${card.sel} [data-curve="rgbcurve"] circle.pt`)) === nodesBefore,
+      'Undo restores RGB curve nodes');
+    await settledPhoto(t, p => meanError(p, plain) < 0.5);
+
+    // 3. Independent channel tab create curve
+    await pick(t, card.sel, 'adv:curve_autoscale', /independent/i);
+    await click(t, `${card.sel} [data-curve-channel="G"]`);
+    await click(t, setBtn);
+    const viewer3 = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer3.x - 40, y: viewer3.y - 25 }, { x: viewer3.x + 40, y: viewer3.y + 25 });
+    await until(async () => (await count(t, `${card.sel} [data-curve="rgbcurve"] circle.pt`)) > 2,
+      'RGB curve independent G tab create curve adds sampled nodes');
+    await settledPhoto(t);
+    const indepErr = await t.driver.observe(() => {
+      const s = document.querySelector('.status')?.textContent ?? '';
+      return /error|fail|could not|unable/i.test(s) ? s : '';
+    });
+    assert(!indepErr, `RGB curve independent create curve status error: ${indepErr}`);
+    await t.evidence('rgbcurve-independent-created');
+  });
+}

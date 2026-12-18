@@ -73,7 +73,7 @@ This is the compact routing index loaded into every agent session. Read [archite
   - `session.c` (`session_`): open/close, 4 pipes (main, preview, drag, base), set/get, render, save, pipe order (`order_info`, `order`), `_held_for_mode`.
   - `library.c` (`library_`): folders, import, thumbnails, metadata, sidecars, `data_backup`.
   - `export.c` (`export_`): export, frames, positives (`_positive_import`), HDR/Pano glue.
-  - `masks.c` (`masks_`): masks, spots, ranges, zones, sampling, exposure/toneequal/AgX/Filmic auto helpers, Upright (`masks_upright`).
+  - `masks.c` (`masks_`): masks, spots, ranges, zones, sampling, module pickers and auto helpers, Upright (`masks_upright`).
   - `ai.c` (`ai_`, `HAVE_AI`); `device.c` (`device_`: OpenCL, `device_parity`); `looks.c` (`looks_`); `film.c` (`film_`: Spektra stocks); `checker.c` (`checker_`: color checker); `wb.c` (`wb_`: temp/tint/presets); `clip.c` + `clip_contract.h` (`clip_embed`); `faces.c` (`faces_infer`); `subject.c` (`subject_mask`); `files.c` (`files_`: LUT 3D, watermarks, `files_overlay_write`); `drives.c` (`drives_`: stuck-drive hold); `cmapping.c` (`cmap_`: Color mapping acquire).
 - Standalone modules: `print.c` (soft proof/print/PDF), `upright.c` (ashift port), `hdrmerge.c`, `pano.cc`, `dng.c` (half-float DNG writer), `strip.cc` (export metadata), `lenses.cc` (lens list).
 

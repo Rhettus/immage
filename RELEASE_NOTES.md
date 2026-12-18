@@ -39,6 +39,11 @@ Improvements
   directly on the photo.
 - **Split-toning & Colorize:** Pick shadow, highlight, and tint colors from
   color swatches or directly from the photo.
+- **Framing, Tone curve & RGB curve:** Pick border and frame line colors
+  from the photo in **Framing**, display sampled L/a/b or RGB markers on the
+  **Tone curve** and **RGB curve** graphs, and build an **RGB curve** from a
+  selected photo area (flat, positive with Ctrl+drag, or negative with
+  Shift+drag).
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

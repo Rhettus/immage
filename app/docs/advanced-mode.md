@@ -358,20 +358,24 @@ See which areas of the photo fall within a tonal range while you grade.
 
 The Tone Curve group has these darktable modules:
 
-- **Tone curve**: a point curve with **L**, **a** and **b** tabs, an
-  **Interpolation method** (cubic, centripetal or monotonic spline, set for all
-  three curves at once), **Color space**, and **Preserve colors** for RGB,
-  linked channels. Click the graph to add a point, drag to move one,
-  double-click a point or drag it off the graph to remove it. The **a** and
-  **b** curves can be changed only when **Color space** is Lab, independent
-  channels; in the linked modes they are shown but darktable leaves them alone.
-  The graph draws the curve as darktable applies it. Simple's Tone Curve edits
-  the same module.
+- **Tone curve**: a point curve with **L**, **a** and **b** tabs, a photo
+  color picker button beside the tabs to sample an L/a/b point or area and
+  show its vertical marker and range on the graph, an **Interpolation method**
+  (cubic, centripetal or monotonic spline, set for all three curves at once),
+  **Color space**, and **Preserve colors** for RGB, linked channels. Click the
+  graph to add a point, drag to move one, double-click a point or drag it off
+  the graph to remove it. The **a** and **b** curves can be changed only when
+  **Color space** is Lab, independent channels; in the linked modes they are
+  shown but darktable leaves them alone. The graph draws the curve as
+  darktable applies it. Simple's Tone Curve edits the same module.
 - **RGB curve**: **Mode** (linked or independent channels), a point curve with
   the same editing and **Interpolation method**, **Compensate middle gray**,
   and **Preserve colors** for linked channels. Linked channels have the one
-  curve; **R**, **G** and **B** tabs appear in independent mode. Simple's R, G
-  and B curves edit the same module.
+  curve; **R**, **G** and **B** tabs appear in independent mode. A photo color
+  picker button beside the tabs displays the sampled point or range marker on
+  the graph, and **Create curve** builds curve nodes from a dragged photo
+  area (flat on drag, positive on Ctrl+drag, negative on Shift+drag). Simple's
+  R, G and B curves edit the same module.
 - **RGB levels**: **Mode**, a levels graph and, for linked channels,
   **Preserve colors**. The graph has a black, a gray and a white handle, as in
   darktable: drag the one nearest the pointer, or scroll over the graph to
@@ -696,10 +700,10 @@ The Effects group has these darktable modules:
 - **Framing**: **Basis**, **Border size**, **Aspect ratio**,
   **Orientation**, **Horizontal offset** and **Vertical offset**, then the
   frame line's **Frame line size** and **Frame line offset**, then **Border
-  color** and **Frame line color**, each a color button that opens the color
-  chooser. The frame line settings are grayed out, with the reason as a
-  tooltip, until the border is wide enough and the photo sits inside it, as in
-  darktable. **Aspect ratio**
+  color** and **Frame line color**, each with a color button that opens the
+  color chooser and a photo color picker beside it. The frame line settings
+  are grayed out, with the reason as a tooltip, until the border is wide
+  enough and the photo sits inside it, as in darktable. **Aspect ratio**
   sets a custom ratio; by default the framed photo keeps its own.
 - **Watermark**: **Marker** (a menu and a refresh button), **Color** (a
   color button, used by the marker's color tag), **Opacity**, then under

@@ -24,11 +24,12 @@ export function CurveMarkView({ mark: { x, y }, W, H }: { mark: CurveMark; W: nu
   );
 }
 
-export function PointCurve({ points, disabled, histogram, channel = null, draw = monotone, mark = null,
+export function PointCurve({ points, disabled, histogram, channel = null, draw = monotone, mark = null, pickedRange = null,
                              guide = "identity", label, edit = "pinned", minNodes = 2, keepEnds = false, gap = GAP,
                              onChange }: {
   points: Point[]; disabled: boolean; histogram: Histogram | null;
   mark?: CurveMark | null;                        // the photo under the pointer, on the curve
+  pickedRange?: [number, number, number] | null;  // sampled [mean, min, max] on x (0..1)
   channel?: 0 | 1 | 2 | null;                     // whose histogram, and the curve's color
   draw?: (p: Point[]) => (x: number) => number;   // the curve as it will be applied
   // the curve that changes nothing: the diagonal, or a factor curve's line at 0.5
@@ -136,6 +137,15 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
       ))}
       {guide === "flat" ? <line x1={0} y1={H / 2} x2={W} y2={H / 2} className="identity" />
         : <line x1={0} y1={H} x2={W} y2={0} className="identity" />}
+      {pickedRange && (() => {
+        const [mean, low, high] = pickedRange.map((v) => Math.min(1, Math.max(0, v)) * W);
+        return (
+          <g data-picked-range="" fill="var(--text)" pointerEvents="none">
+            {high > low && <rect x={low} y={0} width={high - low} height={H} opacity={0.15} />}
+            <line x1={mean} y1={0} x2={mean} y2={H} stroke="var(--text)" opacity={0.65} />
+          </g>
+        );
+      })()}
       <path d={d} className={`line${channel === null ? "" : ` ch${channel}`}`} />
       {mark && <CurveMarkView mark={mark} W={W} H={H} />}
       {points.map(([x, y], k) => (
