@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel, typedValue } from "./manifest";
 import { type CurveMark, CurveMarkView } from "./PointCurve";
 import { DELETE_AGX_PRESET_EVENT, LOAD_AGX_PRESET_EVENT, useAgxProfiles, userProfiles } from "./agxProfiles";
 import { type Histogram, histogramPath } from "./histogram";
@@ -242,7 +242,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
         </span>
       ) : <label onDoubleClick={reset}>{fieldText(c.label)}</label>}
       {editing ? (
-        <input className="value-edit" autoFocus defaultValue={String(+value.toFixed(4))}
+        <input className="value-edit" autoFocus defaultValue={editorText(c, value)}
                onFocus={(e) => e.target.select()}
                onKeyDown={(e) => {
                  e.stopPropagation();
@@ -252,8 +252,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                onBlur={(e) => {
                  const typed = parseFloat(e.target.value.replace(/[^0-9.+-]/g, ""));
                  if (!cancel.current && Number.isFinite(typed)) {
-                   const v = Math.min(c.max, Math.max(c.min, Math.round(typed / c.step) * c.step));
-                   send(v);
+                   send(typedValue(c, typed));
                  }
                  cancel.current = false;
                  setEditing(false);

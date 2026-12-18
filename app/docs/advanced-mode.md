@@ -33,6 +33,10 @@ In Advanced, the **Adjustments** panel looks like this:
 - A **Technical** group at the end, which exists only in Advanced.
 - No **More controls** sliders icon; that icon is only in Simple.
 
+To enter an exact value, double-click the number beside a slider, type the new
+number and press Enter. Use the same units as the number shown: type 60 for
+60%. Some sliders accept typed numbers past the ends of the track.
+
 ## Search modules
 
 ### Find and open a module

@@ -662,7 +662,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
     return { ...base, kind: "choice", min: 0, max: Math.max(...options.map(([, v]) => v)), step: 1,
              options, inline: menu, menu };
   }
-  return { ...base, kind: "slider", ...(l.track ? { track: l.track } : {}) };
+  return { ...base, kind: "slider", typed: { factor, offset, min: hard[0], max: hard[1] }, ...(l.track ? { track: l.track } : {}) };
 }
 
 // `siblings` is how many instances of the module the group shows, `index`

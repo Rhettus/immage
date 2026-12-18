@@ -2273,3 +2273,28 @@ test('Watermark, Color zones and Saturation curve pickers and masks in engine', 
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+// a typed value is in the units the readout shows, and may pass the track's
+// soft range up to the hard limits; a control without `typed` keeps its track
+test('typed slider values use the shown units and the hard limits', async () => {
+  const { editorText, typedValue } = await import('../app/src/manifest.ts');
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  const control = (over) => ({ id: 'x', label: 'x', min: -1, max: 1.5, step: 0.01, format: String, ...over });
+  const percent = control({ typed: { factor: 100, offset: 0, min: -10, max: 10 } });
+  assert.equal(editorText(percent, 0.6), '60');
+  near(typedValue(percent, 60), 0.6);
+  near(typedValue(percent, 300), 3);
+  near(typedValue(percent, 5000), 10);
+  near(typedValue(percent, -5000), -10);
+  const offset = control({ min: 0.5, step: 0.0001, typed: { factor: 100, offset: -100, min: 0, max: 2 } });
+  assert.equal(editorText(offset, 1.25), '25');
+  near(typedValue(offset, 25), 1.25);
+  const inverted = control({ min: 0.5, step: 0.0001, typed: { factor: -100, offset: 100, min: 0.01, max: 1.99 } });
+  assert.equal(editorText(inverted, 0.8), '20');
+  near(typedValue(inverted, 20), 0.8);
+  near(typedValue(inverted, 500), 0.01);
+  near(typedValue(control({ min: 0, max: 25, typed: { max: 100 } }), 40), 40);
+  const plain = control({});
+  assert.equal(editorText(plain, 0.6), '0.6');
+  near(typedValue(plain, 60), 1.5);
+});

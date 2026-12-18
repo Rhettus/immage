@@ -175,6 +175,9 @@ Bug fixes
 - After opening a photo from the Library grid, the Left and Right arrow
   keys step from the photo you opened.
 - The editor’s 0–5 keys rate the open photo, including while cropping.
+- **Advanced sliders:** Typing a value now uses the same units as the number
+  shown, such as 60 for 60%. You can also type values past the ends of a
+  slider, up to the module's limit.
 - **Retouch:** Undoing a spot deletion and its preceding layer move restores
   the same spot on its previous wavelet layer. Shape edits carry through
   when you move the spot to a detail layer.

@@ -73,6 +73,9 @@ export type Control = {
   max: number;
   step: number;
   format: (v: number) => string;
+  // typing a value: the shown number is value * factor + offset, and it may
+  // go past the track to the hard limits. absent, the track's own numbers
+  typed?: { factor?: number; offset?: number; min?: number; max?: number };
   neutral?: number;
   note?: string;     // tooltip, e.g. a known limitation
   // CSS background for the slider track, showing what moving the slider
@@ -87,6 +90,17 @@ export type Control = {
   // colors at the next edit
   readsPast?: boolean;
 };
+
+// the text the value editor opens with, in the units the readout shows
+export const editorText = (c: Control, value: number): string =>
+  String(+(value * (c.typed?.factor ?? 1) + (c.typed?.offset ?? 0)).toFixed(4));
+
+// the value a typed number sets: back from shown units, on the step, and
+// within the hard limits when the control has them
+export function typedValue(c: Control, shown: number): number {
+  const v = (shown - (c.typed?.offset ?? 0)) / (c.typed?.factor ?? 1);
+  return Math.min(c.typed?.max ?? c.max, Math.max(c.typed?.min ?? c.min, Math.round(v / c.step) * c.step));
+}
 
 export type ModuleMap = {
   op: string;
