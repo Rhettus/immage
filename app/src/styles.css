@@ -3478,6 +3478,12 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* a module card's graph (ModuleLayout.graph) and point curve (curves), above its fields */
 .module-card-curve { margin: 4px 0 8px; }
 .module-card-graph .contrast-equalizer { margin: 4px 0 8px; }
+.agx-curve {
+  aspect-ratio: 256 / 132;
+  background: var(--graph-bg);
+  max-width: 260px;
+  margin-inline: auto;
+}
 .color-balance-range-graph {
   aspect-ratio: 256 / 122;
   background: var(--graph-bg);

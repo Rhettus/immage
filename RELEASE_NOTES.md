@@ -23,6 +23,8 @@ Improvements
   to fit the mask to the photo. The histogram behind the curve shows how
   the mask spreads across the exposure bands. Turn on **Display exposure
   mask** in **Masking** to see the mask beside the edited photo.
+- **Denoise (profiled):** Choose a measured noise profile for your camera
+  and ISO, or use the automatically matched or interpolated profile.
 - **Monochrome:** Drag the virtual color filter to choose which colors render
   lighter in black and white, or pick a color from the photo. Scroll over
   the filter to adjust its size.
@@ -36,9 +38,13 @@ Improvements
   overlap as you adjust their luminance ranges. Preview each mask beside the
   photo with adjustable checker colors and size.
 - **AgX:** Select **Auto tune levels** in **Settings** to set the white and
-  black relative exposures together, or pick a dark or bright area to set
+  black relative exposures together, or use **Read exposure** to calculate
+  them from the Exposure module and camera settings. See the tone mapping
+  curve as settings change, or pick a dark or bright area to set
   either exposure individually. Pick a photo area to set the curve pivot
-  with or without matching the current curve’s brightness.
+  with or without matching the current curve’s brightness. Reset the color
+  primaries to Blender-like, Smooth or Unmodified, or copy the adjustments
+  into the reversal controls.
 - **Retouch:** In Advanced **Detail**, adjust the wavelet scale count and
   merge point on an existing Retouch edit while keeping its shapes. Preview
   individual detail layers or the residual in the Retouch card. Move existing

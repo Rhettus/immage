@@ -96,11 +96,25 @@ pub struct GetReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
+pub struct NoiseProfile {
+    pub name: String,
+    pub automatic: bool,
+    pub iso: i32,
+    pub exif_iso: i32,
+    pub shift: i32,
+    pub coefficients: BTreeMap<String, Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
 pub struct ModuleInfo {
     pub enabled: bool,
     pub default_enabled: bool,
     pub params: BTreeMap<String, Number>,
     pub defaults: BTreeMap<String, Number>,
+    pub noise_profiles: Option<Vec<NoiseProfile>>,
+    pub agx_curve: Option<Vec<Number>>,
+    pub agx_curve_info: Option<BTreeMap<String, Number>>,
+    pub agx_read_exposure: Option<BTreeMap<String, Number>>,
 }
 
 // a mask's refinement, as darktable's blend parameters hold it: feather and

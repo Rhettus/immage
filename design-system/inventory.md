@@ -10,7 +10,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
 | Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx (including Lens; with several photos selected every field writes to all of them and a differing value shows a Mixed placeholder), Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
 | Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
-| Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
+| Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx, Controls.tsx (Choice; camera noise profiles in ModuleCard.tsx) | 2942, 2965-2983 | Seen |
 | Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
@@ -36,6 +36,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
 | Histogram | Molecule | HistogramView.tsx, histogram.ts, ToneEqualizerCurve.tsx | Editor histogram and muted exposure histogram behind the Tone equalizer curve | Seen (editor), Source (Tone equalizer) |
 | Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, ColorEqualizerCurve.tsx, SaturationCurve.tsx, ToneEqualizerCurve.tsx, MonochromeFilter.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
+| AgX tone mapping graph and actions | Molecule | ModuleCard.tsx | Read-only curve in Settings, standard Read exposure button, and Primaries reset menu. | Source |
 | Color balance rgb range graph and photo pickers | Molecule | ColorBalanceRangeGraph.tsx, ModuleCard.tsx | Read-only tonal weighting curves on Masks, with standard photo picker buttons below the relevant fields. | Source |
 | Color balance rgb mask preview | Molecule | ModuleCard.tsx | A menu in Masks selects one tonal mask. The preview and checker controls appear in the card. | Source |
 | Color equalizer guided-filter previews | Molecule | ModuleCard.tsx | Standard toggles in Options select one preview at a time. The preview follows the selected color tab and opens below Options. | Source |

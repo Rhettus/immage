@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
-import { Blocked } from '../support/scenario.mjs';
+import { Blocked, choose } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, colorButton } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -193,5 +193,49 @@ export async function levelAreaPickers(t) {
     await pickLevel(t, profile.sel, 'shadows_range', -15);
     await pickLevel(t, profile.sel, 'dynamic_range', 14);
     await autoLevels(t, profile.sel, 'profilegamma-auto', 'grey_point', 75);
+  });
+}
+
+export async function agxDiagnostics(t) {
+  if (!t.fixture.raw) throw new Blocked('agx-diagnostics needs a RAW fixture');
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'basic', 'agx');
+    await turnOn(t, card.sel);
+    const curve = () => t.driver.observe(s => document.querySelector(`${s} [data-agx-curve]`)?.getAttribute('points'), card.sel);
+    const before = await until(curve, 'AgX curve samples appear');
+    await setLevel(t, card.sel, 'curve_contrast_around_pivot', 2.5);
+    await until(async () => (await curve()) && (await curve()) !== before, 'contrast updates the AgX graph');
+    await setLevel(t, card.sel, 'range_white_relative_ev', 9);
+    await click(t, `${card.sel} [data-control-id="adv:agx-read-exposure"]`);
+    await until(async () => {
+      const value = (await readout(t, card.sel, 'range_white_relative_ev'))?.shown;
+      return Number.isFinite(value) && value !== 9;
+    }, 'Read exposure changes white');
+    await settledPhoto(t);
+    await t.evidence('agx-curve-exposure');
+    await click(t, `${card.sel} [data-value="Primaries"]`);
+    const menu = await choice(t, card.sel, 'adv:agx-reset-primaries');
+    assert.equal(menu.options.length, 4);
+    const reset = `${card.sel} [data-control-id="adv:agx-reset-primaries"] select`;
+    const applyPreset = (value) => choose(t, reset, String(value), reset);
+    await applyPreset(2);
+    await until(async () => (await readout(t, card.sel, 'red_inset'))?.shown === 0, 'Unmodified removes red attenuation');
+    await settledPhoto(t);
+    await applyPreset(0);
+    await until(async () => {
+      const value = (await readout(t, card.sel, 'red_inset'))?.shown;
+      return value >= 29 && value <= 30;
+    }, 'Blender-like applies red attenuation');
+    await settledPhoto(t);
+    await applyPreset(1);
+    await until(async () => (await readout(t, card.sel, 'red_inset'))?.shown === 10, 'Smooth restores ten percent attenuation');
+    await settledPhoto(t);
+    await click(t, `${card.sel} [data-control-id="adv:agx-set-from-above"]`);
+    await until(async () => (await readout(t, card.sel, 'master_outset_ratio'))?.shown === 100, 'Set from above restores purity');
+    await settledPhoto(t);
+    await undoRedo(t, 'undo');
+    await until(async () => (await readout(t, card.sel, 'master_outset_ratio'))?.shown === 0, 'Undo recovers Smooth settings');
+    await settledPhoto(t);
+    await t.evidence('agx-primaries');
   });
 }

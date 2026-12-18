@@ -2008,6 +2008,10 @@ export type ModuleInfo = {
 	default_enabled: boolean,
 	params: { [key in string]: number },
 	defaults: { [key in string]: number },
+	noise_profiles: NoiseProfile[] | null,
+	agx_curve: number[] | null,
+	agx_curve_info: { [key in string]: number } | null,
+	agx_read_exposure: { [key in string]: number } | null,
 };
 
 export type ModuleSchema = {
@@ -2108,6 +2112,15 @@ export type NativeMenu = {
 export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll" | "quit" | "closeWindow" | "cut" | "copy" | "paste" | "minimize" | "zoom" | "fullscreen";
 
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
+
+export type NoiseProfile = {
+	name: string,
+	automatic: boolean,
+	iso: number,
+	exif_iso: number,
+	shift: number,
+	coefficients: { [key in string]: number },
+};
 
 export type NotModified = {
 	notModified: boolean,

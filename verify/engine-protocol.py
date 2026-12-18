@@ -695,6 +695,34 @@ class Run:
         assert not ask('agx_pick', **identity, box=[1, 0, 0, 1], label='invalid picker rectangle')['ok']
         assert not tune(target, 'wrong AgX name', name='Old name')['ok']
         assert not tune(target, 'wrong AgX photo', imgid=imgid + 1)['ok']
+        key = 'agx@0'
+        def diagnostics():
+            return ask('get', modules={key: []})['modules'][key]
+        initial = diagnostics()
+        assert len(initial['agx_curve']) == 201
+        assert all(0 <= y <= 1 for y in initial['agx_curve'])
+        info = initial['agx_curve_info']
+        assert 0 < info['toe_x'] <= info['pivot_x'] <= info['shoulder_x'] < 1, info
+        assert 0.01 <= info['gamma'] <= 100, info
+        noise = ask('get', modules={'denoiseprofile@0': ['a[0]', 'a[1]', 'a[2]', 'b[0]', 'b[1]', 'b[2]']})['modules']['denoiseprofile@0']
+        assert noise['noise_profiles'][0]['automatic'] and noise['noise_profiles'][0]['coefficients'] == noise['defaults'], noise
+        assert ask('set', op='agx', priority=0, enabled=True,
+                   params={'curve_contrast_around_pivot': 2.0, 'dynamic_range_scaling': 0})['ok']
+        edited_curve = diagnostics()['agx_curve']
+        assert edited_curve != initial['agx_curve']
+        target_key = f"agx@{target['priority']}"
+        other = ask('get', modules={target_key: []})['modules'][target_key]
+        assert other['agx_curve'] != diagnostics()['agx_curve']
+        assert ask('set', op='agx', priority=target['priority'], params={'curve_contrast_around_pivot': 4.0})['ok']
+        assert ask('get', modules={target_key: []})['modules'][target_key]['agx_curve'] != other['agx_curve']
+        assert diagnostics()['agx_curve'] == edited_curve
+        assert ask('set', op='exposure', enabled=True,
+                   params={'mode': 0, 'exposure': 2, 'compensate_exposure_bias': 0, 'compensate_hilite_pres': 0})['ok']
+        state = diagnostics()['agx_read_exposure']
+        assert abs(state['range_black_relative_ev'] + 7) < 0.0001, state
+        assert abs(state['range_white_relative_ev'] - 5.6) < 0.0001, state
+        assert 0 <= state['curve_pivot_x'] <= 1 and 0.01 <= state['curve_gamma'] <= 100, state
+        assert diagnostics()['agx_read_exposure'] == state
         assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
         assert tune(target, 'target second AgX on cropped photo')['ok']
         assert ask('set', op='agx', priority=target['priority'], enabled=False, label='disable second AgX')['ok']

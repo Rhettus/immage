@@ -1567,6 +1567,17 @@ AUDIT_ORGANISMS = [
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
+    ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',
+        panel('AgX','<svg class="curve agx-curve" viewBox="0 0 256 132" role="img" aria-label="Tone mapping curve">'
+            '<path class="grid" d="M32 116L256 4 M88 4V116 M144 4V116 M200 4V116 M32 4H256 M32 40H256 M32 82H256 M32 104H256"/>'
+            '<path fill="none" stroke="var(--text)" stroke-width="2" d="M32 116 C95 116 166 12 256 4"/>'
+            '<g fill="var(--text)" font-size="9"><circle cx="144" cy="60" r="3"/><text x="28" y="7" text-anchor="end">100%</text><text x="28" y="43" text-anchor="end">36%</text><text x="28" y="85" text-anchor="end">9%</text><text x="28" y="107" text-anchor="end">1%</text></g>'
+            '<text x="32" y="129" font-size="10" fill="var(--text)">-8 EV</text><text x="256" y="129" text-anchor="end" font-size="10" fill="var(--text)">4 EV</text></svg>'
+            '<button class="btn" type="button">Read exposure</button>'
+            + pref_row('Reset primaries',select('Reset primaries',('Reset primaries','Blender-like','Smooth','Unmodified')))
+            + '<button class="btn" type="button">Set from above</button>')),
+    ('c-profiled-denoise','Denoise (profiled)','Choose the automatic ISO profile or a measured camera profile.',
+        panel('Denoise (profiled)',pref_row('Profile',select('Profile',('Interpolated ISO 300','Canon EOS 1000D ISO 200','Canon EOS 1000D ISO 400'))))),
     ('c-color-balance-ranges','Color balance rgb luminance ranges','See how shadows, midtones and highlights overlap and select a mask to preview.',color_balance_range_graph()),
     ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically. The shaded range shows hues sampled from the photo.',color_equalizer_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',

@@ -45,6 +45,12 @@ and checks that a hue sample appears on the Color equalizer graph.
 Run `--case color-equalizer-masks` to check guided-filter previews on the
 three color tabs, including switching modes and closing the preview.
 
+Run `--case agx-diagnostics` with a RAW fixture to check graph refresh,
+Read exposure, all three primaries configurations, Set from above and undo.
+Run `--case profiled-denoise-profiles` with a RAW from a camera that has
+measured noise profiles. It checks the camera profile menu, selecting a
+measured profile, undo/redo and returning to the automatic profile.
+
 The `ai-mask-paste` case needs an installed
 `build/ai-models/mask-object-sam21-small/` model. The runner copies it into the
 isolated test profile before launch; it exercises real Select Object inference,

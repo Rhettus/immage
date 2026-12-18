@@ -21,10 +21,10 @@ import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits"
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
 import type { ColorBalanceMaskPreview, CustomHslColor } from "./bindings";
-import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
+import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
-export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params };
+export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params; noiseProfiles?: NoiseProfile[] };
 export type HistoryColorBalance = Pick<ModuleInfo, "params" | "enabled">;
 // a card instance menu action (engine session_instance()); `other` and
 // `after` place a move, `name` is a rename's ("" for darktable's own)
@@ -768,6 +768,11 @@ export class Session {
 
   agxAutoLevels(instance: Pick<Instance, "priority" | "name">) {
     return this.readModule((epoch) => commands.agxAutoInstance(this.imgid, instance.priority, instance.name, epoch));
+  }
+
+  agxDiagnostics(instance: Pick<Instance, "priority">, flush = true) {
+    const key = `agx@${instance.priority}`;
+    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], flush);
   }
 
   toneequalAuto(instance: Pick<Instance, "priority" | "name">, action: "exposure" | "contrast") {
@@ -1719,7 +1724,7 @@ export class Session {
       const pending = op === "retouch" ? this.advancedDirty.get(key) : undefined;
       const enabled = pending?.enabled ?? this.maskCardEnabled(op, priority, info.enabled);
       this.advanced.set(key, { op, priority, enabled,
-        params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults } });
+        params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults }, noiseProfiles: info.noise_profiles ?? undefined });
       if (op === "retouch") {
         const opened = this.openedRetouchScales.get(key) ?? {};
         for (const [field, value] of Object.entries(info.params)) {

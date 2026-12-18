@@ -373,8 +373,8 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // agx.c gui_init, _add_exposure_box, _create_basic_curve_controls_box, _create_advanced_box,
     // _add_look_box, _create_primaries_page, _update_redraw_dynamic_gui; default preferences, so
-    // no Curve tab. left out: the curve graph, pivot pickers and the read exposure, reset primaries
-    // and set from above buttons (not params). pivot x shows offset + x * range in EV from the
+    // no Curve tab. The Settings graph, pickers and Primaries actions are in ModuleCard.
+    // pivot x shows offset + x * range in EV from the
     // white and black params (_update_pivot_slider_settings), so only its hard range is static
     op: "agx", group: "basic", title: "AgX",
     fields: [
@@ -997,8 +997,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // the wavelet curves (x and y) follow the wavelets modes (denoiseprofile.c
     // gui_changed): tabs all, R, G and B, or luma and chroma (Y0, U0V0) for
     // the Y0U0V0 color mode, which only the new transform offers.
-    // left out: the profile combobox (a and b, from the noise profile
-    // database for the camera and ISO) and the variance labels
+    // The camera noise profile selector is rendered by ModuleCard.
+    // Left out: the variance labels.
     op: "denoiseprofile", group: "detail", title: "Denoise (profiled)",
     bands: {
       before: "overshooting", channels: 6, count: 7,

@@ -255,7 +255,7 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const b = layout.bands;
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
   const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
-  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
     ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
@@ -508,6 +508,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
                 onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
+                readAgxCurve={i.op === "agx" ? () => session!.agxDiagnostics(i, false) : undefined}
+                onAgxReadExposure={i.op === "agx" ? async () => (await session!.agxDiagnostics(i))?.agx_read_exposure ?? null : undefined}
                 toneequalRevision={revision}
                 readToneequalHistogram={i.op === "toneequal" ? () => session!.toneequalHistogram(i) : undefined}
                 readToneequalMask={i.op === "toneequal" ? () => session!.toneequalMask(i) : undefined}

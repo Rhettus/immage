@@ -242,7 +242,10 @@ Besides exposure, the Basic group has these darktable modules:
   - AgX: **Settings** (input exposure range, curve settings and look) and
     **Primaries** (before and after tone mapping). Select **Auto tune levels**
     under **Input exposure range** to set the white and black relative
-    exposures from the photo as it enters this AgX instance. Undo restores
+    exposures from the photo as it enters this AgX instance. Select **Read
+    exposure** to calculate them from the active Exposure module and camera
+    exposure compensation. The curve graph shows how the current settings map
+    input exposure to display brightness. Undo restores
     both values together. To set either level on its own, select **Pick the
     black point** or **Pick the white point** and drag over a dark or bright
     area of the photo. The pivot stays at the same exposure when it fits
@@ -250,7 +253,10 @@ Besides exposure, the Basic group has these darktable modules:
     exposure** and drag over an area to move the pivot to that exposure.
     Select **Pick pivot and match brightness** to also match the brightness
     that the current curve gives that exposure. Undo restores both pivot
-    values together.
+    values together. In **Primaries**, choose **Reset primaries** to apply
+    Blender-like, Smooth or Unmodified color adjustments. Select **Set from
+    above** to copy the current attenuation and rotations into the reversal
+    controls and restore purity and hue.
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
   - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and
@@ -497,8 +503,13 @@ The Detail group has these darktable modules:
   highlighted area and circle show what moves), scroll to change how wide a
   pull is, Alt-scroll to switch tab, and double-click to put the channel's
   curve back. Simple's Profiled Denoise sets the same curves. The graph shows
-  no histogram. The profile choice is not on the card: it uses the profile
-  darktable finds for the camera and ISO.
+  no histogram. **Profile** defaults to the noise profile found or interpolated
+  for the photo’s camera and ISO. Choose another measured ISO profile for
+  that camera, or return to the first entry to use the photo’s default.
+  Photos without a matching profile use a generic profile or the noise
+  profile embedded in a DNG. **Compensate highlight preservation** changes
+  the automatic profile’s ISO when the camera records a highlight
+  preservation setting.
 - **Highpass**: **Sharpness** and **Contrast boost**.
 - **Astrophoto denoise**: **Patch size**, **Strength**, **Luma** and
   **Chroma**.

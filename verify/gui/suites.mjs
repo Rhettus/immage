@@ -479,11 +479,18 @@ export const cases = {
     scope: 'Pick White level from the photo and undo it. Pick a hue area and see its marker on the Color equalizer graph.',
     limitation: 'Use a color fixture with saturation in the center of the photo.',
   },
+  'agx-diagnostics': { liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW, 1706×911 viewport, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.', scope: 'AgX graph refresh, Read exposure, primaries configurations, Set from above and Undo.', limitation: 'Requires a RAW fixture.' },
   'level-area-pickers': {
     liveValidated: true,
     verification: 'Passed on Linux ARM64 with system WebKitGTK at 1706×915 on the synthetic hot-pixel RAW. Run 2026-12-17T06-25-48.096Z_2e727940_221b29e7. Workspace 1 restored.',
     scope: 'Drag a photo area for both AgX exposure levels, both AgX pivot controls, and each Unbreak input profile logarithmic level. Both Auto tune levels buttons update their module. Undo restores both pivot values after the output pick.',
     limitation: 'Requires a fresh color RAW fixture. The synthetic 1024×576 hot-pixel DNG is suitable.',
+  },
+  'profiled-denoise-profiles': {
+    liveValidated: true,
+    verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',
+    scope: 'Select a measured RAW camera noise profile, undo and redo the selection, and return to the automatic profile.',
+    limitation: 'Requires a RAW fixture with measured camera noise profiles.',
   },
   'advanced-raw-cards': { liveValidated: true, verification: 'Linux system WebKitGTK; empty workspace 9 floating/maximized, original workspace 2 restored. Run 2026-11-18T18-53-31.815Z_b9bddda_d4b17d8b (mire1.cr2 raw fixture).', scope: 'Advanced editing mode raw cards: Raw denoise wavelet curves (tabs, a drag raises a knot and changes the frame, undo, redo, double-click reset); white balance Finetune for the camera preset of a raw photo that has presets; the Prepare data for color calibration checkbox (changes the frame, brings up darktable\'s warning while white balance is not prepared, hidden in camera reference); the From the white balance module illuminant, the lock another illuminant puts on the white balance card, and Simple\'s Temp following the module',
     limitation: 'Needs a raw fixture (the 1024x576 hot-pixel DNG; the 20 MP ORF trips the memory guard). Finetune is not exercised: the DNG\'s camera has no presets. Run it in its own launch (it follows other cases that edit white balance poorly). Restores the starting mode in a finally.' },

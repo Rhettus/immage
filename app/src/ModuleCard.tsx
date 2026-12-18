@@ -11,7 +11,7 @@ import { Choice, Slider, Toggle } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
-import type { DtPreset, Instance, ModuleSchema, SchemaField, WbPreset } from "./commands";
+import type { DtPreset, Instance, ModuleInfo, ModuleSchema, SchemaField, WbPreset } from "./commands";
 import type { Session } from "./session";
 import type { Control, Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
@@ -38,6 +38,69 @@ import { LensPicker } from "./LensPicker";
 import { formatNumber, t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
+
+// The three configurations from the pinned agx.c primaries reset menu.
+function agxPrimaries(preset: number): Record<string, number> {
+  const blender = preset === 0, smooth = preset === 1;
+  const red = blender ? 0.03540329 : smooth ? 2 * Math.PI / 180 : 0;
+  const green = blender ? -0.02108586 : smooth ? -Math.PI / 180 : 0;
+  const blue = blender ? -0.06305724 : smooth ? -3 * Math.PI / 180 : 0;
+  return {
+    disable_primaries_adjustments: 0, completely_reverse_primaries: 0,
+    base_primaries: smooth ? 1 : 2,
+    red_inset: blender ? 0.29462451 : smooth ? 0.1 : 0,
+    green_inset: blender ? 0.25861925 : smooth ? 0.1 : 0,
+    blue_inset: blender ? 0.14641371 : smooth ? 0.15 : 0,
+    red_rotation: red, green_rotation: green, blue_rotation: blue,
+    master_outset_ratio: smooth ? 0 : 1, master_unrotation_ratio: blender ? 0 : 1,
+    red_outset: blender ? 0.290776401758 : smooth ? 0.1 : 0,
+    green_outset: blender ? 0.263155400753 : smooth ? 0.1 : 0,
+    blue_outset: blender ? 0.045810721815 : smooth ? 0.15 : 0,
+    red_unrotation: red, green_unrotation: green, blue_unrotation: blue,
+  };
+}
+
+function AgxCurve({ photo, revision, params, read }: {
+  photo: object | null | undefined; revision: number; params: AdvancedState["params"];
+  read: () => Promise<ModuleInfo | null>;
+}) {
+  const [result, setResult] = useState<{ photo: typeof photo; samples: number[]; info: Record<string, number> } | null>(null);
+  const reader = useRef(read);
+  reader.current = read;
+  useEffect(() => {
+    let live = true;
+    void reader.current().then((reply) => {
+      if (live && reply?.agx_curve && reply.agx_curve_info)
+        setResult({ photo, samples: reply.agx_curve, info: reply.agx_curve_info });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [photo, revision, params]);
+  const current = result?.photo === photo ? result : null;
+  const samples = current?.samples ?? [];
+  const info = current?.info;
+  const width = 224, height = 112;
+  const x = (value: number) => 32 + value * width;
+  const y = (value: number) => 4 + height * (1 - value);
+  const points = samples.map((value, i) => `${x(i / (samples.length - 1))},${y(value)}`);
+  const guides = [0.18 / 16, 0.18 / 8, 0.18 / 4, 0.18 / 2, 0.18, 0.36, 0.72, 1];
+  return <svg className="curve agx-curve" viewBox="0 0 256 132" role="img" data-curve="agx"
+    aria-label={tr("darktable.tone.mapping.curve.ed0e6b4b47")}>
+    <path className="grid" d="M32 116L256 4 M88 4V116 M144 4V116 M200 4V116" />
+    {info && guides.map((guide) => {
+      const position = y(guide ** (1 / info.gamma));
+      return <g key={guide}>
+        <line className="grid" x1="32" x2="256" y1={position} y2={position} />
+        <text x="28" y={position + 3} textAnchor="end" fontSize="9" fill="var(--text)">{formatNumber(guide, { style: "percent", maximumFractionDigits: 0 })}</text>
+      </g>;
+    })}
+    {points.length > 1 && <polyline data-agx-curve fill="none" stroke="var(--text)" strokeWidth="2" points={points.join(" ")} />}
+    {!!info?.toe_warning && <polyline fill="none" stroke="var(--warn)" strokeWidth="2" points={points.slice(0, Math.ceil(info.toe_x * (points.length - 1)) + 1).join(" ")} />}
+    {!!info?.shoulder_warning && <polyline fill="none" stroke="var(--warn)" strokeWidth="2" points={points.slice(Math.floor(info.shoulder_x * (points.length - 1))).join(" ")} />}
+    {info && ["toe", "pivot", "shoulder"].map((point) => <circle key={point} cx={x(info[`${point}_x`])} cy={y(info[`${point}_y`])} r="3" fill="var(--text)" />)}
+    <text x="32" y="129" fontSize="10" fill="var(--text)">{formatNumber(params.range_black_relative_ev, { maximumFractionDigits: 1 })} EV</text>
+    <text x="256" y="129" textAnchor="end" fontSize="10" fill="var(--text)">{formatNumber(params.range_white_relative_ev, { maximumFractionDigits: 1 })} EV</text>
+  </svg>;
+}
 
 function RetouchShapes({ count, state, onFields }: {
   count: number;
@@ -361,7 +424,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -411,6 +474,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onLevelPick?: (field: string) => void;
   onMonochromePick?: () => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
+  readAgxCurve?: () => Promise<ModuleInfo | null>;
+  onAgxReadExposure?: () => Promise<Record<string, number> | null>;
   toneequalRevision?: number;
   readToneequalHistogram?: () => Promise<number[] | null>;
   readToneequalMask?: () => Promise<ArrayBuffer | null>;
@@ -612,6 +677,29 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
           {layout.clusters && fields.has("source_mean") && fields.has("target_mean") && (
             <ModuleClusters state={state} disabled={fixed && !state.enabled} settle={settle ?? (() => Promise.resolve())} onFields={onFields} />
           )}
+          {layout.op === "denoiseprofile" && state.noiseProfiles && (() => {
+            const paths = ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"];
+            const automatic = state.noiseProfiles.find((profile) => profile.automatic
+              && Boolean(profile.shift) === Boolean(state.params.compensate_hilite_pres));
+            const profiles = [automatic ?? state.noiseProfiles[0], ...state.noiseProfiles.filter((profile) => !profile.automatic)];
+            const label = (profile: typeof profiles[number]) => {
+              if (profile.name === "generic") return tr("fields.denoise.generic");
+              if (!profile.automatic) return profile.name;
+              if (profile.name === "dng") return tr("fields.denoise.dng");
+              const key = profile.name === "found" ? "fields.denoise.found" : "fields.denoise.interpolated";
+              const iso = formatNumber(profile.iso);
+              return profile.shift ? tr(`${key}Shift`, { iso, exif: formatNumber(profile.exif_iso), shift: formatNumber(-profile.shift) })
+                : tr(key, { iso });
+            };
+            const selected = state.params["a[0]"] === -1 ? 0
+              : profiles.findIndex((profile) => paths.every((path) => profile.coefficients[path] === state.params[path]));
+            const options: [string, number][] = profiles.map((profile, index) => [label(profile), index]);
+            if (selected < 0) options.push([tr("fields.module.currentProfile"), -1]);
+            return <Choice control={{ id: "adv:noise-profile", label: tr("fields.text.profile.d696a3"),
+              menu: true, options, min: -1, max: profiles.length - 1, step: 1, format: formatNumber }}
+              value={selected} neutral={0} disabled={fixed && !state.enabled} values={state.params}
+              onChange={(index) => { if (profiles[index]) onFields(profiles[index].coefficients, false, `noise-profile:${performance.now()}`); }} />;
+          })()}
           {layout.lensPick && state.params.method === 1 && (
             <div data-control-id="adv:lens_pick">
               <LensPicker value={state.params.lens_pick ?? 0} photo={photo ?? null} disabled={fixed && !state.enabled}
@@ -700,11 +788,35 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
                     : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
                     : <Slider {...props} onChange={set(true)} />}
+                  {layout.op === "agx" && l.path === "disable_primaries_adjustments" && !state.params.disable_primaries_adjustments && (
+                    <Choice control={{ id: "adv:agx-reset-primaries", label: "reset primaries", menu: true,
+                      options: [["reset primaries", -1], ["blender-like", 0], ["smooth", 1], ["unmodified", 2]],
+                      min: -1, max: 2, step: 1, format: formatNumber }} value={-1} neutral={-1}
+                      disabled={!state.enabled} values={state.params}
+                      onChange={(value) => { if (value >= 0) onFields(agxPrimaries(value), false, `agx-primaries:${performance.now()}`); }} />
+                  )}
+                  {layout.op === "agx" && l.path === "completely_reverse_primaries" && !state.params.completely_reverse_primaries && (
+                    <button type="button" className="btn" data-control-id="adv:agx-set-from-above" disabled={!state.enabled}
+                      onClick={() => onFields({ master_outset_ratio: 1, master_unrotation_ratio: 1,
+                        red_outset: state.params.red_inset, green_outset: state.params.green_inset, blue_outset: state.params.blue_inset,
+                        red_unrotation: state.params.red_rotation, green_unrotation: state.params.green_rotation, blue_unrotation: state.params.blue_rotation,
+                      }, false, `agx-reverse:${performance.now()}`)}>{tr("darktable.set.from.above.89996ec314")}</button>
+                  )}
                   {onMonochromePick && l.path === "highlights" && (
                     <button type="button" className="btn" data-control-id="adv:monochrome-picker"
                             disabled={!state.enabled} onClick={onMonochromePick}>
                       {tr("darktable.pick.color.from.image.c2b9529ae8")}
                     </button>
+                  )}
+                  {open && onAgxReadExposure && l.path === "dynamic_range_scaling" && (
+                    <ModuleAutoButton run={onAgxReadExposure} disabled={!state.enabled} id="adv:agx-read-exposure"
+                      label={tr("darktable.read.exposure.deb065ee1a")}
+                      apply={(edit) => onFields({ range_black_relative_ev: edit.range_black_relative_ev,
+                        range_white_relative_ev: edit.range_white_relative_ev, curve_pivot_x: edit.curve_pivot_x,
+                        curve_gamma: edit.curve_gamma }, false, `agx-read-exposure:${performance.now()}`)} />
+                  )}
+                  {open && readAgxCurve && l.path === "dynamic_range_scaling" && state.enabled && (
+                    <AgxCurve key={instance.priority} photo={photo} revision={toneequalRevision} params={state.params} read={readAgxCurve} />
                   )}
                   {open && onAgxAuto && l.path === "dynamic_range_scaling" && (
                     <ModuleAutoButton key={instance.name} run={onAgxAuto} disabled={!state.enabled}

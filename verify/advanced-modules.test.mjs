@@ -956,6 +956,50 @@ test('Advanced RGB levels handles and fields', { skip: skip || false }, async (t
   assert.ok(!after.equals(await render('green')), 'a channel of its own changes the frame');
 });
 
+// Profiled denoise uses the pinned camera profile list and preserves instance identity.
+test('Advanced profiled denoise selects native camera noise coefficients', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-noiseprofiles-'));
+  const source = process.env.IMMAGE_NOISE_PROFILE_RAW || SAMPLE;
+  const photo = join(work, `noise${source.slice(source.lastIndexOf('.'))}`);
+  copyFileSync(source, photo);
+  const e = new Engine(work);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  await e.call({ cmd: 'open', path: photo });
+  const paths = ['a[0]', 'a[1]', 'a[2]', 'b[0]', 'b[1]', 'b[2]'];
+  const get = async () => (await e.call({ cmd: 'get', modules: { 'denoiseprofile@0': paths } })).modules['denoiseprofile@0'];
+  const noise = await get();
+  assert.ok(noise.noise_profiles.length > 0, 'automatic noise profile is always offered');
+  assert.deepEqual(noise.noise_profiles[0].coefficients, noise.defaults);
+  for (const profile of noise.noise_profiles) {
+    assert.deepEqual(Object.keys(profile.coefficients).sort(), paths);
+    assert.ok(Object.values(profile.coefficients).every(Number.isFinite));
+  }
+  if (process.env.IMMAGE_NOISE_PROFILE_RAW) {
+    assert.ok(noise.noise_profiles.length > 1, 'camera fixture has measured ISO profiles');
+    const automatic = noise.noise_profiles[0];
+    if (automatic.name === 'interpolated') {
+      const before = noise.noise_profiles.findLast(profile => !profile.automatic && profile.iso < automatic.iso);
+      const after = noise.noise_profiles.find(profile => !profile.automatic && profile.iso > automatic.iso);
+      assert.ok(before && after, 'interpolated ISO has measured neighbors');
+      assert.equal(automatic.coefficients['a[0]'], -1, 'native automatic profile sentinel');
+      const fraction = (automatic.iso - before.iso) / (after.iso - before.iso);
+      for (const path of paths.slice(1)) {
+        const expected = before.coefficients[path] * (1 - fraction) + after.coefficients[path] * fraction;
+        assert.ok(Math.abs(automatic.coefficients[path] - expected) <= Math.abs(expected) * 1e-6 + 1e-14, path);
+      }
+    }
+  }
+  for (const profile of [noise.noise_profiles.at(-1), noise.noise_profiles[0]]) {
+    await e.call({ cmd: 'set', op: 'denoiseprofile', priority: 0, params: profile.coefficients, enabled: true });
+    assert.deepEqual((await get()).params, profile.coefficients);
+  }
+  const second = (await e.call({ cmd: 'instance', action: 'new', op: 'denoiseprofile', priority: 0 })).priority;
+  const selected = noise.noise_profiles.at(-1).coefficients;
+  await e.call({ cmd: 'set', op: 'denoiseprofile', priority: second, params: selected, enabled: true });
+  assert.deepEqual((await e.call({ cmd: 'get', modules: { [`denoiseprofile@${second}`]: paths } })).modules[`denoiseprofile@${second}`].params, selected);
+  assert.deepEqual((await get()).params, noise.noise_profiles[0].coefficients);
+});
+
 // the wavelet curve editor of the denoise cards (ModuleBands): darktable's
 // pull, grab offset, wheel and curve (denoiseprofile.c and rawdenoise.c), and
 // its x[c][k] and y[c][k] elements written to the engine

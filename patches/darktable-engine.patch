@@ -1984,14 +1984,48 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
    // Update the GUI stuff
    DT_ENTER_GUI_UPDATE();
 diff --git a/src/iop/agx.c b/src/iop/agx.c
-index afc732a245..efc7900b73 100644
+index afc732a245..9628549843 100644
 --- a/src/iop/agx.c
 +++ b/src/iop/agx.c
-@@ -1315,31 +1315,37 @@ static void _read_exposure_params_callback(GtkWidget *widget,
+@@ -1315,31 +1315,71 @@ static void _read_exposure_params_callback(GtkWidget *widget,
    }
  }
 
 -// move only the pivot's relative (input) exposure, and recalculate its output based on mid-gray
++// Immage's SDR preview graph and metadata-based level calculation.
++#pragma GCC visibility push(default)
++void immage_agx_curve(const dt_iop_module_t *self, float *samples, const int count, float *info)
++{
++  const tone_mapping_params_t curve = _calculate_tone_mapping_params(self->params);
++  for(int i = 0; i < count; i++)
++    samples[i] = _rendered_curve((float)i / (count - 1), &curve);
++  info[0] = curve.toe_transition_x;
++  info[1] = _rendered_curve(curve.toe_transition_x, &curve);
++  info[2] = curve.pivot_x;
++  info[3] = _rendered_curve(curve.pivot_x, &curve);
++  info[4] = curve.shoulder_transition_x;
++  info[5] = _rendered_curve(curve.shoulder_transition_x, &curve);
++  info[6] = curve.curve_gamma;
++  info[7] = curve.need_convex_toe;
++  info[8] = curve.need_concave_shoulder;
++}
++
++void immage_agx_read_exposure(const dt_iop_module_t *self, const float exposure, float *values)
++{
++  dt_iop_agx_params_t p = *(const dt_iop_agx_params_t *)self->params;
++  const float pivot_ev = p.range_black_relative_ev + p.curve_pivot_x
++    * (p.range_white_relative_ev - p.range_black_relative_ev);
++  p.range_black_relative_ev = CLAMPF((-8.f + 0.5f * exposure) * (1.f + p.dynamic_range_scaling), -20.f, -0.1f);
++  p.range_white_relative_ev = CLAMPF((4.f + 0.8 * exposure) * (1.f + p.dynamic_range_scaling), 0.1f, 20.f);
++  p.curve_pivot_x = CLIP((pivot_ev - p.range_black_relative_ev) / (p.range_white_relative_ev - p.range_black_relative_ev));
++  p.curve_gamma = _calculate_auto_gamma(&p, CLAMPF(p.curve_pivot_x, _epsilon, 1.f - _epsilon));
++  values[0] = p.range_black_relative_ev;
++  values[1] = p.range_white_relative_ev;
++  values[2] = p.curve_pivot_x;
++  values[3] = p.curve_gamma;
++}
++#pragma GCC visibility pop
++
 +// The SDR pivot picked by both darktable and Immage.
 +#pragma GCC visibility push(default)
 +gboolean immage_agx_pick_pivot(const dt_iop_module_t *self, dt_aligned_pixel_t color,
@@ -2046,7 +2080,7 @@ index afc732a245..efc7900b73 100644
 
    DT_ENTER_GUI_UPDATE();
    dt_bauhaus_slider_set(g->basic_curve_controls.curve_pivot_x,
-@@ -1355,13 +1361,9 @@ static void _apply_auto_pivot_x(dt_iop_module_t *self, const dt_iop_order_iccpro
+@@ -1355,13 +1395,9 @@ static void _apply_auto_pivot_x(dt_iop_module_t *self, const dt_iop_order_iccpro
    dt_iop_agx_params_t *p = self->params;
    const dt_iop_agx_gui_data_t *g = self->gui_data;
 
@@ -2063,6 +2097,25 @@ index afc732a245..efc7900b73 100644
 
    // Update the slider visually
    DT_ENTER_GUI_UPDATE();
+diff --git a/src/iop/exposure.c b/src/iop/exposure.c
+index 4c8975c63d..18bf5269d3 100644
+--- a/src/iop/exposure.c
++++ b/src/iop/exposure.c
+@@ -862,6 +862,14 @@ static float _exposure_proxy_get_effective_exposure(dt_iop_module_t *self)
+   return _total_adjustment_ev(self, p);
+ }
+
++// The headless editor has no darkroom exposure proxy. Use the same accessor.
++#pragma GCC visibility push(default)
++float immage_effective_exposure(dt_iop_module_t *self)
++{
++  return _exposure_proxy_get_effective_exposure(self);
++}
++#pragma GCC visibility pop
++
+ static void _exposure_proxy_handle_event(int n_press,
+                                          gdouble delta,
+                                          GdkModifierType state,
 diff --git a/src/iop/retouch.c b/src/iop/retouch.c
 index 0dc96d9aa9..d17beb10d5 100644
 --- a/src/iop/retouch.c
