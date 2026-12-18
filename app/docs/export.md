@@ -26,6 +26,10 @@ things. Each section folds to a one-line summary.
   - **Save** keeps changes to the chosen preset; " (edited)" shows when it
     has some.
   - Double-click a preset to rename it; click its icon to choose another.
+  - Drag a preset up or down to change its order. A line shows where it will
+    land. Press **Esc** while dragging to cancel. You can also select a preset
+    and press **Alt+Up** or **Alt+Down** to move it one place. The built-in
+    presets stay where they are.
   - **Share** saves a preset as a file; **Import** reads one. Shared
     presets leave out your folder and album.
 

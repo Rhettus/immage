@@ -89,6 +89,7 @@ import { moveFolders } from './specs/move-folders.mjs';
 import { moveCompanions, moveSubfolders, moveMenuItems } from './specs/move-options.mjs';
 import { exportSubfolders } from './specs/export-subfolders.mjs';
 import { exportNumberFields } from './specs/export-number-fields.mjs';
+import { exportPresetOrder } from './specs/export-preset-order.mjs';
 import { renamePhotos } from './specs/rename-photos.mjs';
 import { unmountedShare } from './specs/unmounted-share.mjs';
 import { folderMenu } from './specs/folder-menu.mjs';
@@ -208,6 +209,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'move-menu-items': moveMenuItems,
   'export-subfolders': exportSubfolders,
   'export-number-fields': exportNumberFields,
+  'export-preset-order': exportPresetOrder,
   'folder-menu': folderMenu,
   'remove-drive': removeDrive,
   'library-menu-rate': libraryMenuRate,

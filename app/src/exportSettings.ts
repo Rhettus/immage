@@ -264,8 +264,33 @@ export async function loadPresets(): Promise<ExportPreset[]> {
     return Array.isArray(f?.presets) ? f.presets as unknown as ExportPreset[] : [];
   } catch { return []; }
 }
+// runs `run` jobs one after another in call order: every save writes the same
+// temporary file, so two at once would corrupt it. A job that fails rejects to
+// its own caller only; the next job still runs
+export function serialQueue() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T,>(job: () => Promise<T>): Promise<T> => {
+    const next = tail.then(job, job);
+    tail = next.catch(() => undefined);
+    return next;
+  };
+}
+const saveQueue = serialQueue();
 export const savePresets = (presets: ExportPreset[]) =>
-  commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] });
+  saveQueue(() => commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] }));
+
+// the list with preset `id` moved to final position `index` (clamped); the same
+// array when nothing changes or the id is unknown; never mutates
+export function movePreset<T extends { id: string }>(list: T[], id: string, index: number): T[] {
+  const from = list.findIndex((p) => p.id === id);
+  if (from < 0) return list;
+  const to = Math.max(0, Math.min(list.length - 1, Math.trunc(index)));
+  if (to === from || Number.isNaN(to)) return list;
+  const out = list.slice();
+  const [p] = out.splice(from, 1);
+  out.splice(to, 0, p);
+  return out;
+}
 
 export const presetOf = (s: Settings): Partial<Settings> =>
   Object.fromEntries(PRESET_KEYS.map((k) => [k, s[k]])) as Partial<Settings>;

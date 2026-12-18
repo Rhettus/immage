@@ -5830,6 +5830,7 @@
   "dialogs.export.deleteChosenPreset": "選択したプリセットを削除",
   "dialogs.export.deletePresetNamed": "「{name}」を削除",
   "dialogs.export.doubleClickRename": "ダブルクリックして名前を変更",
+  "dialogs.export.presetMoved": "{name}、{count}件中{position}番目",
   "dialogs.export.duplicateName": "この書き出しにおいて「{name}」が重複しています",
   "dialogs.export.edited": "編集済み",
   "dialogs.export.emptyPresets": "+ で現在の設定を維持します",

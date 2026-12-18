@@ -21,13 +21,14 @@ import { ExportFilenamePattern } from "./ExportFilenamePattern";
 import { NumberField } from "./NumberField";
 import { SegmentedControl } from "./SegmentedControl";
 import { useDialogFocus } from "./useDialogFocus";
+import { SLOP } from "./photoDrag";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
 import { engineText } from "./engineState";
 import {
   BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
-  newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
+  movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
 import { commands, type Album, type ExportReply, type Value } from "./commands";
 import { useExportFormats } from "./useExportFormats";
@@ -215,7 +216,134 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     try { id ? settings.set("immage.export.preset", id) : settings.remove("immage.export.preset"); }
     catch { /* not kept */ }
   };
-  const storePresets = (list: ExportPreset[]) => { setPresets(list); void savePresets(list).catch((e) => setError(String(e))); };
+  const presetsRef = useRef<ExportPreset[]>(presets);
+  presetsRef.current = presets;
+  const storePresets = (list: ExportPreset[]) => {
+    presetsRef.current = list;
+    setPresets(list);
+    void savePresets(list).catch((e) => setError(String(e)));
+  };
+
+  // ---- reordering My Presets: drag a row (pointer events: HTML drag and drop
+  // is taken by the window's file drop), or Alt+Up/Down on a focused row
+  const [drag, setDrag] = useState<{ id: string; y: number; slot: number } | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const grabbed = useRef(0);          // pointer offset inside the lifted row
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+  useEffect(() => {
+    if (!focusId) return;
+    scrollRef.current?.querySelector<HTMLElement>(`[data-preset-id="${CSS.escape(focusId)}"] button`)?.focus();
+    setFocusId(null);
+  }, [focusId, presets]);
+  const reorder = (id: string, index: number) => {
+    const list = presetsRef.current;
+    const next = movePreset(list, id, index);
+    if (next === list) return false;
+    storePresets(next);
+    const at = next.findIndex((p) => p.id === id);
+    setAnnounce(t("dialogs.export.presetMoved", {
+      name: next[at].name, position: formatNumber(at + 1), count: formatNumber(next.length),
+    }));
+    return true;
+  };
+  // the slot (final position) for the pointer's height: the rows other than
+  // the dragged one whose middle is above it. Outside the list, the nearest.
+  const slotAt = (y: number, id: string) => {
+    let slot = 0;
+    for (const r of scrollRef.current?.querySelectorAll<HTMLElement>("li[data-preset-id]") ?? []) {
+      if (r.dataset.presetId === id) continue;
+      const b = r.getBoundingClientRect();
+      if (y > b.top + b.height / 2) slot++;
+    }
+    return slot;
+  };
+  const pressPreset = (e: React.PointerEvent<HTMLLIElement>, p: ExportPreset) => {
+    if (e.button !== 0 || e.pointerType === "touch" || p.builtin || busy || naming || iconFor
+        || presetsRef.current.length < 2 || (e.target as Element).closest(".icon-picker")) return;
+    stopDrag.current?.();
+    const row = e.currentTarget, pointerId = e.pointerId;
+    const x0 = e.clientX, y0 = e.clientY;
+    let lastY = y0, lifted = false, timer: number | null = null;
+    const from = presetsRef.current.findIndex((q) => q.id === p.id);
+    let slot = from;
+    const autoscroll = () => {
+      const box = scrollRef.current;
+      if (!box) return;
+      const r = box.getBoundingClientRect(), zone = 40;
+      const edge = lastY < r.top + zone ? -Math.min(24, (r.top + zone - lastY) / 2)
+        : lastY > r.bottom - zone ? Math.min(24, (lastY - (r.bottom - zone)) / 2) : 0;
+      if (!edge) return;
+      box.scrollTop += edge;
+      slot = slotAt(lastY, p.id);
+      setDrag({ id: p.id, y: lastY, slot });
+    };
+    // the click that follows a drag must not apply, rename or open anything.
+    // it comes with the release, which after Escape is still ahead (`held`);
+    // the guard goes a moment after it even if no click came (released outside
+    // the window), so a later click is never lost
+    const swallow = (held: boolean) => {
+      const eat = (ev: Event) => { ev.stopImmediatePropagation(); ev.preventDefault(); };
+      window.addEventListener("click", eat, true);
+      window.addEventListener("dblclick", eat, true);
+      const ends = ["pointerup", "pointercancel", "pointerdown"];
+      const released = () => {
+        for (const n of ends) window.removeEventListener(n, released, true);
+        window.setTimeout(() => {
+          window.removeEventListener("click", eat, true);
+          window.removeEventListener("dblclick", eat, true);
+        }, 60);
+      };
+      if (held) for (const n of ends) window.addEventListener(n, released, true);
+      else released();
+    };
+    const finish = (drop: boolean, held = false) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("lostpointercapture", cancel, true);
+      window.removeEventListener("keydown", key, true);
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      stopDrag.current = null;
+      try { row.releasePointerCapture(pointerId); } catch { /* not held */ }
+      if (lifted) {
+        swallow(held);
+        setDrag(null);
+        if (drop) reorder(p.id, slot);
+      }
+    };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      lastY = ev.clientY;
+      if (!lifted) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) <= SLOP) return;
+        lifted = true;
+        try { row.setPointerCapture(pointerId); } catch { /* the press is already over */ }
+        grabbed.current = y0 - row.getBoundingClientRect().top;
+        timer = window.setInterval(autoscroll, 30);
+      }
+      ev.preventDefault();
+      slot = slotAt(ev.clientY, p.id);
+      setDrag({ id: p.id, y: ev.clientY, slot });
+    };
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(true); };
+    const cancel = (ev: Event) => { if ((ev as PointerEvent).pointerId === pointerId) finish(false); };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      // before the dialog's own Escape handler (bubble phase on window) sees it
+      ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+      finish(false, true);
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("lostpointercapture", cancel, true);
+    window.addEventListener("keydown", key, true);
+    stopDrag.current = () => finish(false);
+  };
   const applyPreset = (p: ExportPreset) => {
     // a user preset holds every setting there was when it was saved; one
     // added since takes its default rather than what the dialog has now
@@ -549,10 +677,25 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", avif: "AVIF", heif: "HEIF", exr: "OpenEXR", dng: "DNG" };
   const spaceNames = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3", prophoto: "ProPhoto RGB" };
 
+  // the landing line: before the row now at the slot, or after the last row
+  const others = drag ? presets.filter((q) => q.id !== drag.id) : [];
+  const dropBefore = (p: ExportPreset) => !!drag && drag.slot < others.length && others[drag.slot] === p;
+  const dropAfter = (p: ExportPreset) => !!drag && drag.slot >= others.length && others[others.length - 1] === p;
+  const dragged = drag ? presets.find((q) => q.id === drag.id) ?? null : null;
   const presetRow = (p: ExportPreset) => {
     const Icon = presetIcon(p);
     return (
-      <li key={p.id} className={p.id === presetId ? "on" : ""}>
+      <li key={p.id} className={`${p.id === presetId ? "on" : ""}${drag?.id === p.id ? " ghost" : ""}`}
+          data-preset-id={p.builtin ? undefined : p.id}
+          onPointerDown={p.builtin ? undefined : (e) => pressPreset(e, p)}
+          onKeyDown={p.builtin ? undefined : (e) => {
+            if (!e.altKey || (e.code !== "ArrowUp" && e.code !== "ArrowDown") || naming || (e.target as Element).closest(".icon-picker")) return;
+            e.preventDefault();
+            const at = presetsRef.current.findIndex((q) => q.id === p.id);
+            if (reorder(p.id, at + (e.code === "ArrowUp" ? -1 : 1))) setFocusId(p.id);
+          }}>
+        {drag && !p.builtin && drag.id !== p.id && dropBefore(p) && <div className="preset-drop"><div className="order-drop" aria-hidden="true" /></div>}
+        {drag && !p.builtin && drag.id !== p.id && dropAfter(p) && <div className="preset-drop end"><div className="order-drop" aria-hidden="true" /></div>}
         {naming?.id === p.id ? (
           <input className="field" autoFocus value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })}
                  onBlur={finishNaming} onKeyDown={(e) => { if (e.key === "Enter") finishNaming(); }} />
@@ -623,7 +766,8 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                       onClick={() => { storePresets(presets.filter((p) => p.id !== presetId)); choosePreset(null); }}>
                 <Trash className="icon" strokeWidth={1.8} /></button>
             </div>
-            <div className="presets-scroll">
+            <div ref={scrollRef} className={`presets-scroll${drag ? " dragging" : ""}`}>
+              <div className="sr-only" role="status" aria-live="polite">{announce}</div>
               {group("builtin", t("dialogs.export.builtinGroup"), <ul>{BUILTINS.map(presetRow)}</ul>)}
               {group("mine", t("dialogs.export.myPresetsGroup"), <ul>
                 {presets.map(presetRow)}
@@ -636,6 +780,20 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                 )}
                 {!presets.length && !naming && <li className="empty">{t("dialogs.export.emptyPresets")}</li>}
               </ul>)}
+              {dragged && drag && scrollRef.current && (() => {
+                const DragIcon = presetIcon(dragged);
+                // kept within the list: past its end the row would lengthen what
+                // scrolls, and the scrolling at the edge would never stop
+                const box = scrollRef.current, origin = box.getBoundingClientRect().top - box.scrollTop;
+                const row = box.querySelector(`[data-preset-id="${CSS.escape(dragged.id)}"]`);
+                const list = row?.parentElement?.getBoundingClientRect();
+                const at = drag.y - grabbed.current;
+                const top = (list && row ? Math.max(list.top, Math.min(list.bottom - row.getBoundingClientRect().height, at)) : at) - origin;
+                return <div className="order-row lifted order-float preset-float" style={{ insetBlockStart: top }} aria-hidden="true">
+                  <DragIcon className="icon" strokeWidth={1.7} />
+                  <span className="name">{dragged.name}</span>
+                </div>;
+              })()}
             </div>
           </nav>
 

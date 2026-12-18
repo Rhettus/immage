@@ -5824,6 +5824,7 @@
   "dialogs.export.deleteChosenPreset": "Das gewählte Preset löschen",
   "dialogs.export.deletePresetNamed": "„{name}“ löschen",
   "dialogs.export.doubleClickRename": "Zum Umbenennen doppelklicken",
+  "dialogs.export.presetMoved": "{name}, Position {position} von {count}",
   "dialogs.export.duplicateName": "„{name}“ kommt in diesem Export zweimal vor",
   "dialogs.export.edited": "bearbeitet",
   "dialogs.export.emptyPresets": "+ übernimmt die aktuellen Einstellungen",

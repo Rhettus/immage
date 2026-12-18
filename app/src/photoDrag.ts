@@ -39,7 +39,7 @@ export function usePhotoDrag(): PhotoDrag | null {
 }
 
 // how far the pointer goes before a press is a drag, CSS pixels
-const SLOP = 6;
+export const SLOP = 6;
 
 export type DragStart = {
   // photos dragged in a cull's By-set review drop on a set: a header, its tiles or its rejects (`data-drop-set`),

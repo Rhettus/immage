@@ -14,6 +14,9 @@ Improvements
   another drive, and checks that copy like the main one. If a backup copy
   fails, the photo stays imported, and the summary lists the files that were
   not backed up.
+- **Export presets:** Drag the presets under **My Presets** in the Export
+  dialog to put them in the order you want, or select one and press
+  **Alt+Up** or **Alt+Down**. Thanks to @cjoliprsf (#151).
 - **Export:** **Format** now also offers **AVIF**, **HEIF** and **OpenEXR**.
   AVIF and HEIF take a quality and a bit depth of 8, 10 or 12 bit; HEIF files
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.
