@@ -5,7 +5,7 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked, choose } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton, pointAt, dragAt } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -277,5 +277,163 @@ export async function agxDiagnostics(t) {
     await until(async () => (await readout(t, card.sel, 'master_outset_ratio'))?.shown === 0, 'Undo recovers Smooth settings');
     await settledPhoto(t);
     await t.evidence('agx-primaries');
+  });
+}
+
+// Exercise the tone-mapper family and RGB Levels on a fresh RAW.
+export async function filmicBaseLevels(t) {
+  if (!t.fixture.raw) throw new Blocked('filmic-base-levels needs a RAW fixture');
+  await inAdvanced(t, async () => {
+    try {
+      const agx = await openCard(t, 'basic', 'agx');
+      await turnOn(t, agx.sel);
+      const switchTo = async (from, op) => {
+        await click(t, `${from} .module-switch-btn`);
+        await click(t, `.context-menu [data-family-option="${op}"]`);
+        return (await openCard(t, 'basic', op)).sel;
+      };
+      const base = await switchTo(agx.sel, 'basecurve');
+      const curve = `${base} svg.point-curve`;
+      const nodes = () => t.driver.observe(s => [...document.querySelectorAll(`${s} circle.pt`)].map(e => [Number(e.getAttribute('cx')), Number(e.getAttribute('cy'))]), curve);
+      const original = await until(async () => { const n = await nodes(); return n.length >= 2 && n; }, 'Base curve nodes');
+      const normal = await settledPhoto(t);
+      // Place a node in the darker tones populated by this RAW.
+      await t.evidence('base-curve-original');
+      await pointAt(t, curve, .20, .35);
+      await until(async () => (await nodes()).length === original.length + 1, 'Base curve gains a point');
+      let curveEdit;
+      try {
+        curveEdit = await settledPhoto(t, p => meanError(p, normal) > .5);
+      } catch (error) {
+        const current = await settledPhoto(t);
+        t.measure({ name: 'base-curve-photo-error', meanAbsoluteError: meanError(current, normal), original, edited: await nodes() });
+        throw error;
+      }
+      t.measure({ name: 'base-curve-edit', original, edited: await nodes(), meanAbsoluteError: meanError(curveEdit, normal) });
+      await t.evidence('base-curve-edited');
+      await undoRedo(t, 'undo');
+      await until(async () => JSON.stringify(await nodes()) === JSON.stringify(original), 'Undo restores Base curve');
+      await settledPhoto(t, p => meanError(p, normal) < 1);
+
+      const filmic = await switchTo(base, 'filmicrgb');
+      const graph = `${filmic} [data-curve="filmicrgb"]`;
+      const samples = () => t.driver.observe(s => document.querySelector(`${s} polyline[stroke-width="2"]`)?.getAttribute('points'), graph);
+      const before = await until(samples, 'Filmic RGB graph samples');
+      await setLevel(t, filmic, 'white_point_source', 8);
+      await until(async () => (await samples()) && (await samples()) !== before, 'Changing white exposure refreshes the graph');
+      await pickLevel(t, filmic, 'white_point_source', 8);
+      await pickLevel(t, filmic, 'black_point_source', -13);
+      await click(t, `${filmic} [data-value="Options"]`);
+      await click(t, `${filmic} [data-control-id="adv:custom_grey"] input`);
+      await click(t, `${filmic} [data-value="Scene"]`);
+      await pickLevel(t, filmic, 'grey_point_source', 10);
+      await autoLevels(t, filmic, 'filmic-auto', 'white_point_source', 8);
+      const graphPhoto = await settledPhoto(t);
+      const views = await choice(t, filmic, 'adv:filmic-graph-view');
+      assert.equal(views.options.length, 4);
+      for (const [i, option] of views.options.entries()) {
+        await choose(t, `${filmic} [data-control-id="adv:filmic-graph-view"] select`, option.value);
+        await until(() => exists(t, `${graph}[data-view="${i === 3 ? 'ranges' : i}"]`), `Filmic view ${option.label}`);
+        if (i !== 3) {
+          const points = await until(samples, 'Filmic curve samples in this view');
+          assert(!/NaN|Infinity/.test(points), 'Filmic graph coordinates are finite');
+          t.measure({ name: 'filmic-graph-view', view: option.label, samples: points.split(' ').length });
+        }
+        await t.evidence(`filmic-view-${i}`);
+      }
+      const assertRangeLabels = async () => {
+        const rangeLabels = await t.driver.observe(s => {
+          const svg = document.querySelector(s);
+          if (!svg) return null;
+          const box = e => {
+            const { left, top, right, bottom } = e.getBoundingClientRect();
+            return { left, top, right, bottom };
+          };
+          return { graph: box(svg), labels: [...svg.querySelectorAll('text')].map(e => ({ text: e.textContent, ...box(e) })) };
+        }, `${graph}[data-view="ranges"]`);
+        assert(rangeLabels, 'Filmic dynamic range graph is present');
+        assert.equal(rangeLabels.labels.length, 8, 'Both range headings and all six values are shown');
+        const { graph: bounds, labels: rendered } = rangeLabels;
+        for (const [i, a] of rendered.entries()) {
+          assert(a.left >= bounds.left - 1 && a.right <= bounds.right + 1
+            && a.top >= bounds.top - 1 && a.bottom <= bounds.bottom + 1, `Filmic label stays within the graph: ${a.text}`);
+          for (const b of rendered.slice(i + 1)) {
+            const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0
+              && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0;
+            assert(!overlap, `Filmic labels do not overlap: ${a.text} / ${b.text}`);
+          }
+        }
+        t.measure({ name: 'filmic-range-label-layout', labels: rendered });
+      };
+      await assertRangeLabels();
+      const labels = `${filmic} [data-control-id="adv:filmic-graph-labels"] input`;
+      await click(t, labels);
+      await until(async () => !await exists(t, `${graph} text`), 'Filmic graph labels can be hidden');
+      await click(t, labels);
+      await until(() => exists(t, `${graph} text`), 'Filmic graph labels return');
+      await assertRangeLabels();
+      assert(meanError(await settledPhoto(t), graphPhoto) < .1, 'Graph views and labels leave the edited photo unchanged');
+      await click(t, `${filmic} [data-value="Reconstruct"]`);
+      await setLevel(t, filmic, 'reconstruct_threshold', -2);
+      const edited = await settledPhoto(t);
+      const toggle = `${filmic} [data-control-id="adv:filmic-mask-preview"] input`;
+      const mask = `${filmic} canvas[data-module-mask="filmicrgb"]:not([hidden])`;
+      await click(t, toggle);
+      await until(() => t.driver.observe(s => {
+        const c = document.querySelector(s);
+        if (!c || c.width < 1 || c.height < 1) return false;
+        const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+        return data.some((v, i) => i % 4 !== 3 && v !== data[i % 4]);
+      }, mask), 'Filmic reconstruction mask contains nonuniform pixels');
+      assert(meanError(await settledPhoto(t), edited) < .1, 'Preview does not change the photo');
+      await t.evidence('filmic-reconstruction-mask');
+      await click(t, toggle);
+      await until(async () => !await exists(t, mask), 'Filmic mask closes');
+
+      const levels = (await openCard(t, 'tonecurve', 'rgblevels')).sel;
+      await turnOn(t, levels);
+      const area = `${levels} svg.levels-area`;
+      const handles = () => t.driver.observe(s => [...document.querySelectorAll(`${s} line.levels-line`)].map(l => Number(l.getAttribute('x1'))), area);
+      const flat = await until(async () => { const h = await handles(); return h.length === 3 && h; }, 'RGB levels handles');
+      const changed = previous => until(async () => {
+        const next = await handles();
+        return next.some((v, i) => Math.abs(v - previous[i]) > 1) && next;
+      }, 'RGB levels handles updated');
+      const selectArea = async id => {
+        const previous = await handles();
+        await click(t, `${levels} [data-control-id="adv:${id}"]`);
+        const viewer = await reveal(t, 'main.viewer.picking');
+        if (id === 'rgblevels-region') {
+          await t.driver.drag({ x: viewer.x - 110, y: viewer.y - 80 }, { x: viewer.x + 110, y: viewer.y + 80 });
+        } else {
+          const offset = id.endsWith('0') ? [-90, 85] : id.endsWith('1') ? [0, 0] : [-60, -80];
+          await t.driver.point(viewer.x + offset[0], viewer.y + offset[1]);
+        }
+        const next = await changed(previous);
+        await settledPhoto(t);
+        t.measure({ name: id, before: previous, after: next });
+        await t.evidence(id);
+      };
+      await selectArea('rgblevels-pick-2');
+      await undoRedo(t, 'undo');
+      await until(async () => JSON.stringify(await handles()) === JSON.stringify(flat), 'Undo restores RGB levels');
+      await selectArea('rgblevels-pick-0');
+      await selectArea('rgblevels-pick-1');
+      await selectArea('rgblevels-region');
+      await dragAt(t, area, [.95, .5], [.7, .5]);
+      const manual = await handles();
+      await click(t, `${levels} [data-control-id="adv:rgblevels-auto"]`);
+      const automatic = await changed(manual);
+      t.measure({ name: 'rgblevels-auto', before: manual, after: automatic });
+      await settledPhoto(t);
+      await t.evidence('rgblevels-auto');
+      await pick(t, levels, 'adv:autoscale', /independent/i);
+      await click(t, `${levels} [data-levels-channel="G"]`);
+      await selectArea('rgblevels-pick-2');
+      await t.evidence('rgblevels-independent');
+    } catch (error) {
+      await t.evidence('advanced-failure').catch(() => {});
+      throw error;
+    }
   });
 }

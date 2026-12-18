@@ -495,7 +495,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
-                onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb"].includes(i.op) ? (field) => {
+                onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {
                   const apply = (picked: Record<string, number>) => {
                     const { sensorWidth: width, sensorHeight: height } = session!.context;
                     const edit = Object.keys(picked).length === 1
@@ -504,12 +504,19 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                     applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
                   };
                   if (i.op === "agx") session!.agxPick(i, field, apply);
+                  else if (i.op === "filmicrgb") session!.filmicPick(i, field, apply);
                   else if (i.op === "colorbalancergb") session!.colorbalancePick(i, field, apply);
                   else if (i.op === "colorequal") session!.colorequalWhitePick(i, (value) => apply({ [field]: value }));
                   else session!.profilegammaPick(i, field, (value) => apply({ [field]: value }));
                 } : undefined}
                 onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
                 onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
+                onRgbLevelsAuto={i.op === "rgblevels" ? channel => session!.rgbLevelsAuto(i, channel) : undefined}
+                onRgbLevelsPick={i.op === "rgblevels" ? (channel, mode) =>
+                  session!.rgbLevelsPick(i, channel, mode, edit => applyFieldEdit(edit, false, `rgb-levels-pick:${performance.now()}`)) : undefined}
+                onFilmicAuto={i.op === "filmicrgb" ? () => session!.filmicAuto(i) : undefined}
+                readFilmicCurve={i.op === "filmicrgb" ? () => session!.filmicDiagnostics(i) : undefined}
+                readFilmicMask={i.op === "filmicrgb" ? () => session!.filmicMask(i) : undefined}
                 readAgxCurve={i.op === "agx" ? () => session!.agxDiagnostics(i, false) : undefined}
                 onAgxReadExposure={i.op === "agx" ? async () => (await session!.agxDiagnostics(i))?.agx_read_exposure ?? null : undefined}
                 toneequalRevision={revision}
@@ -525,6 +532,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   applyFieldEdit(editOf(layout, path, v, state.params, { width: c.sensorWidth, height: c.sensorHeight }), coalesce, path);
                 }}
                 onFields={(edit, coalesce, editId, gesture) => {
+                  // Filmic auto returns the complete native adjustment, which
+                  // already includes the gray shift and hardness calculation.
+                  if (i.op === "filmicrgb" && editId.startsWith("filmic-auto:")) {
+                    applyFieldEdit(edit, coalesce, editId, gesture);
+                    return;
+                  }
                   const c = session!.context;
                   const size = { width: c.sensorWidth, height: c.sensorHeight };
                   const all = Object.entries(edit).reduce((acc, [path, v]) => ({ ...acc, ...editOf(layout, path, v, { ...state.params, ...acc }, size) }), {});

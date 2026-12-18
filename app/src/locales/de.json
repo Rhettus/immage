@@ -1,4 +1,5 @@
 {
+  "fields.filmic.previewFailed": "Die Maske für die Spitzlichtrekonstruktion konnte nicht angezeigt werden.",
   "fields.toneequal.previewFailed": "Die Belichtungsmaske konnte nicht angezeigt werden.",
   "fields.retouch.original": "Originalbild",
   "fields.retouch.shapeNumber": "Form {number}",
@@ -3929,6 +3930,7 @@
   "fields.bands.smooth": "Gleichmäßig",
   "fields.bands.noisy": "Verrauscht",
   "fields.moduleCurve.graph": "{module} {channel} Kurve",
+  "fields.moduleCurve.singleGraph": "{module}-Kurve",
   "fields.moduleCurve.interpolation": "Interpolationsverfahren",
   "fields.moduleFile.selectLut": "LUT-Datei auswählen",
   "fields.moduleFile.selectLutHint": "Wählen Sie eine PNG- (Haldclut), CUBE- oder 3DL-Datei im 3D-LUT-Ordner{folder}; der Ordner wird unter Einstellungen > Module festgelegt",

@@ -20,6 +20,7 @@
 // masks and local adjustments: shapes, combined masks, spots, ranges, zones and sampling
 
 #include "engine.h"
+#include "common/rgb_norms.h"
 #include "common/math.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
@@ -4636,6 +4637,123 @@ gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], gboolean p
   const float eps = 1e-6f;
   masks_add_num(b, "black_ev", CLAMPF(log2f(fmaxf(eps, black) / 0.18f) * (1.f + scaling), -20.f, -0.1f));
   masks_add_num(b, "white_ev", CLAMPF(log2f(fmaxf(eps, white) / 0.18f) * (1.f + scaling), 0.1f, 20.f));
+  return TRUE;
+}
+
+gboolean masks_filmic_pick(dt_iop_module_t *target, const float area[4], int mode, JsonBuilder *b, char **err)
+{
+  void (*pick_levels)(const dt_iop_module_t *, const float *, const float *, const float *,
+                      const dt_iop_order_iccprofile_info_t *, int, float *) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_filmic_pick", (gpointer *)&pick_levels))
+  {
+    *err = g_strdup("Filmic picker unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
+  {
+    *err = g_strdup("Filmic picker area is outside module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  float values[4];
+  pick_levels(target, pick[DT_PICK_MEAN], pick[DT_PICK_MIN], pick[DT_PICK_MAX], profile, mode, values);
+  const char *paths[] = { "grey_point_source", "black_point_source", "white_point_source", "output_power" };
+  for(int k = 0; k < 4; k++) masks_add_num(b, paths[k], values[k]);
+  return TRUE;
+}
+
+// RGB levels uses the pinned module's input and its active channel, matching
+// rgblevels.c _auto_levels and color_picker_apply.
+gboolean masks_rgblevels_pick(dt_iop_module_t *target, const float area[4], int channel, int mode,
+                              JsonBuilder *b, char **err)
+{
+  typedef struct { int autoscale; dt_iop_rgb_norms_t preserve_colors; float levels[3][3]; } params_t;
+  if(!target->enabled || target->params_size != sizeof(params_t))
+  {
+    *err = g_strdup("RGB levels unavailable");
+    return FALSE;
+  }
+  const params_t *p = target->params;
+  channel = p->autoscale ? channel : 0;
+  float levels[3];
+  memcpy(levels, p->levels[channel], sizeof(levels));
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4] = { 0, 0, w.roi.width, w.roi.height };
+  float point_area[4];
+  if(area && mode)
+  {
+    const float x = MIN(0.99999994f, .5f * (area[0] + area[2]));
+    const float y = MIN(0.99999994f, .5f * (area[1] + area[3]));
+    point_area[0] = point_area[2] = x;
+    point_area[1] = point_area[3] = y;
+    area = point_area;
+  }
+  if(area && !_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("RGB levels picker area is outside module input");
+    return FALSE;
+  }
+  if(mode == 0)
+  {
+    // The pinned region scan includes both endpoints. A collapsed region
+    // falls back to the full input, just as _get_selected_area does.
+    if(area)
+    {
+      box[2] = MIN(box[2], w.roi.width - 1);
+      box[3] = MIN(box[3], w.roi.height - 1);
+      if(box[2] <= box[0] || box[3] <= box[1])
+      {
+        box[0] = box[1] = 0;
+        box[2] = w.roi.width - 1;
+        box[3] = w.roi.height - 1;
+      }
+      box[2]++;
+      box[3]++;
+    }
+    const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+    float min = FLT_MAX, max = -FLT_MAX;
+    const float *data = w.data;
+    for(int y = box[1]; y < box[3]; y++)
+      for(int x = box[0]; x < box[2]; x++)
+      {
+        const float *pixel = data + 4 * ((size_t)y * w.roi.width + x);
+        const int count = !p->autoscale && p->preserve_colors == DT_RGB_NORM_NONE ? 3 : 1;
+        for(int c = 0; c < count; c++)
+        {
+          const float v = p->autoscale ? pixel[channel]
+            : p->preserve_colors == DT_RGB_NORM_NONE ? pixel[c]
+            : dt_rgb_norm(pixel, p->preserve_colors, profile);
+          if(v >= 0.f) { min = fminf(min, v); max = fmaxf(max, v); }
+        }
+      }
+    levels[0] = CLAMP(min, 0.f, 1.f);
+    levels[2] = CLAMP(max, 0.f, 1.f);
+    levels[1] = (levels[0] + levels[2]) / 2.f;
+  }
+  else
+  {
+    lib_colorpicker_stats pick;
+    const int x = (box[0] + box[2] - 1) / 2, y = (box[1] + box[3] - 1) / 2;
+    const int point[4] = { x, y, x + 1, y + 1 };
+    dt_color_picker_helper(w.dsc, w.data, &w.roi, point, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+    const float v = pick[DT_PICK_MEAN][0];
+    if(mode == 1) levels[0] = v > levels[1] ? levels[1] - FLT_EPSILON : v;
+    else if(mode == 2 && v >= levels[0] && v <= levels[2]) levels[1] = v;
+    else if(mode == 3) levels[2] = v < levels[1] ? levels[1] + FLT_EPSILON : v;
+  }
+  for(int k = 0; k < 3; k++)
+  {
+    char path[32];
+    g_snprintf(path, sizeof(path), "levels[%d][%d]", channel, k);
+    masks_add_num(b, path, levels[k]);
+  }
   return TRUE;
 }
 

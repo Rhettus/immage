@@ -1,4 +1,5 @@
 {
+  "fields.filmic.previewFailed": "ハイライト復元マスクを表示できませんでした。",
   "fields.toneequal.previewFailed": "露出マスクを表示できませんでした。",
   "fields.retouch.original": "元の画像",
   "fields.retouch.shapeNumber": "図形 {number}",
@@ -4089,6 +4090,7 @@
   "fields.bands.smooth": "滑らか",
   "fields.bands.noisy": "ノイズ",
   "fields.moduleCurve.graph": "{module} {channel} 曲線",
+  "fields.moduleCurve.singleGraph": "{module} カーブ",
   "fields.moduleCurve.interpolation": "補間方法",
   "fields.moduleFile.selectLut": "LUTファイルを選択",
   "fields.moduleFile.selectLutHint": "3D LUTフォルダー{folder}内の png (haldclut)、cube、または3dlファイルを選択します。フォルダーは「環境設定 > モジュール」で設定されます",

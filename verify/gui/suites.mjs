@@ -481,6 +481,12 @@ export const cases = {
   },
   'exposure-area-mapping': { scope: 'Correct exposure by picking a photo area, undo, measure lightness without changing exposure, and check automatic exposure readout on RAW.', liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW, workspace 1 restored. Passed in run 2026-12-18T01-32-46.185Z_56c0bd7a_c74532a9.' },
   'agx-diagnostics': { liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW, 1706×911 viewport, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.', scope: 'AgX graph refresh, Read exposure, primaries configurations, Set from above and Undo.', limitation: 'Requires a RAW fixture.' },
+  'filmic-base-levels': {
+    liveValidated: true,
+    verification: 'Passed in run 2026-12-18T05-57-16.373Z_f090d9c2_b4d306aa on Linux ARM64, system WebKitGTK, synthetic color RAW, 1706×911 viewport. Workspace 1 restored. All eight range graph labels stayed inside the graph without overlapping, before and after toggling labels; screenshots confirm the corrected layout.',
+    scope: 'Base curve editing and undo, Filmic RGB graph views, labels, scene pickers and reconstruction mask, RGB levels point and region pickers, Auto levels and independent green channel.',
+    limitation: 'Requires a fresh color RAW. Tests the new workflows, not every module parameter.',
+  },
   'level-area-pickers': {
     liveValidated: true,
     verification: 'Passed on Linux ARM64 with system WebKitGTK at 1706×915 on the synthetic hot-pixel RAW. Run 2026-12-17T06-25-48.096Z_2e727940_221b29e7. Workspace 1 restored.',

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import { PipetteIcon } from "./icons";
 import { Pin, RotateCcw } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
 import { PresetMenu } from "./PresetMenu";
 import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
@@ -113,6 +113,210 @@ function AgxCurve({ photo, revision, params, read }: {
   </svg>;
 }
 
+const FILMIC_VIEWS = [
+  "darktable.look.only.daeb43136f",
+  "darktable.look.mapping.lin.e1c5d4fe1f",
+  "darktable.look.mapping.log.a5eecef87f",
+  "darktable.dynamic.range.mapping.6f6612a2bd",
+] as const;
+
+type FilmicGraphData = { samples: number[]; mapping: number[]; saturation: number[]; ranges: number[]; info: number[] };
+
+// Keep the labels in their tick order, with space for both neighbors.
+// Their leader lines preserve the exact tick positions if labels need moving.
+function filmicLabelPositions(positions: number[], widths: number[], min: number, max: number) {
+  const centers = positions.map((position, index) => Math.max(min + widths[index] / 2, position));
+  for (let index = 1; index < centers.length; index++)
+    centers[index] = Math.max(centers[index], centers[index - 1] + (widths[index - 1] + widths[index]) / 2 + 3);
+  const last = centers.length - 1;
+  centers[last] = Math.min(centers[last], max - widths[last] / 2);
+  for (let index = last - 1; index >= 0; index--)
+    centers[index] = Math.min(centers[index], centers[index + 1] - (widths[index + 1] + widths[index]) / 2 - 3);
+  return centers;
+}
+
+function filmicTickLabels(values: number[], positions: number[], unit: string, min = 4, max = 252) {
+  const text = values.map(value => `${formatNumber(value, { maximumFractionDigits: 1 })}${unit}`);
+  // An allowance of seven graph units per character is wider than the
+  // numeric glyphs at 9px, including localized digits and percent signs.
+  const centers = filmicLabelPositions(positions, text.map(label => Array.from(label).length * 7), min, max);
+  return text.map((label, index) => ({ label, center: centers[index], tick: positions[index] }));
+}
+
+function FilmicRangeGraph({ data, params, labels }: {
+  data: FilmicGraphData; params: AdvancedState["params"]; labels: boolean;
+}) {
+  const arrow = useId();
+  const sceneBlack = params.black_point_source, sceneWhite = params.white_point_source;
+  const grey = Math.max(0.001, params.grey_point_target);
+  const white = Math.max(grey, params.white_point_target);
+  const displayDR = 12 + Math.log2(white / 100);
+  const displayWhite = Math.log2(white / grey);
+  const displayLow = displayDR - displayWhite;
+  const displayBlack = Math.max(Math.log2(params.black_point_target / grey),
+    -11.685887601778058 + displayWhite - Math.log2(white / 100));
+  const right = Math.ceil(Math.max(displayWhite, sceneWhite));
+  const left = Math.ceil(Math.max(displayLow, -sceneBlack));
+  const unit = 216 / Math.max(1, left + right);
+  const x = (ev: number) => 32 + (left + ev) * unit;
+  const dr = sceneWhite - sceneBlack;
+  const map = (value: number) => Math.min(displayWhite, Math.max(displayBlack, value));
+  const displayNode = (index: number) => map(Math.log2(Math.max(data.info[index + 1], data.info[10]) ** data.info[6] / (grey / 100)));
+  const sceneNode = (index: number) => sceneBlack + data.info[index] * dr;
+  const displayZones = Array.from({ length: Math.max(0, Math.ceil(displayDR)) }, (_, i) => i);
+  const sceneZones = Array.from({ length: Math.max(0, Math.ceil(sceneWhite) - Math.floor(sceneBlack)) }, (_, i) => i + Math.floor(sceneBlack));
+  const shade = (value: number) => {
+    const level = Math.round(Math.min(1, Math.max(0, value)) * 255);
+    return `rgb(${level},${level},${level})`;
+  };
+  const ticks = [
+    { y: 18, bar: 24, end: 20, labels: filmicTickLabels(
+      [params.black_point_target, grey, white], [displayBlack, 0, displayWhite].map(x), "%") },
+    { y: 128, bar: 114, end: 119, labels: filmicTickLabels(
+      [sceneBlack, 0, sceneWhite], [sceneBlack, 0, sceneWhite].map(x), " EV") },
+  ];
+  return <svg className="curve agx-curve" viewBox="0 0 256 132" role="img" data-curve="filmicrgb" data-view="ranges"
+    aria-label={tr(FILMIC_VIEWS[3])}>
+    <defs><marker id={arrow} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L6 3L0 6Z" fill="var(--text)" />
+    </marker></defs>
+    <polygon fill="var(--text)" opacity=".10" points={`${x(sceneNode(0))},98 ${x(sceneNode(4))},98 ${x(displayNode(4))},40 ${x(displayNode(0))},40`} />
+    {displayZones.map(i => <rect key={i} x={x(-displayLow + i)} y={24} width={unit} height={16}
+      fill={shade((2 ** (-11 + i)) ** (1 / 2.4))} stroke="var(--warn)" strokeWidth=".5" />)}
+    {sceneZones.map(ev => <rect key={ev} x={x(ev)} y={98} width={unit} height={16}
+      fill={shade((0.1845 * 2 ** ev) ** (1 / 2.4))} stroke="var(--warn)" strokeWidth=".5" />)}
+    {sceneZones.filter(ev => ev > sceneBlack && ev < sceneWhite && ev >= -16 && ev <= 16).map(ev => (
+      <line key={ev} x1={x(ev)} y1={98} x2={x(map(data.ranges[ev + 16]))} y2={40}
+        stroke="var(--text)" opacity=".7" strokeWidth={ev === 0 ? 1.5 : .7} markerEnd={`url(#${arrow})`} />
+    ))}
+    {[[sceneBlack, displayBlack], [sceneWhite, displayWhite]].map(([from, to]) => (
+      <line key={from} x1={x(from)} y1={98} x2={x(to)} y2={40}
+        stroke="var(--text)" strokeWidth="1.5" markerEnd={`url(#${arrow})`} />
+    ))}
+    {labels && <>
+      <text x="4" y="34" fontSize="8" fill="var(--text)">{tr("darktable.display.dfbb889cf1")}</text>
+      <text x="4" y="108" fontSize="8" fill="var(--text)">{tr("darktable.scene.4f48f7207c")}</text>
+      {ticks.flatMap(({ y, bar, end, labels }) => labels.map(({ label, center, tick }, index) =>
+        <g key={`${y}:${index}`}>
+          <line x1={tick} y1={bar} x2={center} y2={end} stroke="var(--text)" strokeWidth=".6" opacity=".65" />
+          <text x={center} y={y} fontSize="9" textAnchor="middle" fill="var(--text)">{label}</text>
+        </g>))}
+    </>}
+  </svg>;
+}
+
+function FilmicCurve({ photo, revision, params, read }: {
+  photo: object | null | undefined; revision: number; params: AdvancedState["params"];
+  read: () => Promise<ModuleInfo | null>;
+}) {
+  const [result, setResult] = useState<{ photo: typeof photo; data: FilmicGraphData } | null>(null);
+  const [view, setView] = useState(0);
+  const [labels, setLabels] = useState(true);
+  const clip = useId();
+  const reader = useRef(read);
+  reader.current = read;
+  useEffect(() => {
+    let live = true;
+    void reader.current().then((reply) => {
+      if (live && reply?.filmic_curve && reply.filmic_curve_info && reply.filmic_mapping
+        && reply.filmic_saturation && reply.filmic_ranges)
+        setResult({ photo, data: { samples: reply.filmic_curve, mapping: reply.filmic_mapping,
+          saturation: reply.filmic_saturation, ranges: reply.filmic_ranges, info: reply.filmic_curve_info } });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [photo, revision, params]);
+  const data = result?.photo === photo ? result?.data : undefined;
+  const x = (value: number) => 32 + 220 * value;
+  const y = (value: number) => 4 + 112 * (1 - value);
+  const logAxis = (value: number) => Math.log1p(Math.max(0, value) * 19) / Math.log(20);
+  const axis = (value: number) => view === 2 ? logAxis(value) : value;
+  const source = (value: number) => view === 0 ? value : axis(params.grey_point_source / 100
+    * 2 ** (params.black_point_source + value * (params.white_point_source - params.black_point_source)));
+  const output = (value: number) => view === 0 ? value : axis(Math.max(0, value) ** (data?.info[6] ?? 1));
+  const samples = view === 0 ? data?.samples : data?.mapping;
+  const points = samples?.map((value, index) => {
+    const step = index / (samples.length - 1);
+    return `${x(view === 0 ? step : axis(step ** 2.4))},${y(view === 0 ? value : axis(value))}`;
+  });
+  const saturation = data?.info[9] ? data.saturation.map((value, index, values) =>
+    `${x(source(index / (values.length - 1)))},${y(value)}`).join(" ") : undefined;
+  const highlights = data && view === 0 ? [data.info[7], data.info[8]] : data && [output(data.info[7]), output(data.info[8])];
+  const lookTicks = data && view === 0
+    ? filmicTickLabels([params.black_point_source, 0, params.white_point_source], [0, data.info[2], 1].map(x), " EV")
+    : undefined;
+  const lookTargets = data && view === 0 ? [
+    { value: params.white_point_target, tick: y(data.info[8]) },
+    { value: params.grey_point_target, tick: y(data.info[3]) },
+    { value: params.black_point_target, tick: y(data.info[7]) },
+  ] : undefined;
+  const lookTargetPositions = lookTargets && filmicLabelPositions(lookTargets.map(target => target.tick), [8, 8, 8], 3, 120);
+  return <>
+    <Choice control={{ id: "adv:filmic-graph-view", label: tr("darktable.tone.mapping.curve.ed0e6b4b47"),
+      min: 0, max: 3, step: 1, format: formatNumber, menu: true,
+      options: FILMIC_VIEWS.map((key, index) => [tr(key), index]) }}
+      value={view} neutral={0} disabled={false} values={params} onChange={setView} />
+    {view === 3 && data ? <FilmicRangeGraph data={data} params={params} labels={labels} /> :
+      <svg className="curve agx-curve" viewBox="0 0 256 132" role="img" data-curve="filmicrgb" data-view={view}
+        aria-label={tr(FILMIC_VIEWS[view])}>
+        <defs><clipPath id={clip}><rect x="32" y="4" width="220" height="112" /></clipPath></defs>
+        <path className="grid" d="M32 116L252 4" />
+        {[.25, .5, .75].map(value => <path key={value} className="grid"
+          d={`M${x(axis(value))} 4V116 M32 ${y(axis(value))}H252`} />)}
+        <g clipPath={`url(#${clip})`}>
+          {highlights && <path className="grid" strokeDasharray="2 2" d={`M32 ${y(highlights[0])}H252 M32 ${y(highlights[1])}H252`} />}
+          {saturation && <polyline fill="none" stroke="var(--text)" opacity=".45" strokeWidth="1.5" points={saturation} />}
+          {points && <polyline fill="none" stroke="var(--text)" strokeWidth="2" points={points.join(" ")} />}
+          {points && samples && highlights && samples.slice(1).map((value, index) => {
+            const ordinate = view === 0 ? value : axis(value);
+            return ordinate < highlights[0] - 1e-5 || ordinate > highlights[1] + 1e-5
+              ? <polyline key={index} fill="none" stroke="var(--warn)" strokeWidth="2" points={`${points[index]} ${points[index + 1]}`} />
+              : null;
+          })}
+          {data && [[0, data.info[7]], [1, data.info[8]]].map(([value, target]) => <circle key={value}
+            cx={x(source(value))} cy={y(output(target))} r="3" fill="var(--text)" />)}
+          {data && [0, 2, 4].map(index => <circle key={index}
+            cx={x(source(data.info[index]))} cy={y(output(data.info[index + 1]))} r={index === 2 ? 4 : 3}
+            fill={index === 2 ? "var(--warn)" : "var(--text)"} />)}
+        </g>
+        {labels && <>
+          {lookTicks && lookTargets && lookTargetPositions ? <>
+            {lookTicks.map(({ label, center, tick }, index) => <g key={index}>
+              <line x1={tick} y1="116" x2={center} y2="120" stroke="var(--text)" strokeWidth=".6" opacity=".65" />
+              <text x={center} y="129" textAnchor="middle" fontSize="9" fill="var(--text)">{label}</text>
+            </g>)}
+            {lookTargets.map(({ value, tick }, index) => <g key={index}>
+              <line x1="32" y1={tick} x2="30" y2={lookTargetPositions[index]} stroke="var(--text)" strokeWidth=".6" opacity=".65" />
+              <text x="28" y={lookTargetPositions[index] + 3} textAnchor="end" fontSize="8" fill="var(--text)">
+                {formatNumber(value, { maximumFractionDigits: 0 })}%</text>
+            </g>)}
+          </> : <>
+            <text x="32" y="129" fontSize="10" fill="var(--text)">{formatNumber(0)}%</text>
+            <text x="252" y="129" textAnchor="end" fontSize="10" fill="var(--text)">{formatNumber(100)}%</text>
+            {[0, .5, 1].map(value => <text key={value} x="29" y={Math.max(9, y(axis(value)) + 3)} textAnchor="end" fontSize="8" fill="var(--text)">
+              {formatNumber(value * 100)}%</text>)}
+          </>}
+        </>}
+      </svg>}
+    <Toggle control={{ id: "adv:filmic-graph-labels", label: tr("darktable.toggle.axis.labels.and.values.display.c8159b3383"),
+      min: 0, max: 1, step: 1, format: formatNumber }} value={Number(labels)}
+      neutral={1} disabled={false} values={params} onChange={value => setLabels(value === 1)} />
+  </>;
+}
+
+function FilmicMaskPreview({ photo, revision, params, read }: {
+  photo: object | null | undefined; revision: number; params: AdvancedState["params"];
+  read: () => Promise<ArrayBuffer | null>;
+}) {
+  const label = tr("darktable.display.highlight.reconstruction.mask.29aa1de312");
+  const [shown, setShown] = useState(false);
+  return <>
+    <Toggle control={{ id: "adv:filmic-mask-preview", label, min: 0, max: 1, step: 1, format: formatNumber }}
+      value={Number(shown)} neutral={0} disabled={false} values={params} onChange={value => setShown(value === 1)} />
+    {shown && <ModuleMaskImage kind="filmicrgb" photo={photo} revision={revision} params={params}
+      mode={1} read={read} label={label} failed={tr("fields.filmic.previewFailed")} />}
+  </>;
+}
+
 function RetouchShapes({ count, state, onFields }: {
   count: number;
   state: AdvancedState;
@@ -196,7 +400,7 @@ function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, k
   read: (mode: number) => Promise<ArrayBuffer | null>;
   label: string;
   failed: string;
-  kind: "toneequal" | "colorequal" | "colorbalancergb";
+  kind: "toneequal" | "colorequal" | "colorbalancergb" | "filmicrgb";
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -267,6 +471,9 @@ function ColorMaskPreview({ photo, revision, params, read, channel }: {
 }
 
 const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
+  grey_point_source: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
+  black_point_source: "darktable.pick.the.black.point.8e5d1fc7f2",
+  white_point_source: "darktable.pick.the.white.point.da34029c10",
   range_black_relative_ev: "darktable.pick.the.black.point.8e5d1fc7f2",
   range_white_relative_ev: "darktable.pick.the.white.point.da34029c10",
   curve_pivot_x: "fields.agx.pickPivot",
@@ -435,7 +642,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -487,6 +694,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   readExposureInfo?: () => Promise<ExposureInfoReply | null>;
   onExposurePick?: (target: number, apply: (reply: ExposurePickReply) => void) => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
+  onRgbLevelsAuto?: (channel: number) => Promise<Record<string, number> | null>;
+  onRgbLevelsPick?: (channel: number, mode: number) => void;
+  onFilmicAuto?: () => Promise<Record<string, number> | null>;
+  readFilmicCurve?: () => Promise<ModuleInfo | null>;
+  readFilmicMask?: () => Promise<ArrayBuffer | null>;
   readAgxCurve?: () => Promise<ModuleInfo | null>;
   onAgxReadExposure?: () => Promise<Record<string, number> | null>;
   toneequalRevision?: number;
@@ -681,6 +893,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               ))}
             </div>
           )}
+          {readFilmicCurve && state.enabled && <FilmicCurve photo={photo} revision={toneequalRevision}
+            params={state.params} read={readFilmicCurve} />}
           {tabs.length > 1 && (
             <SegmentedControl
               role="tablist"
@@ -796,7 +1010,15 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                 || (layout.op === "exposure" && l.path === "compensate_hilite_pres" && !(exposureReadout && exposureReadout.highlight_bias > 0))) return bands;
               const neutral = state.defaults[l.path] ?? 0;
               const why = l.grey?.(state.params) ?? (layout.op === "temperature" && wbLocked && WB_LOCKED_FIELDS.has(l.path) ? tr("fields.module.wbLockedHow") : undefined);
+              const filmicSaturationLabel = layout.op === "filmicrgb" && l.path === "saturation"
+                ? state.params.version === 0 || state.params.version === 3
+                  ? tr("darktable.extreme.luminance.saturation.14e921256d")
+                  : state.params.version === 1 || state.params.version === 2
+                    ? tr("darktable.mid.tones.saturation.dd763e2ecf")
+                    : undefined
+                : undefined;
               const control = { ...fieldControl(f, shownAs, value), ...(why ? { note: why } : {}),
+                ...(filmicSaturationLabel ? { label: filmicSaturationLabel } : {}),
                 ...(layout.op === "exposure" && l.path === "compensate_hilite_pres" && exposureReadout
                   ? { label: `${fieldText(l.label)} (${formatNumber(exposureReadout.highlight_bias, { maximumFractionDigits: 1 })} EV)` } : {}) };
               const props = { control, value, neutral, values: state.params, disabled: (fixed && !state.enabled) || !!why };
@@ -907,7 +1129,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       apply={(edit) => onFields(edit, false, `profilegamma-auto:${performance.now()}`)} />
                   )}
                   {layout.levels?.after === l.path && fields.has("levels") && (
-                    <ModuleLevels op={layout.op} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+                    <ModuleLevels op={layout.op} state={state} disabled={fixed && !state.enabled} onFields={onFields}
+                      onPick={onRgbLevelsPick} renderAuto={onRgbLevelsAuto ? channel =>
+                        <ModuleAutoButton run={() => onRgbLevelsAuto(channel)} disabled={!state.enabled} id="adv:rgblevels-auto"
+                          label={tr("darktable.auto.levels.0874ae40dd")}
+                          apply={edit => onFields(edit, false, `rgblevels-auto:${performance.now()}`)} /> : undefined} />
                   )}
                 </Fragment>
               );
@@ -944,6 +1170,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             <ColorMaskPreview photo={photo} revision={colorequalRevision} params={state.params}
               read={readColorequalMask} channel={tab as EqChannel} />
           ) : null}
+          {open && tab === "Scene" && onFilmicAuto && <ModuleAutoButton run={onFilmicAuto}
+            disabled={!state.enabled} id="adv:filmic-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
+            apply={edit => onFields(edit, false, `filmic-auto:${performance.now()}`)} />}
+          {open && tab === "Reconstruct" && state.enabled && readFilmicMask &&
+            <FilmicMaskPreview key={instance.priority} photo={photo} revision={toneequalRevision}
+              params={state.params} read={readFilmicMask} />}
           {open && tab === "Masks" && state.enabled && readColorBalanceMask && (
             <ColorBalanceMask photo={photo} revision={colorBalanceRevision} params={state.params}
               read={readColorBalanceMask} />

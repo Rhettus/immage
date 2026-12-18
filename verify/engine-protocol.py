@@ -55,12 +55,12 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer folder fonts forget forget_folder get
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
-remove_copy render sample save set sidecars softproof spektra_fetch
+remove_copy render rgblevels_pick sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
 '''.split())
@@ -684,6 +684,98 @@ class Run:
         assert not ask('exposure_pick', **identity, box=box, target_lightness=101, label='invalid target')['ok']
         assert not ask('exposure_pick', **identity, box=[1, 1, 0, 0], target_lightness=50, label='invalid rectangle')['ok']
 
+    def rgblevels_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 RGB levels', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'rgblevels.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='rgblevels', enabled=True,
+                   params={'autoscale': 0, 'levels[0][0]': 0, 'levels[0][1]': .5, 'levels[0][2]': 1})['ok']
+        target = next(m for m in ask('instances')['instances'] if m['op'] == 'rgblevels')
+        identity = {k: target[k] for k in ('priority', 'name')} | {'imgid': imgid}
+
+        def levels(reply, channel):
+            assert reply['ok'], reply
+            return [reply[f'levels[{channel}][{k}]'] for k in range(3)]
+
+        auto = levels(ask('rgblevels_pick', **identity, channel=0, mode=0), 0)
+        assert 0 <= auto[0] <= auto[1] <= auto[2] <= 1, auto
+        assert abs(auto[1] - (auto[0] + auto[2]) / 2) < 1e-6
+        box = [.1, .1, .4, .4]
+        region = levels(ask('rgblevels_pick', **identity, channel=0, mode=0, box=box), 0)
+        assert auto[0] <= region[0] <= region[2] <= auto[2], region
+        for mode in (1, 2, 3):
+            pick = levels(ask('rgblevels_pick', **identity, channel=0, mode=mode, box=[.25, .25, .25, .25]), 0)
+            for k in range(3):
+                if k != mode - 1:
+                    assert pick[k] == [0, .5, 1][k], pick
+        assert ask('set', op='rgblevels', params={'autoscale': 1})['ok']
+        for channel in range(3):
+            levels(ask('rgblevels_pick', **identity, channel=channel, mode=0), channel)
+        assert not ask('rgblevels_pick', **identity, channel=3, mode=0)['ok']
+        assert not ask('rgblevels_pick', **identity, channel=0, mode=1)['ok']
+        assert not ask('rgblevels_pick', **(identity | {'name': 'wrong'}), channel=0, mode=0)['ok']
+        ask('close')
+
+    def filmic_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 Filmic RGB', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'filmic.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='filmicrgb', enabled=True, params={'custom_grey': 1})['ok']
+        target = next(m for m in ask('instances')['instances'] if m['op'] == 'filmicrgb')
+        identity = {k: target[k] for k in ('priority', 'name')} | {'imgid': imgid}
+        key = f"filmicrgb@{target['priority']}"
+        def graph():
+            return ask('get', modules={key: []})['modules'][key]
+
+        original = graph()
+        for field in ('filmic_curve', 'filmic_mapping'):
+            assert len(original[field]) == 201 and all(0 <= v <= 1 for v in original[field])
+        assert len(original['filmic_saturation']) == 201
+        assert len(original['filmic_ranges']) == 33
+        assert original['filmic_mapping'] != original['filmic_curve']
+        assert ask('set', op='filmicrgb', params={'contrast': 2.0})['ok']
+        edited = graph()
+        for field in ('filmic_curve', 'filmic_mapping', 'filmic_ranges'):
+            assert edited[field] != original[field], field
+        assert ask('set', op='filmicrgb', params={'version': 0, 'saturation': -10})['ok']
+        legacy = graph()
+        assert legacy['filmic_curve_info'][9] == 1
+        assert legacy['filmic_saturation'] != edited['filmic_saturation']
+        assert ask('set', op='filmicrgb', params={'version': 4})['ok']
+        assert graph()['filmic_curve_info'][9] == 0
+        auto = ask('filmic_pick', **identity, mode=0, label='auto levels')
+        assert auto['ok'] and auto['black_point_source'] < 0 < auto['white_point_source'], auto
+        for mode in (1, 2, 3):
+            pick = ask('filmic_pick', **identity, mode=mode, box=[.1, .1, .4, .4], label=f'pick mode {mode}')
+            assert pick['ok'] and 1 <= pick['output_power'] <= 10, pick
+        assert not ask('filmic_pick', **identity, mode=4, label='invalid mode')['ok']
+        assert not ask('filmic_pick', **identity, mode=1.5, box=[.1, .1, .4, .4],
+                       label='fractional mode')['ok']
+        assert not ask('filmic_pick', **identity, mode=1, label='missing area')['ok']
+        frame = Path(self.tmp) / 'filmic-mask.rgba'
+        def render(**options):
+            reply = ask('render', width=64, height=48, draft=True, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+        assert ask('set', op='filmicrgb', params={'enable_highlight_reconstruction': 1,
+                                                 'reconstruct_threshold': -2})['ok']
+        before = render()
+        params = ask('module_state', op='filmicrgb', priority=identity['priority'])['now']
+        mask = render(filmic_mask=identity)
+        assert mask != before
+        assert render(filmic_mask=identity) == mask
+        assert render() == before
+        assert ask('module_state', op='filmicrgb', priority=identity['priority'])['now'] == params
+        assert not ask('render', filmic_mask=identity | {'name': 'wrong'}, label='wrong mask instance')['ok']
+        assert not ask('render', filmic_mask=identity, tone_mask=identity, label='mixed diagnostics')['ok']
+        ask('close')
+
     def agx_auto_cases(self):
         def ask(cmd, **fields):
             return self.run_one('8 AgX auto', R(cmd, **fields))[0]
@@ -1153,6 +1245,8 @@ class Run:
         assert original['metadata']['title'] == '', original
         self.exposure_area_cases()
         self.agx_auto_cases()
+        self.filmic_cases()
+        self.rgblevels_cases()
         self.toneequal_auto_cases()
         self.profilegamma_auto_cases()
         self.monochrome_pick_cases()

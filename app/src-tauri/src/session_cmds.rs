@@ -181,6 +181,43 @@ pub(crate) async fn exposure_info(state: State<'_, AppState>, imgid: i64, priori
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn rgblevels_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+    name: String, channel: i32, mode: i32, area: Option<[serde_json::Number; 4]>, epoch: u64)
+    -> Result<std::collections::BTreeMap<String, serde_json::Number>, String> {
+    let mut req = json!({ "cmd": "rgblevels_pick", "imgid": imgid, "priority": priority, "name": name,
+        "channel": channel, "mode": mode });
+    if let Some(area) = area { req["box"] = json!(area); }
+    state.request_in_epoch("rgblevels_pick", req, Some(epoch), |reply| {
+        let mut values = std::collections::BTreeMap::new();
+        for c in 0..3 {
+            for k in 0..3 {
+                let key = format!("levels[{c}][{k}]");
+                if let Some(value) = reply[&key].as_number() { values.insert(key, value.clone()); }
+            }
+        }
+        if values.len() != 3 { return Err("rgblevels_pick: invalid levels".into()); }
+        Ok(values)
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn filmic_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, mode: i32, area: Option<[serde_json::Number; 4]>, epoch: u64)
+                               -> Result<std::collections::BTreeMap<String, serde_json::Number>, String> {
+    let mut req = json!({ "cmd": "filmic_pick", "imgid": imgid, "priority": priority, "name": name, "mode": mode });
+    if let Some(area) = area { req["box"] = json!(area); }
+    state.request_in_epoch("filmic_pick", req, Some(epoch), |reply| {
+        let mut values = std::collections::BTreeMap::new();
+        for key in ["grey_point_source", "black_point_source", "white_point_source", "output_power"] {
+            values.insert(key.to_string(), reply[key].as_number().cloned().ok_or_else(|| format!("filmic_pick: missing {key}"))?);
+        }
+        Ok(values)
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn agx_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                             name: String, pivot: bool, area: [serde_json::Number; 4], epoch: u64) -> Result<AgxAutoReply, String> {
     let req = json!({ "cmd": "agx_pick", "imgid": imgid, "priority": priority, "name": name, "pivot": pivot, "box": area });
@@ -302,9 +339,10 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, wavelet, tone_mask, color_mask, color_balance_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
     let mut req = json!({ "cmd": "render", "width": width, "height": height, "rgba": state.frame_path });
     if let Some(wavelet) = wavelet { req["wavelet"] = json!(wavelet); }
+    if let Some(mask) = filmic_mask { req["filmic_mask"] = json!(mask); }
     if let Some(tone_mask) = tone_mask { req["tone_mask"] = json!(tone_mask); }
     if let Some(color_mask) = color_mask { req["color_mask"] = json!(color_mask); }
     if let Some(mask) = color_balance_mask { req["color_balance_mask"] = json!(mask); }

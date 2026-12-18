@@ -277,8 +277,24 @@ Besides exposure, the Basic group has these darktable modules:
     controls and restore purity and hue.
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
-  - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and
-    **Options**. Base curve has **Preserve colors** and exposure **Fusion**.
+  - Filmic rgb: the tone mapping curve above **Scene**, **Reconstruct**,
+    **Look**, **Display** and **Options** shows how the controls shape
+    contrast. Choose **Look only** to see the contrast curve, **Look +
+    mapping (lin)** or **Look + mapping (log)** to see the mapping to display
+    luminance on linear or logarithmic axes, or **Dynamic range mapping**
+    to see how scene exposure zones map to display levels. Turn axis labels
+    on or off with **Toggle axis labels and values display**. In **Scene**,
+    use the black and white point pickers to sample
+    areas of the photo. Enable **Use custom middle-gray values** in
+    **Options** to also pick middle gray. Select **Auto tune levels** to
+    fit the levels to the photo. In **Reconstruct**, turn on **Display
+    highlight reconstruction mask** to see the affected areas beside the
+    edited photo.
+  - Base curve has a point curve for adjusting the tonal response. Drag points
+    to shape the curve, click to add points, and double-click a point to
+    remove it. Choose an **Interpolation method** to change how the curve
+    connects the points. **Preserve colors** and exposure **Fusion** are
+    also available.
 - **Contrast & texture**: **Base detail level**, **Highlights** and
   **Shadows**, then **Coarse**, **Medium** and **Fine details** under Local
   contrast and **Halo control** and **Noise bias** under Filter settings. The
@@ -362,7 +378,10 @@ The Tone Curve group has these darktable modules:
   white carries gray along, they stay a small distance apart, and gray stays
   between them. Double-click puts the channel's handles back. In independent
   mode **R**, **G** and **B** tabs pick the channel. The graph shows no
-  histogram.
+  histogram. Use the black, medium gray or white point picker and click the
+  corresponding tone in the photo. Select **Auto levels** to set the active
+  channel from the whole photo, or **Auto region** and drag across an area
+  to set levels from that area.
 - **Tone equalizer**: **Simple** sets the nine bands from −8 EV to +0 EV.
   **Advanced** shows the same adjustment as a curve over the exposure mask
   histogram, with mask exposure

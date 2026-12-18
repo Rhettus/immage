@@ -3647,12 +3647,13 @@ export default function App() {
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
-  // Card pickers share the photo-area gesture, including a small box on click.
+  // Card pickers share the photo-area gesture or sample a single point.
   const moduleAreaPick = useRef<((box: [number, number, number, number], sampleHue: boolean) => void) | null>(null);
+  const modulePointPick = useRef(false);
   const [wbPicking, setWbPickingState] = useState(false);
   const wbPickingRef = useRef(false);
   const setWbPicking = (on: boolean) => {
-    if (!on) moduleAreaPick.current = null;
+    if (!on) { moduleAreaPick.current = null; modulePointPick.current = false; }
     wbPickingRef.current = on;
     setWbPickingState(on);
   };
@@ -6431,14 +6432,15 @@ export default function App() {
         setWbPicking(true);
         setStatus(t("fields.module.wb.pickAreaHint"));
       };
-      s.onModuleAreaPick = (apply) => {
+      s.onModuleAreaPick = (apply, point = false) => {
         if (session.current !== s) return;
         wbDrag.current = null;
         setWbBox(null);
         moduleAreaPick.current = apply;
+        modulePointPick.current = point;
         setPicking(false);
         setWbPicking(true);
-        setStatus(t("fields.module.pickAreaHint"));
+        setStatus(t(point ? "app.loupe.pickHelp" : "fields.module.pickAreaHint"));
       };
       s.onCopy = (f) => {
         if (frameOwner.current !== token) return;
@@ -8672,9 +8674,23 @@ export default function App() {
     if ((e.target as Element).closest(".split-label")) return;
     if ((wbPickingRef.current || pickingRef.current) && inCand(e)) return;
     if (wbPickingRef.current) {
+      if (moduleAreaPick.current && e.button !== 0) {
+        if (e.button === 2) {
+          wbDrag.current = null;
+          setWbBox(null);
+          setWbPicking(false);
+        }
+        return;
+      }
       const { sx, sy } = paneXY(e.clientX, e.clientY);
       const { ix, iy } = imageAt(sx, sy);
       if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1) {
+        if (modulePointPick.current) {
+          const pick = moduleAreaPick.current;
+          setWbPicking(false);
+          pick?.([ix, iy, ix, iy], false);
+          return;
+        }
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         wbDrag.current = { ix, iy, x: e.clientX, y: e.clientY };
       }

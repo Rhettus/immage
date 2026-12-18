@@ -117,7 +117,9 @@ saturation weighting beside the photo. Color balance rgb can sample grading colo
 and tonal references from the photo, graph the luminance ranges and preview
 shadows, midtones and highlights masks beside the photo. AgX can set exposure
 levels and the curve pivot from areas of the photo, display the tone mapping
-curve and reset its color primaries. Exposure can measure or match the
+curve and reset its color primaries. Base curve includes an editable point curve. RGB levels offers photo point pickers and automatic levels. Filmic rgb can graph its tone curve,
+show how scene exposure maps to display levels, sample scene levels and
+preview the highlight reconstruction mask. Exposure can measure or match the
 lightness of a selected photo area. In Technical, Unbreak input profile can
 set logarithmic levels from areas of the photo. In Detail, you can adjust and
 preview wavelet scales, move existing Retouch shapes between layers, and

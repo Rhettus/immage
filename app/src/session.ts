@@ -427,7 +427,7 @@ export class Session {
   catTrouble = new Map<number, number>();
   // the white balance card asks the viewer to pick an area of the photo
   onWbAreaPick: (() => void) | null = null;
-  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean) => void) => void) | null = null;
+  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean) => void, point?: boolean) => void) | null = null;
   private wbTimer: ReturnType<typeof setTimeout> | undefined;
   async refreshWb() {
     clearTimeout(this.wbTimer);
@@ -770,6 +770,34 @@ export class Session {
     return this.readModule((epoch) => commands.agxAutoInstance(this.imgid, instance.priority, instance.name, epoch));
   }
 
+  filmicDiagnostics(instance: Pick<Instance, "priority">) {
+    const key = `filmicrgb@${instance.priority}`;
+    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], false);
+  }
+
+  filmicMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, filmicMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
+  rgbLevelsAuto(instance: Pick<Instance, "priority" | "name">, channel: number) {
+    return this.readModule((epoch) => commands.rgblevelsPick(this.imgid, instance.priority, instance.name, channel, 0, null, epoch));
+  }
+
+  rgbLevelsPick(instance: Pick<Instance, "priority" | "name">, channel: number, mode: number, apply: (edit: Params) => void) {
+    this.pickModuleArea((area, epoch) => commands.rgblevelsPick(this.imgid, instance.priority, instance.name, channel, mode, area, epoch), apply, mode !== 0);
+  }
+
+  filmicAuto(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.filmicPick(this.imgid, instance.priority, instance.name, 0, null, epoch));
+  }
+
+  filmicPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    const mode = field === "grey_point_source" ? 1 : field === "black_point_source" ? 2 : 3;
+    this.pickModuleArea((area, epoch) => commands.filmicPick(this.imgid, instance.priority, instance.name, mode, area, epoch), apply);
+  }
+
   agxDiagnostics(instance: Pick<Instance, "priority">, flush = true) {
     const key = `agx@${instance.priority}`;
     return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], flush);
@@ -859,7 +887,7 @@ export class Session {
   }
 
   private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean) => Promise<T | null>,
-                            apply: (value: T) => void) {
+                            apply: (value: T) => void, point = false) {
     const epoch = this.readoutEpoch(), activity = this.pipeActivity;
     if (epoch === null || this.dead || this.viewing) return;
     this.onModuleAreaPick?.(async (area, sampleHue) => {
@@ -870,7 +898,7 @@ export class Session {
       } catch (error) {
         this.onError(String(error));
       }
-    });
+    }, point);
   }
 
   private async readModule<T>(read: (epoch: number) => Promise<T>, flush = true): Promise<T | null> {

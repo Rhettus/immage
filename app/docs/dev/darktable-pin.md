@@ -31,7 +31,9 @@ check the result.
   setting on the diagnostic follower.
   Tone equalizer exposes its existing luminance mask display and histogram
   calculation (`src/iop/toneequal.c`) to the headless engine. Mask display
-  uses the CPU path on the diagnostic follower. Color equalizer exposes
+  uses the CPU path on the diagnostic follower. Filmic RGB exposes the
+  pinned spline and scene picker calculations, and its CPU highlight
+  reconstruction mask for the diagnostic follower. Color equalizer exposes
   its existing guided-filter diagnostic through the same CPU follower
   (`src/iop/colorequal.c`, `immage_colorequal_display_mask`). Color balance RGB
   takes the mask range and checkerboard settings from the diagnostic follower

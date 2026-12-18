@@ -2151,6 +2151,27 @@ gboolean session_get(JsonObject *ops, JsonBuilder *b, char **err)
     json_builder_set_member_name(b, "default_enabled");
     json_builder_add_boolean_value(b, mod->default_enabled);
     JsonArray *fields = json_object_get_array_member(ops, n->data);
+    if(!missing && !g_strcmp0(mod->op, "filmicrgb") && fields && json_array_get_length(fields) == 0)
+    {
+      void (*curve)(const dt_iop_module_t *, float *, float *, float *, float *, int, float *) = NULL;
+      if(mod->so->module && g_module_symbol(mod->so->module, "immage_filmic_curve", (gpointer *)&curve))
+      {
+        float samples[201], mapping[201], saturation[201], ranges[33], info[11];
+        curve(mod, samples, mapping, saturation, ranges, G_N_ELEMENTS(samples), info);
+        const char *keys[] = { "filmic_curve", "filmic_mapping", "filmic_saturation", "filmic_ranges", "filmic_curve_info" };
+        const float *arrays[] = { samples, mapping, saturation, ranges, info };
+        const int counts[] = { G_N_ELEMENTS(samples), G_N_ELEMENTS(mapping), G_N_ELEMENTS(saturation),
+                               G_N_ELEMENTS(ranges), G_N_ELEMENTS(info) };
+        for(int i = 0; i < G_N_ELEMENTS(keys); i++)
+        {
+          json_builder_set_member_name(b, keys[i]);
+          json_builder_begin_array(b);
+          for(int k = 0; k < counts[i]; k++)
+            json_builder_add_double_value(b, isfinite(arrays[i][k]) ? arrays[i][k] : 0.f);
+          json_builder_end_array(b);
+        }
+      }
+    }
     if(!missing && !g_strcmp0(mod->op, "agx") && fields && json_array_get_length(fields) == 0)
     {
       void (*curve)(const dt_iop_module_t *, float *, int, float *) = NULL;

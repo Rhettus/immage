@@ -884,12 +884,14 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? json_object_get_object_member(req, "color_mask") : NULL;
   JsonObject *balance_mask = json_object_has_member(req, "color_balance_mask")
     ? json_object_get_object_member(req, "color_balance_mask") : NULL;
-  if((wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) + (balance_mask != NULL) > 1)
+  JsonObject *filmic_mask = json_object_has_member(req, "filmic_mask")
+    ? json_object_get_object_member(req, "filmic_mask") : NULL;
+  if((filmic_mask != NULL) + (wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) + (balance_mask != NULL) > 1)
   {
     *err = g_strdup("select one render diagnostic");
     return FALSE;
   }
-  const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask;
+  const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -902,15 +904,15 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   int wavelet_scale = 0;
   dt_dev_pixelpipe_iop_t *tone_piece = NULL;
   void (*display_tone_mask)(dt_dev_pixelpipe_iop_t *, gboolean) = NULL;
-  if(tone_mask)
+  if(tone_mask || filmic_mask)
   {
-    dt_iop_module_t *m = _auto_target(tone_mask, "toneequal", err);
+    dt_iop_module_t *m = _auto_target(filmic_mask ? filmic_mask : tone_mask, filmic_mask ? "filmicrgb" : "toneequal", err);
     if(!m) return FALSE;
     tone_piece = session_piece(pipe, m);
     if(!tone_piece || !tone_piece->enabled || !m->so->module
-       || !g_module_symbol(m->so->module, "immage_toneequal_display_mask", (gpointer *)&display_tone_mask))
+       || !g_module_symbol(m->so->module, filmic_mask ? "immage_filmic_display_mask" : "immage_toneequal_display_mask", (gpointer *)&display_tone_mask))
     {
-      *err = g_strdup("tone equalizer mask preview is unavailable");
+      *err = g_strdup("module mask preview is unavailable");
       return FALSE;
     }
   }
@@ -1389,7 +1391,7 @@ static gboolean _cmd_toneequal_auto(JsonObject *req, JsonBuilder *b, char **err)
   return target && masks_toneequal_auto(target, contrast, b, err);
 }
 
-static gboolean _read_picker_area(JsonObject *req, float area[4], char **err)
+static gboolean _read_picker_box(JsonObject *req, float area[4], gboolean point, char **err)
 {
   JsonNode *node = json_object_get_member(req, "box");
   JsonArray *box = node && JSON_NODE_HOLDS_ARRAY(node) ? json_node_get_array(node) : NULL;
@@ -1410,12 +1412,18 @@ static gboolean _read_picker_area(JsonObject *req, float area[4], char **err)
     }
     area[i] = value;
   }
-  if(area[0] >= area[2] || area[1] >= area[3])
+  if(point ? (area[0] > area[2] || area[1] > area[3])
+           : (area[0] >= area[2] || area[1] >= area[3]))
   {
     *err = g_strdup("empty picker area");
     return FALSE;
   }
   return TRUE;
+}
+
+static gboolean _read_picker_area(JsonObject *req, float area[4], char **err)
+{
+  return _read_picker_box(req, area, FALSE, err);
 }
 
 static gboolean _cmd_exposure_pick(JsonObject *req, JsonBuilder *b, char **err)
@@ -1436,6 +1444,39 @@ static gboolean _cmd_exposure_info(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "exposure", err);
   return target && masks_exposure_info(target, b, err);
+}
+
+static gboolean _cmd_rgblevels_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "rgblevels", err);
+  JsonNode *channel_node = json_object_get_member(req, "channel");
+  JsonNode *mode_node = json_object_get_member(req, "mode");
+  const gint64 channel = channel_node && JSON_NODE_HOLDS_VALUE(channel_node)
+    && json_node_get_value_type(channel_node) == G_TYPE_INT64 ? json_node_get_int(channel_node) : -1;
+  const gint64 mode = mode_node && JSON_NODE_HOLDS_VALUE(mode_node)
+    && json_node_get_value_type(mode_node) == G_TYPE_INT64 ? json_node_get_int(mode_node) : -1;
+  float area[4];
+  const gboolean has_area = json_object_has_member(req, "box");
+  if(!target) return FALSE;
+  if(channel < 0 || channel > 2 || mode < 0 || mode > 3 || (mode && !has_area))
+  { *err = g_strdup("invalid RGB levels picker"); return FALSE; }
+  return (!has_area || _read_picker_box(req, area, mode != 0, err))
+    && masks_rgblevels_pick(target, has_area ? area : NULL, channel, mode, b, err);
+}
+
+static gboolean _cmd_filmic_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "filmicrgb", err);
+  JsonNode *mode_node = json_object_get_member(req, "mode");
+  const gint64 mode = mode_node && json_node_get_value_type(mode_node) == G_TYPE_INT64
+    ? json_node_get_int(mode_node) : -1;
+  const gboolean has_area = json_object_has_member(req, "box");
+  float area[4];
+  if(!target) return FALSE;
+  if(mode < 0 || mode > 3 || (mode && !has_area))
+  { *err = g_strdup("invalid Filmic picker mode or area"); return FALSE; }
+  return (!has_area || _read_picker_area(req, area, err))
+    && masks_filmic_pick(target, has_area ? area : NULL, mode, b, err);
 }
 
 static gboolean _cmd_agx_pick(JsonObject *req, JsonBuilder *b, char **err)
@@ -1850,6 +1891,8 @@ static const eng_cmd_t _commands[] =
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
   { "exposure_pick", _cmd_exposure_pick, _CMD_NEEDS_OPEN },
   { "exposure_info", _cmd_exposure_info, _CMD_NEEDS_OPEN },
+  { "rgblevels_pick", _cmd_rgblevels_pick, _CMD_NEEDS_OPEN },
+  { "filmic_pick", _cmd_filmic_pick, _CMD_NEEDS_OPEN },
   { "agx_pick", _cmd_agx_pick, _CMD_NEEDS_OPEN },
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },
   { "points", _cmd_points, _CMD_NEEDS_OPEN },

@@ -1,4 +1,5 @@
 {
+  "fields.filmic.previewFailed": "No se pudo mostrar la máscara de reconstrucción de altas luces.",
   "fields.toneequal.previewFailed": "No se pudo mostrar la máscara de exposición.",
   "fields.retouch.original": "Imagen original",
   "fields.retouch.shapeNumber": "Forma {number}",
@@ -3929,6 +3930,7 @@
   "fields.bands.smooth": "suave",
   "fields.bands.noisy": "ruidoso",
   "fields.moduleCurve.graph": "Curva {channel} de {module}",
+  "fields.moduleCurve.singleGraph": "Curva de {module}",
   "fields.moduleCurve.interpolation": "Método de interpolación",
   "fields.moduleFile.selectLut": "Seleccionar archivo LUT",
   "fields.moduleFile.selectLutHint": "selecciona un archivo png (haldclut), cube o 3dl de la carpeta de LUT 3D{folder}; la carpeta se define en Preferencias > Módulos",

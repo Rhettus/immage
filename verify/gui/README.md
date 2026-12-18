@@ -48,6 +48,10 @@ three color tabs, including switching modes and closing the preview.
 Run `--case exposure-area-mapping` to check area correction, undo, measurement
 and the automatic exposure readout on a RAW fixture.
 
+Run `--case filmic-base-levels` with a fresh color RAW to exercise the Base
+curve, Filmic RGB graph views, nonoverlapping range labels, scene pickers and
+reconstruction mask, and RGB levels pickers and Auto levels.
+
 Run `--case agx-diagnostics` with a RAW fixture to check graph refresh,
 Read exposure, all three primaries configurations, Set from above and undo.
 Run `--case profiled-denoise-profiles` with a RAW from a camera that has

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// the point curve of an Advanced card for tonecurve or rgbcurve (the layout's
+// the point curve of an Advanced card for basecurve, tonecurve or rgbcurve (the layout's
 // `curves`): channel tabs, the graph, and darktable's interpolation method
 import { useState } from "react";
 import { PointCurve } from "./PointCurve";
@@ -49,7 +49,10 @@ export function ModuleCurves({ op, curves, state, disabled, onFields }: {
         />
       )}
       <PointCurve points={points} disabled={off} histogram={null} channel={curves.colored ? (ch as 0 | 1 | 2) : null}
-                  draw={(pts) => curveFn(type, pts)} label={t("fields.moduleCurve.graph", { module: fieldText(moduleName(op)), channel: fieldText(curves.channels[ch]) })}
+                  edit={curves.movableEnds ? "free" : "pinned"} keepEnds={curves.movableEnds}
+                  draw={(pts) => curveFn(type, pts)} label={curves.channels.length === 1
+                    ? t("fields.moduleCurve.singleGraph", { module: fieldText(moduleName(op)) })
+                    : t("fields.moduleCurve.graph", { module: fieldText(moduleName(op)), channel: fieldText(curves.channels[ch]) })}
                   onChange={(pts) => {
                     const edit: Record<string, number> = { [curves.count(ch)]: pts.length };
                     pts.forEach(([x, y], k) => { edit[curves.node(ch, k, "x")] = x; edit[curves.node(ch, k, "y")] = y; });

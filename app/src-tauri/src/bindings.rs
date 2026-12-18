@@ -86,6 +86,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::agx_auto_instance,
         crate::session_cmds::exposure_pick,
         crate::session_cmds::exposure_info,
+        crate::session_cmds::rgblevels_pick,
+        crate::session_cmds::filmic_pick,
         crate::session_cmds::agx_pick,
         crate::session_cmds::toneequal_auto,
         crate::session_cmds::toneequal_histogram,

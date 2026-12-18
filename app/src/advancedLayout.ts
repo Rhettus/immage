@@ -112,7 +112,7 @@ export type ModuleLayout = {
   // method. `lens_pick` is the engine's own field, read and written per
   // instance like a param, so the card loads it with its other fields
   lensPick?: boolean;
-  // a point curve above the fields (tonecurve and rgbcurve; Immage's own
+  // a point curve above the fields (basecurve, tonecurve and rgbcurve; Immage's own
   // editor, ModuleCurves), one per channel, with the interpolation method
   // darktable's combobox sets on every channel at once. `count` and `node`
   // name a channel's node count and node x or y field, `type` its
@@ -143,6 +143,7 @@ export type ModuleLayout = {
     tabs: (params: Record<string, number>) => boolean;
     editable: (params: Record<string, number>, ch: number) => boolean;
     colored?: boolean;
+    movableEnds?: boolean;
   };
 };
 
@@ -459,9 +460,8 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // filmicrgb.c gui_init (graph over a notebook of five pages) and gui_changed (hardness,
     // custom gray, color science rules); "%" sliders get no factor because their hard max is
-    // above 10. left out: the curve graph, the auto tune levels picker, the three scene
-    // pickers, the display reconstruction mask button; compensate_icc_black and spline_version
-    // have no widget; no custom editor needed. reconstruction sliders are only greyed, not hidden
+    // above 10. Graph, scene pickers and reconstruction mask are in ModuleCard.
+    // compensate_icc_black and spline_version have no widget.
     op: "filmicrgb", group: "basic", title: "Filmic rgb",
     fields: [
       { path: "grey_point_source", label: "Middle gray luminance", tab: "Scene", soft: [0.1, 36], unit: "%", showIf: (p) => p.custom_grey === 1 },
@@ -495,16 +495,43 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "noise_level", label: "Add noise in highlights", tab: "Options" },
       { path: "noise_distribution", label: "Type of noise", tab: "Options" },
     ],
-    // moving threshold or transition turns reconstruction on, and security factor, gray source
-    // and auto hardness rewrite other sliders (white, black, hardness) in gui_changed; none of
-    // that is a showIf rule
+    derive: (p, _size, before): Record<string, number> => {
+      const edit: Record<string, number> = {};
+      let black = p.black_point_source, white = p.white_point_source;
+      if (p.security_factor !== before.security_factor) {
+        const scale = (100 + p.security_factor) / (100 + before.security_factor);
+        black *= scale;
+        white *= scale;
+      } else if (p.grey_point_source !== before.grey_point_source && p.grey_point_source > 0 && before.grey_point_source > 0) {
+        const shift = Math.log2(before.grey_point_source / p.grey_point_source);
+        black -= shift;
+        white += shift;
+      }
+      if (black !== p.black_point_source) edit.black_point_source = black;
+      if (white !== p.white_point_source) edit.white_point_source = white;
+      if (p.auto_hardness && (p.auto_hardness !== before.auto_hardness || black !== before.black_point_source || white !== before.white_point_source)) {
+        const power = Math.log(p.grey_point_target / 100) / Math.log(-black / (white - black));
+        if (Number.isFinite(power)) edit.output_power = Math.min(10, Math.max(1, power));
+      }
+      if (p.reconstruct_threshold !== before.reconstruct_threshold || p.reconstruct_feather !== before.reconstruct_feather)
+        edit.enable_highlight_reconstruction = 1;
+      return edit;
+    },
   },
   {
     // basecurve.c gui_init, gui_changed and gui_update (the two fusion sliders show only
-    // while fusion is not none). left out: basecurve, basecurve_nodes and basecurve_type
-    // (the curve graph, which needs a curve editor with node add, drag, remove and curve type)
-    // and the scale for graph slider (a graph view setting, not a param)
+    // while fusion is not none). The curve uses channel 0. Left out:
+    // the scale for graph slider (a graph view setting, not a param).
     op: "basecurve", group: "basic", title: "Base curve",
+    curves: {
+      channels: ["RGB"],
+      movableEnds: true,
+      count: () => "basecurve_nodes[0]",
+      node: (_, k, axis) => `basecurve[0][${k}].${axis}`,
+      type: () => "basecurve_type[0]",
+      tabs: () => false,
+      editable: () => true,
+    },
     fields: [
       { path: "preserve_colors", label: "Preserve colors" },
       { path: "exposure_fusion", label: "Fusion", choices: [["None", 0], ["Two exposures", 1], ["Three exposures", 2]] },
@@ -611,7 +638,6 @@ export const LAYOUTS: ModuleLayout[] = [
     // rgblevels.c gui_init and _rgblevels_show_hide_controls (preserve colors
     // shows only for linked channels); the levels widget (black, gray and white
     // handles, R, G and B tabs for independent channels) follows the mode.
-    // left out: the pickers, auto levels and select region
     op: "rgblevels", group: "tonecurve", title: "RGB levels",
     levels: { after: "autoscale" },
     fields: [

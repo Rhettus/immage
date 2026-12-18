@@ -112,6 +112,11 @@ pub struct ModuleInfo {
     pub params: BTreeMap<String, Number>,
     pub defaults: BTreeMap<String, Number>,
     pub noise_profiles: Option<Vec<NoiseProfile>>,
+    pub filmic_curve: Option<Vec<Number>>,
+    pub filmic_mapping: Option<Vec<Number>>,
+    pub filmic_saturation: Option<Vec<Number>>,
+    pub filmic_ranges: Option<Vec<Number>>,
+    pub filmic_curve_info: Option<Vec<Number>>,
     pub agx_curve: Option<Vec<Number>>,
     pub agx_curve_info: Option<BTreeMap<String, Number>>,
     pub agx_read_exposure: Option<BTreeMap<String, Number>>,
@@ -382,6 +387,8 @@ pub struct RenderRequest {
     pub wavelet: Option<WaveletPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone_mask: Option<ToneMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filmic_mask: Option<ToneMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_mask: Option<ColorMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

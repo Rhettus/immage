@@ -5,7 +5,7 @@
 // `levels`), after rgblevels.c: black, gray and white handles over a grid,
 // R, G and B tabs only for independent channels. it draws no histogram, as
 // the point curve editors of the cards do not
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { grayShare, moveHandle, nearestHandle, wheelPosition, type Levels } from "./levels";
 import type { AdvancedState } from "./session";
 import { t } from "./i18n";
@@ -18,8 +18,10 @@ const CHANNELS = ["R", "G", "B"];
 const path = (c: number, k: number) => `levels[${c}][${k}]`;
 const HANDLE_FILL = ["#000", "#808080", "#fff"];
 
-export function ModuleLevels({ op, state, disabled, onFields }: {
+export function ModuleLevels({ op, state, disabled, onFields, onPick, renderAuto }: {
   op: string; state: AdvancedState; disabled: boolean;
+  onPick?: (channel: number, mode: number) => void;
+  renderAuto?: (channel: number) => ReactNode;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
 }) {
   const p = state.params, d = state.defaults;
@@ -125,6 +127,18 @@ export function ModuleLevels({ op, state, disabled, onFields }: {
           </g>
         ))}
       </svg>
+      {onPick && [
+        "darktable.pick.black.point.from.image.e93035c094",
+        "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
+        "darktable.pick.white.point.from.image.6b8c1bd408",
+      ].map((label, k) => <button key={label} type="button" className="btn"
+        disabled={!state.enabled} data-control-id={`adv:rgblevels-pick-${k}`}
+        onClick={() => onPick(ch, k + 1)}>{t(label)}</button>)}
+      {renderAuto?.(ch)}
+      {onPick && <button type="button" className="btn" disabled={!state.enabled}
+        data-control-id="adv:rgblevels-region" onClick={() => onPick(ch, 0)}>
+        {t("darktable.auto.region.ab4cb3329d")}
+      </button>}
     </div>
   );
 }

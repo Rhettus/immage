@@ -72,7 +72,7 @@ import { advancedColorCards } from './specs/advanced-color-cards.mjs';
 import { advancedChecker } from './specs/advanced-checker.mjs';
 import { advancedCurveCards, retouchWavelet, retouchShapeScales } from './specs/advanced-curve-cards.mjs';
 import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-cards.mjs';
-import { exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers } from './specs/level-area-pickers.mjs';
+import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers } from './specs/level-area-pickers.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { healFill } from './specs/heal-fill.mjs';
@@ -300,6 +300,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'color-balance-pickers': colorBalancePickers,
   'color-balance-masks': colorBalanceMasks,
   'level-area-pickers': levelAreaPickers,
+  'filmic-base-levels': filmicBaseLevels,
   'agx-diagnostics': agxDiagnostics,
   'exposure-area-mapping': exposureAreaMapping,
   'advanced-file-cards': advancedFileCards,

@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Base curve:** Shape the tonal response by adding, moving and removing
+  curve points, and choose the interpolation method in Advanced mode.
 - **Import:** A new **Also copy to a backup folder** option under
   **Destination** copies each imported photo to a second folder, such as
   another drive, and checks that copy like the main one. If a backup copy
@@ -17,6 +19,8 @@ Improvements
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.
   The dialog lists only the formats and bit depths your copy of Immage can
   write; some Linux builds cannot write HEIF, or only at 8 bit.
+- **RGB levels:** Pick black, gray and white points on the photo, or set
+  levels automatically from the whole photo or a selected area.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**
@@ -26,6 +30,9 @@ Improvements
 - **Exposure:** Measure the lightness of a photo area or match it to a
   target lightness. Compensate hidden camera exposure reductions when
   highlight preservation is active.
+- **Filmic rgb:** View the contrast curve and linear, logarithmic or
+  dynamic range mapping, pick scene levels from areas of the photo or tune
+  them automatically, and preview the highlight reconstruction mask.
 - **Denoise (profiled):** Choose a measured noise profile for your camera
   and ISO, or use the automatically matched or interpolated profile.
 - **Monochrome:** Drag the virtual color filter to choose which colors render
