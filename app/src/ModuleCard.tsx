@@ -11,7 +11,7 @@ import { Choice, Slider, Toggle } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
-import type { DtPreset, Instance, ModuleInfo, ModuleSchema, SchemaField, WbPreset } from "./commands";
+import type { ExposureInfoReply, ExposurePickReply, DtPreset, Instance, ModuleInfo, ModuleSchema, SchemaField, WbPreset } from "./commands";
 import type { Session } from "./session";
 import type { Control, Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
@@ -38,6 +38,17 @@ import { LensPicker } from "./LensPicker";
 import { formatNumber, t as tr } from "./i18n";
 import { fieldText } from "./fieldText";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
+
+// Keep the reference lightness available when another photo is opened.
+let lastExposureTarget = 50;
+
+function exposureGray(lightness: number) {
+  const l = Math.max(0, Math.min(100, lightness));
+  const y = l > 8 ? ((l + 16) / 116) ** 3 : l / 903.3;
+  const srgb = y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055;
+  const gray = Math.round(255 * srgb);
+  return `rgb(${gray}, ${gray}, ${gray})`;
+}
 
 // The three configurations from the pinned agx.c primaries reset menu.
 function agxPrimaries(preset: number): Record<string, number> {
@@ -424,7 +435,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -473,6 +484,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onHuePick?: (apply: (hue: [number, number, number] | null) => void) => void;
   onLevelPick?: (field: string) => void;
   onMonochromePick?: () => void;
+  readExposureInfo?: () => Promise<ExposureInfoReply | null>;
+  onExposurePick?: (target: number, apply: (reply: ExposurePickReply) => void) => void;
   onProfilegammaAuto?: () => Promise<{ grey_point: number; shadows_range: number; dynamic_range: number } | null>;
   readAgxCurve?: () => Promise<ModuleInfo | null>;
   onAgxReadExposure?: () => Promise<Record<string, number> | null>;
@@ -493,6 +506,33 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const ended = useRef(false);
   const open = (folds ? folds.open : fold) ?? (folds?.closed ? false : edited);
   const setOpen = (v: boolean, alt = false) => { if (folds) folds.onFold(v, alt); else setFold(v); };
+  const [exposureInfo, setExposureInfo] = useState<{ photo: typeof photo; info: ExposureInfoReply } | null>(null);
+  const [exposureTarget, setExposureTarget] = useState(lastExposureTarget);
+  const changeExposureTarget = (value: number) => {
+    lastExposureTarget = value;
+    setExposureTarget(value);
+  };
+  const [exposureMeasure, setExposureMeasure] = useState(false);
+  const [exposureSample, setExposureSample] = useState<{ photo: typeof photo; lightness: number } | null>(null);
+  const exposureReader = useRef(readExposureInfo);
+  exposureReader.current = readExposureInfo;
+  useEffect(() => {
+    if (!open || !exposureReader.current) return;
+    let live = true;
+    void exposureReader.current().then((info) => {
+      if (live && info) setExposureInfo({ photo, info });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [open, photo, toneequalRevision, state.params, state.enabled]);
+  const exposureReadout = exposureInfo?.photo === photo ? exposureInfo?.info : undefined;
+  const pickExposure = () => {
+    onExposurePick?.(exposureTarget, (reply) => {
+      setExposureSample({ photo, lightness: reply.input_lightness });
+      if (exposureMeasure) changeExposureTarget(Math.max(0, Math.min(100, reply.output_lightness)));
+      else if (reply.exposure != null && reply.black != null)
+        onFields({ exposure: reply.exposure, black: reply.black }, false, `exposure-pick:${performance.now()}`);
+    });
+  };
   const fields = new Map(schema.fields.map((f) => [f.path, f]));
   // the profile menus' choices, read again when a profile changes (an added
   // file shows up); the current one stays listed when it is not among them
@@ -752,10 +792,13 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               // the wavelet curves sit before their field, which may itself be hidden
               const bands = layout.bands?.before === l.path && fields.has("x") && fields.has("y") && layout.bands.show(state.params)
                 ? <ModuleBands key={`${l.path}-bands`} op={layout.op} bands={layout.bands} state={state} disabled={fixed && !state.enabled} onFields={onFields} /> : null;
-              if (!f || (l.tab && l.tab !== tab) || (l.showIf && !l.showIf(state.params))) return bands;
+              if (!f || (l.tab && l.tab !== tab) || (l.showIf && !l.showIf(state.params))
+                || (layout.op === "exposure" && l.path === "compensate_hilite_pres" && !(exposureReadout && exposureReadout.highlight_bias > 0))) return bands;
               const neutral = state.defaults[l.path] ?? 0;
               const why = l.grey?.(state.params) ?? (layout.op === "temperature" && wbLocked && WB_LOCKED_FIELDS.has(l.path) ? tr("fields.module.wbLockedHow") : undefined);
-              const control = { ...fieldControl(f, shownAs, value), ...(why ? { note: why } : {}) };
+              const control = { ...fieldControl(f, shownAs, value), ...(why ? { note: why } : {}),
+                ...(layout.op === "exposure" && l.path === "compensate_hilite_pres" && exposureReadout
+                  ? { label: `${fieldText(l.label)} (${formatNumber(exposureReadout.highlight_bias, { maximumFractionDigits: 1 })} EV)` } : {}) };
               const props = { control, value, neutral, values: state.params, disabled: (fixed && !state.enabled) || !!why };
               const set = (coalesce: boolean) => (v: number) => l.wb === "setting" && v === 1 ? startWbPick(photo) : l.clears
                 ? onFields({ [l.path]: v, ...Object.fromEntries(l.clears.map((c) => [c, 0])) }, coalesce, l.path)
@@ -801,6 +844,18 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                         red_outset: state.params.red_inset, green_outset: state.params.green_inset, blue_outset: state.params.blue_inset,
                         red_unrotation: state.params.red_rotation, green_unrotation: state.params.green_rotation, blue_unrotation: state.params.blue_rotation,
                       }, false, `agx-reverse:${performance.now()}`)}>{tr("darktable.set.from.above.89996ec314")}</button>
+                  )}
+                  {onExposurePick && l.path === "exposure" && (
+                    <button type="button" className="btn" data-control-id="adv:pick-exposure"
+                      disabled={!state.enabled} onClick={pickExposure}
+                      title={tr("darktable.set.the.exposure.adjustment.using.the.selected.area.cf2fb19701")}>
+                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    </button>
+                  )}
+                  {layout.op === "exposure" && l.path === "deflicker_target_level" && exposureReadout?.computed_ec != null && (
+                    <div className="choice-row" data-control-id="adv:computed-ec">
+                      <span>{tr("darktable.computed.ec.4877fc033f")}</span><span>{formatNumber(exposureReadout.computed_ec, { maximumFractionDigits: 2 })} EV</span>
+                    </div>
                   )}
                   {onMonochromePick && l.path === "highlights" && (
                     <button type="button" className="btn" data-control-id="adv:monochrome-picker"
@@ -858,6 +913,32 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && onExposurePick && state.params.mode !== 1 && (
+            <>
+              <div className="module-card-section">{fieldText("Area exposure mapping")}</div>
+              <Choice control={{ id: "adv:exposure-area-mode", label: "Area mode", kind: "choice", min: 0, max: 1,
+                step: 1, options: [["Correction", 0], ["Measure", 1]], inline: true, format: formatNumber }}
+                value={Number(exposureMeasure)} neutral={0} values={{}} disabled={!state.enabled}
+                onChange={(value) => setExposureMeasure(Boolean(value))} />
+              <div className="choice-row" data-control-id="adv:exposure-input">
+                <span>{fieldText("Input")}</span>
+                {exposureSample && exposureSample.photo === photo
+                  ? <><span className="exposure-lightness-swatch" aria-hidden="true"
+                      style={{ backgroundColor: exposureGray(exposureSample.lightness) }} />
+                    <span>{formatNumber(exposureSample.lightness, { maximumFractionDigits: 1 })}%</span></>
+                  : <span>—</span>}
+              </div>
+              <div className="choice-row">
+                <span>{fieldText("Target")}</span>
+                <span className="exposure-lightness-swatch" aria-hidden="true"
+                  style={{ backgroundColor: exposureGray(exposureTarget) }} />
+              </div>
+              <Slider control={{ id: "adv:exposure-target", label: "Lightness", kind: "slider",
+                min: 0, max: 100, step: 0.1, format: (value) => `${formatNumber(value, { maximumFractionDigits: 1 })}%` }}
+                value={exposureTarget} neutral={50} values={{}} disabled={!state.enabled}
+                onChange={changeExposureTarget} />
+            </>
+          )}
           {open && state.enabled && state.params.use_filter && readColorequalMask
             && tab && Object.hasOwn(EQ_CHANNELS, tab) ? (
             <ColorMaskPreview photo={photo} revision={colorequalRevision} params={state.params}

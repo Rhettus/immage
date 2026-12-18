@@ -55,7 +55,7 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release faces_infer folder fonts forget forget_folder get
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
@@ -659,6 +659,31 @@ class Run:
         for req in reqs:
             self.run_one(name, req)
 
+    def exposure_area_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 Exposure mapping', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'exposure-area.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='exposure', enabled=True,
+                   params={'mode': 0, 'exposure': 0, 'black': 0, 'compensate_exposure_bias': 0})['ok']
+        instance = next(m for m in ask('instances')['instances'] if m['op'] == 'exposure' and m['priority'] == 0)
+        identity = dict(imgid=imgid, priority=0, name=instance['name'])
+        info = ask('exposure_info', **identity)
+        assert info['ok'] and info['highlight_bias'] == 0 and info['computed_ec'] is None, info
+        box = [.15, .15, .85, .85]
+        result = ask('exposure_pick', **identity, box=box, target_lightness=50)
+        assert result['ok'] and abs(result['input_lightness'] - result['output_lightness']) < .01, result
+        assert ask('set', op='exposure', priority=0, enabled=True,
+                   params={key: result[key] for key in ('exposure', 'black')})['ok']
+        measured = ask('exposure_pick', **identity, box=box, target_lightness=50, label='measure adjusted area')
+        assert measured['ok'] and abs(measured['output_lightness'] - 50) < .01, measured
+        zero = ask('exposure_pick', **identity, box=box, target_lightness=0, label='zero target')
+        assert zero['ok'] and zero['exposure'] is None and zero['black'] is None, zero
+        assert not ask('exposure_pick', **identity, box=box, target_lightness=101, label='invalid target')['ok']
+        assert not ask('exposure_pick', **identity, box=[1, 1, 0, 0], target_lightness=50, label='invalid rectangle')['ok']
+
     def agx_auto_cases(self):
         def ask(cmd, **fields):
             return self.run_one('8 AgX auto', R(cmd, **fields))[0]
@@ -1126,6 +1151,7 @@ class Run:
         original = next(image for image in reloaded if image['version'] == 0)
         assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
         assert original['metadata']['title'] == '', original
+        self.exposure_area_cases()
         self.agx_auto_cases()
         self.toneequal_auto_cases()
         self.profilegamma_auto_cases()

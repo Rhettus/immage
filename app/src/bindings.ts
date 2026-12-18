@@ -134,6 +134,8 @@ export const commands = {
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
+	exposurePick: (imgid: number, priority: number, name: string, targetLightness: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<ExposurePickReply>("exposure_pick", { imgid, priority, name, targetLightness, area, epoch }),
+	exposureInfo: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ExposureInfoReply>("exposure_info", { imgid, priority, name, epoch }),
 	agxPick: (imgid: number, priority: number, name: string, pivot: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_pick", { imgid, priority, name, pivot, area, epoch }),
 	toneequalAuto: (imgid: number, priority: number, name: string, action: string, epoch: number) => __TAURI_INVOKE<number>("toneequal_auto", { imgid, priority, name, action, epoch }),
 	toneequalHistogram: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<number[]>("toneequal_histogram", { imgid, priority, name, epoch }),
@@ -1304,6 +1306,11 @@ export type Exposure = {
 	apertureByShutter: number[][] | null,
 };
 
+export type ExposureInfoReply = {
+	highlight_bias: number,
+	computed_ec: number | null,
+};
+
 export type ExposureKnown = {
 	aperture: number,
 	shutter: number,
@@ -1314,6 +1321,13 @@ export type ExposureMedian = {
 	fNumber: number | null,
 	shutterSec: number | null,
 	iso: number | null,
+};
+
+export type ExposurePickReply = {
+	input_lightness: number,
+	output_lightness: number,
+	exposure: number | null,
+	black: number | null,
 };
 
 /**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */

@@ -158,3 +158,5 @@
   --ui-window-171717: var(--window);
 }
 :root[data-scheme="light"] { --warn: #8a5000; }
+
+.exposure-lightness-swatch { inline-size: 30px; block-size: 16px; border: 1px solid var(--border); border-radius: 3px; }

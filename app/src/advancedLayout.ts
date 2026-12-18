@@ -345,6 +345,7 @@ export const LAYOUTS: ModuleLayout[] = [
     fields: [
       { path: "mode", label: "Mode" },
       { path: "compensate_exposure_bias", label: "Compensate camera exposure", showIf: (p) => p.mode !== 1 },
+      { path: "compensate_hilite_pres", label: "Compensate highlight preservation", showIf: (p) => p.mode !== 1 },
       { path: "exposure", label: "Exposure", soft: [-3, 4], unit: "EV", digits: 3, showIf: (p) => p.mode !== 1 },
       { path: "deflicker_percentile", label: "Percentile", unit: "%", digits: 1, showIf: (p) => p.mode === 1 },
       { path: "deflicker_target_level", label: "Target level", unit: "EV", digits: 1, showIf: (p) => p.mode === 1 },

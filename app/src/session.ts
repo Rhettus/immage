@@ -809,6 +809,16 @@ export class Session {
     return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
   }
 
+  exposureInfo(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.exposureInfo(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
+  exposurePick(instance: Pick<Instance, "priority" | "name">, target: number,
+               apply: (reply: Awaited<ReturnType<typeof commands.exposurePick>>) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.exposurePick(this.imgid, instance.priority, instance.name, target, area, epoch), apply);
+  }
+
   agxPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
     const pickOutput = field === "curve_pivot_y_linear_output";
     const pivot = pickOutput || field === "curve_pivot_x";

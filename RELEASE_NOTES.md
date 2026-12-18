@@ -23,6 +23,9 @@ Improvements
   to fit the mask to the photo. The histogram behind the curve shows how
   the mask spreads across the exposure bands. Turn on **Display exposure
   mask** in **Masking** to see the mask beside the edited photo.
+- **Exposure:** Measure the lightness of a photo area or match it to a
+  target lightness. Compensate hidden camera exposure reductions when
+  highlight preservation is active.
 - **Denoise (profiled):** Choose a measured noise profile for your camera
   and ISO, or use the automatically matched or interpolated profile.
 - **Monochrome:** Drag the virtual color filter to choose which colors render

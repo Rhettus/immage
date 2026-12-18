@@ -37,6 +37,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Histogram | Molecule | HistogramView.tsx, histogram.ts, ToneEqualizerCurve.tsx | Editor histogram and muted exposure histogram behind the Tone equalizer curve | Seen (editor), Source (Tone equalizer) |
 | Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, ColorEqualizerCurve.tsx, SaturationCurve.tsx, ToneEqualizerCurve.tsx, MonochromeFilter.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
 | AgX tone mapping graph and actions | Molecule | ModuleCard.tsx | Read-only curve in Settings, standard Read exposure button, and Primaries reset menu. | Source |
+| Exposure area mapping | Molecule | ModuleCard.tsx | Standard photo picker, area mode choice, sampled lightness readout and target slider. | Source |
 | Color balance rgb range graph and photo pickers | Molecule | ColorBalanceRangeGraph.tsx, ModuleCard.tsx | Read-only tonal weighting curves on Masks, with standard photo picker buttons below the relevant fields. | Source |
 | Color balance rgb mask preview | Molecule | ModuleCard.tsx | A menu in Masks selects one tonal mask. The preview and checker controls appear in the card. | Source |
 | Color equalizer guided-filter previews | Molecule | ModuleCard.tsx | Standard toggles in Options select one preview at a time. The preview follows the selected color tab and opens below Options. | Source |

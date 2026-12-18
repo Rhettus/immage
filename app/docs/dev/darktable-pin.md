@@ -23,7 +23,9 @@ check the result.
   The AgX module exposes its SDR pivot-picker calculation to the headless
   engine (`src/iop/agx.c`, `immage_agx_pick_pivot`), samples the SDR curve,
   and reads the metadata-based levels using the pinned Exposure accessor
-  (`src/iop/exposure.c`, `immage_effective_exposure`).
+  (`src/iop/exposure.c`, `immage_effective_exposure`). Exposure exposes its
+  area mapping and automatic exposure calculations and camera highlight bias
+  to the headless engine.
   Retouch exposes the existing CPU wavelet display
   (`src/iop/retouch.c`, `immage_retouch_display_scale`) via a per-piece
   setting on the diagnostic follower.

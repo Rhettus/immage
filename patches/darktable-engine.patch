@@ -2101,7 +2101,7 @@ diff --git a/src/iop/exposure.c b/src/iop/exposure.c
 index 4c8975c63d..18bf5269d3 100644
 --- a/src/iop/exposure.c
 +++ b/src/iop/exposure.c
-@@ -862,6 +862,14 @@ static float _exposure_proxy_get_effective_exposure(dt_iop_module_t *self)
+@@ -862,6 +862,59 @@ static float _exposure_proxy_get_effective_exposure(dt_iop_module_t *self)
    return _total_adjustment_ev(self, p);
  }
 
@@ -2110,6 +2110,51 @@ index 4c8975c63d..18bf5269d3 100644
 +float immage_effective_exposure(dt_iop_module_t *self)
 +{
 +  return _exposure_proxy_get_effective_exposure(self);
++}
++float immage_exposure_highlight_bias(dt_iop_module_t *self)
++{
++  return _get_highlight_bias(self);
++}
++
++float immage_exposure_computed(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece)
++{
++  dt_iop_exposure_data_t *d = piece->data;
++  if(!d->deflicker) return NAN;
++  if(!d->deflicker_histogram)
++    _deflicker_prepare_histogram(self, &d->deflicker_histogram, &d->deflicker_histogram_stats);
++  float exposure = d->params.exposure;
++  _compute_deflicker_correction(&d->params, piece->pipe, d->deflicker_histogram,
++                                &d->deflicker_histogram_stats, &exposure);
++  return exposure;
++}
++
++gboolean immage_exposure_pick(dt_iop_module_t *self, const float *rgb,
++                              const dt_iop_order_iccprofile_info_t *profile,
++                              float target, float values[4])
++{
++  const dt_iop_exposure_params_t *p = self->params;
++  if(!profile || p->mode != EXPOSURE_MODE_MANUAL) return FALSE;
++  dt_aligned_pixel_t xyz, lab;
++  dot_product(rgb, profile->matrix_in, xyz);
++  dt_XYZ_to_Lab(xyz, lab);
++  values[0] = lab[0];
++  lab[1] = lab[2] = lab[3] = 0.f;
++  dt_Lab_to_XYZ(lab, xyz);
++  const float gain = exp2f(_total_adjustment_ev(self, p));
++  dt_aligned_pixel_t out = { xyz[0] * gain, xyz[1] * gain, xyz[2] * gain, 0.f };
++  dt_XYZ_to_Lab(out, lab);
++  values[1] = lab[0];
++  lab[0] = target;
++  lab[1] = lab[2] = lab[3] = 0.f;
++  dt_Lab_to_XYZ(lab, out);
++  values[2] = values[3] = NAN;
++  if(xyz[1] > 1e-5f && out[1] > 1e-5f)
++  {
++    const float white = xyz[1] / out[1];
++    values[2] = _required_exposure_slider_ev(self, p, white2exposure(white));
++    values[3] = p->exposure != values[2] && p->black >= white ? white - 0.01f : p->black;
++  }
++  return TRUE;
 +}
 +#pragma GCC visibility pop
 +

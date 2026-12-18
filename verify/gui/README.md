@@ -45,6 +45,9 @@ and checks that a hue sample appears on the Color equalizer graph.
 Run `--case color-equalizer-masks` to check guided-filter previews on the
 three color tabs, including switching modes and closing the preview.
 
+Run `--case exposure-area-mapping` to check area correction, undo, measurement
+and the automatic exposure readout on a RAW fixture.
+
 Run `--case agx-diagnostics` with a RAW fixture to check graph refresh,
 Read exposure, all three primaries configurations, Set from above and undo.
 Run `--case profiled-denoise-profiles` with a RAW from a camera that has

@@ -234,6 +234,20 @@ pub struct SampleReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
+pub struct ExposurePickReply {
+    pub input_lightness: Number,
+    pub output_lightness: Number,
+    pub exposure: Option<Number>,
+    pub black: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ExposureInfoReply {
+    pub highlight_bias: Number,
+    pub computed_ec: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
 pub struct AgxAutoReply {
     pub black_ev: Number,
     pub white_ev: Number,

@@ -3543,6 +3543,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-card.fresh { animation: module-card-fresh 1.2s ease-out; }
 @keyframes module-card-fresh { from { background: var(--hover); } to { background: var(--inset); } }
 .module-card-tabs { flex-wrap: wrap; margin: 2px 0 8px; }
+.exposure-lightness-swatch { inline-size: 30px; block-size: 16px; border: 1px solid var(--border); border-radius: 3px; }
 .module-card-section { margin: 10px 0 4px; font-size: 11px; color: var(--text-2); text-transform: lowercase; }
 .module-card-section::first-letter { text-transform: uppercase; }
 .module-card-turns { margin: 4px 0 8px; }

@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -158,6 +158,25 @@ pub(crate) async fn agx_auto_instance(state: State<'_, AppState>, imgid: i64, pr
     let req = json!({ "cmd": "agx_auto", "imgid": imgid, "priority": priority, "name": name });
     state.request_in_epoch("agx_auto_instance", req, Some(epoch), |reply|
         serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn exposure_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, target_lightness: serde_json::Number, area: [serde_json::Number; 4], epoch: u64) -> Result<ExposurePickReply, String> {
+    let req = json!({ "cmd": "exposure_pick", "imgid": imgid, "priority": priority, "name": name,
+                      "target_lightness": target_lightness, "box": area });
+    state.request_in_epoch("exposure_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("exposure_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn exposure_info(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, epoch: u64) -> Result<ExposureInfoReply, String> {
+    let req = json!({ "cmd": "exposure_info", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("exposure_info", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("exposure_info: unexpected reply: {e}")))
 }
 
 #[tauri::command]

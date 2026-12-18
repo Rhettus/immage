@@ -1418,6 +1418,26 @@ static gboolean _read_picker_area(JsonObject *req, float area[4], char **err)
   return TRUE;
 }
 
+static gboolean _cmd_exposure_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "exposure", err);
+  float area[4];
+  double lightness = json_object_get_double_member_with_default(req, "target_lightness", -1);
+  if(!target || !_read_picker_area(req, area, err)) return FALSE;
+  if(!isfinite(lightness) || lightness < 0 || lightness > 100)
+  {
+    *err = g_strdup("invalid exposure target lightness");
+    return FALSE;
+  }
+  return masks_exposure_pick(target, area, lightness, b, err);
+}
+
+static gboolean _cmd_exposure_info(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "exposure", err);
+  return target && masks_exposure_info(target, b, err);
+}
+
 static gboolean _cmd_agx_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "agx", err);
@@ -1828,6 +1848,8 @@ static const eng_cmd_t _commands[] =
   { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
+  { "exposure_pick", _cmd_exposure_pick, _CMD_NEEDS_OPEN },
+  { "exposure_info", _cmd_exposure_info, _CMD_NEEDS_OPEN },
   { "agx_pick", _cmd_agx_pick, _CMD_NEEDS_OPEN },
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },
   { "points", _cmd_points, _CMD_NEEDS_OPEN },

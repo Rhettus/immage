@@ -161,6 +161,46 @@ export async function colorBalancePickers(t) {
   });
 }
 
+export async function exposureAreaMapping(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'basic', 'exposure');
+    await turnOn(t, card.sel);
+    await pick(t, card.sel, 'adv:mode', /^manual$/i);
+    await setLevel(t, card.sel, 'exposure', -2);
+    await setLevel(t, card.sel, 'exposure-target', 70);
+    const sample = async () => {
+      await click(t, `${card.sel} [data-control-id="adv:pick-exposure"]`);
+      const viewer = await reveal(t, 'main.viewer.picking');
+      await t.driver.drag({ x: viewer.x - 38, y: viewer.y - 22 }, { x: viewer.x + 38, y: viewer.y + 22 });
+    };
+    await sample();
+    await until(async () => {
+      const value = (await readout(t, card.sel, 'exposure'))?.shown;
+      return Number.isFinite(value) && value !== -2;
+    }, 'Correction changes exposure');
+    await settledPhoto(t);
+    await t.evidence('exposure-correction');
+    await undoRedo(t, 'undo');
+    await until(async () => (await readout(t, card.sel, 'exposure'))?.shown === -2, 'Undo restores exposure');
+    await settledPhoto(t);
+    await pick(t, card.sel, 'adv:exposure-area-mode', /^measure$/i);
+    await sample();
+    await until(async () => {
+      const value = (await readout(t, card.sel, 'exposure-target'))?.shown;
+      return Number.isFinite(value) && value !== 70;
+    }, 'Measure updates target lightness');
+    assert.equal((await readout(t, card.sel, 'exposure'))?.shown, -2);
+    await t.evidence('exposure-measure');
+    if (t.fixture.raw) {
+      await pick(t, card.sel, 'adv:mode', /^automatic$/i);
+      await settledPhoto(t);
+      await until(() => exists(t, `${card.sel} [data-control-id="adv:computed-ec"]`), 'Automatic shows computed exposure correction');
+      await t.evidence('exposure-automatic');
+      await pick(t, card.sel, 'adv:mode', /^manual$/i);
+    }
+  });
+}
+
 export async function levelAreaPickers(t) {
   if (!t.fixture.raw) throw new Blocked('level-area-pickers needs a RAW fixture');
   await inAdvanced(t, async () => {

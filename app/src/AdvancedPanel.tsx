@@ -490,6 +490,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   return f && familyOptions(f, i.op).length > 1 ? { label: f.label, options: familyOptions(f, i.op), onPick: (to: string) => switchTo(cards.find((c) => c.i === i)!, f, to) } : undefined;
                 })()}
                 photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
+                readExposureInfo={i.op === "exposure" ? () => session!.exposureInfo(i) : undefined}
+                onExposurePick={i.op === "exposure" ? (target, apply) => session!.exposurePick(i, target, apply) : undefined}
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
                   applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
@@ -654,6 +656,8 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         instance={i} layout={layout} schema={schema} state={state} siblings={siblings.length} index={siblingIndex}
         focus={focused?.key === key ? focused.nonce : undefined}
         photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
+        readExposureInfo={i.op === "exposure" ? () => s.exposureInfo(i) : undefined}
+        onExposurePick={i.op === "exposure" ? (target, apply) => s.exposurePick(i, target, apply) : undefined}
         toneequalRevision={revision}
         readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
         readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}

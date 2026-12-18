@@ -117,7 +117,8 @@ saturation weighting beside the photo. Color balance rgb can sample grading colo
 and tonal references from the photo, graph the luminance ranges and preview
 shadows, midtones and highlights masks beside the photo. AgX can set exposure
 levels and the curve pivot from areas of the photo, display the tone mapping
-curve and reset its color primaries. In Technical, Unbreak input profile can
+curve and reset its color primaries. Exposure can measure or match the
+lightness of a selected photo area. In Technical, Unbreak input profile can
 set logarithmic levels from areas of the photo. In Detail, you can adjust and
 preview wavelet scales, move existing Retouch shapes between layers, and
 select camera noise profiles in Denoise (profiled).

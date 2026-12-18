@@ -147,14 +147,32 @@ The Basic group has darktable's **exposure** module. Its card has:
 - A header you click to fold the card, as described under
   [Module cards](#module-cards).
 - The module's settings. **Mode** is Manual or Automatic. In Manual, you see
-  **Compensate camera exposure** and **Exposure** (in EV). In Automatic, you see
-  **Percentile** and **Target level**. **Black level correction** is always
+  **Compensate camera exposure** and **Exposure** (in EV). **Compensate
+  highlight preservation** appears when the camera reports a hidden exposure
+  reduction. In Automatic, you see **Percentile**, **Target level**, and the
+  calculated exposure correction when available. **Black level correction** is always
   shown.
 
 Moving a setting switches the module on. Card changes are undone like any other
 edit, with one undo step per slider drag, and they are saved with the photo.
 Simple's Exposure and Blacks sliders change the same module, so a change made
 on one side shows on the other.
+
+### Match the brightness of an area
+
+Use the same lit surface in a series of photos to match their exposure.
+
+1. Open **Exposure** in the Basic group and select **Manual** mode.
+2. In **Area exposure mapping**, select **Measure** and click the photo picker
+   under **Exposure**.
+3. Drag a rectangle over your reference area. **Input** shows the sampled
+   lightness and **Lightness** shows the result of the current exposure
+   correction. Measuring leaves the photo unchanged.
+4. Select **Correction**. Set **Lightness** to the desired target.
+5. Click the picker and drag over the area to match. Exposure changes to
+   bring the selected area to the target lightness.
+
+Repeat the correction with the same target lightness on other photos.
 
 ## Basic modules
 

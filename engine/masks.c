@@ -4519,6 +4519,75 @@ static gboolean _default_picker_box(const _working_t *w, const dt_iop_module_t *
   return _picker_box(w, module, area, box);
 }
 
+gboolean masks_exposure_pick(dt_iop_module_t *target, const float area[4], float lightness, JsonBuilder *b, char **err)
+{
+  gboolean (*pick)(dt_iop_module_t *, const float *, const dt_iop_order_iccprofile_info_t *, float, float *) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_exposure_pick", (gpointer *)&pick))
+  {
+    *err = g_strdup("exposure picker is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("exposure picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats stats;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, stats, w.dsc->cst, IOP_CS_NONE, NULL);
+  float values[4];
+  if(!pick(target, stats[DT_PICK_MEAN], dt_ioppr_get_pipe_input_profile_info(&_s.ppipe), lightness, values))
+  {
+    *err = g_strdup("exposure could not calculate area mapping");
+    return FALSE;
+  }
+  const char *names[] = { "input_lightness", "output_lightness", "exposure", "black" };
+  for(int i = 0; i < 4; i++)
+  {
+    if(isfinite(values[i])) masks_add_num(b, names[i], values[i]);
+    else
+    {
+      json_builder_set_member_name(b, names[i]);
+      json_builder_add_null_value(b);
+    }
+  }
+  return TRUE;
+}
+
+gboolean masks_exposure_info(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  float (*bias)(dt_iop_module_t *) = NULL;
+  float (*computed)(dt_iop_module_t *, dt_dev_pixelpipe_iop_t *) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_exposure_highlight_bias", (gpointer *)&bias)
+     || !g_module_symbol(target->so->module, "immage_exposure_computed", (gpointer *)&computed))
+  {
+    *err = g_strdup("exposure diagnostics are unavailable");
+    return FALSE;
+  }
+  masks_add_num(b, "highlight_bias", bias(target));
+  double mode;
+  if(!session_read_field(target, "mode", FALSE, &mode, err)) return FALSE;
+  float ev = NAN;
+  if(target->enabled && mode == 1)
+  {
+    _working_t w;
+    if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+    dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+    if(piece) ev = computed(target, piece);
+  }
+  if(isfinite(ev)) masks_add_num(b, "computed_ec", ev);
+  else
+  {
+    json_builder_set_member_name(b, "computed_ec");
+    json_builder_add_null_value(b);
+  }
+  return TRUE;
+}
+
 // AgX's "auto tune levels" (agx.c, _apply_auto_tune_exposure): its input
 // over darktable's default picker box, 2% in from each edge (lib.c,
 // dt_lib_colorpicker_reset_box_area), denoised as its picker asks, and
