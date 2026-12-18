@@ -179,6 +179,7 @@ pub(crate) async fn exposure_info(state: State<'_, AppState>, imgid: i64, priori
         serde_json::from_value(reply).map_err(|e| format!("exposure_info: unexpected reply: {e}")))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn rgblevels_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
@@ -277,9 +278,9 @@ pub(crate) async fn colorequal_hue_pick(state: State<'_, AppState>, imgid: i64, 
             .map_err(|e| format!("colorequal_hue_pick: unexpected reply: {e}")))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn colorbalance_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                      name: String, field: String, sample_hue: bool,
                                      area: [serde_json::Number; 4], epoch: u64)
@@ -336,6 +337,7 @@ pub(crate) async fn graduatednd_pick(state: State<'_, AppState>, imgid: i64, pri
     state.request_in_epoch("graduatednd_pick", req, Some(epoch), Ok)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn graduatednd_points(state: State<'_, AppState>, imgid: i64, priority: i32,
@@ -423,6 +425,7 @@ pub(crate) async fn rgbcurve_pick(state: State<'_, AppState>, imgid: i64, priori
     state.request_in_epoch("rgbcurve_pick", req, Some(epoch), Ok)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn rgbcurve_set_values(state: State<'_, AppState>, imgid: i64, priority: i32,
