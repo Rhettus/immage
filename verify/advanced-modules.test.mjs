@@ -859,13 +859,28 @@ test('Advanced graph cards write through the manifest maps', { skip: skip || fal
 });
 
 // the lens card's picker writes lens_pick to its own instance: Simple's
-// field, read and written per instance by the engine. the sample JPEG may
-// name no camera the Lensfun database lists lenses for; the test then skips
+// field, read and written per instance by the engine. The temporary JPEG
+// carries a known camera model for a usable Lensfun profile.
 test('Advanced lens card picks a lens for its own instance', { skip: skip || false }, async (t) => {
   const work = mkdtempSync(join(tmpdir(), 'immage-advlens-'));
   mkdirSync(join(work, 'photos'));
   const photo = join(work, 'photos', 'stairs.jpg');
-  copyFileSync(SAMPLE, photo);
+  // The bundled JPEG has no camera metadata. Give its disposable copy a
+  // known camera so the test exercises a correction Lensfun can actually use.
+  const make = Buffer.from('Canon\0'), model = Buffer.from('Canon EOS 1000D\0');
+  const tiff = Buffer.alloc(38 + make.length + model.length);
+  tiff.write('II', 0); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(2, 8);
+  for (const [offset, tag, value, dataOffset] of [[10, 0x10f, make, 38], [22, 0x110, model, 38 + make.length]]) {
+    tiff.writeUInt16LE(tag, offset); tiff.writeUInt16LE(2, offset + 2);
+    tiff.writeUInt32LE(value.length, offset + 4); tiff.writeUInt32LE(dataOffset, offset + 8);
+    value.copy(tiff, dataOffset);
+  }
+  const exif = Buffer.concat([Buffer.from('Exif\0\0'), tiff]);
+  const app1 = Buffer.alloc(4);
+  app1.writeUInt16BE(0xffe1, 0); app1.writeUInt16BE(exif.length + 2, 2);
+  const jpeg = readFileSync(SAMPLE);
+  writeFileSync(photo, Buffer.concat([jpeg.subarray(0, 2), app1, exif, jpeg.subarray(2)]));
   const e = new Engine(work);
   t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
   await e.call({ cmd: 'open', path: photo });
