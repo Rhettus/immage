@@ -821,6 +821,17 @@ drag shows the signed rotation delta that will be applied. Crop Reset restores
 camera orientation, Original aspect and the whole frame, then clears rotation,
 perspective, Upright and guides.
 
+*Transform sampling invariant:* `masks_upright` reads `_STAGE_ASHIFT` through
+`_working_at` before geometry. Rendering the current crop can request an input
+region with nonzero `x`/`y` (including on EXIF-oriented portraits). Upright
+forces that region's producer and later cache entries to rerender, accepts its
+offset, and passes `x`/`y`/`scale` to `upright_detect` so detected lines stay
+in sensor coordinates. Other working-space consumers keep their origin-zero
+check—do not relax it for mask sampling, as a stale zoom region would clamp
+mask samples. Verify after engine builds with
+`python3 verify/transform-sampling.py` (`--write-corpus benchmarking/corpus`
+retains the synthetic photos).
+
 Color mapping's acquire buttons (Advanced card, `clusters` marker) are `colormapping_acquire {which, n}`
 (`_cmd_colormapping_acquire`, `cmap_acquire` in [cmapping.c](../../../engine/cmapping.c)). darktable acquires only in
 its GUI: `process()` copies the preview pipe's Lab input into `gui_data`, and `process_clusters()` on the preview
