@@ -397,6 +397,9 @@ pub struct RenderRequest {
     pub colorzones_mask: Option<ColorMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub satcurvergb_mask: Option<ToneMaskPreview>,
+    // mode: 0 coarse, 1 medium, 2 fine, 3 the base detail level's low pass
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contrastntexture_mask: Option<ColorMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -25,6 +25,8 @@ import { ColorWheel } from "./ColorWheel";
 import { ModuleCurves, type PickedCurveSample } from "./ModuleCurves";
 import { ModuleLevels } from "./ModuleLevels";
 import { ModulePatches } from "./ModulePatches";
+import { ColorBalanceHueSat, ColorBalanceOptimizers, ColorControlsChoice, PickButton, useColorBalanceTools } from "./ColorBalanceTools";
+import type { LabRange } from "./colorbalance";
 import { ModuleChecker } from "./ModuleChecker";
 import { ModuleClusters } from "./ModuleClusters";
 import { ModuleBands } from "./ModuleBands";
@@ -398,6 +400,15 @@ function RetouchPreview({ count, priority, photo, params, settle }: {
   );
 }
 
+// contrastntexture.c show_details_callback: the mask button's band for a slider
+const CONTRAST_BANDS: Readonly<Record<string, number>> = { gain_coarse: 0, gain_medium: 1, gain_fine: 2, base_detail_level: 3 };
+const CONTRAST_PREVIEW = [
+  "preview the size of the coarse details to adjust.",
+  "preview the size of the medium details to adjust.",
+  "preview the size of the fine details to adjust.",
+  "preview the low pass filter result used for shadows(blue)/highlights(yellow).",
+];
+
 function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, kind }: {
   photo: object | null | undefined;
   revision: number;
@@ -406,7 +417,7 @@ function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, k
   read: (mode: number) => Promise<ArrayBuffer | null>;
   label: string;
   failed: string;
-  kind: "toneequal" | "colorequal" | "colorbalancergb" | "filmicrgb" | "colorzones" | "satcurvergb";
+  kind: "toneequal" | "colorequal" | "colorbalancergb" | "filmicrgb" | "colorzones" | "satcurvergb" | "contrastntexture";
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -669,7 +680,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -737,6 +748,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   colorBalanceRevision?: number;
   readColorzonesMask?: (mode: number) => Promise<ArrayBuffer | null>;
   readSatcurvergbMask?: () => Promise<ArrayBuffer | null>;
+  // band: 0 coarse, 1 medium, 2 fine details, 3 the base detail level's low pass
+  readContrastMask?: (band: number) => Promise<ArrayBuffer | null>;
+  onColorcheckerPick?: (apply: (lab: [number, number, number] | null) => void) => void;
+  onColorbalancePick?: (apply: (range: LabRange | null) => void) => void;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
   onHarmonizerAuto?: () => Promise<{ rule: number; anchor_hue: number } | null>;
   onHarmonizerPick?: (field: string) => void;
@@ -843,6 +858,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
   const [pickedCurve, setPickedCurve] = useState<(PickedCurveSample & { photo: typeof photo }) | null>(null);
   const [pickedSat, setPickedSat] = useState<(PickedSatSample & { photo: typeof photo }) | null>(null);
+  const colorbalance = useColorBalanceTools({ state, photo, open, onFields, onPick: onColorbalancePick });
+  // contrastntexture.c show_details_callback: one band's preview at a time,
+  // never a saved parameter. it ends with the card's close (gui_focus), the
+  // module turning off or another photo
+  const [contrastBand, setContrastBand] = useState<number | null>(null);
+  useEffect(() => { setContrastBand(null); }, [photo, open, state.enabled]);
   // a module darktable will not let you switch, or one blocked from turning
   // on here (tone mapper on an LDR photo while currently off)
   const fixed = instance.switchable === false || (blockEnable && !state.enabled);
@@ -906,7 +927,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
         {!layout.existingOnly && <>
           {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }} />}
           <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
-                  onClick={(e) => { e.stopPropagation(); onReset(); }}>
+                  onClick={(e) => { e.stopPropagation(); colorbalance.forget(); onReset(); }}>
             <RotateCcw size={14} strokeWidth={1.8} />
           </button>
           <InstanceMenu name={name} oneInstance={!!schema.flags.one_instance} first={instance.priority === 0}
@@ -1044,7 +1065,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             />
           )}
           {layout.patches && fields.has("target_L") && fields.has("num_patches") && (
-            <ModulePatches state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+            <ModulePatches state={state} disabled={fixed && !state.enabled} photo={photo} onPick={onColorcheckerPick} onFields={onFields} />
           )}
           {layout.clusters && fields.has("source_mean") && fields.has("target_mean") && (
             <ModuleClusters state={state} disabled={fixed && !state.enabled} settle={settle ?? (() => Promise.resolve())} onFields={onFields} />
@@ -1083,6 +1104,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             let heading: string | undefined;
             return layout.fields.map((l) => {
               if (layout.op === "colorequal" && l.path === "smoothing_hue" && tab !== "Hue") return null;
+              // set_visible_widgets: the red, green and blue factors only with RGBL or both
+              if (layout.op === "colorbalance" && /^(lift|gamma|gain)\[[123]\]$/.test(l.path) && !colorbalance.showRgb) return null;
               if (layout.op === "toneequal" && l.path === "smoothing") {
                 return fields.has(l.path) && tab === l.tab
                   ? <ToneEqualizerCurve key={l.path} state={state} disabled={fixed && !state.enabled} onFields={onFields}
@@ -1191,6 +1214,32 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
                     : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
                     : <Slider {...props} onChange={set(true)} />}
+                  {layout.op === "colorbalance" && l.path === "mode" && <ColorControlsChoice tools={colorbalance} />}
+                  {layout.op === "colorbalance" && colorbalance.canPick && (
+                    (l.path === "grey" && state.params.mode !== 2) ? (
+                      <PickButton id="adv:colorbalance:pick-grey" label={fieldText("adjust to match a neutral tone")}
+                                  disabled={!state.enabled || (fixed && !state.enabled)} onClick={colorbalance.fulcrum} />
+                    ) : /^(lift|gamma|gain)\[0\]$/.test(l.path) ? (
+                      <PickButton id={`adv:colorbalance:pick-${l.path.slice(0, -3)}-factor`} label={fieldText("pick color")}
+                                  disabled={!state.enabled} onClick={() => colorbalance.factor(l.path.slice(0, -3) as "lift" | "gamma" | "gain")} />
+                    ) : null
+                  )}
+                  {layout.op === "colorbalance" && /^(lift|gamma|gain)\[0\]$/.test(l.path) && colorbalance.showHsl && (
+                    <ColorBalanceHueSat block={l.path.slice(0, -3) as "lift" | "gamma" | "gain"} tools={colorbalance} state={state}
+                                        disabled={fixed && !state.enabled} onFields={onFields} />
+                  )}
+                  {layout.op === "colorbalance" && l.path === "gain[3]" && state.params.mode === 1 && (
+                    <ColorBalanceOptimizers tools={colorbalance} state={state} disabled={fixed && !state.enabled} />
+                  )}
+                  {layout.op === "contrastntexture" && readContrastMask && CONTRAST_BANDS[l.path] !== undefined && (
+                    <Toggle control={{ id: `adv:contrast-mask-${CONTRAST_BANDS[l.path]}`, label: fieldText(CONTRAST_PREVIEW[CONTRAST_BANDS[l.path]]),
+                                       min: 0, max: 1, step: 1, format: formatNumber }}
+                            value={Number(contrastBand === CONTRAST_BANDS[l.path])} neutral={0} disabled={fixed && !state.enabled} values={state.params}
+                            onChange={(on) => {
+                              if (on && !state.enabled) onEnabled(true);
+                              setContrastBand(on ? CONTRAST_BANDS[l.path] : null);
+                            }} />
+                  )}
                   {layout.op === "satcurvergb" && l.path === "gf_feathering" && Boolean(state.params.use_guided_filter) && (() => {
                     const gfDisabled = (fixed && !state.enabled) || (state.params.formula ?? state.defaults.formula ?? 1) !== 1;
                     const from = state.params.gf_protect_from ?? state.defaults.gf_protect_from ?? 0;
@@ -1541,6 +1590,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               );
             });
           })()}
+          {open && state.enabled && layout.op === "contrastntexture" && readContrastMask && contrastBand !== null && (
+            <ModuleMaskImage key={contrastBand} kind="contrastntexture" photo={photo} revision={toneequalRevision}
+              params={state.params} mode={contrastBand} read={readContrastMask}
+              label={fieldText(CONTRAST_PREVIEW[contrastBand])} failed={tr("fields.contrast.previewFailed")} />
+          )}
           {open && onExposurePick && state.params.mode !== 1 && (
             <>
               <div className="module-card-section">{fieldText("Area exposure mapping")}</div>

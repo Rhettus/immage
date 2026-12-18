@@ -51,6 +51,14 @@ Improvements
   curve**, pick saturation values onto the graph, preview the saturation
   mask, and adjust guided-filter **Protect near-neutrals** and **Protection
   transition width** sliders.
+- **Color look up table, Contrast & texture & Color balance:** In
+  **Color look up table**, pick a color from the photo to select the nearest
+  patch, then Shift+click to replace a patch or add one. In **Contrast &
+  texture**, preview the coarse, medium and fine details and the low pass
+  result without changing the photo. In **Color balance**, choose **HSL**,
+  **RGBL** or both sliders, set hue and saturation for shadows, mid-tones and
+  highlights, pick factors, neutral grays and the contrast fulcrum from the
+  photo, and run **Optimize luma** and **Neutralize colors**.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

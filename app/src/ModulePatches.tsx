@@ -6,17 +6,22 @@
 // colors, a patch menu, lightness, green-magenta, blue-yellow and saturation
 // sliders for the selected patch's target, and a relative or absolute target
 // menu. a click selects a patch, a double-click puts its target back and a
-// right-click deletes it. the picker that finds the patch for a color in
-// the photo (and shift+click to replace one) is not here
-import { useRef, useState } from "react";
+// right-click deletes it. the picker button reads a color from the photo and
+// selects the nearest patch; while that sample is held, shift+click on a patch
+// replaces its color with the sample, and on an empty cell adds a patch.
+// one pick is one click on the photo, so the sample is kept until the next
+// pick, the card closes or the photo changes
+import { useEffect, useRef, useState } from "react";
 import { Choice, Slider } from "./Controls";
 import type { Control } from "./manifest";
 import type { AdvancedState } from "./session";
 import {
   altered, deletePatch, DEFAULT_PATCHES, editChannel, editSaturation, gridOf, highlightGray, labToSrgb, MAX_PATCHES,
-  patchAt, resetPatch, sliderValues,
+  nearestPatch, patchAt, pickIntoPatch, resetPatch, sliderValues,
 } from "./colorchecker";
 import { t } from "./i18n";
+import { fieldText } from "./fieldText";
+import { PipetteIcon } from "./icons";
 
 const W = 260;   // the viewBox's width; the grid keeps darktable's aspect ratio
 const pct = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
@@ -36,8 +41,10 @@ const CONTROLS = {
     "adjust target color saturation\nadjusts 'a' and 'b' channels of target color in Lab space simultaneously\nlower values scale towards lower saturation while higher scale towards higher saturation"),
 };
 
-export function ModulePatches({ state, disabled, onFields }: {
+export function ModulePatches({ state, disabled, photo, onPick, onFields }: {
   state: AdvancedState; disabled: boolean;
+  photo?: object | null;
+  onPick?: (apply: (lab: [number, number, number] | null) => void) => void;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
 }) {
   const p = state.params, d = state.defaults;
@@ -56,6 +63,17 @@ export function ModulePatches({ state, disabled, onFields }: {
   if (built.current !== n) { built.current = n; outline = patch; if (drawn !== patch) setDrawn(patch); }
   const choose = (k: number) => { setSelected(k); setDrawn(k); };
 
+  // the last picked Lab color (self->picked_color) and the photo it came from
+  const [sample, setSample] = useState<{ photo: object | null | undefined; lab: [number, number, number] } | null>(null);
+  useEffect(() => { setSample(null); }, [photo]);
+  const held = sample && sample.photo === photo && state.enabled ? sample.lab : null;
+  const pick = () => onPick?.((lab) => {
+    if (!lab) return;
+    setSample({ photo, lab });
+    const k = nearestPatch(P, n, lab);
+    if (k !== null && k !== drawn) choose(k);
+  });
+
   const H = W * cy / cx;
   const send = (edit: Record<string, number>, coalesce: boolean, id: string) => !disabled && onFields(edit, coalesce, `colorchecker-${id}`);
   const at = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
@@ -65,6 +83,11 @@ export function ModulePatches({ state, disabled, onFields }: {
   const press = (e: React.MouseEvent<SVGSVGElement>) => {
     if (disabled || n === 0) return;
     const k = at(e);
+    if (e.button === 0 && e.shiftKey && held) {
+      const hit = pickIntoPatch(P, n, k, held);
+      if (hit) { send(hit.edit, false, `pick-${hit.patch}`); choose(hit.patch); }
+      return;
+    }
     if (e.button === 0 && e.detail >= 2) {
       // double-click: target back to source (the first click already selected)
       if (k < n) send(resetPatch(P, k), false, `reset-${k}`);
@@ -92,7 +115,7 @@ export function ModulePatches({ state, disabled, onFields }: {
           const [r, g, b] = labToSrgb(P(`source_L[${k}]`), P(`source_a[${k}]`), P(`source_b[${k}]`));
           return (
             <g key={k}>
-              <title>{`(${["L", "a", "b"].map((c) => P(`source_${c}[${k}]`).toFixed(2)).join(" ")})\n${t("fields.patches.outline")}\n${t("fields.patches.click")}\n${t("fields.patches.doubleClick")}\n${t("fields.patches.rightClick")}`}</title>
+              <title>{`(${["L", "a", "b"].map((c) => P(`source_${c}[${k}]`).toFixed(2)).join(" ")})\n${t("fields.patches.outline")}\n${t("fields.patches.click")}\n${t("fields.patches.doubleClick")}\n${t("fields.patches.rightClick")}\n${t("fields.patches.shiftClick")}`}</title>
               <rect x={x} y={y} width={w - 1} height={h - 1} fill={`rgb(${pct(r)},${pct(g)},${pct(b)})`} />
               {altered(P, k) && <>
                 <rect x={x + 1} y={y + 1} width={w - 3} height={h - 3} fill="none" stroke="rgb(204,204,204)" strokeWidth={2} />
@@ -111,6 +134,13 @@ export function ModulePatches({ state, disabled, onFields }: {
         <select className="field" value={patch} disabled={disabled || !n} title={t("fields.patches.patch")} onChange={(e) => choose(Number(e.target.value))}>
           {Array.from({ length: n }, (_, k) => <option key={k} value={k}>{t("fields.patches.patchNumber", { number: k })}</option>)}
         </select>
+        {onPick && (
+          <button type="button" className="btn ch-pick-btn" data-control-id="adv:colorchecker:pick"
+                  disabled={disabled || !state.enabled || !n} onClick={pick}
+                  title={fieldText("pick color")} aria-label={fieldText("pick color")}>
+            <PipetteIcon />
+          </button>
+        )}
       </div>
       {(["L", "a", "b", "C"] as const).map(row)}
       <Choice control={{ id: "adv:colorchecker:target", label: t("fields.patches.targetColor"), kind: "choice", inline: true, min: 0, max: 1, step: 1,

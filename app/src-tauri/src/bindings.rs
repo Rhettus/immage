@@ -107,6 +107,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::borders_pick,
         crate::session_cmds::watermark_pick,
         crate::session_cmds::colorzones_pick,
+        crate::session_cmds::colorchecker_pick,
+        crate::session_cmds::colorbalance_lgg_pick,
         crate::session_cmds::satcurvergb_pick,
         crate::session_cmds::tonecurve_pick,
         crate::session_cmds::rgbcurve_pick,

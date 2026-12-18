@@ -302,7 +302,14 @@ Besides exposure, the Basic group has these darktable modules:
     also available.
 - **Contrast & texture**: **Base detail level**, **Highlights** and
   **Shadows**, then **Coarse**, **Medium** and **Fine details** under Local
-  contrast and **Halo control** and **Noise bias** under Filter settings. The
+  contrast and **Halo control** and **Noise bias** under Filter settings.
+  Under **Base detail level** and each of the three detail sliders, a
+  **Preview** switch shows what that slider adjusts beside the sliders: the
+  size of the coarse, medium or fine details, or the low pass result used for
+  shadows (blue) and highlights (yellow). One preview shows at a time. It
+  turns on the module, never changes a setting or the exported photo, and
+  closes when you turn it off, turn the module off, close the card or open
+  another photo.
 
 - **Local contrast**: **Mode** (bilateral grid or local laplacian filter) and
   **Detail**, then **Coarseness** and **Contrast** for the bilateral grid, or
@@ -474,8 +481,14 @@ The HSL / Color group has these darktable modules:
   chooses the selected patch, **Lightness**, **Green-magenta offset**,
   **Blue-yellow offset** and **Saturation** change its target color, and
   **Target color** switches those sliders between offsets from the patch's
-  own color (Relative) and absolute Lab values (Absolute). Picking a patch
-  by clicking a color in the photo is not available.
+  own color (Relative) and absolute Lab values (Absolute). The pipette
+  button beside **Patch** reads a color from the photo: drag over an area
+  and the patch nearest that color is selected. While that color is held,
+  Shift+click on a patch replaces its color with it, and Shift+click on an
+  empty cell of the grid adds a patch (up to 49). Nothing changes when the
+  color is nearly black on any Lab channel or is already a patch. One pick is
+  one drag: use the pipette again for another color. The held color is
+  forgotten when you open another photo.
 - **LUT 3D**: **LUT file** (a folder button and a menu), **Application
   color space** and **Interpolation**. The button opens a file dialog in the
   **3D LUT folder** of Preferences > Modules > Advanced modules (your home
@@ -530,9 +543,19 @@ The Color Grading group has these darktable modules:
 - **Color balance**: the **Mode** (lift, gamma, gain or slope, offset, power
   in ProPhoto RGB, or lift, gamma, gain in sRGB), then **Master**, with input
   and output saturation, the contrast fulcrum and contrast (not in the sRGB
-  mode), and a factor with red, green and blue for shadows, mid-tones and
-  highlights. darktable shows hue and saturation sliders instead of red,
-  green and blue by default.
+  mode), and for shadows, mid-tones and highlights a factor, hue and
+  saturation, and red, green and blue. **Color control sliders** chooses
+  **HSL** (hue and saturation only), **RGBL** (red, green and blue only) or
+  **both**, which is the default here. Hue and saturation set the red,
+  green and blue values together. A pipette beside each factor, hue and
+  contrast fulcrum reads the photo: a factor from the darkest, average or
+  brightest part of the area you drag over; a hue from the area's average
+  color, which sets that block's red, green and blue to make the area gray;
+  and the fulcrum from its tone. In the slope, offset, power mode,
+  **Auto optimizers** has **Optimize luma** and **Neutralize colors**: drag
+  over the part of the photo to fit (a patch you picked by hand for a block
+  is kept, and the button then says "from patches"). One pick is one drag.
+  The patches are forgotten when you reset the card or open another photo.
 - **Split-toning**: a hue and saturation for the shadows and for the
   highlights, with a color swatch and a **Pick color from image** button for
   each section, then **Balance** and **Compress**.

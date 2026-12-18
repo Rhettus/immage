@@ -559,6 +559,24 @@ export const cases = {
     scope: 'Advanced Saturation curve: enabling guided filter reveals and enables Protection center and Protection width sliders, photo picker displays the sampled saturation range marker, and mask preview renders.',
     limitation: 'Requires a color fixture.',
   },
+  'colorchecker-pickers': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 2556×1252 viewport, workspace 1 restored in run 2026-12-18T17-09-30.906Z_29cdd25c_cd841364.',
+    scope: 'Advanced Color look up table: the photo picker selects the nearest patch without changing a parameter, shift+click replaces a patch with the picked color, shift+click on an empty cell adds one, and undo restores each.',
+    limitation: 'Requires a color fixture. It ends with a right-click, so run it after any case that drags, or in a launch of its own.',
+  },
+  'contrastntexture-previews': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 2556×1252 viewport, workspace 1 restored in run 2026-12-18T17-09-30.906Z_29cdd25c_cd841364.',
+    scope: 'Advanced Contrast & texture: the four mask previews (coarse, medium, fine, low pass) show photo pixels one at a time, change no parameter or the edited photo, and end when turned off or when the module is turned off.',
+    limitation: 'Requires a color fixture.',
+  },
+  'colorbalance-controls': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 2556×1252 viewport, workspace 1 restored in run 2026-12-18T17-09-30.906Z_29cdd25c_cd841364.',
+    scope: 'Advanced Color balance: the color control sliders choice (HSL, RGBL, both), derived hue and saturation setting the RGB factors, the factor and neutralize photo pickers, and both auto optimizers, with undo.',
+    limitation: 'Requires a color fixture.',
+  },
   'profiled-denoise-profiles': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',

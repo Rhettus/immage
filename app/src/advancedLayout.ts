@@ -548,9 +548,11 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // contrastntexture.c gui_init; no gui_changed rule hides a field. left
-    // out: the mask preview buttons on detail level and the three gain
-    // sliders, which toggle a display mode rather than set a parameter
+    // contrastntexture.c gui_init; no gui_changed rule hides a field. the
+    // mask preview buttons on detail level and the three gain sliders
+    // (show_details_callback) are toggles under those sliders in ModuleCard:
+    // they pick a display mode of the card, never a parameter, one at a time,
+    // and end with the card's close, the module turning off or another photo
     op: "contrastntexture", group: "basic", title: "Contrast & texture",
     fields: [
       { path: "base_detail_level", label: "Base detail level", soft: [1, 10] },
@@ -835,8 +837,11 @@ export const LAYOUTS: ModuleLayout[] = [
     // patch's target and a relative/absolute target combobox; ModulePatches
     // draws them over source_L/a/b, target_L/a/b and num_patches (a click
     // selects, a double-click resets and a right-click deletes a patch).
-    // left out: the color picker that picks the patch for a color in the
-    // photo, and shift+click to replace a patch with the picked color
+    // the picker button selects the patch nearest the picked Lab color
+    // (color_picker_apply) and shift+click replaces or adds a patch with it
+    // (checker_button_press). darktable keeps the picker on after a pick;
+    // here one click on the photo is one pick, and its color is held for
+    // shift+click until the photo changes or the card closes
     op: "colorchecker", group: "hsl", title: "Color look up table",
     patches: true,
     fields: [],
@@ -915,11 +920,13 @@ export const LAYOUTS: ModuleLayout[] = [
     // colorbalance.c gui_init, set_visible_widgets and _configure_slider_blocks
     // (the list layout's section headings); the master section hides in the
     // legacy sRGB mode. index 0 of lift, gamma and gain is the factor, 1-3
-    // red, green and blue (CHANNEL_*). left out: the color control sliders
-    // combobox, a darktablerc preference (HSL by default, which hides the RGB
-    // sliders here), the hue and saturation sliders it shows instead, which
-    // darktable computes from the RGB factors, the block layout preference,
-    // the auto optimizers (slope, offset, power only) and the pickers
+    // red, green and blue (CHANNEL_*). ModuleCard adds, from
+    // ColorBalanceTools, the color control sliders choice (a darktablerc
+    // preference there, kept in Immage's settings; it starts at both, not
+    // HSL, so the RGB sliders stay), each block's hue and saturation sliders,
+    // the factor, neutralize and contrast fulcrum pickers and the auto
+    // optimizers (slope, offset, power only), with the math in colorbalance.ts.
+    // left out: the block layout preference (list, columns or tabs)
     op: "colorbalance", group: "colorgrading", title: "Color balance",
     fields: [
       { path: "mode", label: "Mode" },

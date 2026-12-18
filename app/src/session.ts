@@ -835,6 +835,13 @@ export class Session {
     }), false);
   }
 
+  // band: 0 coarse, 1 medium, 2 fine details, 3 the base detail level's low pass
+  contrastntextureMask(instance: Pick<Instance, "priority" | "name">, band: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, contrastntextureMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode: band },
+    }), false);
+  }
+
   colorBalanceMask(
     instance: Pick<Instance, "priority" | "name">,
     settings: Pick<ColorBalanceMaskPreview, "mode" | "checker1" | "checker2" | "checkerSize">,
@@ -1000,6 +1007,23 @@ export class Session {
     apply: (edit: Record<string, number>) => void,
   ) {
     this.pickRgbColor((area, epoch) => commands.watermarkPick(this.imgid, instance.priority, instance.name, area, epoch), "color", apply);
+  }
+
+  // the module input's Lab minimum, mean and maximum, which colorchecker.c and
+  // colorbalance.c read from the picker (picked_color_min, picked_color, picked_color_max)
+  colorbalanceLggPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorbalanceLggPick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  colorcheckerPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (lab: [number, number, number]) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorcheckerPick(this.imgid, instance.priority, instance.name, area, epoch),
+      (picked) => apply(picked.mean));
   }
 
   tonecurvePick(

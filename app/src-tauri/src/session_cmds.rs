@@ -403,6 +403,22 @@ pub(crate) async fn colorzones_pick(state: State<'_, AppState>, imgid: i64, prio
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn colorchecker_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorchecker_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorchecker_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorbalance_lgg_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorbalance_lgg_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorbalance_lgg_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn satcurvergb_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                      name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
     let req = json!({ "cmd": "satcurvergb_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
@@ -464,7 +480,7 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
     let mut req = json!({ "cmd": "render", "width": width, "height": height, "rgba": state.frame_path });
     if let Some(wavelet) = wavelet { req["wavelet"] = json!(wavelet); }
     if let Some(mask) = filmic_mask { req["filmic_mask"] = json!(mask); }
@@ -473,6 +489,7 @@ pub(crate) async fn render(
     if let Some(mask) = color_balance_mask { req["color_balance_mask"] = json!(mask); }
     if let Some(mask) = colorzones_mask { req["colorzones_mask"] = json!(mask); }
     if let Some(mask) = satcurvergb_mask { req["satcurvergb_mask"] = json!(mask); }
+    if let Some(mask) = contrastntexture_mask { req["contrastntexture_mask"] = json!(mask); }
     if let Some(id) = diagnostic_request { req["diagnostic_request"] = json!(id); }
     if let Some(skip) = skip {
         req["skip"] = json!(skip);

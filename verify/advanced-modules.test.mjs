@@ -2274,6 +2274,168 @@ test('Watermark, Color zones and Saturation curve pickers and masks in engine', 
   }
 });
 
+test('Color look up table patch picking rules', async () => {
+  const { nearestPatch, pickIntoPatch, MAX_PATCHES } = await import('../app/src/colorchecker.ts');
+  const patches = [[50, 10, 10], [20, -5, 0], [80, 0, 30]];
+  const P = (path) => {
+    const m = path.match(/^(source|target)_([Lab])\[(\d+)\]$/);
+    return m ? patches[+m[3]]?.['Lab'.indexOf(m[2])] ?? 0 : 0;
+  };
+  // color_picker_apply: nearest source, the first of equals, none without patches
+  assert.equal(nearestPatch(P, 3, [22, -4, 1]), 1);
+  assert.equal(nearestPatch(P, 3, [79, 1, 29]), 2);
+  assert.equal(nearestPatch(P, 0, [1, 1, 1]), null);
+  assert.equal(nearestPatch(() => 5, 4, [5, 5, 5]), 0);
+  // checker_button_press: a shift-click on a patch replaces its source and target
+  const hit = pickIntoPatch(P, 3, 1, [40, 12, -7]);
+  assert.equal(hit.patch, 1);
+  assert.deepEqual(hit.edit, {
+    num_patches: 3, 'source_L[1]': 40, 'target_L[1]': 40, 'source_a[1]': 12, 'target_a[1]': 12, 'source_b[1]': -7, 'target_b[1]': -7,
+  });
+  // past the last patch it adds one
+  const add = pickIntoPatch(P, 3, 9, [40, 12, -7]);
+  assert.equal(add.patch, 3);
+  assert.equal(add.edit.num_patches, 4);
+  // a channel within 1e-3 of zero, or a color within 1e-3 of an existing source, changes nothing
+  assert.equal(pickIntoPatch(P, 3, 1, [40, 0.0005, -7]), null);
+  assert.equal(pickIntoPatch(P, 3, 9, [50.0005, 10.0005, 10]), null);
+  assert.notEqual(pickIntoPatch(P, 3, 9, [50.002, 10, 10]), null);
+  // a full table has no room: the click replaces the patch under it
+  const full = pickIntoPatch(() => 3, MAX_PATCHES, 48, [40, 12, -7]);
+  assert.equal(full.patch, 48);
+  assert.equal(full.edit.num_patches, MAX_PATCHES);
+});
+
+test('Color balance picker math follows colorbalance.c', async () => {
+  const cb = await import('../app/src/colorbalance.ts');
+  const defaults = { 'lift[0]': 1, 'lift[1]': 1, 'lift[2]': 1, 'lift[3]': 1, 'gamma[0]': 1, 'gamma[1]': 1, 'gamma[2]': 1, 'gamma[3]': 1,
+    'gain[0]': 1, 'gain[1]': 1, 'gain[2]': 1, 'gain[3]': 1, grey: 18 };
+  const P = (cur) => (path) => cur[path] ?? defaults[path];
+  const range = { min: [12, 4, -3], mean: [52, 8, -6], max: [92, 3, -2] };
+  const Y = cb.labToXyz(range.mean)[1];
+  // hue and saturation: the RGB factors back to the sliders and round trip
+  const edit = cb.blockFromHsl('gain', 120, 40);
+  const back = cb.hueSaturation([edit['gain[1]'], edit['gain[2]'], edit['gain[3]']]);
+  assert.ok(Math.abs(back.hue - 120) < 1e-3 && Math.abs(back.sat - 40) < 1e-3, JSON.stringify(back));
+  assert.deepEqual(cb.hueSaturation([1, 1, 1]), { hue: 0, sat: 0 });
+  // each neutralize makes the picked patch come out at its own luminance
+  const patch = cb.labToXyz(range.mean);
+  const rgb = [1.3459433 * patch[0] - 0.2556075 * patch[1] - 0.0511118 * patch[2],
+    -0.5445989 * patch[0] + 1.5081673 * patch[1] + 0.0205351 * patch[2], 1.2118128 * patch[2]];
+  for (const block of cb.BLOCKS) {
+    const patches = cb.freshPatches();
+    const got = cb.neutralize(block, range, P({}), patches);
+    assert.ok(got, block);
+    assert.equal(patches.colorFlags[block], 'user');
+    const p = P(got);
+    for (let c = 0; c < 3; c++) {
+      const out = Math.pow(Math.max(rgb[c] * p(`gain[${c + 1}]`) + p(`lift[${c + 1}]`) - 1, 0), 2 - p(`gamma[${c + 1}]`));
+      assert.ok(Math.abs(out - Y) < 2e-3, `${block} channel ${c}: ${out} vs ${Y}`);
+    }
+  }
+  // the factor pickers: lift from the darkest, gamma from the mean, gain from the brightest
+  const patches = cb.freshPatches();
+  const lift = cb.factorFromLuma('lift', range, P({}), patches);
+  assert.ok(Math.abs(lift['lift[0]'] - (1 - cb.labToXyz(range.min)[1])) < 1e-9);
+  const gain = cb.factorFromLuma('gain', range, P({}), patches);
+  assert.ok(Math.abs(gain['gain[0]'] - 1 / cb.labToXyz(range.max)[1]) < 1e-9);
+  const gamma = cb.factorFromLuma('gamma', range, P({}), patches);
+  assert.ok(Math.abs(gamma['gamma[0]'] - (2 - Math.log(0.1842) / Math.log(Y))) < 1e-9);
+  assert.ok(cb.lumaFromPatches(patches));
+  // optimize luma: the fixed point of its rounds, from patches it fills itself
+  const auto = cb.freshPatches();
+  const luma = cb.optimizeLuma(range, P({}), auto);
+  assert.deepEqual(Object.values(auto.lumaFlags), ['auto', 'auto', 'auto']);
+  const yMin = cb.labToXyz(range.min)[1], yMax = cb.labToXyz(range.max)[1];
+  assert.ok(Math.abs(luma['gain[0]'] - luma['lift[0]'] / yMax) < 1e-6, JSON.stringify(luma));
+  assert.ok(Math.abs(luma['lift[0]'] - (1 - luma['gain[0]'] * yMin)) < 1e-6, JSON.stringify(luma));
+  assert.ok(!cb.lumaFromPatches(auto));
+  // optimize colors: the fitted factors stay within the quarter of neutral darktable allows
+  const colors = cb.freshPatches();
+  const fit = cb.optimizeColor(range, P({}), colors);
+  assert.deepEqual(Object.values(colors.colorFlags), ['auto', 'auto', 'auto']);
+  for (const [path, v] of Object.entries(fit)) {
+    assert.ok(Number.isFinite(v), path);
+    if (path.startsWith('lift')) assert.ok(Math.abs(v - 1) <= 0.025 + 1e-6, path);
+    else if (path.startsWith('gain')) assert.ok(v >= 0.75 - 1e-6 && v <= 1.25 + 1e-6, path);
+    else assert.ok(v >= 0.75 - 1e-6 && v <= 1.25 + 1e-6, path);
+  }
+  // the contrast fulcrum is a percent of luminance
+  const grey = cb.contrastFulcrum(range, P({}));
+  assert.ok(grey.grey >= 0.1 && grey.grey <= 100, JSON.stringify(grey));
+});
+
+test('Color look up table, Color balance and Contrast & texture pickers and previews in engine', { skip: skip || false }, async () => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-cct-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const { imgid } = await e.call({ cmd: 'open', path: photo });
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+    const lab = (r, label) => {
+      for (const k of ['min', 'mean', 'max']) {
+        assert.equal(r[k].length, 3, `${label} ${k}`);
+        r[k].forEach((v) => assert.ok(Number.isFinite(v), `${label} ${k}`));
+      }
+      assert.ok(r.min[0] <= r.mean[0] + 1e-4 && r.mean[0] <= r.max[0] + 1e-4, `${label}: ${JSON.stringify(r)}`);
+    };
+    for (const [op, cmd] of [['colorchecker', 'colorchecker_pick'], ['colorbalance', 'colorbalance_lgg_pick']]) {
+      const inst = insts.find((i) => i.op === op && i.priority === 0);
+      assert.ok(inst, `${op} instance missing`);
+      await assert.rejects(e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.2, 0.2, 0.8, 0.8] }), /enabled/);
+      await e.call({ cmd: 'set', op, priority: inst.priority, enabled: true, params: {} });
+      const whole = await e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.05, 0.05, 0.95, 0.95] });
+      lab(whole, op);
+      assert.ok(whole.max[0] > whole.min[0], `${op} whole photo has a luminance range`);
+      const point = await e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.5, 0.5, 0.5, 0.5] });
+      lab(point, `${op} point`);
+      await e.call({ cmd: 'set', op, priority: inst.priority, enabled: false, params: {} });
+    }
+
+    // Contrast & texture: a preview differs from the normal render and leaves it alone
+    const ct = insts.find((i) => i.op === 'contrastntexture' && i.priority === 0);
+    assert.ok(ct, 'contrastntexture instance missing');
+    const frame = (name) => join(work, `${name}.ppm`);
+    await e.call({ cmd: 'set', op: 'contrastntexture', priority: ct.priority, enabled: true,
+      params: { gain_fine: 0.6, gain_medium: 0.4, gain_coarse: 0.3, gain_highlights: 0.5, gain_shadows: 0.5 } });
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-before') });
+    const bands = [];
+    for (let mode = 0; mode < 4; mode++) {
+      await e.call({ cmd: 'render', width: 96, height: 64, out: frame(`ct-${mode}`),
+        contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode } });
+      bands.push(readFileSync(frame(`ct-${mode}`)));
+      assert.notDeepEqual(bands[mode], readFileSync(frame('ct-before')), `band ${mode} preview differs from the normal render`);
+    }
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert.notDeepEqual(bands[a], bands[b], `bands ${a} and ${b} differ`);
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-after') });
+    assert.deepEqual(readFileSync(frame('ct-after')), readFileSync(frame('ct-before')), 'a normal render after a preview is unchanged');
+    // never a saved parameter: an export after a preview equals one before it
+    // (a PPM carries no metadata, so the bytes are the pixels)
+    const exportBefore = join(work, 'ct-export-before.ppm'), exportAfter = join(work, 'ct-export-after.ppm');
+    await e.call({ cmd: 'export', imgid, out: exportBefore, format: 'ppm', bpp: 8, color_space: 'srgb', long_edge: 160 }, 600000);
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-mid'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 3 } });
+    await e.call({ cmd: 'export', imgid, out: exportAfter, format: 'ppm', bpp: 8, color_space: 'srgb', long_edge: 160 }, 600000);
+    assert.deepEqual(readFileSync(exportAfter), readFileSync(exportBefore), 'an export after a preview matches one before');
+    const params = (await e.call({ cmd: 'get', modules: { [`contrastntexture@${ct.priority}`]: ['gain_fine', 'base_detail_level'] } }))
+      .modules[`contrastntexture@${ct.priority}`];
+    assert.ok(params, 'contrastntexture parameters readable after a preview');
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-bad'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 4 } }), /band/);
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-two'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 0 },
+      satcurvergb_mask: { imgid, priority: 0, name: '' } }), /one render diagnostic/);
+    await e.call({ cmd: 'set', op: 'contrastntexture', priority: ct.priority, enabled: false, params: {} });
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-off'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 0 } }), /unavailable/);
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 // a typed value is in the units the readout shows, and may pass the track's
 // soft range up to the hard limits; a control without `typed` keeps its track
 test('typed slider values use the shown units and the hard limits', async () => {

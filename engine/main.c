@@ -890,14 +890,17 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? json_object_get_object_member(req, "colorzones_mask") : NULL;
   JsonObject *satcurve_mask = json_object_has_member(req, "satcurvergb_mask")
     ? json_object_get_object_member(req, "satcurvergb_mask") : NULL;
+  JsonObject *contrast_mask = json_object_has_member(req, "contrastntexture_mask")
+    ? json_object_get_object_member(req, "contrastntexture_mask") : NULL;
   if((filmic_mask != NULL) + (wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL)
-     + (balance_mask != NULL) + (colorzones_mask != NULL) + (satcurve_mask != NULL) > 1)
+     + (balance_mask != NULL) + (colorzones_mask != NULL) + (satcurve_mask != NULL)
+     + (contrast_mask != NULL) > 1)
   {
     *err = g_strdup("select one render diagnostic");
     return FALSE;
   }
   const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask
-    || colorzones_mask || satcurve_mask;
+    || colorzones_mask || satcurve_mask || contrast_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -949,6 +952,29 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
       return FALSE;
     }
     colorzones_channel = (int)ch;
+  }
+  dt_dev_pixelpipe_iop_t *contrast_piece = NULL;
+  void (*display_contrast_mask)(dt_dev_pixelpipe_iop_t *, int) = NULL;
+  int contrast_band = 0;
+  if(contrast_mask)
+  {
+    const gint64 mode = json_object_get_int_member_with_default(contrast_mask, "mode", -1);
+    if(mode < 0 || mode > 3)
+    {
+      *err = g_strdup("invalid Contrast & texture mask band");
+      return FALSE;
+    }
+    dt_iop_module_t *m = _auto_target(contrast_mask, "contrastntexture", err);
+    if(!m) return FALSE;
+    contrast_piece = session_piece(pipe, m);
+    if(!contrast_piece || !contrast_piece->enabled || !m->so->module
+       || !g_module_symbol(m->so->module, "immage_contrastntexture_display_mask",
+                           (gpointer *)&display_contrast_mask))
+    {
+      *err = g_strdup("Contrast & texture mask preview is unavailable");
+      return FALSE;
+    }
+    contrast_band = (int)mode + 1;
   }
   dt_dev_pixelpipe_iop_t *color_piece = NULL;
   void (*display_color_mask)(dt_dev_pixelpipe_iop_t *, int) = NULL;
@@ -1058,7 +1084,8 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     dt_dev_pixelpipe_iop_t *piece = n->data;
     if(!piece->enabled || piece == wavelet_piece || piece == tone_piece
-       || piece == color_piece || piece == balance_piece || piece == colorzones_piece) continue;
+       || piece == color_piece || piece == balance_piece || piece == colorzones_piece
+       || piece == contrast_piece) continue;
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
@@ -1114,6 +1141,15 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
                                      &colorzones_channel, sizeof(colorzones_channel));
     display_colorzones_mask(colorzones_piece, colorzones_channel);
   }
+  dt_hash_t contrast_hash = DT_INVALID_HASH;
+  if(contrast_piece)
+  {
+    dt_dev_pixelpipe_cache_flush(pipe);
+    contrast_hash = contrast_piece->hash;
+    contrast_piece->hash = dt_hash(dt_hash(contrast_hash, "contrastntexture_mask", 21),
+                                   &contrast_band, sizeof(contrast_band));
+    display_contrast_mask(contrast_piece, contrast_band);
+  }
   dt_hash_t color_hash = DT_INVALID_HASH;
   if(color_piece)
   {
@@ -1158,6 +1194,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     display_colorzones_mask(colorzones_piece, -1);
     colorzones_piece->hash = colorzones_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
+  if(contrast_piece)
+  {
+    display_contrast_mask(contrast_piece, 0);
+    contrast_piece->hash = contrast_hash;
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }
@@ -1658,6 +1701,20 @@ static gboolean _cmd_colorzones_pick(JsonObject *req, JsonBuilder *b, char **err
   return target && _read_picker_box(req, area, TRUE, err) && masks_colorzones_pick(target, area, b, err);
 }
 
+static gboolean _cmd_colorchecker_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorchecker", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_colorchecker_pick(target, area, b, err);
+}
+
+static gboolean _cmd_colorbalance_lgg_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorbalance", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_colorbalance_lgg_pick(target, area, b, err);
+}
+
 static gboolean _cmd_satcurvergb_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "satcurvergb", err);
@@ -2064,6 +2121,8 @@ static const eng_cmd_t _commands[] =
   { "borders_pick", _cmd_borders_pick, _CMD_NEEDS_OPEN },
   { "watermark_pick", _cmd_watermark_pick, _CMD_NEEDS_OPEN },
   { "colorzones_pick", _cmd_colorzones_pick, _CMD_NEEDS_OPEN },
+  { "colorchecker_pick", _cmd_colorchecker_pick, _CMD_NEEDS_OPEN },
+  { "colorbalance_lgg_pick", _cmd_colorbalance_lgg_pick, _CMD_NEEDS_OPEN },
   { "satcurvergb_pick", _cmd_satcurvergb_pick, _CMD_NEEDS_OPEN },
   { "tonecurve_pick", _cmd_tonecurve_pick, _CMD_NEEDS_OPEN },
   { "rgbcurve_pick", _cmd_rgbcurve_pick, _CMD_NEEDS_OPEN },

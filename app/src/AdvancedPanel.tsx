@@ -584,6 +584,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 colorBalanceRevision={revision}
                 readColorzonesMask={i.op === "colorzones" ? (mode) => session!.colorzonesMask(i, mode) : undefined}
                 readSatcurvergbMask={i.op === "satcurvergb" ? () => session!.satcurvergbMask(i) : undefined}
+                readContrastMask={i.op === "contrastntexture" ? (band) => session!.contrastntextureMask(i, band) : undefined}
+                onColorcheckerPick={i.op === "colorchecker" ? (apply) => session!.colorcheckerPick(i, apply) : undefined}
+                onColorbalancePick={i.op === "colorbalance" ? (apply) => session!.colorbalanceLggPick(i, apply) : undefined}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
@@ -778,6 +781,9 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         colorBalanceRevision={revision}
         readColorzonesMask={i.op === "colorzones" ? (mode) => s.colorzonesMask(i, mode) : undefined}
         readSatcurvergbMask={i.op === "satcurvergb" ? () => s.satcurvergbMask(i) : undefined}
+        readContrastMask={i.op === "contrastntexture" ? (band) => s.contrastntextureMask(i, band) : undefined}
+        onColorcheckerPick={i.op === "colorchecker" ? (apply) => s.colorcheckerPick(i, apply) : undefined}
+        onColorbalancePick={i.op === "colorbalance" ? (apply) => s.colorbalanceLggPick(i, apply) : undefined}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}

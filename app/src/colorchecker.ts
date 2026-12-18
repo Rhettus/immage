@@ -90,6 +90,34 @@ export function deletePatch(p: Patches, k: number): Edit {
   return edit;
 }
 
+// color_picker_apply: the patch whose source color is nearest (squared Lab
+// distance, the first of equals) to the picked Lab mean; none without patches
+export function nearestPatch(p: Patches, n: number, lab: readonly number[]): number | null {
+  if (n <= 0) return null;
+  const dist = (k: number) => src(p, k).reduce((sum, v, i) => sum + (lab[i] - v) ** 2, 0);
+  let best = 0;
+  for (let k = 1; k < n; k++) if (dist(k) < dist(best)) best = k;
+  return best;
+}
+
+// checker_button_press, shift-click while color picking: the picked Lab color
+// becomes the source and target of the clicked patch, or of a new last patch
+// when the click is past the last one and there is room. Nothing happens when
+// a channel is within 1e-3 of zero or the color is within 1e-3 of every
+// channel of an existing source. `at` is the cell under the click, which
+// can be past the last patch.
+export function pickIntoPatch(p: Patches, n: number, at: number, lab: readonly number[]): { edit: Edit; patch: number } | null {
+  let valid = lab.every((v) => Math.abs(v) > 1e-3);
+  for (let k = 0; k < n; k++) if (src(p, k).every((v, i) => Math.abs(lab[i] - v) < 1e-3)) valid = false;
+  if (!valid) return null;
+  let patch = at, count = n;
+  if (n < MAX_PATCHES && (patch < 0 || patch >= n)) { count = n + 1; patch = count - 1; }
+  if (patch < 0 || patch >= MAX_PATCHES) return null;
+  const edit: Edit = { num_patches: count };
+  CH.forEach((c, i) => { edit[`source_${c}[${patch}]`] = lab[i]; edit[`target_${c}[${patch}]`] = lab[i]; });
+  return { edit, patch };
+}
+
 // the paths the editor reads and writes, which a card snapshots for undo
 export const patchPaths = () => [
   "num_patches",

@@ -55,7 +55,7 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
+checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
@@ -1401,6 +1401,48 @@ class Run:
         assert not ask('render', satcurvergb_mask=target, label='disabled mask')['ok']
         ask('close')
 
+    def lab_pick_and_contrast_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('24 Lab pickers and Contrast & texture', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'labpick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'labpick.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        for op, cmd in (('colorchecker', 'colorchecker_pick'), ('colorbalance', 'colorbalance_lgg_pick')):
+            module = next(m for m in ask('instances')['instances'] if m['op'] == op)
+            target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+            assert not ask(cmd, **target, box=[0.1, 0.1, 0.9, 0.9], label=f'{op} disabled pick')['ok']
+            assert ask('set', op=op, enabled=True, params={})['ok']
+            picked = ask(cmd, **target, box=[0.1, 0.1, 0.9, 0.9], label=f'{op} pick area')
+            assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+            assert picked['min'][0] <= picked['mean'][0] + 1e-4 <= picked['max'][0] + 2e-4, picked
+            point = ask(cmd, **target, box=[0.25, 0.25, 0.25, 0.25], label=f'{op} pick point')
+            assert point['ok'], point
+            assert not ask(cmd, **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.9, 0.9], label=f'{op} stale target')['ok']
+            assert ask('set', op=op, enabled=False, params={})['ok']
+        assert ask('set', op='contrastntexture', enabled=True, params={'gain_fine': 0.6, 'gain_medium': 0.4, 'gain_coarse': 0.3})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'contrastntexture')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='contrastntexture', priority=target['priority'])['now']
+        bands = [render(contrastntexture_mask=target | {'mode': mode}) for mode in range(4)]
+        assert all(band != before for band in bands) and bands[3] != bands[0], 'every band previews and the low pass differs from a detail band'
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='contrastntexture', priority=target['priority'])['now'] == params
+        assert not ask('render', contrastntexture_mask=target | {'mode': 4}, label='bad band')['ok']
+        assert not ask('render', contrastntexture_mask=target | {'name': 'wrong'}, label='stale target')['ok']
+        assert not ask('render', contrastntexture_mask=target, satcurvergb_mask=target, label='mixed diagnostics')['ok']
+        assert ask('set', op='contrastntexture', enabled=False, params={})['ok']
+        assert not ask('render', contrastntexture_mask=target, label='disabled mask')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1611,6 +1653,7 @@ class Run:
         self.watermark_pick_cases()
         self.colorzones_cases()
         self.satcurvergb_cases()
+        self.lab_pick_and_contrast_cases()
         self.state('5 dated', [R('quit')])
 
 

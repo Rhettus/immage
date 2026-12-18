@@ -73,6 +73,7 @@ import { advancedChecker } from './specs/advanced-checker.mjs';
 import { advancedCurveCards, retouchWavelet, retouchShapeScales } from './specs/advanced-curve-cards.mjs';
 import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-cards.mjs';
 import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers, colorHarmonizer, graduatedDensity, vignetteOverlay, splitToning, colorizeCard, bordersPickers, tonecurvePicker, rgbcurvePickers, watermarkPicker, colorzonesControls, satcurvergbControls } from './specs/level-area-pickers.mjs';
+import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls } from './specs/lab-cards.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { healFill } from './specs/heal-fill.mjs';
@@ -314,6 +315,9 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'watermark-picker': watermarkPicker,
   'colorzones-controls': colorzonesControls,
   'satcurvergb-controls': satcurvergbControls,
+  'colorchecker-pickers': colorcheckerPickers,
+  'contrastntexture-previews': contrastntexturePreviews,
+  'colorbalance-controls': colorbalanceControls,
   'advanced-file-cards': advancedFileCards,
   'colorzones-curves': colorzonesCurves,
   'heal-fill': healFill,

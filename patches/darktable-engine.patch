@@ -2647,3 +2647,57 @@ index a932d590ba..5dc8b24cc4 100644
  // Synchronizes a dt_draw_curve_t (identified by its curve/curve_type/
  // curve_num_nodes triple) with the given channel params, then recomputes
  // its sampled values into out_values (length res). If the curve topology
+diff --git a/src/iop/contrastntexture.c b/src/iop/contrastntexture.c
+index 4141e4c284..9cd37ab92f 100644
+--- a/src/iop/contrastntexture.c
++++ b/src/iop/contrastntexture.c
+@@ -137,8 +137,21 @@ typedef struct dt_iop_contrastntexture_data_t
+   float midtones_pivot;
+   float midtones_width;
+   float midtones_polynomial[3];
++  int immage_display;
+ } dt_iop_contrastntexture_data_t;
+ 
++// Set only on Immage's CPU diagnostic follower: 0 is off, else the band to
++// preview plus one (coarse, medium, fine or the low pass), as the GUI's mask buttons.
++#pragma GCC visibility push(default)
++void immage_contrastntexture_display_mask(dt_dev_pixelpipe_iop_t *piece, int display);
++#pragma GCC visibility pop
++
++void immage_contrastntexture_display_mask(dt_dev_pixelpipe_iop_t *piece, int display)
++{
++  dt_iop_contrastntexture_data_t *d = piece->data;
++  d->immage_display = display;
++}
++
+ typedef struct dt_iop_contrastntexture_global_data_t
+ {
+   int kernel_luminance;
+@@ -479,7 +492,12 @@ void process(dt_iop_module_t *self,
+   // Display output
+   dt_iop_contrastntexture_details_display_t details_display = DT_LC_MASK_OFF;
+   gboolean display_mask = FALSE;
+-  if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
++  if(d->immage_display)
++  {
++    details_display = d->immage_display - 1;
++    display_mask = TRUE;
++  }
++  else if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
+   {
+     dt_iop_gui_enter_critical_section(self);
+     details_display = g->details_display;
+@@ -739,7 +757,12 @@ int process_cl(dt_iop_module_t *self,
+   float gain_per_pyramid_level[MAX_ITERATIONS] = { 0.0f };
+   dt_iop_contrastntexture_details_display_t details_display = DT_LC_MASK_OFF;
+   gboolean display_mask = FALSE;
+-  if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
++  if(d->immage_display)
++  {
++    details_display = d->immage_display - 1;
++    display_mask = TRUE;
++  }
++  else if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe))
+   {
+     dt_iop_gui_enter_critical_section(self);
+     details_display = g->details_display;

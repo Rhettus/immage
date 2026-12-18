@@ -5660,6 +5660,54 @@ gboolean masks_colorzones_pick(dt_iop_module_t *target, const float area[4], Jso
   return TRUE;
 }
 
+// colorchecker.c and colorbalance.c color_picker_apply(): both modules take
+// Lab input, so the picker's minimum, mean and maximum are the Lab values at
+// the module input (self->picked_color_min, picked_color, picked_color_max).
+// Neither module scales them here: the patch choice and the CDL fits are the
+// caller's, from these values.
+static gboolean _lab_range_pick(dt_iop_module_t *target, const float area[4], const char *label,
+                                JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_LAB, NULL);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup_printf("%s picker could not measure the selected area", label);
+      return FALSE;
+    }
+    _masks_add_vec3(b, names[s], in);
+  }
+  return TRUE;
+}
+
+gboolean masks_colorchecker_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _lab_range_pick(target, area, "color look up table", b, err);
+}
+
+gboolean masks_colorbalance_lgg_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _lab_range_pick(target, area, "color balance", b, err);
+}
+
 // satcurvergb.c color_picker_apply(): compute normalized perceptual saturation
 // using the module's current formula (JzAzBz or dt UCS) and work profile.
 gboolean masks_satcurvergb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
