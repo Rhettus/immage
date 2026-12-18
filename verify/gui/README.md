@@ -541,8 +541,9 @@ node verify/gui/inventory.mjs --check
 node verify/gui/run.mjs --list
 ```
 
-These commands do not launch or interact with a GUI. After obtaining the approval
-required by `AGENTS.local.md`, a single run may select:
+These commands do not launch or interact with a GUI. Following the
+authorization rules in `AGENTS.local.md` (authorized for the directed
+commit/change; explicit approval otherwise), a single run may select:
 
 ```sh
 node verify/gui/run.mjs --config verify/gui/local.json --suite regressions
@@ -550,8 +551,8 @@ node verify/gui/run.mjs --config verify/gui/local.json --suite controls
 node verify/gui/run.mjs --config verify/gui/local.json --case module-options
 ```
 
-Each command is a separate GUI run requiring its own approval. New cases are
-implemented but await live validation. Build the production app again before
+New cases are implemented and require a passing live run before being marked
+validated. Build the production app again before
 running: `data-panel-id` and `data-control-id` are read-only observation attributes
 on manifest panels and range widgets. They never bypass UI interactions.
 The range walker visits mounted sliders in available panels, records disabled
@@ -597,8 +598,8 @@ and engine log as incomplete evidence. It is not a suite pass. Investigating
 runtime memory growth and adding per-process monitoring remain follow-ups.
 Do not stop unrelated apps, drop caches or change swap automatically to qualify.
 Check resources before workspace preparation where practical; every actual GUI
-run still requires approval, an empty workspace and restoration afterward per
-local instructions.
+run still requires authorization per `AGENTS.local.md`, an empty workspace and
+restoration afterward per local instructions.
 
 The read-only check can be exercised without launching any GUI:
 
@@ -617,7 +618,7 @@ prerequisites. Run `startup-restore`, `dng-thumbnail`,
 remaining cases by compatible fixtures and profile setup.
 
 ```sh
-# GUI commands: obtain fresh approval for each command first.
+# GUI commands: follow AGENTS.local.md authorization and workspace rules.
 node verify/gui/run.mjs --config verify/gui/local.json --case crop-portrait --fixture portrait
 node verify/gui/run.mjs --config verify/gui/local.json --case histogram-endpoints --fixture endpoints
 node verify/gui/run.mjs --config verify/gui/local.json --case negative --fixture negative
@@ -707,7 +708,7 @@ spread across the sorted list, without sidecars into its own fixture folder as
 Without the key or the files the case is blocked.
 
 ```sh
-# GUI command: obtain fresh approval first.
+# GUI command: follow AGENTS.local.md authorization and workspace rules.
 node verify/gui/run.mjs --config verify/gui/local.json --case negative-roll
 ```
 
@@ -939,7 +940,7 @@ The generic case has approved Linux ARM64 VM passes at DPR 1 and 2, and both
 fractional draft variants passed at 125%:
 
 ```sh
-# Obtain fresh approval for each GUI run first.
+# Follow AGENTS.local.md authorization and workspace rules for each GUI run.
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark-screen
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark-whole
@@ -1028,8 +1029,8 @@ photos into the fixture folder for the merge segment; `DEMO_SEGMENTS` retakes
 only the named segments (`layout`, `focus`, `sliders`, `masks`, `equalizer`,
 `merge`, `presets`, `film`, `zones`, `print`). Output goes to the ignored
 `verify/results/gui/demo/`. The Film segment needs the spektrafilm data pack and
-Print needs no profile for the tour. Like every GUI run, it needs approval and
-the workspace and memory preparation above.
+Print needs no profile for the tour. Like every GUI run, it follows the
+authorization, workspace, and memory preparation rules above.
 
 ## AgX preset import
 

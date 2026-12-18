@@ -1,9 +1,10 @@
 # GUI verification agents
 
 Read `README.md` here and the repository's `AGENTS.local.md` when present.
-The Linux startup/Exposure runner passed previously; expanded cases are
-implemented but await approved live verification. Report only runs actually executed and distinguish smoke coverage
-from the full scenario matrix.
+Agents are authorized to run GUI tests for the commit or change they have been
+directed to work on (per `AGENTS.local.md`), using the cheapest suitable
+agent/model for test runs and test iteration. Report only runs actually
+executed and distinguish smoke coverage from the full scenario matrix.
 
 Keep tests, shared setup and assertions checked in. Keep reports, screenshots,
 fixtures copied for a run, app profiles and machine settings at the ignored
@@ -19,7 +20,11 @@ agent's or the user's app to make a test pass.
 
 Every run must identify its executable, environment and coverage, and retain
 failure evidence. Report missing prerequisites and skipped coverage honestly.
-Do not automatically accept screenshot references or retry away failures.
+Iterate on test/harness issues until the test passes, but never weaken
+assertions, retry away real failures, or automatically accept broken screenshot
+references. Any application bug discovered during GUI testing must be reported
+with evidence and reviewed and accepted by the user before modifying app code
+or masking the failure.
 
 ## App-only automation boundary
 
@@ -59,7 +64,7 @@ Do not claim they technically revoke access to tools the agent still possesses.
 Read `COVERAGE.md` and use `inventory.json` to identify missing controls and
 prerequisites. Regenerate/check the inventory after changing manifest controls.
 Use `suites.mjs` for explicit case scope, commit links, limitations and validation
-status. Mark a new case live-validated only after a real approved run succeeds;
+status. Mark a new case live-validated only after a real run succeeds;
 include its environment and retained report. Do not label the whole application
 covered because the currently mounted controls passed. Read-only data attributes
 identify controls; drive changes through guarded WebDriver pointer/keyboard/wheel
