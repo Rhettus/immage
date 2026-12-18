@@ -5,7 +5,7 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked, choose } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
-import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton, pointAt, dragAt } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton, pointAt, dragAt, box, count } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
   await type(t, card, field, String(value));
@@ -435,5 +435,130 @@ export async function filmicBaseLevels(t) {
       await t.evidence('advanced-failure').catch(() => {});
       throw error;
     }
+  });
+}
+
+export async function colorHarmonizer(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'hsl', 'colorharmonizer');
+    await turnOn(t, card.sel);
+    await settledPhoto(t);
+
+    const autoBtn = `${card.sel} [data-control-id="adv:colorharmonizer-auto"]`;
+    const anchorInput = `${card.sel} [data-control-id="adv:anchor_hue"]`;
+    const pickAnchorBtn = `${card.sel} [data-control-id="adv:pick-anchor_hue"]`;
+    const swatchesSel = `${card.sel} [data-control-id="adv:colorharmonizer-swatches"]`;
+    const swatchColors = () => t.driver.observe(s =>
+      [...document.querySelectorAll(`${s} .ch-swatch`)].map(e => getComputedStyle(e).backgroundColor),
+    swatchesSel);
+
+    await until(() => exists(t, `${autoBtn}:not(:disabled)`), 'Color harmonizer Auto detect button');
+    await until(() => exists(t, `${pickAnchorBtn}:not(:disabled)`), 'Anchor hue pipette button');
+    await until(async () => Number.isFinite((await readout(t, card.sel, 'anchor_hue'))?.shown), 'Anchor hue slider');
+    const initialSwatches = await until(async () => {
+      const colors = await swatchColors();
+      return colors.length >= 2 && colors.every(Boolean) && colors;
+    }, 'Harmony swatches rendered');
+    t.measure({ name: 'colorharmonizer-initial-swatches', count: initialSwatches.length, colors: initialSwatches });
+
+    const setAnchor = async (deg) => {
+      await type(t, card.sel, 'anchor_hue', String(deg));
+      const actual = await until(async () => {
+        const hue = (await readout(t, card.sel, 'anchor_hue'))?.shown;
+        return Number.isFinite(hue) && Math.abs(hue - deg) < 0.6 ? hue : false;
+      }, `anchor_hue set near ${deg}`);
+      await settledPhoto(t);
+      return actual;
+    };
+
+    const anchorBeforeAuto = await setAnchor(15);
+    const ruleBeforeAuto = await t.driver.observe(s =>
+      document.querySelector(`${s} [data-control-id="adv:rule"] select`)?.value, card.sel);
+    await click(t, autoBtn);
+    await until(async () => {
+      const busy = await t.driver.observe(s =>
+        document.querySelector(s)?.getAttribute('aria-busy') === 'true', autoBtn);
+      if (busy) return false;
+      const hue = (await readout(t, card.sel, 'anchor_hue'))?.shown;
+      const rule = await t.driver.observe(s =>
+        document.querySelector(`${s} [data-control-id="adv:rule"] select`)?.value, card.sel);
+      return Number.isFinite(hue) && (hue !== anchorBeforeAuto || rule !== ruleBeforeAuto);
+    }, 'Auto detect updates Color harmonizer');
+    await settledPhoto(t);
+    await t.evidence('colorharmonizer-auto');
+
+    const anchorBeforePick = await setAnchor(15);
+    const swatchesBeforePick = await swatchColors();
+    await click(t, pickAnchorBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer.x - 40, viewer.y - 30);
+    const pickedHue = await until(async () => {
+      const hue = (await readout(t, card.sel, 'anchor_hue'))?.shown;
+      return Number.isFinite(hue) && Math.abs(hue - anchorBeforePick) > 0.6 ? hue : false;
+    }, 'Anchor hue pipette pick updates Anchor hue');
+    await until(async () => JSON.stringify(await swatchColors()) !== JSON.stringify(swatchesBeforePick),
+      'Harmony swatches update after pipette pick');
+    await settledPhoto(t);
+    t.measure({ name: 'colorharmonizer-pick', pickedHue, swatches: await swatchColors() });
+    await t.evidence('colorharmonizer-pick');
+
+    await choose(t, `${card.sel} [data-control-id="adv:rule"] select`, '9');
+    await until(async () =>
+      !await exists(t, anchorInput) &&
+      !await exists(t, swatchesSel) &&
+      await exists(t, `${card.sel} [data-control-id="adv:num_custom_nodes"]`) &&
+      await exists(t, `${card.sel} [data-control-id="adv:custom_hue[0]"]`) &&
+      await exists(t, `${card.sel} [data-control-id="adv:custom_hue[1]"]`),
+    'Custom rule shows custom_hue[0].. sliders and hides Anchor hue/swatches');
+    const customNodes = (await readout(t, card.sel, 'num_custom_nodes'))?.shown;
+    assert(Number.isFinite(customNodes) && customNodes >= 2 && customNodes <= 4,
+      `Custom harmony node count: ${customNodes}`);
+    for (let i = 0; i < customNodes; i++) {
+      assert(Number.isFinite((await readout(t, card.sel, `custom_hue[${i}]`))?.shown),
+        `custom_hue[${i}] readout`);
+      assert(await exists(t, `${card.sel} [data-control-id="adv:pick-custom_hue[${i}]"]:not(:disabled)`),
+        `pick-custom_hue[${i}] enabled`);
+    }
+    await settledPhoto(t);
+    t.measure({ name: 'colorharmonizer-custom', customNodes });
+    await t.evidence('colorharmonizer-custom');
+  });
+}
+
+export async function graduatedDensity(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'effects', 'graduatednd');
+    await turnOn(t, card.sel);
+    await settledPhoto(t);
+
+    await until(async () =>
+      await exists(t, '.gnd-svg') && (await count(t, '.gnd-svg .gnd-handle')) === 2,
+    'Graduated density overlay (.gnd-svg and .gnd-handle) appears');
+    const overlay = await box(t, '.gnd-svg');
+    assert(overlay.w > 20 && overlay.h > 20, `Graduated density overlay bounds: ${JSON.stringify(overlay)}`);
+    await t.evidence('graduatednd-overlay');
+
+    await setLevel(t, card.sel, 'hue', 0.5, 180);
+    await setLevel(t, card.sel, 'saturation', 0.95, 95);
+    await click(t, `${card.sel} [data-control-id="adv:pick-graduatednd-hue"]`);
+    await reveal(t, 'main.viewer.picking');
+    const target = await box(t, '.gnd-svg');
+    await t.driver.point(target.x + target.w * 0.35, target.y + target.h * 0.25);
+    const picked = await until(async () => {
+      const hue = (await readout(t, card.sel, 'hue'))?.shown;
+      const saturation = (await readout(t, card.sel, 'saturation'))?.shown;
+      return Number.isFinite(hue) && Number.isFinite(saturation) && hue !== 180 && saturation !== 95
+        && { hue, saturation };
+    }, 'Graduated density picker updates hue and saturation');
+    await settledPhoto(t);
+    t.measure({ name: 'graduatednd-pick', ...picked });
+    await t.evidence('graduatednd-picked');
+
+    await undoRedo(t, 'undo');
+    await until(async () =>
+      (await readout(t, card.sel, 'hue'))?.shown === 180 &&
+      (await readout(t, card.sel, 'saturation'))?.shown === 95,
+    'Undo restores Graduated density hue and saturation');
+    await settledPhoto(t);
   });
 }

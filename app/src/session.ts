@@ -920,15 +920,19 @@ export class Session {
 
   private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean) => Promise<T | null>,
                             apply: (value: T) => void, point = false) {
-    const epoch = this.readoutEpoch(), activity = this.pipeActivity;
+    const epoch = this.readoutEpoch();
     if (epoch === null || this.dead || this.viewing) return;
     this.onModuleAreaPick?.(async (area, sampleHue) => {
-      if (this.readoutEpoch() !== epoch || this.pipeActivity !== activity) return;
+      const current = () => !this.dead && !this.before && !this.viewing && this.readoutEpoch() === epoch;
+      if (!current()) return;
       try {
-        const result = await this.readModule(() => read(area, epoch, sampleHue));
-        if (result !== null) apply(result);
+        this.flushEdits();
+        await this.settled();
+        if (!current()) return;
+        const result = await read(area, epoch, sampleHue);
+        if (current() && result !== null) apply(result);
       } catch (error) {
-        this.onError(String(error));
+        if (current()) this.onError(String(error));
       }
     }, point);
   }

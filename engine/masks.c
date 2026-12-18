@@ -5336,10 +5336,10 @@ gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], Js
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err)
 {
-  dt_dev_pixelpipe_t *pipe = &_s.ppipe;
-  if(!pipe || pipe->backbuf_width <= 0 || pipe->backbuf_height <= 0)
+  dt_dev_pixelpipe_t *pipe = &_s.pipe;
+  if(!pipe || pipe->processed_width <= 0 || pipe->processed_height <= 0)
   {
-    *err = g_strdup("preview pipe is not ready for graduated density geometry");
+    *err = g_strdup("pipe is not ready for graduated density geometry");
     return FALSE;
   }
   dt_dev_pixelpipe_iop_t *piece = NULL;
@@ -5348,10 +5348,10 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
     dt_dev_pixelpipe_iop_t *p = n->data;
     if(p && p->module == target) { piece = p; break; }
   }
-  const float wp = piece && piece->buf_out.width > 0 ? (float)piece->buf_out.width : (float)pipe->backbuf_width;
-  const float hp = piece && piece->buf_out.height > 0 ? (float)piece->buf_out.height : (float)pipe->backbuf_height;
-  const float wd = (float)pipe->backbuf_width;
-  const float ht = (float)pipe->backbuf_height;
+  const float wp = piece && piece->buf_out.width > 0 ? (float)piece->buf_out.width : (float)pipe->processed_width;
+  const float hp = piece && piece->buf_out.height > 0 ? (float)piece->buf_out.height : (float)pipe->processed_height;
+  const float wd = (float)pipe->processed_width;
+  const float ht = (float)pipe->processed_height;
 
   if(to_grad)
   {

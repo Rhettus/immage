@@ -493,6 +493,18 @@ export const cases = {
     scope: 'Drag a photo area for both AgX exposure levels, both AgX pivot controls, and each Unbreak input profile logarithmic level. Both Auto tune levels buttons update their module. Undo restores both pivot values after the output pick.',
     limitation: 'Requires a fresh color RAW fixture. The synthetic 1024×576 hot-pixel DNG is suitable.',
   },
+  'color-harmonizer': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T07-01-23.099Z_70577bef_020058ef.',
+    scope: 'Advanced Color harmonizer: Auto detect, Anchor hue, harmony swatches, Anchor hue pipette picker on the photo, and switching to Custom rule (9) showing custom_hue[0].. sliders and pickers.',
+    limitation: 'Requires a color fixture.',
+  },
+  'graduated-density': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T07-01-23.099Z_70577bef_020058ef.',
+    scope: 'Advanced Graduated density: enabling shows the on-photo .gnd-svg overlay and .gnd-handle endpoints, and clicking the photo with the hue/saturation picker updates both hue and saturation with undo.',
+    limitation: 'Requires a color fixture.',
+  },
   'profiled-denoise-profiles': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',

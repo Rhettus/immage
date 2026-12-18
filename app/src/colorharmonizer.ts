@@ -29,30 +29,35 @@ function ucsLStarToY(lStar: number): number {
   return Math.pow(1.12426773749357 * lStar / denom, 1.5831518565279648);
 }
 
-// darktable dt_UCS_JCH_to_xyY -> D65 XYZ -> sRGB (colorspaces_inline_conversions.h)
+// darktable dt_UCS_JCH_to_xyY -> D65 XYZ -> linear sRGB -> sRGB gamma
+// (darktable/src/common/colorspaces_inline_conversions.h lines 1475-1572)
 function ucsJchToSrgb(J: number, C: number, H: number): [number, number, number] {
-  const L = J * L_WHITE;
-  const M = Math.pow(Math.max(C, 0) / 15.932993652962535, 1.0 / 0.6523997524738018);
-  const U = M * Math.cos(H);
-  const V = M * Math.sin(H);
-  // dt_UCS_UV_to_xy
-  const denom = 0.00201658272295965 * U + 0.00269738025921749 * V + 1.0;
-  // Use exact darktable dt_UCS_JCH_to_xyY inverse of xyY_to_dt_UCS_UV:
-  // u' = (U + 0.19783000664283 * 1.0) ... wait: darktable's dt_UCS_JCH_to_sRGB uses
-  // dt_UCS_JCH_to_HSB / UV -> xyY -> XYZ -> linear sRGB -> sRGB gamma.
-  // For exactness with darktable's dt_UCS_UV_to_xy:
-  const x = (0.312713 + 0.0042289496 * U - 0.0005168265 * V) / denom;
-  const y = (0.329016 + 0.0005091885 * U + 0.0040964446 * V) / denom;
-  const Y = ucsLStarToY(L);
+  const L_star = Math.min(Math.max(J * L_WHITE, 0), 2.098883786377 - 1e-6);
+  const M = L_star !== 0
+    ? Math.pow((C * L_WHITE) / (15.932993652962535 * Math.pow(L_star, 0.6523997524738018)), 0.8322850678616855)
+    : 0;
+  const U_star_prime = M * Math.cos(H);
+  const V_star_prime = M * Math.sin(H);
+  const UV_star_0 = -5.037522385190711 * U_star_prime - 2.504856328185843 * V_star_prime;
+  const UV_star_1 =  4.760029407436461 * U_star_prime + 2.874012963239247 * V_star_prime;
+  const UV_0 = (-1.49217352929 * UV_star_0) / (Math.abs(UV_star_0) - 1.39656225667);
+  const UV_1 = (-1.52488637914 * UV_star_1) / (Math.abs(UV_star_1) - 1.4513954287);
+  const xyD_0 = 0.167171472114775 * UV_0 + 0.141299802443708 * UV_1 - 0.00801531300850582;
+  const xyD_1 = -0.150959086409163 * UV_0 - 0.155185060382272 * UV_1 - 0.00843312433578007;
+  const xyD_2 = 0.940254742367256 * UV_0 + 1.0 * UV_1 - 0.0256325967652889;
+  const div = xyD_2 >= 0 ? Math.max(1e-30, xyD_2) : Math.min(-1e-30, xyD_2);
+  const x = xyD_0 / div;
+  const y = xyD_1 / div;
+  const Y = ucsLStarToY(L_star);
   if (y <= 1e-12) return [-1, -1, -1];
   const X = (x * Y) / y;
   const Z = ((1.0 - x - y) * Y) / y;
-  // D65 XYZ -> linear sRGB (IEC 61966-2-1)
+  // D65 XYZ -> linear Rec709/sRGB
   const rLin =  3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z;
   const gLin = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z;
   const bLin =  0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z;
   const gamma = (v: number) =>
-    v <= 0 ? v : v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+    v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
   return [gamma(rLin), gamma(gLin), gamma(bLin)];
 }
 
