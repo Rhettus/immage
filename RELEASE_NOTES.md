@@ -7,6 +7,11 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Darktable 5.8 release candidate:** Immage now renders with darktable's
+  code from master d4a74f5c73, the 5.8 release candidate. Film simulations
+  through the arctic and athanor reflectance tables expose about 0.8 EV
+  brighter, matching darktable's corrected midgray, and OpenCL rendering is
+  more precise. Photos edited in this release need Immage 0.52 or later.
 - **White Balance:** The eyedropper stays active for repeated picks, shows an
   approximate temperature beside the pointer, and uses a pipette pointer.
   Click the picker again, click outside the photo, or press Esc to stop.
