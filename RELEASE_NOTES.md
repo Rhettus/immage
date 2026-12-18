@@ -185,6 +185,10 @@ Improvements
 
 Bug fixes
 
+- **Color checker:** The delta-E values the checker reports now follow the
+  CIEDE2000 specification, matching darktable: hue angles wrap around
+  correctly, and the rotation term uses the average chroma of the prime
+  coordinates.
 - **Masks:** You can now grab shape handles that extend past the photo border
   into the empty canvas.
 - After opening a photo from the Library grid, the Left and Right arrow
