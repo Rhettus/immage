@@ -16,7 +16,10 @@ import type { Session } from "./session";
 import type { Control, Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
+import { ILLUM_CHROMA_HARD_MAX, ILLUM_CHROMA_SOFT_MAX, ILLUM_HUE_MAX, illuminantChromaTrack, illuminantHueTrack, lchToXy, xyYToLch } from "./channelmixerrgb";
 import { getHarmonyNodes, rybHueTrack, rybToUcs, ucsHueToCss, ucsToRyb } from "./colorharmonizer";
+import { ColorCorrectionGrid } from "./ColorCorrectionGrid";
+import { LowlightCurve } from "./LowlightCurve";
 import { ColorWheel } from "./ColorWheel";
 import { ModuleCurves } from "./ModuleCurves";
 import { ModuleLevels } from "./ModuleLevels";
@@ -643,7 +646,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -713,6 +716,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onHarmonizerAuto?: () => Promise<{ rule: number; anchor_hue: number } | null>;
   onHarmonizerPick?: (field: string) => void;
   onGraduatedndPick?: () => void;
+  onChannelmixerrgbPick?: () => void;
   onOpenChange?: (open: boolean) => void;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -801,6 +805,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   // darktable's notebook pages, in its order; the first is shown at first
   const tabs = [...new Set(layout.fields.flatMap((l) => l.tab ? [l.tab] : []))];
   const [tab, setTab] = useState(tabs[0]);
+  const catHueRef = useRef<number | null>(null);
   const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
   // a module darktable will not let you switch, or one blocked from turning
   // on here (tone mapper on an LDR photo while currently off)
@@ -936,6 +941,33 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               onChange={(edit, gesture) => onFields(edit, gesture !== undefined, "monochrome-filter", gesture)}
             />
           )}
+          {layout.op === "colorcorrection" && ["loa", "lob", "hia", "hib", "saturation"].every((name) => fields.has(name)) && (
+            <ColorCorrectionGrid
+              values={{
+                loa: state.params.loa ?? state.defaults.loa ?? 0,
+                lob: state.params.lob ?? state.defaults.lob ?? 0,
+                hia: state.params.hia ?? state.defaults.hia ?? 0,
+                hib: state.params.hib ?? state.defaults.hib ?? 0,
+                saturation: state.params.saturation ?? state.defaults.saturation ?? 1,
+              }}
+              defaults={{
+                loa: state.defaults.loa ?? 0,
+                lob: state.defaults.lob ?? 0,
+                hia: state.defaults.hia ?? 0,
+                hib: state.defaults.hib ?? 0,
+                saturation: state.defaults.saturation ?? 1,
+              }}
+              disabled={fixed && !state.enabled}
+              onChange={(edit, gesture) => onFields(edit, gesture !== undefined, "colorcorrection-grid", gesture)}
+            />
+          )}
+          {layout.op === "lowlight" && fields.has("transition_x") && fields.has("transition_y") && (
+            <LowlightCurve
+              state={state}
+              disabled={fixed && !state.enabled}
+              onFields={onFields}
+            />
+          )}
           {layout.patches && fields.has("target_L") && fields.has("num_patches") && (
             <ModulePatches state={state} disabled={fixed && !state.enabled} onFields={onFields} />
           )}
@@ -1064,6 +1096,72 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
                     : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
                     : <Slider {...props} onChange={set(true)} />}
+                  {layout.op === "channelmixerrgb" && l.path === "adaptation" && state.params.adaptation !== 4 && onChannelmixerrgbPick && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-control-id="adv:pick-channelmixerrgb-cat"
+                      disabled={!state.enabled}
+                      title={tr("darktable.set.white.balance.to.detected.from.area.95d8804c67")}
+                      onClick={onChannelmixerrgbPick}
+                    >
+                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    </button>
+                  )}
+                  {layout.op === "channelmixerrgb" && l.path === "illuminant" && state.params.illuminant === 7 && state.params.adaptation !== 4 && (() => {
+                    const { hue: rawHue, chroma } = xyYToLch(state.params.x ?? state.defaults.x ?? 0.333, state.params.y ?? state.defaults.y ?? 0.333);
+                    if (chroma > 1e-4) catHueRef.current = rawHue;
+                    else if (catHueRef.current === null) catHueRef.current = rawHue;
+                    const displayHue = chroma > 1e-4 ? rawHue : (catHueRef.current ?? 0);
+                    const def = xyYToLch(state.defaults.x ?? 0.333, state.defaults.y ?? 0.333);
+                    const maxChroma = Math.min(ILLUM_CHROMA_HARD_MAX, Math.max(ILLUM_CHROMA_SOFT_MAX, chroma));
+                    const cardDisabled = fixed && !state.enabled;
+                    return (
+                      <>
+                        <Slider
+                          control={{
+                            id: "adv:channelmixerrgb-hue",
+                            label: fieldText("Hue"),
+                            kind: "slider",
+                            min: 0,
+                            max: ILLUM_HUE_MAX,
+                            step: 0.1,
+                            track: illuminantHueTrack(),
+                            format: (v: number) => `${v.toFixed(1)}°`,
+                          }}
+                          value={displayHue}
+                          neutral={def.hue}
+                          values={state.params}
+                          disabled={cardDisabled}
+                          onChange={(nextHue) => {
+                            catHueRef.current = nextHue;
+                            const [x, y] = lchToXy(nextHue, chroma);
+                            onFields({ x, y }, true, "channelmixerrgb-illuminant-xy");
+                          }}
+                        />
+                        <Slider
+                          control={{
+                            id: "adv:channelmixerrgb-chroma",
+                            label: fieldText("Chroma"),
+                            kind: "slider",
+                            min: 0,
+                            max: maxChroma,
+                            step: 0.1,
+                            track: illuminantChromaTrack(displayHue, maxChroma),
+                            format: (v: number) => `${v.toFixed(1)}%`,
+                          }}
+                          value={chroma}
+                          neutral={def.chroma}
+                          values={state.params}
+                          disabled={cardDisabled}
+                          onChange={(nextChroma) => {
+                            const [x, y] = lchToXy(displayHue, nextChroma);
+                            onFields({ x, y }, true, "channelmixerrgb-illuminant-xy");
+                          }}
+                        />
+                      </>
+                    );
+                  })()}
                   {layout.op === "agx" && l.path === "disable_primaries_adjustments" && !state.params.disable_primaries_adjustments && (
                     <Choice control={{ id: "adv:agx-reset-primaries", label: "reset primaries", menu: true,
                       options: [["reset primaries", -1], ["blender-like", 0], ["smooth", 1], ["unmodified", 2]],

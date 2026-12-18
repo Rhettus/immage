@@ -151,6 +151,7 @@ export const commands = {
 	colorharmonizerAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<Value>("colorharmonizer_auto", { imgid, priority, name, epoch }),
 	graduatedndPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("graduatednd_pick", { imgid, priority, name, area, epoch }),
 	graduatedndPoints: (imgid: number, priority: number, name: string, mode: string, a: number | null, b: number | null, c: number | null, d: number | null, epoch: number) => __TAURI_INVOKE<Value>("graduatednd_points", { imgid, priority, name, mode, a, b, c, d, epoch }),
+	channelmixerrgbPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("channelmixerrgb_pick", { imgid, priority, name, area, epoch }),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
 	cancelBase: () => __TAURI_INVOKE<null>("cancel_base"),
 	save: () => __TAURI_INVOKE<SaveReply>("save"),

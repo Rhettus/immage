@@ -206,14 +206,15 @@ Besides exposure, the Basic group has these darktable modules:
   setup (Temp and Tint in Simple turn color calibration on). darktable allows
   one instance.
 - **Color calibration**: tabs as in darktable. **CAT** has the adaptation,
-  the illuminant (with its fluorescent or LED source, or a temperature for
-  daylight and Planckian) and gamut compression; **R**, **G** and **B** mix the
-  input channels into each output channel; **Colorfulness**, **Brightness** and
-  **Gray** set the input weights of each, all with **Normalize channels**. Not
-  yet on the card: the hue and chroma of a custom illuminant, the color
-  picker and area color mapping. Simple's Black &
-  White conversion uses an instance of its own, which shows in the B&W group
-  rather than here.
+  a photo picker button to detect the illuminant from an area of the photo
+  (switching **Illuminant** to **Custom**), the illuminant (with its
+  fluorescent or LED source, a temperature for daylight and Planckian, or **Hue**
+  and **Chroma** sliders for a custom illuminant) and gamut compression; **R**,
+  **G** and **B** mix the input channels into each output channel;
+  **Colorfulness**, **Brightness** and **Gray** set the input weights of each,
+  all with **Normalize channels**. Not yet on the card: area color mapping.
+  Simple's Black & White conversion uses an instance of its own, which shows in
+  the B&W group rather than here.
 
   To profile a photographed chart, enable **Color calibration** and open
   **Calibrate with a color checker**. Select your Xrite, Calibrite, or Datacolor
@@ -443,7 +444,11 @@ The HSL / Color group has these darktable modules:
 
 - **RGB primaries**: hue (in degrees) and purity of red, green and blue,
   then **Tint hue** and **Tint purity**.
-- **Color correction**: **Saturation**.
+- **Color correction**: a shadow/highlight color grid above **Saturation**. Drag
+  the dark handle to tint shadows and the light handle to tint highlights,
+  scroll over the grid to change **Saturation**, and double-click a handle (or
+  the background) to reset it (or the whole module). Use the arrow keys on a
+  focused handle to nudge it.
 - **Color look up table**: on/off, reset and darktable's presets (such as
   its film emulations), and the patch grid. The grid shows the module's
   patches (24 in a 6 by 4 grid, more in 7 by 7) in the colors they match
@@ -671,7 +676,11 @@ The Effects group has these darktable modules:
   **Diaphragm blades**, **Concavity**, **Linearity** and **Rotation**; a
   motion blur adds **Direction**, **Curvature** and **Offset**; a gaussian
   blur has no more settings. The card has no preview of the blur's shape.
-- **Lowlight vision**: **Blue shift**.
+- **Lowlight vision**: a six-node transition curve above **Blue shift**. Drag
+  over the curve to blend between **day vision** (top) and **night vision**
+  (bottom) from **dark** to **bright** tones, scroll to resize the pull radius,
+  drag the bottom triangles to move inner nodes horizontally, and double-click
+  to reset the curve.
 - **Graduated density**: **Density**, **Hardness**, **Rotation**, **Hue** and
   **Saturation**. The filter line stays through the photo's center.
 - **Censorize**: **Input blur radius**, **Pixelization radius**, **Output

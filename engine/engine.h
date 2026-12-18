@@ -419,6 +419,9 @@ gboolean wb_various_read(dt_iop_module_t *mod, const gboolean from_defaults, dou
 #define WB_ILLUMINANT_Y "wb_y"
 gboolean wb_illuminant_read(dt_iop_module_t *mod, const char *name, const gboolean from_defaults, double *num);
 void wb_illuminant_changed(dt_iop_module_t *mod, const char *name, const int previous);
+void wb_illuminant_custom_changed(dt_iop_module_t *mod);
+gboolean wb_channelmixerrgb_pick_xyz(dt_iop_module_t *mod, const float XYZ[3],
+                                    double *out_x, double *out_y, double *out_temp, char **err);
 gboolean wb_presets(JsonBuilder *b, char **err);
 // drives.c: drives that have stopped answering, held until their stuck read
 // returns. a drives_t is never freed. NULL is the system disk, never held
@@ -564,6 +567,7 @@ gboolean masks_colorharmonizer_auto(dt_iop_module_t *target, JsonBuilder *b, cha
 gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err);
+gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect, JsonBuilder *b,
                        char **err);

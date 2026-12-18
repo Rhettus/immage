@@ -907,6 +907,20 @@ export class Session {
     }, apply, true);
   }
 
+  channelmixerrgbPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: { illuminant: number; x: number; y: number; temperature: number }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.channelmixerrgbPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        illuminant?: number; x?: number; y?: number; temperature?: number;
+      };
+      if (typeof r?.illuminant !== "number" || typeof r?.x !== "number"
+        || typeof r?.y !== "number" || typeof r?.temperature !== "number") return null;
+      return { illuminant: r.illuminant, x: r.x, y: r.y, temperature: r.temperature };
+    }, apply);
+  }
+
   graduatedndPoints(
     instance: Pick<Instance, "priority" | "name">,
     mode: "from_grad" | "to_grad",

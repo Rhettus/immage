@@ -334,11 +334,12 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // channelmixerrgb.c gui_init (its notebook pages, NOTEBOOK_PAGE with no
     // swap, so input R/G/B are elements 0/1/2) and _update_illuminants for
-    // what the CAT page shows. the auto-detect illuminants (8, 9) need
-    // AI_ACTIVATED, which channelmixerrgb.c leaves undefined. left out: the
-    // hue and chroma sliders of the custom illuminant (darktable converts
-    // them to x and y), the CCT label, picker and area color mapping; an "as shot in camera" illuminant greys adaptation
-    // out, which depends on the photo
+    // what the CAT page shows. Custom illuminant hue and chroma sliders
+    // convert to x and y, and the CAT area picker sets the custom illuminant.
+    // the auto-detect illuminants (8, 9) need AI_ACTIVATED, which
+    // channelmixerrgb.c leaves undefined. left out: the CCT label and area
+    // color mapping; an "as shot in camera" illuminant greys adaptation out,
+    // which depends on the photo
     op: "channelmixerrgb", group: "basic", title: "Color calibration",
     fields: CALIBRATION,
   },
@@ -816,11 +817,9 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // colorcorrection.c gui_init: the a/b grid, then one saturation slider.
-    // left out: hia, hib, loa and lob, which darktable only edits by dragging
-    // the highlight and shadow handles on the grid (they need a custom grid
-    // editor); the slider has no description, darktable labels it from the
-    // field name
+    // colorcorrection.c gui_init: the a/b grid (ColorCorrectionGrid over hia,
+    // hib, loa and lob), then one saturation slider; the slider has no
+    // description, darktable labels it from the field name
     op: "colorcorrection", group: "hsl", title: "Color correction",
     fields: [
       { path: "saturation", label: "Saturation" },
@@ -1324,9 +1323,8 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // lowlight.c gui_init: a custom curve graph, then the blueness slider
-    // omitted: transition_x[6] and transition_y[6] (the graph's curve nodes; needs a custom
-    // curve editor)
+    // lowlight.c gui_init: a six-node transition curve graph (LowlightCurve
+    // over transition_x[6] and transition_y[6]), then the blueness slider
     op: "lowlight", group: "effects", title: "Lowlight vision",
     fields: [
       { path: "blueness", label: "Blue shift", unit: "%" },

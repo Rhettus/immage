@@ -59,7 +59,7 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
 remove_copy render rgblevels_pick sample save set sidecars softproof spektra_fetch
 spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key toneequal_auto watermarks wb_presets
 unpack upright version zones
@@ -1145,6 +1145,40 @@ class Run:
         assert not ask('graduatednd_pick', **target, box=left_box, label='disabled pick')['ok']
         ask('close')
 
+    def channelmixerrgb_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('15 Color calibration CAT pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'channelmixerrgb-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'adaptation': 1})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'channelmixerrgb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('channelmixerrgb_pick', **target, box=left_box, label='pick left')
+        right = ask('channelmixerrgb_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and left['illuminant'] == 7 and 0 < left['x'] < 1 and 0 < left['y'] < 1 and 1667 <= left['temperature'] <= 25000, left
+        assert right['ok'] and right['illuminant'] == 7 and 0 < right['x'] < 1 and 0 < right['y'] < 1 and 1667 <= right['temperature'] <= 25000, right
+        assert abs(left['x'] - right['x']) > 1e-3 or abs(left['y'] - right['y']) > 1e-3, (left, right)
+        point = ask('channelmixerrgb_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and point['illuminant'] == 7, point
+
+        # Custom x/y edit without temperature updates temperature
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'illuminant': 7, 'x': left['x'], 'y': left['y']})['ok']
+        got = ask('get', modules={'channelmixerrgb@0': ['x', 'y', 'temperature']})['modules']['channelmixerrgb@0']['params']
+        assert abs(got['x'] - left['x']) < 1e-5 and abs(got['y'] - left['y']) < 1e-5, got
+        assert abs(got['temperature'] - left['temperature']) < 2.0, got
+
+        assert not ask('channelmixerrgb_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('channelmixerrgb_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'adaptation': 4})['ok']
+        assert not ask('channelmixerrgb_pick', **target, box=left_box, label='bypassed adaptation pick')['ok']
+        assert ask('set', op='channelmixerrgb', enabled=False, params={})['ok']
+        assert not ask('channelmixerrgb_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1346,6 +1380,7 @@ class Run:
         self.colorbalance_pick_cases()
         self.colorharmonizer_cases()
         self.graduatednd_cases()
+        self.channelmixerrgb_pick_cases()
         self.state('5 dated', [R('quit')])
 
 

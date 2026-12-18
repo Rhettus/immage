@@ -1950,3 +1950,41 @@ test('Color calibration profiles and validates a photographed chart', { skip: sk
   assert.ok(Math.abs(results[0].fit - results[1].fit) < 0.03, 'the fit agrees across source resolutions');
   assert.ok(Math.abs(results[0].checked - results[1].checked) < 0.03, 'validation agrees across source resolutions');
 });
+
+test('Color calibration custom illuminant LCh/xyY math and Color correction AB grid helpers', async () => {
+  const { xyYToLch, lchToXy, illuminantHueTrack, illuminantChromaTrack } =
+    await import('../app/src/channelmixerrgb.ts');
+  const { CC_MAX, CC_GRID, ccCells, nearestCCHandle, ccToSvg, svgToCC, clampCC, clampSaturation } =
+    await import('../app/src/colorcorrection.ts');
+
+  // Round-trip LCh <-> xyY across hues and chromas
+  for (const hue of [0, 45, 135, 225, 315]) {
+    for (const chroma of [15, 50, 90]) {
+      const [x, y] = lchToXy(hue, chroma);
+      const back = xyYToLch(x, y);
+      const hueDiff = Math.min(Math.abs(back.hue - hue), 360 - Math.abs(back.hue - hue));
+      assert.ok(hueDiff < 1e-4, `hue round-trip ${hue} -> ${back.hue}`);
+      assert.ok(Math.abs(back.chroma - chroma) < 1e-4, `chroma round-trip ${chroma} -> ${back.chroma}`);
+    }
+  }
+  const neutral = xyYToLch(...lchToXy(120, 0));
+  assert.ok(neutral.chroma < 1e-6);
+  assert.match(illuminantHueTrack(), /^linear-gradient\(to right, /);
+  assert.match(illuminantChromaTrack(120, 100), /^linear-gradient\(to right, /);
+
+  // Color correction 8x8 cells and shadow/highlight handle picking
+  const cells = ccCells(1);
+  assert.equal(cells.length, CC_GRID * CC_GRID);
+  assert.ok(cells.every((c) => /^rgb\(\d+,\d+,\d+\)$/.test(c)));
+  const handles = { loa: -15, lob: -10, hia: 15, hib: 10 };
+  assert.equal(nearestCCHandle(-14, -9, handles), 1);
+  assert.equal(nearestCCHandle(14, 9, handles), 2);
+  assert.equal(nearestCCHandle(0, 0, handles), 0);
+  const [sx, sy] = ccToSvg(-20, 20, 256, 5);
+  const [ba, bb] = svgToCC(sx, sy, 256, 5);
+  assert.ok(Math.abs(ba - (-20)) < 1e-6 && Math.abs(bb - 20) < 1e-6);
+  assert.equal(clampCC(100), CC_MAX);
+  assert.equal(clampCC(-100), -CC_MAX);
+  assert.equal(clampSaturation(10), 3);
+  assert.equal(clampSaturation(-10), -3);
+});

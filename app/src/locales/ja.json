@@ -7768,5 +7768,10 @@
   "stats.weeks.sub": "すべての年のすべての週。旅行も空白の期間もひと目で分かります。週をクリックするとその写真だけを表示します。",
   "stats.weeks.note": "撮影日で集計。1 週は 1 月 1 日から数えた 7 日間です。",
   "stats.weeks.desc": "週ごとの写真数。最も多いのは {week} で {photos}。",
-  "stats.weeks.aria": "{week}: {photos}"
+  "stats.weeks.aria": "{week}: {photos}",
+  "fields.colorcorrection.grid": "シャドウとハイライトの色補正グリッド",
+  "fields.colorcorrection.shadows": "シャドウの色",
+  "fields.colorcorrection.highlights": "ハイライトの色",
+  "fields.lowlight.graph": "暗所視の遷移カーブ",
+  "fields.lowlight.node": "暗所視の遷移ノード {index}"
 }

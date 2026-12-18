@@ -1117,6 +1117,10 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   const gboolean illuminant_edit = alone && !g_strcmp0(mod->op, "channelmixerrgb")
     && (!strcmp(alone, "illuminant") || !strcmp(alone, "illum_fluo") || !strcmp(alone, "illum_led")
         || !strcmp(alone, "temperature"));
+  const gboolean custom_xy_edit = !illuminant_edit && !g_strcmp0(mod->op, "channelmixerrgb")
+    && ((field && (!strcmp(field, "x") || !strcmp(field, "y")))
+        || (params && (json_object_has_member(params, "x") || json_object_has_member(params, "y"))
+            && !json_object_has_member(params, "temperature")));
   double illuminant_was = 0.0;
   if(illuminant_edit && !session_read_field(mod, "illuminant", FALSE, &illuminant_was, err))
   {
@@ -1151,6 +1155,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
     g_list_free(names);
   }
   if(illuminant_edit) wb_illuminant_changed(mod, alone, (int)illuminant_was);
+  if(custom_xy_edit) wb_illuminant_custom_changed(mod);
   g_list_free(members);
 
   if(has_enabled) mod->enabled = enabled;

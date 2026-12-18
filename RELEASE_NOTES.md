@@ -26,6 +26,14 @@ Improvements
   detect** to fit a harmony rule to the photo.
 - **Graduated density:** Drag the gradient line and rotation handles directly
   on the photo, and pick tint hue and saturation from the photo.
+- **Color calibration:** Adjust custom illuminant hue and chroma directly in
+  **CAT**, or pick an area on the photo to set the illuminant.
+- **Color correction:** Drag the shadow and highlight handles on the Lab a/b
+  grid, scroll to adjust saturation, or double-click a handle or the grid to
+  reset.
+- **Lowlight vision:** Drag the six-node transition curve to blend day and
+  night vision across tones, drag the bottom markers to reposition nodes along
+  the luminance axis, and scroll to resize the pull radius.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

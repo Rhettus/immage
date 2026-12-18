@@ -256,7 +256,7 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const b = layout.bands;
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
   const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
-  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...(layout.op === "colorharmonizer" ? ["anchor_hue", "custom_hue[0]", "custom_hue[1]", "custom_hue[2]", "custom_hue[3]"] : []), ...(layout.op === "graduatednd" ? ["offset"] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...(layout.op === "colorcorrection" ? ["hia", "hib", "loa", "lob"] : []), ...(layout.op === "lowlight" ? Array.from({ length: 6 }, (_, k) => [`transition_x[${k}]`, `transition_y[${k}]`]).flat() : []), ...(layout.op === "colorharmonizer" ? ["anchor_hue", "custom_hue[0]", "custom_hue[1]", "custom_hue[2]", "custom_hue[3]"] : []), ...(layout.op === "graduatednd" ? ["offset"] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
     ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
@@ -513,6 +513,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   applyFieldEdit({ [field]: hue }, false, `colorharmonizer-pick:${performance.now()}`)) : undefined}
                 onGraduatedndPick={i.op === "graduatednd" ? () => session!.graduatedndPick(i, (edit) =>
                   applyFieldEdit(edit, false, `graduatednd-pick:${performance.now()}`)) : undefined}
+                onChannelmixerrgbPick={i.op === "channelmixerrgb" ? () => session!.channelmixerrgbPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `channelmixerrgb-pick:${performance.now()}`)) : undefined}
                 onOpenChange={i.op === "graduatednd" ? (isOpen) => {
                   setActiveGraduatednd(isOpen ? i : null);
                   onGraduatedndActive?.(isOpen ? i : null);
@@ -701,6 +703,10 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         }) : undefined}
         onGraduatedndPick={i.op === "graduatednd" ? () => s.graduatedndPick(i, (edit) => {
           record?.([`mask:${mask}:${key}:graduatednd-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onChannelmixerrgbPick={i.op === "channelmixerrgb" ? () => s.channelmixerrgbPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:channelmixerrgb-pick`], layout.title);
           s.setFields(i.op, i.priority, edit, false);
         }) : undefined}
         onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null) : undefined}

@@ -7768,5 +7768,10 @@
   "stats.weeks.sub": "Cada semana de cada año. Los viajes destacan, y los huecos también. Haz clic en una semana para ver solo sus fotos.",
   "stats.weeks.note": "Por fecha de captura. Cada semana son siete días contados desde el 1 de enero.",
   "stats.weeks.desc": "Fotos por semana; la que más tiene es {week}, con {photos}.",
-  "stats.weeks.aria": "{week}: {photos}"
+  "stats.weeks.aria": "{week}: {photos}",
+  "fields.colorcorrection.grid": "Cuadrícula de corrección de color para sombras y luces",
+  "fields.colorcorrection.shadows": "Color de las sombras",
+  "fields.colorcorrection.highlights": "Color de las luces",
+  "fields.lowlight.graph": "Curva de transición de visión nocturna",
+  "fields.lowlight.node": "Nodo de transición de visión nocturna {index}"
 }

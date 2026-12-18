@@ -1544,6 +1544,13 @@ static gboolean _cmd_monochrome_pick(JsonObject *req, JsonBuilder *b, char **err
   return target && _read_picker_area(req, area, err) && masks_monochrome_pick(target, area, b, err);
 }
 
+static gboolean _cmd_channelmixerrgb_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "channelmixerrgb", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_channelmixerrgb_pick(target, area, b, err);
+}
+
 static gboolean _cmd_colorharmonizer_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "colorharmonizer", err);
@@ -1925,6 +1932,7 @@ static const eng_cmd_t _commands[] =
   { "colorharmonizer_auto", _cmd_colorharmonizer_auto, _CMD_NEEDS_OPEN },
   { "graduatednd_pick", _cmd_graduatednd_pick, _CMD_NEEDS_OPEN },
   { "graduatednd_points", _cmd_graduatednd_points, _CMD_NEEDS_OPEN },
+  { "channelmixerrgb_pick", _cmd_channelmixerrgb_pick, _CMD_NEEDS_OPEN },
   { "monochrome_pick", _cmd_monochrome_pick, _CMD_NEEDS_OPEN },
   { "profilegamma_auto", _cmd_profilegamma_auto, _CMD_NEEDS_OPEN },
   { "profilegamma_pick", _cmd_profilegamma_pick, _CMD_NEEDS_OPEN },

@@ -7768,5 +7768,10 @@
   "stats.weeks.sub": "Every week of every year. Trips stand out, and so do the gaps. Click a week to see only its photos.",
   "stats.weeks.note": "By capture date. Each week is seven days counted from 1 January.",
   "stats.weeks.desc": "Photos by week; the busiest is {week} with {photos}.",
-  "stats.weeks.aria": "{week}: {photos}"
+  "stats.weeks.aria": "{week}: {photos}",
+  "fields.colorcorrection.grid": "Shadow and highlight color correction grid",
+  "fields.colorcorrection.shadows": "Shadows color",
+  "fields.colorcorrection.highlights": "Highlights color",
+  "fields.lowlight.graph": "Lowlight vision transition curve",
+  "fields.lowlight.node": "Lowlight transition node {index}"
 }

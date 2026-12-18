@@ -7768,5 +7768,10 @@
   "stats.weeks.sub": "Chaque semaine de chaque année. Les voyages ressortent, les pauses aussi. Cliquez sur une semaine pour ne voir que ses photos.",
   "stats.weeks.note": "Par date de prise de vue. Chaque semaine compte sept jours à partir du 1er janvier.",
   "stats.weeks.desc": "Photos par semaine ; la plus active est {week} avec {photos}.",
-  "stats.weeks.aria": "{week} : {photos}"
+  "stats.weeks.aria": "{week} : {photos}",
+  "fields.colorcorrection.grid": "Grille de correction colorimétrique des ombres et hautes lumières",
+  "fields.colorcorrection.shadows": "Couleur des ombres",
+  "fields.colorcorrection.highlights": "Couleur des hautes lumières",
+  "fields.lowlight.graph": "Courbe de transition de vision nocturne",
+  "fields.lowlight.node": "Nœud de transition nocturne {index}"
 }

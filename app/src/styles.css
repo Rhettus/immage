@@ -3523,6 +3523,19 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .bands-area .bands-range { fill: rgba(179, 179, 179, 0.6); stroke: none; }
 .bands-area .bands-focus { fill: none; stroke: rgba(230, 230, 230, 0.5); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .bands-area .bands-label { fill: #1a1a1a; font-size: 10px; font-weight: bold; pointer-events: none; }
+.bands-area.lowlight-area { aspect-ratio: 260 / 134; }
+.bands-area .lowlight-triangle { fill: none; stroke: #999; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bands-area .lowlight-triangle.active { fill: #999; }
+.bands-area .bands-knot.lowlight-knot-active { fill: #b3b3b3; }
+.bands-area .bands-knot:focus-visible { outline: none; stroke: var(--focus, var(--accent)); stroke-width: 2.5; }
+.cc-grid { width: 100%; max-width: 256px; margin: 6px auto; touch-action: none; user-select: none; }
+.cc-grid .cc-svg { display: block; width: 100%; cursor: crosshair; }
+.cc-grid .cc-frame { fill: #333; }
+.cc-grid .cc-line { stroke: #999; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.cc-grid .cc-handle { stroke-width: 1.25; vector-effect: non-scaling-stroke; cursor: grab; }
+.cc-grid .cc-handle-lo { fill: #1a1a1a; stroke: #b3b3b3; }
+.cc-grid .cc-handle-hi { fill: #e6e6e6; stroke: #1a1a1a; }
+.cc-grid .cc-handle:focus-visible { outline: none; stroke: var(--focus, var(--accent)); stroke-width: 3; }
 .advanced-empty { margin: 4px 16px 8px; color: var(--muted, #8a8a8a); font-size: var(--fs-small); }
 
 /* Advanced mode's module cards: a header row (switch, name, reset) over the

@@ -5445,6 +5445,48 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
   return TRUE;
 }
 
+gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color calibration module");
+    return FALSE;
+  }
+  double adapt = 0.0;
+  if(!session_read_field(target, "adaptation", FALSE, &adapt, err)) return FALSE;
+  if((int)adapt == 4)
+  {
+    *err = g_strdup("CAT picker requires an active chromatic adaptation method");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color calibration picker could not read the working profile");
+    return FALSE;
+  }
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color calibration picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t XYZ = { 0.f };
+  dot_product(pick[DT_PICK_MEAN], profile->matrix_in, XYZ);
+  double x = 0.0, y = 0.0, temp = 0.0;
+  if(!wb_channelmixerrgb_pick_xyz(target, XYZ, &x, &y, &temp, err)) return FALSE;
+  json_builder_set_member_name(b, "illuminant");
+  json_builder_add_int_value(b, 7);
+  masks_add_num(b, "x", x);
+  masks_add_num(b, "y", y);
+  masks_add_num(b, "temperature", temp);
+  return TRUE;
+}
+
 // Lightroom's Upright: rotate and perspective's rotation and lens shifts
 // that make the photo's lines level and plumb (upright.c). mode is
 // "level", "vertical", "full", "auto" or "guided"; guided fits `guides`,

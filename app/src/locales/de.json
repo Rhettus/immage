@@ -7768,5 +7768,10 @@
   "stats.weeks.sub": "Jede Woche jedes Jahres. Reisen fallen auf, Lücken auch. Klicken Sie auf eine Woche, um nur ihre Fotos zu sehen.",
   "stats.weeks.note": "Nach Aufnahmedatum. Jede Woche hat sieben Tage, gezählt ab dem 1. Januar.",
   "stats.weeks.desc": "Fotos nach Woche; am meisten {week} mit {photos}.",
-  "stats.weeks.aria": "{week}: {photos}"
+  "stats.weeks.aria": "{week}: {photos}",
+  "fields.colorcorrection.grid": "Farbkorrektur-Raster für Tiefen und Lichter",
+  "fields.colorcorrection.shadows": "Tiefenfarbe",
+  "fields.colorcorrection.highlights": "Lichterfarbe",
+  "fields.lowlight.graph": "Übergangskurve für Nachtsicht",
+  "fields.lowlight.node": "Nachtsicht-Übergangspunkt {index}"
 }
