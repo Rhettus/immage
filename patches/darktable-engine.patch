@@ -2499,3 +2499,151 @@ index d202766821..fe709a1cd7 100644
  void commit_params(dt_iop_module_t *self, dt_iop_params_t *p1, dt_dev_pixelpipe_t *pipe,
                     dt_dev_pixelpipe_iop_t *piece)
  {
+diff --git a/src/iop/colorzones.c b/src/iop/colorzones.c
+index f13722ad47..7b8192f036 100644
+--- a/src/iop/colorzones.c
++++ b/src/iop/colorzones.c
+@@ -130,8 +130,20 @@ typedef struct dt_iop_colorzones_data_t
+   dt_iop_colorzones_channel_t channel;
+   float lut[3][DT_IOP_COLORZONES_LUT_RES];
+   int mode;
++  int immage_display_channel;
+ } dt_iop_colorzones_data_t;
+ 
++// Set only on Immage's CPU diagnostic follower (-1 disables).
++#pragma GCC visibility push(default)
++void immage_colorzones_display_mask(dt_dev_pixelpipe_iop_t *piece, int channel);
++#pragma GCC visibility pop
++
++void immage_colorzones_display_mask(dt_dev_pixelpipe_iop_t *piece, int channel)
++{
++  dt_iop_colorzones_data_t *d = piece->data;
++  d->immage_display_channel = channel;
++}
++
+ typedef struct dt_iop_colorzones_global_data_t
+ {
+   int kernel_colorzones;
+@@ -445,9 +457,15 @@ void process_display(dt_iop_module_t *self,
+   const int ch = piece->colors;
+   const float normalize_C = 1.f / (128.0f * M_SQRT2_F);
+ 
+-  dt_iop_gui_enter_critical_section(self);
+-  const dt_iop_colorzones_channel_t display_channel = g->channel;
+-  dt_iop_gui_leave_critical_section(self);
++  dt_iop_colorzones_channel_t display_channel = DT_IOP_COLORZONES_L;
++  if(d->immage_display_channel >= 0)
++    display_channel = (dt_iop_colorzones_channel_t)d->immage_display_channel;
++  else if(g)
++  {
++    dt_iop_gui_enter_critical_section(self);
++    display_channel = g->channel;
++    dt_iop_gui_leave_critical_section(self);
++  }
+ 
+   dt_iop_image_copy_by_size(ovoid, ivoid, roi_out->width, roi_out->height, ch);
+ 
+@@ -589,8 +607,8 @@ void process(dt_iop_module_t *self,
+   dt_iop_colorzones_data_t *d = piece->data;
+   dt_iop_colorzones_gui_data_t *g = self->gui_data;
+ 
+-  gboolean show_display = FALSE;
+-  if(self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe) && dt_iop_has_focus(self))
++  gboolean show_display = d->immage_display_channel >= 0;
++  if(!show_display && self->dev->gui_attached && g && dt_pipe_is_full(piece->pipe) && dt_iop_has_focus(self))
+   {
+     dt_iop_gui_enter_critical_section(self);
+     show_display = g->display_mask;
+@@ -2956,6 +2974,7 @@ void init_pipe(dt_iop_module_t *self,
+   }
+   d->channel = (dt_iop_colorzones_channel_t)default_params->channel;
+   d->mode = default_params->mode;
++  d->immage_display_channel = -1;
+ }
+ 
+ void cleanup_pipe(dt_iop_module_t *self,
+diff --git a/src/iop/satcurvergb.c b/src/iop/satcurvergb.c
+index a932d590ba..5dc8b24cc4 100644
+--- a/src/iop/satcurvergb.c
++++ b/src/iop/satcurvergb.c
+@@ -115,6 +115,7 @@ typedef struct dt_iop_satcurve_data_t
+   float gf_protect_from;
+   float gf_protect_to;
+   float noise_protection;
++  gboolean immage_display_mask;
+ } dt_iop_satcurve_data_t;
+ 
+ typedef struct dt_iop_satcurve_gui_channel_t
+@@ -795,8 +796,8 @@ void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+     _update_sat_histogram(self, d, inputmatrix_trans, in, npixels);
+ 
+   // Display a grayscale preview of the normalized saturation mask.
+-  gboolean mask_display = FALSE;
+-  if(self->dev->gui_attached && dt_pipe_is_full(piece->pipe) && g)
++  gboolean mask_display = d->immage_display_mask;
++  if(!mask_display && self->dev->gui_attached && dt_pipe_is_full(piece->pipe) && g)
+   {
+     dt_iop_gui_enter_critical_section(self);
+     mask_display = g->mask_display;
+@@ -1379,6 +1380,61 @@ static void build_gamut_lut(dt_iop_satcurve_data_t *d,
+   }
+ }
+ 
++// Set only on Immage's CPU diagnostic follower / saturation picker.
++#pragma GCC visibility push(default)
++void immage_satcurvergb_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display);
++gboolean immage_satcurvergb_pick(const dt_iop_module_t *self,
++                                 const dt_dev_pixelpipe_iop_t *piece,
++                                 const dt_iop_order_iccprofile_info_t *work_profile,
++                                 const float mean_rgb[4],
++                                 const float min_rgb[4],
++                                 const float max_rgb[4],
++                                 float out_s[3]);
++#pragma GCC visibility pop
++
++void immage_satcurvergb_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display)
++{
++  dt_iop_satcurve_data_t *d = piece->data;
++  d->immage_display_mask = display;
++}
++
++gboolean immage_satcurvergb_pick(const dt_iop_module_t *self,
++                                 const dt_dev_pixelpipe_iop_t *piece,
++                                 const dt_iop_order_iccprofile_info_t *work_profile,
++                                 const float mean_rgb[4],
++                                 const float min_rgb[4],
++                                 const float max_rgb[4],
++                                 float out_s[3])
++{
++  if(!self || !work_profile) return FALSE;
++  const dt_iop_satcurve_formula_t formula = ((const dt_iop_satcurve_params_t *)self->params)->formula;
++  dt_colormatrix_t inputmatrix = {{0.0f}};
++  dt_colormatrix_t inputmatrix_trans;
++  dt_colormatrix_mul(inputmatrix, XYZ_D50_to_D65_CAT16, work_profile->matrix_in);
++  dt_colormatrix_transpose(inputmatrix_trans, inputmatrix);
++
++  float temp_lut[LUT_ELEM];
++  const float *gamut_lut = NULL;
++  if(piece && piece->data)
++  {
++    const dt_iop_satcurve_data_t *d = piece->data;
++    if(d->lut_inited && d->gamut_lut && d->formula == formula && d->work_profile == work_profile)
++      gamut_lut = d->gamut_lut;
++  }
++  if(!gamut_lut)
++  {
++    dt_iop_satcurve_data_t tmp = { .formula = formula, .gamut_lut = temp_lut };
++    build_gamut_lut(&tmp, work_profile);
++    gamut_lut = temp_lut;
++  }
++
++  const float L_white = Y_to_dt_UCS_L_star(1.f);
++  out_s[0] = pixel_s_in_norm(formula, mean_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
++  out_s[1] = pixel_s_in_norm(formula, min_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
++  out_s[2] = pixel_s_in_norm(formula, max_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
++  return TRUE;
++}
++
+ // Synchronizes a dt_draw_curve_t (identified by its curve/curve_type/
+ // curve_num_nodes triple) with the given channel params, then recomputes
+ // its sampled values into out_values (length res). If the curve topology

@@ -1,6 +1,8 @@
 {
   "fields.filmic.previewFailed": "Die Maske für die Spitzlichtrekonstruktion konnte nicht angezeigt werden.",
   "fields.toneequal.previewFailed": "Die Belichtungsmaske konnte nicht angezeigt werden.",
+  "fields.colorZones.previewFailed": "Die Auswahlmaske der Farbzonen konnte nicht angezeigt werden.",
+  "fields.satcurve.previewFailed": "Die Sättigungsmaske konnte nicht angezeigt werden.",
   "fields.retouch.original": "Originalbild",
   "fields.retouch.shapeNumber": "Form {number}",
   "fields.retouch.inactiveScale": "Ebene {scale} (inaktiv)",

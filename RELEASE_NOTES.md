@@ -44,6 +44,13 @@ Improvements
   **Tone curve** and **RGB curve** graphs, and build an **RGB curve** from a
   selected photo area (flat, positive with Ctrl+drag, or negative with
   Shift+drag).
+- **Watermark, Color zones & Saturation curve:** Pick a color from the photo
+  in **Watermark**. In **Color zones**, sample photo LCh values onto the
+  curve graph, drag **Edit by area** with a scroll-adjustable brush radius, and
+  preview the active page's **Display selection** mask. In **Saturation
+  curve**, pick saturation values onto the graph, preview the saturation
+  mask, and adjust guided-filter **Protect near-neutrals** and **Protection
+  transition width** sliders.
 - **Tone equalizer:** Drag the curve in the **Advanced** tab to lighten or
   darken a range of tones. **Curve smoothing** adjusts the transition into
   neighboring tones. Use **Auto mask exposure** and **Auto mask contrast**

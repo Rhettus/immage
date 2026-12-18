@@ -4,9 +4,16 @@
 // Lightroom's point curve: click to add a point, drag to move it between its
 // neighbors, double-click or drag it off the graph to remove it. the end
 // points stay but may move
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_NODES, monotone, type Point } from "./tonecurve";
 import { histogramPath, type Histogram } from "./histogram";
+import { wheelRadius } from "./bands";
+
+export type CurveAreaEdit = {
+  radius: number;
+  onRadiusChange: (r: number) => void;
+  apply: (points: Point[], mx: number, my: number, radius: number) => Point[];
+};
 
 const W = 260, H = 260, R = 5;
 const GAP = 0.01; // the least x distance between neighbors
@@ -25,11 +32,12 @@ export function CurveMarkView({ mark: { x, y }, W, H }: { mark: CurveMark; W: nu
 }
 
 export function PointCurve({ points, disabled, histogram, channel = null, draw = monotone, mark = null, pickedRange = null,
-                             guide = "identity", label, edit = "pinned", minNodes = 2, keepEnds = false, gap = GAP,
+                             areaEdit = null, guide = "identity", label, edit = "pinned", minNodes = 2, keepEnds = false, gap = GAP,
                              onChange }: {
   points: Point[]; disabled: boolean; histogram: Histogram | null;
   mark?: CurveMark | null;                        // the photo under the pointer, on the curve
   pickedRange?: [number, number, number] | null;  // sampled [mean, min, max] on x (0..1)
+  areaEdit?: CurveAreaEdit | null;                // edit-by-area brush (colorzones.c)
   channel?: 0 | 1 | 2 | null;                     // whose histogram, and the curve's color
   draw?: (p: Point[]) => (x: number) => number;   // the curve as it will be applied
   // the curve that changes nothing: the diagonal, or a factor curve's line at 0.5
@@ -48,6 +56,22 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
   const hist = histogramPath(histogram, W, H, channel);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<number | null>(null);
+  const areaDrag = useRef(false);
+  const [hover, setHover] = useState<Point | null>(null);
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  wheel.current = (e) => {
+    if (!areaEdit || disabled) return;
+    const dy = Math.sign(e.deltaY);
+    if (!dy) return;
+    e.preventDefault();
+    areaEdit.onRadiusChange(wheelRadius(areaEdit.radius, dy, points.length));
+  };
+  useEffect(() => {
+    const el = svg.current;
+    const onWheel = (e: WheelEvent) => wheel.current(e);
+    el?.addEventListener("wheel", onWheel, { passive: false });
+    return () => el?.removeEventListener("wheel", onWheel);
+  }, []);
 
   const at = (e: React.MouseEvent): Point => {
     const r = svg.current!.getBoundingClientRect();
@@ -90,6 +114,14 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
          onPointerDown={(e) => {
            if (disabled) return;
            const p = at(e);
+           if (areaEdit && !e.ctrlKey && !e.metaKey && e.button === 0) {
+             const mx = Math.min(1, Math.max(0, p[0])), my = Math.min(1, Math.max(0, p[1]));
+             areaDrag.current = true;
+             setHover([mx, my]);
+             svg.current!.setPointerCapture(e.pointerId);
+             onChange(areaEdit.apply(points, mx, my, areaEdit.radius));
+             return;
+           }
            let k = nearest(p);
            if (k < 0) {
              if (points.length >= MAX_NODES) return;
@@ -109,9 +141,17 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
            svg.current!.setPointerCapture(e.pointerId);
          }}
          onPointerMove={(e) => {
+           const p = at(e);
+           if (areaEdit && !disabled) {
+             const mx = Math.min(1, Math.max(0, p[0])), my = Math.min(1, Math.max(0, p[1]));
+             setHover([mx, my]);
+             if (areaDrag.current) {
+               onChange(areaEdit.apply(points, mx, my, areaEdit.radius));
+               return;
+             }
+           }
            const k = drag.current;
            if (k === null) return;
-           const p = at(e);
            const inner = removable(k);
            // dragged well off the graph: an inner point goes
            if (inner && (p[1] < -0.15 || p[1] > 1.15)) {
@@ -123,8 +163,11 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
            next[k] = clampAt(next, k, p);
            onChange(next);
          }}
-         onPointerUp={() => { drag.current = null; }}
+         onPointerUp={() => { drag.current = null; areaDrag.current = false; }}
+         onPointerCancel={() => { drag.current = null; areaDrag.current = false; }}
+         onPointerLeave={() => { if (!areaDrag.current) setHover(null); }}
          onDoubleClick={(e) => {
+           if (areaEdit) return;
            const k = nearest(at(e));
            if (removable(k)) onChange(points.filter((_, i) => i !== k));
          }}>
@@ -147,6 +190,20 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
         );
       })()}
       <path d={d} className={`line${channel === null ? "" : ` ch${channel}`}`} />
+      {areaEdit && !disabled && hover && (() => {
+        const fHi = draw(areaEdit.apply(points, hover[0], 1, areaEdit.radius));
+        const fLo = draw(areaEdit.apply(points, hover[0], 0, areaEdit.radius));
+        const xs = Array.from({ length: 101 }, (_, i) => i / 100);
+        const top = xs.map((x, i) => `${i ? "L" : "M"}${(x * W).toFixed(1)},${((1 - Math.min(1, Math.max(0, fHi(x)))) * H).toFixed(1)}`).join(" ");
+        const bot = [...xs].reverse().map((x) => `L${(x * W).toFixed(1)},${((1 - Math.min(1, Math.max(0, fLo(x)))) * H).toFixed(1)}`).join(" ");
+        const cy = (1 - Math.min(1, Math.max(0, f(hover[0])))) * H;
+        return (
+          <g data-area-brush="" pointerEvents="none">
+            <path d={`${top} ${bot} Z`} fill="var(--text)" opacity={0.16} />
+            <circle cx={hover[0] * W} cy={cy} r={areaEdit.radius * W} fill="none" stroke="var(--text)" strokeWidth={1.2} opacity={0.55} />
+          </g>
+        );
+      })()}
       {mark && <CurveMarkView mark={mark} W={W} H={H} />}
       {points.map(([x, y], k) => (
         <circle

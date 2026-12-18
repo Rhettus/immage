@@ -716,13 +716,12 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // satcurvergb.c gui_init and gui_changed: the formula combobox, then the
-    // collapsible "guided filter" section. gui_changed only greys the section
-    // out (not hidden): it needs the darktable UCS formula, and its sliders
-    // also need use_guided_filter. the saturation and brilliance curves are
-    // ModuleGraph (Simple's SaturationCurve). left out: gf_protect_from and
-    // gf_protect_to (darktable shows them as the computed "protect
-    // near-neutrals" center and "protection transition width" sliders, not
-    // params), and the picker and mask display buttons
+    // collapsible "guided filter" section. gui_changed disables the guided filter
+    // section when not using darktable UCS or when use_guided_filter is off.
+    // The saturation and brilliance curves are ModuleGraph (SaturationCurve),
+    // with a photo saturation picker and saturation mask preview. Derived
+    // protect center and transition width sliders map to gf_protect_from and
+    // gf_protect_to when use_guided_filter is enabled.
     op: "satcurvergb", group: "hsl", title: "Saturation curve", graph: "satcurve",
     fields: [
       { path: "formula", label: "Saturation formula" },
@@ -754,10 +753,11 @@ export const LAYOUTS: ModuleLayout[] = [
     // colorzones.c gui_init: the three from_params widgets under the graph
     // (select by, process mode, mix); gui_changed hides nothing. the graph is
     // ModuleGraph's ColorZonesCurve: the lightness, chroma and hue pages,
-    // node add, drag and remove, and the interpolation combobox editing
-    // curve_type of the shown page. splines_version (no widget) is kept as
-    // read. left out: the pickers, edit by area and display selection (not
-    // params). enum value 3 of channel has no description and is not offered
+    // node add, drag and remove, edit by area, photo LCh sample picker,
+    // selection mask preview, and the interpolation combobox editing curve_type
+    // of the shown page. splines_version (no widget) is kept as read.
+    // left out: create curve from area picker. enum value 3 of channel has no
+    // description and is not offered
     op: "colorzones", group: "hsl", title: "Color zones", graph: "colorzones",
     fields: [
       { path: "channel", label: "Select by", options: [0, 1, 2] },
@@ -1394,8 +1394,7 @@ export const LAYOUTS: ModuleLayout[] = [
     // "placement" section (rotate, scale, scale on, 3x3 alignment grid, offsets); the two
     // advanced scale combos only show for scale_base "advanced options" (gui_changed)
     // rotate displays negated (factor -1); scale has a soft max of 100
-    // the color button is an rgb field, without the image picker beside it (needs the color
-    // picker)
+    // the color button is an rgb field with a photo color picker beside it
     // the marker menu and its refresh button are the engine's field `wm_marker` over
     // filename (files.c)
     // the alignment grid (ModuleAlign) sits after the scale combos, before the offsets

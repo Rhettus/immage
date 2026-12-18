@@ -1,6 +1,8 @@
 {
   "fields.filmic.previewFailed": "Could not display the highlight reconstruction mask.",
   "fields.toneequal.previewFailed": "Could not display the exposure mask.",
+  "fields.colorZones.previewFailed": "Could not display the color zones selection mask.",
+  "fields.satcurve.previewFailed": "Could not display the saturation mask.",
   "fields.retouch.original": "Original image",
   "fields.retouch.shapeNumber": "Shape {number}",
   "fields.retouch.inactiveScale": "Scale {scale} (inactive)",

@@ -2160,3 +2160,116 @@ test('Framing, Tone curve and RGB curve photo pickers in engine', { skip: skip |
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('Color zones edit-by-area and Saturation curve guided-filter protection math', async () => {
+  const { czEditByArea, CZ_DEFAULT_RADIUS } = await import('../app/src/colorzones.ts');
+  const { satProtectFromTo, satProtectToFromTo } = await import('../app/src/manifest.ts');
+
+  // czEditByArea pulls nodes by Gaussian weight around mouseX toward mouseY
+  const pts = [[0.125, 0.5], [0.5, 0.5], [0.875, 0.5]];
+  const pulled = czEditByArea(pts, false, true, 0.5, 0.9, CZ_DEFAULT_RADIUS);
+  assert.ok(Math.abs(pulled[1][1] - 0.9) < 1e-9);
+  assert.ok(pulled[0][1] > 0.5 && pulled[0][1] < 0.52);
+  assert.ok(Math.abs(pulled[0][1] - pulled[2][1]) < 1e-9);
+
+  // V1 periodic seam pulls endpoints together using nearest periodic distance
+  const v1 = czEditByArea([[0, 0.5], [0.5, 0.5], [1, 0.5]], true, true, 0.02, 0.8, 0.15);
+  assert.ok(Math.abs(v1[0][1] - v1[2][1]) < 1e-9 && v1[0][1] > 0.7);
+
+  // Saturation curve center/width <-> from/to
+  assert.deepEqual(satProtectFromTo(0, 0), { center: 0, width: 0 });
+  assert.deepEqual(satProtectToFromTo(0.25, 0.2), { gf_protect_from: 0.15, gf_protect_to: 0.35 });
+  const rt = satProtectFromTo(0.15, 0.35);
+  assert.ok(Math.abs(rt.center - 0.25) < 1e-9 && Math.abs(rt.width - 0.2) < 1e-9);
+  // Clamps to [0, 0.5] and keeps from <= to
+  assert.deepEqual(satProtectToFromTo(0.05, 0.3), { gf_protect_from: 0, gf_protect_to: 0.2 });
+  const hi = satProtectToFromTo(0.45, 0.3);
+  assert.ok(Math.abs(hi.gf_protect_from - 0.3) < 1e-9 && hi.gf_protect_to === 0.5);
+});
+
+test('Watermark, Color zones and Saturation curve pickers and masks in engine', { skip: skip || false }, async () => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-wcs-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const opened = await e.call({ cmd: 'open', path: photo });
+    const imgid = opened.imgid;
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+
+    // Watermark (watermark)
+    const wm = insts.find((i) => i.op === 'watermark' && i.priority === 0);
+    assert.ok(wm, 'watermark instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'watermark_pick', imgid, priority: wm.priority, name: wm.name, box: [0.5, 0.5, 0.5, 0.5] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'watermark', priority: wm.priority, enabled: true, params: {} });
+    const wmPick = await e.call({
+      cmd: 'watermark_pick', imgid, priority: wm.priority, name: wm.name, box: [0.25, 0.3, 0.25, 0.3],
+    });
+    for (const c of ['r', 'g', 'b']) {
+      assert.ok(Number.isFinite(wmPick[c]) && wmPick[c] >= 0 && wmPick[c] <= 1, `watermark ${c}=${wmPick[c]}`);
+    }
+    await e.call({ cmd: 'set', op: 'watermark', priority: wm.priority, enabled: false, params: {} });
+
+    // Color zones (colorzones)
+    const cz = insts.find((i) => i.op === 'colorzones' && i.priority === 0);
+    assert.ok(cz, 'colorzones instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'colorzones_pick', imgid, priority: cz.priority, name: cz.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({
+      cmd: 'set', op: 'colorzones', priority: cz.priority, enabled: true,
+      params: { 'curve[2][0].y': 0.8, 'curve[0][0].y': 0.65 },
+    });
+    const czPick = await e.call({
+      cmd: 'colorzones_pick', imgid, priority: cz.priority, name: cz.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(czPick.min[ch] >= 0 && czPick.min[ch] <= czPick.mean[ch] + 1e-6 && czPick.mean[ch] <= czPick.max[ch] + 1e-6 && czPick.max[ch] <= 1,
+        `colorzones ch=${ch}: ${JSON.stringify(czPick)}`);
+    }
+    const czFrame = join(work, 'cz-normal.ppm');
+    const czMaskFrame = join(work, 'cz-mask.ppm');
+    await e.call({ cmd: 'render', width: 64, height: 48, draft: true, out: czFrame });
+    await e.call({
+      cmd: 'render', width: 64, height: 48, draft: true, out: czMaskFrame,
+      colorzones_mask: { imgid, priority: cz.priority, name: cz.name, mode: 2 },
+    });
+    assert.notDeepEqual(readFileSync(czFrame), readFileSync(czMaskFrame), 'colorzones mask preview differs from normal render');
+    await e.call({ cmd: 'set', op: 'colorzones', priority: cz.priority, enabled: false, params: {} });
+
+    // Saturation curve (satcurvergb)
+    const sc = insts.find((i) => i.op === 'satcurvergb' && i.priority === 0);
+    assert.ok(sc, 'satcurvergb instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'satcurvergb_pick', imgid, priority: sc.priority, name: sc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    for (const formula of [1, 0]) {
+      await e.call({
+        cmd: 'set', op: 'satcurvergb', priority: sc.priority, enabled: true,
+        params: { formula, use_guided_filter: formula === 1 ? 1 : 0, gf_protect_from: 0.05, gf_protect_to: 0.25 },
+      });
+      const scPick = await e.call({
+        cmd: 'satcurvergb_pick', imgid, priority: sc.priority, name: sc.name, box: [0.15, 0.15, 0.85, 0.85],
+      });
+      assert.ok(scPick.min >= 0 && scPick.min <= scPick.max && scPick.max <= 1 && scPick.mean >= 0 && scPick.mean <= 1,
+        `satcurvergb formula=${formula}: ${JSON.stringify(scPick)}`);
+    }
+    const scFrame = join(work, 'sc-normal.ppm');
+    const scMaskFrame = join(work, 'sc-mask.ppm');
+    await e.call({ cmd: 'render', width: 64, height: 48, draft: true, out: scFrame });
+    await e.call({
+      cmd: 'render', width: 64, height: 48, draft: true, out: scMaskFrame,
+      satcurvergb_mask: { imgid, priority: sc.priority, name: sc.name },
+    });
+    assert.notDeepEqual(readFileSync(scFrame), readFileSync(scMaskFrame), 'satcurvergb mask preview differs from normal render');
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});

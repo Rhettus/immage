@@ -886,12 +886,18 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? json_object_get_object_member(req, "color_balance_mask") : NULL;
   JsonObject *filmic_mask = json_object_has_member(req, "filmic_mask")
     ? json_object_get_object_member(req, "filmic_mask") : NULL;
-  if((filmic_mask != NULL) + (wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL) + (balance_mask != NULL) > 1)
+  JsonObject *colorzones_mask = json_object_has_member(req, "colorzones_mask")
+    ? json_object_get_object_member(req, "colorzones_mask") : NULL;
+  JsonObject *satcurve_mask = json_object_has_member(req, "satcurvergb_mask")
+    ? json_object_get_object_member(req, "satcurvergb_mask") : NULL;
+  if((filmic_mask != NULL) + (wavelet != NULL) + (tone_mask != NULL) + (color_mask != NULL)
+     + (balance_mask != NULL) + (colorzones_mask != NULL) + (satcurve_mask != NULL) > 1)
   {
     *err = g_strdup("select one render diagnostic");
     return FALSE;
   }
-  const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask;
+  const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask
+    || colorzones_mask || satcurve_mask;
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -904,17 +910,45 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   int wavelet_scale = 0;
   dt_dev_pixelpipe_iop_t *tone_piece = NULL;
   void (*display_tone_mask)(dt_dev_pixelpipe_iop_t *, gboolean) = NULL;
-  if(tone_mask || filmic_mask)
+  if(tone_mask || filmic_mask || satcurve_mask)
   {
-    dt_iop_module_t *m = _auto_target(filmic_mask ? filmic_mask : tone_mask, filmic_mask ? "filmicrgb" : "toneequal", err);
+    JsonObject *target_obj = filmic_mask ? filmic_mask : satcurve_mask ? satcurve_mask : tone_mask;
+    const char *op_name = filmic_mask ? "filmicrgb" : satcurve_mask ? "satcurvergb" : "toneequal";
+    const char *sym_name = filmic_mask ? "immage_filmic_display_mask"
+      : satcurve_mask ? "immage_satcurvergb_display_mask" : "immage_toneequal_display_mask";
+    dt_iop_module_t *m = _auto_target(target_obj, op_name, err);
     if(!m) return FALSE;
     tone_piece = session_piece(pipe, m);
     if(!tone_piece || !tone_piece->enabled || !m->so->module
-       || !g_module_symbol(m->so->module, filmic_mask ? "immage_filmic_display_mask" : "immage_toneequal_display_mask", (gpointer *)&display_tone_mask))
+       || !g_module_symbol(m->so->module, sym_name, (gpointer *)&display_tone_mask))
     {
       *err = g_strdup("module mask preview is unavailable");
       return FALSE;
     }
+  }
+  dt_dev_pixelpipe_iop_t *colorzones_piece = NULL;
+  void (*display_colorzones_mask)(dt_dev_pixelpipe_iop_t *, int) = NULL;
+  int colorzones_channel = -1;
+  if(colorzones_mask)
+  {
+    const gint64 ch = json_object_has_member(colorzones_mask, "channel")
+      ? json_object_get_int_member_with_default(colorzones_mask, "channel", -1)
+      : json_object_get_int_member_with_default(colorzones_mask, "mode", -1);
+    if(ch < 0 || ch > 2)
+    {
+      *err = g_strdup("invalid Color zones mask channel");
+      return FALSE;
+    }
+    dt_iop_module_t *m = _auto_target(colorzones_mask, "colorzones", err);
+    if(!m) return FALSE;
+    colorzones_piece = session_piece(pipe, m);
+    if(!colorzones_piece || !colorzones_piece->enabled || !m->so->module
+       || !g_module_symbol(m->so->module, "immage_colorzones_display_mask", (gpointer *)&display_colorzones_mask))
+    {
+      *err = g_strdup("Color zones mask preview is unavailable");
+      return FALSE;
+    }
+    colorzones_channel = (int)ch;
   }
   dt_dev_pixelpipe_iop_t *color_piece = NULL;
   void (*display_color_mask)(dt_dev_pixelpipe_iop_t *, int) = NULL;
@@ -1023,7 +1057,8 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   for(GList *n = skip ? pipe->nodes : NULL; n; n = g_list_next(n))
   {
     dt_dev_pixelpipe_iop_t *piece = n->data;
-    if(!piece->enabled || piece == wavelet_piece || piece == tone_piece || piece == balance_piece) continue;
+    if(!piece->enabled || piece == wavelet_piece || piece == tone_piece
+       || piece == color_piece || piece == balance_piece || piece == colorzones_piece) continue;
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
@@ -1066,8 +1101,18 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     dt_dev_pixelpipe_cache_flush(pipe);
     tone_hash = tone_piece->hash;
-    tone_piece->hash = dt_hash(tone_hash, "tone_mask", 9);
+    const char *tag = satcurve_mask ? "satcurvergb_mask" : filmic_mask ? "filmic_mask" : "tone_mask";
+    tone_piece->hash = dt_hash(tone_hash, tag, strlen(tag));
     display_tone_mask(tone_piece, TRUE);
+  }
+  dt_hash_t colorzones_hash = DT_INVALID_HASH;
+  if(colorzones_piece)
+  {
+    dt_dev_pixelpipe_cache_flush(pipe);
+    colorzones_hash = colorzones_piece->hash;
+    colorzones_piece->hash = dt_hash(dt_hash(colorzones_hash, "colorzones_mask", 15),
+                                     &colorzones_channel, sizeof(colorzones_channel));
+    display_colorzones_mask(colorzones_piece, colorzones_channel);
   }
   dt_hash_t color_hash = DT_INVALID_HASH;
   if(color_piece)
@@ -1106,6 +1151,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   {
     display_tone_mask(tone_piece, FALSE);
     tone_piece->hash = tone_hash;
+    pipe->mask_display = saved_display;
+    pipe->bypass_blendif = saved_bypass;
+  }
+  if(colorzones_piece)
+  {
+    display_colorzones_mask(colorzones_piece, -1);
+    colorzones_piece->hash = colorzones_hash;
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }
@@ -1592,6 +1644,27 @@ static gboolean _cmd_borders_pick(JsonObject *req, JsonBuilder *b, char **err)
   return target && _read_picker_box(req, area, TRUE, err) && masks_borders_pick(target, area, b, err);
 }
 
+static gboolean _cmd_watermark_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "watermark", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_watermark_pick(target, area, b, err);
+}
+
+static gboolean _cmd_colorzones_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "colorzones", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_colorzones_pick(target, area, b, err);
+}
+
+static gboolean _cmd_satcurvergb_pick(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "satcurvergb", err);
+  float area[4];
+  return target && _read_picker_box(req, area, TRUE, err) && masks_satcurvergb_pick(target, area, b, err);
+}
+
 static gboolean _cmd_tonecurve_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "tonecurve", err);
@@ -1989,6 +2062,9 @@ static const eng_cmd_t _commands[] =
   { "splittoning_pick", _cmd_splittoning_pick, _CMD_NEEDS_OPEN },
   { "colorize_pick", _cmd_colorize_pick, _CMD_NEEDS_OPEN },
   { "borders_pick", _cmd_borders_pick, _CMD_NEEDS_OPEN },
+  { "watermark_pick", _cmd_watermark_pick, _CMD_NEEDS_OPEN },
+  { "colorzones_pick", _cmd_colorzones_pick, _CMD_NEEDS_OPEN },
+  { "satcurvergb_pick", _cmd_satcurvergb_pick, _CMD_NEEDS_OPEN },
   { "tonecurve_pick", _cmd_tonecurve_pick, _CMD_NEEDS_OPEN },
   { "rgbcurve_pick", _cmd_rgbcurve_pick, _CMD_NEEDS_OPEN },
   { "rgbcurve_set_values", _cmd_rgbcurve_set_values, _CMD_NEEDS_OPEN },

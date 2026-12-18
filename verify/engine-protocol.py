@@ -59,9 +59,9 @@ checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep expor
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values sample save set sidecars softproof spektra_fetch
-spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermarks wb_presets
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values sample satcurvergb_pick save set sidecars softproof spektra_fetch
+spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -1308,6 +1308,99 @@ class Run:
         assert not ask('rgbcurve_set_values', **target, channel=0, mode=0, box=area, label='disabled set')['ok']
         ask('close')
 
+    def watermark_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('21 Watermark pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'watermark-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='watermark', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'watermark')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('watermark_pick', **target, box=[0.1, 0.1, 0.25, 0.9], label='pick left')
+        right = ask('watermark_pick', **target, box=[0.75, 0.1, 0.9, 0.9], label='pick right')
+        assert left['ok'] and all(0 <= left[c] <= 1 for c in ('r', 'g', 'b')), left
+        assert right['ok'] and all(0 <= right[c] <= 1 for c in ('r', 'g', 'b')), right
+        assert any(abs(left[c] - right[c]) > 0.05 for c in ('r', 'g', 'b')), (left, right)
+        point = ask('watermark_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= point[c] <= 1 for c in ('r', 'g', 'b')), point
+        assert not ask('watermark_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        assert ask('set', op='watermark', enabled=False, params={})['ok']
+        assert not ask('watermark_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def colorzones_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('22 Color zones', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorzones.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'colorzones.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorzones', enabled=True, params={'curve[2][0].y': 0.85, 'curve[0][0].y': 0.65})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorzones')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        picked = ask('colorzones_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='pick area')
+        assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+        for ch in range(3):
+            assert 0 <= picked['min'][ch] <= picked['mean'][ch] + 1e-6 and picked['mean'][ch] <= picked['max'][ch] + 1e-6 and picked['max'][ch] <= 1, picked
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='colorzones', priority=target['priority'])['now']
+        mask_h = render(colorzones_mask=target | {'mode': 2})
+        mask_l = render(colorzones_mask=target | {'mode': 0})
+        assert mask_h != before and mask_l != before and mask_h != mask_l
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='colorzones', priority=target['priority'])['now'] == params
+        assert not ask('render', colorzones_mask=target | {'mode': 3}, label='bad channel')['ok']
+        assert not ask('render', colorzones_mask=target | {'name': 'wrong', 'mode': 2}, label='stale target')['ok']
+        assert ask('set', op='colorzones', enabled=False, params={})['ok']
+        assert not ask('colorzones_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='disabled pick')['ok']
+        assert not ask('render', colorzones_mask=target | {'mode': 2}, label='disabled mask')['ok']
+        ask('close')
+
+    def satcurvergb_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('23 Saturation curve', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'satcurvergb.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'satcurvergb.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='satcurvergb', enabled=True, params={
+            'formula': 1, 'use_guided_filter': 1, 'gf_protect_from': 0.05, 'gf_protect_to': 0.25,
+        })['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'satcurvergb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        picked = ask('satcurvergb_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='pick area')
+        assert picked['ok'] and 0 <= picked['min'] <= picked['max'] <= 1 and 0 <= picked['mean'] <= 1, picked
+        point = ask('satcurvergb_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['mean'] <= 1, point
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='satcurvergb', priority=target['priority'])['now']
+        mask = render(satcurvergb_mask=target)
+        assert mask != before
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='satcurvergb', priority=target['priority'])['now'] == params
+        assert not ask('render', satcurvergb_mask=target | {'name': 'wrong'}, label='stale target')['ok']
+        assert not ask('render', satcurvergb_mask=target, tone_mask=target, label='mixed diagnostics')['ok']
+        assert ask('set', op='satcurvergb', enabled=False, params={})['ok']
+        assert not ask('satcurvergb_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='disabled pick')['ok']
+        assert not ask('render', satcurvergb_mask=target, label='disabled mask')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1515,6 +1608,9 @@ class Run:
         self.borders_pick_cases()
         self.tonecurve_pick_cases()
         self.rgbcurve_pick_cases()
+        self.watermark_pick_cases()
+        self.colorzones_cases()
+        self.satcurvergb_cases()
         self.state('5 dated', [R('quit')])
 
 

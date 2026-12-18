@@ -425,15 +425,22 @@ The HSL / Color group has these darktable modules:
   The **Hue** tab also offers **Hue curve** to adjust transitions between
   colors. Simple's HSL / Color edits the same module.
 - **Saturation curve**: a graph of the **Saturation** and **Brilliance**
-  curves (pick one from the menu; click to add a point, drag to move one,
-  double-click a point or drag it off the graph to remove it), then
-  **Saturation formula** and, under Guided filter, its switch, radius, edge
-  feathering and noise protection. Simple's Saturation curve edits the same
-  module.
+  curves (pick one from the segmented control; click to add a point, drag to
+  move one, double-click a point or drag it off the graph to remove it), a
+  photo saturation picker button beside the tabs to show sampled saturation
+  values on the graph, **Display saturation mask** to preview the saturation
+  mask, **Saturation formula**, and under **Guided filter** its switch,
+  radius, edge feathering, **Protect near-neutrals**, **Protection transition
+  width** (shown when the guided filter is enabled), and noise protection.
+  Simple's Saturation curve edits the same module.
 - **Velvia**: **Strength** and **Mid-tones bias**.
 - **Color contrast**: **Green-magenta contrast** and **Blue-yellow contrast**.
-- **Color zones**: a graph with **Hue**, **Chroma** and **Lightness** pages,
-  then **Select by**, **Process mode** and **Mix**. Each page is a curve
+- **Color zones**: a graph with **Lightness**, **Chroma** and **Hue** pages,
+  a photo color picker button beside the tabs to show sampled LCh markers on
+  the graph, **Edit by area** (drag over the curve to pull nearby nodes with a
+  scroll-adjustable radius; Ctrl+click adds a node), **Display selection** to
+  preview the selection mask for the active page, then the interpolation menu,
+  **Reset**, **Select by**, **Process mode** and **Mix**. Each page is a curve
   across the colors chosen by **Select by**, shown by the color strip under
   it. On **Lightness** and **Chroma**, raise a point to brighten or saturate
   those colors and lower it to darken or mute them; on **Hue**, move a point
@@ -706,7 +713,8 @@ The Effects group has these darktable modules:
   enough and the photo sits inside it, as in darktable. **Aspect ratio**
   sets a custom ratio; by default the framed photo keeps its own.
 - **Watermark**: **Marker** (a menu and a refresh button), **Color** (a
-  color button, used by the marker's color tag), **Opacity**, then under
+  color button with a photo color picker beside it, used by the marker's color
+  tag), **Opacity**, then under
   **Placement** **Rotation**, **Scale**, **Scale on** (with **Scale marker
   to** and **Scale marker reference** for its advanced options),
   **Alignment**, **X offset** and **Y offset**. The menu lists the SVG and

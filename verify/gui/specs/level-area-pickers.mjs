@@ -912,3 +912,164 @@ export async function rgbcurvePickers(t) {
     await t.evidence('rgbcurve-independent-created');
   });
 }
+
+export async function watermarkPicker(t) {
+  await inAdvanced(t, async () => {
+    const plain = await settledPhoto(t);
+    const card = await openCard(t, 'effects', 'watermark');
+    await turnOn(t, card.sel);
+    const marked = await settledPhoto(t, p => meanError(p, plain) > 0.3);
+    t.measure({ name: 'watermark-on', meanAbsoluteError: meanError(marked, plain) });
+
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-watermark-color"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'Watermark color picker button enabled');
+
+    const colorBefore = await colorButton(t, card.sel, 'color');
+    assert(colorBefore && HEX.test(colorBefore.value) && !colorBefore.disabled,
+      `Watermark color swatch: ${JSON.stringify(colorBefore)}`);
+    await t.evidence('watermark-initial');
+
+    await click(t, pickBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.point(viewer.x - 40, viewer.y - 30);
+    const colorPicked = await until(async () => {
+      const swatch = await colorButton(t, card.sel, 'color');
+      return swatch && HEX.test(swatch.value) && swatch.value !== colorBefore.value && swatch.value;
+    }, 'Watermark color picker updates color swatch');
+    await settledPhoto(t);
+    t.measure({ name: 'watermark-color-pick', before: colorBefore.value, picked: colorPicked });
+    await t.evidence('watermark-color-picked');
+
+    await undoRedo(t, 'undo');
+    await until(async () => (await colorButton(t, card.sel, 'color'))?.value === colorBefore.value,
+      'Undo restores Watermark color swatch');
+    await settledPhoto(t);
+  });
+}
+
+export async function colorzonesControls(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'hsl', 'colorzones');
+    await turnOn(t, card.sel);
+    const plain = await settledPhoto(t);
+
+    // 1. Photo sample picker shows sampled marker/range on the curve
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-colorzones"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'Color zones photo picker enabled');
+    await click(t, pickBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 45, y: viewer.y - 30 }, { x: viewer.x + 45, y: viewer.y + 30 });
+    const picked = await until(() => t.driver.observe((s) => {
+      const g = document.querySelector(`${s} .color-zones svg.point-curve [data-picked-range]`);
+      if (!g) return null;
+      const line = g.querySelector('line');
+      const rect = g.querySelector('rect');
+      return line && { x: Number(line.getAttribute('x1')), width: rect ? Number(rect.getAttribute('width')) : 0 };
+    }, card.sel), 'Color zones graph shows sampled marker and range');
+    t.measure({ name: 'colorzones-picked', ...picked });
+    await t.evidence('colorzones-picked');
+
+    // 2. Toggle Edit by area and drag on the curve
+    const curveSel = `${card.sel} .color-zones svg.point-curve`;
+    const nodes = () => t.driver.observe(s =>
+      [...document.querySelectorAll(`${s} circle.pt`)].map(c => [+c.getAttribute('cx'), +c.getAttribute('cy')]),
+    curveSel);
+    const nodesBefore = await until(async () => {
+      const n = await nodes();
+      return n.length >= 2 && n;
+    }, 'Color zones curve nodes');
+
+    const editAreaToggle = `${card.sel} [data-control-id="adv:colorzones-edit-by-area"] input`;
+    await click(t, editAreaToggle);
+    await until(() => t.driver.observe(s => !!document.querySelector(s)?.checked, editAreaToggle),
+      'Edit by area toggle checked');
+
+    await dragAt(t, curveSel, [0.35, 0.5], [0.55, 0.2]);
+    const nodesAfter = await until(async () => {
+      const next = await nodes();
+      return next.length === nodesBefore.length &&
+        next.some((p, i) => Math.abs(p[1] - nodesBefore[i][1]) > 5) && next;
+    }, 'Edit by area drag pulls curve nodes without adding nodes');
+    const areaEdited = await settledPhoto(t, p => meanError(p, plain) > 0.2);
+    t.measure({ name: 'colorzones-edit-by-area', before: nodesBefore, after: nodesAfter, meanAbsoluteError: meanError(areaEdited, plain) });
+    await t.evidence('colorzones-edit-by-area');
+
+    // 3. Toggle Display selection mask and verify mask preview renders
+    const maskToggle = `${card.sel} [data-control-id="adv:colorzones-mask-preview"] input`;
+    const maskCanvas = `${card.sel} canvas[data-module-mask="colorzones"]:not([hidden])`;
+    await click(t, maskToggle);
+    await until(() => t.driver.observe((s) => {
+      const c = document.querySelector(s);
+      if (!c || c.width < 1 || c.height < 1) return false;
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      return data.some((v, i) => i % 4 !== 3 && v !== data[i % 4]);
+    }, maskCanvas), 'Color zones selection mask preview renders');
+    assert(meanError(await settledPhoto(t), areaEdited) < 0.1, 'Selection mask preview keeps the edited photo view');
+    await t.evidence('colorzones-mask-preview');
+
+    await click(t, maskToggle);
+    await until(async () => !await exists(t, maskCanvas), 'Color zones selection mask preview closes');
+  });
+}
+
+export async function satcurvergbControls(t) {
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'hsl', 'satcurvergb');
+    await turnOn(t, card.sel);
+    const plain = await settledPhoto(t);
+
+    // 1. Enable guided filter and adjust Protection center & Protection width sliders
+    const gfToggle = `${card.sel} [data-control-id="adv:use_guided_filter"] input`;
+    const centerSel = `${card.sel} [data-control-id="adv:gf_protect_center"]`;
+    const widthSel = `${card.sel} [data-control-id="adv:gf_protect_width"]`;
+    assert.equal(await exists(t, centerSel), false, 'Protection center hidden when guided filter is off');
+    assert.equal(await exists(t, widthSel), false, 'Protection width hidden when guided filter is off');
+
+    await click(t, gfToggle);
+    await until(async () =>
+      await exists(t, `${centerSel} input[type=range]:not(:disabled)`) &&
+      await exists(t, `${widthSel} input[type=range]:not(:disabled)`),
+    'Protection center and Protection width appear enabled when guided filter is on');
+
+    await setLevel(t, card.sel, 'gf_protect_center', 0.2, 20);
+    await setLevel(t, card.sel, 'gf_protect_width', 0.1, 10);
+    t.measure({
+      name: 'satcurvergb-gf-protect',
+      center: await readout(t, card.sel, 'gf_protect_center'),
+      width: await readout(t, card.sel, 'gf_protect_width'),
+    });
+    await t.evidence('satcurvergb-gf-protect');
+
+    // 2. Click photo picker, sample photo and verify range marker on the curve
+    const pickBtn = `${card.sel} [data-control-id="adv:pick-satcurvergb"]`;
+    await until(() => exists(t, `${pickBtn}:not(:disabled)`), 'Saturation curve photo picker enabled');
+    await click(t, pickBtn);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 45, y: viewer.y - 30 }, { x: viewer.x + 45, y: viewer.y + 30 });
+    const picked = await until(() => t.driver.observe((s) => {
+      const g = document.querySelector(`${s} .saturation-curve svg.point-curve [data-picked-range]`);
+      if (!g) return null;
+      const line = g.querySelector('line');
+      const rect = g.querySelector('rect');
+      return line && { x: Number(line.getAttribute('x1')), width: rect ? Number(rect.getAttribute('width')) : 0 };
+    }, card.sel), 'Saturation curve graph shows sampled marker and range');
+    t.measure({ name: 'satcurvergb-picked', ...picked });
+    await t.evidence('satcurvergb-picked');
+
+    // 3. Toggle mask preview and verify mask preview image renders
+    const maskToggle = `${card.sel} [data-control-id="adv:satcurvergb-mask-preview"] input`;
+    const maskCanvas = `${card.sel} canvas[data-module-mask="satcurvergb"]:not([hidden])`;
+    await click(t, maskToggle);
+    await until(() => t.driver.observe((s) => {
+      const c = document.querySelector(s);
+      if (!c || c.width < 1 || c.height < 1) return false;
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      return data.some((v, i) => i % 4 !== 3 && v !== data[i % 4]);
+    }, maskCanvas), 'Saturation curve mask preview renders');
+    assert(meanError(await settledPhoto(t), plain) < 0.1, 'Saturation mask preview keeps the edited photo view');
+    await t.evidence('satcurvergb-mask-preview');
+
+    await click(t, maskToggle);
+    await until(async () => !await exists(t, maskCanvas), 'Saturation curve mask preview closes');
+  });
+}

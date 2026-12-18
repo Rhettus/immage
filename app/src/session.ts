@@ -823,6 +823,18 @@ export class Session {
     }), false);
   }
 
+  colorzonesMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, colorzonesMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
+    }), false);
+  }
+
+  satcurvergbMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, satcurvergbMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
   colorBalanceMask(
     instance: Pick<Instance, "priority" | "name">,
     settings: Pick<ColorBalanceMaskPreview, "mode" | "checker1" | "checker2" | "checkerSize">,
@@ -950,28 +962,24 @@ export class Session {
     }, apply, true);
   }
 
-  bordersPick(
-    instance: Pick<Instance, "priority" | "name">,
-    field: "color" | "frame_color",
+  private pickRgbColor(
+    call: (area: [number, number, number, number], epoch: number) => Promise<unknown>,
+    field: string,
     apply: (edit: Record<string, number>) => void,
   ) {
     this.pickModuleArea(async (area, epoch): Promise<Record<string, number> | null> => {
-      const r = await commands.bordersPick(this.imgid, instance.priority, instance.name, area, epoch) as {
-        r?: number; g?: number; b?: number;
-      };
+      const r = await call(area, epoch) as { r?: number; g?: number; b?: number };
       if (typeof r?.r !== "number" || typeof r?.g !== "number" || typeof r?.b !== "number") return null;
       return { [`${field}[0]`]: r.r, [`${field}[1]`]: r.g, [`${field}[2]`]: r.b };
     }, apply, true);
   }
 
-  tonecurvePick(
-    instance: Pick<Instance, "priority" | "name">,
+  private pickVec3Range(
+    call: (area: [number, number, number, number], epoch: number) => Promise<unknown>,
     apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
   ) {
     this.pickModuleArea(async (area, epoch) => {
-      const r = await commands.tonecurvePick(this.imgid, instance.priority, instance.name, area, epoch) as {
-        min?: unknown; mean?: unknown; max?: unknown;
-      };
+      const r = await call(area, epoch) as { min?: unknown; mean?: unknown; max?: unknown };
       const isVec3 = (v: unknown): v is [number, number, number] =>
         Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number");
       if (!isVec3(r?.min) || !isVec3(r?.mean) || !isVec3(r?.max)) return null;
@@ -979,18 +987,52 @@ export class Session {
     }, apply);
   }
 
+  bordersPick(
+    instance: Pick<Instance, "priority" | "name">,
+    field: "color" | "frame_color",
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickRgbColor((area, epoch) => commands.bordersPick(this.imgid, instance.priority, instance.name, area, epoch), field, apply);
+  }
+
+  watermarkPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickRgbColor((area, epoch) => commands.watermarkPick(this.imgid, instance.priority, instance.name, area, epoch), "color", apply);
+  }
+
+  tonecurvePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.tonecurvePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
   rgbcurvePick(
     instance: Pick<Instance, "priority" | "name">,
     apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
   ) {
+    this.pickVec3Range((area, epoch) => commands.rgbcurvePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  colorzonesPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorzonesPick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  satcurvergbPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { mean: number; min: number; max: number }) => void,
+  ) {
     this.pickModuleArea(async (area, epoch) => {
-      const r = await commands.rgbcurvePick(this.imgid, instance.priority, instance.name, area, epoch) as {
-        min?: unknown; mean?: unknown; max?: unknown;
+      const r = await commands.satcurvergbPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        mean?: unknown; min?: unknown; max?: unknown;
       };
-      const isVec3 = (v: unknown): v is [number, number, number] =>
-        Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number");
-      if (!isVec3(r?.min) || !isVec3(r?.mean) || !isVec3(r?.max)) return null;
-      return { min: r.min, mean: r.mean, max: r.max };
+      if (typeof r?.mean !== "number" || typeof r?.min !== "number" || typeof r?.max !== "number") return null;
+      return { mean: r.mean, min: r.min, max: r.max };
     }, apply);
   }
 

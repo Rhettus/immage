@@ -483,6 +483,18 @@ export const satcurveMap: ModuleMap = {
   enabled: (v) => SATCURVE_IDS.some((id) => Math.abs((v[id] ?? SATCURVE_NEUTRAL[id]) - SATCURVE_NEUTRAL[id]) > 1e-6),
 };
 
+// satcurvergb.c protect_center_width_to_from_to / protect_from_to_to_center_width
+export function satProtectToFromTo(center: number, width: number): { gf_protect_from: number; gf_protect_to: number } {
+  const half = Math.max(width, 0) * 0.5;
+  const from = Math.min(0.5, Math.max(0, center - half));
+  const to = Math.max(from, Math.min(0.5, Math.max(0, center + half)));
+  return { gf_protect_from: from, gf_protect_to: to };
+}
+
+export function satProtectFromTo(from: number, to: number): { center: number; width: number } {
+  return { center: 0.5 * (from + to), width: Math.max(0, to - from) };
+}
+
 // ---------------------------------------------------- Color zones (colorzones)
 // darktable's three curves (lightness, chroma, hue), each over the "select by"
 // axis. the keys are cz<page>n (node count), cz<page>t (interpolation),

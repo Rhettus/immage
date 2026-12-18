@@ -1,6 +1,8 @@
 {
   "fields.filmic.previewFailed": "ハイライト復元マスクを表示できませんでした。",
   "fields.toneequal.previewFailed": "露出マスクを表示できませんでした。",
+  "fields.colorZones.previewFailed": "カラーゾーンの選択マスクを表示できませんでした。",
+  "fields.satcurve.previewFailed": "彩度マスクを表示できませんでした。",
   "fields.retouch.original": "元の画像",
   "fields.retouch.shapeNumber": "図形 {number}",
   "fields.retouch.inactiveScale": "スケール {scale}（無効）",

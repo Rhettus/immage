@@ -5,9 +5,12 @@
 // on an Advanced card (the layout's `graph`), over the module's own manifest map: the card's params
 // are read into the graph's values, and an edit is written back through the
 // map, so the two modes edit the same params the same way
+import type { ReactNode } from "react";
 import { ColorZonesCurve } from "./ColorZonesCurve";
 import { ContrastEqualizer } from "./ContrastEqualizer";
-import { SaturationCurve } from "./SaturationCurve";
+import { SaturationCurve, type PickedSatSample } from "./SaturationCurve";
+import type { PickedCurveSample } from "./ModuleCurves";
+import type { CzPage } from "./colorzones";
 import type { ImageContext } from "./manifest";
 import { GRAPHS } from "./graphMaps";
 import type { AdvancedState } from "./session";
@@ -15,8 +18,12 @@ import type { AdvancedState } from "./session";
 // these maps ignore the image, so a card with no photo's context reads and writes the same
 const NO_IMAGE: ImageContext = { sensorWidth: 1, sensorHeight: 1, orientation: 0, camera: 0 };
 
-export function ModuleGraph({ kind, state, disabled, onFields }: {
+export function ModuleGraph({ kind, state, disabled, picked = null, pickedSat = null, onPick, renderColorzonesMask, onFields }: {
   kind: keyof typeof GRAPHS; state: AdvancedState; disabled: boolean;
+  picked?: PickedCurveSample | null;
+  pickedSat?: PickedSatSample | null;
+  onPick?: () => void;
+  renderColorzonesMask?: (page: CzPage) => ReactNode;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
 }) {
   const map = GRAPHS[kind];
@@ -34,8 +41,10 @@ export function ModuleGraph({ kind, state, disabled, onFields }: {
       {kind === "equalizer"
         ? <ContrastEqualizer values={values} disabled={disabled} onChange={onChange} heading={false} />
         : kind === "colorzones"
-          ? <ColorZonesCurve values={values} disabled={disabled} onChange={onChange} />
-          : <SaturationCurve values={values} disabled={disabled} onChange={onChange} heading={false} />}
+          ? <ColorZonesCurve values={values} disabled={disabled} enabled={state.enabled} picked={picked}
+                             onPick={onPick} renderMask={renderColorzonesMask} onChange={onChange} />
+          : <SaturationCurve values={values} disabled={disabled} enabled={state.enabled} picked={pickedSat}
+                             onPick={onPick} onChange={onChange} heading={false} />}
     </div>
   );
 }

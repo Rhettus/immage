@@ -394,6 +394,10 @@ pub struct RenderRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_balance_mask: Option<ColorBalanceMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colorzones_mask: Option<ColorMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub satcurvergb_mask: Option<ToneMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<i64>,

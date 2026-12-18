@@ -257,6 +257,7 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
   const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
   return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...(layout.op === "colorcorrection" ? ["hia", "hib", "loa", "lob"] : []), ...(layout.op === "lowlight" ? Array.from({ length: 6 }, (_, k) => [`transition_x[${k}]`, `transition_y[${k}]`]).flat() : []), ...(layout.op === "colorharmonizer" ? ["anchor_hue", "custom_hue[0]", "custom_hue[1]", "custom_hue[2]", "custom_hue[3]"] : []), ...(layout.op === "graduatednd" ? ["offset"] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+    ...(layout.op === "satcurvergb" ? ["gf_protect_from", "gf_protect_to"] : []),
     ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
@@ -535,10 +536,14 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   applyFieldEdit(edit, false, `colorize-pick:${performance.now()}`)) : undefined}
                 onBordersPick={i.op === "borders" ? (field) => session!.bordersPick(i, field, (edit) =>
                   applyFieldEdit(edit, false, `borders-pick-${field}:${performance.now()}`)) : undefined}
+                onWatermarkPick={i.op === "watermark" ? () => session!.watermarkPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `watermark-pick:${performance.now()}`)) : undefined}
                 onTonecurvePick={i.op === "tonecurve" ? (apply) => session!.tonecurvePick(i, apply) : undefined}
                 onRgbcurvePick={i.op === "rgbcurve" ? (apply) => session!.rgbcurvePick(i, apply) : undefined}
                 onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => session!.rgbcurveSetValues(i, channel, (edit) =>
                   applyFieldEdit(edit, false, `rgbcurve-set-${channel}:${performance.now()}`)) : undefined}
+                onColorzonesPick={i.op === "colorzones" ? (apply) => session!.colorzonesPick(i, apply) : undefined}
+                onSatcurvergbPick={i.op === "satcurvergb" ? (apply) => session!.satcurvergbPick(i, apply) : undefined}
                 onOpenChange={i.op === "graduatednd" ? (isOpen) => {
                   setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i);
                   onGraduatedndActive?.(isOpen ? i : null);
@@ -577,6 +582,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 colorequalRevision={revision}
                 readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => session!.colorBalanceMask(i, settings) : undefined}
                 colorBalanceRevision={revision}
+                readColorzonesMask={i.op === "colorzones" ? (mode) => session!.colorzonesMask(i, mode) : undefined}
+                readSatcurvergbMask={i.op === "satcurvergb" ? () => session!.satcurvergbMask(i) : undefined}
                 onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
@@ -747,12 +754,18 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
           record?.([`mask:${mask}:${key}:borders-pick-${field}`], layout.title);
           s.setFields(i.op, i.priority, edit, false);
         }) : undefined}
+        onWatermarkPick={i.op === "watermark" ? () => s.watermarkPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:watermark-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
         onTonecurvePick={i.op === "tonecurve" ? (apply) => s.tonecurvePick(i, apply) : undefined}
         onRgbcurvePick={i.op === "rgbcurve" ? (apply) => s.rgbcurvePick(i, apply) : undefined}
         onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => s.rgbcurveSetValues(i, channel, (edit) => {
           record?.([`mask:${mask}:${key}:rgbcurve-set-${channel}`], layout.title);
           s.setFields(i.op, i.priority, edit, false);
         }) : undefined}
+        onColorzonesPick={i.op === "colorzones" ? (apply) => s.colorzonesPick(i, apply) : undefined}
+        onSatcurvergbPick={i.op === "satcurvergb" ? (apply) => s.satcurvergbPick(i, apply) : undefined}
         onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i)
           : i.op === "vignette" ? (isOpen) => setActiveVignette(isOpen ? i : null, isOpen ? undefined : i)
           : undefined}
@@ -763,6 +776,8 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         colorequalRevision={revision}
         readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => s.colorBalanceMask(i, settings) : undefined}
         colorBalanceRevision={revision}
+        readColorzonesMask={i.op === "colorzones" ? (mode) => s.colorzonesMask(i, mode) : undefined}
+        readSatcurvergbMask={i.op === "satcurvergb" ? () => s.satcurvergbMask(i) : undefined}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}

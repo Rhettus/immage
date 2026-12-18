@@ -541,6 +541,24 @@ export const cases = {
     scope: 'Advanced RGB curve: photo color picker displays the sampled marker on the graph, and create curve builds nodes from a dragged area with undo in linked and independent modes.',
     limitation: 'Requires a color fixture.',
   },
+  'watermark-picker': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T15-44-38.998Z_73d552bc_b9d37354.',
+    scope: 'Advanced Watermark: photo color picker button renders enabled, picking from the photo updates the watermark color swatch, and undo restores it.',
+    limitation: 'Requires a color fixture. Clicking the native color chooser dialog is outside the app-only boundary.',
+  },
+  'colorzones-controls': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T15-44-38.998Z_73d552bc_b9d37354.',
+    scope: 'Advanced Color zones: photo sample picker displays the sampled range marker on the curve, Edit by area pulls curve nodes on drag, and Display selection mask renders the mask preview.',
+    limitation: 'Requires a color fixture.',
+  },
+  'satcurvergb-controls': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T15-44-38.998Z_73d552bc_b9d37354.',
+    scope: 'Advanced Saturation curve: enabling guided filter reveals and enables Protection center and Protection width sliders, photo picker displays the sampled saturation range marker, and mask preview renders.',
+    limitation: 'Requires a color fixture.',
+  },
   'profiled-denoise-profiles': {
     liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, synthetic Canon ISO 300 RAW with measured camera profiles, workspace 1 restored. Passed in run 2026-12-18T00-03-42.415Z_c45a470b_9d15b23a.',

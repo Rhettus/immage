@@ -5386,13 +5386,14 @@ static void _masks_add_vec3(JsonBuilder *b, const char *name, const float v[3])
   json_builder_end_array(b);
 }
 
-// borders.c: border and frame line colors are stored as sRGB [r, g, b] in 0..1,
+// borders.c / watermark.c: colors stored as sRGB [r, g, b] in 0..1,
 // sampled from the module's sRGB input (after colorout).
-gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+static gboolean _srgb_input_pick(dt_iop_module_t *target, const float area[4], const char *label,
+                                 JsonBuilder *b, char **err)
 {
   if(!target->enabled)
   {
-    *err = g_strdup("picker needs an enabled framing module");
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
     return FALSE;
   }
   _working_t w;
@@ -5400,7 +5401,7 @@ gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBu
   int box[4];
   if(!_picker_box(&w, target, area, box))
   {
-    *err = g_strdup("framing picker area is outside the module input");
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
     return FALSE;
   }
   lib_colorpicker_stats pick;
@@ -5408,13 +5409,23 @@ gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBu
   const float r = pick[DT_PICK_MEAN][0], g = pick[DT_PICK_MEAN][1], bl = pick[DT_PICK_MEAN][2];
   if(!isfinite(r) || !isfinite(g) || !isfinite(bl))
   {
-    *err = g_strdup("framing picker could not measure the selected point");
+    *err = g_strdup_printf("%s picker could not measure the selected point", label);
     return FALSE;
   }
   masks_add_num(b, "r", CLAMP(r, 0.0f, 1.0f));
   masks_add_num(b, "g", CLAMP(g, 0.0f, 1.0f));
   masks_add_num(b, "b", CLAMP(bl, 0.0f, 1.0f));
   return TRUE;
+}
+
+gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _srgb_input_pick(target, area, "framing", b, err);
+}
+
+gboolean masks_watermark_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _srgb_input_pick(target, area, "watermark", b, err);
 }
 
 // tonecurve.c picker_scale(): L in 0..100 -> 0..1, a/b in -128..128 -> 0..1.
@@ -5607,6 +5618,101 @@ gboolean masks_rgbcurve_set_values(dt_iop_module_t *target, const float area[4],
     g_snprintf(key, sizeof(key), "curve_nodes[%d][%d].y", ch, k);
     masks_add_num(b, key, out_y[k]);
   }
+  return TRUE;
+}
+
+// colorzones.c: sample Lab input into LCh [L/100, C/(128*sqrt(2)), h] in 0..1.
+gboolean masks_colorzones_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color zones module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color zones picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_LCH, NULL);
+  const float norm_c = 128.0f * (float)M_SQRT2;
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("color zones picker could not measure the selected area");
+      return FALSE;
+    }
+    const float scaled[3] = {
+      CLAMP(in[0] / 100.0f, 0.0f, 1.0f),
+      CLAMP(in[1] / norm_c, 0.0f, 1.0f),
+      CLAMP(in[2], 0.0f, 1.0f),
+    };
+    _masks_add_vec3(b, names[s], scaled);
+  }
+  return TRUE;
+}
+
+// satcurvergb.c color_picker_apply(): compute normalized perceptual saturation
+// using the module's current formula (JzAzBz or dt UCS) and work profile.
+gboolean masks_satcurvergb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled saturation curve module");
+    return FALSE;
+  }
+  gboolean (*pick_sat)(const dt_iop_module_t *, const dt_dev_pixelpipe_iop_t *,
+                       const dt_iop_order_iccprofile_info_t *,
+                       const float[4], const float[4], const float[4], float[3]) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_satcurvergb_pick", (gpointer *)&pick_sat)
+     || !pick_sat)
+  {
+    *err = g_strdup("saturation curve picker is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("saturation curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  for(int s = 0; s < 3; s++)
+  {
+    const int idx = s == 0 ? DT_PICK_MEAN : s == 1 ? DT_PICK_MIN : DT_PICK_MAX;
+    if(!isfinite(pick[idx][0]) || !isfinite(pick[idx][1]) || !isfinite(pick[idx][2]))
+    {
+      *err = g_strdup("saturation curve picker could not measure the selected area");
+      return FALSE;
+    }
+  }
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!work_profile) work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  float s_norm[3] = { 0.0f, 0.0f, 0.0f };
+  if(!pick_sat(target, piece, work_profile, pick[DT_PICK_MEAN], pick[DT_PICK_MIN], pick[DT_PICK_MAX], s_norm))
+  {
+    *err = g_strdup("saturation curve picker could not evaluate saturation");
+    return FALSE;
+  }
+  const float mean = CLAMP(s_norm[0], 0.0f, 1.0f);
+  const float s1 = CLAMP(s_norm[1], 0.0f, 1.0f);
+  const float s2 = CLAMP(s_norm[2], 0.0f, 1.0f);
+  masks_add_num(b, "mean", mean);
+  masks_add_num(b, "min", fminf(s1, s2));
+  masks_add_num(b, "max", fmaxf(s1, s2));
   return TRUE;
 }
 

@@ -13,7 +13,7 @@ import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
 import type { ExposureInfoReply, ExposurePickReply, DtPreset, Instance, ModuleInfo, ModuleSchema, SchemaField, WbPreset } from "./commands";
 import type { Session } from "./session";
-import type { Control, Turn } from "./manifest";
+import { satProtectFromTo, satProtectToFromTo, type Control, type Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
 import { ILLUM_CHROMA_HARD_MAX, ILLUM_CHROMA_SOFT_MAX, ILLUM_HUE_MAX, illuminantChromaTrack, illuminantHueTrack, lchToXy, xyYToLch } from "./channelmixerrgb";
@@ -34,6 +34,7 @@ import { ColorBalanceRangeGraph } from "./ColorBalanceRangeGraph";
 import { ColorEqualizerCurve } from "./ColorEqualizerCurve";
 import { EQ_CHANNELS, eqPaths, type EqChannel } from "./colorequal";
 import { ModuleGraph } from "./ModuleGraph";
+import type { PickedSatSample } from "./SaturationCurve";
 import { ModuleFile } from "./ModuleFile";
 import { ModuleAlign } from "./ModuleAlign";
 import { ModulePhoto } from "./ModulePhoto";
@@ -405,7 +406,7 @@ function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, k
   read: (mode: number) => Promise<ArrayBuffer | null>;
   label: string;
   failed: string;
-  kind: "toneequal" | "colorequal" | "colorbalancergb" | "filmicrgb";
+  kind: "toneequal" | "colorequal" | "colorbalancergb" | "filmicrgb" | "colorzones" | "satcurvergb";
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -431,6 +432,23 @@ function ModuleMaskImage({ photo, revision, params, mode, read, label, failed, k
     {status !== "ready" && <div role="status">{status === "loading" ? tr("library.culling.loading") : failed}</div>}
     <canvas ref={canvas} hidden={status !== "ready"} className="tone-mask-preview"
       data-module-mask={kind} data-mode={mode} aria-label={label} />
+  </>;
+}
+
+function SatcurveMaskPreview({ photo, revision, params, enabled, read }: {
+  photo: object | null | undefined;
+  revision: number;
+  params: AdvancedState["params"];
+  enabled: boolean;
+  read: () => Promise<ArrayBuffer | null>;
+}) {
+  const label = tr("darktable.display.saturation.mask.7241bdab1d");
+  const [shown, setShown] = useState(false);
+  return <>
+    <Toggle control={{ id: "adv:satcurvergb-mask-preview", label, min: 0, max: 1, step: 1, format: formatNumber }}
+      value={Number(shown)} neutral={0} disabled={!enabled} values={params} onChange={(value) => setShown(value === 1)} />
+    {shown && enabled && <ModuleMaskImage kind="satcurvergb" photo={photo} revision={revision} params={params}
+      mode={1} read={read} label={label} failed={tr("fields.satcurve.previewFailed")} />}
   </>;
 }
 
@@ -651,7 +669,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -717,6 +735,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   colorequalRevision?: number;
   readColorBalanceMask?: ReadColorBalanceMask;
   colorBalanceRevision?: number;
+  readColorzonesMask?: (mode: number) => Promise<ArrayBuffer | null>;
+  readSatcurvergbMask?: () => Promise<ArrayBuffer | null>;
   onToneequalAuto?: (action: "exposure" | "contrast") => Promise<number | null>;
   onHarmonizerAuto?: () => Promise<{ rule: number; anchor_hue: number } | null>;
   onHarmonizerPick?: (field: string) => void;
@@ -725,9 +745,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   onSplittoningPick?: (section: "shadow" | "highlight") => void;
   onColorizePick?: () => void;
   onBordersPick?: (field: "color" | "frame_color") => void;
+  onWatermarkPick?: () => void;
   onTonecurvePick?: (apply: (picked: PickedCurveSample | null) => void) => void;
   onRgbcurvePick?: (apply: (picked: PickedCurveSample | null) => void) => void;
   onRgbcurveSetValues?: (channel: number) => void;
+  onColorzonesPick?: (apply: (picked: PickedCurveSample | null) => void) => void;
+  onSatcurvergbPick?: (apply: (picked: PickedSatSample | null) => void) => void;
   onOpenChange?: (open: boolean) => void;
 }) {
   const edited = instance.hand_edited || state.enabled !== instance.default_enabled;
@@ -819,6 +842,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const catHueRef = useRef<number | null>(null);
   const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
   const [pickedCurve, setPickedCurve] = useState<(PickedCurveSample & { photo: typeof photo }) | null>(null);
+  const [pickedSat, setPickedSat] = useState<(PickedSatSample & { photo: typeof photo }) | null>(null);
   // a module darktable will not let you switch, or one blocked from turning
   // on here (tone mapper on an LDR photo while currently off)
   const fixed = instance.switchable === false || (blockEnable && !state.enabled);
@@ -956,7 +980,33 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             />
           )}
           {layout.graph && graphFields(layout.graph).every((f) => fields.has(f)) && (
-            <ModuleGraph kind={layout.graph} state={state} disabled={fixed && !state.enabled} onFields={onFields} />
+            <>
+              <ModuleGraph
+                kind={layout.graph}
+                state={state}
+                disabled={fixed && !state.enabled}
+                picked={layout.op === "colorzones" && state.enabled && pickedCurve?.photo === photo ? pickedCurve : null}
+                pickedSat={layout.op === "satcurvergb" && state.enabled && pickedSat?.photo === photo ? pickedSat : null}
+                onPick={layout.op === "colorzones" && onColorzonesPick
+                  ? () => { setPickedCurve(null); onColorzonesPick((res) => setPickedCurve(res ? { photo, ...res } : null)); }
+                  : layout.op === "satcurvergb" && onSatcurvergbPick
+                    ? () => { setPickedSat(null); onSatcurvergbPick((res) => setPickedSat(res ? { photo, ...res } : null)); }
+                    : undefined}
+                renderColorzonesMask={layout.op === "colorzones" && readColorzonesMask
+                  ? (page) => (
+                    <ModuleMaskImage key={page} kind="colorzones" photo={photo} revision={toneequalRevision}
+                      params={state.params} mode={page} read={readColorzonesMask}
+                      label={tr("darktable.display.selection.6946d1c90e")}
+                      failed={tr("fields.colorZones.previewFailed")} />
+                  )
+                  : undefined}
+                onFields={onFields}
+              />
+              {layout.op === "satcurvergb" && readSatcurvergbMask && (
+                <SatcurveMaskPreview photo={photo} revision={toneequalRevision} params={state.params}
+                  enabled={state.enabled} read={readSatcurvergbMask} />
+              )}
+            </>
           )}
           {layout.op === "monochrome" && ["a", "b", "size"].every((name) => fields.has(name)) && (
             <MonochromeFilter
@@ -1062,20 +1112,25 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                 const rgb = paths.map((p) => state.params[p] ?? state.defaults[p] ?? 0);
                 const why = l.grey?.(state.params) ?? undefined;
                 const bordersField = layout.op === "borders" && (l.path === "color" || l.path === "frame_color") ? l.path : null;
+                const watermarkPick = layout.op === "watermark" && l.path === "color" && onWatermarkPick;
                 const pickLabel = bordersField === "color"
                   ? tr("darktable.pick.border.color.from.image.ae2c31938a")
                   : bordersField === "frame_color"
                     ? tr("darktable.pick.frame.line.color.from.image.f75e75b8f5")
-                    : undefined;
+                    : watermarkPick
+                      ? tr("darktable.pick.color.from.image.c2b9529ae8")
+                      : undefined;
                 return (
                   <div key={l.path} className="choice-row" data-control-id={`adv:${l.path}`} title={why}>
                     <span>{fieldText(l.label)}</span>
                     <span className="rgb-pick-row">
                       <input type="color" className="color-pick" value={toHex(rgb)} disabled={(fixed && !state.enabled) || !!why}
                              onChange={(e) => onFields(Object.fromEntries(paths.map((p, k) => [p, fromHex(e.target.value)[k]])), false, l.path)} />
-                      {bordersField && onBordersPick && pickLabel && (
-                        <button type="button" className="btn ch-pick-btn" data-control-id={`adv:pick-borders-${bordersField}`}
-                                disabled={!state.enabled || !!why} onClick={() => onBordersPick(bordersField)}
+                      {((bordersField && onBordersPick) || watermarkPick) && pickLabel && (
+                        <button type="button" className="btn ch-pick-btn"
+                                data-control-id={bordersField ? `adv:pick-borders-${bordersField}` : "adv:pick-watermark-color"}
+                                disabled={!state.enabled || !!why}
+                                onClick={() => bordersField ? onBordersPick?.(bordersField) : onWatermarkPick?.()}
                                 title={why ?? pickLabel} aria-label={pickLabel}>
                           <PipetteIcon />
                         </button>
@@ -1136,6 +1191,53 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
                     : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
                     : <Slider {...props} onChange={set(true)} />}
+                  {layout.op === "satcurvergb" && l.path === "gf_feathering" && Boolean(state.params.use_guided_filter) && (() => {
+                    const gfDisabled = (fixed && !state.enabled) || (state.params.formula ?? state.defaults.formula ?? 1) !== 1;
+                    const from = state.params.gf_protect_from ?? state.defaults.gf_protect_from ?? 0;
+                    const to = state.params.gf_protect_to ?? state.defaults.gf_protect_to ?? 0;
+                    const defFrom = state.defaults.gf_protect_from ?? 0;
+                    const defTo = state.defaults.gf_protect_to ?? 0;
+                    const { center, width } = satProtectFromTo(from, to);
+                    const { center: defCenter, width: defWidth } = satProtectFromTo(defFrom, defTo);
+                    return (
+                      <>
+                        <Slider
+                          control={{
+                            id: "adv:gf_protect_center",
+                            label: tr("darktable.protect.near.neutrals.760d0a03fa"),
+                            kind: "slider",
+                            min: 0,
+                            max: 0.5,
+                            step: 0.001,
+                            format: (v: number) => `${(v * 100).toFixed(1)}%`,
+                            note: tr("darktable.center.of.the.saturation.range.protected.from.the.guided.filter.cbe29fa1a4"),
+                          }}
+                          value={center}
+                          neutral={defCenter}
+                          values={state.params}
+                          disabled={gfDisabled}
+                          onChange={(nextCenter) => onFields(satProtectToFromTo(nextCenter, width), true, "satcurvergb-gf-protect")}
+                        />
+                        <Slider
+                          control={{
+                            id: "adv:gf_protect_width",
+                            label: tr("darktable.protection.transition.width.cc89a576da"),
+                            kind: "slider",
+                            min: 0,
+                            max: Math.min(0.5, Math.max(0.3, width)),
+                            step: 0.001,
+                            format: (v: number) => `${(v * 100).toFixed(0)}%`,
+                            note: tr("darktable.width.of.the.smooth.transition.around.the.protected.center.wider..dac1fadd0a"),
+                          }}
+                          value={width}
+                          neutral={defWidth}
+                          values={state.params}
+                          disabled={gfDisabled}
+                          onChange={(nextWidth) => onFields(satProtectToFromTo(center, nextWidth), true, "satcurvergb-gf-protect")}
+                        />
+                      </>
+                    );
+                  })()}
                   {layout.op === "channelmixerrgb" && l.path === "adaptation" && state.params.adaptation !== 4 && onChannelmixerrgbPick && (
                     <button
                       type="button"

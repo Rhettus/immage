@@ -1,6 +1,8 @@
 {
   "fields.filmic.previewFailed": "Impossible d’afficher le masque de reconstruction des hautes lumières.",
   "fields.toneequal.previewFailed": "Impossible d’afficher le masque d’exposition.",
+  "fields.colorZones.previewFailed": "Impossible d’afficher le masque de sélection des zones de couleur.",
+  "fields.satcurve.previewFailed": "Impossible d’afficher le masque de saturation.",
   "fields.retouch.original": "Image originale",
   "fields.retouch.shapeNumber": "Forme {number}",
   "fields.retouch.inactiveScale": "Échelle {scale} (inactive)",
