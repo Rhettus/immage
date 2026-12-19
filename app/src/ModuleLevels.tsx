@@ -12,11 +12,14 @@ import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
 import { moduleName } from "./manifest";
+import { PipetteIcon, PointPickIcon } from "./icons";
 
 const W = 260, H = 70, TRI = 9;
 const CHANNELS = ["R", "G", "B"];
 const path = (c: number, k: number) => `levels[${c}][${k}]`;
 const HANDLE_FILL = ["#000", "#808080", "#fff"];
+// the point pickers carry a dot of the tone they pick, in handle order
+const POINT_TONES = ["black", "gray", "white"] as const;
 
 export function ModuleLevels({ op, state, disabled, onFields, onPick, renderAuto }: {
   op: string; state: AdvancedState; disabled: boolean;
@@ -131,13 +134,15 @@ export function ModuleLevels({ op, state, disabled, onFields, onPick, renderAuto
         "darktable.pick.black.point.from.image.e93035c094",
         "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
         "darktable.pick.white.point.from.image.6b8c1bd408",
-      ].map((label, k) => <button key={label} type="button" className="btn"
+      ].map((label, k) => <button key={label} type="button" className="btn module-action-btn"
         disabled={!state.enabled} data-control-id={`adv:rgblevels-pick-${k}`}
-        onClick={() => onPick(ch, k + 1)}>{t(label)}</button>)}
+        title={t(label)} aria-label={t(label)}
+        onClick={() => onPick(ch, k + 1)}><PointPickIcon tone={POINT_TONES[k]} /></button>)}
       {renderAuto?.(ch)}
-      {onPick && <button type="button" className="btn" disabled={!state.enabled}
-        data-control-id="adv:rgblevels-region" onClick={() => onPick(ch, 0)}>
-        {t("darktable.auto.region.ab4cb3329d")}
+      {onPick && <button type="button" className="btn module-action-btn" disabled={!state.enabled}
+        data-control-id="adv:rgblevels-region" onClick={() => onPick(ch, 0)}
+        title={t("darktable.auto.region.ab4cb3329d")} aria-label={t("darktable.auto.region.ab4cb3329d")}>
+        <PipetteIcon />
       </button>}
     </div>
   );

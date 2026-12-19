@@ -2942,7 +2942,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .ch-hue-row > :first-child, .ch-custom-row > .slider-row { flex: 1; min-width: 0; }
 .ch-swatches { display: flex; align-items: center; gap: 6px; padding-block: 2px; }
 .ch-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.25); flex-shrink: 0; }
-.ch-pick-btn { padding: 4px 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ch-pick-btn, .module-action-btn { padding: 4px 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* Export: presets on the left, Lightroom's sections, the preview */
 .modal.export { width: min(1240px, calc(100vw - 32px)); height: min(840px, calc(100vh - 48px)); max-height: none; }
 .modal.export .modal-head { padding-bottom: 12px; border-bottom: 1px solid var(--inset, #262626); }

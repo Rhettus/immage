@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-import { PipetteIcon } from "./icons";
-import { Pin, RotateCcw } from "lucide-react";
+import { AnalysisSpinnerIcon, PipetteIcon, PointPickIcon } from "./icons";
+import { Pin, RotateCcw, WandSparkles } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
 import { PresetMenu } from "./PresetMenu";
@@ -524,6 +524,15 @@ const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   dynamic_range: "darktable.pick.white.point.from.image.6b8c1bd408",
 };
 
+// the point pickers carry a dot of the tone they pick on the pipette; the
+// rest (pivot, opposite color) keep the plain pipette
+const POINT_PICK_TONES: Readonly<Partial<Record<string, "black" | "gray" | "white">>> = {
+  black_point_source: "black", range_black_relative_ev: "black", shadows_range: "black",
+  grey_point_source: "gray", grey_fulcrum: "gray", grey_point: "gray",
+  white_point_source: "white", range_white_relative_ev: "white", white_fulcrum: "white",
+  white_level: "white", dynamic_range: "white",
+};
+
 function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
   run: () => Promise<T | null>;
   apply: (value: T) => void;
@@ -557,9 +566,12 @@ function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
 
   return (
     <>
-      <button type="button" className="btn" data-control-id={id}
-              disabled={disabled || pending} aria-busy={pending} onClick={() => void auto()}>
-        {pending ? tr("app.status.working") : label}
+      <button type="button" className="btn module-action-btn" data-control-id={id}
+              disabled={disabled || pending} aria-busy={pending}
+              title={pending ? tr("app.status.working") : label}
+              aria-label={pending ? tr("app.status.working") : label}
+              onClick={() => void auto()}>
+        {pending ? <AnalysisSpinnerIcon /> : <WandSparkles size={16} strokeWidth={1.8} />}
       </button>
       {error && <div role="status">{error}</div>}
     </>
@@ -1290,13 +1302,14 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                   {layout.op === "channelmixerrgb" && l.path === "adaptation" && state.params.adaptation !== 4 && onChannelmixerrgbPick && (
                     <button
                       type="button"
-                      className="btn"
+                      className="btn module-action-btn"
                       data-control-id="adv:pick-channelmixerrgb-cat"
                       disabled={!state.enabled}
                       title={tr("darktable.set.white.balance.to.detected.from.area.95d8804c67")}
+                      aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}
                       onClick={onChannelmixerrgbPick}
                     >
-                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                      <PipetteIcon />
                     </button>
                   )}
                   {layout.op === "channelmixerrgb" && l.path === "illuminant" && state.params.illuminant === 7 && state.params.adaptation !== 4 && (() => {
@@ -1371,10 +1384,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       }, false, `agx-reverse:${performance.now()}`)}>{tr("darktable.set.from.above.89996ec314")}</button>
                   )}
                   {onExposurePick && l.path === "exposure" && (
-                    <button type="button" className="btn" data-control-id="adv:pick-exposure"
+                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-exposure"
                       disabled={!state.enabled} onClick={pickExposure}
-                      title={tr("darktable.set.the.exposure.adjustment.using.the.selected.area.cf2fb19701")}>
-                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                      title={tr("darktable.set.the.exposure.adjustment.using.the.selected.area.cf2fb19701")}
+                      aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                      <PipetteIcon />
                     </button>
                   )}
                   {layout.op === "exposure" && l.path === "deflicker_target_level" && exposureReadout?.computed_ec != null && (
@@ -1383,23 +1397,29 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     </div>
                   )}
                   {onMonochromePick && l.path === "highlights" && (
-                    <button type="button" className="btn" data-control-id="adv:monochrome-picker"
-                            disabled={!state.enabled} onClick={onMonochromePick}>
-                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    <button type="button" className="btn module-action-btn" data-control-id="adv:monochrome-picker"
+                            disabled={!state.enabled} onClick={onMonochromePick}
+                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                      <PipetteIcon />
                     </button>
                   )}
                   {layout.op === "graduatednd" && l.path === "hue" && onGraduatedndPick && (
-                    <button type="button" className="btn" data-control-id="adv:pick-graduatednd-hue"
-                            disabled={!state.enabled} onClick={onGraduatedndPick}>
-                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-graduatednd-hue"
+                            disabled={!state.enabled} onClick={onGraduatedndPick}
+                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                      <PipetteIcon />
                     </button>
                   )}
                   {layout.op === "splittoning" && (l.path === "shadow_hue" || l.path === "highlight_hue") && onSplittoningPick && (() => {
                     const section = l.path === "shadow_hue" ? "shadow" : "highlight";
                     return (
-                      <button type="button" className="btn" data-control-id={`adv:pick-splittoning-${section}`}
-                              disabled={!state.enabled} onClick={() => onSplittoningPick(section)}>
-                        {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                      <button type="button" className="btn module-action-btn" data-control-id={`adv:pick-splittoning-${section}`}
+                              disabled={!state.enabled} onClick={() => onSplittoningPick(section)}
+                              title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                              aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                        <PipetteIcon />
                       </button>
                     );
                   })()}
@@ -1427,9 +1447,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     );
                   })()}
                   {layout.op === "colorize" && l.path === "hue" && onColorizePick && (
-                    <button type="button" className="btn" data-control-id="adv:pick-colorize-hue"
-                            disabled={!state.enabled} onClick={onColorizePick}>
-                      {tr("darktable.pick.color.from.image.c2b9529ae8")}
+                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-colorize-hue"
+                            disabled={!state.enabled} onClick={onColorizePick}
+                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
+                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
+                      <PipetteIcon />
                     </button>
                   )}
                   {layout.op === "colorize" && l.path === "lightness" && (
@@ -1563,18 +1585,21 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />
                   )}
                   {onHuePick && l.path === "hue_shift" && (
-                    <button type="button" className="btn" data-control-id="adv:pick-hue"
+                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-hue"
                             disabled={!state.enabled} onClick={() => {
                               setPickedHue(null);
                               onHuePick((range) => setPickedHue(range ? { photo, range } : null));
-                            }}>
-                      {tr("fields.colorequal.pickHue")}
+                            }}
+                            title={tr("fields.colorequal.pickHue")}
+                            aria-label={tr("fields.colorequal.pickHue")}>
+                      <PipetteIcon />
                     </button>
                   )}
                   {onLevelPick && pickLabel && (
-                    <button type="button" className="btn" data-control-id={`adv:pick-${l.path}`}
-                            disabled={!state.enabled} onClick={() => onLevelPick(l.path)}>
-                      {tr(pickLabel)}
+                    <button type="button" className="btn module-action-btn" data-control-id={`adv:pick-${l.path}`}
+                            disabled={!state.enabled} onClick={() => onLevelPick(l.path)}
+                            title={tr(pickLabel)} aria-label={tr(pickLabel)}>
+                      <PointPickIcon tone={POINT_PICK_TONES[l.path]} />
                     </button>
                   )}
                   {open && onProfilegammaAuto && l.path === "security_factor" && (
