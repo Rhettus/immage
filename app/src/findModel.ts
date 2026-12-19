@@ -19,6 +19,18 @@ export type FindState = { search: ImmichSearch; filter: Filter };
 
 export const NO_FIND: FindState = { search: NO_SEARCH, filter: NO_FILTER };
 
+// These fields are saved with the search form and also filter local photos.
+// Restore their local half so the folder filter matches the visible controls.
+export function localFilterFromSearch(search: ImmichSearch): Filter {
+  return {
+    ...NO_FILTER,
+    minRating: search.minRating,
+    takenFrom: search.takenFrom,
+    takenTo: search.takenTo,
+    kinds: search.rawOnly ? ["RAW"] : [],
+  };
+}
+
 export function immichAlbumFind(id: string): FindState {
   return { ...NO_FIND, search: { ...NO_SEARCH, source: "immich", library: "all", albumIds: [id] } };
 }

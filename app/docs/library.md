@@ -387,6 +387,8 @@ and pauses/resumes background analysis.
 
 Select a filter row to open its choices. Active filters apply immediately and
 show **✕** to clear that filter. The reset button clears the words and filters.
+Rating, capture date, and RAW filters also continue to apply to local folders
+after you restart Immage.
 In **Both**, local-only fields (such as Camera body and Exposure) exclude
 Immich results; Immich-only fields (People, Albums, Favorites, Place) exclude
 local results. The row explains when a filter applies to only one source.

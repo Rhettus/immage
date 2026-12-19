@@ -169,7 +169,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withSearchIn, type FindState, type SearchIn } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -509,7 +509,7 @@ export default function App() {
     setRightMode(mode);
     if (!rightVisible && !(leaving && mode === "adjust")) toggleSide("right");
   };
-  const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  const [filter, setFilter] = useState<Filter>(() => localFilterFromSearch(loadSearch()));
   const [metaText, setMetaText] = useState<TextFields | null>(null);
   // the open photo's keywords, and every keyword ever used
   const [keywords, setKeywords] = useState<string[] | null>(null);
