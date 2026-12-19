@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A Folders row's right-click menu (FolderTree.tsx FolderMenu, create_folder in
-// library_cmds.rs): New Folder…, Show in the file manager, Remove from List.
+// library_cmds.rs): New Folder…, Auto Cull…, Statistics for this folder,
+// Add to Library Index…, Show in the file manager, Remove from List.
 // Every folder made stays inside this run's copied fixture folder. Show in the
 // file manager is checked as offered only: clicking it opens another
 // application, outside the app-only boundary
@@ -58,14 +59,21 @@ export async function folderMenu(t) {
   if (!root) throw new Blocked('no fixture folder');
   await foldersCard(t);
 
-  // the menu: its four items, Show offered for a connected folder; Esc closes it
+  // the menu: its six items, Show offered for a connected folder; Esc closes it
   const items = await openMenu(t, root);
   t.measure({ name: 'menu', items });
   await t.evidence('menu');
+  // FolderTree.tsx FolderMenu as it stands (user-accepted in
+  // notes/gui-audit-0.52/held-cases-review.md): New Folder…, Auto Cull…,
+  // Statistics for this folder, Add to Library Index…, Show in <manager>,
+  // Remove from List. Auto Cull… is disabled only while a cull runs (none
+  // does here), so on a connected folder every item is enabled.
   assert.deepEqual(items.map((i) => i.text.replace(/^Show in .*/, 'Show in')),
-                   ['New Folder…', 'Auto Cull…', 'Show in', 'Remove from List'], `the menu items (${JSON.stringify(items)})`);
-  assert(items.every((i) => !i.disabled), 'all items enabled on a connected folder');
-  assert(/^Show in (Finder|Explorer|File Manager)$/.test(items[2].text), `names the file manager (${items[2].text})`);
+                   ['New Folder…', 'Auto Cull…', 'Statistics for this folder', 'Add to Library Index…', 'Show in', 'Remove from List'],
+                   `the menu items (${JSON.stringify(items)})`);
+  assert(items.every((i) => !i.disabled), 'all items enabled on a connected folder with no cull running');
+  const showIn = items.find((i) => /^Show in /.test(i.text));
+  assert(showIn && /^Show in (Finder|Explorer|File Manager)$/.test(showIn.text), `names the file manager (${showIn?.text})`);
   await t.driver.keys(ESC);
   await until(() => present(t, menu).then((p) => !p), 'Esc closes the menu');
 

@@ -71,10 +71,21 @@ export async function autoCullGridPosition(t) {
   const start = await t.driver.observe(view);
   if (start.max < 800) throw new Blocked(`the grid has only ${start.max}px of scroll range`);
 
-  // A. scroll well down; note the first photo in view
+  // A. scroll well down; note the first photo in view. Aim at the middle of
+  // the scroll range instead of a fixed delta: the range depends on the
+  // viewport (a fixed 1237 px landed 6 px inside the bottom margin at
+  // 2556x1252, max 1531), and the assertions below keep their 300 px margins.
   await t.driver.wheel(start.x, start.y, -20000);
   await pause(600);
-  await t.driver.wheel(start.x, start.y, 1237);
+  for (let i = 0; i < 5; i++) {
+    const v = await t.driver.observe(view);
+    if (!v) break;
+    const target = Math.max(400, Math.min(v.max - 400, Math.round(v.max * 0.55)));
+    const delta = target - v.top;
+    if (Math.abs(delta) < 40) break;
+    await t.driver.wheel(v.x, v.y, delta);
+    await pause(400);
+  }
   let before = null;
   await until(async () => {
     const v = await t.driver.observe(view);
@@ -112,17 +123,25 @@ export async function autoCullGridPosition(t) {
   assert(!s.cards.some(c => c.open) && !s.heads.some(h => h.open), `no set is opened by the run ${JSON.stringify(result)}`);
   assert.equal(after.first?.imgid, before.first.imgid, `the same first photo stays in view ${JSON.stringify(result)}`);
   assert(Math.abs(after.top - before.top) <= 24, `the grid did not scroll (${before.top} -> ${after.top})`);
-  // the bar is one row: its icon, count, chips and buttons share a line, and nothing is clipped sideways
+  // the bar may wrap onto two rows (deliberate design, user-accepted in
+  // notes/gui-audit-0.52/held-cases-review.md): its icon, count, chips and
+  // buttons stay inside the bar, nothing overflows sideways, and the grid
+  // scroll position checks above still apply unchanged
   const barRow = () => t.driver.observe(() => {
     const main = document.querySelector('.cull-bar-main');
     if (!main) return null;
     const items = [...main.querySelectorAll(':scope > .cull-bar-icon, :scope > .cull-bar-title, :scope > .cull-chips, :scope > .cull-bar-actions')];
     const tops = items.map(e => Math.round(e.getBoundingClientRect().top)), r = main.getBoundingClientRect();
-    const sideways = [...main.querySelectorAll('.btn, .tool, .cull-chip')].filter(e => e.getBoundingClientRect().right > r.right + 1).length;
-    return { rows: new Set(tops.map(v => Math.round(v / 24))).size, width: Math.round(r.width), height: Math.round(r.height), sideways };
+    const controls = [...main.querySelectorAll('.btn, .tool, .cull-chip')];
+    const sideways = controls.filter(e => e.getBoundingClientRect().right > r.right + 1).length;
+    const outside = controls.filter(e => { const b = e.getBoundingClientRect();
+      return b.right > r.right + 1 || b.left < r.left - 1 || b.bottom > r.bottom + 1 || b.top < r.top - 1; }).length;
+    return { rows: new Set(tops.map(v => Math.round(v / 24))).size, width: Math.round(r.width), height: Math.round(r.height),
+      sideways, outside, controls: controls.length };
   });
   const wide = await barRow();
-  assert(wide.rows === 1 && wide.sideways === 0, `the review bar is one row ${JSON.stringify(wide)}`);
+  assert(wide.rows >= 1 && wide.rows <= 2 && wide.sideways === 0 && wide.outside === 0 && wide.controls > 0,
+    `the review bar wraps at most two rows with every control inside it ${JSON.stringify(wide)}`);
   await t.evidence('gp-bar-wide');
   console.log('CHECK-A', JSON.stringify({ scrollTopBefore: before.top, scrollTopAfterRun: after.top, bar }));
 
