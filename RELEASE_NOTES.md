@@ -191,7 +191,8 @@ Improvements
 Bug fixes
 
 - **Find:** Rating, capture date, and RAW filters restored from the saved
-  search now also apply to local folders after restarting Immage.
+  search now also apply to local folders after restarting Immage. **Show in
+  Library** clears them. Thanks to @jmalm (#154).
 - **Reset Photo** and **Start over** no longer leave an XMP sidecar behind when
   it held only the edit. The sidecar stays when it also holds ratings, labels,
   keywords or other metadata, or when the photo has virtual copies. Reported

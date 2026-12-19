@@ -169,7 +169,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withSearchIn, type FindState, type SearchIn } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -4680,8 +4680,11 @@ export default function App() {
     showLeftCard("folders");
     setLayout((old) => ({ ...old, left: true }));
     setFolderRevealKey((k) => k + 1);
-    filterRef.current = NO_FILTER;
-    setFilter(NO_FILTER);
+    // the saved search's half too, or the next launch filters this folder again
+    const cleared = withFilter({ search: immichFormRef.current, filter: filterRef.current }, NO_FILTER);
+    immichFormRef.current = cleared.search; setImmichForm(cleared.search);
+    filterRef.current = cleared.filter; setFilter(cleared.filter);
+    storeSearch(cleared.search);
     setGrid(true);
 
     const wantGen = shownGen.current + 1;

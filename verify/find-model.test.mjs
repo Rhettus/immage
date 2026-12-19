@@ -159,6 +159,17 @@ test('local filter restores shared criteria from the saved search form', () => {
   assert.deepEqual(localFilterFromSearch(NO_SEARCH), NO_FILTER);
 });
 
+test('Show in Library clears the saved half of the filter, so a restart does not bring it back', () => {
+  const search = { ...NO_SEARCH, minRating: 3, takenFrom: '2020-01-01', takenTo: '2021-01-01', rawOnly: true };
+  const cleared = withFilter({ search, filter: localFilterFromSearch(search) }, NO_FILTER);
+  assert.deepEqual(localFilterFromSearch(cleared.search), NO_FILTER);
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const jump = app.match(/const showInLibrary = \([\s\S]*?\n  \};/);
+  assert.ok(jump, 'showInLibrary found in App.tsx');
+  assert.match(jump[0], /withFilter\([^\n]*, NO_FILTER\)/);
+  assert.match(jump[0], /storeSearch\(cleared\.search\)/);
+});
+
 test('settingOf', () => {
   for (const c of CATEGORIES) for (const server of [false, true]) assert.equal(settingOf(c.key, NO_FIND, server), null, c.key);
   const s = st({ make: 'Nikon', model: 'Z6', lens: 'L', tagIds: ['t1'], rawOnly: true },
