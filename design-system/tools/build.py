@@ -1163,10 +1163,16 @@ def advanced():
             +search+''.join(groups)+'</div>')
 
 PIPETTE='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/><path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></svg>'
+def point_pick(fill):
+    """PointPickIcon: the pipette carrying a dot of the tone it picks."""
+    return ('<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+            '<g transform="translate(-1.2 -1.2) scale(0.9)"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/>'
+            '<path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></g>'
+            f'<circle cx="18.6" cy="18.6" r="4.4" fill="{fill}" stroke="currentColor" stroke-width="1.6"/></svg>')
 WAND='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>'
 C.append(comp('c-module','Molecule','Module card (source only)','A darktable module with a switch, fold button, and module actions.',
  [('States','On, off, folded, and a 1.2s highlight when revealed. Hidden and Simple are the only tags.'),
-  ('Action buttons','Pick-from-image and auto actions are <code>.module-action-btn</code> icon buttons (styled with <code>.ch-pick-btn</code>): a pipette for picking from the image, a wand for auto, a spinner while busy. Each pairs <code>title</code> (the mouse over) with <code>aria-label</code>; one pipette serves black, gray and white point picks, the tooltip naming the point.'),
+  ('Action buttons','Pick-from-image and auto actions are <code>.module-action-btn</code> icon buttons (styled with <code>.ch-pick-btn</code>): a pipette for picking from the image, a wand for auto, a spinner while busy. Each pairs <code>title</code> (the mouse over) with <code>aria-label</code>; the black, gray and white point pickers carry a dot of their tone on the pipette, ringed in currentColor so it reads on dark and light themes.'),
   ('Accessibility','A fold button with aria-expanded and aria-controls is recommended here. The app uses a clickable head.'),
   ('Source','ModuleCard.tsx, PresetMenu.tsx, InstanceMenu.tsx, FamilySwitch.tsx; styles.css:2945, 3140–3164')],
  [ex('Expanded module with a switch and actions','<div class="module-specimen">'+module_card(
@@ -1174,9 +1180,9 @@ C.append(comp('c-module','Molecule','Module card (source only)','A darktable mod
      opened=True,hidden_module=True)+'</div>',dcls='on-card'),
   ex('Card action buttons: pick from image, auto, busy',
      '<div style="display:flex;gap:6px;align-items:center">'
-     f'<button class="btn module-action-btn" title="Pick black point from image" aria-label="Pick black point from image">{PIPETTE}</button>'
-     f'<button class="btn module-action-btn" title="Pick medium gray point from image" aria-label="Pick medium gray point from image">{PIPETTE}</button>'
-     f'<button class="btn module-action-btn" title="Pick white point from image" aria-label="Pick white point from image">{PIPETTE}</button>'
+     f'<button class="btn module-action-btn" title="Pick black point from image" aria-label="Pick black point from image">{point_pick("#000000")}</button>'
+     f'<button class="btn module-action-btn" title="Pick medium gray point from image" aria-label="Pick medium gray point from image">{point_pick("#808080")}</button>'
+     f'<button class="btn module-action-btn" title="Pick white point from image" aria-label="Pick white point from image">{point_pick("#ffffff")}</button>'
      f'<button class="btn module-action-btn" title="Auto tune levels" aria-label="Auto tune levels">{WAND}</button>'
      '<button class="btn module-action-btn" aria-busy="true" title="Working…" aria-label="Working…"><span class="spin-inline"></span></button>'
      '</div>',dcls='on-card'),

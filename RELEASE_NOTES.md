@@ -115,9 +115,10 @@ Improvements
 - **Advanced module cards:** The pick-from-image and automatic actions on a
   module card are now icon buttons with tooltips instead of text buttons. A
   pipette picks from the photo, a wand runs an automatic adjustment such as
-  **Auto tune levels**, and a spinner shows while one runs. Hover over a
-  button to see what it does; this covers the point and hue pickers and the
-  automatic actions in **RGB levels**, **AgX**, **Filmic rgb**, **Color
+  **Auto tune levels**, and a spinner shows while one runs. The black, gray
+  and white point pickers carry a dot of their tone on the pipette. Hover
+  over a button to see what it does; this covers the point and hue pickers
+  and the automatic actions in **RGB levels**, **AgX**, **Filmic rgb**, **Color
   balance rgb**, **Color equalizer**, **Unbreak input profile**,
   **Monochrome**, **Split-toning**, **Colorize**, **Graduated density**,
   **Color calibration**, **Color harmonizer** and **Tone equalizer**.

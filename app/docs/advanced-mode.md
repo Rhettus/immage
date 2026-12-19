@@ -39,9 +39,10 @@ number and press Enter. Use the same units as the number shown: type 60 for
 
 Pick-from-image and automatic actions on a card are small icon buttons: a
 pipette picks from the photo, a wand runs an automatic adjustment, and a
-spinner shows while one runs. Hover over a button to see its name; the steps
-below give each button by the name its tooltip shows, such as **Pick black
-point from image** or **Auto tune levels**.
+spinner shows while one runs. The black, gray and white point pickers carry
+a dot of their tone on the pipette. Hover over a button to see its name; the
+steps below give each button by the name its tooltip shows, such as **Pick
+black point from image** or **Auto tune levels**.
 
 ## Search modules
 

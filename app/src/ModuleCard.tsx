@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-import { AnalysisSpinnerIcon, PipetteIcon } from "./icons";
+import { AnalysisSpinnerIcon, PipetteIcon, PointPickIcon } from "./icons";
 import { Pin, RotateCcw, WandSparkles } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
@@ -522,6 +522,15 @@ const LEVEL_PICK_LABELS: Readonly<Partial<Record<string, string>>> = {
   grey_point: "darktable.pick.medium.gray.point.from.image.3e61cf5e80",
   shadows_range: "darktable.pick.black.point.from.image.e93035c094",
   dynamic_range: "darktable.pick.white.point.from.image.6b8c1bd408",
+};
+
+// the point pickers carry a dot of the tone they pick on the pipette; the
+// rest (pivot, opposite color) keep the plain pipette
+const POINT_PICK_TONES: Readonly<Partial<Record<string, "black" | "gray" | "white">>> = {
+  black_point_source: "black", range_black_relative_ev: "black", shadows_range: "black",
+  grey_point_source: "gray", grey_fulcrum: "gray", grey_point: "gray",
+  white_point_source: "white", range_white_relative_ev: "white", white_fulcrum: "white",
+  white_level: "white", dynamic_range: "white",
 };
 
 function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
@@ -1590,7 +1599,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     <button type="button" className="btn module-action-btn" data-control-id={`adv:pick-${l.path}`}
                             disabled={!state.enabled} onClick={() => onLevelPick(l.path)}
                             title={tr(pickLabel)} aria-label={tr(pickLabel)}>
-                      <PipetteIcon />
+                      <PointPickIcon tone={POINT_PICK_TONES[l.path]} />
                     </button>
                   )}
                   {open && onProfilegammaAuto && l.path === "security_factor" && (

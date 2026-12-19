@@ -69,6 +69,16 @@ export const FoldIcon = ({ open }: { open: boolean }) => icon(open
 export const ResetIcon = () => icon(<><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></>);
 export const PipetteIcon = () => icon(<><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12" />
                                    <path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6" /><path d="m9 6 9 9" /></>);
+// a pipette carrying a dot of the tone it picks, for the black, gray and
+// white point pickers; the ring is currentColor so the dot stays visible on
+// both dark and light themes; no tone draws the plain pipette
+export const PointPickIcon = ({ tone }: { tone?: "black" | "gray" | "white" }) => tone ? icon(<>
+  <g transform="translate(-1.2 -1.2) scale(0.9)">
+    <path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12" />
+    <path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6" /><path d="m9 6 9 9" />
+  </g>
+  <circle cx="18.6" cy="18.6" r="4.4" strokeWidth="1.6"
+          fill={tone === "black" ? "#000000" : tone === "gray" ? "#808080" : "#ffffff"} /></>) : <PipetteIcon />;
 // a ruler at a slant, as Lightroom's Straighten tool
 export const RulerIcon = () => icon(<g transform="rotate(-35 12 12)"><rect x="2" y="8.5" width="20" height="7" rx="1.2" />
   <path d="M6 8.5v3M10 8.5v2M14 8.5v3M18 8.5v2" /></g>);
