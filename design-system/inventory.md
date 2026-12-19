@@ -15,13 +15,13 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
 | Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
-| Segmented control | Atom | SegmentedControl.tsx (canonical; Preferences.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx, CullOptions.tsx, editing panels, tethering) | 489-537, 1471-1474 | Seen |
+| Segmented control | Atom | SegmentedControl.tsx (canonical; Preferences.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx, CullOptions.tsx, editing panels, tethering) | 489-537, 1471-1474 | Seen (Advanced module tabs use content-sized `flex: 1 0 auto` buttons so long labels wrap instead of overlapping) |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
 | Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts set progress and active filename in the header beside the 1–6 Splits slider and Full screen toggle, per-pane stack selector, crispness, and decision controls, active pane highlight, and centered zoom) | Seen |
 | Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare shows 2 to 6 panes with a filename selector, crispness score, and Keep/Reject/Make best buttons inside each pane. Previous opens the previous set in Compare. The footer shows the set strip (`CullSetStrip`): each segment opens its set. |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
-| Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
+| Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | `.pref-help`, `.pref-help::after` | Seen (16px visible circle; `::after` at `inset: -5px` around the 14px padding box gives a 24×24 hit target) |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
 | Spinner / working / progress | Atom | App.tsx, AnalysisStatus.tsx, PanoDialog.tsx | 232-248, 389, 1059, 2313 | Seen |
 | Chevron + Collapse | Atom/Molecule | Collapse.tsx | 331-351, 1566-1575 | Seen |
@@ -40,7 +40,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | RGB levels photo pickers | Molecule | ModuleLevels.tsx | Black, medium gray and white point picker buttons below the levels graph, with automatic levels and region selection. | Source |
 | Filmic rgb graph and scene pickers | Molecule | ModuleCard.tsx | Read-only graph above tabs, view selector for look, linear and logarithmic mapping and scene-to-display ranges, axis labels toggle, standard photo picker buttons and reconstruction mask preview. | Source |
 | Exposure area mapping | Molecule | ModuleCard.tsx | Standard photo picker, area mode choice, sampled lightness readout and target slider. | Source |
-| White Balance pointer and live readout | Molecule | App.tsx, PanelView.tsx, NegativePanel.tsx, icons.tsx | `.wb-picking`, `.wb-pointer`, `.wb-pointer-active` | Source (production; Simple and Negative WB stay armed for repeated picks, with an approximate Kelvin readout and pipette overlay. A crosshair fallback remains visible before the first hover, and panning restores the grab cursor. Other pickers keep their existing cursor and one-shot behavior.) |
+| White Balance pointer and live readout | Molecule | App.tsx, PanelView.tsx, NegativePanel.tsx, icons.tsx | `.wb-picking`, `.wb-pointer`, `.wb-pointer-active` | Source (production; Simple and Negative WB stay armed for repeated picks, with an approximate Kelvin readout and pipette overlay. A crosshair fallback remains visible before the first hover, and panning restores the grab cursor. The follower uses physical pointer coordinates and its own compositor-transform layer to avoid repaint trails over the photo canvases. Other pickers keep their existing cursor and one-shot behavior.) |
 | Color balance rgb range graph and photo pickers | Molecule | ColorBalanceRangeGraph.tsx, ModuleCard.tsx | Read-only tonal weighting curves on Masks, with standard photo picker buttons below the relevant fields. | Source |
 | Color balance rgb mask preview | Molecule | ModuleCard.tsx | A menu in Masks selects one tonal mask. The preview and checker controls appear in the card. | Source |
 | Color equalizer guided-filter previews | Molecule | ModuleCard.tsx | Standard toggles in Options select one preview at a time. The preview follows the selected color tab and opens below Options. | Source |

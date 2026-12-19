@@ -51,9 +51,12 @@ and the automatic exposure readout on a RAW fixture.
 Run `--case wb-picker` with a color JPEG, then again with `--fixture negative`
 for Negative WB. Both branches check repeated picks, the approximate live
 Kelvin readout, fallback and pipette cursors, Undo/redo, and button, W, Escape,
-viewer-margin and outside-tool dismissal. Right-click is not driven because
-WebKitWebDriver disturbs subsequent pointer input; native cursor appearance
-remains a manual check.
+viewer-margin and outside-tool dismissal. The compositor follower also has a
+full hover-path assertion with unchanged photo pixels. Both branches passed at
+HEAD 2e68bb78 in runs 2026-12-19T07-50-22.392Z_2e68bb78_d583edfd and
+2026-12-19T07-53-23.464Z_2e68bb78_c6418ef4. Right-click is not driven because
+WebKitWebDriver disturbs subsequent pointer input; native cursor appearance and
+compositor trails remain manual checks.
 
 Run `--case filmic-base-levels` with a fresh color RAW to exercise the Base
 curve, Filmic RGB graph views, nonoverlapping range labels, scene pickers and
@@ -1104,8 +1107,15 @@ another case in the same launch is an ordering effect, so rerun it alone:
   `fixture` for `control-detail-*`, `control-lens-hp_enable`, `crop-auto-straighten`,
   `lens-pick` and `lens-profile`; the hot-pixel DNG for `control-lens-hp_strength`
   and `control-lens-hp_threshold`.
-- Each launch writes about 8 MB per case; clear `fixtures/` and `profile/cache`
-  of finished runs when disk is short.
+- 0.52.0 cases that must run alone (after startup): `edit-in-refresh`,
+  `edit-in-plugin-prefs`, `edit-in-plugin-add`, `edit-in-program-choosers`,
+  `library-index`, `local-search-index`, `thumbnail-backgrounds`,
+  `preset-error-copy`, `job-notices`, `heal-native-forms` and `export-dng` —
+  each seeds profile state, its own fixtures or time-dependent notices that
+  other cases would disturb.
+- Each launch writes about 8 MB per case; after confirming no test process is
+  alive, clear finished runs' `fixtures/`, `profile/` and `home/` when disk is
+  short. Keep reports, logs, events and screenshots.
 
 ## 0.51.0 additions to existing cases
 
@@ -1126,3 +1136,161 @@ All of these passed live on Linux on 2026-12-14 (77ace8d3).
   killed again through the runner's `killEngine`; the photo must reopen with the
   mask listed, its Exposure kept, the canvas rendered with the masked edit, and no
   error status.
+
+## 0.52.0 coverage integration
+
+Run them with `node verify/gui/run.mjs --config verify/gui/local.json --case
+<name>` (each alone case after `startup` only). `liveValidated` and the
+verification text in `suites.mjs` record only retained passes; see `COVERAGE.md`
+for current status and the retained 2026-12-19 app-side failures. The following
+focused cases have passed: `edit-in-plugin-add`
+(2026-12-19T05-22-35.111Z_70ec8fa1_881250ad), `local-search-index`
+(2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7), `preset-error-copy`
+(2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0), and `job-notices`
+(2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1). These focused passes are not a
+full-matrix result.
+
+### Edit In programs (specs/edit-in-plugin-prefs.mjs, specs/edit-in-program-choosers.mjs, specs/edit-in-refresh.mjs, specs/edit-in-choice.mjs)
+
+- `--case edit-in-plugin-prefs` runs alone with an isolated HOME and profile:
+  the case seeds the isolated profile's `plugins.json` between restarts and
+  writes launch-recorder scripts into its own fixture folder, so any fixture
+  works and application discovery never scans the real HOME. It covers the recognized
+  PhotoCraft, Macro Studio and DxO PureRAW cards, defaults and offered modes,
+  Reset to preset, the four custom strategies, chooser previews, persistence
+  and removal. Native application/result folder choosers and real external
+  editors are not driven; the Helicon preset card is unavailable on Linux.
+- `--case edit-in-plugin-add` runs alone with an isolated HOME: the runner
+  creates `<run>/home` and launches the app with `HOME` pointed at it (next to
+  the XDG overrides), and the case fills `.local/bin` and `.local/share/applications`
+  with a recognized `photocraft` executable and `.desktop` recorder candidates.
+  Linux discovery only; without the isolated HOME the case reports Blocked.
+  Passed in run 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad.
+- `--case edit-in-program-choosers` runs alone: the runner calls
+  `programChooserFixtures` (exported from the spec), which copies three
+  distinct corpus RAWs plus a layered TIFF, writes four launch recorders and
+  seeds eight programs in `plugins.json`; the case throws Blocked naming
+  anything missing. An optional >268 MP photo copied as `huge.tif` enables the
+  large-render confirmation section. Recorders stand in for real external
+  editors; successful external rendering/return is not claimed.
+- `--case edit-in-refresh` runs alone with the same layered-TIFF launcher
+  fixtures as `edit-in-choice` (the runner now also makes `alias.tif`, a
+  symlink, and `hardlink.tif`) and requires ImageMagick (`magick`) to build the
+  atomically replaced result TIFF.
+- `--case edit-in-choice` (expanded) uses those symlink/hardlink/read-only
+  fixtures for the shared, symlinked, hardlinked and read-only TIFF refusals.
+- `--case import-backup` (specs/import-backup.mjs) is toggle/select smoke
+  coverage of Import > Destination > Also copy to a backup folder with any
+  fixture: the native folder chooser, the actual backup copy and the canImport
+  `backupRoot` term are not asserted (manual or headless).
+
+### Library Index and Find over the index (specs/library-index.mjs, specs/local-search.mjs)
+
+- `--case library-index` runs alone on a fresh catalog: the runner calls
+  `libraryIndexFixtures`, which makes disposable small folders and 100,000 hard
+  links in a second seeded root, and seeds `immage.library` with the fixture
+  folders. Local indexing only; the Immich-mapping drive-away variant
+  (`library-index-away`) is excluded from this integration and is not seeded.
+- `--case local-search-index` runs alone with a JPEG fixture: the runner calls
+  `libraryIndexSearchFixtures`, which makes the never-opened `index-only/`
+  subfolder with one good copy and two corrupt-header copies judged by their
+  valid XMP sidecars; the case adds the folder to the index through the Folders
+  row UI itself. The Immich merge half of fe8202b0 is excluded. Passed in run
+  2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7.
+
+### Statistics (specs/statistics.mjs)
+
+`--case statistics` with any JPEG: the runner calls `statisticsFixtures`, which
+makes 12 varied-EXIF photos (requires `exiftool`) and 36 filler copies. Covers
+the right-hand Library header button, chart rendering, maker cross-filtering,
+Open N in grid, Back to Statistics, Done/Escape and the results-bar close
+button, previous-folder restoration, and on-demand top-image thumbnails. The
+Accelerator thumbnail path needs the morfphoto-mirror fake-server pattern and
+is not covered.
+
+### UI interaction cases (specs/ui-interactions.mjs)
+
+Any fixture unless noted; Linux WebKitGTK only.
+
+- `--case segmented-aria` (a8156d6f): SegmentedControl tablist/radiogroup
+  roles, selected/checked states, aria-controls, roving tabindex and real
+  arrow-key navigation in Tone Curve and Preferences.
+- `--case focus-rings` (8c812b9c): the unified `:focus-visible` ring, computed
+  2px outline and theme focus color inside the Preferences focus trap.
+- `--case hit-targets` (8c812b9c): at least 24px computed hit areas and
+  hit-testing throughout their computed shapes for the histogram clipping,
+  module switch, Preferences help and Advanced card reset/menu icons, plus
+  visible text-rectangle overlap checks through `support/formatting.mjs`.
+  Passed at HEAD 2e68bb78 in run
+  2026-12-19T07-44-24.640Z_2e68bb78_4f4d5e54. Rounded outside-shape samples and
+  clipped Highlights/Advanced labels are recorded separately.
+- `--case keyboard-readout` and `--case curve-keyboard` (c7ff144b): slider
+  readout Enter/Space typed entry, rendered Exposure change, Delete/Backspace
+  reset and Escape cancellation; point-curve focusable points, aria-valuetext,
+  arrow and Shift+arrow movement, Delete removal and reset.
+- `--case modal-focus-trap` (609e8740) and `--case tooltip-escape` (59eaee72):
+  shared modal ARIA, initial focus, Tab trap, Escape close and focus
+  restoration; tooltip-first Escape leaves Preferences open, a second Escape
+  closes it.
+- `--case thumbnail-backgrounds` (4e27afe5) runs alone (the runner makes three
+  `thumb-bg-*` copies): distinct computed unselected/selected/active
+  backgrounds and the selected inset ring.
+- `--case preset-error-copy` (65a89a14) runs alone: the case makes the isolated
+  runtime directory read-only to drive a real save failure and restores it in
+  `finally`; it asserts the clarified "Could not save or load presets" status.
+  Passed in run 2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0 with `Permission
+  denied (os error 13)`. The earlier malformed-load fixture was blocked because
+  its notice expired during startup and is not claimed as passed.
+- `--case job-notices` (b64120e5) runs alone: the runner seeds an isolated
+  export destination; a real completed export must produce a role=status
+  notice with no OK button that fades on the real timer and is removed after
+  the 400 ms fade, and the exported file is verified. Passed in run
+  2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1.
+
+### Advanced card cases (specs/lab-cards.mjs)
+
+`--case colorcalibration-cat` and `--case lowlight-curve` (ef0fe43a) need a
+color fixture and require no card-text overlap or clipping through
+`support/formatting.mjs`. CAT passed at HEAD 2e68bb78 in run
+2026-12-19T08-03-47.183Z_2e68bb78_a91b5071 with chroma 300 and
+`overlaps: []` / `clipped: []` in both formatting states. Lowlight passed in run
+2026-12-19T07-06-05.236Z_2e68bb78_da5dc933 with initial radius 1/6 and the same
+empty formatting results. `--case colorcorrection-grid` checks grid editing and
+rendering rather than tab formatting; it passed in run
+2026-12-19T08-07-04.609Z_2e68bb78_19cecd2a. Clipped Highlights/Advanced labels
+in other panels remain recorded separately.
+
+### Export format probe (support/export-formats-probe.py)
+
+`--case export-dng` runs alone and compares the visible formats/depths with the
+exact engine `export_formats` reply. The runner starts an isolated headless
+engine through `verify/gui/support/export-formats-probe.py` (bounded requests,
+no GUI, no user photo). Two launches cover the distinct saved-settings
+branches:
+
+```sh
+node verify/gui/run.mjs --config verify/gui/local.json --case export-dng --export-fallback format
+node verify/gui/run.mjs --config verify/gui/local.json --case export-dng --export-fallback depth
+```
+
+The first proves an unavailable saved **format** falls back to JPEG; the second
+proves an unavailable saved **depth** keeps its format and selects the first
+offered depth. Saved settings are not rewritten. If the engine reply proves no
+candidate for the explicitly requested branch, the run is Blocked rather than
+claimed as passed. Settings only; no export is written.
+
+### Heal native forms (specs/workflows.mjs)
+
+`--case heal-native-forms --fixture retouch-native` runs alone. The runner
+calls `verify/gui/support/retouch-native-fixture.py`, which generates a
+1200×800 TIFF beside a darktable-native XMP with imported circle, brush,
+ellipse and path Retouch forms. The generator headlessly verifies all four
+forms, projection, write preservation and non-vacuous render regions before the
+GUI case checks that Basic edits preserve the native sidecar forms. Fixture and
+runner integration are complete; the GUI run is still pending and not passed.
+
+### Scope exclusions
+
+Tethering and Immich integrations are excluded from this integration, and
+`library-index-away` (the Immich-mapping drive-away variant of the Library
+Index case) is not in scope.

@@ -240,7 +240,7 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [manifest.ts](../../src/manifest.ts) | The panels and controls (`panels`, `Control`), and the `ModuleMap`s that translate control values to darktable params and back (`modules`, per-mask `localMaps`). `boundFields` lists every field the app reads. `"op#name"` is a named module instance. |
-| [wb.ts](../../src/wb.ts) | Temp/Tint and color calibration's illuminant. `previewWB` shares the Basic/Negative pick calculation with the live readout; `previewTemperature` converts Negative's D50-relative preview back to Kelvin. Later render refinement can still move the result, so the pointer value is approximate. |
+| [wb.ts](../../src/wb.ts) | Temp/Tint and color calibration's illuminant. `previewWB` shares the Basic/Negative pick calculation with the live readout; `previewTemperature` converts Negative's D50-relative preview back to Kelvin. Later render refinement can still move the result, so the pointer value is approximate. `App.tsx` moves the follower with a compositor transform on its own layer, using physical pointer coordinates in every writing direction and avoiding layout-repaint trails over the photo canvases. |
 | [tonecurve.ts](../../src/tonecurve.ts) | Parametric and point curves and tonecurve nodes. |
 | [transform.ts](../../src/transform.ts), [colorgrading.ts](../../src/colorgrading.ts) | Rotate/ashift and auto-crop; color balance hues. |
 | [colorequal.ts](../../src/colorequal.ts) | HSL and the B&W Mix at the hues their bands are named for: the mix of the color equalizer's eight nodes each slider sets (`toNodes`) and back (`fromNodes`), fitted to darktable's own curve through them. |
@@ -1280,9 +1280,9 @@ The Advanced cards' custom widgets, each chosen by a marker in [advancedLayout.t
 | File | Responsibility |
 |---|---|
 | [ModuleBands.tsx](../../src/ModuleBands.tsx) | `bands`: the wavelet curve editor of denoiseprofile and rawdenoise, one curve per channel over the module's bands, dragged by pulling the bands near the pointer (the wheel changes the radius); double-click resets the channel. No histogram behind it, as darktable draws none (math in bands.ts). |
-| [LowlightCurve.tsx](../../src/LowlightCurve.tsx) | Lowlight vision's six-node transition curve (`transition_x[6]` and `transition_y[6]`), reusing `bands.ts` Catmull-Rom spline evaluation and Gaussian pull, plus bottom triangle handles for adjusting inner node x positions and wheel radius sizing. |
+| [LowlightCurve.tsx](../../src/LowlightCurve.tsx) | Lowlight vision's six-node transition curve (`transition_x[6]` and `transition_y[6]`), reusing `bands.ts` Catmull-Rom spline evaluation and Gaussian pull, plus bottom triangle handles for adjusting inner node x positions and wheel radius sizing. Its initial radius is locally `1 / BANDS` (1/6), matching `lowlight.c gui_init`, rather than the denoise editors' shared `startRadius` rule of `1 / (bands * 2)`. |
 | [ColorCorrectionGrid.tsx](../../src/ColorCorrectionGrid.tsx), [colorcorrection.ts](../../src/colorcorrection.ts) | Color correction's 8×8 Lab a/b grid (`ccCells`) with shadow (`loa`/`lob`) and highlight (`hia`/`hib`) handles, wheel saturation adjustment, handle/full double-click resets, and keyboard arrow nudging. |
-| Color calibration CAT controls | [channelmixerrgb.ts](../../src/channelmixerrgb.ts) ports `dt_xyY_to_Lch` / `dt_Lch_to_xyY` and `illuminant_xy_to_RGB` gradients for custom illuminant Hue/Chroma sliders in `ModuleCard.tsx`, synced with `wb_illuminant_custom_changed` in `wb.c`. `channelmixerrgb_pick` samples module RGB input and solves the neutral illuminant (`wb_channelmixerrgb_pick_xyz`), switching to Custom illuminant. |
+| Color calibration CAT controls | [channelmixerrgb.ts](../../src/channelmixerrgb.ts) ports `dt_xyY_to_Lch` / `dt_Lch_to_xyY` and `illuminant_xy_to_RGB` gradients for custom illuminant Hue/Chroma sliders in `ModuleCard.tsx`, synced with `wb_illuminant_custom_changed` in `wb.c`. Chroma keeps raw percent units and a dynamic 100% soft track, with explicit typed hard limits 0..300 matching `dt_bauhaus_slider_set_hard_max`; upstream applies percent formatting before raising that hard max, so its factor stays 1. `channelmixerrgb_pick` samples module RGB input and solves the neutral illuminant (`wb_channelmixerrgb_pick_xyz`), switching to Custom illuminant. |
 | [ModuleCurves.tsx](../../src/ModuleCurves.tsx) | `curves`: the point curve of basecurve, tonecurve and rgbcurve: channel tabs where applicable, the graph, interpolation method, `tonecurve_pick` / `rgbcurve_pick` sampled range/mean overlays (`PointCurve.tsx`), and `rgbcurve_set_values` area-to-curve builder (flat, positive with Ctrl, negative with Shift). Base curve maps only channel 0. |
 | Framing & Watermark photo pickers | `borders_pick` and `watermark_pick` share `_srgb_input_pick` in `engine/masks.c` to sample the sRGB module input (after `colorout`) for `ModuleCard.tsx`'s border/frame line (`color` and `frame_color`) and watermark (`color`) pickers, matching darktable's sRGB `[0..1]` params and respecting `frameReason` disabling. |
 | Lab input pickers and Contrast & texture previews | `colorchecker_pick` and `colorbalance_lgg_pick` share `_lab_range_pick` in `engine/masks.c`: the module's Lab input min, mean and max, as `self->picked_color*` in `colorchecker.c` and `colorbalance.c`. `contrastntexture_mask` (`mode` 0 coarse, 1 medium, 2 fine, 3 low pass) is a render diagnostic like `colorzones_mask`: `immage_contrastntexture_display_mask` (in `patches/darktable-engine.patch`) sets the piece's preview band for one CPU follower render, mutually exclusive with the other diagnostics, and the previews never reach a saved parameter, export or thumbnail. |
@@ -1923,6 +1923,42 @@ both directions, and resets through a label double-click. Expected mean pixel
 error after reset is below 1/255. See `verify/gui/README.md` for setup, evidence,
 coverage limits and remaining scenarios. Results stay in `verify/results/gui/`;
 fixture originals and the user's running app are not test state.
+
+The 0.52.0 coverage integration adds visible-app cases for the Edit In program
+overhaul, the Library Index, Find over the index, Statistics, the Import backup
+toggle and the shared UI interaction commits. The cases live in
+`verify/gui/specs/edit-in-plugin-prefs.mjs` (Preferences > Plugins cards and
+Add Program discovery, the latter behind an isolated `HOME` the runner
+provides), `verify/gui/specs/edit-in-program-choosers.mjs` (program choosers
+with seeded launch recorders), `verify/gui/specs/edit-in-refresh.mjs` (external
+save refresh through the plugin document watch), `verify/gui/specs/import-backup.mjs`,
+`verify/gui/specs/library-index.mjs` (index icons, popover, Pause/Resume/Stop,
+remove-source dialog), `verify/gui/specs/local-search.mjs` (`local-search-index`:
+Find over the Library Index with corrupt-header photos judged by sidecars),
+`verify/gui/specs/statistics.mjs` and `verify/gui/specs/ui-interactions.mjs`
+(SegmentedControl ARIA, focus rings, 24px hit targets, keyboard readout and
+point-curve editing, modal focus trap, tooltip-first Escape, thumbnail
+backgrounds, preset error copy, job notices). Two shared helpers support them:
+`verify/gui/support/formatting.mjs` (`assertLabelFormatting`, read-only visible
+text-rectangle overlap checks with clipping recorded separately) and
+`verify/gui/support/export-formats-probe.py` (a bounded headless engine probe of
+`export_formats` for the Export format case), and
+`verify/gui/support/retouch-native-fixture.py` (a headless, render-verified
+TIFF/XMP pair with four darktable-native Retouch forms). Cases that seed profile state,
+restart with seeded plugins or depend on notice timers run alone; `run.mjs`
+enforces this and throws when they are mixed. New cases remain
+`liveValidated: false` until a retained run passes. Focused passes at HEAD
+`2e68bb78` now include CAT, Color correction, Lowlight, hit-targets,
+clipping-mode and both WB branches, with run ids recorded in
+`verify/gui/suites.mjs` and `verify/gui/COVERAGE.md`. The earlier CAT and
+Lowlight failures are resolved; the histogram failure was a harness origin-sign
+error. Preferences help's 22px target and Advanced module-tab crowding were
+separate app fixes approved by the user. Native WB compositor trails remain a
+manual check. Tethering and Immich integrations are excluded from this
+integration, and the Immich-mapping `library-index-away` variant is not in
+scope. `heal-native-forms` passed with `--fixture retouch-native` in run
+`2026-12-19T06-21-43.911Z_70ec8fa1_c43a5938`; the full matrix remains paused
+and has not started.
 
 Local retrieval uses `local_search.rs`, `search_filters.rs` and
 `local_search_cmds.rs`: exact cosine ranking in 256-row batches with a bounded

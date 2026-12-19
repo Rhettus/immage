@@ -8,6 +8,22 @@
 export const ILLUM_HUE_MAX = 360;
 export const ILLUM_CHROMA_SOFT_MAX = 100;
 export const ILLUM_CHROMA_HARD_MAX = 300;
+export const ILLUM_CHROMA_STEP = 0.1;
+
+// Range inputs need both value and max on their step. An x/y float32
+// round-trip can land just below 300; off-grid values let WebKit sanitize the
+// range down to 299.9 while the readout rounds to 300.0. Round the track up
+// so the hard max stays reachable, and snap only the displayed value/neutral
+// so engine writes and hue-edit derivations keep their unrounded chroma.
+export function illuminantChromaTrackMax(chroma: number): number {
+  const stepped = Math.ceil(chroma / ILLUM_CHROMA_STEP) * ILLUM_CHROMA_STEP;
+  return Math.min(ILLUM_CHROMA_HARD_MAX, Math.max(ILLUM_CHROMA_SOFT_MAX, stepped));
+}
+
+export function snapIlluminantChroma(chroma: number): number {
+  const stepped = Math.round(chroma / ILLUM_CHROMA_STEP) * ILLUM_CHROMA_STEP;
+  return Math.min(ILLUM_CHROMA_HARD_MAX, Math.max(0, stepped));
+}
 
 const D50_UV: readonly [number, number] = [0.20915914598542354, 0.488075320769787];
 const TWO_PI = Math.PI * 2;

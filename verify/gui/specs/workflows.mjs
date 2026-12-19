@@ -230,6 +230,238 @@ export async function heal(t) {
     await until(()=>t.driver.observe(()=>!document.querySelector('.spot-sel')),'spot deleted');
   }
 }
+
+// Native Retouch form preservation (e709f360). Needs --fixture retouch-native:
+// before launch the runner generates, inside its own fixtures folder, a photo
+// beside a darktable-native XMP sidecar whose base retouch instance (priority
+// 0, the one Basic maps to) is enabled and holds a mask group with four heal
+// forms in this order, each with its own rt_forms entry (algorithm heal,
+// scale 0) and group-point opacity .8:
+//   1. "Imported ellipse" — ELLIPSE|CLONE (mask_type 40), center (.16,.16),
+//      radii (.07,.05) in units of the min image dimension, rotation 23,
+//      border .015. Darktable's own ellipse: Basic does not project it, but
+//      it renders.
+//   2. "Imported path" — PATH|CLONE (mask_type 10), four points around
+//      (.84,.16), borders .015. Also not projected, also renders.
+//   3. "Imported circle" — CIRCLE|CLONE (mask_type 9), center (.16,.84),
+//      radius .05, border .0005 (a sharp edge), source (.30,.70). Projected
+//      as a circle spot.
+//   4. "Imported brush" — BRUSH|CLONE (mask_type 72), points (.80,.80) and
+//      (.88,.88), size .05, ctrl points off the chord, density .5, source
+//      (.66,.66). Projected as a brush spot.
+// Centers and sources are photo fractions; radii, borders and sizes are in
+// units of the min image dimension, as darktable's point blobs store them.
+// The generation pattern is verify/heal-layers.py's: mint four plain spots
+// with the engine headlessly, save, then patch masks_history in the sidecar
+// while keeping the form IDs — retype the first two as the ellipse and the
+// path with native point blobs, sharpen the third's border, curve the
+// fourth's ctrl points and lower its density — so every form keeps its
+// rt_forms entry. The generator must also verify, headlessly before launch,
+// that each form changes the render inside its FORM_REGIONS box below (render
+// with the instance enabled and disabled), so the case's intact-region
+// assertions cannot pass vacuously. The case edits another spot and then only
+// opacities, and asserts the imported forms keep their geometry and their
+// rendered output.
+// uv boxes around each imported form's coverage, for the render comparison
+const FORM_REGIONS = {
+  ellipse: [.05, .04, .28, .29],
+  path: [.72, .04, .96, .29],
+  circle: [.05, .73, .28, .96],
+  brush: [.70, .70, .98, .98],
+};
+// a value within tol of another, with a readable failure
+const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: ${a} is not within ${tol} of ${b}`);
+// the Heal spots as pins over the photo, as fractions of the overlay
+function spotPins() {
+  const svg = document.querySelector('svg.spot-svg');
+  if (!svg) return null;
+  const vb = svg.viewBox.baseVal, box = svg.getBoundingClientRect();
+  return { box: { x: box.x, y: box.y, w: box.width, h: box.height },
+    pins: [...svg.querySelectorAll('circle.spot-pin:not(.source)')].map(c => ({
+      u: +c.getAttribute('cx') / vb.width, v: +c.getAttribute('cy') / vb.height })) };
+}
+// the selected spot's own geometry in the overlay, as fractions; a circle
+// spot shows its target and source outlines, a brush spot its source pin
+function selectedSpot() {
+  const svg = document.querySelector('svg.spot-svg');
+  const sel = svg?.querySelector('.spot-sel');
+  if (!svg || !sel) return null;
+  const vb = svg.viewBox.baseVal;
+  const at = el => (el ? { u: +el.getAttribute('cx') / vb.width, v: +el.getAttribute('cy') / vb.height,
+    r: +el.getAttribute('r') / vb.width } : null);
+  return { anchor: at(sel.querySelector('circle.spot-pin.on')), target: at(sel.querySelector('circle.spot-target')),
+    source: at(sel.querySelector('circle.spot-source')), sourcePin: at(sel.querySelector('circle.spot-pin.source')) };
+}
+// read-only: hash the sharp canvas's pixels inside uv boxes; unzoomed, the
+// whole canvas is the whole photo
+function regionHashes(boxes) {
+  const canvas = document.querySelector('canvas.layer.sharp');
+  if (!canvas || !canvas.width || !canvas.height || canvas.classList.contains('empty')) return null;
+  const w = 256, h = Math.max(1, Math.round(256 * canvas.height / canvas.width));
+  const copy = document.createElement('canvas');
+  copy.width = w; copy.height = h;
+  const ctx = copy.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const out = {};
+  for (const [name, b] of Object.entries(boxes)) {
+    let hash = 2166136261, n = 0;
+    const x0 = Math.max(0, Math.floor(b[0] * w)), x1 = Math.min(w, Math.ceil(b[2] * w));
+    const y0 = Math.max(0, Math.floor(b[1] * h)), y1 = Math.min(h, Math.ceil(b[3] * h));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 4; c++) hash = Math.imul(hash ^ data[i + c], 16777619);
+      n++;
+    }
+    out[name] = { hash: hash >>> 0, pixels: n };
+  }
+  return out;
+}
+export async function healNativeForms(t) {
+  if (t.fixture.name !== 'retouch-native') throw new Blocked('Use --fixture retouch-native: a photo beside a darktable-native XMP sidecar with imported Retouch forms');
+  const sidecar0 = (await t.sidecarsNamed()).find(s => s.text.includes('Imported ellipse'));
+  assert(sidecar0, 'the fixture sidecar with the imported forms sits beside the copied photo');
+  await openTool(t, 'heal');
+  // the circle and the brush project as pins; the ellipse and the path do not
+  const pins0 = await until(async () => {
+    const st = await t.driver.observe(spotPins);
+    return st && st.pins.length === 2 && st;
+  }, 'the two projected imported spots as pins', 20000).catch(async e => {
+    throw Error(`${e.message}: ${JSON.stringify(await t.driver.observe(spotPins))} (was the fixture sidecar read on open?)`);
+  });
+  // select a spot by clicking its pin; a click without a move selects it and
+  // leaves it where it is, then read its own geometry. A pin's POSITION is its
+  // identity, not its index in a freshly observed list: once a spot is selected
+  // its pin moves from the spots map into the trailing selection group, so the
+  // list's order changes with the selection (run 2026-12-19T06-13-07.246Z
+  // _70ec8fa1_0a336e5e read the circle twice: after readSpot(0) selected it,
+  // index 1 had become the circle's own pin). The overlay's hit test selects by
+  // position too, and this case asserts the imported pins never move, so the
+  // baseline positions stay valid for every later click.
+  const clickPin = async (uv, label) => {
+    const st = await t.driver.observe(spotPins);
+    await t.driver.point(st.box.x + uv.u * st.box.w, st.box.y + uv.v * st.box.h);
+    return until(async () => {
+      const g = await t.driver.observe(selectedSpot);
+      return g && g.anchor && Math.abs(g.anchor.u - uv.u) < 1e-4 && Math.abs(g.anchor.v - uv.v) < 1e-4 && g;
+    }, `${label} selected by its pin`, 5000);
+  };
+  const readSpot = k => clickPin(pins0.pins[k], `spot ${k + 1}`);
+  // every imported pin is still shown at its baseline position, matched by
+  // position rather than list index for the same reordering reason
+  const pinsInPlace = (st, label) => {
+    for (const p0 of pins0.pins) {
+      const p = st.pins.find(q => Math.abs(q.u - p0.u) < 1e-5 && Math.abs(q.v - p0.v) < 1e-5);
+      assert(p, `${label}: the imported pin at ${p0.u}, ${p0.v} is still shown (${JSON.stringify(st.pins)})`);
+    }
+  };
+  const geo0 = [await readSpot(0), await readSpot(1)];
+  const circleIndex = geo0.findIndex(g => g && g.target);
+  const brushIndex = geo0.findIndex(g => g && !g.target && g.sourcePin);
+  assert(circleIndex >= 0 && brushIndex >= 0 && circleIndex !== brushIndex,
+    `one imported circle spot and one imported brush spot are projected (${JSON.stringify(geo0)})`);
+  const sameSpot = (a, b, what) => {
+    assert(a && b, `${what}: both geometries read`);
+    for (const key of ['anchor', 'target', 'source', 'sourcePin']) {
+      if (!b[key]) { assert(!a[key], `${what}: no ${key} appears`); continue; }
+      assert(a[key], `${what}: the ${key} is still shown`);
+      near(a[key].u, b[key].u, 1e-5, `${what} ${key} u`);
+      near(a[key].v, b[key].v, 1e-5, `${what} ${key} v`);
+      // only the outlines carry the form's radius; a pin's radius is its own
+      if (key === 'target' || key === 'source') near(a[key].r, b[key].r, Math.max(1e-6, Math.abs(b[key].r) * 1e-5), `${what} ${key} r`);
+    }
+  };
+  const baseline = await settledPhoto(t);
+  // the new spot goes in the free middle; its box stays clear of the forms'
+  const boxes = { ...FORM_REGIONS, made: [.40, .40, .60, .60] };
+  const regions0 = await t.driver.observe(regionHashes, boxes);
+  assert(regions0 && Object.values(regions0).every(r => r.pixels > 0), 'the sharp canvas is readable in every region');
+  await t.evidence('native-forms-baseline');
+
+  // a: edit another spot — a new Heal spot in the free middle. The imported
+  // forms must keep their pins, their own geometry and their rendered output
+  const st0 = await t.driver.observe(spotPins);
+  await t.driver.point(st0.box.x + st0.box.w * .5, st0.box.y + st0.box.h * .5);
+  const pinsA = await until(async () => {
+    const st = await t.driver.observe(spotPins);
+    return st && st.pins.length === 3 && st;
+  }, 'a new spot beside the imported ones', 20000);
+  const afterA = await settledPhoto(t, p => p.hash !== baseline.hash);
+  pinsInPlace(pinsA, 'after editing another');
+  const geoA = [await readSpot(0), await readSpot(1)];
+  sameSpot(geoA[0], geo0[0], 'imported spot 1 after editing another');
+  sameSpot(geoA[1], geo0[1], 'imported spot 2 after editing another');
+  const regionsA = await t.driver.observe(regionHashes, boxes);
+  for (const name of Object.keys(FORM_REGIONS))
+    assert(regionsA[name].hash === regions0[name].hash, `${name} form's rendered output is intact after editing another spot`);
+  assert(regionsA.made.hash !== regions0.made.hash, 'the new spot renders where it was made');
+  await t.evidence('native-forms-other-spot');
+
+  // b: change only an imported spot's opacity — first the brush, then the
+  // circle. Each edit must keep every form's shape and every other form's
+  // rendered output; the edited spot's own region changes, which also proves
+  // its box really covers its render (the ellipse and path boxes are verified
+  // non-vacuous by the fixture generator, which renders with the instance on
+  // and off before launch)
+  const slider = id => `[data-control-id="${id}"] input[type=range]`;
+  const readSlider = id => t.driver.observe(s => { const e = document.querySelector(s);
+    return e ? { value: +e.value, min: +e.min, max: +e.max } : null; }, slider(id));
+  // select an imported spot by clicking its pin, then drag only its opacity
+  // slider down by a fifth of its track
+  const opacityEdit = async (k, label, before) => {
+    const geo = await clickPin(pins0.pins[k], label);
+    const size0 = await readSlider('spot_size'), feather0 = await readSlider('spot_feather'), opacity0 = await readSlider('spot_opacity');
+    assert(Math.abs(opacity0.value - 80) <= 1, `${label}: the selected imported spot's own opacity shows (${opacity0.value})`);
+    const op = await reveal(t, slider('spot_opacity'));
+    const thumb = op.bounds.x + (opacity0.value - opacity0.min) / (opacity0.max - opacity0.min) * op.bounds.width;
+    await t.driver.drag({ x: thumb, y: op.y }, { x: thumb - op.bounds.width * .2, y: op.y });
+    const after = await settledPhoto(t, p => p.hash !== before.hash);
+    const opacity1 = await readSlider('spot_opacity');
+    assert(opacity1.value < opacity0.value - 5, `${label}: only the opacity changed (${opacity0.value} -> ${opacity1.value})`);
+    const size1 = await readSlider('spot_size'), feather1 = await readSlider('spot_feather');
+    assert(size1.value === size0.value && feather1.value === feather0.value,
+      `${label}: size and feather untouched by the opacity drag (${size0.value}/${feather0.value} -> ${size1.value}/${feather1.value})`);
+    // the spot is still selected: its geometry after the edit
+    const geoAfter = await t.driver.observe(selectedSpot);
+    return { geoAfter, after, opacity: [opacity0.value, opacity1.value] };
+  };
+  // every pin but the edited spot's own region stays pixel-identical
+  const intactExcept = async (regions, before, own, label) => {
+    for (const name of Object.keys(boxes)) {
+      if (name === own) continue;
+      assert(regions[name].hash === before[name].hash, `${name} region is intact after the ${label} opacity edit`);
+    }
+    assert(regions[own].hash !== before[own].hash, `the ${label} opacity edit renders on the imported ${label} spot`);
+  };
+  const pinsB = await t.driver.observe(spotPins);
+  const brushEdit = await opacityEdit(brushIndex, 'brush', afterA);
+  sameSpot(brushEdit.geoAfter, geo0[brushIndex], 'imported brush after its opacity edit');
+  const regionsB1 = await t.driver.observe(regionHashes, boxes);
+  await intactExcept(regionsB1, regionsA, 'brush', 'brush');
+  pinsInPlace(pinsB, 'after the brush opacity edit');
+  await t.evidence('native-forms-brush-opacity');
+
+  const circleEdit = await opacityEdit(circleIndex, 'circle', brushEdit.after);
+  sameSpot(circleEdit.geoAfter, geo0[circleIndex], 'imported circle after its opacity edit');
+  const regionsB2 = await t.driver.observe(regionHashes, boxes);
+  await intactExcept(regionsB2, regionsB1, 'circle', 'circle');
+  const pinsC = await t.driver.observe(spotPins);
+  pinsInPlace(pinsC, 'after the circle opacity edit');
+  await t.evidence('native-forms-circle-opacity');
+
+  // the saved sidecar keeps the imported forms whole, not remade from the
+  // lossy projection (source observation of this run's copied fixture)
+  const saved = await until(async () => {
+    const now = (await t.sidecarsNamed()).find(s => s.file === sidecar0.file);
+    return now && now.text !== sidecar0.text && now;
+  }, 'the edited photo saved to its sidecar', 30000);
+  for (const name of ['Imported ellipse', 'Imported path', 'Imported circle', 'Imported brush'])
+    assert(saved.text.includes(name), `the saved sidecar keeps the native form "${name}"`);
+  t.measure({ name: 'heal-native-forms', pins: pins0.pins.length, circleIndex, brushIndex,
+    opacity: { brush: brushEdit.opacity, circle: circleEdit.opacity },
+    regions: Object.fromEntries(Object.entries(regionsB2).map(([k, v]) => [k, v.hash])) });
+}
+
 // the steps of the Negative panel (GuidedSteps.tsx): the ones after the
 // border are locked until it is picked, then open; Next and Back walk them
 const stepState = t => t.driver.observe(() => Object.fromEntries([...document.querySelectorAll('.negative .step')]

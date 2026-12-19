@@ -135,7 +135,8 @@ a raw-only module on a JPEG, is greyed out. Its card, where one shows, has its
 switch greyed out too.
 
 Where darktable splits a module's settings over pages, the card shows them as
-tabs, and darktable's section headings appear above their settings.
+tabs, and darktable's section headings appear above their settings. Long tab
+labels wrap onto another row instead of overlapping neighboring tabs.
 
 The Basic group has darktable's **exposure** module. Its card has:
 
@@ -213,7 +214,8 @@ Besides exposure, the Basic group has these darktable modules:
   a photo picker button to detect the illuminant from an area of the photo
   (switching **Illuminant** to **Custom**), the illuminant (with its
   fluorescent or LED source, a temperature for daylight and Planckian, or **Hue**
-  and **Chroma** sliders for a custom illuminant) and gamut compression; **R**,
+  and **Chroma** sliders for a custom illuminant) and gamut compression. A typed
+  **Chroma** value can reach 300%; the 100% soft track expands to show it. **R**,
   **G** and **B** mix the input channels into each output channel;
   **Colorfulness**, **Brightness** and **Gray** set the input weights of each,
   all with **Normalize channels**. Not yet on the card: area color mapping.
@@ -725,7 +727,8 @@ The Effects group has these darktable modules:
   over the curve to blend between **day vision** (top) and **night vision**
   (bottom) from **dark** to **bright** tones, scroll to resize the pull radius,
   drag the bottom triangles to move inner nodes horizontally, and double-click
-  to reset the curve.
+  to reset the curve. The initial pull radius is one-sixth of the graph width,
+  matching darktable.
 - **Graduated density**: **Density**, **Hardness**, **Rotation**, **Hue** and
   **Saturation**. The filter line stays through the photo's center.
 - **Censorize**: **Input blur radius**, **Pixelization radius**, **Output

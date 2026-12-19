@@ -7,7 +7,7 @@
 // and changes pull radius with the scroll wheel.
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
-import { bandCurve, grabOffset, pull, pullRange, RES, startRadius, wheelRadius } from "./bands";
+import { bandCurve, grabOffset, pull, pullRange, RES, wheelRadius } from "./bands";
 import type { AdvancedState } from "./session";
 import { formatNumber, t } from "./i18n";
 
@@ -28,7 +28,9 @@ export function LowlightCurve({ state, disabled, onFields }: {
   const ys = Array.from({ length: BANDS }, (_, k) => p[`transition_y[${k}]`] ?? d[`transition_y[${k}]`] ?? 0.5);
 
   const svg = useRef<SVGSVGElement>(null);
-  const [radius, setRadius] = useState(startRadius(BANDS));
+  // lowlight.c gui_init uses 1 / DT_IOP_LOWLIGHT_BANDS, unlike the
+  // denoise curve editors' shared startRadius(bands) = 1 / (bands * 2).
+  const [radius, setRadius] = useState(1 / BANDS);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [xMove, setXMove] = useState(-1);
   const grab = useRef<{

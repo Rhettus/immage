@@ -16,7 +16,7 @@ import type { Session } from "./session";
 import { satProtectFromTo, satProtectToFromTo, type Control, type Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
 import { fieldPath, rgbPaths, type LayoutField, type ModuleLayout } from "./advancedLayout";
-import { ILLUM_CHROMA_HARD_MAX, ILLUM_CHROMA_SOFT_MAX, ILLUM_HUE_MAX, illuminantChromaTrack, illuminantHueTrack, lchToXy, xyYToLch } from "./channelmixerrgb";
+import { ILLUM_CHROMA_HARD_MAX, ILLUM_CHROMA_STEP, ILLUM_HUE_MAX, illuminantChromaTrack, illuminantChromaTrackMax, illuminantHueTrack, lchToXy, snapIlluminantChroma, xyYToLch } from "./channelmixerrgb";
 import { getHarmonyNodes, rybHueTrack, rybToUcs, ucsHueToCss, ucsToRyb } from "./colorharmonizer";
 import { hslToRgb, rgbToHsl } from "./hsl";
 import { ColorCorrectionGrid } from "./ColorCorrectionGrid";
@@ -1305,7 +1305,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     else if (catHueRef.current === null) catHueRef.current = rawHue;
                     const displayHue = chroma > 1e-4 ? rawHue : (catHueRef.current ?? 0);
                     const def = xyYToLch(state.defaults.x ?? 0.333, state.defaults.y ?? 0.333);
-                    const maxChroma = Math.min(ILLUM_CHROMA_HARD_MAX, Math.max(ILLUM_CHROMA_SOFT_MAX, chroma));
+                    const maxChroma = illuminantChromaTrackMax(chroma);
                     const cardDisabled = fixed && !state.enabled;
                     return (
                       <>
@@ -1337,12 +1337,15 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                             kind: "slider",
                             min: 0,
                             max: maxChroma,
-                            step: 0.1,
+                            step: ILLUM_CHROMA_STEP,
+                            // darktable keeps the raw percent units when it raises
+                            // the soft 100% track to its 300% hard maximum.
+                            typed: { min: 0, max: ILLUM_CHROMA_HARD_MAX },
                             track: illuminantChromaTrack(displayHue, maxChroma),
                             format: (v: number) => `${v.toFixed(1)}%`,
                           }}
-                          value={chroma}
-                          neutral={def.chroma}
+                          value={snapIlluminantChroma(chroma)}
+                          neutral={snapIlluminantChroma(def.chroma)}
                           values={state.params}
                           disabled={cardDisabled}
                           onChange={(nextChroma) => {

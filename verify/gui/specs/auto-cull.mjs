@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Auto Cull in the Culling card: the Blur and Duplicate detection sections, the blocked Very accurate option,
 // a blur run, the culling lightbox's Compare view with the review keys, Reset, and a duplicate run.
+//
+// 47826e4b (Compare 1-6 panes with a full-screen toggle): step h drives the Splits slider through 3, 4, 5
+// and 6 and asserts the pane geometry and per-pane decisions the fixture set permits, then drives the
+// lightbox's full-screen toggle on and off. A set shows its best frame plus up to splits-1 other frames
+// (cullLightbox.ts compareView), so a set of M members shows min(splits, M) panes; the runner copies
+// SHARP plus the auto-cull-only WIDE copies make six identical sharp copies,
+// so this case exercises genuine 3/4/5/6-pane layouts. The sibling cases keep
+// the original three-copy SHARP fixture; they import SHARP/SOFT from here.
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { click, inspect, reveal, tabTo } from '../support/controls.mjs';
 import { revealCulling } from './culling-panel.mjs';
 
 export const SHARP = [1, 2, 3].map(n => `cull-sharp-0${n}`);
+export const WIDE = [4, 5, 6].map(n => `cull-sharp-0${n}`);
 export const SOFT = [1, 2].map(n => `cull-soft-0${n}`);
 export const NEXT = [1, 2].map(n => `cull-next-0${n}`);
 const CTRL = '', ENTER = '', ESC = '', HOME = '', RIGHT = '', DOWN = '';
+const LEFT = '\uE012'; // WebDriver ArrowLeft, as an escape beside the literal codes above
 const RUN_MS = 180000;
 
 // 77963e38, 526edd36: the decision buttons of Culling Preview (Single's bottom bar and each Compare pane) use
@@ -211,9 +221,23 @@ export async function setSplits(t, n) {
   const sel = '.culling-backdrop .lbc-splits input[type="range"]';
   await reveal(t, sel);
   await tabTo(t, sel);
-  await t.driver.keys(HOME, ...Array(n - 1).fill(RIGHT));
-  await until(async () => await t.driver.observe(s => document.querySelector(s)?.value, sel) === String(n),
-    `Splits slider set to ${n}`);
+  // Step from the current value with the arrow keys, one press at a time. Home would cross 1, where the
+  // lightbox leaves Compare and the slider remounts in the Single toolbar (GridCulling.tsx renders
+  // lightboxActions in .culling-toolbar when !compareOn), dropping keyboard focus mid-sequence and
+  // stranding the remaining presses on the page.
+  const read = () => t.driver.observe(s => {
+    const el = document.querySelector(s);
+    return el ? Number(el.value) : NaN;
+  }, sel);
+  let value = await read();
+  assert(Number.isInteger(value) && value >= 1 && value <= 6, `the Splits slider reads ${value}`);
+  for (let guard = 0; value !== n && guard < 6; guard++) {
+    const step = n > value ? 1 : -1;
+    await t.driver.keys(step > 0 ? RIGHT : LEFT);
+    value += step;
+    await until(async () => (await read()) === value, `Splits slider steps to ${value}`, 10000);
+  }
+  assert.equal(value, n, `Splits slider set to ${n}`);
 }
 async function showCompare(t, label) {
   const splits = await t.driver.observe(() => document.querySelector('.lbc-splits input[type="range"]')?.value ?? null);
@@ -226,6 +250,59 @@ const panesLoaded = (t, label) => until(async () => {
   const a = await t.driver.observe(pane, 0), b = await t.driver.observe(pane, 1);
   return a?.loaded && b?.loaded && [a, b];
 }, `${label}: both Compare panes have drawn their photo`, 60000);
+
+// 47826e4b: read-only state of the Compare panes grid and the Splits slider (cullLightbox.ts compareGrid:
+// 1-3 panes in one row of n columns, 4 in 2x2, 5-6 in 3x2; styles.css .lbc-panes lays the panes out on
+// repeat(var(--lbc-cols), minmax(0, 1fr)) tracks with an 8px gap)
+const gridOf = n => (n <= 3 ? [n, 1] : n === 4 ? [2, 2] : [3, 2]);
+const PANE_GAP = 8;
+const compareState = () => {
+  const box = document.querySelector('.culling-backdrop .lbc-panes');
+  if (!box) return null;
+  const br = box.getBoundingClientRect(), cs = getComputedStyle(box);
+  const tracks = s => (s || '').trim().split(/\s+/).filter(Boolean).length;
+  const slider = document.querySelector('.culling-backdrop .lbc-splits input[type="range"]');
+  const panes = [...box.querySelectorAll('.lbc-pane')].map(p => {
+    const r = p.getBoundingClientRect();
+    const cv = p.querySelector('.lbc-view canvas');
+    let ink = 0;
+    if (cv && cv.width > 1 && cv.height > 1) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (let k = 3; k < d.length; k += 4 * 97) if (d[k] > 0) ink++;
+    }
+    // 526edd36: a pane names its photo and tag in its label; the tone is its one pressed decision
+    const pressed = p.querySelector('.lbc-pane-controls .cull-btn[aria-pressed="true"]');
+    const [name, ...rest] = (p.getAttribute('aria-label') ?? '').split(' · ');
+    return { name: rest.length ? name : null, tag: rest.join(' · ') || null,
+      tone: pressed ? ['best', 'keep', 'reject'].find(k => pressed.classList.contains(k)) : null,
+      buttons: p.querySelectorAll('.lbc-pane-controls .cull-decide .cull-btn').length,
+      loaded: ink > 0, rect: { x: r.x, y: r.y, w: r.width, h: r.height } };
+  });
+  return { value: slider?.value ?? null, valuetext: slider?.getAttribute('aria-valuetext') ?? null,
+    count: document.querySelector('.culling-backdrop .lbc-splits-count')?.textContent ?? null,
+    cols: box.style.getPropertyValue('--lbc-cols'), rows: box.style.getPropertyValue('--lbc-rows'),
+    trackCols: tracks(cs.gridTemplateColumns), trackRows: tracks(cs.gridTemplateRows),
+    box: { x: br.x, y: br.y, w: br.width, h: br.height }, panes };
+};
+
+// 47826e4b: read-only state of the lightbox's full-screen toggle (GridCulling.tsx lightboxActions and
+// styles.css .culling-fullscreen: the backdrop loses its dim, the lightbox loses border, radius and
+// shadow, and the reviewing body is sized to the whole window instead of fitLightbox's 90% frame)
+const fullscreenState = () => {
+  const backdrop = document.querySelector('.culling-backdrop');
+  const lightbox = backdrop?.querySelector('.culling-lightbox');
+  const body = backdrop?.querySelector('.culling-body');
+  const button = [...(backdrop?.querySelectorAll('.culling-actions button') ?? [])]
+    .find(b => ['Full screen', 'Exit full screen'].includes(b.getAttribute('aria-label')));
+  if (!backdrop || !lightbox || !body || !button) return null;
+  const br = body.getBoundingClientRect(), ls = getComputedStyle(lightbox);
+  return { label: button.getAttribute('aria-label'), pressed: button.getAttribute('aria-pressed'),
+    backdropFull: backdrop.classList.contains('culling-fullscreen'),
+    lightboxFull: lightbox.classList.contains('culling-fullscreen'),
+    background: getComputedStyle(backdrop).backgroundColor,
+    border: ls.borderTopWidth, radius: ls.borderTopLeftRadius,
+    body: { w: br.width, h: br.height }, viewport: [window.innerWidth, window.innerHeight] };
+};
 
 export async function autoCull(t) {
   // a. the grid, the Culling card, Focus mode
@@ -459,9 +536,9 @@ export async function autoCull(t) {
   await run(t, 'duplicates', 'Duplicate run');
   await t.evidence('auto-cull-h-duplicates-result');
   const dups = await allTiles(t);
-  const mine = SHARP.map(n => dups.find(x => x.name.startsWith(n)));
+  const mine = [...SHARP, ...WIDE].map(n => dups.find(x => x.name.startsWith(n)));
   assert(mine.every(x => x?.group), `the sharp copies each belong to a set ${JSON.stringify(mine)}`);
-  assert.equal(new Set(mine.map(x => x.group)).size, 1, 'the three sharp copies are in one set');
+  assert.equal(new Set(mine.map(x => x.group)).size, 1, 'the six sharp copies are in one set');
   const setId = mine[0].group;
   const members = dups.filter(x => x.group === setId);
   const nextSet = NEXT.map(n => dups.find(x => x.name.startsWith(n + '.')));
@@ -554,6 +631,93 @@ export async function autoCull(t) {
     throw new Error(`${e.message} ${JSON.stringify(r)}`);
   });
   assert(frames.length > 1);
+
+  // 47826e4b: drive the Splits slider through 3, 4, 5 and 6. The open photo is the set's best (B above),
+  // so compareView shows the best plus up to splits-1 other frames: min(splits, members.length) panes.
+  // Where the fixture set caps the pane count below the slider value, that cap is asserted and recorded.
+  for (const n of [3, 4, 5, 6]) {
+    const want = Math.min(n, members.length);
+    await setSplits(t, n);
+    const seen = await until(async () => {
+      const s = await t.driver.observe(compareState);
+      // the count label is React-rendered, so requiring it also waits out the state render: the range
+      // input's own DOM value moves natively on the key press, before React re-renders the panes
+      return s && s.value === String(n) && s.count === String(n)
+        && s.panes.length === want && s.panes.every(p => p.loaded) ? s : null;
+    }, `Splits ${n}: ${want} Compare panes drawn`, 60000);
+    assert.equal(seen.value, String(n), `Splits ${n}: the slider holds ${n}`);
+    assert.equal(seen.count, String(n), `Splits ${n}: the count label reads ${n}`);
+    assert.equal(seen.valuetext, `${n} photos (Compare)`, `Splits ${n}: the slider's value text names ${n} photos`);
+    // the grid follows the panes actually shown (compareGrid of the pane count, not of the slider value)
+    const [cols, rows] = gridOf(want);
+    assert.equal(Number(seen.cols), cols, `Splits ${n}: the panes grid declares ${cols} columns`);
+    assert.equal(Number(seen.rows), rows, `Splits ${n}: the panes grid declares ${rows} rows`);
+    assert.equal(seen.trackCols, cols, `Splits ${n}: ${cols} column tracks are laid out`);
+    assert.equal(seen.trackRows, rows, `Splits ${n}: ${rows} row tracks are laid out`);
+    // geometry: every pane fills its equal grid cell inside the container, and no two panes overlap
+    const cellW = (seen.box.w - PANE_GAP * (cols - 1)) / cols;
+    const cellH = (seen.box.h - PANE_GAP * (rows - 1)) / rows;
+    for (const p of seen.panes) {
+      assert(p.rect.x >= seen.box.x - 1 && p.rect.x + p.rect.w <= seen.box.x + seen.box.w + 1
+        && p.rect.y >= seen.box.y - 1 && p.rect.y + p.rect.h <= seen.box.y + seen.box.h + 1,
+      `Splits ${n}: pane ${p.name} lies inside the panes grid (${JSON.stringify(p.rect)} vs ${JSON.stringify(seen.box)})`);
+      assert(Math.abs(p.rect.w - cellW) <= 2 && Math.abs(p.rect.h - cellH) <= 2,
+        `Splits ${n}: pane ${p.name} fills its grid cell (${p.rect.w}x${p.rect.h} vs ${cellW.toFixed(1)}x${cellH.toFixed(1)})`);
+    }
+    for (let i = 0; i < seen.panes.length; i++) for (let j = i + 1; j < seen.panes.length; j++) {
+      const a = seen.panes[i].rect, b = seen.panes[j].rect;
+      assert(a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1,
+        `Splits ${n}: panes ${i} and ${j} do not overlap`);
+    }
+    // decisions: the best frame leads with Make best pressed, and every pane keeps its own three buttons
+    assert.equal(seen.panes[0].tag, 'Best of set', `Splits ${n}: the best frame leads the panes`);
+    assert.equal(seen.panes[0].tone, 'best', `Splits ${n}: the leading pane's Make best is pressed`);
+    for (const p of seen.panes) {
+      assert.equal(p.buttons, 3, `Splits ${n}: pane ${p.name} keeps Keep, Reject and Make best`);
+      assert(p.tone && p.name && p.tag, `Splits ${n}: pane ${p.name} shows its name, tag and decision`);
+    }
+    if (want < n) t.measure({ name: `auto-cull-splits-${n}`, status: 'capped', panes: want, slider: n, members: members.length,
+      reason: `the set has ${members.length} members, so Compare shows ${want} panes at Splits ${n}; ${n} distinct panes need a set of ${n} members (central fixture support: more identical sharp copies)` });
+    await t.evidence(`auto-cull-h-splits-${n}`);
+  }
+  // restore the two-pane Compare the following steps expect, with the best frame still leading
+  await setSplits(t, 2);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns to two panes');
+  assert((await t.driver.observe(pane, 0)).name.startsWith(rejectName + '.'), 'the best frame still leads after the splits walk');
+
+  // 47826e4b: the lightbox's full-screen toggle grows the review to the whole window and back. The button
+  // also asks the native window for simple fullscreen (commands.previewFullscreen); only the webview's
+  // own state is asserted here, and the toggle is driven back off before the review continues.
+  const fsButton = label => `.culling-backdrop .culling-actions button[aria-label="${label}"]`;
+  const before = await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    return s && s.label === 'Full screen' && s.pressed === 'false' && !s.backdropFull && s;
+  }, 'the full-screen button starts unpressed');
+  assert(!before.lightboxFull, 'the lightbox starts out of full screen');
+  await click(t, fsButton('Full screen'));
+  const fsOn = await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    return s && s.pressed === 'true' && s.label === 'Exit full screen' && s.backdropFull && s.lightboxFull
+      && s.border === '0px' && s.radius === '0px' && s.background !== before.background
+      && Math.abs(s.body.w - s.viewport[0]) <= 4 && Math.abs(s.body.h - s.viewport[1]) <= 4
+      && s.body.w > before.body.w + 4 && s;
+  }, 'full screen grows the review to the whole window', 15000);
+  assert(fsOn.body.w > before.body.w + 4, `the review frame grows (${before.body.w} -> ${fsOn.body.w})`);
+  await t.evidence('auto-cull-h-fullscreen');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'the Compare panes stay open in full screen');
+  await click(t, fsButton('Exit full screen'));
+  await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    if (!s) return null;
+    // culling.ts fitLightbox: the fitted frame is 90% of the window, at most 32px smaller
+    const fitW = Math.max(1, Math.min(s.viewport[0] * .9, s.viewport[0] - 32));
+    const fitH = Math.max(1, Math.min(s.viewport[1] * .9, s.viewport[1] - 32));
+    return s.pressed === 'false' && s.label === 'Full screen' && !s.backdropFull && !s.lightboxFull
+      && s.border === '1px' && s.radius === '12px' && s.background === before.background
+      && Math.abs(s.body.w - fitW) <= 4 && Math.abs(s.body.h - fitH) <= 4 && s;
+  }, 'leaving full screen restores the fitted review frame', 15000);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the Compare panes are back after full screen');
+
   // More opens its menu over the lightbox, for the right-hand photo; Escape closes the menu, not the lightbox
   await click(t, '.lbc-actions .lbc-more');
   await until(() => t.driver.observe(() => !!document.querySelector('.cg-menu .cg-ask')), 'More opens its menu over the lightbox');

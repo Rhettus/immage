@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 // 0.51.0 Library features: the grid's Transform submenu (686d1bbb, 1c757362), batch
-// metadata (511a42c9, f43f7104; every text field since #144), the Collections right-click menu (af22be3f)
+// metadata (511a42c9, f43f7104; every text field since #144), batch Location set/remove
+// with shared/Mixed coordinates (60629203), the Collections right-click menu (af22be3f)
 // and Crop no longer swallowing the grid's rating keys (20a8009d). The cases run in
 // English, which the isolated profile defaults to. They have not been run yet.
 import assert from 'node:assert/strict';
@@ -211,6 +212,72 @@ export async function batchMetadata(t) {
   await replaceText(t, 'Caption', 'Batch caption');
   await t.driver.keys(ENTER);
   await confirmBatchDialog(t, { action: 'Apply' });
+
+  // ---- Location: shared coordinates, Mixed, and batch set/remove through the same confirmation (60629203) ----
+  // Inserted before the Title step saves the "Don't ask again" setting, so the
+  // location writes below go through the real batch confirmation dialog.
+  const LOC = '.location-editor input.field[id^="coordinates-"]';
+  const locValue = () => t.driver.observe(s => document.querySelector(s)?.value ?? null, LOC);
+  const locPlaceholder = () => t.driver.observe(s => document.querySelector(s)?.placeholder ?? null, LOC);
+  const locLoaded = () => until(async () => {
+    const el = await t.driver.observe(inspect, LOC);
+    return el && !el.disabled;
+  }, 'Location field loaded', 30000);
+  // read the location of one photo selected alone, once its value has loaded
+  const locFor = async (title, expected) => {
+    await selectOnly(t, title);
+    await locLoaded();
+    if (expected !== undefined) await until(async () => await locValue() === expected,
+      `${title}: Location reads ${JSON.stringify(expected)}`);
+    return locValue();
+  };
+
+  // the pair is still selected from the Caption step; the Location Apply button names the count
+  await locLoaded();
+  const locApplyLabel = await t.driver.observe(() => {
+    const btn = [...document.querySelectorAll('.location-actions .btn')].find(b => b.textContent.includes('Apply'));
+    return btn?.textContent.trim() ?? null;
+  });
+  assert.equal(locApplyLabel, 'Apply to 2 photos', 'the batch Location Apply button names the count');
+
+  // set a shared location on both photos through the confirmation flow
+  await click(t, LOC);
+  await t.driver.keys(...'51.5074, -0.1278');
+  await textButton(t, '.location-actions', 'Apply to 2 photos');
+  await confirmBatchDialog(t, { action: 'Apply' });
+  await until(async () => await locValue() === '51.5074, -0.1278', 'the shared location is shown for the pair');
+  await t.evidence('batch-metadata-location-set');
+
+  // each photo carries the location when selected alone
+  assert.equal(await locFor(t, a, '51.5074, -0.1278'), '51.5074, -0.1278', `${a} shows the shared location`);
+  assert.equal(await locFor(t, b, '51.5074, -0.1278'), '51.5074, -0.1278', `${b} shows the shared location`);
+
+  // give one photo a different location alone (single photo: no batch confirmation)
+  await selectOnly(t, a);
+  await locLoaded();
+  await click(t, LOC);
+  await t.driver.chord(CONTROL, 'a');
+  await t.driver.keys(...'48.8566, 2.3522');
+  await textButton(t, '.location-actions', 'Apply');
+  await until(async () => await locValue() === '48.8566, 2.3522', `${a} shows its own location`);
+  assert.equal(await present(t, BATCH_DIALOG), false, 'a single-photo Location edit asks no confirmation');
+
+  // the pair now differs: the field is empty with a Mixed placeholder
+  await selectPair(t, a, b);
+  await locLoaded();
+  await until(async () => await locPlaceholder() === 'Mixed', 'Location reads Mixed for the differing pair');
+  assert.equal(await locValue(), '', 'a mixed Location field is empty');
+  await t.evidence('batch-metadata-location-mixed');
+
+  // remove the location from both through the confirmation flow (Clear, since the value is empty)
+  await textButton(t, '.location-actions', 'Remove location');
+  await confirmBatchDialog(t, { action: 'Clear' });
+  assert.equal(await locFor(t, a, ''), '', `${a} location removed`);
+  assert.equal(await locFor(t, b, ''), '', `${b} location removed`);
+  await t.evidence('batch-metadata-location-removed');
+
+  // back to the pair for the Title step
+  await selectPair(t, a, b);
   await replaceText(t, 'Title', 'Batch title');
   await click(t, FIELD('Creator')); // clicking away commits the Title
   await confirmBatchDialog(t, { action: 'Apply', skipConfirmation: true });

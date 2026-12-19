@@ -10841,8 +10841,10 @@ export default function App() {
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
           {wbPointer && picking && !spaceHeld && !spaceDragging && (
+            // Physical pointer coordinates apply in every writing direction.
+            // A compositor transform avoids repaint trails over the photo layers.
             <div className={`wb-pointer${wbPointer.flipX ? " flip-x" : ""}${wbPointer.flipY ? " flip-y" : ""}`}
-                 style={{ insetInlineStart: wbPointer.x, insetBlockStart: wbPointer.y }} aria-hidden="true">
+                 style={{ transform: `translate(${wbPointer.x}px, ${wbPointer.y}px)` }} aria-hidden="true">
               <PipetteIcon />
               {wbPointer.temp !== null && <span>{t("fields.wb.pointerTemperature", { temperature: formatNumber(wbPointer.temp, { maximumFractionDigits: 0 }) })}</span>}
             </div>

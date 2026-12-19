@@ -13,12 +13,28 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 
 | Case | Checks | Verification status |
 |---|---|---|
+| edit-in-choice (expanded) | 0.52.0 Edit In chooser: labelled radios, keyboard navigation, Escape/Cancel and copy/original launch; inline refusal reasons and warning chips; saved defaults and Alt override; shared, read-only, symlinked and hardlinked TIFF refusals; read-only destination and launch-time recheck | Written, not yet run. The earlier single-photo chooser passed live (run 2026-12-14T22-28-55.818Z_10057fcf_67b8c794); the expanded spec needs a fresh run |
+| edit-in-refresh | 0.52.0 Edit In copy handoff and result grouping beside the original; an atomic external save over the existing result refreshes the open photo's pixels and Metadata dimensions through the real document watch; a new file arrival refreshes the folder without losing grouping | Written, not yet run; runs alone; needs the layered TIFF, the test launcher and ImageMagick (`magick`) |
+| edit-in-plugin-prefs | 0.52.0 Preferences > Plugins: recognized PhotoCraft, Macro Studio and DxO PureRAW cards, configurable defaults and offered modes, Reset to preset, custom RAW/Focus/Raster/Generic strategies, chooser previews, persistence and removal | Written; rerun in progress after harness-only discovery/label/selector fixes; runs alone with isolated HOME and profile (seeds plugins.json between restarts) |
+| edit-in-plugin-add | 0.52.0 Preferences > Plugins > Add Program on Linux: recognized and custom discovery, names and duplicate paths, strategy suggestions, keyboard radio navigation, add/cancel status, focus jump, duplicate refusal and saved plugin state | Passed 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad; runs alone with an isolated HOME (disposable `.local/bin` and `.desktop` candidates); macOS/Windows discovery needs platform fixtures |
+| edit-in-program-choosers | 0.52.0 Edit In program menus and choosers: row hints and disabled reasons, Helicon/custom Focus Stacker modes and Auto DNG, Macro Studio Alt override and failures, DxO PureRAW original/copy handoffs, custom RAW/Raster/Generic programs, PhotoCraft layers, destination rechecks and launch arguments | Written, not yet run; runs alone; three distinct corpus RAWs, a layered TIFF, eight seeded programs and launch recorders |
+| import-backup | 0.52.0 Import > Destination > Also copy to a backup folder: label and hint, off/on/off select visibility, placeholder and Browse… options, the adjacent browse button, and the recorded Import button state | Written, not yet run; toggle/select smoke only — the native folder chooser, the actual backup copy and the canImport backupRoot term are not asserted here |
+| library-index | 0.52.0 Local Library Index: folder icons and hover add action, index progress popover, Pause/Resume/Stop, folded-card status, stopped state, remove-source cancel/confirm, partly indexed state, monochrome badges, All folders/Index only ordering and read-only photo folders | Written, not yet run; runs alone; disposable small folders plus 100,000 hard links in a second seeded root, fresh catalog |
+| local-search-index | 0.52.0 Local Find over the Library Index: a never-opened folder is absent before UI indexing and found afterward; a corrupt-header photo is found by name with its sidecar rating | Passed 2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7; runs alone; JPEG fixture plus a never-opened subfolder with one good and two corrupt-header copies and valid XMP sidecars |
+| statistics | 0.52.0 Statistics in the right-hand Library header: charts render, maker filtering and clearing, Open N in grid, Back to Statistics, Done/Escape and the results-bar close button, previous-folder restoration, and on-demand top-image thumbnails for photos the grid has not shown | Written, not yet run; any JPEG, 12 varied-EXIF photos and 36 filler copies made by `statisticsFixtures`; requires exiftool |
+| segmented-aria, focus-rings, keyboard-readout, curve-keyboard, modal-focus-trap, tooltip-escape | 0.52.0 UI interaction cases (a8156d6f, 8c812b9c, c7ff144b, 609e8740, 59eaee72): SegmentedControl tablist/radiogroup roles and arrow-key navigation, the unified `:focus-visible` ring, slider readout Enter/Space typed entry and Delete/Backspace reset, point-curve arrow/Shift/Delete editing, the shared modal focus trap, and tooltip-first Escape | Written, not yet run; any fixture; Linux WebKitGTK only |
+| hit-targets | 0.52.0 UI interaction case (8c812b9c): the targeted small icons (histogram clipping, module switches, Preferences help, Advanced card reset/menu) have at least 24px computed hit areas and hit-test throughout their computed shapes; visible text-node rectangles do not overlap, clipped text recorded separately | Passed at HEAD 2e68bb78 in run 2026-12-19T07-44-24.640Z_2e68bb78_4f4d5e54; all size/inside-shape hit assertions passed and formatting overlaps were empty. Clipped Highlights/Advanced labels and rounded outsideShape samples were recorded separately |
+| clipping-mode | Both histogram clipping menus, RGB and luminance highlight overlays, left-click and J toggles, Escape and saved mode after restart | Passed at HEAD 2e68bb78 in run 2026-12-19T07-47-19.856Z_2e68bb78_a0e7eabd on Linux ARM64 system WebKitGTK 2.54.2, 1706×911 |
+| thumbnail-backgrounds, preset-error-copy, job-notices | 0.52.0 UI interaction cases (4e27afe5, 65a89a14, b64120e5): distinct computed unselected/selected/active thumbnail backgrounds and the selected inset ring; a real preset save failure shows the clarified copy; a real completed export produces a role=status job notice that fades on the real timer and is removed after the 400 ms fade | thumbnail-backgrounds written, not yet run. preset-error-copy passed 2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0 with a real permission-denied save failure. job-notices passed 2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1, including the real fade/removal timer and exported file. Each runs alone |
+| colorcalibration-cat, colorcorrection-grid, lowlight-curve | 0.52.0 Advanced cards (ef0fe43a): Color calibration CAT custom illuminant hue/chroma with the intentional 300% hard maximum, Color correction 8x8 Lab a/b grid with wheel/keyboard editing, Lowlight vision six-node transition curve with the intentional 1/6 initial pull radius. CAT and Lowlight also require no text overlap or clipping | All passed at HEAD 2e68bb78: CAT run 2026-12-19T08-03-47.183Z_2e68bb78_a91b5071 (300% and overlaps/clipped empty), Color correction run 2026-12-19T08-07-04.609Z_2e68bb78_19cecd2a, Lowlight run 2026-12-19T07-06-05.236Z_2e68bb78_da5dc933 (1/6 radius and overlaps/clipped empty) |
+| crop-discard-on-grid | 0.52.0 an unapplied draft crop is discarded when G or the Library toolbar button switches to Library view; the grid opens and the photo pixels remain unchanged | Written, not yet run |
+| heal-native-forms | Heal/Clone preserves darktable-native Retouch forms (e709f360): imported circle and brush forms project as pins, ellipse and path do not, edits keep every native form and the saved sidecar retains them | Written, GUI run pending; `--fixture retouch-native` and `run.mjs` generation are integrated. `verify/gui/support/retouch-native-fixture.py` generates a 1200×800 TIFF/native XMP and headlessly verifies four forms, projection, write preservation and non-vacuous render regions |
 | grid-transform | 0.51.0 Grid Transform submenu: two of three copies rotated twice, flipped and turned back, each step redrawing both thumbnails (successive rotations), the third unchanged | Written, not yet run |
-| batch-metadata | Several selected photos: Editing N photos line, every text field written to all on Enter or blur, Mixed for differing values, a single photo unchanged | Passed live (run 2026-12-16T03-04-03.227Z) |
+| batch-metadata | Several selected photos: Editing N photos line, every text field written to all on Enter or blur, Mixed for differing values, a single photo unchanged; 0.52.0 expands this with the batch Location confirmation flow | Earlier spec passed live (run 2026-12-16T03-04-03.227Z); the expanded 0.52.0 spec is written, not yet run |
 | collections-menu | 0.51.0 Collections saved-filter right-click menu: Rename, Update from current Find, Move up and down, Delete; the remove button only on hover | Written, not yet run |
 | crop-rating-keys | Ratings in Grid, Edit and Crop. Arrows from a photo opened in the middle of the grid and after the open photo drops out of a rating filter | Passed 2026-12-17T17-29-07.154Z_5fe3f8cd_4a6013b9 |
 | japanese-screens, portuguese-screens | 0.51.0 languages: the italian-screens walk in Japanese and Portuguese | Written, not yet run |
-| export-dng | 0.51.0 DNG in Export's Format menu and the options it hides; settings only | Written, not yet run |
+| export-dng | 0.52.0 Export > Format and size: DNG last plus engine-probed AVIF/HEIF/OpenEXR formats and bit depths (exact `export_formats` reply via `verify/gui/support/export-formats-probe.py`), per-format options and extensions, saved-unavailable **format** fallback to JPEG, and saved-unavailable **depth** retaining the format and selecting its first offered depth; settings only | Written, not yet run; two solo launches use `--export-fallback format` and `--export-fallback depth`. An explicitly requested branch with no engine-proven unavailable candidate is Blocked, not passed |
 | export-caption-fit | 0.51.0 Export caption controls stay inside their card, with a long caption | Written, not yet run |
 | preset-tile-menu | 0.51.0 a preset tile's menu stays inside the Presets panel in each column | Written, not yet run |
 | ai-models-page | 0.51.0 AI models cards, dialog focus trap and Escape, and Auto Cull's Set up link; no download | Written, not yet run |
@@ -27,7 +43,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | shooting-sessions | Save and resume across restart, retained destination, filename pattern, sequence and review duration, original fixture byte check, preset reuse and watch stop, card focus, and Film scanning persistence | Original session workflow passed on Linux WebKitGTK in run 2026-12-06T06-50-16.982Z_1228a9cb_83963cdb. The updated sidebar awaits live verification. |
 | advanced-exposure | Advanced mode Basic group's Exposure card: present (initial switch state recorded), +1 EV typed turns it on and brightens the frame, undo restores value and frame, redo reapplies, reset returns darktable's defaults with the module on, switching to Simple leaves the photo unchanged | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |
 | exposure-area-mapping | Exposure area correction, undo, measurement, automatic readout on RAW | Passed 2026-12-18T01-32-46.185Z_56c0bd7a_c74532a9 |
-| wb-picker | Simple and Negative WB repeated picks, approximate live Kelvin, fallback/pipette cursor, Undo/redo, button/W/Escape/margin/outside-tool dismissal | Passed on Linux ARM64 system WebKitGTK at 1706×911: Simple run 2026-12-18T19-31-37.677Z_41b22dae_c18fae1f; Negative run 2026-12-18T19-35-15.900Z_41b22dae_659e3110. Right-click and native cursor appearance are not GUI-verified. |
+| wb-picker | Simple and Negative WB repeated picks, approximate live Kelvin, compositor-transform pipette/readout follower, full hover path with unchanged photo pixels, Undo/redo, button/W/Escape/margin/outside-tool dismissal | Passed at HEAD 2e68bb78 on Linux ARM64 system WebKitGTK at 1706×911: Simple run 2026-12-19T07-50-22.392Z_2e68bb78_d583edfd; Negative run 2026-12-19T07-53-23.464Z_2e68bb78_c6418ef4. Both hover-path screenshots were reviewed. Right-click, native cursor appearance and native compositor trails remain manual checks. |
 | advanced-instances | Advanced mode Exposure card instances: New instance (second open card, first tagged Simple), slider changes the frame, Rename, Duplicate, Move up in the pipe, Delete disabled on the first and removing a later one, undo and redo of the delete, no error notice | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |
 | advanced-module-order | Advanced mode Module order dialog: numbered rows with a locked row and tooltip, Apply disabled until a change, Alt+ArrowUp move, Apply persists the order, undo and redo, Reset to default with Keep and Reset, undo of the reset | Written, not yet run |
 | advanced-presets | Advanced Exposure applies a built-in preset with undo and redo, saves and deletes a user preset, and imports a file from the darktable exporter. Applying the imported preset changes the rendered pixels and undo restores them. | Passed 2026-11-19T22-47-54.094Z_45d09d2_4cde1009 on Linux system WebKitGTK with a JPEG fixture. |
@@ -48,7 +64,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | colorzones-controls | Advanced Color zones photo sample picker range marker, Edit by area curve drag, and Display selection mask preview | Passed 2026-12-18T15-44-38.998Z_73d552bc_b9d37354 |
 | satcurvergb-controls | Advanced Saturation curve guided-filter protection center/width sliders, photo saturation picker range marker, and mask preview | Passed 2026-12-18T15-44-38.998Z_73d552bc_b9d37354 |
 | colorchecker-pickers | Advanced Color look up table photo picker patch selection, shift+click replace and add, undo | Passed 2026-12-18T17-09-30.906Z_29cdd25c_cd841364 |
-| contrastntexture-previews | Advanced Contrast & texture four mask previews, mutual exclusion, no parameter or photo change, cleared by turning the module off | Passed 2026-12-18T17-09-30.906Z_29cdd25c_cd841364 |
+| contrastntexture-previews | Advanced Contrast & texture four mask previews, mutual exclusion, no parameter or photo change, cleared by turning the module off; 0.52.0 (91c9b5f9) adds typed Fine details values in percent through the 150% soft track to 300%, clamping at the 500% hard maximum | Preview-only spec passed 2026-12-18T17-09-30.906Z_29cdd25c_cd841364; the typed hard-limit expansion is written, not yet run |
 | colorbalance-controls | Advanced Color balance control choice, hue and saturation, factor and neutralize pickers, auto optimizers, undo | Passed 2026-12-18T17-09-30.906Z_29cdd25c_cd841364 |
 | toneequal-diagnostics | Advanced Tone equalizer histogram, refresh after Auto mask exposure, and exposure mask preview beside the edited photo | Passed 2026-12-17T16-56-08.620Z_13a350b5_90c19ea4 |
 | advanced-groups | Advanced mode Tone Curve, Color, B&W, Color Grading, Detail, Lens Corrections, Transform, Effects and Technical groups: tone equalizer card with its three tabs, -4 EV band brightens the frame, Masking tab swaps controls, undo; shadows and highlights' eight controls; Add velvia changes the frame and undo returns it; rgb primaries hue in degrees; B&W group listed on a color photo, its color calibration card (Gray first) from Add module turns the frame gray and undo returns it; Add monochrome changes the frame; Color Grading's color balance rgb card with 4 ways first, color balance's factor and RGB sliders, Add colorize changes the frame; Detail's diffuse or sharpen card from Add module is Simple's Sharpening instance at 3 iterations, the only one Detail shows; denoise (profiled) card; Add lowpass changes the frame; the lens correction card's typed manual vignette strength changes the frame (the card sets has_been_set); a typed rotate and perspective rotation changes the frame with no black corners (the card refits the crop); the orientation card's rotate 90 degrees CW swaps the frame's sides and undo turns it back; a typed bloom threshold of 40 changes the frame; the blurs card shows the lens blur's sliders and not the motion blur's; the input color profile card's profile menus list the photo's profiles with its current one; the color reconstruction card hides hue until the hue precedence | Passed 2026-11-13T18-09-51.513Z_9cac7c5_31d767a5 (small raw fixture) |
@@ -112,6 +128,60 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | sliders | Current reachable panel ranges, pointer change, reset, final pixels, CSS, screenshots | Awaiting approved GUI run; hidden branches excluded |
 | module-switch | Panel icon beside multi-module tools, its menu, pick, Escape and Set as default | Older pass covered global Contrast only; current Clarity clipping finding and mask behavior remain unverified |
 | module-options | Every available Global/Masks option, independent Contrast choices, folding persistence | Awaiting a GUI run; preference UI only. Generated module-masks-contrast-1 passed (run 2026-11-03T06-28-57.870Z_8e9b538) |
+
+## 0.52.0 integration status and focused resolution
+
+Cases are marked `liveValidated` only from retained runs; implemented but unrun
+cases remain pending. The full matrix has not started and no full-matrix pass is
+claimed. Focused fixes and their retained evidence are recorded below and in
+`suites.mjs`.
+
+Expanded in 0.52.0 and pending a fresh retained rerun (earlier passes, where
+they exist, are noted in `suites.mjs`): `edit-in-choice`, `editing-presets`,
+`batch-metadata`, `export-dng`, `contrastntexture-previews`,
+`lens-other-mount`, `crop-from-grid-info`, `auto-cull` (added WIDE sharp
+fixtures), plus spec updates in `advanced-checker`, `advanced-groups`,
+`batch-denoise`, `crop`, `grid-culling`, `lab-cards`, `lens`, `local-search`,
+`overlay-overshoot`, `release-0490`, `release-0510` and `workflows`.
+
+Focused passes at HEAD `2e68bb78` (Linux ARM64, system WebKitGTK 2.54.2,
+1706×911, workspace restored):
+
+- `colorcalibration-cat`, run `2026-12-19T08-03-47.183Z_2e68bb78_a91b5071`:
+  readout/raw/track chroma 300, render/reset/area-pick checks, and both
+  formatting measurements with `overlaps: []` and `clipped: []`.
+- `colorcorrection-grid`, run
+  `2026-12-19T08-07-04.609Z_2e68bb78_19cecd2a`: grid, saturation, independent
+  handles, keyboard reset and rendered-frame restoration.
+- `lowlight-curve`, run
+  `2026-12-19T07-06-05.236Z_2e68bb78_da5dc933`: initial radius 1/6, visible-ring
+  keyboard editing, curve/marker/Blue-shift render and reset checks, and
+  `overlaps: []` / `clipped: []`.
+- `hit-targets`, run
+  `2026-12-19T07-44-24.640Z_2e68bb78_4f4d5e54`: all targeted size and
+  inside-shape hit assertions passed. Rounded outside-shape samples and clipped
+  Highlights/Advanced labels were recorded separately.
+- `clipping-mode`, run
+  `2026-12-19T07-47-19.856Z_2e68bb78_a0e7eabd`: menus, overlays, toggles,
+  Escape and saved mode after restart.
+- `wb-picker`, Simple run
+  `2026-12-19T07-50-22.392Z_2e68bb78_d583edfd` and Negative run
+  `2026-12-19T07-53-23.464Z_2e68bb78_c6418ef4`: compositor transform, unchanged
+  hover-path photo hashes, repeated picks and dismissal checks passed. Both
+  hover-path screenshots were reviewed; native compositor trails remain manual.
+
+The earlier CAT/Lowlight failures are superseded by these runs. The histogram
+failure was a harness pseudo-origin sign error, not an app CSS failure.
+Preferences help's real 22px target and Advanced module-tab crowding were
+separate app bugs, fixed with user approval and covered by the passing runs
+above. Other harness corrections (visible-ring aiming, scrollport settling,
+async waits and rounded-corner sampling) did not weaken the intended assertions.
+
+Scope exclusions for this integration: Tethering and Immich integrations are
+excluded, and the `library-index-away` variant (Immich-mapping drive-away) is
+not in scope and is not seeded by the runner. `heal-native-forms` passed with
+its `retouch-native` generator in run `2026-12-19T06-21-43.911Z_70ec8fa1_c43a5938`;
+that earlier pass does not start or complete the paused full matrix.
 
 `node verify/gui/run.mjs --list` lists selections without launching anything.
 `--suite controls` runs all implemented control cases; `--suite regressions`

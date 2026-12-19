@@ -206,6 +206,18 @@ Bug fixes
 - **Advanced sliders:** Typing a value now uses the same units as the number
   shown, such as 60 for 60%. You can also type values past the ends of a
   slider, up to the module's limit.
+- **Preferences:** The clickable area around each **?** help button now extends
+  evenly on every side, including its bottom and right edges.
+- **Advanced module tabs:** Long tab labels now wrap onto another row instead
+  of crowding or overlapping the neighboring tabs.
+- **Color calibration:** Typing a custom illuminant **Chroma** value in **CAT**
+  now reaches darktable's 300% hard maximum instead of stopping at the 100%
+  soft track.
+- **Lowlight vision:** The initial pull radius now matches darktable at
+  one-sixth of the graph width. Scrolling still resizes it.
+- **White Balance:** The picker’s pipette and temperature readout no longer
+  leave temporary traces as they move over the photo. Thanks to @cjoliprsf
+  (#152).
 - **Retouch:** Undoing a spot deletion and its preceding layer move restores
   the same spot on its previous wavelet layer. Shape edits carry through
   when you move the spot to a detail layer.

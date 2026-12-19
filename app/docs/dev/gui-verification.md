@@ -24,6 +24,21 @@ sends guarded WebDriver wheel actions to the owning scroll area, never DOM
 scroll mutations. Keyboard and pointer actions verify the dedicated app's URL
 and original window first. Configuration cannot supply scripts or commands.
 
+Hit-target checks add an absolute pseudo-element's computed `left` and `top` to
+its containing-block origin; a negative inset moves the origin outwards rather
+than mirroring it across the element. The helper uses the ancestor's padding
+box, inside its borders, for both that origin and its dimensions. This covers
+the borderless histogram clipping and module-switch controls and the bordered
+Preferences help buttons. The assertion requires both the computed minimum size
+and real `elementFromPoint` hits throughout the sampled area. Samples outside a
+computed rounded-corner shape are recorded as `outsideShape` rather than
+requiring a hit outside the target. Targets at a scrollport edge are first
+brought fully into view with real wheel input.
+
+Formatting checks compare visible text rectangles and record clipping separately.
+CAT additionally requires zero clipped labels. Module-card tabs use content-sized
+flex items, allowing long labels to wrap instead of overflow into neighboring tabs.
+
 The slider walker records currently mounted controls and disabled prerequisites.
 It records whether rendered pixels changed, but lacks a universal effect oracle:
 RAW/module dependencies and neutral gating need dedicated cases. Module preference

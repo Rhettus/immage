@@ -1952,7 +1952,8 @@ test('Color calibration profiles and validates a photographed chart', { skip: sk
 });
 
 test('Color calibration custom illuminant LCh/xyY math and Color correction AB grid helpers', async () => {
-  const { xyYToLch, lchToXy, illuminantHueTrack, illuminantChromaTrack } =
+  const { xyYToLch, lchToXy, illuminantHueTrack, illuminantChromaTrack,
+    illuminantChromaTrackMax, snapIlluminantChroma, ILLUM_CHROMA_STEP, ILLUM_CHROMA_HARD_MAX } =
     await import('../app/src/channelmixerrgb.ts');
   const { CC_MAX, CC_GRID, ccCells, nearestCCHandle, ccToSvg, svgToCC, clampCC, clampSaturation } =
     await import('../app/src/colorcorrection.ts');
@@ -1971,6 +1972,20 @@ test('Color calibration custom illuminant LCh/xyY math and Color correction AB g
   assert.ok(neutral.chroma < 1e-6);
   assert.match(illuminantHueTrack(), /^linear-gradient\(to right, /);
   assert.match(illuminantChromaTrack(120, 100), /^linear-gradient\(to right, /);
+  assert.equal(ILLUM_CHROMA_STEP, 0.1);
+  assert.equal(illuminantChromaTrackMax(60), 100);
+  assert.ok(Math.abs(illuminantChromaTrackMax(100.01) - 100.1) < 1e-9);
+  const [hardX, hardY] = lchToXy(0.1, ILLUM_CHROMA_HARD_MAX);
+  const hardRoundtrip = xyYToLch(Math.fround(hardX), Math.fround(hardY)).chroma;
+  assert.ok(hardRoundtrip < ILLUM_CHROMA_HARD_MAX, 'float32 x/y can land just below the hard max');
+  assert.equal(illuminantChromaTrackMax(hardRoundtrip), ILLUM_CHROMA_HARD_MAX,
+    'the track rounds up to the step so the hard max stays reachable');
+  assert.equal(snapIlluminantChroma(hardRoundtrip), ILLUM_CHROMA_HARD_MAX,
+    'the displayed value snaps to the same step without changing the engine write');
+  assert.equal(snapIlluminantChroma(60.04), 60);
+  assert.equal(snapIlluminantChroma(-1), 0);
+  assert.equal(snapIlluminantChroma(ILLUM_CHROMA_HARD_MAX + 1), ILLUM_CHROMA_HARD_MAX);
+  assert.equal(illuminantChromaTrackMax(ILLUM_CHROMA_HARD_MAX + 1), ILLUM_CHROMA_HARD_MAX);
 
   // Color correction 8x8 cells and shadow/highlight handle picking
   const cells = ccCells(1);

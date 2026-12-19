@@ -526,12 +526,86 @@ export async function cropFromGridInfo(t) {
   }, `Info overlay shows newly opened photo (${secondThumb.title}) in Crop`);
   await t.evidence('crop-from-grid-second-photo');
 
-  // Clean up: exit Crop and hide Info Overlay again (mode 2)
+  // 3. Photo menu path (a9f1286a residual): from Library, Photo menu → Crop & Geometry
   await textButton(t, '.crop-buttons', 'Cancel');
-  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the second photo');
+  await click(t, 'button[data-tour="library"]');
+  await until(() => present(GRID), 'Library grid for the Photo menu path');
+  if (!await present('[data-menu="Photo"]')) throw new Blocked('no in-window menu strip on this platform');
+  await click(t, '[data-menu="Photo"]');
+  await until(() => t.driver.observe(() => document.querySelector('[data-menu="Photo"]')?.getAttribute('aria-expanded') === 'true'), 'the Photo menu open');
+  const cropItem = await t.driver.observe(inspect, '[data-menu-item="crop"]');
+  assert(cropItem && !cropItem.disabled, 'Crop & Geometry is enabled in the Photo menu from Library');
+  await click(t, '[data-menu-item="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens from Library via the Photo menu');
+  await t.evidence('crop-from-grid-photo-menu');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the Photo menu path');
+
+  // 4. R key path (a9f1286a residual): from Library, press R
+  await click(t, 'button[data-tour="library"]');
+  await until(() => present(GRID), 'Library grid for the R key path');
+  await t.driver.keys('r');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens from Library via the R key');
+  await t.evidence('crop-from-grid-r-key');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the R key path');
+
+  // Clean up: hide Info Overlay again (mode 2); Crop is already closed by the steps above
   while ((await infoState()).shown) {
     await t.driver.keys('i');
     await new Promise(r => setTimeout(r, 150));
   }
   t.measure({ name: 'crop-from-grid-info', info1, infoMode1, info2 });
+}
+
+// Issue #144 (86dbed46): an unapplied crop is discarded when switching to
+// Library view, by the G key or the Library toolbar button. Before the fix
+// both were ignored while cropping; now they leave Crop without applying and
+// show the grid. The photo pixels are unchanged: the draft crop never reached
+// the photo. Needs central registration in registry.mjs and suites.mjs.
+export async function cropDiscardOnGrid(t) {
+  const GRID = '.filmstrip.grid';
+  const present = (sel) => t.driver.observe(s => !!document.querySelector(s), sel);
+  // a case before may have left the Library grid open
+  if (await present(GRID)) { await t.driver.keys('g'); await until(async () => !await present(GRID), 'back in the editor first'); }
+  const baseline = await settledPhoto(t);
+
+  // make a draft crop: drag the NW handle inward so the framing changes
+  const draftCrop = async (what) => {
+    await enter(t);
+    const g0 = await t.driver.observe(geometry);
+    const h = await reveal(t, '.crop-handle.nw');
+    await t.driver.drag(h, { x: h.x + 60, y: h.y + 40 });
+    await until(async () => {
+      const g = await t.driver.observe(geometry);
+      return g && area(g) < area(g0) - 20 && g;
+    }, `crop framing changes before the ${what} discard`);
+    await t.evidence(`crop-discard-${what}-draft`);
+  };
+  // leave the grid with G and require the photo pixels to match the baseline:
+  // the discarded draft never reached the photo
+  const reopenUnchanged = async (what) => {
+    await t.driver.keys('g');
+    await until(async () => !await present(GRID), `G leaves the grid after the ${what} discard`);
+    await settledPhoto(t, p => p.hash === baseline.hash);
+    await t.evidence(`crop-discard-${what}-restored`);
+  };
+
+  // --- G key path: G while cropping discards the crop and shows the grid ---
+  await draftCrop('g');
+  await t.driver.keys('g');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'G discards the crop and shows the grid');
+  await t.evidence('crop-discard-g-grid');
+  await reopenUnchanged('g');
+
+  // --- Library toolbar button path: the button discards the crop and shows the grid ---
+  await settledPhoto(t);
+  await draftCrop('toolbar');
+  await click(t, 'button[data-tour="library"]');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'Library button discards the crop and shows the grid');
+  await t.evidence('crop-discard-toolbar-grid');
+  await reopenUnchanged('toolbar');
+
+  t.measure({ name: 'crop-discard-on-grid', baselineHash: baseline.hash });
 }

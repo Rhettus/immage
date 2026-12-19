@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { click, reveal, inspect, openTool } from '../support/controls.mjs';
 import { Blocked, panel, expandSections, textButton, choose } from '../support/scenario.mjs';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 // Lens Corrections > Enable Profile Corrections changes the picture on a raw
@@ -148,6 +151,77 @@ export async function lensOtherMount(t) {
   const third = await settledPhoto(t, p => p.hash !== second.hash).catch(() => null);
   assert(third, 'Auto changes the picture back');
   assert.equal(third.hash, first.hash, 'Auto restores the first picture');
+
+  // 4b357066: a lens whose profiles were all measured on a smaller sensor than
+  // the photo's is NOT listed under Other mounts. Before asserting absence,
+  // verify independently that the smaller-sensor lens actually exists in the
+  // Lensfun data the engine can load, so the absence is not a trivial pass.
+  // The engine tries the system database first, then the bundled one
+  // (engine/lenses.cc _db()); read both from disk and require a Nikon 1 Nikkor
+  // lens (mount "Nikon CX", crop 2.727 = 1" sensor) with crop factor large
+  // enough that _covers() drops it on this Micro Four Thirds body (crop 2.0).
+  const MFT_CROP = 2.0;
+  const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const dbDirs = [
+    { label: 'system', dir: '/usr/share/lensfun/version_1' },
+    { label: 'bundled', dir: join(repoRoot, 'app/src-tauri/resources/darktable/share/lensfun/version_1') },
+  ];
+  // find a Nikon 1 Nikkor lens and its crop factor in a Lensfun DB directory
+  const findSmallerSensorLens = (dir) => {
+    if (!existsSync(dir)) return null;
+    let files;
+    try { files = readdirSync(dir).filter(f => f.endsWith('.xml')); } catch { return null; }
+    for (const file of files) {
+      let text;
+      try { text = readFileSync(join(dir, file), 'utf8'); } catch { continue; }
+      for (const block of text.split('<lens>').slice(1)) {
+        const model = /<model>([^<]+)<\/model>/.exec(block)?.[1];
+        const crop = parseFloat(/<cropfactor>([\d.]+)<\/cropfactor>/.exec(block)?.[1] ?? '');
+        if (model && /1 Nikkor/.test(model) && Number.isFinite(crop)) return { model, cropfactor: crop, file };
+      }
+    }
+    return null;
+  };
+  const dbChecks = dbDirs.map(({ label, dir }) => ({ label, dir, lens: findSmallerSensorLens(dir) }));
+  // _covers() drops the lens when camera crop < lens crop x 0.96; on MFT (2.0)
+  // a lens is unusable when its crop factor exceeds 2.0 / 0.96 = 2.083
+  const minCrop = MFT_CROP / 0.96;
+  const verified = dbChecks.find(c => c.lens && c.lens.cropfactor > minCrop);
+  t.measure({ name: 'lens-other-mount-smaller-sensor-db',
+    checks: dbChecks.map(c => ({ db: c.label, dir: c.dir, lens: c.lens })) });
+  if (!verified) {
+    const detail = dbChecks
+      .map(c => `${c.label} (${c.dir}): ${c.lens ? `found "${c.lens.model}" crop ${c.lens.cropfactor}` : 'no Nikon 1 Nikkor lens found'}`)
+      .join('; ');
+    throw new Blocked(
+      `lens-other-mount smaller-sensor absence cannot be verified against the Lensfun data: ${detail}. ` +
+      `Need a Nikon 1 Nikkor lens with crop factor > ${minCrop.toFixed(3)} in a database the engine loads. ` +
+      `The runner must expose the Lensfun database path the engine actually loaded ` +
+      `(engine/lenses.cc _db() tries the system DB first, then the bundled one) or the unfiltered ` +
+      `lenses_list reply, so the case can prove the lens exists with its smaller-sensor crop metadata ` +
+      `before asserting its absence from Other mounts on the MFT body.`);
+  }
+
+  // the lens is confirmed present in the Lensfun data with a smaller-sensor
+  // crop factor; now assert it is absent from Other mounts on the MFT body
+  await click(t, button);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), search), 'lens search opens for the smaller-sensor check');
+  await t.driver.keys(...'1 Nikkor'.split(''));
+  // let the filter apply and the list settle before reading it
+  await pause(800);
+  const smallerSensorListed = await t.driver.observe((o, h) => {
+    const head = document.querySelector(h);
+    if (!head) return [];
+    return [...document.querySelectorAll(o)].filter(b => b.dataset.lensOther === '1'
+      && (head.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)).map(b => b.textContent.trim());
+  }, options, '[data-lens-other-heading]');
+  assert(!smallerSensorListed.some(n => /Nikkor/i.test(n)),
+    `a smaller-sensor lens ("${verified.lens.model}", crop ${verified.lens.cropfactor}, verified in the ${verified.label} DB) ` +
+    `is absent from Other mounts on a crop-${MFT_CROP} body: ${JSON.stringify(smallerSensorListed)}`);
+  await t.evidence('lens-other-mount-smaller-sensor-absent');
+  // close the menu without choosing anything
+  await t.driver.keys('');
+  await until(() => t.driver.observe(s => !document.querySelector(s), search), 'lens search closed');
 }
 
 // Lens Corrections > Demosaic: on an X-Trans raw the Method drop-down lists

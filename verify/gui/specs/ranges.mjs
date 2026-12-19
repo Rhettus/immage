@@ -433,6 +433,8 @@ const wbState = (t, button) => t.driver.observe((selector) => {
     icon: !!pointer?.querySelector('svg.icon'),
     text: pointer?.querySelector('span')?.textContent ?? null,
     cursor: canvas ? getComputedStyle(canvas).cursor : null,
+    transform: pointer ? getComputedStyle(pointer).transform : null,
+    willChange: pointer ? getComputedStyle(pointer).willChange : null,
   };
 }, button);
 
@@ -466,6 +468,28 @@ async function exerciseWbPicker(t, button) {
   }, 'WB live temperature follows the pointer to a different spot');
   t.measure({ name: 'wb-live-readout', first: firstRead.text, second: secondRead.text });
   await t.evidence('wb-live-readout');
+  assert.equal(secondRead.willChange, 'transform', 'the WB follower has its own compositor layer');
+  assert.notEqual(secondRead.transform, 'none', 'the WB follower is positioned by a compositor transform');
+  assert.notEqual(firstRead.transform, secondRead.transform, 'the compositor transform follows the pointer');
+
+  // Issue #152 comment 7858087429: layout-property moves left drawing-like
+  // traces over the composited photo. Exercise a complete hover path and keep
+  // evidence for the manual native-compositor check. WebDriver screenshots
+  // may repaint the page instead of capturing compositor-only ghosts.
+  const path = await reveal(t, 'main.viewer canvas.layer.sharp');
+  for (let i = 0; i <= 16; i++) {
+    const angle = i / 16 * Math.PI * 2;
+    await t.driver.move(
+      path.bounds.x + path.bounds.width * (.5 + .25 * Math.cos(angle)),
+      path.bounds.y + path.bounds.height * (.5 + .25 * Math.sin(angle)));
+  }
+  const hovered = await settledPhoto(t);
+  assert.equal(hovered.hash, baseline.hash, 'WB hover leaves the photo pixels unchanged');
+  const finalHover = await wbState(t, button);
+  t.measure({ name: 'wb-hover-path', baselineHash: baseline.hash, hoveredHash: hovered.hash,
+    transform: finalHover.transform, willChange: finalHover.willChange,
+    nativeCompositorCheck: 'manual required; WebDriver screenshots may not capture compositor-only ghosts' });
+  await t.evidence('wb-hover-path');
 
   await t.driver.point(a.x, a.y);
   const first = await settledPhoto(t, (photo) => photo.hash !== baseline.hash);

@@ -1,4 +1,6 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
+import { editInRefresh } from './specs/edit-in-refresh.mjs';
+import { importBackup } from './specs/import-backup.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
@@ -34,7 +36,7 @@ import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
-import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo } from './specs/crop.mjs';
+import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid } from './specs/crop.mjs';
 import { rangeContract,choiceContract,wbPicker } from './specs/ranges.mjs';
 import * as workflows from './specs/workflows.mjs';
 import * as dialogs from './specs/dialogs.mjs';
@@ -73,7 +75,7 @@ import { advancedChecker } from './specs/advanced-checker.mjs';
 import { advancedCurveCards, retouchWavelet, retouchShapeScales } from './specs/advanced-curve-cards.mjs';
 import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-cards.mjs';
 import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers, colorHarmonizer, graduatedDensity, vignetteOverlay, splitToning, colorizeCard, bordersPickers, tonecurvePicker, rgbcurvePickers, watermarkPicker, colorzonesControls, satcurvergbControls } from './specs/level-area-pickers.mjs';
-import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls } from './specs/lab-cards.mjs';
+import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, colorcalibrationCat, colorcorrectionGrid, lowlightCurve } from './specs/lab-cards.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { healFill } from './specs/heal-fill.mjs';
@@ -131,14 +133,23 @@ import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
 import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
+import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
 import { gridTransform, batchMetadata, collectionsMenu, cropRatingKeys } from './specs/release-0510.mjs';
 import { hslCustom } from './specs/hsl-custom.mjs';
+import { editInPluginPrefs, editInPluginAdd } from './specs/edit-in-plugin-prefs.mjs';
+import { editInProgramChoosers } from './specs/edit-in-program-choosers.mjs';
+import { libraryIndex } from './specs/library-index.mjs';
+import { localSearchIndex } from './specs/local-search.mjs';
+import { segmentedAria, focusRings, hitTargets, keyboardReadout, curveKeyboard,
+  modalFocusTrap, tooltipEscape, thumbnailBackgrounds, presetErrorCopy, jobNotices } from './specs/ui-interactions.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, 'editing-presets': editingPresets, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
   'edit-in-choice': editInChoice,
+  'edit-in-refresh': editInRefresh,
+  'import-backup': importBackup,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,
   'japanese-screens': japaneseScreens,
@@ -164,6 +175,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'tethering-preferences': tetheringPreferences,
   'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
+  statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
   'culling-panel': cullingPanel,
@@ -240,10 +252,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),
-  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
+  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
   'native-reset':workflows.nativeReset,curves:workflows.curves,wheels:workflows.wheels,equalizer:workflows.equalizer,
   'saturation-curve':workflows.saturationCurve,
-  masks:workflows.masks,heal:workflows.heal,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
+  masks:workflows.masks,heal:workflows.heal,'heal-native-forms':workflows.healNativeForms,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
   'preferences-matrix':dialogs.preferencesMatrix,'slider-wheel':dialogs.sliderWheel,'export-options':dialogs.exportOptions,'export-destination':dialogs.exportDestination,
   filters:dialogs.filters,presets:dialogs.presets,shortcuts:dialogs.shortcuts,
   'clipping-mode': clippingMode,
@@ -319,6 +331,9 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'colorzones-controls': colorzonesControls,
   'satcurvergb-controls': satcurvergbControls,
   'colorchecker-pickers': colorcheckerPickers,
+  'colorcalibration-cat': colorcalibrationCat,
+  'colorcorrection-grid': colorcorrectionGrid,
+  'lowlight-curve': lowlightCurve,
   'contrastntexture-previews': contrastntexturePreviews,
   'colorbalance-controls': colorbalanceControls,
   'advanced-file-cards': advancedFileCards,
@@ -331,6 +346,21 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'keyword-selection': keywordSelection,
   'find-missing': findMissing,
   'hsl-custom': hslCustom,
+  'edit-in-plugin-prefs': editInPluginPrefs,
+  'edit-in-plugin-add': editInPluginAdd,
+  'edit-in-program-choosers': editInProgramChoosers,
+  'library-index': libraryIndex,
+  'local-search-index': localSearchIndex,
+  'segmented-aria': segmentedAria,
+  'focus-rings': focusRings,
+  'hit-targets': hitTargets,
+  'keyboard-readout': keyboardReadout,
+  'curve-keyboard': curveKeyboard,
+  'modal-focus-trap': modalFocusTrap,
+  'tooltip-escape': tooltipEscape,
+  'thumbnail-backgrounds': thumbnailBackgrounds,
+  'preset-error-copy': presetErrorCopy,
+  'job-notices': jobNotices,
 };
 for(const [name,definition] of Object.entries(cases)) if(definition.kind)
   implementations[name] = t => ({range:rangeContract,choice:choiceContract,module:moduleOutput}[definition.kind])(t,definition);

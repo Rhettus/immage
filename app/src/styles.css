@@ -1706,7 +1706,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
 .viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
 .viewer.space-pan .wb-pointer { display: none; }
-.wb-pointer { position: absolute; z-index: 7; width: 0; height: 0; pointer-events: none; }
+/* Physical pointer coordinates in every writing direction. Move the follower
+   on its own compositor layer, not through per-frame layout over the canvas. */
+.wb-pointer { position: absolute; left: 0; top: 0; z-index: 7; width: 0; height: 0; pointer-events: none; will-change: transform; }
 .wb-pointer .icon { position: absolute; inset-inline-start: -3px; inset-block-start: -21px; width: 20px; height: 20px;
   color: var(--accent); filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 1px 2px rgb(0 0 0 / 70%)); }
 .wb-pointer span { position: absolute; inset-inline-start: 12px; inset-block-start: 4px; padding: 2px 5px;
@@ -3438,7 +3440,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 .pref-label-heading { display: flex; align-items: baseline; gap: 6px; }
 .pref-help { position: relative; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--text-3); border-radius: 50%; background: transparent; color: var(--text-3); font: inherit; font-size: 11px; line-height: 14px; cursor: help; }
-.pref-help::after { content: ""; position: absolute; inset: -4px; }
+.pref-help::after { content: ""; position: absolute; inset: -5px; }
 .pref-help:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pref-help-tip { position: fixed; z-index: 10000; width: max-content; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: 0 4px 16px #0006; font-size: var(--fs-small); line-height: 1.5; overflow-wrap: anywhere; }
 
@@ -3600,6 +3602,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-card.fresh { animation: module-card-fresh 1.2s ease-out; }
 @keyframes module-card-fresh { from { background: var(--hover); } to { background: var(--inset); } }
 .module-card-tabs { flex-wrap: wrap; margin: 2px 0 8px; }
+.module-card-tabs button { flex: 1 0 auto; }
 .module-curve-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 6px; }
 .module-curve-bar .module-card-tabs { margin: 0; }
 .module-curve-pickers { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
