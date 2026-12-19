@@ -517,9 +517,9 @@ The HSL / Color group has these darktable modules:
 - **Color mapping**: transfers the color palette and tonal spread of one photo
   to another. Two previews show the **source clusters** and **target
   clusters**, each cluster a 3 x 3 patch of its average color and the spread
-  around it. **acquire as source** analyzes the open photo as it looks at this
+  around it. The pipette button (**acquire as source**) analyzes the open photo as it looks at this
   module's input (after the edits before it, at preview size) and stores its
-  clusters as the source; **acquire as target** does the same for the target.
+  clusters as the source; the pipette button (**acquire as target**) does the same for the target.
   Each is one undo step and turns the module on. The mapping only applies once
   both are acquired. **Number of clusters** (1 to 5) is used when acquiring, and
   changing it discards the acquired source and target. **Color dominance** and
@@ -567,9 +567,10 @@ The Color Grading group has these darktable modules:
   brightest part of the area you drag over; a hue from the area's average
   color, which sets that block's red, green and blue to make the area gray;
   and the fulcrum from its tone. In the slope, offset, power mode,
-  **Auto optimizers** has **Optimize luma** and **Neutralize colors**: drag
+  **Auto optimizers** has two pipette buttons, **Optimize luma** and **Neutralize
+  colors** (hover to see which is which): click one, then drag
   over the part of the photo to fit (a patch you picked by hand for a block
-  is kept, and the button then says "from patches"). One pick is one drag.
+  is kept, and the tooltip then says "from patches"). One pick is one drag.
   The patches are forgotten when you reset the card or open another photo.
 - **Split-toning**: a hue and saturation for the shadows and for the
   highlights, with a color swatch and a pipette button (tooltip: **Pick color

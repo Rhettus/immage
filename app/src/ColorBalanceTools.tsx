@@ -124,16 +124,20 @@ export function ColorBalanceHueSat({ block, tools, state, disabled, onFields }: 
 export function ColorBalanceOptimizers({ tools, state, disabled }: { tools: ColorBalanceTools; state: AdvancedState; disabled: boolean }) {
   if (!tools.canPick) return null;
   const off = disabled || !state.enabled;
+  const lumaLabel = fieldText(lumaFromPatches(tools.patches) ? "optimize luma from patches" : "optimize luma");
+  const colorLabel = fieldText(colorFromPatches(tools.patches) ? "neutralize colors from patches" : "neutralize colors");
   return (
     <>
       <div className="module-card-section">{fieldText("Auto optimizers")}</div>
-      <button type="button" className="btn" data-control-id="adv:colorbalance:optimize-luma" disabled={off}
-              title={fieldText("fit the whole histogram and center the average luma")} onClick={tools.luma}>
-        {fieldText(lumaFromPatches(tools.patches) ? "optimize luma from patches" : "optimize luma")}
+      <button type="button" className="btn module-action-btn" data-control-id="adv:colorbalance:optimize-luma" disabled={off}
+              title={`${lumaLabel}: ${fieldText("fit the whole histogram and center the average luma")}`}
+              aria-label={lumaLabel} onClick={tools.luma}>
+        <PipetteIcon />
       </button>
-      <button type="button" className="btn" data-control-id="adv:colorbalance:neutralize-colors" disabled={off}
-              title={fieldText("optimize the RGB curves to remove color casts")} onClick={tools.color}>
-        {fieldText(colorFromPatches(tools.patches) ? "neutralize colors from patches" : "neutralize colors")}
+      <button type="button" className="btn module-action-btn" data-control-id="adv:colorbalance:neutralize-colors" disabled={off}
+              title={`${colorLabel}: ${fieldText("optimize the RGB curves to remove color casts")}`}
+              aria-label={colorLabel} onClick={tools.color}>
+        <PipetteIcon />
       </button>
     </>
   );

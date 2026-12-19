@@ -119,9 +119,10 @@ Improvements
   and white point pickers carry a dot of their tone on the pipette. Hover
   over a button to see what it does; this covers the point and hue pickers
   and the automatic actions in **RGB levels**, **AgX**, **Filmic rgb**, **Color
-  balance rgb**, **Color equalizer**, **Unbreak input profile**,
-  **Monochrome**, **Split-toning**, **Colorize**, **Graduated density**,
-  **Color calibration**, **Color harmonizer** and **Tone equalizer**.
+  balance rgb**, **Color balance**, **Color mapping**, **Color equalizer**,
+  **Unbreak input profile**, **Monochrome**, **Split-toning**, **Colorize**,
+  **Graduated density**, **Color calibration**, **Color harmonizer** and
+  **Tone equalizer**.
 - **Editing Presets:** Point at a preset in the **Editing Presets** list to
   preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**

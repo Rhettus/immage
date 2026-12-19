@@ -13,6 +13,7 @@ import { commands } from "./commands";
 import type { AdvancedState } from "./session";
 import { clusterSwatches, MAXN, PREVIEW_H, PREVIEW_W, type Side } from "./colormapping";
 import { t } from "./i18n";
+import { PipetteIcon } from "./icons";
 
 const LABEL: Record<Side, string> = { source: t("fields.clusters.source"), target: t("fields.clusters.target") };
 const TIP: Record<Side, string> = { source: t("fields.clusters.sourceHint"), target: t("fields.clusters.targetHint") };
@@ -55,10 +56,16 @@ export function ModuleClusters({ state, disabled, settle, onFields }: {
         </div>
       ))}
       <div className="clusters-buttons">
-        {(["source", "target"] as const).map((side) => (
-          <button key={side} type="button" className="btn" data-control-id={`adv:acquire-${side}`} title={TIP[side]}
-                  disabled={disabled || busy} onClick={() => void acquire(side)}>{t(`fields.clusters.acquire.${side}`)}</button>
-        ))}
+        {(["source", "target"] as const).map((side) => {
+          const label = t(`fields.clusters.acquire.${side}`);
+          return (
+          <button key={side} type="button" className="btn module-action-btn" data-control-id={`adv:acquire-${side}`}
+                  title={`${label}: ${TIP[side]}`} aria-label={label}
+                  disabled={disabled || busy} onClick={() => void acquire(side)}>
+            <PipetteIcon />
+          </button>
+          );
+        })}
       </div>
       {problem && <div className="note module-file-note">{problem}</div>}
     </div>
