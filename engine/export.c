@@ -2170,6 +2170,13 @@ void export_run(gpointer data, gpointer user_data)
     session_hold_release(job);
   else if(!g_strcmp0(cmd, "hdr_merge"))
     ok = export_hdr_merge(req, b, out, &err);
+  else if(!g_strcmp0(cmd, "roundtrip_test"))
+  {
+    // the WP4 spike's round trip (roundtrip_test.c), yielded to the
+    // foreground like the photo a batch export takes before each one
+    engine_background_yield();
+    ok = roundtrip_test_run(req, b, &err);
+  }
   // a sheet of photos (print.c): each is taken as its page comes to it
   else if(!g_strcmp0(cmd, "print") && json_object_has_member(req, "pages"))
   {

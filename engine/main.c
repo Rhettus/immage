@@ -674,6 +674,15 @@ static gboolean _cmd_hdr_merge(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// the WP4 spike's no-op linear DNG round trip (roundtrip_test.c): tagged, the
+// reader routes it to the export thread, where a merge runs; untagged it runs
+// here, as an untagged hdr_merge does
+static gboolean _cmd_roundtrip_test(JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!roundtrip_test_run(req, b, err)) return FALSE;
+  return TRUE;
+}
+
 #ifdef HAVE_PANO
 static gboolean _cmd_pano_merge(JsonObject *req, JsonBuilder *b, char **err)
 {
@@ -2074,6 +2083,7 @@ static const eng_cmd_t _commands[] =
   { "sidecars", _cmd_sidecars, 0 },
   { "version", _cmd_version, 0 },
   { "hdr_merge", _cmd_hdr_merge, 0 },
+  { "roundtrip_test", _cmd_roundtrip_test, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2369,9 +2379,10 @@ static void _trim(const gboolean pressure)
 // client while it waits on a base's reply) stops that base at once, and a
 // `merge_cancel` a merge before its next photo. neither gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
-// `export`, `export_release`, `hdr_merge`, `pano_merge` or `pano_preview` to the export
-// thread (export_run), a tagged `import` to the import thread (library_import_run);
-// every other line goes to the main loop, in order. a tagged `ai_denoise`,
+// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview` or
+// `roundtrip_test` to the export thread (export_run), a tagged `import` to
+// the import thread (library_import_run); every other line goes to the main
+// loop, in order. a tagged `ai_denoise`,
 // `ai_object`, `ai_mask` or `ai_depth` is among them: the main loop
 // answers it, then hands the model's work to a thread (ai_denoise_run,
 // ai_run), which answers again with the tag
@@ -2437,7 +2448,7 @@ static gpointer _read_requests(gpointer data)
         }
         else if((!g_strcmp0(cmd, "export") || !g_strcmp0(cmd, "export_release")
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
-                 || !g_strcmp0(cmd, "pano_preview"))
+                 || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);

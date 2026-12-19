@@ -645,6 +645,10 @@ gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req
 gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 
+// roundtrip_test.c: the WP4 spike's no-op linear DNG round trip harness
+// (notes/wp4-linear-dng-roundtrip.md), not production code
+gboolean roundtrip_test_run(JsonObject *req, JsonBuilder *b, char **err);
+
 // export.c
 void export_merge_cancel(const gint64 job);
 extern gint export_jobs;
