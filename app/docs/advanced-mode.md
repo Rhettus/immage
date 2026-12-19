@@ -37,6 +37,12 @@ To enter an exact value, double-click the number beside a slider, type the new
 number and press Enter. Use the same units as the number shown: type 60 for
 60%. Some sliders accept typed numbers past the ends of the track.
 
+Pick-from-image and automatic actions on a card are small icon buttons: a
+pipette picks from the photo, a wand runs an automatic adjustment, and a
+spinner shows while one runs. Hover over a button to see its name; the steps
+below give each button by the name its tooltip shows, such as **Pick black
+point from image** or **Auto tune levels**.
+
 ## Search modules
 
 ### Find and open a module
@@ -168,14 +174,14 @@ on one side shows on the other.
 Use the same lit surface in a series of photos to match their exposure.
 
 1. Open **Exposure** in the Basic group and select **Manual** mode.
-2. In **Area exposure mapping**, select **Measure** and click the photo picker
-   under **Exposure**.
+2. In **Area exposure mapping**, select **Measure** and click the pipette
+   button under **Exposure** (tooltip: **Pick color from image**).
 3. Drag a rectangle over your reference area. **Input** shows the sampled
    lightness and **Lightness** shows the result of the current exposure
    correction. Measuring leaves the photo unchanged.
 4. Select **Correction**. Set **Lightness** to the desired target.
-5. Click the picker and drag over the area to match. Exposure changes to
-   bring the selected area to the target lightness.
+5. Click the pipette button again and drag over the area to match. Exposure
+   changes to bring the selected area to the target lightness.
 
 Repeat the correction with the same target lightness on other photos.
 
@@ -211,7 +217,7 @@ Besides exposure, the Basic group has these darktable modules:
   setup (Temp and Tint in Simple turn color calibration on). darktable allows
   one instance.
 - **Color calibration**: tabs as in darktable. **CAT** has the adaptation,
-  a photo picker button to detect the illuminant from an area of the photo
+  a pipette button (tooltip: **Pick color from image**) to detect the illuminant from an area of the photo
   (switching **Illuminant** to **Custom**), the illuminant (with its
   fluorescent or LED source, a temperature for daylight and Planckian, or **Hue**
   and **Chroma** sliders for a custom illuminant) and gamut compression. A typed
@@ -265,18 +271,19 @@ Besides exposure, the Basic group has these darktable modules:
     offering to **Switch to** the new tone mapper, **Enable anyway** or
     **Cancel**.
   - AgX: **Settings** (input exposure range, curve settings and look) and
-    **Primaries** (before and after tone mapping). Select **Auto tune levels**
-    under **Input exposure range** to set the white and black relative
-    exposures from the photo as it enters this AgX instance. Select **Read
-    exposure** to calculate them from the active Exposure module and camera
+    **Primaries** (before and after tone mapping). Two wand buttons sit under
+    **Input exposure range**: **Auto tune levels** sets the white and black relative
+    exposures from the photo as it enters this AgX instance, and **Read
+    exposure** calculates them from the active Exposure module and camera
     exposure compensation. The curve graph shows how the current settings map
     input exposure to display brightness. Undo restores
-    both values together. To set either level on its own, select **Pick the
-    black point** or **Pick the white point** and drag over a dark or bright
+    both values together. To set either level on its own, click the pipette
+    button whose tooltip reads **Pick the black point** or **Pick the white
+    point** and drag over a dark or bright
     area of the photo. The pivot stays at the same exposure when it fits
-    within the new range. Under **Basic curve parameters**, select **Pick pivot
-    exposure** and drag over an area to move the pivot to that exposure.
-    Select **Pick pivot and match brightness** to also match the brightness
+    within the new range. Under **Basic curve parameters**, click the pipette
+    button (**Pick pivot exposure**) and drag over an area to move the pivot to that exposure.
+    Click the pipette button (**Pick pivot and match brightness**) to also match the brightness
     that the current curve gives that exposure. Undo restores both pivot
     values together. In **Primaries**, choose **Reset primaries** to apply
     Blender-like, Smooth or Unmodified color adjustments. Select **Set from
@@ -291,9 +298,10 @@ Besides exposure, the Basic group has these darktable modules:
     luminance on linear or logarithmic axes, or **Dynamic range mapping**
     to see how scene exposure zones map to display levels. Turn axis labels
     on or off with **Toggle axis labels and values display**. In **Scene**,
-    use the black and white point pickers to sample
+    use the pipette buttons (**Pick the black point**, **Pick the white point**) to sample
     areas of the photo. Enable **Use custom middle-gray values** in
-    **Options** to also pick middle gray. Select **Auto tune levels** to
+    **Options** to also pick middle gray. Click the wand button
+    (**Auto tune levels**) to
     fit the levels to the photo. In **Reconstruct**, turn on **Display
     highlight reconstruction mask** to see the affected areas beside the
     edited photo.
@@ -343,13 +351,13 @@ Use a color from the photo to set a color wheel or set the tonal references
 for grading.
 
 1. Open **Color balance rgb** in **Basic** or **Color Grading** and turn it on.
-2. In **4 ways**, select **Pick opposite color from photo** below the **Hue**
-   slider for the wheel you want to set. Click or drag over a color to set
+2. In **4 ways**, click the pipette button below the **Hue**
+   slider for the wheel you want to set (tooltip: **Pick opposite color from photo**). Click or drag over a color to set
    the wheel to its opposite. Hold **Ctrl** (Windows/Linux) or **Command**
    (macOS) while sampling to use the color itself.
-3. In **Masks**, select **Pick white point from image** below **White fulcrum**
-   and drag over a bright area. Select **Pick medium gray point from image**
-   below **Contrast gray fulcrum** and drag over the reference for contrast.
+3. In **Masks**, click the pipette button below **White fulcrum**
+   (tooltip: **Pick white point from image**) and drag over a bright area. Click the pipette button below **Contrast gray fulcrum**
+   (tooltip: **Pick medium gray point from image**) and drag over the reference for contrast.
 
 Each pick is one undo step.
 
@@ -386,7 +394,7 @@ The Tone Curve group has these darktable modules:
   and **Preserve colors** for linked channels. Linked channels have the one
   curve; **R**, **G** and **B** tabs appear in independent mode. A photo color
   picker button beside the tabs displays the sampled point or range marker on
-  the graph, and **Create curve** builds curve nodes from a dragged photo
+  the graph, and a second pipette button (**Create curve**) builds curve nodes from a dragged photo
   area (flat on drag, positive on Ctrl+drag, negative on Shift+drag). Simple's
   R, G and B curves edit the same module.
 - **RGB levels**: **Mode**, a levels graph and, for linked channels,
@@ -396,11 +404,14 @@ The Tone Curve group has these darktable modules:
   white carries gray along, they stay a small distance apart, and gray stays
   between them. Double-click puts the channel's handles back. In independent
   mode **R**, **G** and **B** tabs pick the channel. The graph shows no
-  histogram. Use the black, medium gray or white point picker and click the
-  corresponding tone in the photo. Select **Auto levels** to set the active
-  channel from the whole photo, or **Auto region** and drag across an area
+  histogram. Use the pipette buttons below the graph — **Pick black point from
+  image**, **Pick medium gray point from image**, **Pick white point from
+  image** — and click the
+  corresponding tone in the photo. Click the wand button (**Auto levels**) to set the active
+  channel from the whole photo, or the pipette button (**Auto region**) and drag across an area
   to set levels from that area.
-- **Color harmonizer**: Choose a **Harmony rule** or select **Auto detect** to
+- **Color harmonizer**: Choose a **Harmony rule**, or click the wand button
+  (**Auto detect**) to
   fit a rule and anchor hue to the photo. Adjust **Anchor hue** on the RYB wheel
   (or individual **Hue 1**–**Hue 4** sliders in **Custom** mode) and use the
   pipette button beside any hue slider to pick a hue directly from the photo.
@@ -410,12 +421,13 @@ The Tone Curve group has these darktable modules:
   two directional handles appears over the photo. Drag either handle to rotate
   and reposition the line, drag the line itself to shift the offset while
   keeping the angle, or right-drag on the photo to draw a new line. Use the
-  color picker button under **Hue** to sample both tint hue and saturation from
+  pipette button under **Hue** (tooltip: **Pick color from image**) to sample both tint hue and saturation from
   the photo.
 - **Tone equalizer**: **Simple** sets the nine bands from −8 EV to +0 EV.
   **Advanced** shows the same adjustment as a curve over the exposure mask
   histogram, with mask exposure
-  and contrast compensation below it. **Auto mask exposure** centers the
+  and contrast compensation below it, each with a wand button. **Auto mask
+  exposure** centers the
   mask across the curve. With **Guided filter** or **Exposure-independent
   guided filter**, **Auto mask contrast** adjusts how far the mask spreads
   across the curve. **Masking** controls how the module
@@ -532,7 +544,7 @@ The B&W group has these darktable modules:
 - **Color equalizer**: the same instance as the HSL / Color group's card,
   with **Brightness** first, since Simple's B&W Mix sliders set its
   brightness. A change on one card shows on the other.
-- **Monochrome**: **Highlights**, how much to keep the highlights, and a **Virtual color filter**. Drag the filter toward a color to render that color lighter in black and white. Scroll over the filter to change its size, or double-click to reset it. With the filter focused, use the arrow keys to move it, Page Up or Page Down to resize it, and Home to reset it. To choose a color from the photo, select **Pick color from image** and drag over the area to sample.
+- **Monochrome**: **Highlights**, how much to keep the highlights, and a **Virtual color filter**. Drag the filter toward a color to render that color lighter in black and white. Scroll over the filter to change its size, or double-click to reset it. With the filter focused, use the arrow keys to move it, Page Up or Page Down to resize it, and Home to reset it. To choose a color from the photo, click the pipette button (tooltip: **Pick color from image**) and drag over the area to sample.
 
 ## Color Grading modules
 
@@ -559,9 +571,11 @@ The Color Grading group has these darktable modules:
   is kept, and the button then says "from patches"). One pick is one drag.
   The patches are forgotten when you reset the card or open another photo.
 - **Split-toning**: a hue and saturation for the shadows and for the
-  highlights, with a color swatch and a **Pick color from image** button for
+  highlights, with a color swatch and a pipette button (tooltip: **Pick color
+  from image**) for
   each section, then **Balance** and **Compress**.
-- **Colorize**: **Hue** (with a **Pick color from image** button to sample hue
+- **Colorize**: **Hue** (with a pipette button, tooltip **Pick color from
+  image**, to sample hue
   and saturation from the photo), **Saturation**, **Lightness**, a color swatch
   over the combined tone, and **Source mix**, how much of the photo's own
   lightness to keep.
@@ -798,14 +812,16 @@ Use parts of the photo as references for middle gray, black and white.
 
 1. Open **Technical > Unbreak input profile** in Advanced mode, turn on
    the module and select **Logarithmic** under **Mode**.
-2. Select **Pick medium gray point from image** and drag over an area that
+2. Click the pipette button whose tooltip reads **Pick medium gray point from
+   image** and drag over an area that
    should represent middle gray. **Middle gray luma** updates.
-3. Select **Pick black point from image** and drag over a dark area.
+3. Click the pipette button (**Pick black point from image**) and drag over a dark area.
    **Black relative exposure** updates.
-4. Select **Pick white point from image** and drag over a bright area.
+4. Click the pipette button (**Pick white point from image**) and drag over a bright area.
    **Dynamic range** updates using the current middle gray and black.
 
-You can use any picker on its own. Select **Auto tune levels** to set all
+You can use any picker on its own. Click the wand button (**Auto tune levels**)
+to set all
 three levels together from the photo.
 
 ## Instances
@@ -944,7 +960,8 @@ to reset all points on the current tab.
 Use a bright area of the photo to set the white level for brightness corrections.
 
 1. Open **Color equalizer** in **HSL / Color** or **B&W** and turn on the module.
-2. Under **Options**, select **Pick white level from photo**.
+2. Under **Options**, click the pipette button whose tooltip reads **Pick
+   white level from photo**.
 3. Drag a box over a bright area. **White level** updates from the selection.
 
 ### Preview how the guided filter affects a color range

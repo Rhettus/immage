@@ -112,6 +112,15 @@ Improvements
 - **Unbreak input profile:** In Logarithmic mode, use **Auto tune levels**
   to set middle gray, black and dynamic range in one step, or pick an area
   of the photo for each level individually.
+- **Advanced module cards:** The pick-from-image and automatic actions on a
+  module card are now icon buttons with tooltips instead of text buttons. A
+  pipette picks from the photo, a wand runs an automatic adjustment such as
+  **Auto tune levels**, and a spinner shows while one runs. Hover over a
+  button to see what it does; this covers the point and hue pickers and the
+  automatic actions in **RGB levels**, **AgX**, **Filmic rgb**, **Color
+  balance rgb**, **Color equalizer**, **Unbreak input profile**,
+  **Monochrome**, **Split-toning**, **Colorize**, **Graduated density**,
+  **Color calibration**, **Color harmonizer** and **Tone equalizer**.
 - **Editing Presets:** Point at a preset in the **Editing Presets** list to
   preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**

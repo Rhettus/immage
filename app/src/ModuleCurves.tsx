@@ -102,13 +102,14 @@ export function ModuleCurves({ op, curves, state, disabled, picked = null, onPic
       {onSetFromArea && (
         <button
           type="button"
-          className="btn"
+          className="btn module-action-btn"
           data-control-id="adv:pick-rgbcurve-set"
           disabled={!state.enabled}
           title={t("darktable.create.a.curve.based.on.an.area.from.the.image.drag.to.create.a.f.507394f59d")}
+          aria-label={t("darktable.create.curve.05f8112726")}
           onClick={() => onSetFromArea(ch)}
         >
-          {t("darktable.create.curve.05f8112726")}
+          <PipetteIcon />
         </button>
       )}
     </div>
