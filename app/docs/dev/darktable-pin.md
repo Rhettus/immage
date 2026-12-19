@@ -179,6 +179,7 @@ To undo, check out the old commit in `darktable/` and commit that.
 | `engine/upright.c` no longer compiles, or Upright fits differently | `src/iop/ashift.c`, `ashift_lsd.c`, `ashift_nmsimplex.c` | upright.c copies ashift.c's line detection and fit at the revision its header names, and includes the other two files. Diff ashift.c from that revision and carry the changes over (`scripts/check_upstream_copies.py` lists it). |
 | Windows link error about darktable's AI data | the engine used a *variable* from the AI backend | The engine may call only *functions* from darktable's AI backend, never use its data: the static `darktable_ai` library pulls in `dt_conf_*` (fixed once, in 0.9.8). |
 | A `USE_AI=OFF` engine build fails | code outside `#ifdef HAVE_AI` | Wrap it; darktable's AGENTS.md wants both builds to work. |
+| macOS: `<cstddef> tried including <stddef.h> but didn't find libc++'s <stddef.h>` (Xcode 26) | darktable's `src/external/LibRaw-cmake/CMakeLists.txt` adds `LIBXML2_INCLUDE_DIR`, which resolves into the SDK and reaches the compile as `-isystem <SDK>/usr/include`, hoisting the C headers above libc++ | Fixed in `scripts/build.sh`'s Darwin cmake call: `-I$(xcrun --show-sdk-path)/usr/include/c++/v1` in `CMAKE_CXX_FLAGS`/`CMAKE_OBJCXX_FLAGS` (-I searches before -isystem). Do not patch LibRaw-cmake; if a pin move changes the symptom, re-derive the flag order from the failing compile command. |
 
 Commit each repair separately, with its reason in the message.
 
