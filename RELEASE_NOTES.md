@@ -190,6 +190,10 @@ Improvements
 
 Bug fixes
 
+- **Reset Photo** and **Start over** no longer leave an XMP sidecar behind when
+  it held only the edit. The sidecar stays when it also holds ratings, labels,
+  keywords or other metadata, or when the photo has virtual copies. Reported
+  by @cjoliprsf (#143).
 - **Color checker:** The delta-E values the checker reports now follow the
   CIEDE2000 specification, matching darktable: hue angles wrap around
   correctly, and the rotation term uses the average chroma of the prime

@@ -81,6 +81,10 @@ gboolean dng_orientation_metadata(const char *path, int orientation);
 gboolean location_sidecar_mark(const char *path);
 int location_sidecar_missing(const char *path);
 
+// TRUE when the sidecar `path` of a photo without history says nothing that
+// `fresh`, one written for the same file as newly imported, does not
+gboolean sidecar_adds_nothing(const char *path, const char *fresh);
+
 // Camera body serial from standard EXIF/DNG or recognized maker notes; caller frees.
 char *camera_body_serial(const char *path);
 char *camera_source_metadata(const char *path, char **capture, char **offset);

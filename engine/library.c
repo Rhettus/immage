@@ -1093,6 +1093,93 @@ static GList *_find_xmp_sidecars(const char *image_path)
   return g_list_sort(list, (GCompareFunc)g_strcmp0);
 }
 
+// TRUE when importing the file again without its sidecar `xmp` would give the
+// same photo: the sidecar is compared with one written for a scratch row that
+// holds only what an import reads from the file (image.c,
+// _image_import_internal()), so a rating or a place the camera recorded does
+// not count as the user's, and one the user cleared does
+static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, const char *xmp)
+{
+  // a virtual copy is its sidecar, and an original with copies needs its own:
+  // without it the next import takes a copy's for the original's
+  GList *versions = library_image_versions(imgid);
+  GList *files = _find_xmp_sidecars(path);
+  const gboolean alone = versions && !versions->next && files && !files->next
+                         && !g_strcmp0(files->data, xmp);
+  g_list_free(versions);
+  g_list_free_full(files, g_free);
+  if(!alone) return FALSE;
+  // another program's "<name>.xmp" is imported when darktable's is missing
+  gchar *stem = g_strdup(path);
+  char *dot = strrchr(stem, '.');
+  if(dot && !strchr(dot, G_DIR_SEPARATOR)) *dot = '\0';
+  gchar *other = g_strconcat(stem, ".xmp", NULL);
+  const gboolean foreign = g_file_test(other, G_FILE_TEST_EXISTS);
+  g_free(other);
+  g_free(stem);
+  if(foreign) return FALSE;
+
+  gchar *tmp = NULL;
+  const int fd = g_file_open_tmp("immage-reset-XXXXXX.xmp", &tmp, NULL);
+  if(fd < 0) return FALSE;
+  close(fd);
+  g_unlink(tmp);
+  gboolean redundant = FALSE;
+  const dt_imgid_t fresh = library_snapshot(imgid);
+  if(dt_is_valid_imgid(fresh))
+  {
+    const char *clear[] = {
+      "DELETE FROM main.meta_data WHERE id = ?1",
+      "DELETE FROM main.color_labels WHERE imgid = ?1",
+      "DELETE FROM main.harmony_guide WHERE imgid = ?1",
+      "DELETE FROM main.tagged_images WHERE imgid = ?1 AND tagid NOT IN memory.darktable_tags"
+    };
+    gboolean cleared = TRUE;
+    for(int k = 0; k < G_N_ELEMENTS(clear); k++)
+    {
+      sqlite3_stmt *stmt;
+      DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), clear[k], -1, &stmt, NULL);
+      DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, fresh);
+      cleared &= sqlite3_step(stmt) == SQLITE_DONE;
+      sqlite3_finalize(stmt);
+    }
+    // copying the history to the scratch row marks it as edited
+    dt_tag_detach_by_string("darktable|changed", fresh, FALSE, FALSE);
+    gboolean read = FALSE;
+    dt_image_t *img = cleared ? dt_image_cache_get(fresh, 'w') : NULL;
+    if(img)
+    {
+      img->flags = (img->flags & ~(DT_VIEW_RATINGS_MASK | DT_IMAGE_REJECTED))
+                   | dt_conf_get_int("ui_last/import_initial_rating");
+      img->geoloc.latitude = img->geoloc.longitude = img->geoloc.elevation = NAN;
+      read = !dt_exif_read(img, path);
+      dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+    }
+    redundant = read && !dt_exif_xmp_write(fresh, tmp, TRUE) && sidecar_adds_nothing(xmp, tmp);
+    library_snapshot_remove(fresh);
+  }
+  g_unlink(tmp);
+  g_free(tmp);
+  return redundant;
+}
+
+// the sidecar of a photo whose history was discarded: removed when nothing but
+// the edit was in it. written first, so a failure to compare or remove leaves
+// a correct one. TRUE means the write failed, as library_write_sidecar()
+gboolean library_write_reset_sidecar(const dt_imgid_t imgid)
+{
+  if(library_write_sidecar(imgid)) return TRUE;
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  char xmp[PATH_MAX] = { 0 };
+  g_strlcpy(xmp, path, sizeof(xmp));
+  dt_image_path_append_version(imgid, xmp, sizeof(xmp));
+  g_strlcat(xmp, ".xmp", sizeof(xmp));
+  if(_sidecar_redundant(imgid, path, xmp)) g_unlink(xmp);
+  return FALSE;
+}
+
 gboolean library_sidecars(const dt_imgid_t imgid, JsonBuilder *b, char **err)
 {
   char path[PATH_MAX] = { 0 };

@@ -603,6 +603,7 @@ dt_imgid_t library_import(const char *path);
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
+gboolean library_write_reset_sidecar(const dt_imgid_t imgid);
 extern const char *library_meta_keys[7][2];
 void library_register_lens_override(void);
 char *library_lens_override(dt_imgid_t imgid);

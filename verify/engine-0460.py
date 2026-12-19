@@ -8,7 +8,9 @@
    range, and the `thumb_threads` command's 1..8 range.
 2. history_discard (Photo > Discard History): clears a closed photo's edits
    and its sidecar's history, refuses an open photo, and a paste_batch
-   snapshot taken around it undoes and redoes it.
+   snapshot taken around it undoes and redoes it. The sidecar goes when only
+   the edit was in it, and stays for a rating, label, keyword, text, place,
+   capture time, another program's data, or a virtual copy.
 
     python3 -I verify/engine-0460.py [--engine build/bin/darktable-engine]"""
 import argparse
@@ -85,6 +87,76 @@ def sidecar_has_history(xmp):
         'darktable:operation="exposure"' in xmp.read_text(errors='replace')
 
 
+def reset_sidecar_cases(e, work):
+    """Each case edits its own copy of a photo, resets it, and looks for the sidecar."""
+    foreign = 'xmlns:other="http://example.com/other/" other:note="keep me"'
+
+    def case(name, kept, prepare=None, source=None):
+        photo = work / f'{name}.jpg'
+        shutil.copy(source or ROOT / 'app/sample/stairs-to-mountain.jpg', photo)
+        xmp = Path(str(photo) + '.xmp')
+        imgid = e.ask(cmd='open', path=str(photo))['imgid']
+        e.ask(cmd='baseline_end')
+        e.ask(cmd='set', op='exposure', enabled=True, params={'exposure': 0.8})
+        e.ask(cmd='save')
+        e.ask(cmd='close')
+        check(sidecar_has_history(xmp), f'{name}: edited')
+        if prepare:
+            r = prepare(imgid, photo, xmp)
+            check(r is None or r.get('ok'), f'{name}: prepared: {str(r)[:200]}')
+        r = e.ask(cmd='history_discard', imgid=imgid)
+        check(r.get('ok') and r.get('edited') is False, f'{name}: reset')
+        check(xmp.exists() == kept, f'{name}: sidecar {"kept" if kept else "removed"}')
+        check(not sidecar_has_history(xmp), f'{name}: no edit left')
+        left = [p.name for p in work.glob('.immage-*')]
+        check(not left, f'{name}: no temporary files: {left}')
+        return imgid, photo, xmp
+
+    def meta(**fields):
+        return lambda imgid, photo, xmp: e.ask(cmd='meta_set', imgid=imgid, **fields)
+
+    case('plain', False)
+    case('brackets [1]', False)
+    case('rated', True, meta(rating=3))
+    case('rejected', True, meta(rejected=True))
+    case('label', True, meta(labels=2))
+    case('title', True, meta(title='A title'))
+    case('place', True, meta(location={'latitude': 48.5, 'longitude': 2.25}))
+    case('keyword', True, lambda i, p, x: e.ask(cmd='keywords_set', imgid=i, add=['holiday']))
+
+    def add_foreign(imgid, photo, xmp):
+        text = xmp.read_text()
+        xmp.write_text(text.replace('<rdf:Description ', f'<rdf:Description {foreign} ', 1))
+    _, _, xmp = case('foreign', True, add_foreign)
+    check('keep me' in xmp.read_text(), 'foreign: the other program\'s entry survives')
+
+    case('other-program', True, lambda i, p, x: p.with_suffix('.xmp').write_text('<x/>') and None)
+
+    copies = []
+    def copy(imgid, photo, xmp):
+        r = e.ask(cmd='copy', imgid=imgid)
+        copies.append(r['image']['imgid'])
+        return r
+    _, photo, _ = case('copied', True, copy)
+    r = e.ask(cmd='history_discard', imgid=copies[0])
+    check(r.get('ok') and (work / 'copied_01.jpg.xmp').exists(), 'copied: the virtual copy keeps its sidecar')
+
+    if shutil.which('exiftool'):
+        # what the camera wrote is in the photo; the sidecar only repeats it
+        tagged = work / 'source.jpg'
+        shutil.copy(ROOT / 'app/sample/stairs-to-mountain.jpg', tagged)
+        subprocess.run(['exiftool', '-q', '-overwrite_original', '-Artist=Somebody', '-Copyright=Somebody',
+                        '-EXIF:DateTimeOriginal=2024:05:06 07:08:09', '-GPSLatitude=48.5', '-GPSLatitudeRef=N',
+                        '-GPSLongitude=2.25', '-GPSLongitudeRef=E', '-XMP:Rating=4', '-XMP:Subject=camera word',
+                        str(tagged)], check=True)
+        case('camera', False, source=tagged)
+        case('camera-rating-cleared', True, meta(rating=0), tagged)
+        case('camera-place-cleared', True, meta(location=None), tagged)
+        case('camera-word-removed', True, lambda i, p, x: e.ask(cmd='keywords_set', imgid=i, remove=['camera word']), tagged)
+    else:
+        print('SKIP camera metadata cases: exiftool is not installed')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
@@ -132,10 +204,11 @@ def main():
             r = e.ask(cmd='paste_batch', action='redo', token=token)
             check(r.get('ok'), f'redo of the discard: {r}')
             check(e.ask(cmd='meta', imgid=imgid)['image']['edited'] is False, 'redo discards again')
-            check(not sidecar_has_history(xmp), 'redo clears the sidecar history again')
+            check(not xmp.exists(), 'redo removes the sidecar again')
             e.ask(cmd='paste_batch', action='release', token=token)
             r = e.ask(cmd='history_discard', imgid=999999)
             check(not r.get('ok'), f'discard of an unknown photo errors: {r}')
+            reset_sidecar_cases(e, work)
         finally:
             e.quit()
     print(f'{len(failures)} failure(s)')

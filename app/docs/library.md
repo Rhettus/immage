@@ -636,7 +636,9 @@ Right-click a photo, or a selection, for:
   flip horizontal, or flip vertical across a photo or selection. Thumbnails
   refresh after each transform.
 - **Reset Photo** / **Reset N Photos…**, in the grid when at least one selected
-  photo is edited. Confirm to discard the selected photos’ edits. Check
+  photo is edited. Confirm to discard the selected photos’ edits. Ratings,
+  labels and keywords are kept, and an XMP sidecar that held only the edit is
+  [removed](history-and-sync.md#start-over). Check
   **Don’t show this confirmation again** before choosing **Reset** to skip
   future prompts here and in Adjustments. Unedited photos are ignored and
   the item does not appear when none are edited.

@@ -45,6 +45,11 @@ In Library Grid view, right-click edited photos and choose **Reset Photo** or
 for grid resets and **Reset all** by checking **Don’t show this confirmation
 again**. Unedited photos in a mixed selection are skipped.
 
+**Start over** and **Reset Photo** keep the photo's rating, color labels,
+keywords and other metadata. If the XMP sidecar held only the edit, Immage
+removes the sidecar. Immage keeps the sidecar when it holds anything else, or
+when the photo has virtual copies. Undo writes the sidecar again.
+
 ![The History card: four slider moves above the steps the photo opened with](images/history.png)
 <!-- screenshot: Library panel, History card open, several steps above the opening stack -->
 

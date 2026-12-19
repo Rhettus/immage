@@ -1540,11 +1540,23 @@ The History card's start over (`startOver` in App.tsx) uses the same tokens
 on the open photo alone: `pauseForPaste`, `begin`, then the engine's
 `history_discard` (`session_history_discard`: darktable's
 `dt_history_delete_on_image_ext` with the auto-applied presets cleared, the
-edited tag off, the sidecar written; refused while the photo is open), then
+edited tag off, the sidecar written and then removed if redundant, below;
+refused while the photo is open), then
 `preparePastePhoto` in a background Session for the new-photo defaults, and
 `commit`. Its undo entry carries the token, so `stepHistory` undoes and redoes
 it as a paste. Ctrl+click on compress (`truncateHistory`) only drops the
 client's redo steps; it needs no engine call.
+
+`library_write_reset_sidecar` writes the sidecar of a discarded history, then
+removes it if importing the file without it would give the same photo.
+`_sidecar_redundant` snapshots the photo, clears the snapshot's metadata,
+labels and keywords, reads the file's own metadata into it as an import does,
+and writes that to a temporary sidecar; `sidecar_adds_nothing` (strip.cc)
+compares the two without darktable's history and timestamps. A sidecar stays
+when anything differs (entries of other programs included), when the photo has
+virtual copies (the next import would take a copy's sidecar for the original's)
+or when another program's `<name>.xmp` is beside it (darktable imports that when
+its own sidecar is missing). Redo of a reset does the same; undo writes it again.
 
 Verification: `node --test --test-isolation=none verify/batch-paste.test.mjs`
 runs production Session/mapping/batch code through `verify/shim.mjs` and the real

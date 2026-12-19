@@ -3793,7 +3793,9 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     g_autofree char *metadata_error = NULL;
     const gboolean failed = !copied || (metadata_changed
       ? !library_preset_metadata_restore(i->imgid, patch, &metadata_error)
-      : (!batch->metadata_only && library_write_sidecar(i->imgid)));
+      // a redone reset leaves no more behind than the reset did
+      : (!batch->metadata_only && (!back && !edited ? library_write_reset_sidecar(i->imgid)
+                                                    : library_write_sidecar(i->imgid))));
     if(!batch->metadata_only) dt_mipmap_cache_remove(i->imgid);
     json_builder_begin_object(b);
     json_builder_set_member_name(b, "imgid"); json_builder_add_int_value(b, i->imgid);
@@ -3830,7 +3832,7 @@ gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **
   _hold_open(imgid);
   dt_history_delete_on_image_ext(imgid, FALSE, TRUE);
   dt_tag_detach_by_string("darktable|changed", imgid, FALSE, FALSE);
-  const gboolean failed = library_write_sidecar(imgid);
+  const gboolean failed = library_write_reset_sidecar(imgid);
   dt_mipmap_cache_remove(imgid);
   if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
   engine_add_bool(b, "edited", dt_image_altered(imgid));

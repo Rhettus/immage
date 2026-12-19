@@ -847,6 +847,45 @@ int location_sidecar_missing(const char *path)
   catch(const std::exception &) { return 0; }
 }
 
+// what a sidecar says beyond the edit and darktable's own bookkeeping
+static bool _sidecar_content(const char *path, std::map<std::string, std::string> &content)
+{
+  // keys an unedited photo can lose: its (empty) history and pipe order, the
+  // formats' versions, and when darktable imported, wrote or exported it
+  static const char *bookkeeping[] = {
+    "history", "masks_history", "iop_order", "xmp_version", "raw_params", "auto_presets_applied",
+    "import_timestamp", "change_timestamp", "export_timestamp", "print_timestamp"
+  };
+  gchar *data = NULL;
+  gsize len = 0;
+  if(!g_file_get_contents(path, &data, &len, NULL)) return false;
+  const std::string packet(data, len);
+  g_free(data);
+  Exiv2::XmpData xmp;
+  if(Exiv2::XmpParser::decode(xmp, packet) != 0) return false;
+  const std::string dt = "Xmp.darktable.";
+  for(const auto &datum : xmp)
+  {
+    const std::string key = datum.key();
+    if(key == "Xmp.xmpMM.DerivedFrom") continue;
+    bool skip = false;
+    for(const char *name : bookkeeping) skip = skip || key.compare(0, dt.size() + strlen(name), dt + name) == 0;
+    if(!skip) content[key] += datum.toString() + "\n";
+  }
+  return true;
+}
+
+gboolean sidecar_adds_nothing(const char *path, const char *fresh)
+{
+  try
+  {
+    _lock lock;
+    std::map<std::string, std::string> have, base;
+    return _sidecar_content(path, have) && _sidecar_content(fresh, base) && have == base;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
 // Called on request/import threads. Cache source metadata across virtual copies
 // and repeated meta replies; source changes invalidate it, sidecar edits do not.
 char *camera_source_metadata(const char *path, char **capture, char **offset)
