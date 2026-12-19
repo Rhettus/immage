@@ -4,10 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire, registerHooks } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withNodeLocales } from './vite-locales.mjs';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
-const { transformSync } = await import(require.resolve('rolldown/experimental'));
+const { transformSync } = await import(pathToFileURL(require.resolve('rolldown/experimental')));
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=async()=>({});', shortCircuit: true };
@@ -36,7 +36,8 @@ const M = await import('../app/src/findModel.ts');
 const { NO_SEARCH } = await import('../app/src/immich.ts');
 const { NO_FILTER } = await import('../app/src/filter.ts');
 const { searchIn, withSearchIn, reach, needsSearch, visibleCategories, serverPickers, effectiveFilter, setStars, setTaken,
-  setKinds, setRawOnly, folderSearch, withFilter, settingOf, clearCategory, clearAll, chips, findCount, sameFind, normalizeFind, NO_FIND, CATEGORIES } = M;
+  setKinds, setRawOnly, folderSearch, withFilter, settingOf, clearCategory, clearAll, chips, findCount, sameFind, normalizeFind,
+  localFilterFromSearch, NO_FIND, CATEGORIES } = M;
 
 const st = (search = {}, filter = {}) => ({ search: { ...NO_SEARCH, ...search }, filter: { ...NO_FILTER, ...filter } });
 const keys = (cs) => cs.map(c => c.key);
@@ -148,6 +149,14 @@ test('setStars, setTaken, setKinds, setRawOnly, withFilter write both halves', (
   assert.equal(s.search.rawOnly, false); assert.deepEqual(s.filter.kinds, []);
   const w = withFilter(NO_FIND, { ...NO_FILTER, minRating: 2, takenFrom: 'a', takenTo: 'b', kinds: ['RAW'] });
   assert.deepEqual([w.search.minRating, w.search.takenFrom, w.search.takenTo, w.search.rawOnly], [2, 'a', 'b', true]);
+});
+
+test('local filter restores shared criteria from the saved search form', () => {
+  const search = { ...NO_SEARCH, minRating: 3, takenFrom: '2020-01-01', takenTo: '2021-01-01', rawOnly: true };
+  const filter = localFilterFromSearch(search);
+  assert.deepEqual(filter, { ...NO_FILTER, minRating: 3, takenFrom: '2020-01-01', takenTo: '2021-01-01', kinds: ['RAW'] });
+  assert.deepEqual(effectiveFilter({ search: { ...search, source: 'local' }, filter }, true), filter);
+  assert.deepEqual(localFilterFromSearch(NO_SEARCH), NO_FILTER);
 });
 
 test('settingOf', () => {
