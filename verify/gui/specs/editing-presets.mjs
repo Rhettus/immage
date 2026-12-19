@@ -25,6 +25,10 @@ const hoverCleared = async t => !(await hoverShown(t));
 // move the pointer onto a row and wait for the preview (250 ms delay in
 // showHover, then the engine render); or assert none comes for a no-preview row
 async function hoverRow(t, rowSelector, expectPreview) {
+  // park the pointer off the rows first: after Escape/wheel/leave clears the
+  // preview the pointer still rests on the row, and moving to the same
+  // coordinates fires no enter event, so the app never re-arms the preview
+  await t.driver.move(4, 4);
   const row = await reveal(t, rowSelector);
   await t.driver.move(row.x, row.y);
   if (expectPreview) {

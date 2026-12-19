@@ -436,7 +436,9 @@ export async function keyboardReadout(t) {
   await t.driver.keys(DELETE);
   await until(async () => {
     const v = +(await t.driver.observe(inspect, range)).value;
-    return Math.abs(v - initialValue) < 0.001 && v;
+    // `|| null`, not `&& v`: the reset value is 0, and until() needs a truthy
+    // return — `&& v` makes a successful reset to 0 wait forever
+    return Math.abs(v - initialValue) < 0.001 || null;
   }, 'Delete on readout resets Exposure to its initial value');
   await settledReset(t, baseline, edited, 'readout-delete-reset');
   await t.evidence('readout-delete-reset');
@@ -452,7 +454,7 @@ export async function keyboardReadout(t) {
   await t.driver.keys(BACKSPACE);
   await until(async () => {
     const v = +(await t.driver.observe(inspect, range)).value;
-    return Math.abs(v - initialValue) < 0.001 && v;
+    return Math.abs(v - initialValue) < 0.001 || null;
   }, 'Backspace on range input resets Exposure');
   await settledReset(t, baseline, null, 'range-backspace-reset');
   await t.evidence('range-backspace-reset');
@@ -498,7 +500,12 @@ export async function curveKeyboard(t) {
   }
 
   const points = `${p} svg.point-curve circle.pt[role="slider"]`;
-  await reveal(t, points);
+  // The default point curve is the linear diagonal, so both endpoints sit
+  // exactly on the svg corners, half-clipped: their centers never hit-test and
+  // no click can focus them. Reveal the graph itself; a middle point is added
+  // below for the keyboard exercises (ArrowRight needs a non-pinned point,
+  // which only a middle point is).
+  const svg = await reveal(t, `${p} svg.point-curve`);
 
   // Verify the points expose slider semantics.
   const pointState = await t.driver.observe(s => {
@@ -522,10 +529,33 @@ export async function curveKeyboard(t) {
 
   const baseline = await settledPhoto(t);
 
-  // Focus a middle point (not an endpoint) by clicking it. A click without
+  // Add a middle point by clicking the graph away from the endpoints
+  // (PointCurve inserts a point where clicked; a click without pointer
+  // movement leaves it there). The endpoints are pinned, so only a middle
+  // point can move in x — the arrow-key exercises need one.
+  const countBefore = pointState.length;
+  const clickX = svg.bounds.x + svg.bounds.width * 0.25;
+  const clickY = svg.bounds.y + svg.bounds.height * 0.25;
+  await t.driver.point(clickX, clickY);
+  const countAfterAdd = await until(async () => {
+    const n = await t.driver.observe(s => document.querySelectorAll(s).length, points);
+    return n > countBefore ? n : null;
+  }, 'clicking the graph adds a point', 5000);
+
+  // Focus the added point (the circle nearest the click). A click without
   // pointer movement focuses the circle without dragging it (the SVG's
   // pointerdown finds the nearest point and pointerup clears the drag).
-  const midIdx = Math.floor(pointState.length / 2);
+  const midIdx = await t.driver.observe((s, fx, fy) => {
+    const circles = [...document.querySelectorAll(s)];
+    let best = -1, bestDist = Infinity;
+    circles.forEach((c, i) => {
+      const r = c.getBoundingClientRect();
+      const d = Math.hypot(r.x + r.width / 2 - fx, r.y + r.height / 2 - fy);
+      if (d < bestDist) { bestDist = d; best = i; }
+    });
+    return best;
+  }, points, clickX, clickY);
+  assert(midIdx >= 0, 'the added point is found');
   const midPoint = `${points}:nth-of-type(${midIdx + 1})`;
   await focusByClick(t, midPoint);
 
@@ -554,13 +584,26 @@ export async function curveKeyboard(t) {
   await settledPhoto(t);
   await t.evidence('curve-arrow-up');
 
-  // Shift+ArrowUp moves by the finer 0.005 step.
+  // Shift+ArrowUp moves by the finer 0.005 step. aria-valuetext rounds to
+  // whole percents, so a half-percent step does not always change it (the
+  // point lands mid-bucket); the circle's cy attribute carries full
+  // precision in the graph's 260 units, so assert the step there: ArrowUp
+  // decreases cy by 0.005 * 260 = 1.3.
+  const cyOf = () => t.driver.observe(s => {
+    const el = document.querySelector(s);
+    return el ? +el.getAttribute('cy') : null;
+  }, midPoint);
+  const cyBefore = await cyOf();
+  assert(cyBefore !== null, 'the focused point exposes its cy attribute');
   await t.driver.chord(SHIFT, ARROW_UP);
-  const afterShift = await until(async () => {
-    const v = await readValuetext();
-    return v && v !== afterUp ? v : null;
-  }, 'Shift+ArrowUp changes the point by the finer step');
-  t.measure({ name: 'curve-shift-arrow', before: afterUp, after: afterShift });
+  const cyAfter = await until(async () => {
+    const v = await cyOf();
+    return v !== null && Math.abs(v - cyBefore) > 0.01 ? v : null;
+  }, 'Shift+ArrowUp moves the point by the finer step');
+  assert(Math.abs((cyBefore - cyAfter) - 1.3) < 0.01,
+    `Shift+ArrowUp moves y by the finer 0.005 step (cy ${cyBefore} -> ${cyAfter})`);
+  const afterShift = await readValuetext();
+  t.measure({ name: 'curve-shift-arrow', before: afterUp, after: afterShift, cyBefore, cyAfter });
   await t.evidence('curve-shift-arrow');
 
   // ArrowRight moves the x coordinate.
@@ -577,49 +620,25 @@ export async function curveKeyboard(t) {
   await t.driver.chord(SHIFT, ARROW_DOWN);
   await t.driver.keys(ARROW_DOWN);
   await until(async () => (await readValuetext()) === before, 'point returns to its original position');
-  await settledReset(t, baseline, null, 'curve-keyboard-reset');
-  await t.evidence('curve-keyboard-reset');
 
   // --- Delete removes a removable (non-endpoint) point ---
-  // First add a point by clicking on the curve graph away from existing points.
-  const svg = await reveal(t, `${p} svg.point-curve`);
-  const countBefore = await t.driver.observe(s => document.querySelectorAll(s).length, points);
-  // Click in the upper-left quadrant of the graph to add a point.
-  await t.driver.point(svg.bounds.x + svg.bounds.width * 0.25, svg.bounds.y + svg.bounds.height * 0.25);
-  const countAfterAdd = await until(async () => {
+  // The middle point added above is removable; the endpoints stay pinned.
+  // Deleting it also returns the curve (and the photo) to the baseline.
+  const stillFocused = await t.driver.observe(s => {
+    const circles = [...document.querySelectorAll(s)];
+    return circles.indexOf(document.activeElement);
+  }, points);
+  if (stillFocused !== midIdx) await focusByClick(t, midPoint);
+  await t.driver.keys(DELETE);
+  await until(async () => {
     const n = await t.driver.observe(s => document.querySelectorAll(s).length, points);
-    return n > countBefore ? n : null;
-  }, 'clicking the graph adds a point', 5000).catch(() => countBefore);
+    return n === countBefore ? n : null;
+  }, 'Delete removes the focused point');
+  t.measure({ name: 'curve-delete-point', before: countAfterAdd, after: countBefore });
+  await t.evidence('curve-delete-point');
 
-  if (countAfterAdd > countBefore) {
-    // Find and focus the newly added point (the one nearest the click), then delete it.
-    const newIdx = await t.driver.observe((s, fx, fy) => {
-      const circles = [...document.querySelectorAll(s)];
-      const svgEl = circles[0]?.closest('svg');
-      if (!svgEl) return -1;
-      let best = -1, bestDist = Infinity;
-      circles.forEach((c, i) => {
-        const cx = parseFloat(c.getAttribute('cx'));
-        const cy = parseFloat(c.getAttribute('cy'));
-        const d = Math.hypot(cx - fx, cy - fy);
-        if (d < bestDist) { bestDist = d; best = i; }
-      });
-      return best;
-    }, points, svg.bounds.width * 0.25, svg.bounds.height * 0.25);
-    if (newIdx >= 0) {
-      const newPoint = `${points}:nth-of-type(${newIdx + 1})`;
-      await focusByClick(t, newPoint);
-      await t.driver.keys(DELETE);
-      await until(async () => {
-        const n = await t.driver.observe(s => document.querySelectorAll(s).length, points);
-        return n === countBefore ? n : null;
-      }, 'Delete removes the focused point');
-      t.measure({ name: 'curve-delete-point', before: countAfterAdd, after: countBefore });
-      await t.evidence('curve-delete-point');
-    }
-  } else {
-    t.measure({ name: 'curve-delete-point', status: 'skipped', reason: 'could not add a point by clicking the graph (fixture/module may pin all points)' });
-  }
+  await settledReset(t, baseline, null, 'curve-keyboard-reset');
+  await t.evidence('curve-keyboard-reset');
 
   // Return to parametric mode to leave the panel as found.
   const paramTabIdx = await t.driver.observe(s => {

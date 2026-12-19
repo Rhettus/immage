@@ -8,7 +8,10 @@ import { click, reveal } from '../support/controls.mjs';
 import { inAdvanced, openCard, turnOn, readout, type, undoRedo, exists, meanError, pick, choice, colorButton, pointAt, dragAt, box, count } from '../support/cards.mjs';
 
 async function setLevel(t, card, field, value, shown = value) {
-  await type(t, card, field, String(value));
+  // the numeric editor takes DISPLAY units (manifest.ts typedValue divides the
+  // typed number by the control's typed.factor; the readout shows value*factor
+  // + offset), so type what the readout should show, not the raw value
+  await type(t, card, field, String(shown));
   await until(async () => (await readout(t, card, field))?.shown === shown, `${field} set to ${shown}`);
   await settledPhoto(t);
 }

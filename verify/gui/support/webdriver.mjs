@@ -316,6 +316,20 @@ export class AppDriver {
         ? [{ type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: '\uE008' }]
         : [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   }
+  // press-and-hold primitives for keys the app treats as held (e.g. Backslash
+  // shows the Before photo only while held: keydown sets, keyup restores)
+  async keyDown(key) {
+    await this.guard();
+    this.log({ action: 'key-down', key });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
+      actions: [{ type: 'keyDown', value: key }] }] });
+  }
+  async keyUp(key) {
+    await this.guard();
+    this.log({ action: 'key-up', key });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
+      actions: [{ type: 'keyUp', value: key }] }] });
+  }
   async chord(modifier, key) {
     await this.guard(); this.log({ action: 'chord', modifier, key });
     await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [

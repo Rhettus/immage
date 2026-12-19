@@ -122,12 +122,22 @@ export async function autoCullApply(t) {
   await t.evidence('auto-cull-apply-a-proposed');
 
   // b. the user's changes. In the lightbox: K keeps a blurred reject, and K keeps one of the set's rejects
+  // K does nothing while the lightbox has no cull decision for the photo
+  // (GridCulling.tsx swallows the key without one; CullInspector disables its
+  // buttons until d exists), and the decision loads after the name shows, so
+  // wait for the proposed reject to appear before pressing K.
+  const proposedRejectShown = () => t.driver.observe(() => {
+    const b = document.querySelector('.culling-backdrop .cull-btn.reject');
+    return !!b && b.getAttribute('aria-pressed') === 'true';
+  });
   await openLightbox(t, SOFT[0], 'Keep soft');
+  await until(proposedRejectShown, 'the lightbox shows the proposed reject for the blurred photo', 15000);
   await t.driver.keys('k');
   await until(async () => (await verdict(t, SOFT[0])) === 'keep', 'K in the lightbox keeps the blurred photo');
   await closeLightbox(t, 'Keep soft');
   const kept = sharpRejects[0];
   await openLightbox(t, kept, 'Keep set frame');
+  await until(proposedRejectShown, 'the lightbox shows the proposed reject for the set frame', 15000);
   await t.driver.keys('k');
   await until(async () => (await verdict(t, kept)) === 'keep', 'K in the lightbox keeps a frame of the set');
   await closeLightbox(t, 'Keep set frame');

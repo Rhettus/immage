@@ -102,9 +102,14 @@ export async function healFill(t) {
   assert.equal((await settledPhoto(t)).hash, blurred, 'selecting a layer changes nothing in the photo');
 
   // Before (backslash) takes both spots and the crop away, and back.
-  await t.driver.keys('\\');
-  await changed(t, blurred, 'Before shows the photo without the spots');
-  await t.driver.keys('\\');
+  // The app treats Backslash as press-and-hold (keydown shows Before, keyup
+  // restores), so hold the key across the wait instead of tapping it.
+  await t.driver.keyDown('\\');
+  try {
+    await changed(t, blurred, 'Before shows the photo without the spots');
+  } finally {
+    await t.driver.keyUp('\\');
+  }
   await until(async () => (await settledPhoto(t)).hash === blurred, 'After shows the spots again', 30000);
 
   t.measure({ name: 'heal-fill', start, filled, toned, ranged, blurred, photo: (await t.driver.observe(read.photo))?.hash });

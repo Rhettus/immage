@@ -141,7 +141,7 @@ async function openStatistics(t) {
 
 async function closeStatisticsWithDone(t) {
   await textButton(t, '.st-head', 'Done');
-  await until(() => !present(t, statsView), 'Statistics closes with Done');
+  await until(async () => !await present(t, statsView), 'Statistics closes with Done');
 }
 
 // --- the case ---
@@ -280,7 +280,7 @@ export async function statistics(t) {
   await t.driver.point(openBtn.x, openBtn.y);
 
   // Statistics closes (setGrid leaves Statistics) and the grid shows the results bar
-  await until(() => !present(t, statsView), 'Statistics closes when opening results in the grid');
+  await until(async () => !await present(t, statsView), 'Statistics closes when opening results in the grid');
   await until(() => present(t, resultBar), 'Statistics results bar appears over the grid');
   await until(() => t.driver.observe(s => document.querySelectorAll(s).length > 0, gridTiles),
     'matching photos render in the grid', 15000);
@@ -330,7 +330,7 @@ export async function statistics(t) {
   }), 'Statistics numbers reloaded', 30000);
   // the results are still active underneath (statsResult was kept)
   await closeStatisticsWithDone(t);
-  await until(() => !present(t, resultBar),
+  await until(async () => !await present(t, resultBar),
     'Done in Statistics also clears the active grid results (58b5488e)');
   t.subcheck('done-clears-results', true);
 
@@ -345,7 +345,7 @@ export async function statistics(t) {
 
   const closeBtn = await reveal(t, `${resultBar} .remove-button`);
   await t.driver.point(closeBtn.x, closeBtn.y);
-  await until(() => !present(t, resultBar), 'results bar dismissed with its close button');
+  await until(async () => !await present(t, resultBar), 'results bar dismissed with its close button');
   // the grid returns to the folder's photos (not the filtered set)
   await until(() => t.driver.observe(s => document.querySelectorAll(s).length > 0, gridTiles),
     'folder photos return after dismissing results', 15000);
@@ -353,8 +353,41 @@ export async function statistics(t) {
 
   // --- (f) on-demand thumbnails for photos not previously shown (b73da3b1) ---
   await openStatistics(t);
-  // wheel the stats body down to the Top images section with real wheel input
-  // (read-only DOM: no scrollTop assignment; sections load as they near the view)
+  // Jump to the Top images section with the stats nav tab: the app's own
+  // section navigation scrolls .st-scroll (WebDriver's wheel does not scroll
+  // this container). Sections load as they near the view.
+  const topTab = await until(() => t.driver.observe(() => {
+    const b = [...document.querySelectorAll('.st-nav .st-tab')]
+      .find(x => x.textContent.replace(/[\s\d,.]*$/, '') === 'Top images');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }), 'the Top images nav tab');
+  await t.driver.point(topTab.x, topTab.y);
+  // Wait for the Top images section to settle out of its loading skeleton
+  // (aria-busy) into either real cards or the empty state. The maker filter
+  // section (d) left active excludes the rated fixture photos, so the section
+  // can be empty (0 top images); the app's empty state then offers "Clear all"
+  // (statsTop.ts emptyAdvice canClear) or "Lower the threshold to N". Take the
+  // offered action so the rated photos are in scope for the on-demand
+  // thumbnail checks below. When the app offers neither, the wait fails
+  // honestly rather than clicking blind.
+  const offered = await until(() => t.driver.observe(() => {
+    const grid = document.querySelector('#top .st-top-grid');
+    if (grid?.getAttribute('aria-busy') === 'true') return null; // still loading
+    const buttons = [...document.querySelectorAll('#top .st-top-actions .st-btn')];
+    const b = buttons.find(x => /^clear all$/i.test(x.textContent.trim()))
+      ?? buttons.find(x => /lower the threshold/i.test(x.textContent));
+    if (b) {
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim() };
+    }
+    return grid ? { cards: true } : null;
+  }), 'the Top images section settles', 30000);
+  if (offered.text) {
+    t.measure({ name: 'top-images-empty-action', action: offered.text });
+    await t.driver.point(offered.x, offered.y);
+  }
   await until(async () => {
     const visible = await t.driver.observe(() => {
       const grid = document.querySelector('.st-top-grid');
@@ -364,9 +397,7 @@ export async function statistics(t) {
       const s = sc.getBoundingClientRect();
       return g.top < s.bottom && g.bottom > s.top;
     });
-    if (visible) return true;
-    await t.driver.wheel(600, 400, 800);
-    return false;
+    return visible;
   }, 'Top images grid scrolled into view', 30000);
   await until(() => t.driver.observe(s => document.querySelectorAll(s).length > 0, topCards),
     'Top images cards render', 30000);

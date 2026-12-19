@@ -181,7 +181,9 @@ export async function advancedGroups(t) {
     const lc = await addAndCheck(t, 'lens', 'lens', 'Lens correction',
       { controls: ['method', 'modify_flags', 'v_strength', 'v_radius', 'v_steepness'], tabs: [] }, false);
     const unvignetted = await settledPhoto(t);
-    await type(t, lc.sel, 'v_strength', '0.8');
+    // the editor takes display units (ModuleCard fieldControl: a "%" slider over
+    // a small range shows value*100), so raw strength 0.8 is typed as "80"
+    await type(t, lc.sel, 'v_strength', '80');
     await until(async () => { const c = await card(t, lc.sel); const s = c.controls.find(x => x.id === 'v_strength'); return Math.abs(s.value - .8) < .01 && c; }, 'vignette strength typed as 0.8');
     const vignetted = await settledPhoto(t, p => meanError(p, unvignetted) > .5);
     t.measure({ name: 'lens-vignette', meanAbsoluteError: meanError(vignetted, unvignetted) });
@@ -191,7 +193,10 @@ export async function advancedGroups(t) {
     const rp = await addAndCheck(t, 'transform', 'ashift', 'Rotate and perspective',
       { controls: ['rotation', 'lensshift_v', 'lensshift_h', 'shear', 'aspect'], tabs: [] }, false);
     const level = await settledPhoto(t);
-    await type(t, rp.sel, 'rotation', '5');
+    // the editor takes display units and ashift's Rotation shows raw * -1
+    // (advancedLayout.ts: darktable's positive rotation is counter-clockwise,
+    // the readout flips the sign), so a raw rotation of +5 is typed as "-5"
+    await type(t, rp.sel, 'rotation', '-5');
     await until(async () => { const c = await card(t, rp.sel); const s = c.controls.find(x => x.id === 'rotation'); return Math.abs(s.value - 5) < .01 && c; }, 'rotation typed as 5');
     const rotated = await settledPhoto(t, p => meanError(p, level) > .5);
     const corner = (p, x, y) => Math.max(...p.rgba.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3));
@@ -439,8 +444,18 @@ export async function advancedModuleControls(t) {
     await until(async () => await count(t, '[data-panel-id="hsl"] [data-module^="colorequal#"]') >= 1,
       'the Color group shows the same color equalizer instance');
     // a Brightness node drag changes the frame; undo and a double-click on
-    // the node return it to its neutral value (ColorEqualizerCurve.tsx)
-    const bwNode = `${bwGraph} [data-node^="bright_orange"]`;
+    // the node return it to its neutral value (ColorEqualizerCurve.tsx).
+    // The panel switch unmounted the B&W card; the same instance is now
+    // mounted in the Color (hsl) panel, so aim at the node there and select
+    // its Brightness page first (tab order is layout-dependent per group).
+    const hslEq = '[data-panel-id="hsl"] [data-module^="colorequal#"]';
+    const brightTabIdx = await t.driver.observe(s => {
+      const btns = [...document.querySelectorAll(`${s} .module-card-tabs [role=tab]`)];
+      return btns.findIndex(b => /brightness/i.test(b.textContent.trim()));
+    }, hslEq);
+    assert(brightTabIdx >= 0, 'the Color group color equalizer has a Brightness tab');
+    await click(t, `${hslEq} .module-card-tabs [role=tab]:nth-child(${brightTabIdx + 1})`);
+    const bwNode = `${hslEq} [data-curve="colorequal"] [data-node^="bright_orange"]`;
     const bwValue = () => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-valuenow'), bwNode);
     const bwOriginal = await bwValue();
     assert.notEqual(bwOriginal, null, 'the Brightness page has an orange node');
@@ -482,22 +497,6 @@ export async function advancedModuleControls(t) {
       { controls: ['highlights', 'monochrome-picker'], tabs: [] }, false);
     const filter = `${mono.sel} .point-curve`;
     const filterLabel = () => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-label'), filter);
-    const beforeFilter = await filterLabel();
-    const center = await reveal(t, filter);
-    await t.driver.drag(center, { x: center.x + 30, y: center.y - 20 });
-    await until(async () => { const label = await filterLabel(); return label && label !== beforeFilter; }, 'Monochrome filter updates');
-    await t.evidence('monochrome-filter');
-    const beforePick = await filterLabel();
-    await click(t, `${mono.sel} [data-control-id="adv:monochrome-picker"]`);
-    const viewer = await reveal(t, 'main.viewer.picking');
-    await t.driver.drag({ x: viewer.x - 25, y: viewer.y - 25 }, { x: viewer.x + 25, y: viewer.y + 25 });
-    await until(async () => { const label = await filterLabel(); return label && label !== beforePick; }, 'Monochrome photo-area pick updates filter');
-    await t.evidence('monochrome-area-pick');
-
-    // the filter's size (331906b3 left a, b and size out before): Page Up
-    // and Page Down step it by 0.1, the wheel over the graph resizes it,
-    // and double-click resets a, b and size to darktable's defaults
-    // (MonochromeFilter.tsx); the circle's radius follows the size
     const sizeOf = async () => {
       const m = (await filterLabel())?.match(/Size ([0-9.]+)/);
       return m ? +m[1] : null;
@@ -506,6 +505,16 @@ export async function advancedModuleControls(t) {
       const circle = document.querySelector(`${s} svg circle`);
       return circle ? +circle.getAttribute('r') : null;
     }, filter);
+
+    // the filter's size (331906b3 left a, b and size out before): Page Up
+    // and Page Down step it by 0.1, the wheel over the graph resizes it,
+    // and double-click resets a, b and size to darktable's defaults
+    // (MonochromeFilter.tsx); the circle's radius follows the size. These
+    // run first, while the filter is still at the defaults the card mounted
+    // with: the drag and the photo-area pick below legitimately change a, b
+    // and size (the engine's masks_monochrome_pick recomputes size from the
+    // picked area's Lab spread), so the default-size assertion belongs here.
+    const beforeFilter = await filterLabel();
     const size0 = await sizeOf();
     assert.equal(size0, 2, `the filter starts at darktable's default size 2: ${size0}`);
     const radius0 = await radiusOf();
@@ -541,6 +550,20 @@ export async function advancedModuleControls(t) {
     await t.driver.point(resetSpot.x, resetSpot.y, 2);
     await until(async () => (await filterLabel()) === beforeFilter, 'double-click resets the filter to its defaults');
     await t.evidence('monochrome-filter-reset');
+
+    // dragging the graph moves the filter (a, b)
+    const beforeDrag = await filterLabel();
+    const center = await reveal(t, filter);
+    await t.driver.drag(center, { x: center.x + 30, y: center.y - 20 });
+    await until(async () => { const label = await filterLabel(); return label && label !== beforeDrag; }, 'Monochrome filter updates');
+    await t.evidence('monochrome-filter');
+    // the photo-area pick sets a, b and recomputes size from the area's spread
+    const beforePick = await filterLabel();
+    await click(t, `${mono.sel} [data-control-id="adv:monochrome-picker"]`);
+    const viewer = await reveal(t, 'main.viewer.picking');
+    await t.driver.drag({ x: viewer.x - 25, y: viewer.y - 25 }, { x: viewer.x + 25, y: viewer.y + 25 });
+    await until(async () => { const label = await filterLabel(); return label && label !== beforePick; }, 'Monochrome photo-area pick updates filter');
+    await t.evidence('monochrome-area-pick');
 
   } finally {
     if (mode !== 'advanced') await setMode(t, 'Simple');
