@@ -249,8 +249,8 @@ export async function batchMetadata(t) {
   await t.evidence('batch-metadata-location-set');
 
   // each photo carries the location when selected alone
-  assert.equal(await locFor(t, a, '51.5074, -0.1278'), '51.5074, -0.1278', `${a} shows the shared location`);
-  assert.equal(await locFor(t, b, '51.5074, -0.1278'), '51.5074, -0.1278', `${b} shows the shared location`);
+  assert.equal(await locFor(a, '51.5074, -0.1278'), '51.5074, -0.1278', `${a} shows the shared location`);
+  assert.equal(await locFor(b, '51.5074, -0.1278'), '51.5074, -0.1278', `${b} shows the shared location`);
 
   // give one photo a different location alone (single photo: no batch confirmation)
   await selectOnly(t, a);
@@ -272,8 +272,8 @@ export async function batchMetadata(t) {
   // remove the location from both through the confirmation flow (Clear, since the value is empty)
   await textButton(t, '.location-actions', 'Remove location');
   await confirmBatchDialog(t, { action: 'Clear' });
-  assert.equal(await locFor(t, a, ''), '', `${a} location removed`);
-  assert.equal(await locFor(t, b, ''), '', `${b} location removed`);
+  assert.equal(await locFor(a, ''), '', `${a} location removed`);
+  assert.equal(await locFor(b, ''), '', `${b} location removed`);
   await t.evidence('batch-metadata-location-removed');
 
   // back to the pair for the Title step

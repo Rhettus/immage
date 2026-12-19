@@ -78,7 +78,12 @@ const chooserState = (t) => t.driver.observe((s) => {
       value: m.dataset.value,
       checked: m.getAttribute("aria-checked") === "true",
       disabled: m.getAttribute("aria-disabled") === "true",
-      label: text(m.querySelector(".edit-in-label")),
+      // the tag renders nested inside the label span (EditInChoiceDialog.tsx),
+      // so read only the label's own text nodes, not the combined textContent
+      // (same pattern as edit-in-plugin-prefs.mjs)
+      label: (label => label ? [...label.childNodes]
+        .filter(node => node.nodeType === 3)
+        .map(node => node.textContent).join('').trim() : "")(m.querySelector(".edit-in-label")),
       tag: text(m.querySelector(".edit-in-tag")),
       description: text(m.querySelector(".edit-in-description")),
       reason: m.querySelector(".edit-in-reason") ? text(m.querySelector(".edit-in-reason")) : null,
@@ -106,19 +111,48 @@ const launchLog = (t, script) => readFile(join(t.fixtureDir, `${script}.launches
 // ---- input helpers (real pointer/keyboard only) ----------------------------
 
 async function selectOnly(t, name) {
-  const c = await reveal(t, thumb(name));
-  await t.driver.point(c.x, c.y);
-  await until(async () => {
-    const sel = await selectedNames(t);
-    return sel.length === 1 && sel[0] === name;
-  }, `only ${name} selected`, 60000);
+  // WebKitWebDriver intermittently drops a press that follows a right-button
+  // action (documented in verify/gui/README.md); a plain click always sets the
+  // selection to exactly this photo, so retry the real click a few times before
+  // failing. The selection assertion itself stays strict.
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const c = await reveal(t, thumb(name));
+    await t.driver.point(c.x, c.y);
+    try {
+      // Filmstrip marks .selected only when several photos are selected; a single
+      // selection is the active photo (app/src/Filmstrip.tsx passes
+      // selected={selection.size > 1 && selection.has(...)}). Wait for the active
+      // thumb to be name with no multi-selection marks left.
+      await until(async () => {
+        const state = await t.driver.observe(() => ({
+          active: document.querySelector(".filmstrip .thumb.active")?.title ?? null,
+          multi: [...document.querySelectorAll(".filmstrip .thumb.selected")].map(e => e.title),
+        }));
+        return state.active === name && state.multi.length === 0;
+      }, `only ${name} selected`, 20000);
+      return;
+    } catch (e) { lastError = e; }
+  }
+  throw lastError;
 }
 
 async function selectAlso(t, name) {
-  const c = await reveal(t, thumb(name));
   const modifier = await t.driver.observe(() => /Mac/.test(navigator.userAgent) ? "\uE03D" : "\uE009");
-  await t.driver.modifiedPoint(modifier, c.x, c.y);
-  await until(async () => (await selectedNames(t)).includes(name), `${name} added to the selection`);
+  // WebKitWebDriver intermittently drops presses (see selectOnly). A modifier
+  // click toggles the photo in and out of the selection, so re-click only while
+  // the photo is not yet in the selection; the assertion stays strict.
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if ((await selectedNames(t)).includes(name)) return;
+    const c = await reveal(t, thumb(name));
+    await t.driver.modifiedPoint(modifier, c.x, c.y);
+    try {
+      await until(async () => (await selectedNames(t)).includes(name), `${name} added to the selection`, 20000);
+      return;
+    } catch (e) { lastError = e; }
+  }
+  throw lastError ?? new Error(`${name} added to the selection`);
 }
 
 async function openMenu(t, name) {
@@ -312,10 +346,12 @@ export async function editInProgramChoosers(t) {
   await selectOnly(t, frameD);
   editIn = await openMenu(t, frameD);
   for (const [label, why] of [
-    ["DxO PureRAW…", "raw files only"], ["RAW Preprocessor…", "raw files only"],
+    // a disabled row renders its plain name: the app appends the ellipsis only
+    // when the row opens a chooser (App.tsx: label = name + (opensChooser ? "…" : ""))
+    ["DxO PureRAW", "raw files only"], ["RAW Preprocessor", "raw files only"],
     ["Macro Studio", "select at least 2 photos"],
-    ["Helicon Focus…", "select at least 2 photos"],
-    ["Helicon Focus (no Auto DNG)…", "select at least 2 photos"],
+    ["Helicon Focus", "select at least 2 photos"],
+    ["Helicon Focus (no Auto DNG)", "select at least 2 photos"],
   ]) {
     const r = await until(async () => {
       const row = await rowState(t, label);

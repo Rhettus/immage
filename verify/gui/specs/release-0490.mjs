@@ -326,7 +326,27 @@ async function segment(t, group, label) {
     const still = r && last && r.x === last.x && r.y === last.y;
     last = r; return still && r;
   }, `${group}: ${label}`);
+  // WebKitWebDriver occasionally drops a click. The app marks the active
+  // segment aria-pressed, so verify the click CHANGED the segment's state and
+  // re-click once with fresh coordinates only when nothing changed. Compare
+  // against the previous state, not against pressed: the spec also
+  // deliberately deactivates toggle segments (Orientation), and expecting
+  // pressed there would re-click a deliberate toggle-off back on.
+  const pressed = () => t.driver.observe((g, l) => {
+    const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
+    return b?.getAttribute('aria-pressed') === 'true';
+  }, group, label);
+  const was = await pressed();
   await t.driver.point(at.x, at.y);
+  if (!await until(async () => (await pressed()) !== was, `${group}: ${label} toggles`, 3000).catch(() => false)) {
+    const again = await t.driver.observe((g, l) => {
+      const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
+      const r = b?.getBoundingClientRect();
+      return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, group, label);
+    await t.driver.point(again.x, again.y);
+    await until(async () => (await pressed()) !== was, `${group}: ${label} toggles (retried)`, 5000);
+  }
 }
 
 // Unrated keeps photos without stars; No keywords drops a keyworded one;
@@ -421,7 +441,10 @@ export async function findMissing(t) {
     const dir = `${t.fixtureDir}/${INDEX_SUBFOLDER}`;
     const cell = name => `.filmstrip.grid .thumb[data-imgid][title=${JSON.stringify(name)}]`;
     const findScope = `${pop} select[aria-label="Search in"]`;
-    const titles = () => t.driver.observe(s => [...document.querySelectorAll(s)].map(e => e.title), cells);
+    // only VISIBLE cells count as listed: the selector matches any .filmstrip
+    // thumb, and a hidden strip or a stale hidden grid must not read as results
+    const titles = () => t.driver.observe(s => [...document.querySelectorAll(s)]
+      .filter(e => e.offsetParent !== null).map(e => e.title), cells);
     // the photos rated and keyworded above, by name (the grid still browses)
     const ratedTitle = await t.driver.observe(s => document.querySelector(s)?.title ?? null, rated);
     const taggedTitle = await t.driver.observe(s => document.querySelector(s)?.title ?? null, `${grid} .thumb[data-imgid="${second}"]`);

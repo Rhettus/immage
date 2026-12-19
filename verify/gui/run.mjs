@@ -299,7 +299,14 @@ try {
     await copyFile(layered, readOnly);
     await chmod(readOnly, 0o444);
     await symlink('layered.tif', join(fixtures, 'alias.tif'));
-    await link(copiedFixture, join(fixtures, 'hardlink.tif'));
+    // hardlink.tif must share its inode with a partner other than layered.tif:
+    // the app refuses Edit Original on any multiply-linked file (b7cd2ba5,
+    // single_link) and shows that original-path reason before the shared-version
+    // count, so layered.tif itself must keep nlink == 1 for the spec's
+    // shared-version inline reason check.
+    const hardlinkPartner = join(fixtures, 'hardlink-partner.tif');
+    await copyFile(layered, hardlinkPartner);
+    await link(hardlinkPartner, join(fixtures, 'hardlink.tif'));
     const editor = join(fixtures, 'test-editor');
     await writeFile(editor, '#!/bin/sh\nprintf "%s\\n" "$1" >> "$0.launches"\n', { mode: 0o700 });
     const data = join(profile, 'data', 'app.immage');

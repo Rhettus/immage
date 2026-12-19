@@ -156,6 +156,11 @@ export async function editInChoice(t) {
     "Open action is offered");
   assert.ok(await exists(t, `${thumb(first)}.active`), "Immage stays on source");
 
+  // the document watch inserts the handoff result into the filmstrip beside its
+  // source; wait for that insertion so the next right-click cannot straddle the
+  // re-layout and land on a neighbouring thumb (edit-in-refresh waits the same way)
+  await until(() => exists(t, thumb(copy)), "the handoff copy appears in the filmstrip");
+
   await openChoice(t, first);
   assert.equal(await checked(t), "copy-with-adjustments", "last choice is never remembered");
   await t.driver.keys(DOWN, DOWN, ENTER);
@@ -250,9 +255,13 @@ export async function editInChoice(t) {
   // A TIFF opened through a symbolic link or sharing its inode through a hard
   // link cannot be edited in place: Edit Original is disabled inline with the
   // original-path reason. The runner must create these beside the fixture.
+  // hardlink.tif shares its inode with a separate partner copy (not with
+  // layered.tif): the app shows the original-path reason before the
+  // shared-version count, so layered.tif must keep a single link for the
+  // shared-version check above.
   for (const name of ["alias.tif", "hardlink.tif"]) {
     if (!(await outputs()).includes(name))
-      throw new Blocked(`runner must create ${name} (symlink/hardlink to layered.tif) beside the fixture for the aliased-TIFF refusal check`);
+      throw new Blocked(`runner must create ${name} (symlink to layered.tif, hardlink with its own inode partner) beside the fixture for the aliased-TIFF refusal check`);
     await openChoice(t, name);
     assert.ok(await exists(t, `${dialog} [data-value="original"][aria-disabled="true"]`),
       `${name}: Edit Original is disabled`);

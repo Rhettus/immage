@@ -263,11 +263,35 @@ async function editExposure(t) {
 async function editMask(t) {
   await openTool(t, 'masks');
   const baseline = await settledPhoto(t);
-  await click(t, '.create-mask');
-  await textButton(t, '.shape-menu-list', say('fields.text.Linear Gradient', 'Linear Gradient'));
+  // Arm the Linear Gradient tool and verify it took: the shape menu's button
+  // toggles the tool, and the photo's svg.mask-svg carries the .drawing class
+  // only while a tool is armed. A dropped menu click leaves the tool unarmed
+  // and the drag below pans the viewer instead of drawing, so re-click only
+  // while unarmed (never re-click an armed tool: it would disarm it).
+  const armed = () => t.driver.observe(() => !!document.querySelector('svg.mask-svg.drawing'));
+  const pickGradient = async (label) => {
+    if (!await t.driver.observe(() => !!document.querySelector('.shape-menu-list'))) await click(t, '.create-mask');
+    await textButton(t, '.shape-menu-list', say('fields.text.Linear Gradient', 'Linear Gradient'));
+    await until(armed, label, 5000);
+  };
+  if (!await armed()) {
+    await pickGradient('the Linear Gradient tool armed').catch(async () => {
+      if (await armed()) return;
+      await pickGradient('the Linear Gradient tool armed (retried)');
+    });
+  }
   const photo = await reveal(t, 'svg.mask-svg');
-  await t.driver.drag({ x: photo.x - photo.bounds.width * .15, y: photo.y },
-                      { x: photo.x + photo.bounds.width * .15, y: photo.y + photo.bounds.height * .12 });
+  const rows = () => t.driver.observe(() => document.querySelectorAll('.mask-list .mask-row').length);
+  const masksBefore = await rows();
+  const draw = () => t.driver.drag({ x: photo.x - photo.bounds.width * .15, y: photo.y },
+                                   { x: photo.x + photo.bounds.width * .15, y: photo.y + photo.bounds.height * .12 });
+  await draw();
+  // The drag must draw a mask. A dropped drag is retried once with the tool
+  // still armed; a second miss fails the case rather than masking an app bug.
+  if (!await until(async () => (await rows()) > masksBefore, 'the drag drew a mask', 5000).catch(() => false)) {
+    await draw();
+    await until(async () => (await rows()) > masksBefore, 'the drag drew a mask (retried)', 5000);
+  }
   if (!(await t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]'))))
     await click(t, '[data-mask-group="Tone"]');
   await until(() => t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]')),

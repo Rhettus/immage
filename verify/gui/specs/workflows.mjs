@@ -587,6 +587,16 @@ export async function film(t) {
   await click(t, '.new-preset .field:not([list])');
   await t.driver.keys(...'Film simulation round trip');
   await textButton(t, '.new-preset .modal-foot', 'Create');
+  // Create closes the dialog; until it does, the modal backdrop blocks the
+  // tool rail. WebKitWebDriver occasionally drops a click, so if the dialog
+  // is still open after a short wait, re-resolve and click Create once more
+  // (a successful first click closes the dialog, so the re-click only ever
+  // happens when the first one was dropped).
+  const dialogClosed = () => t.driver.observe(s => !document.querySelector(s), '.new-preset');
+  if (!await until(dialogClosed, 'New Preset dialog closes after Create', 5000).catch(() => false)) {
+    await textButton(t, '.new-preset .modal-foot', 'Create');
+    await until(dialogClosed, 'New Preset dialog closes after Create (retried)', 10000);
+  }
   await openTool(t, 'film');
   await textButton(t, '.positive-foot', 'Turn Off Film Simulation');
   await settledPhoto(t, p => p.hash === baseline.hash);

@@ -80,8 +80,11 @@ const MAP_KEY = 'immage.immichPathMap';
 const IMMICH_SIDE = '/photos';
 // copies in each small folder (alpha, beta, gamma, index-first)
 export const SMALL = 3;
-// hard links in bulk/, so one first index runs long enough to pause and stop
-export const BULK = 100000;
+// hard links in bulk/, so one first index runs long enough to pause and stop.
+// BULK stays well under the filesystem's per-inode hard-link limit (~65000 on
+// ext4 and btrfs; 100000 failed fixture setup with EMLINK at bulk-065535):
+// every bulk name links the one copied fixture inode, so BULK + 1 must fit.
+export const BULK = 60000;
 
 const cells = '.filmstrip.grid .thumb[data-imgid]';
 const row = path => `.folder-row[data-folder-path=${JSON.stringify(path)}]`;
@@ -217,13 +220,16 @@ async function hoverRow(t, path) {
 }
 
 // add a folder to the Library Index the way the guide describes: rest the
-// pointer on the unindexed row and click its folder icon with the +. When
-// statusIncludes is given, the status line is checked right after the click,
-// before the popover opens (the add resolves through the backend first)
-async function addViaIcon(t, path, statusIncludes) {
+// pointer on the unindexed row and click its folder icon with the +. The add
+// button names the action in its aria-label (catalog.folder.addNamed); indexing
+// progress shows in the popover that opens next, not in the status line
+// (app/docs/library-index.md: "a small window shows its progress").
+async function addViaIcon(t, path) {
   await hoverRow(t, path);
+  const label = await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-label') ?? null,
+    `${row(path)} button.idx-icon.add`);
+  assert.equal(label, `Add ${basename(path)} to the Library Index`, 'the add icon names the folder');
   await click(t, `${row(path)} button.idx-icon.add`);
-  if (statusIncludes) await until(async () => (await statusText(t)).includes(statusIncludes), `the "${statusIncludes}" status line`);
   await until(() => present(t, popover), `the index popover for ${basename(path)}`, 30000);
 }
 
@@ -301,7 +307,7 @@ export async function libraryIndex(t) {
 
   // 2. index beta through the hover icon: the status line, the popover, and
   // the finished card with its Open action
-  await addViaIcon(t, p.beta, 'Adding beta to the Library Index');
+  await addViaIcon(t, p.beta);
   t.measure({ name: 'added-status', status: await statusText(t) });
   const done = await waitVariant(t, 'done', 'beta indexed', 120000);
   assert.equal(done.title, 'beta is ready', `the finished card names the folder (${done.title})`);
@@ -354,7 +360,7 @@ export async function libraryIndex(t) {
 
   // 5. index the bulk folder and drive the popover's progress and actions
   const addedAt = Date.now();
-  await addViaIcon(t, p.bulk, 'Adding bulk to the Library Index');
+  await addViaIcon(t, p.bulk);
   const indexing = await waitVariant(t, 'indexing', 'bulk indexing', 30000);
   assert.deepEqual(indexing.phases.map(ph => ph.id), ['finding', 'reading'], `the card shows both phases (${JSON.stringify(indexing.phases)})`);
   // the Stop button only exists while a job runs (c71f398b): its appearance
@@ -405,14 +411,21 @@ export async function libraryIndex(t) {
   await textButton(t, popover, 'Stop');
   const stopped = await until(async () => { const c = await cardState(t);
     return c && !['indexing', 'paused'].includes(c.variant) && c; }, 'the stopped card', 60000);
-  // the stopped state (c71f398b): not stuck paused, and a later index is offered
-  assert.equal(stopped.variant, 'idle', `the stopped card is idle, not paused (${stopped.variant})`);
-  assert.deepEqual(stopped.buttons.map(b => b.text), ['Check for changes'], `the stopped card offers Check for changes (${JSON.stringify(stopped.buttons)})`);
-  assert.equal(stopped.footA, 'Check for changes to pick up new photos.', `the stopped card says how to continue (${stopped.footA})`);
+  // the stopped state (c71f398b): not stuck paused, and a later index is offered.
+  // The backend commits the scanned photos asynchronously after the stop; until
+  // the count lands the idle card transiently offers "Index now" (IndexCard.tsx
+  // offers the rescan only once src.photos > 0), so wait for the settled card
+  // before asserting its offer.
+  const settled = await until(async () => { const c = await cardState(t);
+    return c && c.variant === 'idle' && c.buttons.some(b => b.text === 'Check for changes') && c; },
+    'the stopped card settled with its rescan offer', 60000);
+  assert.equal(settled.variant, 'idle', `the stopped card is idle, not paused (${settled.variant})`);
+  assert.deepEqual(settled.buttons.map(b => b.text), ['Check for changes'], `the stopped card offers Check for changes (${JSON.stringify(settled.buttons)})`);
+  assert.equal(settled.footA, 'Check for changes to pick up new photos.', `the stopped card says how to continue (${settled.footA})`);
   const stoppedIcon = await iconOf(t, p.bulk);
   assert(stoppedIcon.cls.includes('indexed') && !stoppedIcon.cls.includes('paused') && !stoppedIcon.cls.includes('indexing'),
     `the stopped row is not stuck paused (${stoppedIcon.cls})`);
-  t.measure({ name: 'bulk-stopped', card: stopped, icon: { cls: stoppedIcon.cls, title: stoppedIcon.title } });
+  t.measure({ name: 'bulk-stopped', card: settled, icon: { cls: stoppedIcon.cls, title: stoppedIcon.title } });
   await t.evidence('bulk-stopped', popover);
 
   // 6. RemoveSourceDialog: cancel keeps the source, confirm takes it out

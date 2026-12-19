@@ -49,7 +49,7 @@ const immporter = `${importView} .immporter`;
 const options = `${immporter} aside:has(button[role="switch"])`;
 // the Destination section is the first section in the options scroll area
 const destination = `${options} section:first-of-type`;
-const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(sel), sel);
+const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(sel), selector);
 
 // the backup toggle: the first switch button inside the Destination section
 // (the destination folder select and its browse button come before it; the
