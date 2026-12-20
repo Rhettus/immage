@@ -649,6 +649,9 @@ gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 // (notes/wp4-linear-dng-roundtrip.md), not production code
 gboolean roundtrip_test_run(JsonObject *req, JsonBuilder *b, char **err);
 
+// lama_remove.c: the WP2->production prototype generative removal command
+gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
+
 // export.c
 void export_merge_cancel(const gint64 job);
 extern gint export_jobs;

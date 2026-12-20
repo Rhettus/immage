@@ -683,6 +683,14 @@ static gboolean _cmd_roundtrip_test(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// the WP2->production prototype generative removal (lama_remove.c): tagged,
+// the reader routes it to the export thread, where the tiles run
+static gboolean _cmd_lama_remove(JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!lama_remove_run(req, b, err)) return FALSE;
+  return TRUE;
+}
+
 #ifdef HAVE_PANO
 static gboolean _cmd_pano_merge(JsonObject *req, JsonBuilder *b, char **err)
 {
@@ -2084,6 +2092,7 @@ static const eng_cmd_t _commands[] =
   { "version", _cmd_version, 0 },
   { "hdr_merge", _cmd_hdr_merge, 0 },
   { "roundtrip_test", _cmd_roundtrip_test, 0 },
+  { "lama_remove", _cmd_lama_remove, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2448,7 +2457,8 @@ static gpointer _read_requests(gpointer data)
         }
         else if((!g_strcmp0(cmd, "export") || !g_strcmp0(cmd, "export_release")
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
-                 || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test"))
+                 || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
+                 || !g_strcmp0(cmd, "lama_remove"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);

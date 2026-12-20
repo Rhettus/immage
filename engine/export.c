@@ -2177,6 +2177,12 @@ void export_run(gpointer data, gpointer user_data)
     engine_background_yield();
     ok = roundtrip_test_run(req, b, &err);
   }
+  else if(!g_strcmp0(cmd, "lama_remove"))
+  {
+    // the WP2->production prototype removal (lama_remove.c), same yield
+    engine_background_yield();
+    ok = lama_remove_run(req, b, &err);
+  }
   // a sheet of photos (print.c): each is taken as its page comes to it
   else if(!g_strcmp0(cmd, "print") && json_object_has_member(req, "pages"))
   {
