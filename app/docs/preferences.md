@@ -25,6 +25,43 @@ settings. If the file is damaged, Immage saves a copy with
 `.corrupt-<time>` after the name and starts with defaults.
 See [Resetting settings](troubleshooting.md#resetting-settings).
 
+### Folders Immage uses
+
+| Folder | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Data | `~/.local/share/app.immage` | `~/Library/Application Support/app.immage` | `%APPDATA%\app.immage` |
+| Cache | `~/.cache/app.immage` | `~/Library/Caches/app.immage` | `%LOCALAPPDATA%\app.immage` |
+| Window | `~/.config/app.immage` | Same as Data | Same as Data |
+
+- **Data** holds your settings, presets, looks, keywords and Auto Cull
+  reviews. It also holds search data, downloaded models and logs.
+- **Cache** holds thumbnails, previews and map images. Immage makes or
+  downloads these again when needed. If you edit a photo that Immage
+  downloaded from Immich, the downloaded copy and its edits are also here.
+  Export the photo to keep the result elsewhere.
+- **Window** holds the size and position of the Immage window.
+
+Your photo edits are in XMP files beside your photos, not in these folders.
+
+## Use Immage on more than one computer
+
+Move your edits with your photos, and your settings with a backup.
+
+1. Copy or sync your photo folders, including the XMP files.
+2. On the first computer, use [Backup](#backup) to save a ZIP file.
+3. On the other computer, open **General › Backup**, select **Restore…**
+   and choose the ZIP file.
+4. Enter your API keys again. Check that your library folders point to the
+   right place on this computer.
+
+Do not sync the Data folder with a file sync service. Immage keeps
+databases open there, and syncing them while Immage runs can damage them.
+
+Select **Apply** in Auto Cull before you change computers. Immage then saves
+the ratings, flags and labels in the XMP files. The backup does not include
+a review that you have not applied. It also leaves out AgX presets, ICC
+profiles and watermarks that you added to Immage.
+
 ## General
 
 ### Choose an editing mode or language

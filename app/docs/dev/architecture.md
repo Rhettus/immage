@@ -1113,29 +1113,59 @@ darktable is, and it has AI features when darktable is configured with
 
 ## Where data lives
 
-| Data | Location | Lifetime |
-|---|---|---|
-| Edits (history, masks, spots, looks) | the photo's XMP sidecar, written by the engine's `save` | permanent, beside the photo |
-| darktable's library | in memory (`--library :memory:`) | the engine's run; rebuilt from sidecars on import |
-| Preferences, layout, library folders, export settings | `settings.json` in the runtime folder, written only by Rust ([settings.rs](../../src-tauri/src/settings.rs)); keys `immage.*` from the page (for example `immage.preview`, `immage.export`, `immage.library`) and `native.*` from Rust only. The page reads and writes it through [settings.ts](../../src/settings.ts). On first start the web view's `localStorage` is copied in once (marked `immage.settings-migrated`) and left as it was | permanent; survives a reset of the web view's storage |
-| Develop presets | `presets.json` in the runtime folder | permanent |
-| Export presets | `export-presets.json` in the runtime folder; shared files from Import…/Export… | permanent |
-| Edit In plugins and their applications | `plugins.json` in the runtime folder, written only by Rust; an old `immage.plugins` list in the settings store is handed over once, when the file does not exist, then removed | permanent |
-| Edit In results | `plugin-returns.json` in the runtime folder | permanent |
-| Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` in the app cache | Seven days minimum. The startup and handoff workers remove expired inputs. |
-| Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` under the app cache directory | Seven days minimum. The startup worker cleans up after draining Macro Studio receipts. The handoff worker also cleans up before staging new TIFFs. |
-| Backups in progress and restore copies | `backups/` in the runtime folder: `pre-restore-<time>/` copies of what a restore replaced (the three newest kept), plus staging and snapshot folders while a backup or restore runs | the pre-restore copies until removed by hand or by the next three restores; the rest only during the operation |
-| Macro Studio jobs | `plugin-jobs/` in the runtime folder: each job's manifest and receipt, and `pending.json` | until every stack is saved or closed, or 30 days |
-| Engine config, cache, log | `config/`, `cache/`, `engine.log` in the runtime folder (`build/app-runtime` in dev, the app data folder in a release) | permanent; the log restarts past 5 MB |
-| Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start |
-| Frames handed to the page (Linux) | `/dev/shm/immage-frame-<token>-<id>` | until the page reads it; left over past a minute, deleted at the next start |
-| AI models | `build/ai-models` (dev) or `<app data>/models` | until deleted |
-| Library and Immich thumbnails and originals | `cache/thumbs`, `cache/immich-thumbs`, `cache/immich-originals`: separate directories retain their existing formats and edited Immich originals stay protected; one shared byte budget evicts the oldest eligible entries across all three | cache |
-| Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read |
-| Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent |
-| spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable |
-| Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked |
-| Source photos | wherever the user keeps them | never written, except the sidecar |
+In a release the runtime folder is the app data folder; in a dev build it is
+`build/app-runtime`. Tauri picks the folders from the identifier `app.immage`:
+
+| Folder | Linux | macOS | Windows |
+|---|---|---|---|
+| App data | `~/.local/share/app.immage` (`$XDG_DATA_HOME`) | `~/Library/Application Support/app.immage` | `%APPDATA%\app.immage` |
+| App cache | `~/.cache/app.immage` (`$XDG_CACHE_HOME`) | `~/Library/Caches/app.immage` | `%LOCALAPPDATA%\app.immage` |
+| App config | `~/.config/app.immage` (`$XDG_CONFIG_HOME`) | `~/Library/Application Support/app.immage` | `%APPDATA%\app.immage` |
+
+**In Backup** says whether Preferences > General > Backup carries the data to
+another computer. Do not sync the app data folder between running copies: it
+holds open SQLite databases. A new store gets a row here, and a decision on
+whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
+
+| Data | Location | Lifetime | In Backup |
+|---|---|---|---|
+| Edits (history, masks, spots, looks) | the photo's XMP sidecar, written by the engine's `save` | permanent, beside the photo | with the photos |
+| darktable's library | in memory (`--library :memory:`) | the engine's run; rebuilt from sidecars on import | no |
+| Preferences, layout, library folders, export settings | `settings.json` in the runtime folder, written only by Rust ([settings.rs](../../src-tauri/src/settings.rs)); keys `immage.*` from the page (for example `immage.preview`, `immage.export`, `immage.library`) and `native.*` from Rust only. The page reads and writes it through [settings.ts](../../src/settings.ts). On first start the web view's `localStorage` is copied in once (marked `immage.settings-migrated`) and left as it was | permanent; survives a reset of the web view's storage | yes: Preferences & library |
+| Develop presets | `presets.json` in the runtime folder | permanent | yes: Edit presets |
+| Export presets | `export-presets.json` in the runtime folder; shared files from Import…/Export… | permanent | yes |
+| Edit In plugins and their applications | `plugins.json` in the runtime folder, written only by Rust; an old `immage.plugins` list in the settings store is handed over once, when the file does not exist, then removed | permanent | yes |
+| Edit In results | `plugin-returns.json` in the runtime folder | permanent | no |
+| Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` under the app cache directory | Seven days minimum. The startup worker cleans up after draining Macro Studio receipts. The handoff worker also cleans up before staging new TIFFs. | no |
+| Backups in progress and restore copies | `backups/` in the runtime folder: `pre-restore-<time>/` copies of what a restore replaced (the three newest kept), plus staging and snapshot folders while a backup or restore runs | the pre-restore copies until removed by hand or by the next three restores; the rest only during the operation | no |
+| Macro Studio jobs | `plugin-jobs/` in the runtime folder: each job's manifest and receipt, and `pending.json` | until every stack is saved or closed, or 30 days | no |
+| Engine config, cache, log | `config/`, `cache/`, `engine.log` in the runtime folder (`build/app-runtime` in dev, the app data folder in a release) | permanent; the log restarts past 5 MB | `config/data.db` only: Keywords & darktable data |
+| Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start | no |
+| Frames handed to the page (Linux) | `/dev/shm/immage-frame-<token>-<id>` | until the page reads it; left over past a minute, deleted at the next start | no |
+| AI models | `build/ai-models` (dev) or `<app data>/models` | until deleted | no; download again |
+| Library and Immich thumbnails and originals | `cache/thumbs`, `cache/immich-thumbs`, `cache/immich-originals`: separate directories retain their existing formats and edited Immich originals stay protected; one shared byte budget evicts the oldest eligible entries across all three | cache | no; **edited Immich originals and their XMP exist only here** |
+| Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read | no; rebuilt |
+| Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent | no |
+| spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable | no; download again |
+| Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked | no |
+| Looks the user added | `looks/` in the runtime folder | permanent | yes |
+| AgX presets loaded into the Profile menu | `agx-profiles.json` in the runtime folder | permanent | no |
+| ICC profiles and watermarks the user installed | `config/color/in`, `config/color/out`, `config/watermarks` in the runtime folder | permanent | no |
+| Auto Cull sessions and reviews | `cull/` in the runtime folder: `session-<id>.json`, `session-<id>.review.json`, `counter`; `analysis/` is an evictable measurement cache. Keyed by path, version, size and modification time. Applied decisions are in the sidecars | the newest session of each scope, and any still applied | no |
+| Auto Cull learning | `cull/learning.sqlite` in the runtime folder | until **Forget** | yes |
+| Local search cache | `search-cache.sqlite` in the runtime folder | rebuildable | no |
+| Library Index | `catalog.sqlite` in the runtime folder (not the immporter's catalog) | rebuildable by a scan | no |
+| Accelerator mirror | `morfphoto-mirror.sqlite` in the runtime folder | synced again from the server | no |
+| Accelerator thumbnails | `morfphoto-thumbs/` (256 MB limit) and `morfphoto-offline/` (no limit) in the app cache | cache | no |
+| Faces and People | `faces.sqlite` in the runtime folder; models in `faces-models/` and `faces-eyes/` | opened on first use | no |
+| Smart search model | `clip-models/` in the runtime folder; `clip-inputs/` holds working files | until deleted | no; download again |
+| Map tiles, Immich export staging | `map-tiles/`, `immich-export/` in the app cache | cache | no |
+| Window size and position | `.window-state.json` in the app config folder | permanent | no |
+| Tethering recovery and trace | `om-preview-recovery.json`, `tethering.log` in the runtime folder | diagnostic or short-lived | no |
+| Page log | `webview.log` in the runtime folder | diagnostic | no |
+| Web view storage (Linux) | `localstorage/`, `storage/`, `WebKitCache/`, `CacheStorage/` and similar in the app data folder, written by WebKit | not the settings store | no |
+| API keys and the camera pairing | the system keychain, service `app.immage` | permanent | no; enter again |
+| Source photos | wherever the user keeps them | never written, except the sidecar | with the photos |
 
 ## Tests and reference tools
 
