@@ -130,7 +130,82 @@ def lap_var(gray: np.ndarray, region: np.ndarray | None = None):
     return float(lap.var())
 
 
-def evaluate_case(name, full, mask, outdir: Path, work: Path, context=0.6, min_context=96):
+def bilinear(img, x, y):
+    """Vectorized bilinear sample of HWC img at float coords x, y (arrays)."""
+    h, w = img.shape[:2]
+    x0 = np.floor(x).astype(np.int64); y0 = np.floor(y).astype(np.int64)
+    fx = (x - x0)[..., None]; fy = (y - y0)[..., None]
+    x0c = np.clip(x0, 0, w - 1); x1c = np.clip(x0 + 1, 0, w - 1)
+    y0c = np.clip(y0, 0, h - 1); y1c = np.clip(y0 + 1, 0, h - 1)
+    return (img[y0c, x0c] * (1 - fx) * (1 - fy) + img[y0c, x1c] * fx * (1 - fy)
+            + img[y1c, x0c] * (1 - fx) * fy + img[y1c, x1c] * fx * fy)
+
+
+def rapidraw_fill(crop, cmask, work, tag):
+    """RapidRAW-style fill: ONE LaMa inference on the whole crop downscaled
+    to 512 (their 768px budget; our export is fixed 512 square), then
+    PatchMatch NNF at inference scale and high-frequency detail transfer
+    from real source pixels onto the LaMa fill (their lama.rs compositing).
+
+    Approximations vs RapidRAW: bilinear instead of Catmull-Rom sampling,
+    and the detail norm uses sum(wgt^2) instead of grouping by shift
+    (identical when same-shift details are equal, which they are).
+    Returns (fill HWC at crop size, n_tiles=1)."""
+    ch, cw = cmask.shape
+    img_chw, mask_hw = to_model_input(crop, cmask)   # square 512 resize
+    out = run_lama(img_chw, mask_hw, work)            # HWC 512, [0,1]
+    sx = MODEL_SIZE / cw; sy = MODEL_SIZE / ch
+
+    # PatchMatch NNF at inference scale (C port of RapidRAW's lama_patch_match)
+    (work / 'pm_target.f32').write_bytes(out.astype(np.float32).tobytes())
+    src512 = img_chw.transpose(1, 2, 0)   # exactly what the model saw
+    (work / 'pm_source.f32').write_bytes(src512.astype(np.float32).tobytes())
+    (work / 'pm_hole.f32').write_bytes(mask_hw.astype(np.float32).tobytes())
+    nnf_path = work / f'pm_nnf_{tag}.f32'
+    r = subprocess.run([str(ROOT / 'spikes/wp3/patchmatch'),
+                        '--target', str(work / 'pm_target.f32'),
+                        '--source', str(work / 'pm_source.f32'),
+                        '--hole', str(work / 'pm_hole.f32'),
+                        '--w', str(MODEL_SIZE), '--h', str(MODEL_SIZE),
+                        '--out', str(nnf_path)],
+                       capture_output=True, text=True,
+                       env={'LD_LIBRARY_PATH': ORT_LIB, 'PATH': '/usr/bin:/bin'})
+    if r.returncode != 0:
+        raise RuntimeError(f'patchmatch failed: {r.stderr[-400:]}')
+    nnf = np.frombuffer(nnf_path.read_bytes(), dtype=np.int32).reshape(MODEL_SIZE, MODEL_SIZE, 2)
+
+    # detail transfer at full-res crop coords (vectorized over masked pixels)
+    ys, xs = np.nonzero(cmask)
+    u = (xs + 0.5) * sx - 0.5; v = (ys + 0.5) * sy - 0.5
+    value = bilinear(out, u, v)
+    u0 = np.floor(u).astype(np.int64); v0 = np.floor(v).astype(np.int64)
+    fu = u - u0; fv = v - v0
+    num = np.zeros((len(xs), 3), np.float32); densq = np.zeros(len(xs), np.float32)
+    for du, dv, wgt in ((0, 0, (1 - fu) * (1 - fv)), (1, 0, fu * (1 - fv)),
+                        (0, 1, (1 - fu) * fv), (1, 1, fu * fv)):
+        cu = np.clip(u0 + du, 0, MODEL_SIZE - 1); cv = np.clip(v0 + dv, 0, MODEL_SIZE - 1)
+        su = nnf[cv, cu, 0]; sv = nnf[cv, cu, 1]
+        has = su >= 0
+        qx = xs + np.round((su - cu) / sx).astype(np.int64)
+        qy = ys + np.round((sv - cv) / sy).astype(np.int64)
+        ok = has & (qx >= 0) & (qy >= 0) & (qx < cw) & (qy < ch)
+        ok &= ~cmask[np.clip(qy, 0, ch - 1), np.clip(qx, 0, cw - 1)]
+        if not ok.any():
+            continue
+        qxc = np.clip(qx[ok], 0, cw - 1); qyc = np.clip(qy[ok], 0, ch - 1)
+        detail = crop[qyc, qxc] - bilinear(src512, (qxc + 0.5) * sx - 0.5, (qyc + 0.5) * sy - 0.5)
+        w = wgt[ok][:, None]
+        num[ok] += w * detail
+        densq[ok] += wgt[ok] ** 2
+    good = densq > 0
+    value[good] += num[good] / np.sqrt(densq[good])[:, None]
+
+    fill = crop.copy()
+    fill[ys, xs] = np.clip(value, 0, 1)
+    return fill, [(0, 0)]
+
+
+def evaluate_case(name, full, mask, outdir: Path, work: Path, context=0.6, min_context=96, variant='plain'):
     """full: HWC float [0,1]; mask: HW bool. Returns metrics dict."""
     ys, xs = np.nonzero(mask)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
@@ -142,7 +217,20 @@ def evaluate_case(name, full, mask, outdir: Path, work: Path, context=0.6, min_c
 
     crop = full[cy0:cy1, cx0:cx1]
     cmask = mask[cy0:cy1, cx0:cx1]
-    out_crop, tiles = run_lama_tiled(crop, cmask, work)
+    ch, cw = cmask.shape
+    if variant == 'plain':
+        out_crop, tiles = run_lama_tiled(crop, cmask, work)
+    elif variant == 'single':
+        img_chw, mask_hw = to_model_input(crop, cmask)
+        out = run_lama(img_chw, mask_hw, work)
+        out_img = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).resize(
+            (cw, ch), Image.LANCZOS)
+        out_crop = np.asarray(out_img, dtype=np.float32) / 255.0
+        tiles = [(0, 0)]
+    elif variant == 'rapidraw':
+        out_crop, tiles = rapidraw_fill(crop, cmask, work, name)
+    else:
+        raise ValueError(variant)
 
     alpha = feather_alpha(cmask)
     alpha3 = alpha[..., None]
@@ -243,8 +331,11 @@ def make_cases(W, H):
 def main():
     image_path, outdir = Path(sys.argv[1]), Path(sys.argv[2])
     only = None
+    variant = 'plain'
     if '--cases' in sys.argv:
         only = set(sys.argv[sys.argv.index('--cases') + 1].split(','))
+    if '--variant' in sys.argv:
+        variant = sys.argv[sys.argv.index('--variant') + 1]
     outdir.mkdir(parents=True, exist_ok=True)
     work = outdir / '_work'
     work.mkdir(exist_ok=True)
@@ -256,12 +347,13 @@ def main():
     for name, mask in cases.items():
         if only and name not in only:
             continue
-        print(f'=== {name} (mask {int(mask.sum())} px) ===', flush=True)
-        r = evaluate_case(name, full, mask, outdir, work)
+        print(f'=== {name} [{variant}] (mask {int(mask.sum())} px) ===', flush=True)
+        r = evaluate_case(name, full, mask, outdir / variant, work, variant=variant)
+        r['variant'] = variant
         results.append(r)
         print(json.dumps(r), flush=True)
-    (outdir / 'metrics.json').write_text(json.dumps(results, indent=1))
-    print(f'wrote {outdir}/metrics.json')
+    (outdir / f'metrics_{variant}.json').write_text(json.dumps(results, indent=1))
+    print(f'wrote {outdir}/metrics_{variant}.json')
 
 
 main()
