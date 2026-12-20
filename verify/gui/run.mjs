@@ -49,7 +49,8 @@ for (let i = 0; i < args.length; i++) {
 }
 const selectedCases = resolveCases(selected);
 const generativeRemove = selectedCases.includes('generative-remove');
-const generativeCase = generativeRemove || selectedCases.includes('generative-remove-virtual-copy');
+const generativeRaw = selectedCases.includes('generative-remove-raw');
+const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const generativeOrt = generativeCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
@@ -436,17 +437,24 @@ try {
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
   if (generativeCase) {
-    // Both solo cases are calibrated to the bundled stairs photo, never an
-    // arbitrary configured image. Only the original needs the pristine second
+    // Each case is calibrated to exact fixture bytes, never an arbitrary
+    // configured image. Only the original JPEG case needs the pristine second
     // photo for its stale-reply switch.
-    const sample = join(root, 'app/sample/stairs-to-mountain.jpg');
-    if (hash(await readFile(copiedFixture)) !== hash(await readFile(sample)))
-      throw new Blocked('generative-remove cases require app/sample/stairs-to-mountain.jpg as the configured fixture');
-    report.generativeRemoveFixture = { sample: 'app/sample/stairs-to-mountain.jpg' };
-    if (generativeRemove) {
-      const stalePhoto = 'generative-remove-stale.jpg';
-      await copyFile(copiedFixture, join(fixtures, stalePhoto));
-      report.generativeRemoveFixture.stalePhoto = stalePhoto;
+    if (generativeRaw) {
+      const calibrated = '5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d';
+      if (hash(await readFile(copiedFixture)) !== calibrated)
+        throw new Blocked('generative-remove-raw requires the calibrated PC160631.ORF configured fixture');
+      report.generativeRemoveFixture = { raw: 'PC160631.ORF', sha256: calibrated, object: [.894, .397] };
+    } else {
+      const sample = join(root, 'app/sample/stairs-to-mountain.jpg');
+      if (hash(await readFile(copiedFixture)) !== hash(await readFile(sample)))
+        throw new Blocked('generative-remove cases require app/sample/stairs-to-mountain.jpg as the configured fixture');
+      report.generativeRemoveFixture = { sample: 'app/sample/stairs-to-mountain.jpg' };
+      if (generativeRemove) {
+        const stalePhoto = 'generative-remove-stale.jpg';
+        await copyFile(copiedFixture, join(fixtures, stalePhoto));
+        report.generativeRemoveFixture.stalePhoto = stalePhoto;
+      }
     }
 
     // The release app reads models from its isolated app-data models folder.

@@ -874,6 +874,7 @@
   "fields.steps.next": "Suivant",
   "fields.heal.title": "Retouche",
   "fields.heal.generative.title": "Suppression générative",
+  "fields.heal.generative.modelSetup": "Configurer dans les Préférences",
   "fields.heal.generative.objectHint": "Cliquez ou tracez un rectangle autour d’un objet pour prévisualiser sa suppression. L’aperçu n’est pas enregistré.",
   "fields.heal.generative.object": "Objet IA",
   "fields.heal.generative.cancelHint": "Annulez la sélection de l’objet et revenez au pinceau de retouche normal.",

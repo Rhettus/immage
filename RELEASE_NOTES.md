@@ -255,6 +255,17 @@ Bug fixes
   preserves the source's orientation and embedded color profile. TIFF, PNG and
   other unsupported formats report a clear format error instead of a misleading
   JPEG decoding failure.
+- **Generative remove:** When LaMa is missing, **Set up in Preferences** in
+  Heal opens its model card directly; the button disappears after installation.
+  Model names, license badges, sizes and status labels wrap without overlapping
+  in Preferences.
+- **Generative remove:** AI object selection now covers the whole object's edge
+  and fills from a crop centered on the object, with color matched to the
+  surrounding area. Small objects are removed instead of recolored or leaving a
+  cyan patch. Brushed spots keep their painted shapes.
+- **Generative remove:** Previews now follow the viewer's resolution instead of
+  using a fixed 768-pixel render, so the whole photo stays sharp while you
+  inspect a removal. **Apply removal** remains full-resolution.
 - **AI Denoise:** The denoised DNG now carries over all edits from the RAW,
   including **Lens Corrections**, orientation flips, drawn masks, and recent
   adjustments such as Exposure. Before, lens corrections and flips were

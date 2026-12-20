@@ -134,8 +134,8 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
+import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaObjectExpansion, lamaPreviewEdge, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
+import { aiRefine, type Backdrop, channelActive, dilateGrayMask, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
@@ -1128,6 +1128,22 @@ export default function App() {
   // from, retained so Apply uses that mask rather than a changed selection
   const [generativeApply, setGenerativeApply] = useState<{ mask: LamaRemoveMask; path: string; imgid: number; request: number } | null>(null);
   const [generativeApplying, setGenerativeApplying] = useState(false);
+  const [lamaModelInstalled, setLamaModelInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!healMode || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void commands.aiModelStatus("lama").then((m) => {
+        if (id === request) setLamaModelInstalled(m.installed);
+      }, () => {
+        if (id === request) setLamaModelInstalled(false);
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [healMode, prefsOpen]);
   const [aiObjectArmed, setAiObjectArmed] = useState(false);
   const generativeRequest = useRef(0);
   const generativeRun = useRef(0);
@@ -1900,13 +1916,19 @@ export default function App() {
     setGenerativeBusy(false);
   };
   const runGenerativeMask = async (mask: Mask, owner: Session, photo: Opened,
-                                   image: { w: number; h: number }, replyToken: number) => {
+                                   image: { w: number; h: number }, replyToken: number, expand = false) => {
     try {
       // Paint the busy state before rasterizing and waiting on the engine.
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       if (generativeRequest.current !== replyToken || session.current !== owner) return;
-      const raster = maskGrayBase64(mask, 768, image.w, image.h);
-      const reply = await track(commands.lamaRemove(nextJobId(), owner.imgid, photo.path, [], 768, raster));
+      const maxEdge = lamaPreviewEdge(image, viewZ.current);
+      let raster = maskGrayBase64(mask, maxEdge, image.w, image.h);
+      // An outline can stop just inside a small object's high-contrast edge.
+      // Expand AI objects by 0.5% of the long edge so the model does not rebuild
+      // the object from its own leftover pixels. The retained raster, and thus
+      // Apply, uses this same expansion; ordinary brush spots are unchanged.
+      if (expand) raster = dilateGrayMask(raster, lamaObjectExpansion(maxEdge));
+      const reply = await track(commands.lamaRemove(nextJobId(), owner.imgid, photo.path, [], maxEdge, raster));
       if (generativeRequest.current !== replyToken || session.current !== owner
           || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
       const decoded = decodeLamaRgb(reply);
@@ -1955,7 +1977,7 @@ export default function App() {
         (paths) => {
           const mask: Mask = { name: "", shapes: [{ type: "object", paths, feather: 0, mode: "add" }],
                                invert: false, values: {} };
-          pending.push(runGenerativeMask(mask, owner, photo, image, token.replyToken));
+          pending.push(runGenerativeMask(mask, owner, photo, image, token.replyToken, true));
         });
       await Promise.all(pending);
     } finally {
@@ -11781,9 +11803,11 @@ export default function App() {
                        layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
                        onGenerativeRemove={() => void runGenerativeBrush()}
                        generativeBusy={generativeBusy} generativePreview={!!generativePreview}
+                       modelInstalled={lamaModelInstalled}
                        aiObjectArmed={aiObjectArmed} aiBusy={aiBusy}
                        onAiObjectToggle={() => { setAiObjectArmed((v) => !v); setGenerativePreview(null); setGenerativeApply(null); }}
                        onDismissGenerative={() => { setGenerativePreview(null); setGenerativeApply(null); }}
+                       onOpenModelPreferences={() => { setPrefsCard("ai-models/lama"); setPrefsOpen("general"); }}
                        onApply={() => void runGenerativeApply()}
                        canApply={!!generativeApply && !!generativePreview}
                        generativeApplying={generativeApplying}

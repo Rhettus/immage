@@ -58,8 +58,10 @@
 #define LR_STRIDE 384
 
 // ---------------------------------------------------------------- model (engine's own ORT path)
+#ifdef HAVE_AI
 static dt_ai_environment_t *_lr_env = NULL;
 static ort_lama_context_t *_lr_ctx = NULL;
+#endif
 #define _LR_IDLE_US (30 * G_USEC_PER_SEC)
 static gint64 _lr_used = 0, _lr_released = 0;
 
@@ -1268,7 +1270,7 @@ gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err)
   // errors name the target.
   {
     char *sidecar = g_strdup_printf("%s.xmp", target);
-    struct stat st;
+    GStatBuf st;
     if(g_lstat(sidecar, &st) == 0)
     {
       *err = g_strdup_printf("file created at %s but a sidecar appeared before import; conflict", target);

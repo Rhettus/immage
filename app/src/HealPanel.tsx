@@ -26,8 +26,8 @@ const swatch = (c: [number, number, number] | null | undefined) =>
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
-                            onGenerativeRemove, generativeBusy, generativePreview, aiObjectArmed, aiBusy,
-                            onAiObjectToggle, onDismissGenerative, onApply, canApply, generativeApplying }: {
+                            onGenerativeRemove, generativeBusy, generativePreview, modelInstalled, aiObjectArmed, aiBusy,
+                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -40,10 +40,12 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onGenerativeRemove: () => void;
   generativeBusy: boolean;
   generativePreview: boolean;
+  modelInstalled: boolean | null;
   aiObjectArmed: boolean;
   aiBusy: boolean;
   onAiObjectToggle: () => void;
   onDismissGenerative: () => void;
+  onOpenModelPreferences: () => void;
   onApply: () => void;                      // bakes the shown preview into a new derivative
   canApply: boolean;                        // a valid preview's retained mask is still current
   generativeApplying: boolean;              // the Apply job is on the engine's export thread
@@ -238,8 +240,16 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             {t("fields.heal.clearAll")}{spots.length ? ` (${spots.length})` : ""}</button>
         </div>
       </section>
-      <section className="heal-generative" aria-busy={generativeBusy}>
-        <div className="heal-sub">{t("fields.heal.generative.title")}</div>
+      <section className="heal-generative" aria-busy={generativeBusy}
+               data-model-installed={modelInstalled === null ? "unknown" : String(modelInstalled)}>
+        <div className="heal-sub heal-generative-head">
+          <span>{t("fields.heal.generative.title")}</span>
+          {modelInstalled === false && (
+            <button type="button" className="btn small" disabled={disabled} onClick={onOpenModelPreferences}>
+              {t("fields.heal.generative.modelSetup")}
+            </button>
+          )}
+        </div>
         <div className="heal-actions">
           <button type="button" className={`btn small icon-label${aiObjectArmed ? " on" : ""}`}
                   title={aiObjectArmed ? t("fields.heal.generative.cancelHint") : t("fields.heal.generative.objectHint")}

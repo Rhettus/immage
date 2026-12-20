@@ -545,6 +545,42 @@ test('maskGrayBase64 rasterizes coverage and encodes every byte', () => {
   assert.ok(wide.height > 0 && wide.height <= 768);
 });
 
+test('dilateGrayMask matches a naive square max-filter including zero-padded edges', () => {
+  const width = 7, height = 5;
+  const bytes = Uint8Array.from({ length: width * height }, (_, k) => (k * 37) % 256);
+  bytes.fill(0); bytes[2 * width + 3] = 255; bytes[4 * width + 1] = 93;
+  const mask = { gray: Buffer.from(bytes).toString('base64'), width, height };
+  for (const radius of [1, 2, 3]) {
+    const actual = Buffer.from(MA.dilateGrayMask(mask, radius).gray, 'base64');
+    const expected = new Uint8Array(bytes.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      let value = 0;
+      for (let yy = Math.max(0, y - radius); yy <= Math.min(height - 1, y + radius); yy++)
+        for (let xx = Math.max(0, x - radius); xx <= Math.min(width - 1, x + radius); xx++)
+          value = Math.max(value, bytes[yy * width + xx]);
+      expected[y * width + x] = value;
+    }
+    assert.deepEqual([...actual], [...expected], `radius ${radius}`);
+  }
+  assert.equal(MA.dilateGrayMask(mask, 0), mask, 'zero radius preserves the original raster object');
+});
+
+test('lamaPreviewEdge follows viewer device pixels without upscaling or exceeding its cap', () => {
+  assert.equal(S.lamaPreviewEdge({ w: 5184, h: 2916 }, .25), 1296);
+  assert.equal(S.lamaPreviewEdge({ w: 2916, h: 5184 }, .25), 1296, 'portrait uses the long edge');
+  assert.equal(S.lamaPreviewEdge({ w: 5184, h: 2916 }, .5), 2048, 'large or retina views are capped');
+  assert.equal(S.lamaPreviewEdge({ w: 5184, h: 2916 }, 1), 2048, 'zoom is capped too');
+  assert.equal(S.lamaPreviewEdge({ w: 5184, h: 2916 }, 0), 768, 'an unset view keeps the old minimum');
+  assert.equal(S.lamaPreviewEdge({ w: 5184, h: 2916 }, Number.NaN), 768);
+  assert.equal(S.lamaPreviewEdge({ w: 640, h: 480 }, 1), 640, 'a small photo is not upscaled');
+});
+
+test('lama object expansion uses the validated half-percent whole-bird radius', () => {
+  assert.equal(S.lamaObjectExpansion(768), 4);
+  assert.equal(S.lamaObjectExpansion(2048), 10);
+  assert.equal(S.lamaObjectExpansion(100), 1, 'tiny previews retain a one-pixel minimum');
+});
+
 test('decodeLamaRgb expands RGB to RGBA and rejects malformed replies', () => {
   const reply = { rgb: Buffer.from([1, 2, 3, 4, 5, 6]).toString('base64'), w: 2, h: 1, tiles: 1, infer_ms: 0 };
   const decoded = S.decodeLamaRgb(reply);

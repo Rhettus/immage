@@ -874,6 +874,7 @@
   "fields.steps.next": "Weiter",
   "fields.heal.title": "Heilen",
   "fields.heal.generative.title": "Generatives Entfernen",
+  "fields.heal.generative.modelSetup": "In den Einstellungen einrichten",
   "fields.heal.generative.objectHint": "Klicken oder ziehen Sie einen Rahmen um ein Objekt, um dessen Entfernung als Vorschau zu sehen. Die Vorschau wird nicht gespeichert.",
   "fields.heal.generative.object": "KI-Objekt",
   "fields.heal.generative.cancelHint": "Objektauswahl abbrechen und zum normalen Heilungs-Pinsel zurückkehren.",

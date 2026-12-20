@@ -759,6 +759,7 @@
   "fields.steps.next": "Avançar",
   "fields.heal.title": "Retocar",
   "fields.heal.generative.title": "Remoção generativa",
+  "fields.heal.generative.modelSetup": "Configurar nas Preferências",
   "fields.heal.generative.objectHint": "Clique ou arraste à volta de um objeto para pré-visualizar a sua remoção. A pré-visualização não é guardada.",
   "fields.heal.generative.object": "Objeto de IA",
   "fields.heal.generative.cancelHint": "Cancele a seleção do objeto e volte ao pincel de retoque normal.",

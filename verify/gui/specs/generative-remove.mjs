@@ -62,7 +62,7 @@ function sectionState() {
   const section = document.querySelector('.heal-generative');
   if (!section) return null;
   return {
-    title: section.querySelector('.heal-sub')?.textContent.trim(),
+    title: section.querySelector('.heal-generative-head > span')?.textContent.trim(),
     paragraphs: [...section.querySelectorAll('p.note-plain')].map(paragraph => paragraph.textContent.trim()),
     busy: section.getAttribute('aria-busy') === 'true',
     buttons: [...section.querySelectorAll('button')].map(button => {
@@ -225,6 +225,16 @@ async function waitPreview(t, label) {
     assert(metrics.changedPixels >= 16 && metrics.changedFraction >= 16 / 4096,
       `${label}: at least 16 sampled pixels changed by more than 8/255`);
     assert(metrics.meanError >= .25, `${label}: mean absolute pixel error is at least .25/255`);
+    const request = outgoingRequests(await t.engineLog()).filter(request => request.cmd === 'lama_remove').at(-1);
+    assert(request, `${label}: the lama_remove request is present`);
+    assert(request.max_edge > 768 && request.max_edge <= 2048,
+      `${label}: preview resolution follows the viewer instead of the old fixed 768: ${request.max_edge}`);
+    assert.equal(Math.max(request.mask.width, request.mask.height), request.max_edge,
+      `${label}: the mask uses the requested resolution`);
+    assert(Math.abs(Math.max(metrics.width, metrics.height) - request.max_edge) <= 1,
+      `${label}: the returned canvas has the requested long edge`);
+    t.measure({ name: `${label}-request-resolution`, maxEdge: request.max_edge,
+      mask: [request.mask.width, request.mask.height], reply: [metrics.width, metrics.height] });
     t.measure({ name: label, ...metrics });
     await t.evidence(`${label}-canvas`, PREVIEW);
     await t.evidence(label);
@@ -340,6 +350,14 @@ export async function generativeRemove(t) {
   assert.notEqual(aiTitle, brushTitle, 'the two buttons have distinct workflow instructions');
   t.measure({ name: 'generative-tooltips', initialParagraphs: section.paragraphs, aiTitle, brushTitle });
   await t.evidence('generative-section', SECTION);
+
+  // The runner staged LaMa, so the setup action is unnecessary and stays
+  // hidden after the real installed-status response (not merely while loading).
+  await until(() => t.driver.observe(selector => document.querySelector(selector)?.getAttribute('data-model-installed') === 'true', SECTION),
+    'Heal reports the staged LaMa model installed', 10000);
+  assert(!(await t.driver.observe(sectionState)).buttons.some(button => button.text === 'Set up in Preferences'),
+    'an installed LaMa model hides Set up in Preferences');
+  t.measure({ name: 'generative-model-setup-installed', hidden: true });
 
   await textButton(t, '.heal-mode', 'Heal');
   assert.deepEqual((await t.driver.observe(retouchState)).pins, [], 'the isolated photo starts without Heal spots');

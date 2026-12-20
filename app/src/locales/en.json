@@ -874,6 +874,7 @@
   "fields.steps.next": "Next",
   "fields.heal.title": "Heal",
   "fields.heal.generative.title": "Generative remove",
+  "fields.heal.generative.modelSetup": "Set up in Preferences",
   "fields.heal.generative.objectHint": "Click or drag around an object to preview its removal. The preview is not saved.",
   "fields.heal.generative.object": "AI object",
   "fields.heal.generative.cancelHint": "Cancel object selection and return to the normal Heal brush.",

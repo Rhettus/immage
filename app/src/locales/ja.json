@@ -1032,6 +1032,7 @@
   "fields.steps.next": "次へ",
   "fields.heal.title": "修復",
   "fields.heal.generative.title": "生成除去",
+  "fields.heal.generative.modelSetup": "環境設定でセットアップ",
   "fields.heal.generative.objectHint": "オブジェクトをクリックするかドラッグで囲むと、除去のプレビューを表示します。プレビューは保存されません。",
   "fields.heal.generative.object": "AIオブジェクト",
   "fields.heal.generative.cancelHint": "オブジェクトの選択をキャンセルして、通常の修復ブラシに戻ります。",

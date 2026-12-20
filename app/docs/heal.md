@@ -50,13 +50,18 @@ linked to the spot.
 
 Preview an AI fill for an object or a brushed area without changing the
 photo's saved edit. Install the optional **Generative removal (LaMa)** model
-first in **Preferences › General › AI models**. Read its license and select
-**Agree and download** only if you accept the non-commercial research and
-educational terms. Heal never downloads this model automatically. The first AI
+first. When the model is missing, choose **Set up in Preferences** beside
+**Generative remove** to open **Preferences › General › AI models** at the LaMa
+card. The button disappears once the model is installed. Read its license and
+select **Agree and download** only if you accept the non-commercial research
+and educational terms. Heal never downloads this model automatically. The first AI
 object removal may also download the object-detection model. If the removal
 model is unavailable, Immage reports that nothing was removed. The existing
 object-selection and brush icons appear beside **AI object** and **Remove
-selected spots**. Hover over either button to see how that option works.
+selected spots**. Hover over either button to see how that option works. AI
+object expands its outline slightly to cover the whole object's edge and uses
+the surrounding area to match the fill's color; brushed removal keeps the
+spots' painted shapes.
 
 ### Remove an object with AI
 
@@ -75,8 +80,11 @@ selected spots**. Hover over either button to see how that option works.
 3. Inspect the preview, then choose **Hide preview** when you are done.
 
 The preview does not change the photo, its spots, its sidecar, or a later
-export. Its color and fill quality can differ from the editor's normal display
-render. Brushed removal uses the spots' shapes and feather at full strength;
+export. It follows the viewer's resolution, up to 2048 pixels on the long edge,
+instead of enlarging a fixed small render. **Apply removal** uses the photo's
+full resolution; small RAW objects use the same object-centered crop as the
+preview. The filled area can look smoother than the surrounding texture.
+Brushed removal uses the spots' shapes and feather at full strength;
 their **Opacity** setting applies to normal Heal, not to this preview. Changing
 the spots, their selection, or the photo's edit clears the preview.
 

@@ -660,6 +660,23 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .theme-prefs-actions output:empty { display: none; }
 .theme-prefs-actions .tool:disabled { opacity: 0.4; }
 
+/* AI model card: production header wrapping from app/src/aiModels.css. */
+.pack-example { padding: 14px 16px 4px; background: var(--card); border-radius: var(--radius-card); }
+.pack-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; min-height: 28px; }
+.pack-t { display: flex; align-items: center; flex: 1 1 320px; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.pack-t h5 { margin: 0; min-inline-size: 0; font-size: var(--fs-card); font-weight: 600; overflow-wrap: anywhere; }
+.pack-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--border, #3a3a3a);
+  color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pack-st { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; max-inline-size: 100%; min-inline-size: 0;
+  flex: 0 1 auto; margin-inline-start: auto; color: var(--success, #6fcf97); font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.pack-st svg { flex: none; }
+.pack-st-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.pack-dl { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 0; font-size: var(--fs-small); }
+.pack-dl dt { color: var(--text-3); }
+.pack-dl dd { margin: 0; }
+.pack-acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 48px; padding-block-end: 12px; }
+.pack-acts-grow { flex: 1; }
+
 /* Tour spotlight */
 .tour-demo { position: relative; width: 100%; min-height: 365px; isolation: isolate; background: var(--window); overflow: hidden; border-radius: var(--radius-card); }
 .tour-scene { position: absolute; inset: 8px; display: grid; grid-template-columns: 22% minmax(0,1fr) 23% 38px; gap: 7px; }

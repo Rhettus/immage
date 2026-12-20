@@ -2257,6 +2257,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-show > span { color: var(--text-2); }
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
 .heal-generative .heal-actions { flex-wrap: wrap; }
+.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.heal-generative-head .btn { flex: none; font-weight: 400; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .heal-row > span:first-child { flex: none; color: var(--text-2); min-inline-size: 64px; }
 .heal-swatch { flex: 1; block-size: 22px; border-radius: 4px; border: 1px solid var(--border, #444); }

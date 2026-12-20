@@ -104,8 +104,11 @@ confirm before Immage downloads a model.
 | **Generative removal (LaMa)** | About 208 MB | Fills selected objects and brushed areas in the **Heal** panel. Its weights are only for non-commercial research and educational use. Heal never downloads it automatically. |
 | **Eye state (OCEC)** | About 0.5 MB | Checks whether eyes are open. **Closed eyes** also needs the Faces pack. |
 
-The card or download dialog lists the source and license. Read the LaMa
-terms and select **Agree and download** only if you accept them. Use
+The card or download dialog lists the source and license. While LaMa is
+missing, **Set up in Preferences** beside **Generative remove** in Heal opens
+this page directly at the LaMa card; the button disappears after installation.
+Read the LaMa terms and select **Agree and download** only if
+you accept them. Use
 **Check files** or **Repair** to check or repair an installed pack. Use
 **Show folder** to find the files. Removing a pack keeps existing cull
 results.

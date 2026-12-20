@@ -42,6 +42,23 @@ export type NewSpot = NewSpotShape;
 // reply. Keeping the bytes here lets the canvas stay a dumb ImageData upload.
 export type LamaPreviewPixels = { pixels: Uint8ClampedArray<ArrayBuffer>; width: number; height: number };
 
+// Match the full-frame preview to the viewer's device pixels instead of
+// upscaling a fixed 768-pixel render. The cap bounds reply and render memory;
+// Apply remains full-resolution. viewScale is device pixels per image pixel.
+export function lamaPreviewEdge(image: { w: number; h: number }, viewScale: number): number {
+  const nativeEdge = Math.max(1, Math.ceil(Math.max(image.w, image.h)));
+  const scale = Number.isFinite(viewScale) && viewScale > 0 ? viewScale : 0;
+  const displayedEdge = Math.max(768, Math.ceil(nativeEdge * scale));
+  return Math.min(nativeEdge, 2048, displayedEdge);
+}
+
+// Whole-object AI outlines can stop just inside a high-contrast edge. This
+// validated half-percent expansion covers the object without the larger cyan
+// fill produced by wider masks; brush rasters never use this helper.
+export function lamaObjectExpansion(maxEdge: number): number {
+  return Math.max(1, Math.round(maxEdge * .005));
+}
+
 export function decodeLamaRgb(reply: LamaRemoveReply): LamaPreviewPixels {
   const { w, h } = reply;
   const count = w * h;

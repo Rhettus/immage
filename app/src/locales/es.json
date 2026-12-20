@@ -874,6 +874,7 @@
   "fields.steps.next": "Siguiente",
   "fields.heal.title": "Corrección",
   "fields.heal.generative.title": "Eliminación generativa",
+  "fields.heal.generative.modelSetup": "Configurar en Preferencias",
   "fields.heal.generative.objectHint": "Haz clic o arrastra alrededor de un objeto para ver una vista previa de su eliminación. La vista previa no se guarda.",
   "fields.heal.generative.object": "Objeto con IA",
   "fields.heal.generative.cancelHint": "Cancela la selección del objeto y vuelve al pincel de corrección normal.",

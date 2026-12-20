@@ -319,6 +319,40 @@ static int test_mask_sample_edge_clamping(void)
   return 0;
 }
 
+static int test_single_crop_bounds(void)
+{
+  int x = 0, y = 0, w = 0, h = 0;
+  REQUIRE(lama_baseline_single_crop_bounds(100, 80, 130, 120,
+                                           500, 400, 500, 400, 1.0f,
+                                           &x, &y, &w, &h));
+  REQUIRE(w == h && w == 168);
+  REQUIRE(x <= 100 && y <= 80 && x + w >= 130 && y + h >= 120);
+
+  int preview_w = 0, preview_h = 0;
+  REQUIRE(lama_baseline_single_crop_bounds(100, 80, 130, 120,
+                                           500, 400, 250, 200, 0.5f,
+                                           &x, &y, &preview_w, &preview_h));
+  REQUIRE(preview_w == preview_h && preview_w == 84);
+
+  REQUIRE(lama_baseline_single_crop_bounds(0, 0, 10, 10,
+                                           500, 400, 500, 400, 1.0f,
+                                           &x, &y, &w, &h));
+  REQUIRE(x == 0 && y == 0 && w == h && w >= 10);
+
+  REQUIRE(lama_baseline_single_crop_bounds(200, 200, 201, 201,
+                                           500, 400, 500, 400, 1.0f,
+                                           &x, &y, &w, &h));
+  REQUIRE(w == h && w == 65);
+
+  REQUIRE(!lama_baseline_single_crop_bounds(0, 0, 1000, 1000,
+                                            2000, 2000, 2000, 2000, 1.0f,
+                                            &x, &y, &w, &h));
+  REQUIRE(!lama_baseline_single_crop_bounds(0, 0, 1000, 1000,
+                                            2000, 2000, 1000, 1000, 0.5f,
+                                            &x, &y, &w, &h));
+  return 0;
+}
+
 static int test_mask_landmark_convention(void)
 {
   const int pw = 100, ph = 100;
@@ -1555,6 +1589,7 @@ int main(void)
   RUN(test_mask_sample_integer_coords);
   RUN(test_mask_sample_half_pixel);
   RUN(test_mask_sample_edge_clamping);
+  RUN(test_single_crop_bounds);
   RUN(test_mask_landmark_convention);
   RUN(test_jpeg_full_alpha_blend);
   RUN(test_jpeg_half_alpha_blend);

@@ -1476,6 +1476,62 @@ static gboolean _sample_proxy_bilinear(const float *proxy_gen,
 // the design budget.
 #define LB_ROLLING_BUFFER_CAP_BYTES (128u * 1024u * 1024u)
 
+#define LB_SINGLE_CROP_MAX 1024
+
+// Small removals use one native-anchored square crop so preview and Apply see
+// the same object and context. Larger removals retain the tiled path.
+gboolean lama_baseline_single_crop_bounds(int bbox_x0, int bbox_y0,
+                                          int bbox_x1, int bbox_y1,
+                                          int w, int h, int pw, int ph, float scale,
+                                          int *crop_x, int *crop_y,
+                                          int *crop_w, int *crop_h)
+{
+  const int mw = bbox_x1 - bbox_x0, mh = bbox_y1 - bbox_y0;
+  const int pad = MAX(32, (int)ceilf(1.6f * MAX(mw, mh)));
+  const int side = MAX(mw, mh) + 2 * pad;
+  if(side > LB_SINGLE_CROP_MAX || side > w || side > h) return FALSE;
+  const int nx0 = CLAMP((bbox_x0 + bbox_x1 - side) / 2, 0, w - side);
+  const int ny0 = CLAMP((bbox_y0 + bbox_y1 - side) / 2, 0, h - side);
+  const int crop_side = MAX(1, MIN((int)ceilf(side * scale), MIN(pw, ph)));
+  *crop_x = CLAMP((int)floorf(nx0 * scale), 0, pw - crop_side);
+  *crop_y = CLAMP((int)floorf(ny0 * scale), 0, ph - crop_side);
+  *crop_w = crop_side;
+  *crop_h = crop_side;
+  return TRUE;
+}
+
+static void _sample_rgb_bilinear(const float *src, int sw, int sh,
+                                 float fx, float fy, float out[3])
+{
+  const int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
+  const float wx = fx - x0, wy = fy - y0;
+  const int xs[2] = { CLAMP(x0, 0, sw - 1), CLAMP(x0 + 1, 0, sw - 1) };
+  const int ys[2] = { CLAMP(y0, 0, sh - 1), CLAMP(y0 + 1, 0, sh - 1) };
+  const float xws[2] = { 1.0f - wx, wx }, yws[2] = { 1.0f - wy, wy };
+  for(int c = 0; c < 3; c++)
+  {
+    float value = 0.0f;
+    for(int j = 0; j < 2; j++)
+      for(int i = 0; i < 2; i++)
+        value += src[((size_t)ys[j] * sw + xs[i]) * 3 + c] * xws[i] * yws[j];
+    out[c] = value;
+  }
+}
+
+static void _nearest_resize_mask(const float *src, int sw, int sh,
+                                 float *dst, int dw, int dh)
+{
+  for(int y = 0; y < dh; y++)
+  {
+    const int sy = CLAMP((int)((y + 0.5f) * sh / dh), 0, sh - 1);
+    for(int x = 0; x < dw; x++)
+    {
+      const int sx = CLAMP((int)((x + 0.5f) * sw / dw), 0, sw - 1);
+      dst[(size_t)y * dw + x] = src[(size_t)sy * sw + sx];
+    }
+  }
+}
+
 static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
                                          dt_imgid_t imgid,
                                          const uint8_t *native_mask,
@@ -1542,8 +1598,12 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
   const int ph = MAX(1, (int)(h * scale));
   const gboolean fullres = (scale >= 1.0f);  // EXACTLY 1.0: rolling composite assumes 1:1 mapping
 
-  const int tiles_total = _count_intersecting_tiles(native_mask, w, h,
-                                                     pw, ph, scale);
+  int crop_x = 0, crop_y = 0, crop_w = 0, crop_h = 0;
+  const gboolean single_crop = lama_baseline_single_crop_bounds(
+    bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, scale,
+    &crop_x, &crop_y, &crop_w, &crop_h);
+  const int tiles_total = single_crop ? 1
+    : _count_intersecting_tiles(native_mask, w, h, pw, ph, scale);
 
   // Tile buffers: source-resolution tile, 512x512 inference input/output,
   // and bilinear-resized output at tile resolution.
@@ -1563,6 +1623,121 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
 
   int tiles_done = 0;
   lama_baseline_result_t result = LAMA_BASELINE_OK;
+
+  if(single_crop)
+  {
+    const size_t crop_pixels = (size_t)crop_w * crop_h;
+    float *crop_src = g_try_malloc(crop_pixels * 3 * sizeof(float));
+    float *crop_mask = g_try_malloc(crop_pixels * sizeof(float));
+    float *crop_out = g_try_malloc(crop_pixels * 3 * sizeof(float));
+    if(!crop_src || !crop_mask || !crop_out)
+    {
+      *err = g_strdup("out of memory for object-centered crop");
+      result = LAMA_BASELINE_ERR_MEMORY;
+      goto crop_cleanup;
+    }
+
+    const float scale_x = (float)pw / w, scale_y = (float)ph / h;
+    double crop_sum = 0.0;
+    size_t crop_samples = 0;
+    for(int y = 0; y < crop_h; y++)
+      for(int x = 0; x < crop_w; x++)
+      {
+        const int px = crop_x + x, py = crop_y + y;
+        const int nx = CLAMP((int)((float)px / scale_x), 0, w - 1);
+        const int ny = CLAMP((int)((float)py / scale_y), 0, h - 1);
+        if(native_mask[(size_t)ny * w + nx] > 0) continue;
+        const int wx = CLAMP(nx - b->work_crop_x, 0, ww - 1);
+        const int wy = CLAMP(ny - b->work_crop_y, 0, wh - 1);
+        const size_t src = ((size_t)wy * ww + wx) * 3;
+        crop_sum += b->working_rgb[src + 0] + b->working_rgb[src + 1]
+                  + b->working_rgb[src + 2];
+        crop_samples++;
+      }
+    float crop_exposure = exposure;
+    if(crop_samples)
+    {
+      const double crop_mean = crop_sum / (3.0 * crop_samples);
+      // Bright local crops may need exposure below the tiled path's 1.0 floor.
+      // The identical value is used for inverse, so the domain roundtrip cancels.
+      if(crop_mean > 1e-6) crop_exposure = CLAMPF((float)(0.18 / crop_mean), 0.05f, 100.0f);
+    }
+
+    for(int y = 0; y < crop_h; y++)
+      for(int x = 0; x < crop_w; x++)
+      {
+        const int px = crop_x + x, py = crop_y + y;
+        const float nx = (float)px / scale_x, ny = (float)py / scale_y;
+        const size_t dst = ((size_t)y * crop_w + x) * 3;
+        float cam_rgb[3];
+        _sample_rgb_bilinear(b->working_rgb, ww, wh,
+                             nx - b->work_crop_x, ny - b->work_crop_y, cam_rgb);
+        gboolean cn = FALSE, cw = FALSE;
+        lama_baseline_proxy_forward(cam_rgb, wb, b->adobe_XYZ_to_CAM,
+                                    crop_exposure, &crop_src[dst], &cn, &cw);
+        if(clamp_report)
+        {
+          if(cn) clamp_report->samples_clamped_negative++;
+          if(cw) clamp_report->samples_clamped_above_white++;
+        }
+        crop_mask[(size_t)y * crop_w + x] =
+          lama_baseline_mask_sample(native_mask, w, h, nx, ny);
+      }
+
+    _bilinear_resize(crop_src, crop_w, crop_h, 3, tile_img, LB_TILE, LB_TILE);
+    _nearest_resize_mask(crop_mask, crop_w, crop_h, tile_mask, LB_TILE, LB_TILE);
+    for(size_t k = 0; k < (size_t)LB_TILE * LB_TILE; k++)
+      tile_mask[k] = tile_mask[k] > 0.5f ? 1.0f : 0.0f;
+
+    if(progress_fn && progress_fn(tiles_done, tiles_total, progress_userdata))
+    {
+      *err = g_strdup("cancelled by user");
+      result = LAMA_BASELINE_ERR_CANCELLED;
+      goto crop_cleanup;
+    }
+    if(infer_fn(tile_img, tile_mask, tile_out, infer_userdata) != 0)
+    {
+      if(!*err) *err = g_strdup("LaMa inference callback failed");
+      result = LAMA_BASELINE_ERR_INFERENCE;
+      goto crop_cleanup;
+    }
+    tiles_done++;
+    _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
+                     crop_out, crop_w, crop_h);
+
+    for(int ny = bbox_y0; ny < bbox_y1; ny++)
+      for(int nx = bbox_x0; nx < bbox_x1; nx++)
+      {
+        const size_t pidx = (size_t)ny * w + nx;
+        const float alpha = native_mask[pidx] / 255.0f;
+        if(alpha <= 0.0f) continue;
+        const float fx = ((float)nx + 0.5f) * scale_x - crop_x - 0.5f;
+        const float fy = ((float)ny + 0.5f) * scale_y - crop_y - 0.5f;
+        float generated[3], gen_cam[3];
+        _sample_rgb_bilinear(crop_out, crop_w, crop_h, fx, fy, generated);
+        gboolean ic = FALSE;
+        lama_baseline_proxy_inverse(generated, wb, b->adobe_XYZ_to_CAM,
+                                    crop_exposure, gen_cam, &ic);
+        if(clamp_report && ic) clamp_report->samples_inverse_clamped++;
+
+        int wx = 0, wy = 0;
+        if(!_native_to_working(b, nx, ny, &wx, &wy)) continue;
+        const size_t src = ((size_t)wy * ww + wx) * 3;
+        const float orig_working[3] = {
+          b->working_rgb[src + 0], b->working_rgb[src + 1], b->working_rgb[src + 2]
+        };
+        uint16_t out_adc = 0;
+        lama_baseline_composite_raw_site(ny, nx, b->filters,
+                                         b->black, b->range, clip_max,
+                                         orig_working, gen_cam,
+                                         alpha, native[pidx], &out_adc);
+        patched[pidx] = out_adc;
+      }
+
+crop_cleanup:
+    g_free(crop_src); g_free(crop_mask); g_free(crop_out);
+    goto raw_cleanup;
+  }
 
   if(fullres)
   {
@@ -1909,6 +2084,7 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
     g_free(proxy_wacc);
   }
 
+raw_cleanup:
   g_free(tile_src); g_free(tile_img); g_free(tile_mask);
   g_free(tile_mask_src); g_free(tile_out); g_free(tile_out_resized);
   return result;

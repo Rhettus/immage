@@ -516,6 +516,41 @@ export function maskGrayBase64(m: Mask, maxEdge: number, W: number, H: number): 
   return { gray: bytesToBase64(gray), width: img.width, height: img.height };
 }
 
+// Square max-filter with zero padding, separable into two linear passes. The
+// scratch buffers are shared by every row/column; no per-pixel window loop or
+// full-image allocation per line is needed.
+function maxLine(source: Uint8Array, dest: Uint8Array, length: number, radius: number,
+                 stride: number, offset: number, values: Uint8Array, deque: Int32Array) {
+  let head = 0, tail = 0;
+  for (let right = 0; right < length + 2 * radius; right++) {
+    values[right] = right < radius || right >= length + radius ? 0 : source[(right - radius) * stride + offset];
+    while (tail > head && values[deque[tail - 1]] <= values[right]) tail--;
+    deque[tail++] = right;
+    const center = right - 2 * radius;
+    if (center < 0 || center >= length) continue;
+    while (deque[head] < center) head++;
+    dest[center * stride + offset] = values[deque[head]];
+  }
+}
+
+/** Expand a removal raster without changing its dimensions or normalized geometry. */
+export function dilateGrayMask(mask: GrayMask, radius: number): GrayMask {
+  const r = Math.max(0, Math.round(radius));
+  if (!r) return mask;
+  const { width, height } = mask;
+  const binary = atob(mask.gray);
+  if (width <= 0 || height <= 0 || binary.length !== width * height)
+    throw new Error("invalid lama mask dimensions");
+  const source = new Uint8Array(binary.length);
+  for (let k = 0; k < binary.length; k++) source[k] = binary.charCodeAt(k);
+  const horizontal = new Uint8Array(source.length), output = new Uint8Array(source.length);
+  const scratch = Math.max(width, height) + 2 * r + 1;
+  const values = new Uint8Array(scratch), deque = new Int32Array(scratch + 1);
+  for (let y = 0; y < height; y++) maxLine(source, horizontal, width, r, 1, y * width, values, deque);
+  for (let x = 0; x < width; x++) maxLine(horizontal, output, height, r, width, x, values, deque);
+  return { gray: bytesToBase64(output), width, height };
+}
+
 // the overlay from a map of the whole mask, as the engine's mask_map makes it
 export const mapPixels = (map: RangeMap, color = OVERLAY_RED): ImageData =>
   tint(map.width, map.height, (i, j) => map.data[j * map.width + i] / 255, color);

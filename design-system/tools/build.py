@@ -807,6 +807,16 @@ def about_prefs():
                     'Leaflet license</button><output></output></div>')
     )
 
+def ai_model_pref_card():
+    return ('<section class="pack-example" data-pack="lama">'
+        '<div class="pack-h"><div class="pack-t"><h5>Generative removal (LaMa)</h5>'
+        '<span class="pack-chip">Non-commercial</span><span class="pack-chip">208 MB</span></div>'
+        '<span class="pack-st" role="status">' + outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+        + '<span class="pack-st-text">Installed · verified</span></span></div>'
+        '<dl class="pack-dl"><dt>What it does</dt><dd>Fills a selected object or brushed area with surrounding content.</dd></dl>'
+        '<div class="pack-acts"><span class="pack-acts-grow"></span><button type="button" class="btn small">Remove</button></div></section>')
+
+
 def preferences():
     theme_icons = [
         ('Import theme', '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>'
@@ -839,7 +849,7 @@ def preferences():
                     'conic-gradient(#f33,#fd3,#3d5,#3cf,#36f,#c3f,#f33)')]),
                    'Mask overlay and heal brush.', 'a mask\'s overlay on the photo, and the heal brush\'s stroke as it is painted'))
     tabs = [
-        ('General', '', editing + workspace),
+        ('General', '', editing + workspace + '<h3>AI models</h3>' + ai_model_pref_card()),
         ('Performance', '', performance_prefs(include_gpu=True)),
         ('New Photos', copy_text('prefs.photos.lead'), new_photos_prefs()),
         ('Modules', pref_reveal_text('modules.lead'), module_prefs()),
@@ -1216,7 +1226,7 @@ C.append(comp('c-graphs','Molecule','Histogram and point curve','Read tones (his
 C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, blocking the window.',[('Anatomy','<code>.modal-head h2</code>, <code>.modal-body</code>, <code>.modal-foot</code> (Cancel, then primary on the right).'),('Behavior','Focus moves in; Tab trapped; Esc and outside click cancel; focus returns to the opener.'),('Copy','Title says the action; body says the consequence; buttons repeat the verb ("Reset", not "OK").'),('A11y','Two implementations in the app; some div dialogs lack role=dialog and a trap (cleanup #4). New dialogs (Edit In, plan v2) use a 2px <code>--focus</code> ring with a 2px offset on footer buttons (<code>.modal .btn:focus-visible</code>).'),('Source','ResetPhotosDialog.tsx, RenameDialog.tsx:132-150, App.tsx:9058-9110; styles.css:1009-1065')],
  [ex('Reset Photos confirmation (inferred)','<div class="ds-frame short" style="background:var(--window)"><div style="padding:16px"><button class="btn" data-dialog="dlg1">Reset photo…</button></div><div class="modal-backdrop" id="dlg1" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg1t" aria-describedby="dlg1d"><div class="modal-head"><h2 id="dlg1t">Reset photo</h2></div><div class="modal-body"><p id="dlg1d">Reset edits on this photo? Its edit history will be discarded and it will return to unedited.</p><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label></div><div class="modal-foot"><button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn danger" data-close="ok">Reset</button></div></div></div></div>','stack')],
  'Default focus to the safe choice for destructive dialogs.','Use "OK"; name the action.'))
-C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx and ModulePrefs.tsx; styles.css:2462–2494, 2878–2882')],
+C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('AI models','Model-card titles, license and size chips, and status labels wrap onto separate rows instead of overlapping. Heal\'s Set up in Preferences action appears only while LaMa is missing and scrolls directly to its card.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx, ModulePrefs.tsx, ModelCard.tsx and aiModels.css; styles.css:2462–2494, 2878–2882')],
  [ex('Click or arrow through tabs',preferences(),'stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
@@ -1528,7 +1538,7 @@ def heal():
         + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
-        + '<h4>Generative remove</h4>'
+        + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
         + '<div class="sample-actions">'
         + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around an object to preview its removal. The preview is not saved.')
         + icon_label(GEN_BRUSH_ICON,'Remove selected spots','Paint spots with the brush and select them, then choose this button to preview their removal. The preview is not saved.',disabled=True)
@@ -1603,7 +1613,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview. Generative remove previews an AI removal with the icon-label buttons; Apply removal writes it to a new file beside the photo with the complete edits kept, and the original is never modified.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove previews an AI removal with the icon-label buttons; Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes to a new file beside the photo with the complete edits kept, and the original is never modified.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

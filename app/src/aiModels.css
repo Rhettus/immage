@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 the Immage authors */
 
-/* Preferences > General > AI models. Every box that holds a state (the card
-   header, the slot with its one message line and reserved bar, the action row,
-   the status pill, the summary cells) has a fixed height or width, so a state,
-   a progress poll or a label change moves nothing. */
+/* Preferences > General > AI models. State slots, action rows and summary
+   cells keep their size across polls. Card headers wrap their title, chips and
+   status instead of overlapping when a long translation needs more room. */
 :root {
   --ai-ok: var(--success, #6fcf97);
   --ai-warn: #f5b041;
@@ -31,15 +30,15 @@
 .ai-sum .bw .btn { flex: none; width: 84px; text-align: center; }
 
 .pack { background: var(--card); border-radius: var(--radius-card); margin: 0 0 12px; padding: 14px 16px 4px; }
-.pack-h { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 28px; }
-.pack-t { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pack-t h5 { margin: 0; font-size: var(--fs-card); font-weight: 600; white-space: nowrap; }
+.pack-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; min-height: 28px; }
+.pack-t { display: flex; align-items: center; flex: 1 1 320px; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.pack-t h5 { margin: 0; min-inline-size: 0; font-size: var(--fs-card); font-weight: 600; overflow-wrap: anywhere; }
 .pack-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--border, #3a3a3a);
   color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: none; }
 a.pack-chip-link:hover { color: var(--text); }
-.pack-st { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; width: 190px; flex: none; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.pack-st { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; max-inline-size: 100%; min-inline-size: 0; flex: 0 1 auto; margin-inline-start: auto; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 .pack-st svg { flex: none; }
-.pack-st-text { overflow: hidden; text-overflow: ellipsis; }
+.pack-st-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .pack-st.ok { color: var(--ai-ok); } .pack-st.warn { color: var(--ai-warn); } .pack-st.off { color: var(--text-2); } .pack-st.prog { color: var(--text); }
 .pack-spin { animation: pack-spin 1s linear infinite; }
 @keyframes pack-spin { to { transform: rotate(360deg); } }

@@ -405,6 +405,17 @@ int lama_baseline_fc(int row, int col, uint32_t filters);
 float lama_baseline_mask_sample(const uint8_t *mask, int mw, int mh,
                                 float sx, float sy);
 
+// Object-centered square crop for small removals. The native mask bounds are
+// exclusive at x1/y1. Padding is max(32, 1.6*max(mask width,height)); native
+// sides over 1024 or larger than the image return FALSE for the tiled fallback.
+// The decision is independent of preview scale. Output crop dimensions are
+// square and clamped to the pw/ph proxy grid. Exposed for headless tests.
+gboolean lama_baseline_single_crop_bounds(int bbox_x0, int bbox_y0,
+                                          int bbox_x1, int bbox_y1,
+                                          int w, int h, int pw, int ph, float scale,
+                                          int *crop_x, int *crop_y,
+                                          int *crop_w, int *crop_h);
+
 // Blend working RGB by alpha: out = orig*(1-alpha) + gen*alpha.
 void lama_baseline_blend_rgb(const float orig[3], const float gen[3],
                              float alpha, float out[3]);

@@ -75,55 +75,57 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
-The `generative-remove` and `generative-remove-virtual-copy` cases cover the
-uncommitted Heal **Generative remove** spike in separate solo launches.
-The split keeps earlier brush/SAM inferences from accumulating in the virtual-copy
-engine process and tripping the unchanged memory guards. The previous tooltip-only
-specification passed in run `2026-12-20T02-52-09.829Z_c4676f48_ecc131bc` on Linux
-ARM64 with system WebKitGTK and binary SHA-256
-`32db2178936fba0f0c3b7c300fe1c1840f6f7de32a529eb3f496a30deb82cb68`.
-The previous icon-augmented version passed **startup + generative-remove** in run
-`2026-12-20T03-03-09.771Z_c4676f48_5d5d2709` on Linux ARM64 with system
-WebKitGTK 2.54.2 and binary SHA-256
-`87b0ef050e384c0a2e54f32d9d82c074ca6fd8dfd89e882bab5d7cee6c8afcb2`.
-The shared Masks `TOOL_ICONS` object/brush icons, decorative `aria-hidden` SVG
-state and visible labels beside the icons all passed in that older run, together
-with the real brush/SAM+LaMa preview, preservation, stale-reply and tooltip
-assertions. It did not cover two copies sharing one path or the current A1 binary.
-That run used empty floating workspace 9 and restored workspace 1. Its report,
-screenshots, events, driver log and preserved `engine.log` are under
-`verify/results/gui/2026-12-20T03-03-09.771Z_c4676f48_5d5d2709/`.
+The `generative-remove`, `generative-remove-raw` and
+`generative-remove-virtual-copy` cases cover the Heal **Generative remove**
+spike in separate solo launches. The split keeps earlier brush/SAM inferences
+from accumulating in one engine process and tripping the memory guards.
 
-Both cases pass on the final R5 binary SHA-256
-`4b9d3251c3c23baef123c1422fe42ebb5a4a0b35c15c1f79ee75b36a8bc12e4b`, configured
-unstripped engine SHA-256
-`9f3ebc3e7c7a89ea8ccc45782d1b626a767b03727a1d0835f71a3be45a274325` and packaged
-stripped engine SHA-256
-`534970a807e8bfed260ee05b753344b00b225bb2d785741f3ee96900ff94edbd`.
-The original `generative-remove` passed **startup + generative-remove** in solo
-run `2026-12-20T09-15-48.865Z_c4676f48_91622c0b`. The fresh-engine
-`generative-remove-virtual-copy` passed **startup + generative-remove-virtual-copy**
-in solo run `2026-12-20T09-17-46.733Z_c4676f48_67d95c04`. Both ran on Linux ARM64
-with system WebKitGTK 2.54.2, empty floating workspace 9 and workspace 1
-restored. Neither report has errors, CSP violations, a fixture checksum change
-or a resource stop. The previous B1–B4 and A1 runs are historical only.
+Final validation used app SHA-256
+`acf452be0aacc0b838406f40d595df2136459a1ba78cc86d220bdc8966e0dfc7` and
+deployed engine SHA-256
+`ef55a994c2e6463ad210d5e79382c99dc3ff9f61ceadffae40f5c850a3228cc4` on Linux
+ARM64 with system WebKitGTK 2.54.2. These solo runs passed startup and their
+selected case, with zero app errors or CSP violations and unchanged fixtures:
 
-The current virtual-copy run proved source imgid 1 and copy imgid 3 at the identical
-path, no completed-preview reappearance in either direction, a real Exposure
-change from 0 to 1 on the copy, and busy/armed/reset plus stale-reply isolation
-during in-flight SAM+LaMa AI. Its source preview was 768×432, fully opaque, with
-2,001/4,096 changed samples and mean absolute error 9.168/255. Reports,
-screenshots, events, requests, releases and preserved sidecars are under each
-run's `verify/results/gui/` directory.
+- `generative-remove`: run
+  `2026-12-20T17-36-51.313Z_33aceb54_f3abae69`; real 2048×1152 brush/AI
+  previews, stale-reply protection, full JPEG Apply and a real Exposure edit on
+  the opened derivative. Apply preserved the source bytes/sidecar and six
+  History rows and reused the exact 2,359,296-cell retained mask.
+- `generative-remove-raw`: run
+  `2026-12-20T17-42-28.017Z_33aceb54_06f025a1`; the 2048×1538 expanded mask
+  covered the whole calibrated bird, 7,318/16,384 crop samples changed, and
+  fill/surround RGB differences were 2.8314/2.2385/1.8698, below the strict
+  12-level per-channel assertion. The ordinary render and source RAW stayed
+  unchanged.
+- `generative-remove-virtual-copy`: run
+  `2026-12-20T17-43-50.594Z_33aceb54_9a0bb5dd`; source imgid 1 and copy imgid 3
+  shared one path, 2048×1152 completed previews stayed isolated in both
+  directions, a real Exposure edit changed only the copy, and in-flight
+  busy/armed/reset plus stale-reply checks passed.
+- `ai-models-page`: run
+  `2026-12-20T17-34-33.104Z_33aceb54_ecdb65a0`; all model-card headers had zero
+  overflow, outside elements, clipping and overlaps, including the wrapped LaMa
+  size/status row. Missing/installed Heal setup states, dialog keyboard focus
+  and the Auto Cull link passed.
 
-Both cases require the exact `app/sample/stairs-to-mountain.jpg` fixture and run
-alone after startup in separate launches. The runner verifies that fixture and
-copies `build/ai-models/lama/` and `build/ai-models/mask-object-sam21-small/`
-into the isolated profile. For the original case it also stages a pristine
-`generative-remove-stale.jpg` for the in-flight photo-switch check. Both use
-`build/_deps/onnxruntime/lib/libonnxruntime.so` when `DT_ORT_LIBRARY` is not
-already set; an explicit environment selection takes precedence. Missing models
-or runtime block the run rather than skipping the AI assertions.
+A separate final RAW Apply engine driver passed source-byte preservation,
+history/metadata inheritance, derivative reopen and native CFA checks: samples
+outside the conservative removal exclusion stayed bit-identical and samples
+inside the unexpanded mask core changed. External `darktable-cli` rendering was
+not available, so that compatibility check remains unrun. Earlier GUI runs are
+historical and do not validate these final binaries.
+
+The JPEG cases require the exact `app/sample/stairs-to-mountain.jpg` fixture.
+The RAW case requires the exact calibrated `PC160631.ORF` (SHA-256
+`5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d`) and a
+RAW-configured `local.json`; it covers one bird at normalized 0.894, 0.397, not
+other RAWs, brush removal or GUI Apply. The runner stages
+`build/ai-models/lama/`, `build/ai-models/mask-object-sam21-small/` and
+`build/_deps/onnxruntime/lib/libonnxruntime.so` into the isolated profile unless
+`DT_ORT_LIBRARY` explicitly selects another runtime. Missing models or runtime
+block the run rather than skipping AI assertions. The JPEG Apply case also
+stages pristine `generative-remove-stale.jpg` for its photo-switch check.
 
 The initial panel must contain no instruction paragraph. The shared Masks
 object-selection and brush icons must appear beside their visible labels, with
@@ -272,8 +274,11 @@ none has been run live yet (`liveValidated: false`).
   tile columns (and a look tile if there is one) and checks the menu lies inside
   the panel and window. It creates "GUI Menu n" presets when the panel has fewer
   than four user presets, and deletes them at the end.
-- `ai-models-page`: checks the Faces, Select Subject and Eye state cards in
-  Preferences > General > AI models, opens the Faces card's Download (or Remove)
+- `ai-models-page`: checks the Faces, Select Subject, Generative removal and Eye
+  state cards in Preferences > General > AI models, including wrapped
+  title/license/size/status layout without overlap, clipping or overflow. It
+  checks Heal's Set up shortcut only for a missing LaMa model and its direct
+  navigation to the model card, opens the Faces card's Download (or Remove)
   dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
