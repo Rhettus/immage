@@ -16,6 +16,10 @@ button { font: inherit; color: inherit; }
 .btn.primary:hover:not(:disabled) { background: var(--ui-accent-e6e6e6, #e6e6e6); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn.small { padding: 3px 9px; font-size: var(--fs-small); border-radius: 7px; }
+.btn.icon-label { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.btn.icon-label .icon-label-icon { display: inline-flex; flex: none; }
+.btn.icon-label .icon-label-text { min-inline-size: 0; }
+.btn.icon-label .icon { inline-size: 14px; block-size: 14px; flex: none; }
 .btn.small.on { background: var(--accent); color: var(--on-accent, #111); }
 .btn.danger { color: #ff6b6b; }
 .btn .spin-inline { display: inline-block; width: 11px; height: 11px; margin-inline-end: 6px; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: working-spin var(--spin) linear infinite; }
@@ -655,6 +659,23 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .theme-prefs-actions { display: flex; align-items: center; gap: var(--sp-1); }
 .theme-prefs-actions output:empty { display: none; }
 .theme-prefs-actions .tool:disabled { opacity: 0.4; }
+
+/* AI model card: production header wrapping from app/src/aiModels.css. */
+.pack-example { padding: 14px 16px 4px; background: var(--card); border-radius: var(--radius-card); }
+.pack-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; min-height: 28px; }
+.pack-t { display: flex; align-items: center; flex: 1 1 320px; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.pack-t h5 { margin: 0; min-inline-size: 0; font-size: var(--fs-card); font-weight: 600; overflow-wrap: anywhere; }
+.pack-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--border, #3a3a3a);
+  color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pack-st { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; max-inline-size: 100%; min-inline-size: 0;
+  flex: 0 1 auto; margin-inline-start: auto; color: var(--success, #6fcf97); font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.pack-st svg { flex: none; }
+.pack-st-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.pack-dl { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 0; font-size: var(--fs-small); }
+.pack-dl dt { color: var(--text-3); }
+.pack-dl dd { margin: 0; }
+.pack-acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 48px; padding-block-end: 12px; }
+.pack-acts-grow { flex: 1; }
 
 /* Tour spotlight */
 .tour-demo { position: relative; width: 100%; min-height: 365px; isolation: isolate; background: var(--window); overflow: hidden; border-radius: var(--radius-card); }

@@ -75,14 +75,140 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `generative-remove`, `generative-remove-raw` and
+`generative-remove-virtual-copy` cases cover the Heal **Generative remove**
+spike in separate solo launches. The split keeps earlier brush/SAM inferences
+from accumulating in one engine process and tripping the memory guards.
+
+Final validation of the accumulated multi-object selection, explicit Remove
+and per-tile RAW surround-exposure revision used app SHA-256
+`6892247827df02012dc452903e7205fa05806b4738bbcdbef4994aab5a092bd4`, normal
+engine SHA-256 `42296ec3fbd90b0f3af65d53a34f270f095c10de2131723ed2991e143a48b697`
+and deployed engine SHA-256
+`76ea7bc36a093b40a3930131f9c1d20a7f195e2ba5b453c447b7c5dac7bcae04` on Linux
+ARM64 with system WebKitGTK 2.54.2. These solo runs passed startup and their
+selected case, with zero runner errors or CSP violations and unchanged fixtures:
+
+- `generative-remove`: run
+  `2026-12-20T21-27-48.797Z_16f9aec0_cbc193dc`; counted AI selection, real
+  1788×1005 brush/AI previews, Hide/restore with an identical mask,
+  invalidation and stale-reply protection passed. JPEG Apply reused the exact
+  1,798,728-cell retained mask, preserved the source bytes/sidecar and six
+  History rows, and the opened derivative accepted a real Exposure edit.
+- `generative-remove-raw`: formal run
+  `2026-12-20T21-25-37.365Z_16f9aec0_5e09ee66`; two detector requests produced
+  one combined 1657×1245 mask and one exact-mask Apply/DNG. Both whole-bird
+  regions passed. Preview fill/surround RGB differences were at most 3.40 and
+  reopened-final-DNG interior/local-ring differences at most 2.04 levels per
+  channel, below the strict 12. The derivative opened automatically and the
+  source RAW stayed byte-identical. Temporary single-bird control run
+  `2026-12-20T21-24-08.968Z_16f9aec0_0c9ba210` also passed with unchanged
+  assertions and identical pre-fix control preview RGB; the restored spec
+  SHA-256 was verified as
+  `07193ed35f9e8658345fe3a54ef0fa5524d10f745fe4db6dc9bb8e3a8c8158ed`.
+- `generative-remove-virtual-copy`: run
+  `2026-12-20T21-32-21.196Z_16f9aec0_724eded7`; source imgid 1 and copy imgid 3
+  shared one path, completed and in-flight previews and pending selections
+  stayed isolated, stale replies appeared on neither photo, and a real Exposure
+  edit changed the copy. This case makes no Apply claim; Apply is covered by
+  `generative-remove` and `generative-remove-raw`.
+
+The earlier `ai-models-page` run
+`2026-12-20T17-34-33.104Z_33aceb54_ecdb65a0` and earlier GUI/deep-driver passes
+are historical and do not validate these final binaries. External
+`darktable-cli` rendering was not available, so that compatibility check
+remains unrun.
+
+The JPEG cases require the exact `app/sample/stairs-to-mountain.jpg` fixture.
+The RAW case requires the exact calibrated `PC160631.ORF` (SHA-256
+`5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d`) and a
+RAW-configured `local.json`; the revised case covers two birds at normalized
+0.894, 0.397 and 0.824, 0.471, one combined preview and one GUI Apply producing
+exactly one DNG. Other RAWs and brush removal are not covered. The runner stages
+`build/ai-models/lama/`, `build/ai-models/mask-object-sam21-small/` and
+`build/_deps/onnxruntime/lib/libonnxruntime.so` into the isolated profile unless
+`DT_ORT_LIBRARY` explicitly selects another runtime. Missing models or runtime
+block the run rather than skipping AI assertions. The JPEG Apply case also
+stages pristine `generative-remove-stale.jpg` for its photo-switch check.
+
+The initial panel must contain no instruction paragraph. The shared Masks
+object-selection and brush icons must appear beside their visible labels, with
+decorative SVG accessibility state and the label positioned next to the icon.
+Real pointer hovers over **AI object** and **Remove selected spots** must expose distinct nonempty
+button titles: each explains its own workflow and explicitly says that the
+preview is not saved or that the photo and saved edits are unchanged.
+
+The case uses real pointer input to paint/select a normal Heal spot and choose
+**Remove selected spots**. It requires the actual `.lama-remove-preview` canvas
+to be opaque, nonblank and meaningfully different from the ordinary sharp
+canvas, then checks **Hide preview**. Across preview, hide and invalidation it
+requires the ordinary final render, spot/list geometry, History, engine edit
+requests and saved XMP to remain unchanged. A second LaMa request is
+interrupted by switching to the staged photo; its release is observed and the
+stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
+the bundled photo's foreground stone, requires a counted pending outline and no
+LaMa request, then chooses **Remove selected object** and verifies real
+SAM+LaMa preview pixels. **Hide preview** must retain the pending outline and
+enable **Remove selected object** to recreate the preview without another
+detection. It then changes spot selection to invalidate that preview and clear
+the pending outline without creating a mask or retouch edit, before disarming
+**AI object**. Full-window and preview-canvas
+screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
+
+The calibrated RAW case clicks two isolated birds through the real object
+picker. Each detection must increase the pending count without sending
+`lama_remove`. **Remove selected objects (2)** then sends exactly one combined
+request; region-specific mask and pixel checks cover both birds. One **Apply
+removal** must reuse that exact raster, report success and create exactly one
+`PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.
+The derivative must open automatically, clear the temporary preview, and pass
+nonblank interior-versus-local-ring RGB checks within the same strict 12-level
+limit at both birds in its final render.
+
+The separate `generative-remove-virtual-copy` case independently paints and
+selects a normal Heal spot, proves that it changes the render, and waits for its
+saved XMP before starting the virtual-copy checks. It completes a brush preview,
+uses the real **Photo > Create Virtual Copy** action, and requires the same path
+with different real imgids. It checks completed-preview isolation in both
+directions, applies a different real Exposure edit to the copy, and checks
+busy/armed/reset and stale-reply behavior during SAM detection, the explicit
+Remove action and in-flight LaMa AI. A fresh
+initial engine open may use `imgid=-1`; the exact copied path comes from that
+open request while the active filmstrip thumb supplies the real source imgid.
+
+For a reproduction on a newly authorized build, recheck disk/RAM/swap and use
+the authorized empty floating workspace-9 wrapper. The normal memory admission
+and runtime guards still apply; any directed disk-space approval does not lower
+them. Launch only after that authorization and a build-ready announcement:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove
+```
+
+Run the virtual-copy case separately, never in the same launch:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove-virtual-copy
+```
+
 The `pixel-mask-select`, `pixel-mask-subtract`, `pixel-mask-persist` (suite
 `pixel-masks`) and `pixel-mask-darktable` cases use the same model for AI masks
-stored as pixels. `--fixture fur` is a synthetic body with fine strands for the
-soft-edge check. For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
+stored as pixels. `pixel-mask-select` passed on the final R5 binary in solo run
+`2026-12-20T09-19-46.890Z_c4676f48_d47d0a65`: real initial and refined
+`ai_object` requests used `pixels: true`, the overlay centre/corner alpha was
+`[140,0]`, mask-anchored Exposure reached 1.0 at 100% opacity, a second object
+was added, and the preserved XMP/`.dtdata` contains both objects and two
+pixel-mask PNGs. The report has no errors, CSP violations, fixture change or
+resource stop. The separate `pixel-mask-persist` case was not executed;
+`pixel-mask-subtract` and `pixel-mask-darktable` also remain not yet run live.
+`--fixture fur` is a synthetic body with fine strands for the soft-edge check.
+For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
 beside a copy of the launch photo (`darktable-object.<ext>`) with
 `verify/gui/support/pixel-object-fixture.py` (an object without an Immage
-recipe, as darktable's own tool leaves it). All four are written but not yet
-run live; the engine half is `verify/pixel-masks.py`.
+recipe, as darktable's own tool leaves it). The engine half is
+`verify/pixel-masks.py`.
 
 The `batch-denoise` case uses a configured Bayer RAW and the installed model in
 `build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
@@ -167,8 +293,11 @@ none has been run live yet (`liveValidated: false`).
   tile columns (and a look tile if there is one) and checks the menu lies inside
   the panel and window. It creates "GUI Menu n" presets when the panel has fewer
   than four user presets, and deletes them at the end.
-- `ai-models-page`: checks the Faces, Select Subject and Eye state cards in
-  Preferences > General > AI models, opens the Faces card's Download (or Remove)
+- `ai-models-page`: checks the Faces, Select Subject, Generative removal and Eye
+  state cards in Preferences > General > AI models, including wrapped
+  title/license/size/status layout without overlap, clipping or overflow. It
+  checks Heal's Set up shortcut only for a missing LaMa model and its direct
+  navigation to the model card, opens the Faces card's Download (or Remove)
   dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.

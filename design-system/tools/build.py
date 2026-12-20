@@ -807,6 +807,16 @@ def about_prefs():
                     'Leaflet license</button><output></output></div>')
     )
 
+def ai_model_pref_card():
+    return ('<section class="pack-example" data-pack="lama">'
+        '<div class="pack-h"><div class="pack-t"><h5>Generative removal (LaMa)</h5>'
+        '<span class="pack-chip">Non-commercial</span><span class="pack-chip">208 MB</span></div>'
+        '<span class="pack-st" role="status">' + outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+        + '<span class="pack-st-text">Installed · verified</span></span></div>'
+        '<dl class="pack-dl"><dt>What it does</dt><dd>Fills a selected object or brushed area with surrounding content.</dd></dl>'
+        '<div class="pack-acts"><span class="pack-acts-grow"></span><button type="button" class="btn small">Remove</button></div></section>')
+
+
 def preferences():
     theme_icons = [
         ('Import theme', '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>'
@@ -839,7 +849,7 @@ def preferences():
                     'conic-gradient(#f33,#fd3,#3d5,#3cf,#36f,#c3f,#f33)')]),
                    'Mask overlay and heal brush.', 'a mask\'s overlay on the photo, and the heal brush\'s stroke as it is painted'))
     tabs = [
-        ('General', '', editing + workspace),
+        ('General', '', editing + workspace + '<h3>AI models</h3>' + ai_model_pref_card()),
         ('Performance', '', performance_prefs(include_gpu=True)),
         ('New Photos', copy_text('prefs.photos.lead'), new_photos_prefs()),
         ('Modules', pref_reveal_text('modules.lead'), module_prefs()),
@@ -906,8 +916,9 @@ sw2=''.join(f'<div class="ds-sw"><div class="chip" style="background:{h}"></div>
 CT=[('var(--text)','var(--panel)',4.5,'Body text on panel'),('var(--text-2)','var(--card)',4.5,'Labels on card'),('var(--text-3)','var(--card)',4.5,'Pref hint on card'),('var(--text-3)','var(--inset)',4.5,'Hint on inset'),('var(--on-accent)','var(--accent)',4.5,'Primary button'),('var(--track)','var(--card)',3,'Slider track (non-text)'),('var(--focus)','var(--inset)',3,'Field focus border'),('var(--error)','var(--inset)',4.5,'Danger button (--error)'),('var(--warn)','var(--card)',4.5,'Warn hint (--warn)'),('var(--success)','var(--card)',4.5,'Success hint (--success)')]
 ct=''.join(f'<tr data-contrast="{a}|{b}|{r}"><td><span class="sample" style="padding:2px 8px;border-radius:4px">Aa</span></td><td>{d}</td><td><code>{a}</code> on <code>{b}</code></td><td class="num ratio"></td><td class="num">{r}:1</td><td class="res"></td></tr>' for a,b,r,d in CT)
 C=[]
-C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers and Preferences.',[('Anatomy','Label; optional inline spinner.'),('Variants','default <code>.btn</code>, <code>.primary</code>, <code>.danger</code>, <code>.small</code>, <code>.small.on</code>'),('States','default, hover (<code>--hover</code>), focus (UA default ring today), disabled (opacity .45), loading'),('Copy','Verb first, Title Case ("Use Unique Name"); ellipsis only when another step follows ("Copy…").'),('A11y','7px×14px padding ≈ 32px tall. No explicit focus style (cleanup #3).'),('Source','styles.css:1066-1077, 1350, 2511')],
- [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel')],
+C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers and Preferences.',[('Anatomy','Label; optional inline icon or spinner.'),('Variants','default <code>.btn</code>, <code>.primary</code>, <code>.danger</code>, <code>.small</code>, <code>.small.on</code>, <code>.icon-label</code>'),('States','default, hover (<code>--hover</code>), focus (UA default ring today), disabled (opacity .45), loading'),('Copy','Verb first, Title Case ("Use Unique Name"); ellipsis only when another step follows ("Copy…").'),('A11y','7px×14px padding ≈ 32px tall. No explicit focus style (cleanup #3). Icon-label buttons keep the icon decorative and the visible label as the accessible name.'),('Source','styles.css:1066-1077, 1350, 2511')],
+ [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel'),
+  ex('Icon and label', '<button class="btn small icon-label"><span class="icon-label-icon" aria-hidden="true">'+outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')+'</span><span class="icon-label-text">AI object</span></button><button class="btn small icon-label"><span class="icon-label-icon" aria-hidden="true">'+outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')+'</span><span class="icon-label-text">Remove selected spots</span></button>',dcls='on-panel')],
  'One primary per footer, last on the right, after Cancel.','Two primaries, or a destructive action as the primary.'))
 C.append(comp('c-tool','Atom','Icon button (tool)','Icon-only actions in toolbars, panel heads and the right-hand rail.',[('Variants','<code>.tool</code> 28px, rail 34px, toolbar 24px wide, <code>.on</code>, <code>.reject.on</code>'),('States','hover, on, disabled (<code>--text-3</code>), focus (UA)'),('A11y','Needs <code>aria-label</code> paired with a <code>title</code> tooltip (the mouse over); toggles use <code>aria-pressed</code>. A disabled button keeps its <code>title</code>, which carries the reason. 24px toolbar width meets 2.5.8 minimum.'),('Source','styles.css:805-844, 1238-1240; icons.tsx')],
  [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop &amp; Geometry">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div><div class="toolbar" style="display:flex"><div class="tool-group view-tools"><button class="tool view on" aria-label="Stack RAW+JPEG pairs" title="Unstack RAW+JPEG pairs" data-toggle aria-pressed="true">{IC["stack-pairs"]}</button><span class="sep"></span><button class="tool view" aria-label="Before / after">{IC["before-after"]}</button></div></div>',dcls='on-panel')],
@@ -1215,7 +1226,7 @@ C.append(comp('c-graphs','Molecule','Histogram and point curve','Read tones (his
 C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, blocking the window.',[('Anatomy','<code>.modal-head h2</code>, <code>.modal-body</code>, <code>.modal-foot</code> (Cancel, then primary on the right).'),('Behavior','Focus moves in; Tab trapped; Esc and outside click cancel; focus returns to the opener.'),('Copy','Title says the action; body says the consequence; buttons repeat the verb ("Reset", not "OK").'),('A11y','Two implementations in the app; some div dialogs lack role=dialog and a trap (cleanup #4). New dialogs (Edit In, plan v2) use a 2px <code>--focus</code> ring with a 2px offset on footer buttons (<code>.modal .btn:focus-visible</code>).'),('Source','ResetPhotosDialog.tsx, RenameDialog.tsx:132-150, App.tsx:9058-9110; styles.css:1009-1065')],
  [ex('Reset Photos confirmation (inferred)','<div class="ds-frame short" style="background:var(--window)"><div style="padding:16px"><button class="btn" data-dialog="dlg1">Reset photo…</button></div><div class="modal-backdrop" id="dlg1" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg1t" aria-describedby="dlg1d"><div class="modal-head"><h2 id="dlg1t">Reset photo</h2></div><div class="modal-body"><p id="dlg1d">Reset edits on this photo? Its edit history will be discarded and it will return to unedited.</p><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label></div><div class="modal-foot"><button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn danger" data-close="ok">Reset</button></div></div></div></div>','stack')],
  'Default focus to the safe choice for destructive dialogs.','Use "OK"; name the action.'))
-C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx and ModulePrefs.tsx; styles.css:2462–2494, 2878–2882')],
+C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('AI models','Model-card titles, license and size chips, and status labels wrap onto separate rows instead of overlapping. Heal\'s Set up in Preferences action appears only while LaMa is missing and scrolls directly to its card.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx, ModulePrefs.tsx, ModelCard.tsx and aiModels.css; styles.css:2462–2494, 2878–2882')],
  [ex('Click or arrow through tabs',preferences(),'stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
@@ -1511,12 +1522,34 @@ def crop():
         + '<button class="btn small" data-crop-transform="reset">Reset</button>'
         + button('Cancel','Crop preview canceled.')+button('Done','Crop preview applied.')+'<output></output></div></div>')
 
+GEN_OBJECT_ICON = outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')
+GEN_BRUSH_ICON = outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')
+GEN_APPLY_ICON = outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+
+def icon_label(icon, label, title, disabled=False):
+    """HealPanel's icon-label button: a decorative icon beside its visible label."""
+    return (f'<button type="button" class="btn small icon-label" title="{title}"{" disabled" if disabled else ""}>'
+            f'<span class="icon-label-icon" aria-hidden="true">{icon}</span>'
+            f'<span class="icon-label-text">{label}</span></button>')
+
 def heal():
     return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
         + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)+sl('Opacity',0,100,100,100)
         + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
+        + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around each object to add it to the selection. Then choose Remove selected objects to preview their removal together. The preview is not saved.')
+        + icon_label(GEN_BRUSH_ICON,'Remove selected spots','Paint spots with the brush and select them, then choose this button to preview their removal. The preview is not saved.',disabled=True)
+        + '</div>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'Cancel AI object','Cancel object selection, clear the selected objects and return to the normal Heal brush.')
+        + icon_label(GEN_OBJECT_ICON,'Remove selected objects (2)','Preview the removal of all selected AI objects together. The preview is not saved.')
+        + icon_label(GEN_APPLY_ICON,'Apply removal','Create one new file beside the photo for the whole selection, with the removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
+        + '<button type="button" class="btn small">Hide preview</button>'
+        + '</div>'
+        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes one new file beside the photo for the whole selection (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
         + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
         + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
 
@@ -1584,7 +1617,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove accumulates counted AI-object outlines and previews their combined removal with the icon-label buttons, or previews selected brush spots. Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes one new file beside the photo for the whole selection with the complete edits kept, and the original is never modified.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

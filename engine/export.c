@@ -36,6 +36,17 @@ void export_merge_cancel(const gint64 job)
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
 }
 
+// Whether this job's Stop was pressed. Apply shares the same flag and lock
+// as every other export-thread merge; the lock is never held while replying,
+// inferring or doing file work.
+gboolean export_merge_is_canceled(const gint64 job)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  const gboolean stopped = job && _merge_canceled == job;
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  return stopped;
+}
+
 typedef struct _merge_progress_t
 {
   FILE *out;           // NULL for a merge from the main loop, which reports nothing
@@ -101,6 +112,12 @@ static _merge_progress_t _merge_progress(JsonObject *req, FILE *out, const char 
 // export pool jobs queued or running
 gint export_jobs = 0;
 
+// LaMa's idle sentinel is not a parser job and is deliberately not counted in
+// export_jobs. The watcher and export_run share these only as described in B6.
+static char _lama_release_job;
+static gint _lama_release_queued = 0;
+static gint _lama_watch_started = 0;
+
 // ------------------------------------------------------------ export
 
 // the output color spaces offered, as darktable's profile types
@@ -129,7 +146,8 @@ static GMutex _format_conf_lock;
 #ifdef HAVE_AI
 // darktable's AI provider setting, which loading a model reads
 // (backend_common.c): the upscale model and the main loop's AI masks and
-// denoise each set it before they load
+// denoise each set it before they load. LaMa is confined to its tagged export
+// owner and does not take this lock; see the B5 design note.
 GMutex export_ai_load_lock;
 
 #endif
@@ -2154,6 +2172,12 @@ static gboolean _sheet_step(gpointer ctx, const int done, const int total)
 
 void export_run(gpointer data, gpointer user_data)
 {
+  if(data == &_lama_release_job)
+  {
+    g_atomic_int_set(&_lama_release_queued, 0);
+    lama_remove_idle_release();
+    return;
+  }
   JsonParser *parser = data;
   FILE *out = user_data;
   JsonObject *req = json_node_get_object(json_parser_get_root(parser));
@@ -2170,6 +2194,64 @@ void export_run(gpointer data, gpointer user_data)
     session_hold_release(job);
   else if(!g_strcmp0(cmd, "hdr_merge"))
     ok = export_hdr_merge(req, b, out, &err);
+  else if(!g_strcmp0(cmd, "roundtrip_test"))
+  {
+    // the WP4 spike's round trip (roundtrip_test.c), yielded to the
+    // foreground like the photo a batch export takes before each one
+    engine_background_yield();
+    ok = roundtrip_test_run(req, b, &err);
+  }
+  else if(!g_strcmp0(cmd, "lama_apply_check"))
+  {
+    // Candidate availability only: no snapshot or hold. The library helper
+    // owns its import lock; this export-thread call adds no lock of its own.
+    engine_background_yield();
+    ok = lama_apply_check_run(req, b, &err);
+  }
+  else if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
+          || !g_strcmp0(cmd, "lama_apply"))
+  {
+    const gboolean apply = !g_strcmp0(cmd, "lama_apply");
+    const gboolean identity = !g_strcmp0(cmd, "lama_identity_check");
+    lama_remove_activity();
+    // Render the same job snapshot as an export, never the open session:
+    // _s belongs to the main loop. The hold was taken after flushing the
+    // open edit, so the mask and this render describe the same frame.
+    engine_background_yield();
+    const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+    library_refresh_changed(imgid);
+    const dt_imgid_t snap = session_hold_take(job, imgid);
+    if(dt_is_valid_imgid(snap))
+    {
+      // Apply inherits from this hold-time snapshot, never a newer live
+      // edit. Keep the real id separately for its current-hash/stale reply
+      // and for preview's native-orientation reduced DCT source decode.
+      json_object_set_int_member(req, "source_imgid", imgid);
+      json_object_set_int_member(req, "imgid", snap);
+      ok = identity ? lama_identity_check_run(req, b, &err)
+        : apply ? lama_apply_run(req, b, out, &err) : lama_remove_run(req, b, &err);
+    }
+    else
+    {
+      err = g_strdup("the removal was not asked for this photo");
+      ok = FALSE;
+    }
+    // The context stays cached for the next request (B6). Reclaim ordinary
+    // job buffers after independent snapshot cleanup, outside all locks; this
+    // helper never touches the main-loop session or its pixelpipes.
+    // dt_image_remove() clears only the 8-bit mip levels. The render has
+    // released its reader, so evict this snapshot's float buffers before
+    // removing the row; otherwise each ephemeral imgid retains a full mip.
+    if(dt_is_valid_imgid(snap))
+    {
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+      fprintf(stderr, "[engine] lama snapshot float cache evicted\n");
+      library_snapshot_remove(snap);
+    }
+    engine_trim_memory();
+    lama_remove_activity();
+  }
   // a sheet of photos (print.c): each is taken as its page comes to it
   else if(!g_strcmp0(cmd, "print") && json_object_has_member(req, "pages"))
   {
@@ -2238,6 +2320,27 @@ gboolean export_queue(JsonParser *parser)
   return queued;
 }
 
+// Queue LaMa's uncounted idle sentinel on its owner. This bypasses export_queue
+// deliberately: no parser, reply or export_jobs increment is involved (B6).
+gpointer export_lama_idle_watch(gpointer data)
+{
+  if(!g_atomic_int_compare_and_exchange(&_lama_watch_started, 0, 1)) return NULL;
+  for(;;)
+  {
+    g_usleep(5 * G_USEC_PER_SEC);
+    const gboolean due = lama_remove_idle_due();
+    eng_lock(&_export_pool_lock, ENG_LOCK_POOL);
+    const gboolean running = export_pool != NULL;
+    if(running && due && g_atomic_int_compare_and_exchange(&_lama_release_queued, 0, 1))
+    {
+      g_thread_pool_push(export_pool, &_lama_release_job, NULL);
+      fprintf(stderr, "[engine] lama idle sentinel queued\n");
+    }
+    eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
+    if(!running) return NULL;
+  }
+}
+
 // before darktable's caches go: the export under way finishes, those
 // waiting are dropped, and every snapshot left goes with its holds
 void export_wait(void)
@@ -2247,6 +2350,10 @@ void export_wait(void)
   export_pool = NULL;
   eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
   if(pool) g_thread_pool_free(pool, TRUE, TRUE);
+  // The pool drain waits for the active tagged owner and any idle sentinel.
+  // Defensive cleanup covers a sentinel dropped while waiting, plus the cached
+  // context that successful requests intentionally keep (B6).
+  lama_remove_cleanup();
   eng_lock(&session_hold_lock, ENG_LOCK_HOLD);
   g_clear_pointer(&session_holds, g_hash_table_destroy);
   eng_unlock(&session_hold_lock, ENG_LOCK_HOLD);

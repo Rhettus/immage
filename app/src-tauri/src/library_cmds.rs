@@ -1210,6 +1210,11 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
         listed.stalled.push(dir.to_path_buf());
         return;
     };
+    // A crash may have left only the exact hidden Apply reservation/temp
+    // names. Sweep those older than one hour from this already-bounded
+    // listing before the visible folder is assembled; never guess at visible
+    // derivative names or touch regular export temps.
+    crate::export_cmds::lama_remove_sweep_listing(dir, &entries);
     for e in entries {
         let name = e.name.to_string_lossy().to_lowercase();
         if name.starts_with('.') {

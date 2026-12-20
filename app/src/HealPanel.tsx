@@ -6,7 +6,8 @@
 // fill and blur spots and the settings each layer's spots share, which spots
 // show, and Visualize Spots
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
+import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
@@ -24,7 +25,10 @@ const swatch = (c: [number, number, number] | null | undefined) =>
 
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
-                            layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer }: {
+                            layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
+                            onGenerativeRemove, onGenerativeObjects, generativeBusy, generativePreview, modelInstalled,
+                            aiObjectArmed, aiObjectCount, aiBusy,
+                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -34,6 +38,20 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onActiveLayer: (layer: number) => void;
   onAddLayer: () => void;
   onRemoveLayer: (layer: number) => void;
+  onGenerativeRemove: () => void;
+  onGenerativeObjects: () => void;
+  generativeBusy: boolean;
+  generativePreview: boolean;
+  modelInstalled: boolean | null;
+  aiObjectArmed: boolean;
+  aiObjectCount: number;
+  aiBusy: boolean;
+  onAiObjectToggle: () => void;
+  onDismissGenerative: () => void;
+  onOpenModelPreferences: () => void;
+  onApply: () => void;                      // bakes the shown preview into a new derivative
+  canApply: boolean;                        // a valid preview's retained mask is still current
+  generativeApplying: boolean;              // the Apply job is on the engine's export thread
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
   onTool: (t: SpotTool) => void;
@@ -224,6 +242,53 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <button className="btn small" disabled={disabled || !spots.length} onClick={onClear}>
             {t("fields.heal.clearAll")}{spots.length ? ` (${spots.length})` : ""}</button>
         </div>
+      </section>
+      <section className="heal-generative" aria-busy={generativeBusy}
+               data-model-installed={modelInstalled === null ? "unknown" : String(modelInstalled)}>
+        <div className="heal-sub heal-generative-head">
+          <span>{t("fields.heal.generative.title")}</span>
+          {modelInstalled === false && (
+            <button type="button" className="btn small" disabled={disabled} onClick={onOpenModelPreferences}>
+              {t("fields.heal.generative.modelSetup")}
+            </button>
+          )}
+        </div>
+        <div className="heal-actions">
+          <button type="button" className={`btn small icon-label${aiObjectArmed ? " on" : ""}`}
+                  title={aiObjectArmed ? t("fields.heal.generative.cancelHint") : t("fields.heal.generative.objectHint")}
+                  disabled={disabled || generativeBusy || aiBusy} onClick={onAiObjectToggle}>
+            <span className="icon-label-icon" data-icon="object" aria-hidden="true">{TOOL_ICONS.object}</span>
+            <span className="icon-label-text">{aiObjectArmed ? t("fields.heal.generative.cancel") : t("fields.heal.generative.object")}</span>
+          </button>
+          <button type="button" className="btn small icon-label"
+                  title={t(aiObjectArmed ? "fields.heal.generative.objectsHint" : "fields.heal.generative.brushHint")}
+                  disabled={disabled || generativeBusy || aiBusy || (aiObjectArmed ? !aiObjectCount : !selection.length)}
+                  onClick={aiObjectArmed ? onGenerativeObjects : onGenerativeRemove}>
+            <span className="icon-label-icon" data-icon={aiObjectArmed ? "object" : "brush"} aria-hidden="true">
+              {aiObjectArmed ? TOOL_ICONS.object : TOOL_ICONS.brush}
+            </span>
+            <span className="icon-label-text">{aiObjectArmed
+              ? aiObjectCount > 0
+                ? t("fields.heal.generative.objects", { n: aiObjectCount, count: formatNumber(aiObjectCount) })
+                : t("fields.heal.generative.objects")
+              : t("fields.heal.generative.brush")}</span>
+          </button>
+          {generativePreview && (
+            <button type="button" className="btn small icon-label" title={t("fields.heal.generative.applyHint")}
+                    disabled={disabled || generativeBusy || !canApply} onClick={onApply}>
+              <span className="icon-label-icon" data-icon="apply" aria-hidden="true"><Check size={14} /></span>
+              <span className="icon-label-text">{t("fields.heal.generative.apply")}</span>
+            </button>
+          )}
+          {generativePreview && (
+            <button type="button" className="btn small" disabled={generativeBusy} onClick={onDismissGenerative}>
+              {t("fields.heal.generative.dismiss")}
+            </button>
+          )}
+        </div>
+        {generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.applying")}</p>}
+        {generativeBusy && !generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.busy")}</p>}
+        {generativePreview && <p className="note-plain" role="status">{t("fields.heal.generative.preview")}</p>}
       </section>
       {(fillTool || fills) && (
         <section>

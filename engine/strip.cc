@@ -786,7 +786,12 @@ void _lens_opcodes(Exiv2::ExifData &exif, const dt_image_t *src)
 }
 } // namespace
 
-gboolean denoised_metadata(const char *path, const int orientation, const dt_image_t *src)
+// stamp a generated file with the source orientation and its embedded lens
+// corrections, preserving the metadata the writer put there (the generated
+// DNG's calibration, layout and color tags). `xmp_key`/`xmp_value` add the
+// caller's provenance marker, NULL for none
+static gboolean _generated_metadata(const char *path, const int orientation, const dt_image_t *src,
+                                    const char *xmp_key, const char *xmp_value)
 {
   try
   {
@@ -801,13 +806,68 @@ gboolean denoised_metadata(const char *path, const int orientation, const dt_ima
     image->readMetadata();
     image->exifData()["Exif.Image.Orientation"] = _exif_orientation(orientation);
     _lens_opcodes(image->exifData(), src);
-    // Keep the source ISO, but prevent automatic denoise presets from
-    // processing pixels that the model has already denoised.
-    image->xmpData()["Xmp.darktable.neural_restore"] = "raw-denoise";
+    if(xmp_key) image->xmpData()[xmp_key] = xmp_value;
     image->writeMetadata();
     return TRUE;
   }
   catch(const std::exception &) { return FALSE; }
+}
+
+gboolean denoised_metadata(const char *path, const int orientation, const dt_image_t *src)
+{
+  // Keep the source ISO, but prevent automatic denoise presets from
+  // processing pixels that the model has already denoised.
+  return _generated_metadata(path, orientation, src, "Xmp.darktable.neural_restore", "raw-denoise");
+}
+
+// rendered_metadata() deliberately keeps a generated DNG's normalized camera
+// IDs so a camera-labelled rendered positive is not mistaken for that camera's
+// raw. A native CFA removal is different: it is the same camera's raw pixels,
+// and exiv2 needs the original Make/Model to decode maker-note lens names.
+// Restore just those two source tags, not the output's calibration or layout.
+static gboolean _generated_camera_ids(const char *path, const void *blob, const int size)
+{
+  if(!blob || size <= 0) return TRUE;
+  try
+  {
+    _lock lock;
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+    gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+    auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+    g_free(wide);
+#else
+    auto image = Exiv2::ImageFactory::open(path);
+#endif
+    image->readMetadata();
+    Exiv2::ExifData source;
+    Exiv2::ExifParser::decode(source, static_cast<const uint8_t *>(blob), size);
+    auto &dest = image->exifData();
+    for(const char *tag : { "Make", "Model" })
+    {
+      const Exiv2::ExifKey key((std::string("Exif.Image.") + tag).c_str());
+      auto source_datum = source.findKey(key);
+      if(source_datum == source.end()) continue;
+      auto old = dest.findKey(key);
+      if(old != dest.end()) dest.erase(old);
+      dest.add(key, &source_datum->value());
+    }
+    image->writeMetadata();
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
+// the generative removal Apply derivative (design rev 4, "RAW writer and
+// metadata sequence"): the same source orientation and embedded lens
+// opcodes as denoised_metadata, but no Xmp.darktable.neural_restore -- the
+// destination keeps the source's complete history, raw denoise included, so
+// nothing may mark its pixels as already denoised. a distinct Immage
+// provenance marker takes its place
+gboolean generative_remove_metadata(const char *path, const int orientation, const dt_image_t *src,
+                                    const void *blob, const int size)
+{
+  return _generated_metadata(path, orientation, src, "Xmp.immage.generativeRemove", "generative-remove")
+         && _generated_camera_ids(path, blob, size);
 }
 
 // XMP has no standard deletion value for GPS. Mark Immage sidecars as

@@ -440,22 +440,14 @@ static dt_imgid_t _real_version(const dt_imgid_t imgid);
 static GMutex _import_lock;
 
 // file the image under an in-memory film roll, the way darktable-mcp does;
-// importing reads an existing sidecar, so earlier edits come back
-dt_imgid_t library_import(const char *path)
+// importing reads an existing sidecar, so earlier edits come back.
+// the body of library_import() with _import_lock (rank 2) held
+static dt_imgid_t _import_locked(const char *path, drives_t *drive)
 {
-  // a drive already known to be stuck is not read: the import would wait on
-  // _import_lock behind its stuck read, and then join it (drives.c)
-  drives_t *drive = drives_of(path);
-  if(drives_held(drive))
-  {
-    fprintf(stderr, "[engine] %s not imported: drive %s is not answering\n", path, drives_mount(drive));
-    return NO_IMGID;
-  }
-  gchar *dir = g_path_get_dirname(path);
-  eng_lock(&_import_lock, ENG_LOCK_IMPORT);
   // from here, not before the lock: waiting on it is not the drive's time
   const int slot = drives_import_begin(drive);
   drives_test_stall(path);
+  gchar *dir = g_path_get_dirname(path);
   dt_film_t film;
   dt_film_init(&film); // holds a mutex; dt_film_new() does not set it up
   const dt_filmid_t filmid = dt_film_new(&film, dir);
@@ -498,8 +490,433 @@ dt_imgid_t library_import(const char *path)
     g_list_free(versions);
   }
   drives_import_end(slot);
+  return imgid;
+}
+
+dt_imgid_t library_import(const char *path)
+{
+  // a drive already known to be stuck is not read: the import would wait on
+  // _import_lock behind its stuck read, and then join it (drives.c)
+  drives_t *drive = drives_of(path);
+  if(drives_held(drive))
+  {
+    fprintf(stderr, "[engine] %s not imported: drive %s is not answering\n", path, drives_mount(drive));
+    return NO_IMGID;
+  }
+  eng_lock(&_import_lock, ENG_LOCK_IMPORT);
+  const dt_imgid_t imgid = _import_locked(path, drive);
   eng_unlock(&_import_lock, ENG_LOCK_IMPORT);
   return _real_version(imgid);
+}
+
+// ------------------------------------- generative removal Apply (design rev 4)
+// The library side of the Apply flow (notes/lama-apply-editable-design.md,
+// "Naming, import and unchanged history inheritance"): a generated
+// derivative is published beside its source and then imported and given the
+// source's history. darktable finds a file's image by its name alone
+// (image.c, dt_image_get_id()), so a row left behind by a deleted file of
+// the same name would be returned instead of importing the new file, and
+// the additive inheritance below would keep that row's old tags, ratings
+// and labels. these helpers fail clearly rather than return such a row.
+
+// a library row with `path`'s film folder and filename
+typedef struct _name_row_t
+{
+  dt_imgid_t id;
+  int version;
+} _name_row_t;
+
+// read-only lookup under the rank-2 import lock; no darktable image lock
+static GList *_name_rows(const char *dir, const char *base)
+{
+  GList *rows = NULL;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT i.id, i.version FROM main.images i"
+                              " JOIN main.film_rolls f ON i.film_id = f.id"
+                              " WHERE f.folder = ?1 AND i.filename = ?2",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, dir, -1, SQLITE_TRANSIENT);
+  DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, base, -1, SQLITE_TRANSIENT);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    _name_row_t *row = g_new(_name_row_t, 1);
+    row->id = sqlite3_column_int(stmt, 0);
+    row->version = sqlite3_column_int(stmt, 1);
+    rows = g_list_prepend(rows, row);
+  }
+  sqlite3_finalize(stmt);
+  return rows;
+}
+
+// the on-disk path a row names, with its duplicate suffix
+static void _name_row_path(const char *dir, const char *base, const int version, char *path, const size_t len)
+{
+  g_snprintf(path, len, "%s%s%s", dir, G_DIR_SEPARATOR_S, base);
+  dt_image_path_append_version_no_db(version, path, len);
+}
+
+// TRUE when a row with the same film folder and filename as `path` exists
+// whose file is absent: the name is reserved by a stale row and a candidate
+// must skip it. Call this while the target is still absent (before
+// publication); read-only database access under the rank-2 import lock, no
+// darktable image lock, no new rank
+gboolean library_generated_name_stale(const char *path, char **err)
+{
+  gchar *dir = g_path_get_dirname(path);
+  gchar *base = g_path_get_basename(path);
+  eng_lock(&_import_lock, ENG_LOCK_IMPORT);
+  GList *rows = _name_rows(dir, base);
+  gboolean stale = FALSE;
+  char rowpath[PATH_MAX] = { 0 };
+  dt_imgid_t rowid = NO_IMGID;
+  for(GList *l = rows; l && !stale; l = g_list_next(l))
+  {
+    const _name_row_t *row = l->data;
+    _name_row_path(dir, base, row->version, rowpath, sizeof(rowpath));
+    if(!g_file_test(rowpath, G_FILE_TEST_EXISTS))
+    {
+      stale = TRUE;
+      rowid = row->id;
+    }
+  }
+  if(stale)
+    *err = g_strdup_printf("a stale library row (image %d) names %s, which is absent;"
+                           " choose another removal target name", rowid, rowpath);
+  g_list_free_full(rows, g_free);
+  eng_unlock(&_import_lock, ENG_LOCK_IMPORT);
+  g_free(dir);
+  g_free(base);
+  return stale;
+}
+
+// import a file a generated derivative just published, with the existing
+// rank-2 import ownership (_import_lock, as library_import(); no new rank
+// and no outer lock). before importing, fails clearly when a row with the
+// same film folder and filename exists whose file is absent (stale) or
+// names another version's path, instead of letting dt_image_import return
+// that row; after importing, verifies the returned row is the newly
+// imported file -- it did not exist before this import, its version-aware
+// full path is `path` and the file is there -- before the caller inherits
+// onto it. a row that appeared between publication and import (a folder
+// scan's) is reported as a conflict rather than inherited onto; the caller
+// retries with the next name. NO_IMGID with a message in `err` on failure
+dt_imgid_t library_import_generated(const char *path, char **err)
+{
+  // a drive already known to be stuck is not read, as library_import()
+  drives_t *drive = drives_of(path);
+  if(drives_held(drive))
+  {
+    *err = g_strdup_printf("%s not imported: drive %s is not answering", path, drives_mount(drive));
+    return NO_IMGID;
+  }
+  gchar *dir = g_path_get_dirname(path);
+  gchar *base = g_path_get_basename(path);
+  eng_lock(&_import_lock, ENG_LOCK_IMPORT);
+  GList *rows = _name_rows(dir, base);
+  char rowpath[PATH_MAX] = { 0 };
+  gboolean conflict = FALSE;
+  for(GList *l = rows; l && !conflict; l = g_list_next(l))
+  {
+    const _name_row_t *row = l->data;
+    _name_row_path(dir, base, row->version, rowpath, sizeof(rowpath));
+    // the film folder is stored textually as dt_film_new() received it
+    // (film.c), the same dirname string derived here, so the comparison is
+    // exact for the clean absolute paths this flow passes; a lexical
+    // oddity fails loudly below rather than silently passing
+    const gboolean same = !g_strcmp0(rowpath, path);
+    if(!g_file_test(rowpath, G_FILE_TEST_EXISTS))
+    {
+      *err = g_strdup_printf("a stale library row (image %d) names %s, which is absent;"
+                             " refusing to import %s onto it", row->id, rowpath, path);
+      conflict = TRUE;
+    }
+    else if(!same)
+    {
+      *err = g_strdup_printf("a library row (image %d) already names %s;"
+                             " cannot import %s as a new file", row->id, rowpath, path);
+      conflict = TRUE;
+    }
+  }
+  dt_imgid_t imgid = NO_IMGID;
+  if(!conflict)
+  {
+    imgid = _import_locked(path, drive);
+    const dt_imgid_t real = _real_version(imgid);
+    if(dt_is_valid_imgid(real))
+    {
+      // the returned row must be the file just imported: new in this
+      // import, naming exactly `path`, with the file there
+      gboolean fresh = TRUE;
+      for(GList *l = rows; l; l = g_list_next(l))
+        if(((_name_row_t *)l->data)->id == real)
+        {
+          fresh = FALSE;
+          break;
+        }
+      char full[PATH_MAX] = { 0 };
+      gboolean from_cache = FALSE;
+      dt_image_full_path(real, full, sizeof(full), &from_cache);
+      dt_image_path_append_version(real, full, sizeof(full));
+      const gboolean mine = !g_strcmp0(full, path) && g_file_test(path, G_FILE_TEST_EXISTS);
+      if(!fresh)
+        *err = g_strdup_printf("importing %s returned image %d, which already existed"
+                               " (a folder scan may have imported it); not inheriting onto it",
+                               path, real);
+      else if(!mine)
+        *err = g_strdup_printf("importing %s returned image %d, which names %s;"
+                               " not inheriting onto it", path, real, full);
+      else
+        imgid = real;
+      if(*err) imgid = NO_IMGID;
+    }
+    else if(!*err)
+      *err = g_strdup_printf("cannot import %s", path);
+  }
+  g_list_free_full(rows, g_free);
+  eng_unlock(&_import_lock, ENG_LOCK_IMPORT);
+  g_free(dir);
+  g_free(base);
+  return imgid;
+}
+
+// History replacement clears DT_IMAGE_AUTO_PRESETS_APPLIED (history.c,
+// _remove_preset_flag). Without restoring the source's history-related flags
+// after the copy, the next open applies darktable's automatic presets a second
+// time and prepends their modules to the inherited history. Format flags such
+// as DT_IMAGE_RAW and DT_IMAGE_LDR deliberately do not travel: the derivative
+// has its own container and sensor layout.
+static gboolean _history_flags_copy(const dt_imgid_t src, const dt_imgid_t dst, char **err)
+{
+  const uint32_t mask = DT_IMAGE_AUTO_PRESETS_APPLIED | DT_IMAGE_NO_LEGACY_PRESETS
+                        | DT_IMAGE_FOREIGN_XMP_APPLIED;
+  const dt_image_t *source = dt_image_cache_get(src, 'r');
+  if(!source)
+  {
+    if(err) *err = g_strdup_printf("cannot read the history flags of image %d", src);
+    return FALSE;
+  }
+  const uint32_t flags = source->flags & mask;
+  dt_image_cache_read_release(source);
+
+  dt_image_t *dest = dt_image_cache_get(dst, 'w');
+  if(!dest)
+  {
+    if(err) *err = g_strdup_printf("cannot write the history flags of image %d", dst);
+    return FALSE;
+  }
+  dest->flags = (dest->flags & ~mask) | flags;
+  // The caller writes the real derivative's sidecar after every check passes;
+  // a snapshot has no sidecar of its own.
+  dt_image_cache_write_release(dest, DT_IMAGE_CACHE_RELAXED);
+  return TRUE;
+}
+
+// --------------------- checked inheritance of the complete unchanged history
+// library_inherit_generative_remove() gives a freshly imported generated
+// derivative the hold-time snapshot's complete edit, and verifies the raster
+// masks rather than assuming them (design rev 4, "Raster-mask inheritance is
+// checked, not assumed"). Lock order, as the design documents: this helper
+// takes NO engine lock and no manual darktable image lock. the history API
+// takes darktable's image-pair locks in ascending imgid order internally
+// (darktable.h, dt_lock_image_pair; history.c,
+// dt_history_copy_and_paste_on_image), the metadata APIs take their
+// individual image locks one at a time, and the direct read-only SQL and
+// sidecar reads below run on the export thread with no lock held, while the
+// job owns the snapshot's lifetime and the destination is not open for
+// editing until the final reply. all API locks are released before
+// library_write_sidecar().
+
+// TRUE when the two images' rows of `table` are identical in every one of
+// `columns`, in both directions, so every reference the rows carry
+// (op_params, points) is byte-identical -- SQLite compares blobs byte-wise.
+// the num column makes each row unique, so the set comparison is exact.
+// read-only; no darktable image lock (see the lock order above)
+static gboolean _rows_identical(const dt_imgid_t a, const dt_imgid_t b, const char *table,
+                                const char *columns, char **err)
+{
+  gchar *query = g_strdup_printf("SELECT COUNT(*) FROM (SELECT %s FROM main.%s WHERE imgid = ?1"
+                                 " EXCEPT SELECT %s FROM main.%s WHERE imgid = ?2)",
+                                 columns, table, columns, table);
+  gboolean identical = TRUE;
+  for(int direction = 0; direction < 2 && identical; direction++)
+  {
+    sqlite3_stmt *stmt;
+    DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), query, -1, &stmt, NULL);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, direction ? b : a);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, direction ? a : b);
+    if(sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) != 0)
+      identical = FALSE;
+    sqlite3_finalize(stmt);
+  }
+  g_free(query);
+  if(!identical)
+    *err = g_strdup_printf("the %s rows of image %d did not arrive unchanged at image %d", table, a, b);
+  return identical;
+}
+
+// read one raster entry back at both images with a ref that names only the
+// entry: the lookup uses the entry name alone (dtdata.c,
+// dt_dtdata_file_read_gray), and the name carries the SHA-1 of the PNG bytes,
+// which the reader validates. both must decode, with equal dimensions and
+// identical pixel bytes, so the destination provably holds the source's exact
+// raster. both NULL read cases fail loudly: missing or checksum mismatch
+// (dimensions 0) and out of memory (dimensions set). one entry at a time, so
+// memory stays bounded
+static gboolean _entry_identical(const dt_imgid_t src, const dt_imgid_t dst, const char *name, char **err)
+{
+  dt_dtdata_ref_t ref = { 0 };
+  g_strlcpy(ref.entry, name, sizeof(ref.entry));
+  int sw = 0, sh = 0, dw = 0, dh = 0;
+  float *smask = dt_dtdata_read_gray(src, &ref, &sw, &sh);
+  float *dmask = dt_dtdata_read_gray(dst, &ref, &dw, &dh);
+  gboolean ok = FALSE;
+  if(!smask)
+    *err = (sw || sh)
+      ? g_strdup_printf("raster mask entry '%s' of image %d is intact but there is no memory"
+                        " to decode it (%dx%d)", name, src, sw, sh)
+      : g_strdup_printf("raster mask entry '%s' could not be read at image %d"
+                        " (missing or checksum mismatch)", name, src);
+  else if(!dmask)
+    *err = (dw || dh)
+      ? g_strdup_printf("raster mask entry '%s' at image %d is intact but there is no memory"
+                        " to decode it (%dx%d)", name, dst, dw, dh)
+      : g_strdup_printf("raster mask entry '%s' could not be read at image %d"
+                        " (missing or checksum mismatch)", name, dst);
+  else if(sw != dw || sh != dh)
+    *err = g_strdup_printf("raster mask entry '%s' decoded as %dx%d at image %d but %dx%d at image %d",
+                           name, sw, sh, src, dw, dh, dst);
+  else if(memcmp(smask, dmask, (size_t)sw * (size_t)sh * sizeof(float)))
+    *err = g_strdup_printf("raster mask entry '%s' holds different pixels at image %d than at image %d",
+                           name, dst, src);
+  else
+    ok = TRUE;
+  dt_free_align(smask);
+  dt_free_align(dmask);
+  return ok;
+}
+
+// give the freshly imported generated derivative `dst` the hold-time
+// snapshot `src`'s complete edit: ratings, labels, GPS, metadata and tags as
+// _denoise_inherit() (ai.c) copies them, then the COMPLETE UNCHANGED history,
+// masks and iop order -- no DELETE, strip list or renumbering SQL anywhere in
+// this helper. the raster masks are checked, not assumed: the dtdata merge is
+// required before the history copy, the history and mask rows are compared
+// byte for byte (so every reference, including its claimed dimensions and
+// bit depth, is identical), and every source sidecar entry is read back at
+// both images with identical dimensions and pixels. the sidecar and history
+// hash are written only after every check passes. FALSE with a specific
+// message in `err` on any mismatch; the created file is kept for recovery but
+// never reported as a successful derivative
+gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_t dst, char **err)
+{
+  if(!dt_is_valid_imgid(src) || !dt_is_valid_imgid(dst) || src == dst)
+  {
+    *err = g_strdup("no valid source and destination to inherit onto");
+    return FALSE;
+  }
+  gboolean ok = FALSE;
+  GList *src_entries = NULL, *dst_entries = NULL;
+  gchar *msg = NULL;
+
+  // what the user gave the raw, given to the derivative too, as
+  // _denoise_inherit() (ai.c) does; these APIs take their own image locks
+  dt_ratings_apply_on_image(dst, dt_ratings_get(src), FALSE, FALSE, FALSE);
+  const int labels = dt_colorlabels_get_labels(src);
+  for(int c = 0; c < DT_COLORLABELS_LAST; c++)
+    if(labels & (1 << c)) dt_colorlabels_set_label(dst, c);
+  dt_image_geoloc_t geo = { NAN, NAN, NAN };
+  dt_image_get_location(src, &geo);
+  if(!isnan(geo.longitude) && !isnan(geo.latitude)) dt_image_set_location(dst, &geo, FALSE, FALSE);
+  GList *meta = dt_metadata_get_list_id(src);
+  if(meta)
+  {
+    GList *imgs = g_list_prepend(NULL, GINT_TO_POINTER(dst));
+    dt_metadata_set_list_id(imgs, meta, FALSE, FALSE);
+    g_list_free(imgs);
+    g_list_free_full(meta, g_free);
+  }
+  GList *tags = NULL;
+  if(dt_tag_get_attached(src, &tags, TRUE))
+  {
+    GList *imgs = g_list_prepend(NULL, GINT_TO_POINTER(dst));
+    for(GList *t = tags; t; t = g_list_next(t)) dt_tag_attach_images(((dt_tag_t *)t->data)->id, imgs, FALSE);
+    g_list_free(imgs);
+  }
+  dt_tag_free_result(&tags);
+
+  // the checked dtdata pre-merge, required BEFORE the history copy:
+  // dt_history_copy_and_paste_on_image() merges the raster entries itself
+  // but only logs a failure, so its result is required here. a missing
+  // source sidecar is success by contract (dtdata.c, dt_dtdata_file_merge)
+  if(!dt_dtdata_merge(src, dst))
+  {
+    msg = g_strdup_printf("raster masks of image %d could not be merged to image %d", src, dst);
+    goto done;
+  }
+
+  // the complete unchanged history, masks and iop order, verbatim
+  if(!dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, TRUE, FALSE))
+  {
+    msg = g_strdup_printf("the history of image %d could not be copied to image %d", src, dst);
+    goto done;
+  }
+  // history replacement cleared the destination's automatic-preset flag;
+  // restore the hold-time state before the sidecar is written
+  if(!_history_flags_copy(src, dst, &msg)) goto done;
+
+  // the history and mask rows must have travelled byte for byte, op_params
+  // and points included, so every raster reference is identical
+  if(!_rows_identical(src, dst, "history",
+                      "num, module, operation, op_params, enabled, blendop_params, blendop_version,"
+                      " multi_priority, multi_name, multi_name_hand_edited", &msg))
+    goto done;
+  if(!_rows_identical(src, dst, "masks_history",
+                      "num, formid, form, name, version, points, points_count, source", &msg))
+    goto done;
+
+  // the same set of raster entries at both, and every one of the source's
+  // entries reads back identically at the destination
+  src_entries = dt_dtdata_list_entries(src);
+  dst_entries = dt_dtdata_list_entries(dst);
+  if(g_list_length(src_entries) != g_list_length(dst_entries))
+  {
+    msg = g_strdup_printf("image %d has %u raster entries but image %d has %u after the copy",
+                          src, g_list_length(src_entries), dst, g_list_length(dst_entries));
+    goto done;
+  }
+  for(GList *l = src_entries; l; l = g_list_next(l))
+  {
+    if(!g_list_find_custom(dst_entries, l->data, (GCompareFunc)g_strcmp0))
+    {
+      msg = g_strdup_printf("raster mask entry '%s' of image %d is missing at image %d",
+                            (const char *)l->data, src, dst);
+      goto done;
+    }
+    if(!_entry_identical(src, dst, l->data, &msg))
+      goto done;
+  }
+
+  // every check passed: only now the history hash and the sidecar.
+  // library_write_sidecar() answers TRUE when the write FAILED (library.c,
+  // _write_sidecar_location), not when it succeeded
+  dt_history_hash_write_from_history(dst, DT_HISTORY_HASH_CURRENT);
+  if(library_write_sidecar(dst))
+  {
+    msg = g_strdup_printf("the sidecar of image %d could not be written after the inheritance", dst);
+    goto done;
+  }
+  ok = TRUE;
+
+done:
+  g_list_free_full(src_entries, g_free);
+  g_list_free_full(dst_entries, g_free);
+  if(!ok)
+    // the caller names the created path; this says what failed
+    *err = msg ? msg : g_strdup("the inheritance could not be verified");
+  else
+    g_free(msg);
+  return ok;
 }
 
 gboolean library_is_snapshot(const dt_imgid_t imgid)
@@ -542,6 +959,14 @@ dt_imgid_t library_snapshot(const dt_imgid_t imgid)
   const dt_imgid_t snap = dt_image_duplicate_with_version(imgid, _SNAPSHOT_VERSION + g_atomic_int_add(&made, 1));
   if(!dt_is_valid_imgid(snap)) return NO_IMGID;
   dt_history_copy_and_paste_on_image(imgid, snap, FALSE, NULL, TRUE, TRUE, FALSE);
+  // the copy above replaces the duplicate's history and clears its
+  // automatic-preset flag; the snapshot must retain the source's state so a
+  // generated derivative does not apply those presets again when reopened
+  if(!_history_flags_copy(imgid, snap, NULL))
+  {
+    library_snapshot_remove(snap);
+    return NO_IMGID;
+  }
   // duplicating raised the file's max_version to the snapshot's, which the
   // next virtual copy would be numbered after (image.c, dt_image_duplicate())
   sqlite3_stmt *stmt;
