@@ -177,6 +177,17 @@ pub enum PanoProjection {
     Perspective,
 }
 
+// the prototype removal's filled render: base64 RGB (row-major, 3 bytes a
+// pixel), its size and the engine's stats — the pano_preview pattern
+#[derive(Serialize, Deserialize, Type)]
+pub struct LamaRemoveReply {
+    pub rgb: String,
+    pub w: u32,
+    pub h: u32,
+    pub tiles: u32,
+    pub infer_ms: f64,
+}
+
 // what a print wrote: the engine's size and resolution (a sheet's pages and
 // photos), and the PDF's path when it went to one
 #[derive(Serialize, Deserialize, Type)]

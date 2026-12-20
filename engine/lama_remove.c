@@ -20,8 +20,10 @@
 /* lama_remove — WP2->production prototype engine command (spike branch).
  *
  * Request: {"cmd":"lama_remove","tag":N,"path":<image>,"max_edge":px,
- *           "rects":[[x,y,w,h],...],"out":<ppm path>}
- *   rects are normalized [0,1] against the render size; out is a PPM P6.
+ *           "rects":[[x,y,w,h],...],"out":<ppm path, optional>}
+ *   rects are normalized [0,1] against the render size; the reply carries
+ *   the filled render as base64 RGB plus w/h/tiles/infer_ms (the
+ *   pano_preview pattern); out additionally writes a PPM P6 for drivers.
  * Pipeline: import -> full-pipeline render (linear Rec.2020 float, the
  * _rt_render pattern from roundtrip_test.c) -> documented proxy transform
  * to display sRGB -> 512-tiles (stride 384, hanning blend) through the
@@ -281,7 +283,6 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   if(!path) { *err = g_strdup("no path given"); return FALSE; }
   const int max_edge = json_object_get_int_member_with_default(req, "max_edge", 768);
   const char *out = json_object_get_string_member_with_default(req, "out", NULL);
-  if(!out) { *err = g_strdup("no out path given"); return FALSE; }
 
   JsonArray *rects = json_object_get_array_member(req, "rects");
   if(!rects || json_array_get_length(rects) == 0)
@@ -429,7 +430,22 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
       srgb[k * 3 + c] = srgb[k * 3 + c] * (1.0f - a) + fill[k * 3 + c] * a;
   }
 
-  // PPM P6 out
+  // reply carries the filled render as base64 RGB (the pano_preview
+  // pattern), so the Rust layer needs no temp file; `out` additionally
+  // writes a PPM P6 when given (driver testing)
+  {
+    guchar *rgb = g_try_malloc((size_t)w * h * 3);
+    if(!rgb) { *err = g_strdup("out of memory"); goto done; }
+    for(size_t k = 0; k < (size_t)w * h; k++)
+      for(int c = 0; c < 3; c++)
+        rgb[k * 3 + c] = (guchar)(CLAMP(srgb[k * 3 + c], 0.0f, 1.0f) * 255.0f + 0.5f);
+    gchar *b64 = g_base64_encode(rgb, (gsize)w * h * 3);
+    g_free(rgb);
+    if(!b64) { *err = g_strdup("out of memory"); goto done; }
+    engine_add_string(b, "rgb", b64);
+    g_free(b64);
+  }
+  if(out)
   {
     FILE *f = g_fopen(out, "wb");
     if(!f) { *err = g_strdup_printf("could not write '%s'", out); goto done; }
@@ -441,6 +457,7 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
         fputc(v, f);
       }
     fclose(f);
+    engine_add_string(b, "out", out);
   }
 
   engine_add_int(b, "w", w);
@@ -448,7 +465,6 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   engine_add_int(b, "tiles", tiles_run);
   engine_add_double(b, "infer_ms", infer_ms);
   engine_add_double(b, "total_ms", (g_get_monotonic_time() - t0) / 1000.0);
-  engine_add_string(b, "out", out);
   ok = TRUE;
 
 done:

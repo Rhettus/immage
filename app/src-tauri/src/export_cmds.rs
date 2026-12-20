@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -185,6 +185,26 @@ pub(crate) async fn pano_preview(app: AppHandle, state: State<'_, AppState>, job
     .await
     .map_err(|e| e.to_string())??;
     serde_json::from_value(reply).map_err(|e| format!("pano_preview: unexpected reply: {e}"))
+}
+
+// AI object removal (spike prototype): the engine renders `path`, runs the
+// "lama" model over `rects` (normalized [x, y, w, h]) on its export thread
+// and replies with the filled render as base64 RGB (the pano_preview
+// pattern). Model delivery is the Preferences framework's job in
+// production; the spike registers "lama" via --models.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job: u64,
+                                 path: String, rects: Vec<[f64; 4]>, max_edge: Option<u32>)
+                                 -> Result<LamaRemoveReply, String> {
+    let t = state.tagged.clone();
+    let reply = tauri::async_runtime::spawn_blocking(move || {
+        merge(app, t, job, json!({ "cmd": "lama_remove", "path": path, "rects": rects,
+                                    "max_edge": max_edge.unwrap_or(768) }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    serde_json::from_value(reply).map_err(|e| format!("lama_remove: unexpected reply: {e}"))
 }
 
 // whether Panorama Merge can stitch: the engine built with OpenCV's
