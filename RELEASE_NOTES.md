@@ -12,6 +12,21 @@ Improvements
   through the arctic and athanor reflectance tables expose about 0.8 EV
   brighter, matching darktable's corrected midgray, and OpenCL rendering is
   more precise. Photos edited in this release need Immage 0.52 or later.
+- **Generative remove (experimental):** The Heal panel can preview an AI fill
+  for an object selected with **AI object** or for spots painted with the
+  brush. The icon buttons have tooltips, brushed removal uses the spots'
+  shapes and feather at full strength, and changing the spots, selection or
+  edit clears the preview. **Apply removal** creates a new file beside the
+  untouched original: a DNG for a uint16 Bayer RAW or a JPEG for a JPEG. The
+  new file keeps the original's complete edits, masks, EXIF orientation,
+  embedded color profile and other metadata editable. The optional LaMa model
+  is downloaded from Preferences only after license confirmation; Heal never
+  downloads it automatically. X-Trans, linear or 4-color sensors, monochrome
+  photos, RAW flat-field correction and non-JPEG formats such as TIFF and PNG
+  are refused clearly. Saturated
+  out-of-gamut colors and very bright highlights can shift hue or brightness
+  inside the filled area. If inheritance fails after creation, the error names
+  the new file and Immage keeps it for recovery.
 - **White Balance:** The eyedropper stays active for repeated picks, shows an
   approximate temperature beside the pointer, and uses a pipette pointer.
   Click the picker again, click outside the photo, or press Esc to stop.
@@ -198,16 +213,6 @@ Improvements
   edited by typing with Enter (on the slider or its readout). Curve points can
   be focused with Tab, moved with arrow keys (hold ⇧ for fine steps), and
   removed with Backspace or Delete.
-- **Generative remove (experimental):** The Heal panel can preview an AI fill
-  for an object selected with **AI object** or for spots painted with the
-  brush. The existing object-selection and brush icons sit beside the button
-  labels, and button tooltips explain both workflows. Brushed removal uses their
-  shapes and feather at full strength, and changing the spots, selection, or
-  photo edit clears the preview. The LaMa removal model must already be
-  installed; Preferences delivery is not yet included. The first AI object
-  removal may also download the object-detection model. This is a temporary
-  preview only: it does not change the photo, its spots, or saved edits.
-
 Bug fixes
 
 - **Find:** Rating, capture date, and RAW filters restored from the saved
@@ -246,6 +251,10 @@ Bug fixes
   when you move the spot to a detail layer.
 - **Heal and Clone:** Keep the original shape of imported spots when you
   edit another spot or change only opacity.
+- **Generative remove:** JPEG Apply now writes readable EXIF metadata and
+  preserves the source's orientation and embedded color profile. TIFF, PNG and
+  other unsupported formats report a clear format error instead of a misleading
+  JPEG decoding failure.
 - **AI Denoise:** The denoised DNG now carries over all edits from the RAW,
   including **Lens Corrections**, orientation flips, drawn masks, and recent
   adjustments such as Exposure. Before, lens corrections and flips were

@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use std::time::Duration;
+use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -102,15 +103,31 @@ pub(crate) async fn positive_export(state: State<'_, AppState>, plugins: State<'
 // a merge on the engine's export thread as the page's job `job`, its
 // progress emitted as "merge-progress" { job, done, total, stage, last }:
 // the photos read, then the merge's own stages, `last` the one past
-// stopping (main.c, _merge_report); merge_cancel stops it at its next step
+// stopping (main.c, _merge_report); merge_cancel stops it at its next step.
+// a created derivative's line also carries an optional path, imgid and
+// request generation, forwarded so the page can refresh the folder early
+// and drop a superseded run
 pub(crate) fn merge(app: AppHandle, t: engine::Tagged, job: u64, mut req: Value) -> Result<Value, String> {
     let tag = t.tag();
     req["job"] = json!(job);
     t.request_with_progress(tag, req, move |p| {
-        let _ = app.emit("merge-progress", json!({
-            "job": job, "done": p["done"], "total": p["total"], "stage": p["stage"], "last": p["last"],
-        }));
+        let _ = app.emit("merge-progress", merge_event(job, p));
     })
+}
+
+// the window event one progress line of job `job` becomes: its count and
+// stage, and the optional path, imgid and request generation a published
+// derivative carries (engine export.c)
+fn merge_event(job: u64, p: &Value) -> Value {
+    let mut event = json!({
+        "job": job, "done": p["done"], "total": p["total"], "stage": p["stage"], "last": p["last"],
+    });
+    for key in ["path", "imgid", "request"] {
+        if let Some(v) = p.get(key) {
+            event[key] = v.clone();
+        }
+    }
+    event
 }
 
 // stops the page's merge `job` at its next step. the line gets no reply;
@@ -226,6 +243,304 @@ pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job:
     }).await;
     let reply = result?;
     serde_json::from_value(reply).map_err(|e| format!("lama_remove: unexpected reply: {e}"))
+}
+
+// the most a file name may hold on the filesystems Immage writes to; a
+// longer target or sidecar name is refused clearly before any file work, so
+// it cannot fail later as an opaque OS error
+const MAX_FILE_NAME: usize = 255;
+
+// the first 16 hexadecimal characters of the SHA-256 of the absolute target
+// path, shared with the engine (engine files.c) so both sides name the same
+// reservation and temp for a target
+fn remove_hash(target: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(target.to_string_lossy().as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect::<String>()[..16].to_string()
+}
+
+// The exact hidden names a crash may leave beside a removal target. This
+// mirrors engine/files.c::_remove_sweep_name: 16 hexadecimal characters,
+// then either .reserve or -<job>.part with a nonempty job containing no dot
+// or slash. Regular export temps and visible targets never match.
+fn lama_remove_sweep_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(".immage-remove-") else { return false; };
+    if rest.len() < 16 || !rest.as_bytes()[..16].iter().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let suffix = &rest[16..];
+    if suffix == ".reserve" {
+        return true;
+    }
+    let Some(job) = suffix.strip_prefix('-').and_then(|s| s.strip_suffix(".part")) else {
+        return false;
+    };
+    !job.is_empty() && !job.contains(['.', '/'])
+}
+
+// Sweep only old hidden removal files from a listing already obtained under
+// the folder scan's deadline. Only matching entries need a metadata call;
+// directories, links, recent files and near-miss names are left alone.
+pub(crate) fn lama_remove_sweep_listing(dir: &Path, entries: &[crate::listing::Entry]) {
+    let now = std::time::SystemTime::now();
+    for entry in entries {
+        if entry.kind != crate::listing::Kind::File {
+            continue;
+        }
+        let name = entry.name.to_string_lossy();
+        if !lama_remove_sweep_name(&name) {
+            continue;
+        }
+        let path = dir.join(&entry.name);
+        let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+        if !metadata.is_file() {
+            continue;
+        }
+        let old = metadata.modified().ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age.as_secs() > 3600);
+        if old {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+// The same sweep before a new Apply reservation. The source folder has
+// already passed volumes::answering; the listing itself also has a deadline.
+fn lama_remove_sweep(dir: &Path) {
+    if let Some(entries) = crate::listing::list_within(dir, Duration::from_secs(10)) {
+        lama_remove_sweep_listing(dir, &entries);
+    }
+}
+
+// Whether a removal candidate name is already occupied. symlink_metadata
+// also sees a dangling symlink, which must reserve the name just like a
+// visible file. Unlike Path::exists(), it does not turn a permission or
+// share error into "the name is free".
+fn lama_remove_name_taken(path: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot check the removal target {}: {e}", path.display())),
+    }
+}
+
+// the derivative's target beside the source, its hidden reservation and this
+// job's temp: <stem>-removed.jpg for a JPEG source, <stem>-removed.dng
+// otherwise, then _1, _2, … A candidate is taken only when the visible
+// target, its exact <target>.xmp sidecar and the fixed-length hidden
+// reservation are all free; the reservation is created with create_new (one
+// per target, no job name), which itself excludes a concurrent Apply of the
+// same target. The visible target stays absent during the job, so a crash
+// cannot leave a zero-length image for a folder scan to import
+fn lama_remove_target(dir: &Path, stem: &str, ext: &str, job: u64) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    for n in 0u32.. {
+        let suffix = if n == 0 { String::new() } else { format!("_{n}") };
+        let name = format!("{stem}-removed{suffix}.{ext}");
+        let sidecar = format!("{name}.xmp");
+        if name.len() > MAX_FILE_NAME || sidecar.len() > MAX_FILE_NAME {
+            return Err(format!("the removal target's name is too long: {sidecar}"));
+        }
+        let target = dir.join(&name);
+        if lama_remove_name_taken(&target)? || lama_remove_name_taken(&dir.join(&sidecar))? {
+            continue;
+        }
+        let hash = remove_hash(&target);
+        let reservation = dir.join(format!(".immage-remove-{hash}.reserve"));
+        let temp = dir.join(format!(".immage-remove-{hash}-{job}.part"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&reservation) {
+            Ok(_) => return Ok((target, reservation, temp)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("cannot reserve the removal target {}: {e}", target.display())),
+        }
+    }
+    unreachable!("the candidate loop only leaves by returning or failing")
+}
+
+fn lama_remove_discard(candidate: &(PathBuf, PathBuf, PathBuf)) {
+    let _ = std::fs::remove_file(&candidate.1);
+    let _ = std::fs::remove_file(&candidate.2);
+}
+
+// Choose a target whose name is free both on disk and in the engine's
+// in-memory library. The tagged query runs on the export thread because the
+// stale-row check reads SQLite. Refused candidates keep their hidden
+// reservations until the next choice, which advances the suffix; every exit
+// removes all refused reservations and this job's unused temp names.
+async fn lama_remove_target_available(tagged: &crate::engine::Tagged, dir: &Path,
+                                      stem: &str, ext: &str, job: u64)
+                                      -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let sweep_dir = dir.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || lama_remove_sweep(&sweep_dir))
+        .await.map_err(|e| e.to_string())?;
+    let mut refused: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+    loop {
+        let candidate = {
+            let dir = dir.to_path_buf();
+            let stem = stem.to_string();
+            let ext = ext.to_string();
+            match tauri::async_runtime::spawn_blocking(move ||
+                lama_remove_target(&dir, &stem, &ext, job)).await {
+                Ok(Ok(candidate)) => candidate,
+                Ok(Err(e)) => {
+                    for old in &refused { lama_remove_discard(old); }
+                    return Err(e);
+                }
+                Err(e) => {
+                    for old in &refused { lama_remove_discard(old); }
+                    return Err(e.to_string());
+                }
+            }
+        };
+        let tagged = tagged.clone();
+        let target = candidate.0.clone();
+        let checked = tauri::async_runtime::spawn_blocking(move || {
+            let tag = tagged.tag();
+            tagged.request(tag, json!({ "cmd": "lama_apply_check", "target": target }))
+        }).await;
+        match checked {
+            Ok(Ok(reply)) => match reply["available"].as_bool() {
+                Some(true) => {
+                    for old in &refused { lama_remove_discard(old); }
+                    return Ok(candidate);
+                }
+                Some(false) => refused.push(candidate),
+                None => {
+                    lama_remove_discard(&candidate);
+                    for old in &refused { lama_remove_discard(old); }
+                    return Err("lama_apply_check: unexpected reply without available".into());
+                }
+            },
+            Ok(Err(e)) => {
+                lama_remove_discard(&candidate);
+                for old in &refused { lama_remove_discard(old); }
+                return Err(e);
+            }
+            Err(e) => {
+                lama_remove_discard(&candidate);
+                for old in &refused { lama_remove_discard(old); }
+                return Err(e.to_string());
+            }
+        }
+        if refused.len() >= 1024 {
+            for old in &refused { lama_remove_discard(old); }
+            return Err("cannot find a removal target after 1024 occupied names".into());
+        }
+    }
+}
+
+// JPEG sources keep their stored pixel grid in a new JPEG; every other
+// supported source becomes a DNG beside it.
+fn lama_remove_extension(source: &Path) -> &'static str {
+    match source.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) {
+        Some(e) if matches!(e.as_str(), "jpg" | "jpeg" | "jpe" | "jfif") => "jpg",
+        _ => "dng",
+    }
+}
+
+// Generative removal Apply: the preview's exact mask, rendered at full
+// resolution into a new derivative beside the source (<stem>-removed.jpg for
+// a JPEG, <stem>-removed.dng otherwise), which the engine writes to this
+// job's temp, publishes without replacing, imports and gives the source's
+// complete unchanged history. replies { path, original, image, stale,
+// snapshot_hash, current_hash }; `stale` and the two history hashes say
+// whether the photo was edited while the job ran. `request` is the page's
+// mask/edit generation, echoed in the progress lines so a superseded Apply
+// is dropped. The engine works on its export thread, so the photo is edited
+// meanwhile; merge_cancel stops it before publication. `path` is the
+// source's, used for the share guard and the target's folder; the engine
+// receives `imgid`, never an unguarded path
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lama_apply(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
+                               job: u64, imgid: i64, path: String, mask: LamaRemoveMask, request: u64)
+                               -> Result<LamaApplyReply, String> {
+    let source = Path::new(&path);
+    let dir = source.parent().map(Path::to_path_buf)
+        .ok_or_else(|| "the photo has no folder".to_string())?;
+    let stem = source.file_stem().ok_or_else(|| "the photo has no filename".to_string())?
+        .to_string_lossy().into_owned();
+    let ext = lama_remove_extension(source);
+    // A path on a share is touched only behind the volume deadline. This
+    // check is deliberately before export_hold, which flushes and snapshots.
+    let guard = dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::volumes::answering(&guard) { Ok(()) }
+        else { Err(format!("not-answering:{}", guard.display())) }
+    }).await.map_err(|e| e.to_string())??;
+
+    // the target, its hidden reservation and this job's temp, chosen and
+    // reserved before the hold. The tagged availability query also skips
+    // names reserved by stale in-memory library rows.
+    let (target, reservation, temp) = {
+        let tagged = state.tagged.clone();
+        lama_remove_target_available(&tagged, &dir, &stem, ext, job).await?
+    };
+
+    // Flush the live edit on the main loop and take its snapshot before the
+    // export thread starts. The same job key is used by merge and release.
+    if let Err(e) = state.request("lama_apply", json!({
+        "cmd": "export_hold", "job": job, "imgids": [imgid],
+    })) {
+        let _ = std::fs::remove_file(&reservation);
+        return Err(e);
+    }
+    // set by the engine's `created` progress line: the target was published,
+    // so a later failure keeps the file for recovery instead of cleaning it
+    let published = Arc::new(AtomicBool::new(false));
+    let t = state.tagged.clone();
+    let result = {
+        let app = app.clone();
+        let published = published.clone();
+        let (target, reservation, temp) = (target.clone(), reservation.clone(), temp.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let tag = t.tag();
+            t.request_with_progress(tag, json!({
+                "cmd": "lama_apply", "job": job, "imgid": imgid, "mask": mask,
+                "out": temp, "target": target, "reservation": reservation, "request": request,
+            }), move |p| {
+                let _ = app.emit("merge-progress", merge_event(job, p));
+                if p["stage"].as_str() == Some("created") {
+                    published.store(true, Ordering::SeqCst);
+                }
+            })
+        }).await.map_err(|e| e.to_string()).and_then(|r| r)
+    };
+    // the snapshot is released on every exit, as lama_remove does
+    let t = state.tagged.clone();
+    let tag = t.tag();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        t.request(tag, json!({ "cmd": "export_release", "job": job }))
+    }).await;
+    let mut reply = match result {
+        Ok(reply) => reply,
+        Err(e) => {
+            // Before publication the engine removed its temp; the reservation
+            // is this command's to remove. After it the derivative stays for
+            // recovery and the engine's error names the created path and the
+            // failed step, so it is passed on unchanged rather than claimed
+            // as a success or cleaned away
+            if !published.load(Ordering::SeqCst) {
+                let _ = std::fs::remove_file(&reservation);
+                let _ = std::fs::remove_file(&temp);
+            }
+            return Err(e);
+        }
+    };
+    let result_path = target.to_string_lossy().into_owned();
+    // Publication and inheritance have already succeeded at this point. A
+    // later bookkeeping/decoding failure must not be reported as though no
+    // file was created, or as a successful Apply with an Open action.
+    if let Err(e) = plugins.record(plugins::Return {
+        original: path.clone(), result: result_path.clone(), plugin: "generative-remove".into(), applied: true,
+    }) {
+        return Err(format!("created {result_path}, but its Edit In record could not be saved: {e}"));
+    }
+    reply["original"] = json!(path);
+    reply["path"] = json!(result_path);
+    serde_json::from_value(reply).map_err(|e| {
+        format!("created {result_path}, but the engine's completion reply was invalid: {e}")
+    })
 }
 
 // whether Panorama Merge can stitch: the engine built with OpenCV's
@@ -921,5 +1236,180 @@ mod tests {
     fn suggested_save_names_lose_separators() {
         assert_eq!(safe_file_name("a/b\\c:d"), "a_b_c_d");
         assert_eq!(safe_file_name(" ..x.json"), "x.json");
+    }
+
+    #[test]
+    fn the_removal_hash_is_the_shared_sha256_prefix() {
+        // SHA-256("abc"), the vector the engine's files.c shares
+        assert_eq!(remove_hash(Path::new("abc")), "ba7816bf8f01cfea");
+        assert_eq!(remove_hash(Path::new("abc")).len(), 16);
+        // a different target is a different reservation
+        assert_ne!(remove_hash(Path::new("/p/a-removed.dng")), remove_hash(Path::new("/p/b-removed.dng")));
+    }
+
+    #[test]
+    fn every_jpeg_name_keeps_a_jpeg_derivative() {
+        for name in ["a.jpg", "a.JPEG", "a.jpe", "a.jfif"] {
+            assert_eq!(lama_remove_extension(Path::new(name)), "jpg", "{name}");
+        }
+        for name in ["a.orf", "a.dng", "a.png", "a"] {
+            assert_eq!(lama_remove_extension(Path::new(name)), "dng", "{name}");
+        }
+    }
+
+    #[test]
+    fn the_removal_target_skips_taken_names_and_reserves_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // a JPEG source keeps its grid in a JPEG, any other source a DNG
+        let (target, reservation, temp) = lama_remove_target(dir, "IMG_1", "jpg", 7).unwrap();
+        assert_eq!(target, dir.join("IMG_1-removed.jpg"));
+        assert_eq!(temp.file_name().unwrap().to_string_lossy(),
+                   format!(".immage-remove-{}-7.part", remove_hash(&target)));
+        assert_eq!(reservation.file_name().unwrap().to_string_lossy(),
+                   format!(".immage-remove-{}.reserve", remove_hash(&target)));
+        assert!(reservation.exists(), "the reservation is created before the hold");
+        assert!(!target.exists(), "the visible target stays absent during the job");
+        assert_eq!(reservation.file_name().unwrap().to_string_lossy().len(),
+                   ".immage-remove-".len() + 16 + ".reserve".len(), "the reservation name is fixed-length");
+        std::fs::remove_file(&reservation).unwrap();
+
+        // a visible target, its exact sidecar and a hidden reservation each
+        // push the choice to the next number
+        std::fs::write(dir.join("IMG_1-removed.dng"), b"x").unwrap();
+        std::fs::write(dir.join("IMG_1-removed_1.dng.xmp"), b"x").unwrap();
+        let taken = dir.join("IMG_1-removed_2.dng");
+        std::fs::write(dir.join(format!(".immage-remove-{}.reserve", remove_hash(&taken))), b"x").unwrap();
+        let (target, reservation, _) = lama_remove_target(dir, "IMG_1", "dng", 7).unwrap();
+        assert_eq!(target, dir.join("IMG_1-removed_3.dng"));
+        assert!(reservation.exists());
+        // the reservation excludes a concurrent Apply of the same target:
+        // with the target still absent, the same candidate is not given twice
+        let again = lama_remove_target(dir, "IMG_1", "dng", 8);
+        assert_eq!(again.unwrap().0, dir.join("IMG_1-removed_4.dng"));
+        std::fs::remove_file(dir.join(format!(".immage-remove-{}.reserve", remove_hash(&taken)))).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removal_availability_advances_the_suffix_and_cleans_refused_reservations() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("engine");
+        // A real Tagged client and child protocol, with the base candidate
+        // refused as a stale library row and the next suffix available.
+        let script = r#"#!/bin/sh
+exec python3 -u -c '
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1]).with_name("requests")
+for line in sys.stdin:
+    req = json.loads(line)
+    with log.open("a") as f: f.write(json.dumps(req) + "\n")
+    cmd = req.get("cmd")
+    out = {"ok": True}
+    for key in ["rid", "tag"]:
+        if key in req: out[key] = req[key]
+    if cmd == "lama_apply_check":
+        available = not req["target"].endswith("IMG-removed.jpg")
+        out["available"] = available
+        if not available: out["reason"] = "stale library row"
+    print(json.dumps(out), flush=True)
+    if cmd == "quit": break
+' "$0"
+"#;
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = crate::engine::Engine::spawn(&bin, &tmp.path().join("runtime"),
+                                                  &tmp.path().join("models")).unwrap();
+        let tagged = engine.tagged();
+        let photos = tmp.path().join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+
+        let (target, reservation, temp) = tauri::async_runtime::block_on(
+            lama_remove_target_available(&tagged, &photos, "IMG", "jpg", 7)).unwrap();
+        assert_eq!(target, photos.join("IMG-removed_1.jpg"));
+        assert!(reservation.exists(), "the accepted candidate stays reserved for Apply");
+        assert!(!temp.exists());
+        let refused = photos.join(format!(".immage-remove-{}.reserve",
+                                          remove_hash(&photos.join("IMG-removed.jpg"))));
+        assert!(!refused.exists(), "the refused base reservation is removed after _1 is accepted");
+
+        let requests = std::fs::read_to_string(tmp.path().join("requests")).unwrap();
+        let targets: Vec<String> = requests.lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|req| req["cmd"] == "lama_apply_check")
+            .map(|req| req["target"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(targets, vec![photos.join("IMG-removed.jpg").to_string_lossy().into_owned(),
+                                 photos.join("IMG-removed_1.jpg").to_string_lossy().into_owned()]);
+        drop(engine);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_symlink_still_reserves_its_removal_target_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("missing", tmp.path().join("IMG-removed.dng")).unwrap();
+        let (target, reservation, _) = lama_remove_target(tmp.path(), "IMG", "dng", 7).unwrap();
+        assert_eq!(target, tmp.path().join("IMG-removed_1.dng"));
+        std::fs::remove_file(reservation).unwrap();
+    }
+
+    #[test]
+    fn removal_sweep_removes_only_old_exact_hidden_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(7200);
+        let names = [
+            ".immage-remove-ba7816bf8f01cfea.reserve",
+            ".immage-remove-ba7816bf8f01cfea-7.part",
+            ".immage-remove-0123456789abcdef.reserve",
+            ".immage-ba7816bf8f01cfea.part",
+            ".immage-remove-ba7816bf8f01cfe.reserve",
+            ".immage-remove-ba7816bf8f01cfea-a.b.part",
+            "photo-removed.dng",
+        ];
+        for name in names {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, b"x").unwrap();
+            if name != ".immage-remove-0123456789abcdef.reserve" {
+                std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+            }
+        }
+        let entries: Vec<_> = names.iter().map(|name| crate::listing::Entry {
+            name: std::ffi::OsString::from(name), kind: crate::listing::Kind::File, stamp: None,
+        }).collect();
+        lama_remove_sweep_listing(tmp.path(), &entries);
+        assert!(!tmp.path().join(names[0]).exists());
+        assert!(!tmp.path().join(names[1]).exists());
+        for name in &names[2..] {
+            assert!(tmp.path().join(name).exists(), "{name} must be kept");
+        }
+    }
+
+    #[test]
+    fn an_overlong_removal_target_is_refused_clearly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stem = "s".repeat(300);
+        let err = lama_remove_target(tmp.path(), &stem, "dng", 1).unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        // a stem that fits the target but not its exact .xmp sidecar
+        let stem = "s".repeat(240);
+        let err = lama_remove_target(tmp.path(), &stem, "dng", 1).unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+        // 239 fits both: <stem>-removed.dng is 251 bytes, its .xmp 255
+        assert!(lama_remove_target(tmp.path(), &"s".repeat(239), "dng", 1).is_ok());
+    }
+
+    #[test]
+    fn merge_progress_forwards_the_created_lines_optional_fields() {
+        let plain = merge_event(3, &json!({ "done": 1, "total": 2, "stage": "photos", "last": false }));
+        assert_eq!(plain, json!({ "job": 3, "done": 1, "total": 2, "stage": "photos", "last": false }));
+        let created = merge_event(3, &json!({ "done": 1, "total": 1, "stage": "created", "last": true,
+                                             "path": "/p/a-removed.dng", "imgid": 42, "request": 9 }));
+        assert_eq!(created["path"], json!("/p/a-removed.dng"));
+        assert_eq!(created["imgid"], json!(42));
+        assert_eq!(created["request"], json!(9));
+        assert_eq!(created["stage"], json!("created"));
     }
 }

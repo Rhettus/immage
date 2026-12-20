@@ -561,3 +561,12 @@ test('lama model availability errors are distinguished from other failures', () 
   assert(!S.isLamaModelUnavailable('not-answering:/share'));
   assert(!S.isLamaModelUnavailable('invalid lama_remove mask data'));
 });
+
+test('lamaApplyStale labels a derivative made from an earlier edit', () => {
+  assert.equal(S.lamaApplyStale({ stale: false, snapshot_hash: '123', current_hash: '123' }), false);
+  assert.equal(S.lamaApplyStale({ stale: true, snapshot_hash: '123', current_hash: '123' }), true,
+    'the engine saw the photo edited while the job ran');
+  assert.equal(S.lamaApplyStale({ stale: false, snapshot_hash: '123', current_hash: '124' }), true,
+    'the hold-time and current history hashes differ');
+  assert.equal(S.lamaApplyStale({ stale: false, snapshot_hash: '', current_hash: '' }), false);
+});

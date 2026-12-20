@@ -36,6 +36,17 @@ void export_merge_cancel(const gint64 job)
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
 }
 
+// Whether this job's Stop was pressed. Apply shares the same flag and lock
+// as every other export-thread merge; the lock is never held while replying,
+// inferring or doing file work.
+gboolean export_merge_is_canceled(const gint64 job)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  const gboolean stopped = job && _merge_canceled == job;
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  return stopped;
+}
+
 typedef struct _merge_progress_t
 {
   FILE *out;           // NULL for a merge from the main loop, which reports nothing
@@ -2190,8 +2201,18 @@ void export_run(gpointer data, gpointer user_data)
     engine_background_yield();
     ok = roundtrip_test_run(req, b, &err);
   }
-  else if(!g_strcmp0(cmd, "lama_remove"))
+  else if(!g_strcmp0(cmd, "lama_apply_check"))
   {
+    // Candidate availability only: no snapshot or hold. The library helper
+    // owns its import lock; this export-thread call adds no lock of its own.
+    engine_background_yield();
+    ok = lama_apply_check_run(req, b, &err);
+  }
+  else if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
+          || !g_strcmp0(cmd, "lama_apply"))
+  {
+    const gboolean apply = !g_strcmp0(cmd, "lama_apply");
+    const gboolean identity = !g_strcmp0(cmd, "lama_identity_check");
     lama_remove_activity();
     // Render the same job snapshot as an export, never the open session:
     // _s belongs to the main loop. The hold was taken after flushing the
@@ -2202,8 +2223,13 @@ void export_run(gpointer data, gpointer user_data)
     const dt_imgid_t snap = session_hold_take(job, imgid);
     if(dt_is_valid_imgid(snap))
     {
+      // Apply inherits from this hold-time snapshot, never a newer live
+      // edit. Keep the real id separately for its current-hash/stale reply
+      // and for preview's native-orientation reduced DCT source decode.
+      json_object_set_int_member(req, "source_imgid", imgid);
       json_object_set_int_member(req, "imgid", snap);
-      ok = lama_remove_run(req, b, &err);
+      ok = identity ? lama_identity_check_run(req, b, &err)
+        : apply ? lama_apply_run(req, b, out, &err) : lama_remove_run(req, b, &err);
     }
     else
     {

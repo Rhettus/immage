@@ -76,7 +76,7 @@ engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that libra
 is outside the engine's normal search path. The report records this selection.
 
 The `generative-remove` and `generative-remove-virtual-copy` cases cover the
-uncommitted Heal **Generative remove (preview)** spike in separate solo launches.
+uncommitted Heal **Generative remove** spike in separate solo launches.
 The split keeps earlier brush/SAM inferences from accumulating in the virtual-copy
 engine process and tripping the unchanged memory guards. The previous tooltip-only
 specification passed in run `2026-12-20T02-52-09.829Z_c4676f48_ecc131bc` on Linux

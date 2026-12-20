@@ -73,6 +73,18 @@ gboolean rendered_metadata(const char *path, const void *blob, int size, gboolea
 // source's own tags cannot follow into a DNG.
 gboolean denoised_metadata(const char *path, int orientation, const dt_image_t *src);
 
+// The generative removal Apply derivative (design rev 4): the same source
+// orientation stamp and embedded lens opcodes as denoised_metadata, but
+// WITHOUT Xmp.darktable.neural_restore -- the destination keeps the source's
+// complete history, raw denoise included. A distinct Immage provenance
+// marker (Xmp.immage.generativeRemove) is written instead. Call it after
+// rendered_metadata(), which preserves the generated DNG's calibration,
+// layout and color tags. The source EXIF blob restores its original Make and
+// Model so maker-note lens names still decode; this is only for native CFA
+// output, never a camera-labelled rendered positive.
+gboolean generative_remove_metadata(const char *path, int orientation, const dt_image_t *src,
+                                    const void *blob, int size);
+
 // Stamp a source orientation on a generated DNG while preserving its metadata.
 gboolean dng_orientation_metadata(const char *path, int orientation);
 

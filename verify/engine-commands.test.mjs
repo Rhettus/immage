@@ -175,10 +175,12 @@ test('LaMa cached ownership and idle sentinel preserve counter and session invar
     'wrapper diagnostics must not write to the stdout protocol');
 
   const exportSource = read('engine/export.c');
-  const start = exportSource.indexOf('else if(!g_strcmp0(cmd, "lama_remove"))');
-  assert.ok(start >= 0, 'tagged LaMa export branch exists');
+  const start = exportSource.indexOf('else if(!g_strcmp0(cmd, "lama_remove")');
+  assert.ok(start >= 0, 'tagged LaMa preview/identity/Apply export branch exists');
   const end = exportSource.indexOf('\n  }', start);
   const branch = exportSource.slice(start, end);
+  assert.match(branch, /lama_identity_check_run\(req, b, &err\)/,
+    'identity probe uses the same hold-time export owner');
   assert.doesNotMatch(branch, /lama_remove_cleanup\(\);/,
     'successful and failed requests must not destroy the cached context');
   const snapshot = branch.indexOf('library_snapshot_remove(snap);');
@@ -225,8 +227,8 @@ test('LaMa cached ownership and idle sentinel preserve counter and session invar
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend", FALSE\)/);
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend_full", FALSE\)/,
     'R4 disk-orphan validation relies on both disk backends being disabled');
-  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\)\) lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
-    'reader activity follows successful tagged LaMa queueing only');
+  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\) \|\| !g_strcmp0\(cmd, "lama_apply"\)\) lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
+    'reader activity follows successful tagged LaMa preview/Apply queueing only');
   assert.match(main, /g_thread_new\("lama idle", export_lama_idle_watch, NULL\)/);
   const helper = main.match(/void engine_trim_memory\(void\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(helper, 'platform memory trim helper exists');

@@ -49,17 +49,18 @@ linked to the spot.
 ## Preview generative removal (experimental)
 
 Preview an AI fill for an object or a brushed area without changing the
-photo's saved edit. The LaMa removal model must already be installed; it is not
-yet available to download through Preferences. The first AI object removal may
-also download the object-detection model. If the removal model is unavailable,
-Immage reports that nothing was removed. The existing object-selection and
-brush icons appear beside **AI object** and **Remove selected spots**. Hover
-over either button to see how that option works and to confirm that the preview
-is not saved.
+photo's saved edit. Install the optional **Generative removal (LaMa)** model
+first in **Preferences › General › AI models**. Read its license and select
+**Agree and download** only if you accept the non-commercial research and
+educational terms. Heal never downloads this model automatically. The first AI
+object removal may also download the object-detection model. If the removal
+model is unavailable, Immage reports that nothing was removed. The existing
+object-selection and brush icons appear beside **AI object** and **Remove
+selected spots**. Hover over either button to see how that option works.
 
 ### Remove an object with AI
 
-1. Open **Heal** and find **Generative remove (preview)** in the panel.
+1. Open **Heal** and find **Generative remove** in the panel.
 2. Choose **AI object**.
 3. Click the object, or drag a box around it. Immage finds the object and
    shows the filled preview on the photo.
@@ -70,15 +71,42 @@ is not saved.
 
 1. Paint one or more spots with the normal Heal brush and select them under
    **Select spots**.
-2. Choose **Remove selected spots** in **Generative remove (preview)**.
+2. Choose **Remove selected spots** in **Generative remove**.
 3. Inspect the preview, then choose **Hide preview** when you are done.
 
-This is a preview only. It does not change the photo, its spots, its sidecar,
-or a later export. There is currently no **Apply** action, and the preview's
-color and fill quality can differ from the editor's normal display render.
-Brushed removal uses the spots' shapes and feather at full strength; their
-**Opacity** setting applies to normal Heal, not to this preview. Changing the
-spots, their selection, or the photo's edit clears the preview.
+The preview does not change the photo, its spots, its sidecar, or a later
+export. Its color and fill quality can differ from the editor's normal display
+render. Brushed removal uses the spots' shapes and feather at full strength;
+their **Opacity** setting applies to normal Heal, not to this preview. Changing
+the spots, their selection, or the photo's edit clears the preview.
+
+The model works in a limited color range. Saturated out-of-gamut colors and
+very bright specular highlights can be clamped, shifting hue or brightness in
+the filled area. This color clamp is confined to the masked fill.
+
+### Apply the removal to a new file
+
+1. Create the preview with **AI object** or **Remove selected spots**.
+2. Choose **Apply removal** and wait for the job to finish.
+3. Find the new file beside the original. A RAW photo produces
+   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. A name suffix is
+   added when that file already exists.
+4. Open the new file to continue editing. Its pixels contain the removal, and
+   the original's complete edits, masks and metadata are copied so they remain
+   editable. The original file is never modified.
+
+RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
+4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
+are not supported. Apply also refuses RAW photos using **Flat field
+correction**, rather than risking an incorrect fill. Immage reports the
+unsupported format or edit before creating a file. JPEG output preserves the
+embedded color profile and EXIF orientation.
+
+If copying the edits or masks fails after the new file is created, the error
+names that file and the failed step. Immage keeps the file for recovery and
+does not claim that Apply succeeded. If the photo is edited while Apply runs,
+Immage labels the new file as made from the earlier edit and does not open it
+over the newer photo.
 
 ## Heal, clone, fill or blur
 

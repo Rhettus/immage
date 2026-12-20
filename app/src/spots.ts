@@ -67,6 +67,14 @@ export function isLamaModelUnavailable(error: unknown): boolean {
   return code.includes("lama model not found") || code.includes("AI environment unavailable");
 }
 
+// whether an Apply's derivative was made from an earlier edit: the engine's
+// stale flag, or the hold-time and current history hashes differing. The page
+// labels such a derivative as created from the earlier edit and does not open
+// it over a newer one
+export function lamaApplyStale(reply: { stale: boolean; snapshot_hash: string; current_hash: string }): boolean {
+  return reply.stale || reply.snapshot_hash !== reply.current_hash;
+}
+
 // Convert the Heal brush's shown-image spots to the existing mask shapes.
 // Both ellipse radii and brush size are fractions of the image width in
 // masks.ts, so a circle keeps rx == ry == r; its normalized y extent is

@@ -6,7 +6,7 @@
 // fill and blur spots and the settings each layer's spots share, which spots
 // show, and Visualize Spots
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
 import type { Control } from "./manifest";
@@ -27,7 +27,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
                             onGenerativeRemove, generativeBusy, generativePreview, aiObjectArmed, aiBusy,
-                            onAiObjectToggle, onDismissGenerative }: {
+                            onAiObjectToggle, onDismissGenerative, onApply, canApply, generativeApplying }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -44,6 +44,9 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   aiBusy: boolean;
   onAiObjectToggle: () => void;
   onDismissGenerative: () => void;
+  onApply: () => void;                      // bakes the shown preview into a new derivative
+  canApply: boolean;                        // a valid preview's retained mask is still current
+  generativeApplying: boolean;              // the Apply job is on the engine's export thread
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
   onTool: (t: SpotTool) => void;
@@ -251,12 +254,20 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             <span className="icon-label-text">{t("fields.heal.generative.brush")}</span>
           </button>
           {generativePreview && (
+            <button type="button" className="btn small icon-label" title={t("fields.heal.generative.applyHint")}
+                    disabled={disabled || generativeBusy || !canApply} onClick={onApply}>
+              <span className="icon-label-icon" data-icon="apply" aria-hidden="true"><Check size={14} /></span>
+              <span className="icon-label-text">{t("fields.heal.generative.apply")}</span>
+            </button>
+          )}
+          {generativePreview && (
             <button type="button" className="btn small" disabled={generativeBusy} onClick={onDismissGenerative}>
               {t("fields.heal.generative.dismiss")}
             </button>
           )}
         </div>
-        {generativeBusy && <p className="note-plain" role="status">{t("fields.heal.generative.busy")}</p>}
+        {generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.applying")}</p>}
+        {generativeBusy && !generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.busy")}</p>}
         {generativePreview && <p className="note-plain" role="status">{t("fields.heal.generative.preview")}</p>}
       </section>
       {(fillTool || fills) && (

@@ -166,11 +166,14 @@ downloading from that repository the script does nothing and can be removed.
 ## AI models
 
 AI masks need their ONNX models in `build/ai-models/` (for development)
-or the app's data folder, and the engine started with `--models <dir>`;
-the app downloads each model on first use. Select Object uses darktable's
-own model from [darktable-ai](https://github.com/darktable-org/darktable-ai);
+or the app's data folder, and the engine started with `--models <dir>`.
+Except for LaMa, the app downloads each model on first use. Select Object
+uses darktable's own model from [darktable-ai](https://github.com/darktable-org/darktable-ai);
 Select Subject and Background use BiRefNet, Select Sky, People and Landscape
-use SegFormer, and Depth Range uses Depth Anything V2.
+use SegFormer, and Depth Range uses Depth Anything V2. Generative removal
+uses the pinned `lama` package (`lama/config.json` and `lama/model.onnx`),
+which is downloaded only after explicit license confirmation in Preferences;
+Heal never downloads it automatically.
 
 ## CI and packaging
 

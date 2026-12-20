@@ -179,7 +179,7 @@ pub enum PanoProjection {
 
 // a shown-image, row-major 8-bit gray mask for the prototype removal. The
 // page rasterizes AI object outlines or brush spots in normalized coordinates.
-#[derive(Serialize, Deserialize, Type)]
+#[derive(Clone, Serialize, Deserialize, Type)]
 pub struct LamaRemoveMask {
     pub gray: String,
     pub width: u32,
@@ -195,6 +195,22 @@ pub struct LamaRemoveReply {
     pub h: u32,
     pub tiles: u32,
     pub infer_ms: f64,
+}
+
+// a generative removal Apply's derivative: the new file the engine wrote
+// beside the source, the library row it imported it as, and whether the
+// photo was edited while the job ran. `stale`, or the hold-time and current
+// history hashes differing, means the derivative was made from the earlier
+// edit; the page labels it so and does not open it over a newer one
+#[derive(Serialize, Deserialize, Type)]
+pub struct LamaApplyReply {
+    pub path: String,
+    pub original: String,
+    pub image: LibraryImage,
+    pub stale: bool,
+    // the history hashes as the engine prints them (decimal strings)
+    pub snapshot_hash: String,
+    pub current_hash: String,
 }
 
 // what a print wrote: the engine's size and resolution (a sheet's pages and

@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * WP3 spike: PatchMatch NNF computer, faithful port of RapidRAW's
- * lama_patch_match (src-tauri/src/ai/lama.rs, AGPL-3.0, CyberTimon/RapidRAW).
- * Used to compare plain LaMa fill vs RapidRAW-style LaMa+detail-transfer.
+ * WP3 spike: PatchMatch NNF computer, adapted from an AGPL-3.0
+ * lama_patch_match implementation (src-tauri/src/ai/lama.rs).
+ * Used to compare plain LaMa fill with LaMa+detail-transfer.
  *
  * Reads raw f32 HWC target (LaMa fill) + source (downscaled input) and a
  * bool hole mask at inference scale; writes the NNF as int32 pairs
- * (su, sv) per pixel, (-1,-1) where no match. bias = 0 as in RapidRAW.
+ * (su, sv) per pixel, (-1,-1) where no match. bias = 0 as in the reference
+ * algorithm.
  *
  * usage: patchmatch --target t.f32 --source s.f32 --hole m.f32 --w W --h H
  *                   --out nnf.f32
@@ -82,7 +83,8 @@ int main(int argc, char **argv)
   float *hole = read_f32(mp, npix);
 
   /* is_target = hole dilated 1; is_source = outside hole dilated R+2 and
-     away from edges by R (RapidRAW: dilate_mask(hole,1) / dilate_mask(hole,R+2)) */
+     away from edges by R (the reference dilate_mask(hole,1) /
+     dilate_mask(hole,R+2)) */
   uint8_t *is_target = calloc(npix, 1), *blocked = calloc(npix, 1), *is_source = calloc(npix, 1);
   for(int y = 0; y < h; y++) for(int x = 0; x < w; x++)
   {

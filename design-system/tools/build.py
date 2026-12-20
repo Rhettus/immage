@@ -1512,12 +1512,30 @@ def crop():
         + '<button class="btn small" data-crop-transform="reset">Reset</button>'
         + button('Cancel','Crop preview canceled.')+button('Done','Crop preview applied.')+'<output></output></div></div>')
 
+GEN_OBJECT_ICON = outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')
+GEN_BRUSH_ICON = outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')
+GEN_APPLY_ICON = outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+
+def icon_label(icon, label, title, disabled=False):
+    """HealPanel's icon-label button: a decorative icon beside its visible label."""
+    return (f'<button type="button" class="btn small icon-label" title="{title}"{" disabled" if disabled else ""}>'
+            f'<span class="icon-label-icon" aria-hidden="true">{icon}</span>'
+            f'<span class="icon-label-text">{label}</span></button>')
+
 def heal():
     return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
         + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)+sl('Opacity',0,100,100,100)
         + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
+        + '<h4>Generative remove</h4>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around an object to preview its removal. The preview is not saved.')
+        + icon_label(GEN_BRUSH_ICON,'Remove selected spots','Paint spots with the brush and select them, then choose this button to preview their removal. The preview is not saved.',disabled=True)
+        + icon_label(GEN_APPLY_ICON,'Apply removal','Create a new file beside the photo with this removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
+        + '<button type="button" class="btn small">Hide preview</button>'
+        + '</div>'
+        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes a new file beside the photo (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
         + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
         + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
 
@@ -1585,7 +1603,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove previews an AI removal with the icon-label buttons; Apply removal writes it to a new file beside the photo with the complete edits kept, and the original is never modified.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

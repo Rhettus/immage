@@ -15,14 +15,16 @@ import { sizeLabel, uiFmt } from "./aiPacks";
 import { t } from "./i18n";
 
 export const SUBJECT_MODEL = "mask-subject-birefnet-lite";
+export const LAMA_MODEL = "lama";
 
 type Phase = "idle" | "confirm" | "downloading" | "removing";
 
 // which model a card is for: its text keys (`aimodels.<kind>.*`), the size before it is known, and its original repository
-export type Kind = "subject" | "eyes";
-const KINDS: Record<Kind, { size: number; repo: string; licence: string }> = {
+export type Kind = "subject" | "eyes" | "lama";
+const KINDS: Record<Kind, { size: number; repo: string; licence?: string; licenceKey?: string }> = {
   subject: { size: 224_005_088, repo: "https://github.com/ZhengPeng7/BiRefNet", licence: "MIT" },
   eyes: { size: 494_000, repo: "https://github.com/PINTO0309/OCEC", licence: "MIT" },
+  lama: { size: 208_044_816, repo: "https://github.com/advimman/lama", licenceKey: "aimodels.lama.chip" },
 };
 
 export function SubjectModelCard({ kind = "subject", detector = true, status, phase, error, license, onDownload, onConfirm, onCancel, onRemove }: {
@@ -44,6 +46,9 @@ export function SubjectModelCard({ kind = "subject", detector = true, status, ph
     license?.().then(setText, () => setFailed(true));
   };
   const size = sizeLabel(installed ? status!.bytes : (status?.download_bytes || KINDS[kind].size), uiFmt);
+  const licence = KINDS[kind].licenceKey ? t(KINDS[kind].licenceKey!) : KINDS[kind].licence!;
+  const licenceTitle = kind === "lama" ? t("aimodels.lama.licence")
+    : t(kind === "eyes" ? "aimodels.eyes.licence" : "aimodels.licence", { name: licence });
   const downloading = phase === "downloading";
   const pill = downloading ? { kind: "prog", icon: "spinner" as const, text: t(`aimodels.${kind}.downloading`) }
     : installed ? { kind: "ok", icon: "check" as const, text: t("aimodels.st.installed") }
@@ -58,7 +63,7 @@ export function SubjectModelCard({ kind = "subject", detector = true, status, ph
       <div className="pack-h">
         <div className="pack-t">
           <h5>{t(`aimodels.${kind}.name`)}</h5>
-          <a className="pack-chip pack-chip-link" href={KINDS[kind].repo} onClick={(e) => { e.preventDefault(); void openUrl(KINDS[kind].repo); }} title={t(kind === "eyes" ? "aimodels.eyes.licence" : "aimodels.licence", { name: KINDS[kind].licence })}>{KINDS[kind].licence}</a>
+          <a className="pack-chip pack-chip-link" href={KINDS[kind].repo} onClick={(e) => { e.preventDefault(); void openUrl(KINDS[kind].repo); }} title={licenceTitle}>{licence}</a>
           <span className="pack-chip">{size}</span>
         </div>
         <span className={`pack-st ${pill.kind}`} role="status"><PillIconSvg icon={pill.icon} /><span className="pack-st-text">{pill.text}</span></span>
@@ -68,7 +73,7 @@ export function SubjectModelCard({ kind = "subject", detector = true, status, ph
         <dt>{t("aimodels.usedFor")}</dt><dd>{t(`aimodels.${kind}.usedFor`)}</dd>
         <dt>{t("aimodels.whatHappens")}</dt><dd className="quiet">{t(`aimodels.${kind}.photos`)}</dd>
         {license && <><dt>{t("aimodels.consent.license")}</dt>
-          <dd>{KINDS[kind].licence} <button type="button" className="pack-link" onClick={readLicense} aria-expanded={text != null}>{t("aimodels.consent.readLicense")}</button>
+          <dd>{licence} <button type="button" className="pack-link" onClick={readLicense} aria-expanded={text != null}>{t("aimodels.consent.readLicense")}</button>
             {failed && <span className="pack-bad"> {t("aimodels.consent.licenseFailed")}</span>}
             {text != null && <pre className="pack-license" tabIndex={0}>{text}</pre>}</dd></>}
       </dl>
@@ -129,4 +134,29 @@ export function SubjectModel() {
     onCancel={() => setPhase("idle")}
     onConfirm={() => { setPhase("downloading"); setError(""); void commands.aiModelEnsure(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(done); }}
     onRemove={() => { setPhase("removing"); setError(""); void commands.aiModelRemove(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(done); }} />;
+}
+
+export function LamaModel() {
+  const [status, setStatus] = useState<AiModelStatus | null>(null);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [error, setError] = useState("");
+  const refresh = useCallback(() => commands.aiModelStatus(LAMA_MODEL).then(setStatus).catch((e) => setError(String(e))), []);
+  useEffect(() => {
+    void refresh();
+    const un = listen<{ id: string; stage: string }>("ai-model", (e) => { if (e.payload.id === LAMA_MODEL && e.payload.stage === "ready") void refresh(); });
+    return () => { void un.then((f) => f()); };
+  }, [refresh]);
+  const done = () => {
+    setPhase("idle");
+    void refresh();
+    window.dispatchEvent(new Event("ai-models-changed"));
+  };
+  // The restricted weights are downloaded only after this card's explicit
+  // license confirmation, never automatically by a Heal preview or Apply.
+  return <SubjectModelCard kind="lama" status={status} phase={phase} error={error}
+    license={() => Promise.resolve(t("aimodels.lama.licenseText"))}
+    onDownload={() => { setError(""); setPhase("confirm"); }}
+    onCancel={() => setPhase("idle")}
+    onConfirm={() => { setPhase("downloading"); setError(""); void commands.aiModelEnsure(LAMA_MODEL).catch((e) => setError(String(e))).finally(done); }}
+    onRemove={() => { setPhase("removing"); setError(""); void commands.aiModelRemove(LAMA_MODEL).catch((e) => setError(String(e))).finally(done); }} />;
 }

@@ -59,6 +59,43 @@ python3 -I verify/engine-protocol.py --record /tmp/golden.json   # on the known-
 python3 -I verify/engine-protocol.py --compare /tmp/golden.json  # exits 1 on any difference
 ```
 
+The generative-removal Apply checks are headless and use disposable copies of
+real photos. The native baseline and foundation checks need no model download;
+real inference needs the optional LaMa package in `build/ai-models/`, and the
+raster-mask check also needs Select Object:
+
+```bash
+./build/bin/immage-lama-baseline-check       # 40 color/ICC/mask/tiling checks
+python3 -I verify/lama-apply-foundation.py  # publication/inheritance/failures
+python3 -I verify/lama-apply-engine.py --strict --require-cli --require-cfa --require-exif
+python3 -I verify/lama-apply-geometry.py --jpeg /path/to/photo.jpg --require-exif
+python3 -I verify/lama-apply-raw-geometry.py --raw /path/to/photo.ORF
+python3 -I verify/lama-apply-dtdata.py --jpeg-only --jpeg /path/to/photo.jpg
+```
+
+`lama-apply-engine.py` compares four native CFA channels, EXIF orientation,
+JPEG ICC bytes, hold-time history and external darktable renders. Its
+`--unsupported-only` mode checks clear format refusals. A masked run takes a
+JSON file containing `{"gray": <base64>, "width": W, "height": H}`. The warmed
+50 MP memory gate is explicit about its baseline and limit. Warmed previews
+also print pre-preview, sampled peak and post-preview RSS/HWM so large-JPEG
+preview memory is measured rather than estimated:
+
+```bash
+python3 -I verify/lama-apply-engine.py --raw /path/to/50mp.ORF --raw-only \
+  --mask /path/to/mask.json --warmup-renders 1 --memory-limit-mib 1280 \
+  --repeat 2 --idle-wait 35 --skip-cli --skip-cfa --keep /tmp/apply-50mp
+```
+
+`lama-apply-geometry.py` covers EXIF 6/8, flip, crop and rotation landmarks and
+preview/Apply sRGB consistency. `lama-apply-raw-geometry.py` checks identity,
+no-op and masked Apply on transformed real RAW files, including exact intended
+and committed rawprepare crop/black/white values, complete-grid or valid-domain
+CFA comparisons, and changes inside the unexpanded mask core. `--strict` makes every optional skip in `lama-apply-engine.py` a
+failure. `lama-apply-dtdata.py` checks editable raster inheritance and
+corrupt/merge failures after publication. All scripts return a nonzero status
+on failure and always shut down their engines.
+
 The import stall check (POSIX, headless, no GUI) makes a sidecar that blocks
 reads like a half-dead network share and checks the import skips the file and
 its folder, reports them as `unanswered`, and leaves `open` and other folders

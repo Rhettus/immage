@@ -453,6 +453,42 @@ gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, c
 void files_set_lut_folder(const char *folder);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
+
+// --- generative removal Apply (notes/lama-apply-editable-design.md rev 4) ---
+// the fixed-length hidden names beside a target: `.immage-remove-<hash>.reserve`
+// (one per target, no job id or target text, so its exclusive creation
+// excludes a concurrent same-target Apply) and `.immage-remove-<hash>-<job>.part`
+// (this job's temp). <hash> is the first 16 hex characters of the SHA-256
+// over the absolute target path -- the same bytes the Rust layer hashes
+// (export_cmds.rs, remove_hash), so both sides name the same files
+#define FILES_REMOVE_HASH_LEN 16
+// writes the 16 hex characters plus a NUL into `hash`; FALSE when `target`
+// is NULL or empty
+gboolean files_remove_hash(const char *target, char hash[FILES_REMOVE_HASH_LEN + 1]);
+// the hidden reservation and this job's temp beside `target`, or NULL when
+// the target has no hash or the derived name would not fit NAME_MAX
+gchar *files_remove_reservation_path(const char *target);
+gchar *files_remove_part_path(const char *target, const char *job);
+// FALSE with a clear error when the target's own name or its exact
+// `<target>.xmp` sidecar name would exceed NAME_MAX, so the refusal happens
+// before any file work
+gboolean files_remove_target_name_valid(const char *target, char **err);
+// remove only the exact `.immage-remove-<16 hex>.reserve` and
+// `.immage-remove-<16 hex>-<job>.part` names in `dir` older than one hour:
+// what a crash left behind. never regular export `.immage-<hash>.part`
+// temps, never visible files, never the published target. returns the
+// number removed
+int files_remove_sweep(const char *dir);
+// publish `temp` as `target` atomically without replacing an existing
+// target -- the final guarantee against external creators and any remaining
+// race, after the hidden reservation advised name selection. mirrors
+// move_cmds.rs rename_no_replace and its verified exclusive-copy fallback:
+// Linux renameat2(RENAME_NOREPLACE) with a hard-link fallback, macOS
+// renamex_np(RENAME_EXCL), Windows MoveFileW, and a create_new +
+// checksum-verified copy for shares that reject those flags. on success
+// `temp` is gone; on failure `temp` is left for the caller to remove and no
+// incomplete `target` is left behind. FALSE with a message in `err`
+gboolean files_publish_no_replace(const char *temp, const char *target, char **err);
 gboolean masks_working_checker(_working_t *w, dt_iop_module_t *module, gboolean output, char **err);
 gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err);
 
@@ -601,8 +637,38 @@ void library_prefetch(const dt_imgid_t *imgids, const guint n);
 void library_prefetch_wait(void);
 gboolean library_refresh_changed(const dt_imgid_t imgid);
 extern gchar *library_sidecar_error;
+// TRUE when the write FAILED (an error-style answer, _write_sidecar_location
+// in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
 dt_imgid_t library_import(const char *path);
+// --- generative removal Apply (design rev 4), library side ---
+// TRUE when a library row with the same film folder and filename as `path`
+// exists whose file is absent: the name is reserved by a stale row and the
+// candidate must skip it. call while the target is still absent, before
+// publication. read-only database access under the rank-2 import lock; no
+// darktable image lock, no new rank
+gboolean library_generated_name_stale(const char *path, char **err);
+// import a file a generated derivative just published, with the existing
+// rank-2 import ownership (no new rank, no outer lock). fails clearly rather
+// than letting dt_image_import return a stale row with the same film
+// filename whose file is absent, or a row naming another version's path;
+// then verifies the returned row is the newly imported file (new in this
+// import, naming exactly `path`, file present) before the caller inherits
+// onto it. NO_IMGID with a message in `err` on failure
+dt_imgid_t library_import_generated(const char *path, char **err);
+// give the freshly imported derivative `dst` the hold-time snapshot `src`'s
+// complete edit: ratings, labels, GPS, metadata and tags, then the COMPLETE
+// UNCHANGED history, masks and iop order (no DELETE/strip/renumber SQL), with
+// the raster masks checked, not assumed: the dtdata merge is required before
+// the history copy, source/destination mask rows and entry names are
+// compared, and every referenced raster is read back at the destination with
+// matching dimensions and bit depth (both NULL read cases fail loudly). the
+// sidecar and history hash are written only after every check passes. takes
+// no engine lock and no manual darktable image lock; see library.c for the
+// documented lock order. FALSE with a specific message in `err` on any
+// mismatch -- the created file is kept for recovery, never claimed as
+// success
+gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_t dst, char **err);
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
@@ -660,8 +726,13 @@ int ort_lama_run(ort_lama_context_t *context, const float *image,
                  const float *mask, float *output);
 void ort_lama_unload(ort_lama_context_t *context);
 
-// lama_remove.c: the WP2->production prototype generative removal command
+// lama_remove.c: generative removal preview and editable-derivative Apply,
+// both confined to the tagged export owner.
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
+// Headless known-pixel identity-inference probe; not a production edit path.
+gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
+gboolean lama_apply_check_run(JsonObject *req, JsonBuilder *b, char **err);
 void lama_remove_activity(void);
 gboolean lama_remove_idle_due(void);
 void lama_remove_idle_release(void);
@@ -670,6 +741,7 @@ void lama_remove_cleanup(void);
 
 // export.c
 void export_merge_cancel(const gint64 job);
+gboolean export_merge_is_canceled(const gint64 job);
 extern gint export_jobs;
 #ifdef HAVE_AI
 // Serializes ai.c/upscale provider and model-load state. LaMa's pointers are

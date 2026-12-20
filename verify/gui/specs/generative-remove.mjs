@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-// Visible generative-removal spike coverage. Every edit and preview is driven
-// through WebDriver; DOM/canvas reads and the run's own sidecars/logs are only
-// observations. Each exported case runs alone with the bundled stairs photo and
+// Visible generative-removal spike coverage. Every edit, preview and Apply is
+// driven through WebDriver; DOM/canvas reads and the run's own files/sidecars/
+// logs are only observations. Each exported case runs alone with the bundled stairs photo and
 // freshly provisioned models. The original case also uses a staged second photo
 // for its stale-reply check; the virtual-copy case has independent Heal setup.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
@@ -17,6 +20,7 @@ const STALE_PHOTO = 'generative-remove-stale.jpg';
 const BRUSH_AT = [.36, .36];
 const OBJECT_AT = [.58, .82]; // the large, distinct foreground stone
 const INFERENCE_TIMEOUT = 300000;
+const APPLY_TIMEOUT = 900000;
 const EXPOSURE = rangeSelector('exposure');
 
 function activeIdentity() {
@@ -176,6 +180,20 @@ async function sidecar(t, file = t.fixture.file) {
   return (await t.sidecarsNamed()).find(sidecar => sidecar.file === `${file}.xmp`)?.text ?? null;
 }
 
+async function fixtureHash(t, file) {
+  const bytes = await readFile(join(t.fixtureDir, file));
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function applySummary() {
+  return [...document.querySelectorAll('.activity.waiting[role="status"]')].map(node => ({
+    text: node.textContent.trim(),
+    failed: !!node.querySelector('.failed'),
+  })).find(status => status.text.startsWith('Generative remove ')) ?? null;
+}
+
+const historyIdentity = rows => rows.map(({ number, name, off }) => ({ number, name, off }));
+
 async function savedSidecar(t, logOffset) {
   await until(async () => requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'save'),
     'the normal Heal spot is saved', 30000);
@@ -288,7 +306,7 @@ export async function generativeRemove(t) {
   const initialSection = await reveal(t, SECTION);
   assert(initialSection.visible && initialSection.hit, 'Generative remove section is visible and hit-testable');
   const section = await t.driver.observe(sectionState);
-  assert.equal(section.title, 'Generative remove (preview)');
+  assert.equal(section.title, 'Generative remove');
   assert.deepEqual(section.paragraphs, [], 'the initial panel has no instruction paragraph');
   const aiOffered = section.buttons.find(button => button.text === 'AI object');
   const brushOffered = section.buttons.find(button => button.text === 'Remove selected spots');
@@ -443,6 +461,113 @@ export async function generativeRemove(t) {
   }, 'AI object is disarmed');
   assert(!await t.driver.observe(() => !!document.querySelector('.zone-object-box')), 'Cancel AI object removes the object picker');
   assert(!(await t.fixtureFiles()).includes(`${STALE_PHOTO}.dtdata`), 'the stale photo gains no pixel-mask sidecar');
+
+  // Apply a fresh real brush preview. The derivative must reuse the exact
+  // retained mask, preserve the source bytes/history, open for editing, and
+  // report success through the visible activity summary.
+  await click(t, '.heal-selection-list input[type="checkbox"]');
+  await until(async () => {
+    const state = await t.driver.observe(retouchState);
+    return state.selection.length === 1 && state.selection[0] && state;
+  }, 'the preserved Heal spot is selected for Apply');
+  const applyPreviewLog = (await t.engineLog()).length;
+  await textButton(t, SECTION, 'Remove selected spots');
+  await waitPreview(t, 'apply-brush-preview');
+  const previewRequest = await until(async () => requestAfter(await t.engineLog(), applyPreviewLog,
+    request => request.cmd === 'lama_remove'), 'the Apply preview request', INFERENCE_TIMEOUT);
+  const derivative = t.fixture.file.replace(/\.jpe?g$/i, '-removed.jpg');
+  assert.notEqual(derivative, t.fixture.file, 'the JPEG derivative has a distinct -removed name');
+  const sourceHash = await fixtureHash(t, t.fixture.file);
+  const sourceSidecar = await sidecar(t);
+  const sourceState = await t.driver.observe(retouchState);
+  assert(sourceSidecar && sourceState.history.length > 0,
+    'Apply starts with a saved source sidecar and nonempty history');
+
+  const applyLog = (await t.engineLog()).length;
+  await textButton(t, SECTION, 'Apply removal');
+  await until(async () => {
+    const state = await t.driver.observe(sectionState);
+    return state?.busy && state.status.includes('Applying removal…') && state;
+  }, 'Apply paints its busy status before waiting for the engine', 10000);
+  const applyRequest = await until(async () => requestAfter(await t.engineLog(), applyLog,
+    request => request.cmd === 'lama_apply'), 'the real lama_apply request', 60000);
+  assert.equal(applyRequest.imgid, previewRequest.imgid, 'Apply uses the previewed source imgid');
+  assert.deepEqual(applyRequest.mask, previewRequest.mask,
+    'Apply reuses the exact retained preview mask, not a recomputed selection');
+  assert(Number.isInteger(applyRequest.request) && applyRequest.request > 0,
+    'Apply carries its preview generation identity');
+  assert(applyRequest.target.endsWith(`/${derivative}`),
+    `Apply targets ${derivative}: ${applyRequest.target}`);
+
+  const expectedSummary = `Generative remove saved ${derivative}`;
+  const summary = await until(async () => {
+    const status = await t.driver.observe(applySummary);
+    if (status?.failed) throw new Error(`Apply failed in the activity summary: ${status.text}`);
+    return status?.text === expectedSummary && !status.failed ? status : false;
+  }, `the visible success summary: ${expectedSummary}`, APPLY_TIMEOUT);
+  assert.equal(summary.text, expectedSummary, 'Apply reports the created derivative name');
+  await until(async () => {
+    const files = await t.fixtureFiles();
+    return files.includes(derivative) && files.includes(`${derivative}.xmp`) && files;
+  }, 'the derivative and its sidecar exist', 60000);
+  assert.equal(await fixtureHash(t, t.fixture.file), sourceHash,
+    'Apply leaves the source JPEG bytes unchanged');
+  assert.equal(await sidecar(t), sourceSidecar,
+    'Apply leaves the source sidecar bytes unchanged');
+  const derivativeHash = await fixtureHash(t, derivative);
+  assert.notEqual(derivativeHash, sourceHash, 'the derivative is a real new JPEG, not a copy of the source bytes');
+  assert(await sidecar(t, derivative), 'the derivative has a readable saved-history sidecar');
+  assert(!(await t.fixtureFiles()).some(file => file.startsWith('.immage-remove-')),
+    'Apply leaves no hidden reservation or temporary file');
+
+  // The fresh profile's default Open generated photos behavior opens the new
+  // derivative. Its spots, pins and History rows must survive the import.
+  await until(async () => (await t.driver.observe(activeIdentity))?.title === derivative,
+    'the generated derivative opens automatically', 60000);
+  const derivativePhoto = await settledPhoto(t);
+  await openTool(t, 'heal');
+  const derivativeState = await t.driver.observe(retouchState);
+  assert.deepEqual(derivativeState.spots, sourceState.spots,
+    'the derivative keeps the source Heal spot list');
+  assertPinsUnchanged(derivativeState.pins, sourceState.pins, 'the derivative keeps the source Heal geometry');
+  assert.deepEqual(historyIdentity(derivativeState.history), historyIdentity(sourceState.history),
+    'the derivative keeps the complete visible History stack');
+  t.measure({ name: 'generative-apply', source: t.fixture.file, derivative,
+    sourceSha256: sourceHash, derivativeSha256: derivativeHash,
+    job: applyRequest.job, imgid: applyRequest.imgid, request: applyRequest.request,
+    maskCells: applyRequest.mask.width * applyRequest.mask.height,
+    historyRows: derivativeState.history.length });
+  await t.evidence('generative-apply-derivative');
+
+  // Prove the inherited edit stack is still editable, without overwriting
+  // either JPEG. A real Exposure drag changes only the derivative's render.
+  await openTool(t, 'adjust');
+  const exposure = await reveal(t, EXPOSURE);
+  const beforeExposure = +(await t.driver.observe(inspect, EXPOSURE)).value;
+  const targetExposure = Math.max(exposure.min, Math.min(exposure.max, beforeExposure + 1));
+  assert.notEqual(targetExposure, beforeExposure, 'the derivative Exposure control has room for a real edit');
+  const exposureAt = value => ({
+    x: exposure.bounds.x + 8 + (exposure.bounds.width - 16) * (value - exposure.min) / (exposure.max - exposure.min),
+    y: exposure.y,
+  });
+  await t.driver.drag(exposureAt(beforeExposure), exposureAt(targetExposure));
+  await until(async () => Math.abs(+(await t.driver.observe(inspect, EXPOSURE)).value - targetExposure) < .11,
+    'the derivative receives a real Exposure edit');
+  const editedDerivative = await settledPhoto(t, photo => photo.hash !== derivativePhoto.hash);
+  assert.notEqual(editedDerivative.hash, derivativePhoto.hash,
+    'the inherited derivative render changes after the new Exposure edit');
+  assert.equal(await fixtureHash(t, derivative), derivativeHash,
+    'editing the derivative does not overwrite its JPEG pixels');
+  assert.equal(await fixtureHash(t, t.fixture.file), sourceHash,
+    'editing the derivative still leaves the source JPEG unchanged');
+  assert.equal(await sidecar(t), sourceSidecar,
+    'editing the derivative still leaves the source sidecar unchanged');
+  await openTool(t, 'heal');
+  const editedState = await t.driver.observe(retouchState);
+  assert.deepEqual(editedState.spots, sourceState.spots,
+    'the inherited Heal spots remain present after editing the derivative');
+  assertPinsUnchanged(editedState.pins, sourceState.pins, 'the inherited Heal geometry remains editable');
+  await t.evidence('generative-apply-edited');
 }
 
 export async function generativeRemoveVirtualCopy(t) {

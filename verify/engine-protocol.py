@@ -56,7 +56,7 @@ COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_remove look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
@@ -199,6 +199,9 @@ def anywhere(img):
         R('pano_merge', imgids=[0, 0], label='pano_merge invalid'),
         R('pano_preview', imgids=[img], label='pano_preview one'),
         R('lama_remove', imgid=0, rects=[], label='lama_remove untagged rejected'),
+        R('lama_identity_check', imgid=0, rects=[], label='lama_identity_check untagged rejected'),
+        R('lama_apply', imgid=0, rects=[], label='lama_apply untagged rejected'),
+        R('lama_apply_check', label='lama_apply_check untagged rejected'),
         R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
@@ -427,6 +430,9 @@ def tagged(img):
         T('export', imgid=0, out='{out}/te.jpg', label='export tagged invalid id'),
         T('export_release', job=9),
         T('lama_remove', job=9, imgid=img, rects=[], label='lama_remove tagged no hold'),
+        T('lama_identity_check', job=9, imgid=img, rects=[], label='lama_identity_check tagged no hold'),
+        T('lama_apply', job=9, imgid=img, rects=[], label='lama_apply tagged no hold'),
+        T('lama_apply_check', label='lama_apply_check tagged no target'),
         T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
@@ -1580,6 +1586,18 @@ class Run:
         assert not untagged['ok'] and untagged['error'] == 'lama_remove requires a tagged export request', untagged
         no_hold = self.results['3 open / lama_remove tagged no hold']['replies'][0]
         assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
+        untagged_identity = self.results['3 open / lama_identity_check untagged rejected']['replies'][0]
+        assert not untagged_identity['ok'] and untagged_identity['error'] == 'lama_identity_check requires a tagged export request', untagged_identity
+        no_hold_identity = self.results['3 open / lama_identity_check tagged no hold']['replies'][0]
+        assert not no_hold_identity['ok'] and no_hold_identity['error'] == 'the removal was not asked for this photo', no_hold_identity
+        untagged_apply = self.results['3 open / lama_apply untagged rejected']['replies'][0]
+        assert not untagged_apply['ok'] and untagged_apply['error'] == 'lama_apply requires a tagged export request', untagged_apply
+        no_hold_apply = self.results['3 open / lama_apply tagged no hold']['replies'][0]
+        assert not no_hold_apply['ok'] and no_hold_apply['error'] == 'the removal was not asked for this photo', no_hold_apply
+        untagged_check = self.results['3 open / lama_apply_check untagged rejected']['replies'][0]
+        assert not untagged_check['ok'] and untagged_check['error'] == 'lama_apply_check requires a tagged export request', untagged_check
+        no_target_check = self.results['3 open / lama_apply_check tagged no target']['replies'][0]
+        assert not no_target_check['ok'] and no_target_check['error'] == 'lama_apply_check requires a target path', no_target_check
         # closed again
         self.state('4 closed', [R('close'), R('close', label='close again')])
         self.state('4 closed', anywhere(1) + photo_files(1) + photo_edits(1) + tagged(1)

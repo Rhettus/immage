@@ -141,13 +141,13 @@ def bilinear(img, x, y):
             + img[y1c, x0c] * (1 - fx) * fy + img[y1c, x1c] * fx * fy)
 
 
-def rapidraw_fill(crop, cmask, work, tag):
-    """RapidRAW-style fill: ONE LaMa inference on the whole crop downscaled
-    to 512 (their 768px budget; our export is fixed 512 square), then
+def detail_transfer_fill(crop, cmask, work, tag):
+    """Detail-transfer fill: ONE LaMa inference on the whole crop downscaled
+    to 512 (a 768px budget; our export is fixed 512 square), then
     PatchMatch NNF at inference scale and high-frequency detail transfer
-    from real source pixels onto the LaMa fill (their lama.rs compositing).
+    from real source pixels onto the LaMa fill (lama.rs compositing).
 
-    Approximations vs RapidRAW: bilinear instead of Catmull-Rom sampling,
+    Approximations vs the reference: bilinear instead of Catmull-Rom sampling,
     and the detail norm uses sum(wgt^2) instead of grouping by shift
     (identical when same-shift details are equal, which they are).
     Returns (fill HWC at crop size, n_tiles=1)."""
@@ -156,7 +156,7 @@ def rapidraw_fill(crop, cmask, work, tag):
     out = run_lama(img_chw, mask_hw, work)            # HWC 512, [0,1]
     sx = MODEL_SIZE / cw; sy = MODEL_SIZE / ch
 
-    # PatchMatch NNF at inference scale (C port of RapidRAW's lama_patch_match)
+    # PatchMatch NNF at inference scale (C port of the reference lama_patch_match)
     (work / 'pm_target.f32').write_bytes(out.astype(np.float32).tobytes())
     src512 = img_chw.transpose(1, 2, 0)   # exactly what the model saw
     (work / 'pm_source.f32').write_bytes(src512.astype(np.float32).tobytes())
@@ -227,8 +227,8 @@ def evaluate_case(name, full, mask, outdir: Path, work: Path, context=0.6, min_c
             (cw, ch), Image.LANCZOS)
         out_crop = np.asarray(out_img, dtype=np.float32) / 255.0
         tiles = [(0, 0)]
-    elif variant == 'rapidraw':
-        out_crop, tiles = rapidraw_fill(crop, cmask, work, name)
+    elif variant == 'detail':
+        out_crop, tiles = detail_transfer_fill(crop, cmask, work, name)
     else:
         raise ValueError(variant)
 

@@ -79,13 +79,9 @@ export async function healOverlay(t) {
   t.measure({ name: 'heal-overlay-on', ...on });
   await t.evidence('heal-overlay-on');
 
-  // the switch hides the tint and outline; the photo is unchanged
-  const at = await t.driver.observe(() => {
-    const r = [...document.querySelectorAll('label.toggle')].find(l => l.querySelector('span')?.textContent.trim() === 'Show overlay (O)')
-      ?.querySelector('input')?.getBoundingClientRect();
-    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
-  await t.driver.point(at.x, at.y);
+  // the switch hides the tint and outline; the photo is unchanged. Reveal it
+  // through real wheel input: preceding range cases can leave the panel scrolled.
+  await click(t, '.heal-show + label.toggle input.switch');
   const off = await until(async () => { const d = await t.driver.observe(drawn); return !d.on && d.tint === 0 && d.targets === 0 && d; },
     'Show overlay off hides the tint and outline', 15000);
   assert.equal(await t.driver.observe(spotCount), 1, 'hiding the overlay keeps the spot');

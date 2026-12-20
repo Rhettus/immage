@@ -693,6 +693,32 @@ static gboolean _cmd_lama_remove(JsonObject *req, JsonBuilder *b, char **err)
   return FALSE;
 }
 
+// Headless identity probe shares the same owner; untagged calls are rejected.
+static gboolean _cmd_lama_identity_check(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_identity_check requires a tagged export request");
+  return FALSE;
+}
+
+// Apply shares the preview's single tagged export owner and hold-time
+// snapshot. Untagged requests are rejected without flushing the session or
+// touching model, library or output state.
+static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_apply requires a tagged export request");
+  return FALSE;
+}
+
+// Candidate availability reads the library on the tagged export owner too.
+static gboolean _cmd_lama_apply_check(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_apply_check requires a tagged export request");
+  return FALSE;
+}
+
 #ifdef HAVE_PANO
 static gboolean _cmd_pano_merge(JsonObject *req, JsonBuilder *b, char **err)
 {
@@ -2095,6 +2121,9 @@ static const eng_cmd_t _commands[] =
   { "hdr_merge", _cmd_hdr_merge, 0 },
   { "roundtrip_test", _cmd_roundtrip_test, 0 },
   { "lama_remove", _cmd_lama_remove, 0 },
+  { "lama_identity_check", _cmd_lama_identity_check, 0 },
+  { "lama_apply", _cmd_lama_apply, 0 },
+  { "lama_apply_check", _cmd_lama_apply_check, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2467,13 +2496,14 @@ static gpointer _read_requests(gpointer data)
         else if((!g_strcmp0(cmd, "export") || !g_strcmp0(cmd, "export_release")
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
                  || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
-                 || !g_strcmp0(cmd, "lama_remove"))
+                 || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
+                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           if(export_queue(parser))
           {
-            if(!g_strcmp0(cmd, "lama_remove")) lama_remove_activity();
+            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")) lama_remove_activity();
             parser = NULL;
           }
           taken = TRUE;

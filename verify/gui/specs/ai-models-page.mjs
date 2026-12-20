@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Preferences > General > AI models (AiModelsPrefs.tsx, PackCard.tsx,
-// ModelCard.tsx, PackDialogs.tsx): the Faces, Select Subject and Eye state
-// cards each show their name and state; the Faces card's Download (or, with
+// ModelCard.tsx, PackDialogs.tsx): the Faces, Select Subject, Generative
+// removal and Eye state cards each show their name and state; the Faces card's Download (or, with
 // the pack installed, Remove) opens its dialog, keyboard focus starts on
 // Cancel and stays inside on Tab and Shift+Tab, and Escape closes the dialog and
 // puts focus back on the button, leaving Preferences open. Nothing is
@@ -16,7 +16,7 @@ import { openCulling } from './auto-cull.mjs';
 const ESC = String.fromCharCode(0xE00C), TAB = String.fromCharCode(0xE004), SHIFT = String.fromCharCode(0xE008), ENTER = String.fromCharCode(0xE007);
 const page = '.prefs .ai-models';
 const dialog = '.pack-dialog[role="dialog"]';
-const NAMES = { faces: 'Faces (YuNet + SFace)', subject: 'Select Subject (BiRefNet lite)', eyes: 'Eye state (OCEC)' };
+const NAMES = { faces: 'Faces (YuNet + SFace)', subject: 'Select Subject (BiRefNet lite)', lama: 'Generative removal (LaMa)', eyes: 'Eye state (OCEC)' };
 const has = (t, s) => t.driver.observe(s => !!document.querySelector(s), s);
 
 async function openPage(t) {

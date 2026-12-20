@@ -134,7 +134,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
+import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
@@ -200,7 +200,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -1124,6 +1124,10 @@ export default function App() {
   // inference while the first still owns the busy state.
   const [generativeBusy, setGenerativeBusy] = useState(false);
   const [generativePreview, setGenerativePreview] = useState<(LamaPreviewPixels & { path: string; imgid: number }) | null>(null);
+  // the exact mask, source and edit generation the shown preview was made
+  // from, retained so Apply uses that mask rather than a changed selection
+  const [generativeApply, setGenerativeApply] = useState<{ mask: LamaRemoveMask; path: string; imgid: number; request: number } | null>(null);
+  const [generativeApplying, setGenerativeApplying] = useState(false);
   const [aiObjectArmed, setAiObjectArmed] = useState(false);
   const generativeRequest = useRef(0);
   const generativeRun = useRef(0);
@@ -1147,6 +1151,8 @@ export default function App() {
     generativeActive.current = false;
     setGenerativeBusy(false);
     setGenerativePreview(null);
+    setGenerativeApply(null);
+    setGenerativeApplying(false);
     setAiObjectArmed(false);
   }, [current?.imgid, current?.path, healMode]);
   useEffect(() => {
@@ -1156,6 +1162,7 @@ export default function App() {
     // can start behind it.
     generativeRequest.current++;
     setGenerativePreview(null);
+    setGenerativeApply(null);
   }, [spots, spotSelection, values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
@@ -1904,6 +1911,9 @@ export default function App() {
           || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
       const decoded = decodeLamaRgb(reply);
       setGenerativePreview({ path: photo.path, imgid: owner.imgid, ...decoded });
+      // retain the exact mask and edit generation the preview used, so Apply
+      // sends this mask rather than recomputing one from a changed selection
+      setGenerativeApply({ mask: raster, path: photo.path, imgid: owner.imgid, request: replyToken });
     } catch (e) {
       if (generativeRequest.current === replyToken && session.current === owner) {
         const code = String(e);
@@ -1950,6 +1960,72 @@ export default function App() {
       await Promise.all(pending);
     } finally {
       endGenerative(token.run);
+    }
+  };
+  // Apply bakes the shown preview's removal into a new derivative beside the
+  // photo (<stem>-removed.jpg for a JPEG, <stem>-removed.dng otherwise), with
+  // the photo's complete edits kept unchanged; the source file is never
+  // modified. It runs as a merge job on the engine's export thread, so the
+  // activity line shows its progress and Stop cancels it before publication
+  // (merge_cancel). The mask is the one the preview retained, never a
+  // recomputed selection, and a photo, edit or mask change has already
+  // invalidated the retained mask and disabled the action
+  const runGenerativeApply = async () => {
+    const owner = session.current, photo = currentRef.current, retained = generativeApply;
+    if (!owner || !photo || !retained || aiBusy || generativeActive.current) return;
+    // the retained mask is the exact preview generation: a spot, selection
+    // or edit change has bumped the request counter even before the clearing
+    // effect runs, so the check here closes that race
+    if (generativeRequest.current !== retained.request) return;
+    if (retained.imgid !== owner.imgid || retained.path !== photo.path) return;
+    // Paint the busy state before waiting on the engine.
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    if (session.current !== owner || currentRef.current?.imgid !== owner.imgid
+        || currentRef.current?.path !== photo.path || generativeActive.current
+        || generativeRequest.current !== retained.request) return;
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    setGenerativeBusy(true);
+    setGenerativeApplying(true);
+    let published = false;
+    try {
+      const result = await runMerge(t("fields.heal.generative.apply"), 1,
+        (job) => commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request),
+        (r) => {
+          returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
+          if (!published && folderRef.current && !immichRef.current && parentDir(r.path) === folderRef.current)
+            void showFolder(folderRef.current, true);
+          // edited while the job ran: the derivative comes from the earlier
+          // edit, so it is labelled so and offered, never opened over a newer
+          // one; a photo no longer open is likewise never auto-opened
+          const stale = lamaApplyStale(r);
+          const auto = !stale && session.current === owner && currentRef.current?.imgid === owner.imgid
+            && currentRef.current?.path === photo.path;
+          return { text: t(stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
+                           { name: baseName(r.path) }),
+                   ok: true, action: generatedAction(r.path, r.image.imgid, auto) };
+        },
+        t("fields.heal.generative.applyFailed"),
+        (path) => {
+          // The engine publishes before import/inheritance. Refresh the open
+          // folder now so the created file is visible while those checks run;
+          // the final summary still controls whether it may be opened.
+          published = true;
+          if (folderRef.current && !immichRef.current && parentDir(path) === folderRef.current)
+            void showFolder(folderRef.current, true);
+        });
+      // the derivative is summarized by the job either way; a photo change
+      // during it has already reset the panel's generative state
+      if (result && session.current === owner && generativeRun.current === run) {
+        setGenerativePreview(null);
+        setGenerativeApply(null);
+      }
+    } finally {
+      if (generativeRun.current === run) {
+        generativeActive.current = false;
+        setGenerativeBusy(false);
+        setGenerativeApplying(false);
+      }
     }
   };
 
@@ -11706,8 +11782,11 @@ export default function App() {
                        onGenerativeRemove={() => void runGenerativeBrush()}
                        generativeBusy={generativeBusy} generativePreview={!!generativePreview}
                        aiObjectArmed={aiObjectArmed} aiBusy={aiBusy}
-                       onAiObjectToggle={() => { setAiObjectArmed((v) => !v); setGenerativePreview(null); }}
-                       onDismissGenerative={() => setGenerativePreview(null)}
+                       onAiObjectToggle={() => { setAiObjectArmed((v) => !v); setGenerativePreview(null); setGenerativeApply(null); }}
+                       onDismissGenerative={() => { setGenerativePreview(null); setGenerativeApply(null); }}
+                       onApply={() => void runGenerativeApply()}
+                       canApply={!!generativeApply && !!generativePreview}
+                       generativeApplying={generativeApplying}
                        onActiveLayer={(k) => { setActiveLayer(k); if (selectedLayer !== null && selectedLayer !== k) setSpotSel(null); }}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
