@@ -362,6 +362,9 @@ void engine_add_double(JsonBuilder *b, const char *name, const double value);
 void engine_add_int(JsonBuilder *b, const char *name, const gint64 value);
 void engine_add_bool(JsonBuilder *b, const char *name, const gboolean value);
 gboolean engine_memory_pressure(void);
+// Platform C-library trim only: no pixelpipe or other session state. Safe to
+// call outside engine locks from the main or export thread.
+void engine_trim_memory(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
@@ -649,13 +652,28 @@ gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 // (notes/wp4-linear-dng-roundtrip.md), not production code
 gboolean roundtrip_test_run(JsonObject *req, JsonBuilder *b, char **err);
 
+// ort_lama.c: fixed-shape CPU ORT session for the cached removal model.
+// All calls are confined to lama_remove.c's single export owner.
+typedef struct _ort_lama_context ort_lama_context_t;
+ort_lama_context_t *ort_lama_load(const char *model_path);
+int ort_lama_run(ort_lama_context_t *context, const float *image,
+                 const float *mask, float *output);
+void ort_lama_unload(ort_lama_context_t *context);
+
 // lama_remove.c: the WP2->production prototype generative removal command
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
+void lama_remove_activity(void);
+gboolean lama_remove_idle_due(void);
+void lama_remove_idle_release(void);
+// Idle/drain-first context cleanup; the wrapper environment is process-lifetime.
+void lama_remove_cleanup(void);
 
 // export.c
 void export_merge_cancel(const gint64 job);
 extern gint export_jobs;
 #ifdef HAVE_AI
+// Serializes ai.c/upscale provider and model-load state. LaMa's pointers are
+// confined to the tagged export owner and deliberately do not use this lock.
 extern GMutex export_ai_load_lock;
 #endif
 void export_fonts(JsonBuilder *b);
@@ -668,6 +686,7 @@ gboolean export_pano_merge(JsonObject *req, JsonBuilder *b, FILE *out, char **er
 #endif
 void export_run(gpointer data, gpointer user_data);
 gboolean export_queue(JsonParser *parser);
+gpointer export_lama_idle_watch(gpointer data);
 void export_wait(void);
 
 // ai.c

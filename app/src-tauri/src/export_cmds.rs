@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -187,23 +187,44 @@ pub(crate) async fn pano_preview(app: AppHandle, state: State<'_, AppState>, job
     serde_json::from_value(reply).map_err(|e| format!("pano_preview: unexpected reply: {e}"))
 }
 
-// AI object removal (spike prototype): the engine renders `path`, runs the
-// "lama" model over `rects` (normalized [x, y, w, h]) on its export thread
-// and replies with the filled render as base64 RGB (the pano_preview
-// pattern). Model delivery is the Preferences framework's job in
-// production; the spike registers "lama" via --models.
+// Generative removal (spike prototype): the engine renders the open photo's
+// export-job snapshot, runs the "lama" model over normalized `rects` and/or a
+// shown-image gray `mask` on its export thread and replies with the filled
+// render as base64 RGB (the pano_preview pattern). `path` is used only for
+// the share guard; the engine receives `imgid`, never an unguarded path.
+// Model delivery is the Preferences framework's job in production; the spike
+// registers "lama" via --models.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job: u64,
-                                 path: String, rects: Vec<[f64; 4]>, max_edge: Option<u32>)
+                                 imgid: i64, path: String, rects: Vec<[f64; 4]>, max_edge: Option<u32>,
+                                 mask: Option<LamaRemoveMask>)
                                  -> Result<LamaRemoveReply, String> {
+    let dir = Path::new(&path).parent().map(Path::to_path_buf)
+        .ok_or_else(|| "the photo has no folder".to_string())?;
+    // A path on a share is touched only behind the volume deadline. This
+    // check is deliberately before export_hold, which flushes and snapshots.
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::volumes::answering(&dir) { Ok(()) }
+        else { Err(format!("not-answering:{}", dir.display())) }
+    }).await.map_err(|e| e.to_string())??;
+
+    // Flush the live edit on the main loop and take its snapshot before the
+    // export thread starts. The same job key is used by merge and release.
+    state.request("lama_remove", json!({
+        "cmd": "export_hold", "job": job, "imgids": [imgid],
+    }))?;
     let t = state.tagged.clone();
-    let reply = tauri::async_runtime::spawn_blocking(move || {
-        merge(app, t, job, json!({ "cmd": "lama_remove", "path": path, "rects": rects,
-                                    "max_edge": max_edge.unwrap_or(768) }))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        merge(app, t, job, json!({ "cmd": "lama_remove", "imgid": imgid, "rects": rects,
+                                    "max_edge": max_edge.unwrap_or(768), "mask": mask }))
+    }).await.map_err(|e| e.to_string()).and_then(|r| r);
+    let t = state.tagged.clone();
+    let tag = t.tag();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        t.request(tag, json!({ "cmd": "export_release", "job": job }))
+    }).await;
+    let reply = result?;
     serde_json::from_value(reply).map_err(|e| format!("lama_remove: unexpected reply: {e}"))
 }
 

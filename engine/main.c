@@ -683,12 +683,14 @@ static gboolean _cmd_roundtrip_test(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
-// the WP2->production prototype generative removal (lama_remove.c): tagged,
-// the reader routes it to the export thread, where the tiles run
+// the WP2->production prototype generative removal (lama_remove.c): only the
+// tagged export owner may render and run inference. Untagged requests are
+// rejected here without flushing the session or touching static model state.
 static gboolean _cmd_lama_remove(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!lama_remove_run(req, b, err)) return FALSE;
-  return TRUE;
+  (void)req; (void)b;
+  *err = g_strdup("lama_remove requires a tagged export request");
+  return FALSE;
 }
 
 #ifdef HAVE_PANO
@@ -2365,6 +2367,19 @@ static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
   dt_dev_pixelpipe_cache_checkmem(pipe, pressure);
 }
 
+// Return freed C-library pages without touching pixelpipes or session state.
+// The platform calls lock internally, so the export thread can use this too.
+void engine_trim_memory(void)
+{
+#if defined(__GLIBC__)
+  malloc_trim(0);
+#elif defined(__APPLE__)
+  malloc_zone_pressure_relief(NULL, 0);
+#elif defined(_WIN32)
+  _heapmin();
+#endif
+}
+
 static void _trim(const gboolean pressure)
 {
   if(_s.open && !_s.pipeless)
@@ -2375,13 +2390,7 @@ static void _trim(const gboolean pressure)
     if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure);
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
   }
-#if defined(__GLIBC__)
-  malloc_trim(0);
-#elif defined(__APPLE__)
-  malloc_zone_pressure_relief(NULL, 0);
-#elif defined(_WIN32)
-  _heapmin();
-#endif
+  engine_trim_memory();
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
@@ -2462,7 +2471,11 @@ static gpointer _read_requests(gpointer data)
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
-          if(export_queue(parser)) parser = NULL;
+          if(export_queue(parser))
+          {
+            if(!g_strcmp0(cmd, "lama_remove")) lama_remove_activity();
+            parser = NULL;
+          }
           taken = TRUE;
         }
         else if(!g_strcmp0(cmd, "import") && json_object_has_member(req, "tag"))
@@ -2601,6 +2614,7 @@ int main(int argc, char **argv)
   ai_denoise_pool = g_thread_pool_new(ai_denoise_run, out, 1, TRUE, NULL);
   ai_pool = g_thread_pool_new(ai_run, out, 1, FALSE, NULL);
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
+  g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));
 #endif
   clip_start(out);
   faces_start(out);

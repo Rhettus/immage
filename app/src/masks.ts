@@ -465,11 +465,12 @@ export const OVERLAY_COLORS = { yellow: [250, 220, 20] as Rgb, red: [230, 40, 40
 const OVERLAY_RED = OVERLAY_COLORS.red;
 
 // the overlay as RGBA, `w` pixels wide, for an image of aspect W:H: of the
-// whole image, or of the part `at` of it
+// whole image, or of the part `at` of it. `height` is an optional exact raster
+// height for callers that cap both dimensions rather than only the width.
 export function overlayPixels(m: Mask, w: number, W: number, H: number, ranges: RangeMap | null = null,
-                              color = OVERLAY_RED, at: Region = [0, 0, 1, 1]): ImageData {
+                              color = OVERLAY_RED, at: Region = [0, 0, 1, 1], height?: number): ImageData {
   const [x0, y0, x1, y1] = at;
-  const h = Math.max(1, Math.round((w * (y1 - y0) * H) / ((x1 - x0) * W)));
+  const h = height ?? Math.max(1, Math.round((w * (y1 - y0) * H) / ((x1 - x0) * W)));
   // maskAt(), from each shape's coverage as kept (cover())
   const g = gridOf(w, h, at, W, H);
   const drawn = m.shapes.filter((s): s is Drawn => !isRange(s) && !isPixel(s));
@@ -488,6 +489,31 @@ export function overlayPixels(m: Mask, w: number, W: number, H: number, ranges: 
       return combineRanged(m.invert, a, rangeAt(ranges!, x0 + ((i + 0.5) / w) * (x1 - x0), y0 + ((j + 0.5) / h) * (y1 - y0)));
     return m.invert ? 1 - a : a;
   }, color);
+}
+
+export type GrayMask = { gray: string; width: number; height: number };
+
+// base64 without a spread of the whole image (which can exceed the call
+// stack); the chunks are only an encoding detail, not a second mask copy
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 32768)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(binary);
+}
+
+// A removal mask in the same shown-image coordinates as the editor. White
+// at 100% makes overlayPixels' alpha the unscaled coverage, so its alpha
+// channel is the gray raster lama_remove expects.
+export function maskGrayBase64(m: Mask, maxEdge: number, W: number, H: number): GrayMask {
+  const cap = Math.max(1, Math.round(maxEdge));
+  const scale = Math.min(1, cap / Math.max(W, H));
+  const width = Math.max(1, Math.round(W * scale));
+  const height = Math.max(1, Math.round(H * scale));
+  const img = overlayPixels(m, width, W, H, null, [255, 255, 255, 100], [0, 0, 1, 1], height);
+  const gray = new Uint8Array(img.width * img.height);
+  for (let k = 0; k < gray.length; k++) gray[k] = img.data[4 * k + 3];
+  return { gray: bytesToBase64(gray), width: img.width, height: img.height };
 }
 
 // the overlay from a map of the whole mask, as the engine's mask_map makes it

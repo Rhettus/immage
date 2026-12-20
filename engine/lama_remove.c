@@ -19,21 +19,26 @@
 
 /* lama_remove — WP2->production prototype engine command (spike branch).
  *
- * Request: {"cmd":"lama_remove","tag":N,"path":<image>,"max_edge":px,
- *           "rects":[[x,y,w,h],...],"out":<ppm path, optional>}
- *   rects are normalized [0,1] against the render size; the reply carries
- *   the filled render as base64 RGB plus w/h/tiles/infer_ms (the
- *   pano_preview pattern); out additionally writes a PPM P6 for drivers.
- * Pipeline: import -> full-pipeline render (linear Rec.2020 float, the
- * _rt_render pattern from roundtrip_test.c) -> documented proxy transform
+ * Request: {"cmd":"lama_remove","tag":N,"imgid":<image>,"max_edge":px,
+ *           "rects":[[x,y,w,h],...],"mask":{gray,width,height},"out":<ppm path, optional>}
+ *   rects are normalized [0,1] against the render size. mask is an optional
+ *   row-major 8-bit gray raster in the same normalized coordinates; rects
+ *   are added to it. At least one nonempty rect or a mask is required. The
+ *   reply carries the filled render as base64 RGB plus w/h/tiles/infer_ms
+ *   (the pano_preview pattern); out additionally writes a PPM P6 for drivers.
+ * Pipeline: the export job's snapshot -> full-pipeline render (linear
+ * Rec.2020 float, the _rt_render pattern from roundtrip_test.c) -> documented proxy transform
  * to display sRGB -> 512-tiles (stride 384, hanning blend) through the
- * engine's own ONNX Runtime path (dt_ai_load_model/dt_ai_run, model id
+ * engine's own ONNX Runtime path (ort_lama_load/ort_lama_run, model id
  * "lama" discovered from config.json under --models) -> inward-feathered
  * composite (LaMa regenerates the whole input, so the surround must stay
  * untouched) -> PPM out. Persistence architecture deliberately undecided.
  *
- * Spike prototype: not wired into the app, no Rust/JS sender. Locks: only
- * export_ai_load_lock around model load, per notes/lama-remove-design.md.
+ * Spike prototype: temporary app preview only, with no persistence. Only the
+ * tagged export thread owns the model pointers. The context is cached between
+ * requests and released by an export-owner idle job or drain-first shutdown;
+ * the wrapper environment is process-lifetime. No engine lock covers model-file
+ * I/O. See the B6/B7 designs in notes/lama-remove-design.md.
  */
 
 #include "engine.h"
@@ -125,10 +130,10 @@ early:
 }
 
 // ---------------------------------------------------------------- float image helpers
-// bilinear resize of a 3-channel float image
-static float *_lr_resize(const float *src, const int sw, const int sh, const int dw, const int dh)
+// bilinear resize of a float image with `channels` interleaved channels
+static float *_lr_resize(const float *src, const int sw, const int sh, const int dw, const int dh, const int channels)
 {
-  float *dst = g_try_malloc((size_t)dw * dh * 3 * sizeof(float));
+  float *dst = g_try_malloc((size_t)dw * dh * channels * sizeof(float));
   if(!dst) return NULL;
   const float sx = (float)sw / dw, sy = (float)sh / dh;
   for(int y = 0; y < dh; y++)
@@ -143,23 +148,70 @@ static float *_lr_resize(const float *src, const int sw, const int sh, const int
       int x0 = floorf(fx); const float wx = fx - x0;
       int x1 = x0 + 1;
       x0 = CLAMP(x0, 0, sw - 1); x1 = CLAMP(x1, 0, sw - 1);
-      for(int c = 0; c < 3; c++)
+      for(int c = 0; c < channels; c++)
       {
-        const float a = src[((size_t)y0 * sw + x0) * 3 + c] * (1 - wx) + src[((size_t)y0 * sw + x1) * 3 + c] * wx;
-        const float b = src[((size_t)y1 * sw + x0) * 3 + c] * (1 - wx) + src[((size_t)y1 * sw + x1) * 3 + c] * wx;
-        dst[((size_t)y * dw + x) * 3 + c] = a * (1 - wy) + b * wy;
+        const float a = src[((size_t)y0 * sw + x0) * channels + c] * (1 - wx) + src[((size_t)y0 * sw + x1) * channels + c] * wx;
+        const float b = src[((size_t)y1 * sw + x0) * channels + c] * (1 - wx) + src[((size_t)y1 * sw + x1) * channels + c] * wx;
+        dst[((size_t)y * dw + x) * channels + c] = a * (1 - wy) + b * wy;
       }
     }
   }
   return dst;
 }
 
+// decode a normalized, row-major 8-bit gray mask and resize it to the render.
+// The page rasterizes shown-image shapes, so no input-to-output transform is
+// needed here; the render and the mask share the same normalized coordinates.
+static gboolean _lr_mask_raster(JsonObject *req, const int w, const int h, float *dst, char **err)
+{
+  const char *encoded = json_object_get_string_member_with_default(req, "gray", NULL);
+  const gint64 mw = json_object_get_int_member_with_default(req, "width", 0);
+  const gint64 mh = json_object_get_int_member_with_default(req, "height", 0);
+  if(!encoded || mw <= 0 || mh <= 0 || mw > 4096 || mh > 4096)
+  {
+    *err = g_strdup("invalid lama_remove mask dimensions");
+    return FALSE;
+  }
+  const size_t count = (size_t)mw * (size_t)mh;
+  gsize len = 0;
+  guchar *gray = g_base64_decode(encoded, &len);
+  if(!gray || len != count)
+  {
+    g_free(gray);
+    *err = g_strdup("invalid lama_remove mask data");
+    return FALSE;
+  }
+  float *small = g_try_malloc(count * sizeof(float));
+  if(!small)
+  {
+    g_free(gray);
+    *err = g_strdup("out of memory");
+    return FALSE;
+  }
+  for(size_t k = 0; k < count; k++) small[k] = gray[k] / 255.0f;
+  g_free(gray);
+  float *resized = _lr_resize(small, (int)mw, (int)mh, w, h, 1);
+  g_free(small);
+  if(!resized)
+  {
+    *err = g_strdup("out of memory");
+    return FALSE;
+  }
+  memcpy(dst, resized, (size_t)w * h * sizeof(float));
+  g_free(resized);
+  return TRUE;
+}
+
 // separable box blur of a single-channel float image, two passes (approximates
 // the driver's gaussian inward feather)
-static void _lr_blur(float *img, const int w, const int h, const int r)
+static gboolean _lr_blur(float *img, const int w, const int h, const int r, char **err)
 {
   float *tmp = g_try_malloc((size_t)w * h * sizeof(float));
-  if(!tmp) return;
+  if(!tmp)
+  {
+    *err = g_strdup("out of memory");
+    return FALSE;
+  }
   for(int pass = 0; pass < 2; pass++)
   {
     for(int y = 0; y < h; y++)
@@ -186,19 +238,67 @@ static void _lr_blur(float *img, const int w, const int h, const int r)
       }
   }
   g_free(tmp);
+  return TRUE;
 }
 
 // ---------------------------------------------------------------- model (engine's own ORT path)
 static dt_ai_environment_t *_lr_env = NULL;
-static dt_ai_context_t *_lr_ctx = NULL;
+static ort_lama_context_t *_lr_ctx = NULL;
+#define _LR_IDLE_US (30 * G_USEC_PER_SEC)
+static gint64 _lr_used = 0, _lr_released = 0;
+
+// GLib exposes 32-bit int atomics only on our supported targets. Acquire/release
+// 64-bit compiler atomics keep the timestamps race-free without adding a lock.
+static gint64 _lr_time_get(const gint64 *value)
+{
+  return __atomic_load_n(value, __ATOMIC_ACQUIRE);
+}
+
+static void _lr_time_set(gint64 *value, const gint64 now)
+{
+  __atomic_store_n(value, now, __ATOMIC_RELEASE);
+}
+
+void lama_remove_activity(void)
+{
+  _lr_time_set(&_lr_used, g_get_monotonic_time());
+}
+
+gboolean lama_remove_idle_due(void)
+{
+  const gint64 used = _lr_time_get(&_lr_used);
+  const gint64 released = _lr_time_get(&_lr_released);
+  return used > 0 && used != released && g_get_monotonic_time() - used >= _LR_IDLE_US;
+}
 
 static gboolean _lr_model_ensure(char **err)
 {
 #ifdef HAVE_AI
+  // The tagged export thread is the only caller. Untagged requests are rejected
+  // in main.c and export_wait drains this owner before defensive cleanup, so
+  // ownership needs no lock held across model-directory and ONNX-file reads.
   if(!_lr_env)
   {
     _lr_env = dt_ai_env_init(ai_models_dir);
     if(_lr_env) dt_ai_env_set_provider(_lr_env, DT_AI_PROVIDER_CPU);
+  }
+  if(_lr_env && !_lr_ctx)
+  {
+    dt_ai_env_refresh(_lr_env);   // retry discovery after a missing installation
+    if(dt_ai_get_model_info_by_id(_lr_env, "lama"))
+    {
+      // Model packages use their id as the directory name. Search each root in
+      // the same semicolon-separated path order as the discovery environment.
+      gchar **roots = g_strsplit(ai_models_dir, ";", -1);
+      for(guint i = 0; roots[i] && !_lr_ctx; i++)
+      {
+        gchar *path = g_build_filename(roots[i], "lama", "model.onnx", NULL);
+        if(g_file_test(path, G_FILE_TEST_EXISTS)) _lr_ctx = ort_lama_load(path);
+        g_free(path);
+      }
+      g_strfreev(roots);
+    }
+    if(_lr_ctx) fprintf(stderr, "[engine] lama model load\n");
   }
   if(!_lr_env)
   {
@@ -207,22 +307,41 @@ static gboolean _lr_model_ensure(char **err)
   }
   if(!_lr_ctx)
   {
-    // same lock discipline as engine/ai.c: the load lock only around load
-    eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
-    dt_ai_env_refresh(_lr_env);   // the model may have been downloaded since
-    _lr_ctx = dt_ai_load_model(_lr_env, "lama", NULL, DT_AI_PROVIDER_CPU);
-    eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
-    if(!_lr_ctx)
-    {
-      *err = g_strdup("lama model not found (config.json under --models dir, plugins/ai/enabled?)");
-      return FALSE;
-    }
+    *err = g_strdup("lama model not found (config.json under --models dir, plugins/ai/enabled?)");
+    return FALSE;
   }
   return TRUE;
 #else
   *err = g_strdup("engine built without USE_AI");
   return FALSE;
 #endif
+}
+
+// Idle and drain-first shutdown cleanup only; successful requests keep the
+// context cached. Discovery and ORT environments are process-lifetime like
+// ai.c's.
+// export_wait drains the owner before its defensive call, so main-thread
+// shutdown cleanup cannot race the export thread either.
+void lama_remove_cleanup(void)
+{
+#ifdef HAVE_AI
+  if(_lr_ctx)
+  {
+    ort_lama_unload(_lr_ctx);
+    _lr_ctx = NULL;
+  }
+#endif
+}
+
+void lama_remove_idle_release(void)
+{
+  const gint64 used = _lr_time_get(&_lr_used);
+  const gint64 released = _lr_time_get(&_lr_released);
+  if(used <= 0 || used == released || g_get_monotonic_time() - used < _LR_IDLE_US) return;
+  lama_remove_cleanup();
+  engine_trim_memory();
+  _lr_time_set(&_lr_released, used);
+  fprintf(stderr, "[engine] lama idle release\n");
 }
 
 // one 512x512 inference; img/mask are HWC/2D float at 512; out HWC [0,1]
@@ -233,7 +352,12 @@ static gboolean _lr_infer(const float *img512, const float *mask512, float *out5
   float *chw = g_try_malloc(3 * LR_TILE * LR_TILE * sizeof(float));
   float *m1 = g_try_malloc(LR_TILE * LR_TILE * sizeof(float));
   float *out_chw = g_try_malloc(3 * LR_TILE * LR_TILE * sizeof(float));
-  if(!chw || !m1 || !out_chw) { *err = g_strdup("out of memory"); return FALSE; }
+  if(!chw || !m1 || !out_chw)
+  {
+    *err = g_strdup("out of memory");
+    g_free(chw); g_free(m1); g_free(out_chw);
+    return FALSE;
+  }
   for(int y = 0; y < LR_TILE; y++)
     for(int x = 0; x < LR_TILE; x++)
     {
@@ -242,25 +366,16 @@ static gboolean _lr_infer(const float *img512, const float *mask512, float *out5
         chw[((size_t)c * LR_TILE + y) * LR_TILE + x] = img512[p * 3 + c];
       m1[p] = mask512[p];
     }
-  int64_t shape_img[4] = { 1, 3, LR_TILE, LR_TILE };
-  int64_t shape_mask[4] = { 1, 1, LR_TILE, LR_TILE };
-  int64_t shape_out[4] = { 1, 3, LR_TILE, LR_TILE };
-  dt_ai_tensor_t inputs[2] = {
-    { .data = chw, .type = DT_AI_FLOAT, .shape = shape_img, .ndim = 4 },
-    { .data = m1,  .type = DT_AI_FLOAT, .shape = shape_mask, .ndim = 4 },
-  };
-  dt_ai_tensor_t outputs[1] = {
-    { .data = out_chw, .type = DT_AI_FLOAT, .shape = shape_out, .ndim = 4 },
-  };
-  const int rc = dt_ai_run(_lr_ctx, inputs, 2, outputs, 1);
+  const int rc = ort_lama_run(_lr_ctx, chw, m1, out_chw);
   if(rc)
   {
+    // Preserve the spike's existing engine error contract for the page.
     *err = g_strdup_printf("dt_ai_run failed (%d)", rc);
     g_free(chw); g_free(m1); g_free(out_chw);
     return FALSE;
   }
-  // the export emits [0,255]-scale floats (found in WP2, confirmed by
-  // RapidRAW's /255.0); normalise and de-planarise
+  // the export emits [0,255]-scale floats (found in WP2 and confirmed against
+  // the model output); normalise and de-planarise
   for(int y = 0; y < LR_TILE; y++)
     for(int x = 0; x < LR_TILE; x++)
     {
@@ -279,15 +394,28 @@ static gboolean _lr_infer(const float *img512, const float *mask512, float *out5
 // ---------------------------------------------------------------- the command
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
 {
-  const char *path = json_object_get_string_member_with_default(req, "path", NULL);
-  if(!path) { *err = g_strdup("no path given"); return FALSE; }
+  const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+  if(!dt_is_valid_imgid(imgid) || !dt_image_exists(imgid))
+  {
+    *err = g_strdup("no valid image given");
+    return FALSE;
+  }
   const int max_edge = json_object_get_int_member_with_default(req, "max_edge", 768);
   const char *out = json_object_get_string_member_with_default(req, "out", NULL);
 
-  JsonArray *rects = json_object_get_array_member(req, "rects");
-  if(!rects || json_array_get_length(rects) == 0)
+  JsonArray *rects = json_object_has_member(req, "rects")
+    ? json_object_get_array_member(req, "rects") : NULL;
+  JsonNode *mask_node = json_object_get_member(req, "mask");
+  JsonObject *mask_req = mask_node && JSON_NODE_HOLDS_OBJECT(mask_node)
+    ? json_object_get_object_member(req, "mask") : NULL;
+  if(mask_node && !JSON_NODE_HOLDS_NULL(mask_node) && !mask_req)
   {
-    *err = g_strdup("no rects given");
+    *err = g_strdup("invalid lama_remove mask");
+    return FALSE;
+  }
+  if((!rects || json_array_get_length(rects) == 0) && !mask_req)
+  {
+    *err = g_strdup("no rects or mask given");
     return FALSE;
   }
 
@@ -297,14 +425,8 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   float *mask = NULL, *alpha = NULL;
   int w = 0, h = 0;
 
-  const dt_imgid_t imgid = library_import(path);
-  if(!dt_is_valid_imgid(imgid))
-  {
-    *err = g_strdup_printf("could not import '%s'", path);
-    goto done;
-  }
-  library_refresh_changed(imgid);
-
+  // The caller supplies an export-job snapshot for tagged requests; untagged
+  // requests are rejected in main.c before reaching this function.
   rgba = _lr_render(imgid, max_edge, &w, &h, err);
   if(!rgba) goto done;
 
@@ -315,8 +437,9 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   for(size_t k = 0; k < (size_t)w * h; k++)
     _lr_to_srgb(&rgba[4 * k], &srgb[3 * k]);
 
-  // mask from normalized rects
-  const guint nrects = json_array_get_length(rects);
+  // an optional shown-image raster, with normalized rects added to it
+  if(mask_req && !_lr_mask_raster(mask_req, w, h, mask, err)) goto done;
+  const guint nrects = rects ? json_array_get_length(rects) : 0;
   for(guint r = 0; r < nrects; r++)
   {
     JsonNode *node = json_array_get_element(rects, r);
@@ -363,8 +486,8 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
         memcpy(&tile[(size_t)y * tw * 3], &srgb[((size_t)(ty + y) * w + tx) * 3], tw * 3 * sizeof(float));
         memcpy(&tmask[(size_t)y * tw], &mask[(size_t)(ty + y) * w + tx], tw * sizeof(float));
       }
-      float *t512 = _lr_resize(tile, tw, th, LR_TILE, LR_TILE);
-      float *m512 = _lr_resize(tmask, tw, th, LR_TILE, LR_TILE);
+      float *t512 = _lr_resize(tile, tw, th, LR_TILE, LR_TILE, 3);
+      float *m512 = _lr_resize(tmask, tw, th, LR_TILE, LR_TILE, 1);
       float *o512 = g_try_malloc((size_t)LR_TILE * LR_TILE * 3 * sizeof(float));
       g_free(tile); g_free(tmask);
       if(!t512 || !m512 || !o512) { g_free(t512); g_free(m512); g_free(o512); *err = g_strdup("out of memory"); goto done; }
@@ -380,7 +503,7 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
       tiles_run++;
 
       // back to tile size and accumulate with a hanning window
-      float *oback = _lr_resize(o512, LR_TILE, LR_TILE, tw, th);
+      float *oback = _lr_resize(o512, LR_TILE, LR_TILE, tw, th, 3);
       g_free(o512);
       if(!oback) { *err = g_strdup("out of memory"); goto done; }
       for(int y = 0; y < th; y++)
@@ -389,7 +512,10 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
         for(int x = 0; x < tw; x++)
         {
           const float wx = 0.5f - 0.5f * cosf(2.0f * M_PI * (x + 0.5f) / tw);
-          const float wgt = wx * wy;
+          // A Hanning window is nearly zero at a tile's outermost pixels.
+          // Keep a small floor so a mask on the image border never turns
+          // into black merely because its only covering tile has no weight.
+          const float wgt = MAX(wx * wy, 1e-3f);
           const size_t di = (size_t)(ty + y) * w + (tx + x);
           for(int c = 0; c < 3; c++)
             acc[di * 3 + c] += oback[((size_t)y * tw + x) * 3 + c] * wgt;
@@ -404,7 +530,9 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   {
     const float iv = wacc[k] > 1e-6f ? 1.0f / wacc[k] : 0.0f;
     for(int c = 0; c < 3; c++)
-      fill[k * 3 + c] = acc[k * 3 + c] * iv;
+      // No covering tile means no generated pixel to composite. Keeping the
+      // source is safer than manufacturing black at an uncovered edge.
+      fill[k * 3 + c] = iv > 0.0f ? acc[k * 3 + c] * iv : srgb[k * 3 + c];
   }
 
   // inward-feathered composite: blur the mask, hard-cut just outside it, so
@@ -412,7 +540,7 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
   alpha = g_try_malloc((size_t)w * h * sizeof(float));
   if(!alpha) { *err = g_strdup("out of memory"); goto done; }
   memcpy(alpha, mask, (size_t)w * h * sizeof(float));
-  _lr_blur(alpha, w, h, 2);
+  if(!_lr_blur(alpha, w, h, 2, err)) goto done;
   for(size_t k = 0; k < (size_t)w * h; k++)
   {
     // hard cut at mask dilated 2

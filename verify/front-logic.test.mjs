@@ -37,6 +37,20 @@ const M = await import('../app/src/manifest.ts');
 const AL = await import('../app/src/advancedLayout.ts');
 const PN = await import('../app/src/presetName.ts');
 const TR = await import('../app/src/transform.ts');
+const S = await import('../app/src/spots.ts');
+const MA = await import('../app/src/masks.ts');
+
+// The mask rasterizer uses the browser's ImageData and base64 globals. These
+// small Node equivalents keep these tests engine- and GUI-free.
+globalThis.ImageData ??= class {
+  constructor(width, height) {
+    this.width = width;
+    this.height = height;
+    this.data = new Uint8ClampedArray(width * height * 4);
+  }
+};
+globalThis.btoa ??= (value) => Buffer.from(value, 'binary').toString('base64');
+globalThis.atob ??= (value) => Buffer.from(value, 'base64').toString('binary');
 
 const exif = (o = {}) => ({ maker: 'Canon', model: 'EOS R5', lens: 'RF 50mm F1.8', exposure: 1 / 250, aperture: 2.79,
   iso: 400.4, focal_length: 50, exposure_bias: 0, focus_distance: 0, datetime: '2024:03:05 14:07:09', ...o });
@@ -489,4 +503,61 @@ test('transformMap Constrain crop toggles ashift auto-cropping and keeps ashift 
   );
   const advCropped = adv.derive({ rotation: 5, lensshift_v: 0, lensshift_h: 0.3, aspect: 1, shear: 0, cropmode: 2 }, { width: 1800, height: 1200 });
   assert.ok(advCropped.cl > 0 || advCropped.cr < 1 || advCropped.ct > 0 || advCropped.cb < 1);
+});
+
+// ---- generative removal masks and replies (engine-free)
+test('spotsToMask keeps circle and brush shapes and their feather', () => {
+  const circle = { type: 'circle', x: 0.5, y: 0.5, r: 0.1, mode: 'heal', feather: 0.25, opacity: 1 };
+  const brush = { type: 'brush', points: [[0.2, 0.3], [0.4, 0.5]], size: 0.08, mode: 'heal', feather: 0.5, opacity: 1 };
+  const mask = S.spotsToMask([circle, brush]);
+  assert.equal(mask.shapes.length, 2);
+  assert.deepEqual(mask.shapes[0], { type: 'ellipse', x: 0.5, y: 0.5, rx: 0.1, ry: 0.1,
+    angle: 0, feather: 0.25, mode: 'add' });
+  assert.equal(mask.shapes[1].type, 'brush');
+  assert.equal(mask.shapes[1].hardness, 0.5);
+  assert.equal(mask.shapes[1].density, 1);
+  assert.equal(S.spotsToMask([{ ...brush, points: [] }]).shapes.length, 0);
+});
+
+test('maskGrayBase64 rasterizes coverage and encodes every byte', () => {
+  const mask = { name: '', invert: false, values: {}, shapes: [
+    { type: 'ellipse', x: 0.5, y: 0.5, rx: 0.25, ry: 0.25, angle: 0, feather: 0, mode: 'add' },
+  ] };
+  const raster = MA.maskGrayBase64(mask, 4, 4, 2);
+  assert.equal(raster.width, 4);
+  assert.equal(raster.height, 2);
+  const bytes = Buffer.from(raster.gray, 'base64');
+  assert.equal(bytes.length, 8);
+  assert.equal(bytes[0], 0, 'the corner is outside the ellipse');
+  assert.ok(bytes[1] > 0 && bytes[5] > 0, 'the center is inside the ellipse');
+
+  const large = new Uint8Array(32769);
+  large[0] = 1;
+  large[32768] = 2;
+  assert.deepEqual([...Buffer.from(MA.bytesToBase64(large), 'base64')], [...large]);
+
+  const tall = MA.maskGrayBase64(mask, 768, 100, 10000);
+  assert.equal(tall.height, 768, 'the long edge is capped for a vertical panorama');
+  assert.ok(tall.width > 0 && tall.width <= 768);
+  assert.equal(Buffer.from(tall.gray, 'base64').length, tall.width * tall.height);
+  const wide = MA.maskGrayBase64(mask, 768, 10000, 100);
+  assert.equal(wide.width, 768, 'the long edge is capped for a horizontal panorama');
+  assert.ok(wide.height > 0 && wide.height <= 768);
+});
+
+test('decodeLamaRgb expands RGB to RGBA and rejects malformed replies', () => {
+  const reply = { rgb: Buffer.from([1, 2, 3, 4, 5, 6]).toString('base64'), w: 2, h: 1, tiles: 1, infer_ms: 0 };
+  const decoded = S.decodeLamaRgb(reply);
+  assert.equal(decoded.width, 2);
+  assert.equal(decoded.height, 1);
+  assert.deepEqual([...decoded.pixels], [1, 2, 3, 255, 4, 5, 6, 255]);
+  assert.throws(() => S.decodeLamaRgb({ ...reply, rgb: Buffer.from([1]).toString('base64') }), /RGB length/);
+  assert.throws(() => S.decodeLamaRgb({ ...reply, w: 0 }), /dimensions/);
+});
+
+test('lama model availability errors are distinguished from other failures', () => {
+  assert(S.isLamaModelUnavailable('lama model not found (config.json under --models dir)'));
+  assert(S.isLamaModelUnavailable('AI environment unavailable (USE_AI build?)'));
+  assert(!S.isLamaModelUnavailable('not-answering:/share'));
+  assert(!S.isLamaModelUnavailable('invalid lama_remove mask data'));
 });

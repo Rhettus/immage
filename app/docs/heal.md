@@ -46,6 +46,40 @@ linked to the spot.
 - Drag the spot to move it.
 - Drag the source to move just the source.
 
+## Preview generative removal (experimental)
+
+Preview an AI fill for an object or a brushed area without changing the
+photo's saved edit. The LaMa removal model must already be installed; it is not
+yet available to download through Preferences. The first AI object removal may
+also download the object-detection model. If the removal model is unavailable,
+Immage reports that nothing was removed. The existing object-selection and
+brush icons appear beside **AI object** and **Remove selected spots**. Hover
+over either button to see how that option works and to confirm that the preview
+is not saved.
+
+### Remove an object with AI
+
+1. Open **Heal** and find **Generative remove (preview)** in the panel.
+2. Choose **AI object**.
+3. Click the object, or drag a box around it. Immage finds the object and
+   shows the filled preview on the photo.
+4. Choose **Hide preview** to return to the unmodified photo. Choose **Cancel
+   AI object** to return to the normal Heal brush.
+
+### Remove a brushed area
+
+1. Paint one or more spots with the normal Heal brush and select them under
+   **Select spots**.
+2. Choose **Remove selected spots** in **Generative remove (preview)**.
+3. Inspect the preview, then choose **Hide preview** when you are done.
+
+This is a preview only. It does not change the photo, its spots, its sidecar,
+or a later export. There is currently no **Apply** action, and the preview's
+color and fill quality can differ from the editor's normal display render.
+Brushed removal uses the spots' shapes and feather at full strength; their
+**Opacity** setting applies to normal Heal, not to this preview. Changing the
+spots, their selection, or the photo's edit clears the preview.
+
 ## Heal, clone, fill or blur
 
 - **Heal**: copies texture from the source, matched to the spot's color and

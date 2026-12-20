@@ -75,14 +75,119 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `generative-remove` and `generative-remove-virtual-copy` cases cover the
+uncommitted Heal **Generative remove (preview)** spike in separate solo launches.
+The split keeps earlier brush/SAM inferences from accumulating in the virtual-copy
+engine process and tripping the unchanged memory guards. The previous tooltip-only
+specification passed in run `2026-12-20T02-52-09.829Z_c4676f48_ecc131bc` on Linux
+ARM64 with system WebKitGTK and binary SHA-256
+`32db2178936fba0f0c3b7c300fe1c1840f6f7de32a529eb3f496a30deb82cb68`.
+The previous icon-augmented version passed **startup + generative-remove** in run
+`2026-12-20T03-03-09.771Z_c4676f48_5d5d2709` on Linux ARM64 with system
+WebKitGTK 2.54.2 and binary SHA-256
+`87b0ef050e384c0a2e54f32d9d82c074ca6fd8dfd89e882bab5d7cee6c8afcb2`.
+The shared Masks `TOOL_ICONS` object/brush icons, decorative `aria-hidden` SVG
+state and visible labels beside the icons all passed in that older run, together
+with the real brush/SAM+LaMa preview, preservation, stale-reply and tooltip
+assertions. It did not cover two copies sharing one path or the current A1 binary.
+That run used empty floating workspace 9 and restored workspace 1. Its report,
+screenshots, events, driver log and preserved `engine.log` are under
+`verify/results/gui/2026-12-20T03-03-09.771Z_c4676f48_5d5d2709/`.
+
+Both cases pass on the final R5 binary SHA-256
+`4b9d3251c3c23baef123c1422fe42ebb5a4a0b35c15c1f79ee75b36a8bc12e4b`, configured
+unstripped engine SHA-256
+`9f3ebc3e7c7a89ea8ccc45782d1b626a767b03727a1d0835f71a3be45a274325` and packaged
+stripped engine SHA-256
+`534970a807e8bfed260ee05b753344b00b225bb2d785741f3ee96900ff94edbd`.
+The original `generative-remove` passed **startup + generative-remove** in solo
+run `2026-12-20T09-15-48.865Z_c4676f48_91622c0b`. The fresh-engine
+`generative-remove-virtual-copy` passed **startup + generative-remove-virtual-copy**
+in solo run `2026-12-20T09-17-46.733Z_c4676f48_67d95c04`. Both ran on Linux ARM64
+with system WebKitGTK 2.54.2, empty floating workspace 9 and workspace 1
+restored. Neither report has errors, CSP violations, a fixture checksum change
+or a resource stop. The previous B1–B4 and A1 runs are historical only.
+
+The current virtual-copy run proved source imgid 1 and copy imgid 3 at the identical
+path, no completed-preview reappearance in either direction, a real Exposure
+change from 0 to 1 on the copy, and busy/armed/reset plus stale-reply isolation
+during in-flight SAM+LaMa AI. Its source preview was 768×432, fully opaque, with
+2,001/4,096 changed samples and mean absolute error 9.168/255. Reports,
+screenshots, events, requests, releases and preserved sidecars are under each
+run's `verify/results/gui/` directory.
+
+Both cases require the exact `app/sample/stairs-to-mountain.jpg` fixture and run
+alone after startup in separate launches. The runner verifies that fixture and
+copies `build/ai-models/lama/` and `build/ai-models/mask-object-sam21-small/`
+into the isolated profile. For the original case it also stages a pristine
+`generative-remove-stale.jpg` for the in-flight photo-switch check. Both use
+`build/_deps/onnxruntime/lib/libonnxruntime.so` when `DT_ORT_LIBRARY` is not
+already set; an explicit environment selection takes precedence. Missing models
+or runtime block the run rather than skipping the AI assertions.
+
+The initial panel must contain no instruction paragraph. The shared Masks
+object-selection and brush icons must appear beside their visible labels, with
+decorative SVG accessibility state and the label positioned next to the icon.
+Real pointer hovers over **AI object** and **Remove selected spots** must expose distinct nonempty
+button titles: each explains its own workflow and explicitly says that the
+preview is not saved or that the photo and saved edits are unchanged.
+
+The case uses real pointer input to paint/select a normal Heal spot and choose
+**Remove selected spots**. It requires the actual `.lama-remove-preview` canvas
+to be opaque, nonblank and meaningfully different from the ordinary sharp
+canvas, then checks **Hide preview**. Across preview, hide and invalidation it
+requires the ordinary final render, spot/list geometry, History, engine edit
+requests and saved XMP to remain unchanged. A second LaMa request is
+interrupted by switching to the staged photo; its release is observed and the
+stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
+the bundled photo's foreground stone, verifies real SAM+LaMa preview pixels,
+and changes spot selection to invalidate that preview without creating a mask
+or retouch edit, then disarms **AI object**. Full-window and preview-canvas
+screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
+
+The separate `generative-remove-virtual-copy` case independently paints and
+selects a normal Heal spot, proves that it changes the render, and waits for its
+saved XMP before starting the virtual-copy checks. It completes a brush preview,
+uses the real **Photo > Create Virtual Copy** action, and requires the same path
+with different real imgids. It checks completed-preview isolation in both
+directions, applies a different real Exposure edit to the copy, and checks
+busy/armed/reset and stale-reply behavior during in-flight SAM+LaMa AI. A fresh
+initial engine open may use `imgid=-1`; the exact copied path comes from that
+open request while the active filmstrip thumb supplies the real source imgid.
+
+For a reproduction on a newly authorized build, recheck disk/RAM/swap and use
+the authorized empty floating workspace-9 wrapper. The normal memory admission
+and runtime guards still apply; any directed disk-space approval does not lower
+them. Launch only after that authorization and a build-ready announcement:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove
+```
+
+Run the virtual-copy case separately, never in the same launch:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove-virtual-copy
+```
+
 The `pixel-mask-select`, `pixel-mask-subtract`, `pixel-mask-persist` (suite
 `pixel-masks`) and `pixel-mask-darktable` cases use the same model for AI masks
-stored as pixels. `--fixture fur` is a synthetic body with fine strands for the
-soft-edge check. For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
+stored as pixels. `pixel-mask-select` passed on the final R5 binary in solo run
+`2026-12-20T09-19-46.890Z_c4676f48_d47d0a65`: real initial and refined
+`ai_object` requests used `pixels: true`, the overlay centre/corner alpha was
+`[140,0]`, mask-anchored Exposure reached 1.0 at 100% opacity, a second object
+was added, and the preserved XMP/`.dtdata` contains both objects and two
+pixel-mask PNGs. The report has no errors, CSP violations, fixture change or
+resource stop. The separate `pixel-mask-persist` case was not executed;
+`pixel-mask-subtract` and `pixel-mask-darktable` also remain not yet run live.
+`--fixture fur` is a synthetic body with fine strands for the soft-edge check.
+For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
 beside a copy of the launch photo (`darktable-object.<ext>`) with
 `verify/gui/support/pixel-object-fixture.py` (an object without an Immage
-recipe, as darktable's own tool leaves it). All four are written but not yet
-run live; the engine half is `verify/pixel-masks.py`.
+recipe, as darktable's own tool leaves it). The engine half is
+`verify/pixel-masks.py`.
 
 The `batch-denoise` case uses a configured Bayer RAW and the installed model in
 `build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,

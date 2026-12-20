@@ -16,6 +16,10 @@ button { font: inherit; color: inherit; }
 .btn.primary:hover:not(:disabled) { background: var(--ui-accent-e6e6e6, #e6e6e6); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn.small { padding: 3px 9px; font-size: var(--fs-small); border-radius: 7px; }
+.btn.icon-label { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.btn.icon-label .icon-label-icon { display: inline-flex; flex: none; }
+.btn.icon-label .icon-label-text { min-inline-size: 0; }
+.btn.icon-label .icon { inline-size: 14px; block-size: 14px; flex: none; }
 .btn.small.on { background: var(--accent); color: var(--on-accent, #111); }
 .btn.danger { color: #ff6b6b; }
 .btn .spin-inline { display: inline-block; width: 11px; height: 11px; margin-inline-end: 6px; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: working-spin var(--spin) linear infinite; }

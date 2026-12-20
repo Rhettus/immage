@@ -255,7 +255,7 @@ export const commands = {
 	panoMerge: (job: number, imgids: number[], projection: string, crop: boolean) => __TAURI_INVOKE<PanoReply>("pano_merge", { job, imgids, projection, crop }),
 	panoPreview: (job: number, imgids: number[], projection: string) => __TAURI_INVOKE<PanoPreview>("pano_preview", { job, imgids, projection }),
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
-	lamaRemove: (job: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, path, rects, maxEdge }),
+	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
@@ -1722,6 +1722,12 @@ export type LabelCounts = {
 	green: number,
 	blue: number,
 	purple: number,
+};
+
+export type LamaRemoveMask = {
+	gray: string,
+	width: number,
+	height: number,
 };
 
 export type LamaRemoveReply = {

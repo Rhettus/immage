@@ -177,6 +177,15 @@ pub enum PanoProjection {
     Perspective,
 }
 
+// a shown-image, row-major 8-bit gray mask for the prototype removal. The
+// page rasterizes AI object outlines or brush spots in normalized coordinates.
+#[derive(Serialize, Deserialize, Type)]
+pub struct LamaRemoveMask {
+    pub gray: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 // the prototype removal's filled render: base64 RGB (row-major, 3 bytes a
 // pixel), its size and the engine's stats — the pano_preview pattern
 #[derive(Serialize, Deserialize, Type)]

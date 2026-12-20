@@ -79,6 +79,7 @@ import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, co
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { healFill } from './specs/heal-fill.mjs';
+import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
 import { healRangeHover, maskRangeHover } from './specs/range-hover.mjs';
 import { panelPeek } from './specs/panel-peek.mjs';
 import { eyeOrder } from './specs/eye-order.mjs';
@@ -339,6 +340,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'advanced-file-cards': advancedFileCards,
   'colorzones-curves': colorzonesCurves,
   'heal-fill': healFill,
+  'generative-remove': generativeRemove,
+  'generative-remove-virtual-copy': generativeRemoveVirtualCopy,
   'mask-range-hover': maskRangeHover,
   'heal-range-hover': healRangeHover,
   'heal-overlay': healOverlay,

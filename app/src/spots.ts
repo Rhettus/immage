@@ -7,7 +7,8 @@
 // first point, copies from; a fill or blur spot has no source, but a color or
 // a blur of its own, and the settings its photo's fill and blur spots share
 // the types come from the Rust layer's (spots, spot_source)
-import type { FillSettings, NewSpot as NewSpotShape, Spot } from "./commands";
+import type { FillSettings, LamaRemoveReply, NewSpot as NewSpotShape, Spot } from "./commands";
+import type { Mask, Shape } from "./masks";
 export type { Spot };
 
 // whether a spot copies from a source: heal and clone do, fill and blur
@@ -36,6 +37,55 @@ export const radiusOf = (s: Spot) => (s.type === "circle" ? s.r : s.size / 2);
 
 // a spot before its source is found
 export type NewSpot = NewSpotShape;
+
+// The temporary generative-removal preview, decoded from the engine's RGB
+// reply. Keeping the bytes here lets the canvas stay a dumb ImageData upload.
+export type LamaPreviewPixels = { pixels: Uint8ClampedArray<ArrayBuffer>; width: number; height: number };
+
+export function decodeLamaRgb(reply: LamaRemoveReply): LamaPreviewPixels {
+  const { w, h } = reply;
+  const count = w * h;
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0
+      || !Number.isSafeInteger(count) || count > 16777216)
+    throw new Error("invalid lama_remove dimensions");
+  const raw = atob(reply.rgb);
+  if (raw.length !== count * 3) throw new Error("invalid lama_remove RGB length");
+  const pixels = new Uint8ClampedArray(count * 4);
+  for (let k = 0; k < count; k++) {
+    pixels[4 * k] = raw.charCodeAt(3 * k);
+    pixels[4 * k + 1] = raw.charCodeAt(3 * k + 1);
+    pixels[4 * k + 2] = raw.charCodeAt(3 * k + 2);
+    pixels[4 * k + 3] = 255;
+  }
+  return { pixels, width: w, height: h };
+}
+
+// Keep engine implementation details out of the user-facing model error while
+// preserving other failures for the existing detailed status path.
+export function isLamaModelUnavailable(error: unknown): boolean {
+  const code = String(error);
+  return code.includes("lama model not found") || code.includes("AI environment unavailable");
+}
+
+// Convert the Heal brush's shown-image spots to the existing mask shapes.
+// Both ellipse radii and brush size are fractions of the image width in
+// masks.ts, so a circle keeps rx == ry == r; its normalized y extent is
+// handled by the rasterizer's image aspect.
+export function spotsToMask(spots: Spot[]): Mask {
+  // This is a full-strength removal preview. Retouch opacity controls the
+  // normal Heal edit, not the shape or feather of this temporary mask.
+  const shapes: Shape[] = [];
+  for (const spot of spots) {
+    if (spot.type === "circle") {
+      shapes.push({ type: "ellipse", x: spot.x, y: spot.y, rx: spot.r, ry: spot.r,
+                    angle: 0, feather: spot.feather, mode: "add" });
+    } else if (spot.points.length) {
+      shapes.push({ type: "brush", points: spot.points, size: spot.size,
+                    hardness: 1 - spot.feather, density: 1, mode: "add" });
+    }
+  }
+  return { name: "", shapes, invert: false, values: {} };
+}
 
 // the settings a fill and blur layer's spots share (one retouch instance in
 // darktable): "chromaticity" changes only the color, "normal" color and tone;

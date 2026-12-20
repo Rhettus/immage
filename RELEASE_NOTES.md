@@ -198,6 +198,15 @@ Improvements
   edited by typing with Enter (on the slider or its readout). Curve points can
   be focused with Tab, moved with arrow keys (hold ⇧ for fine steps), and
   removed with Backspace or Delete.
+- **Generative remove (experimental):** The Heal panel can preview an AI fill
+  for an object selected with **AI object** or for spots painted with the
+  brush. The existing object-selection and brush icons sit beside the button
+  labels, and button tooltips explain both workflows. Brushed removal uses their
+  shapes and feather at full strength, and changing the spots, selection, or
+  photo edit clears the preview. The LaMa removal model must already be
+  installed; Preferences delivery is not yet included. The first AI object
+  removal may also download the object-detection model. This is a temporary
+  preview only: it does not change the photo, its spots, or saved edits.
 
 Bug fixes
 

@@ -1515,6 +1515,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .swatch:hover:not(:disabled) { transform: scale(1.15); border-color: color-mix(in srgb, var(--ui-foreground, #ffffff) 70%, transparent); }
 .swatch:disabled { opacity: .4; cursor: default; }
 .btn.small { padding: 3px 9px; font-size: var(--fs-small); border-radius: 7px; }
+.btn.icon-label { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.btn.icon-label .icon-label-icon { display: inline-flex; flex: none; }
+.btn.icon-label .icon-label-text { min-inline-size: 0; }
+.btn.icon-label .icon { inline-size: 14px; block-size: 14px; flex: none; }
 
 /* the point curve's channels */
 .segmented.channels { margin: 6px 14px 4px; }
@@ -2252,6 +2256,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-show { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
 .heal-show > span { color: var(--text-2); }
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
+.heal-generative .heal-actions { flex-wrap: wrap; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .heal-row > span:first-child { flex: none; color: var(--text-2); min-inline-size: 64px; }
 .heal-swatch { flex: 1; block-size: 22px; border-radius: 4px; border: 1px solid var(--border, #444); }

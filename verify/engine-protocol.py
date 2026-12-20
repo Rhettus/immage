@@ -56,11 +56,11 @@ COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_remove look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values sample satcurvergb_pick save set sidecars softproof spektra_fetch
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_pick save set sidecars softproof spektra_fetch
 spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
 '''.split())
@@ -198,6 +198,8 @@ def anywhere(img):
         R('pano_merge', label='pano_merge none'),
         R('pano_merge', imgids=[0, 0], label='pano_merge invalid'),
         R('pano_preview', imgids=[img], label='pano_preview one'),
+        R('lama_remove', imgid=0, rects=[], label='lama_remove untagged rejected'),
+        R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
 
@@ -424,6 +426,8 @@ def tagged(img):
         T('export', '{out}/te.jpg', imgid=img, out='{out}/te.jpg'),
         T('export', imgid=0, out='{out}/te.jpg', label='export tagged invalid id'),
         T('export_release', job=9),
+        T('lama_remove', job=9, imgid=img, rects=[], label='lama_remove tagged no hold'),
+        T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
         T('pano_merge', imgids=[], label='pano_merge tagged none'),
@@ -1572,6 +1576,10 @@ class Run:
         self.order_cases(a)
         self.state('3 open', anywhere(1) + photo_files(1) + photo_edits(1) + tagged(1)
                    + malformed())
+        untagged = self.results['3 open / lama_remove untagged rejected']['replies'][0]
+        assert not untagged['ok'] and untagged['error'] == 'lama_remove requires a tagged export request', untagged
+        no_hold = self.results['3 open / lama_remove tagged no hold']['replies'][0]
+        assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
         # closed again
         self.state('4 closed', [R('close'), R('close', label='close again')])
         self.state('4 closed', anywhere(1) + photo_files(1) + photo_edits(1) + tagged(1)

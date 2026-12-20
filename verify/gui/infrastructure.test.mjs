@@ -11,15 +11,20 @@ import {encodePNG,decodePNG,comparePixels} from './support/pixels.mjs';
 import {cases,resolveCases} from './suites.mjs';
 import {implementationFor} from './registry.mjs';
 import {hiddenPanelCoverage} from './generated.mjs';
+import {createRunAbort,failRunningCase,setUntilAbortSignal} from './support/run-lifecycle.mjs';
+import {until,pause} from './support/webdriver.mjs';
 const temp=()=>mkdtempSync(join(tmpdir(),'immage-gui-unit-'));
 test('every declared GUI case resolves to an implementation, without executing it',()=>{
  for(const name of Object.keys(cases))assert.equal(typeof implementationFor(name),'function',name);
  // 'all' leaves out the cases that must run alone, without the startup prerequisite
- const alone=['capture-folder-watch','compare-zoom','compare-zoom-sizes','dng-thumbnail','edit-in-plugin-add','edit-in-plugin-prefs','edit-in-program-choosers','edit-in-refresh','edited-culling-preview','export-dng','heal-native-forms','job-notices','library-index','local-search-index','morfphoto-mirror','negative-roll','preset-error-copy','shooting-sessions','slider-right-click','slider-right-drag','startup-restore','straighten-drag','straighten-right-click','tethering-preferences','thumbnail-backgrounds'].sort();
+ const alone=['capture-folder-watch','compare-zoom','compare-zoom-sizes','dng-thumbnail','edit-in-plugin-add','edit-in-plugin-prefs','edit-in-program-choosers','edit-in-refresh','edited-culling-preview','export-dng','generative-remove','generative-remove-virtual-copy','heal-native-forms','job-notices','library-index','local-search-index','morfphoto-mirror','negative-roll','preset-error-copy','shooting-sessions','slider-right-click','slider-right-drag','startup-restore','straighten-drag','straighten-right-click','tethering-preferences','thumbnail-backgrounds'].sort();
  assert.deepEqual(Object.keys(cases).filter(n=>!resolveCases('all').includes(n)).sort(),alone);
  for(const name of alone)assert.deepEqual(resolveCases(name),['dng-thumbnail','startup-restore'].includes(name)?[name]:['startup',name]);
  assert.throws(()=>resolveCases('edited-culling-preview,exposure'));
  assert.throws(()=>resolveCases('morfphoto-mirror,exposure'));
+ assert.throws(()=>resolveCases('generative-remove,exposure'));
+ assert.throws(()=>resolveCases('generative-remove-virtual-copy,exposure'));
+ assert.throws(()=>resolveCases('generative-remove,generative-remove-virtual-copy'));
  assert.deepEqual(resolveCases('morfphoto-mirror,startup'),['startup','morfphoto-mirror']);
  for(const name of ['toString','__proto__','missing'])assert.throws(()=>resolveCases(name));
 });
@@ -71,4 +76,46 @@ test('visual tolerances, masks, regions and size mismatches are explicit',()=>{
 });
 test('process sampler rejects a reused root PID before collecting its memory',async()=>{
  const directory=temp();try{const d=join(directory,'12');mkdirSync(d);writeFileSync(join(d,'stat'),stat(12,1,'different'));const s=await sampleProcesses(12,directory,'earlier-start');assert(s.identityLost);assert.equal(s.processes.length,0);}finally{rmSync(directory,{recursive:true,force:true});}
+});
+async function simulateActiveCaseAbort(error){
+ const runAbort=createRunAbort();setUntilAbortSignal(runAbort.signal);
+ const report={status:'running',cases:[{name:'long-case',status:'running'}],errors:[]};
+ const events=[];
+ const journal={event:(type,data)=>events.push({type,data}),checkpoint:()=>{}};
+ let samples=0,polls=0;
+ const monitor=setInterval(()=>{samples++;runAbort.abort(error);},20);
+ const started=Date.now();
+ const active=runAbort.race(until(()=>{polls++;return false;},'long AI wait',300000));
+ try{
+  await assert.rejects(active,cause=>cause===error);
+  assert(Date.now()-started<1500,'active case aborts promptly instead of waiting for its bounded timeout');
+  runAbort.abort(Error('a later error must not replace the original'));
+  assert.equal(runAbort.error,error,'the original resource/identity error is preserved');
+  report.status='failure';report.errors.push(runAbort.error.message);
+  const c=failRunningCase(report,runAbort.error,journal);
+  assert.equal(c.status,'failure');assert.equal(c.error,error.stack);assert(c.finished);
+  assert.equal(report.errors[0],error.message);
+  failRunningCase(report,runAbort.error,journal);
+  assert.equal(events.filter(event=>event.type==='case-finished').length,1,'finalization is idempotent');
+ }finally{clearInterval(monitor);setUntilAbortSignal(null);}
+ const stoppedSamples=samples,stoppedPolls=polls;
+ await pause(250);
+ assert.equal(samples,stoppedSamples,'finalization leaves no running sampler');
+ assert.equal(polls,stoppedPolls,'the underlying bounded wait is cancelled too');
+}
+test('driver identity loss aborts a long-running case and finalizes the original error',async()=>{
+ await simulateActiveCaseAbort(Error('GUI run stopped: tauri-driver process identity was lost; the app/driver exited or the PID was reused.'));
+});
+test('resourceFailure aborts a long-running case without a hanging sampler or wait',async()=>{
+ await simulateActiveCaseAbort(Error('GUI run stopped: available RAM below 1 GiB or swap usage above 85%.'));
+});
+test('direct pause uses the shared abort while explicit null preserves cleanup',async()=>{
+ const runAbort=createRunAbort();setUntilAbortSignal(runAbort.signal);
+ const error=Error('stop the active case');
+ try{
+  const waiting=pause(1000);
+  runAbort.abort(error);
+  await assert.rejects(waiting,cause=>cause===error);
+  await pause(1,null); // cleanup must finish after the abort
+ }finally{setUntilAbortSignal(null);}
 });
