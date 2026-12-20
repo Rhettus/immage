@@ -18,6 +18,11 @@ after dependency updates. These dependencies require Rust 1.89 or newer.
 You need darktable's build dependencies from Homebrew (the engine's are in
 [.github/Brewfile](../../../.github/Brewfile): `brew bundle install --file
 .github/Brewfile`), plus the Xcode command line tools, Rust and Node.js.
+The same steps build on Apple silicon and on an Intel Mac, for the Mac they
+run on: the disk image is `build/dmg/Immage_<version>_aarch64.dmg` or
+`_x64.dmg`. On Intel, `scripts/build.sh` configures darktable with
+`-DBINARY_PACKAGE_BUILD=ON`, so the engine is built for any x86-64 Mac rather
+than the build machine's CPU.
 
 ```sh
 git clone https://github.com/Rhettus/immage.git && cd immage
@@ -158,6 +163,12 @@ settles on another source, `scripts/build.sh` runs
 same version, checks it against a pinned SHA-512, and unpacks it into
 `build/_deps/onnxruntime`, where darktable finds it and downloads nothing. If you
 configure with `cmake` directly on a clean `build/`, run that script first.
+
+NuGet's package has no Intel macOS library. On an Intel Mac the script takes
+Microsoft's last build for it instead, the 1.23.2 release archive (pinned by
+SHA-256 as `INTEL_VERSION` and `INTEL_SHA256`), with that archive's own headers:
+darktable links ONNX Runtime on macOS and asks for the API version it was
+compiled against, which a 1.23 library would refuse for 1.24's.
 
 The build stops if a darktable update asks for another ONNX Runtime version:
 update `VERSION` and `NUPKG_SHA512` in the script. Once darktable's module stops

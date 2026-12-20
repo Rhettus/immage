@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 the Immage authors
 
-# rebuild build/dmg/<product>_<version>_aarch64.dmg from this checkout: the
+# rebuild build/dmg/<product>_<version>_<arch>.dmg from this checkout: the
 # engine and darktable install tree, made self-contained, then the app, then
 # the disk image. needs the build/ tree configured as for development
 # (scripts/build.sh does that) and app/node_modules installed (npm install)
@@ -40,7 +40,13 @@ python3 -I app/scripts/check_libgphoto2.py "$app/Contents/Resources/gphoto"
 
 echo "== disk image"
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$conf" | head -1)
-dmg="build/dmg/${product}_${version}_aarch64.dmg"
+# Tauri's own names for the two: aarch64 on Apple silicon, x64 on Intel
+case "$(uname -m)" in
+  arm64) arch=aarch64 ;;
+  x86_64) arch=x64 ;;
+  *) echo "no macOS build for $(uname -m)" >&2; exit 1 ;;
+esac
+dmg="build/dmg/${product}_${version}_${arch}.dmg"
 rm -rf build/dmg/stage
 mkdir -p build/dmg/stage
 cp -R "$app" build/dmg/stage/
