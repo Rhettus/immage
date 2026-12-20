@@ -555,11 +555,13 @@ typedef enum _publish_rename_t
   _RENAME_ERROR         // a real error, message in `err`
 } _publish_rename_t;
 
+#if !defined(_WIN32)
 static _publish_rename_t _rename_failed(const char *from, const char *to, const int error, char **err)
 {
   *err = g_strdup_printf("cannot publish %s as %s: %s", from, to, g_strerror(error));
   return _RENAME_ERROR;
 }
+#endif
 
 // rename `from` to `to` without replacing an existing `to`, mirroring
 // move_cmds.rs rename_no_replace: Linux renameat2(RENAME_NOREPLACE) with a
