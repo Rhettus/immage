@@ -80,47 +80,51 @@ The `generative-remove`, `generative-remove-raw` and
 spike in separate solo launches. The split keeps earlier brush/SAM inferences
 from accumulating in one engine process and tripping the memory guards.
 
-Final validation used app SHA-256
-`acf452be0aacc0b838406f40d595df2136459a1ba78cc86d220bdc8966e0dfc7` and
-deployed engine SHA-256
-`ef55a994c2e6463ad210d5e79382c99dc3ff9f61ceadffae40f5c850a3228cc4` on Linux
+Final validation of the accumulated multi-object selection, explicit Remove
+and per-tile RAW surround-exposure revision used app SHA-256
+`6892247827df02012dc452903e7205fa05806b4738bbcdbef4994aab5a092bd4`, normal
+engine SHA-256 `42296ec3fbd90b0f3af65d53a34f270f095c10de2131723ed2991e143a48b697`
+and deployed engine SHA-256
+`76ea7bc36a093b40a3930131f9c1d20a7f195e2ba5b453c447b7c5dac7bcae04` on Linux
 ARM64 with system WebKitGTK 2.54.2. These solo runs passed startup and their
-selected case, with zero app errors or CSP violations and unchanged fixtures:
+selected case, with zero runner errors or CSP violations and unchanged fixtures:
 
 - `generative-remove`: run
-  `2026-12-20T17-36-51.313Z_33aceb54_f3abae69`; real 2048×1152 brush/AI
-  previews, stale-reply protection, full JPEG Apply and a real Exposure edit on
-  the opened derivative. Apply preserved the source bytes/sidecar and six
-  History rows and reused the exact 2,359,296-cell retained mask.
-- `generative-remove-raw`: run
-  `2026-12-20T17-42-28.017Z_33aceb54_06f025a1`; the 2048×1538 expanded mask
-  covered the whole calibrated bird, 7,318/16,384 crop samples changed, and
-  fill/surround RGB differences were 2.8314/2.2385/1.8698, below the strict
-  12-level per-channel assertion. The ordinary render and source RAW stayed
-  unchanged.
+  `2026-12-20T21-27-48.797Z_16f9aec0_cbc193dc`; counted AI selection, real
+  1788×1005 brush/AI previews, Hide/restore with an identical mask,
+  invalidation and stale-reply protection passed. JPEG Apply reused the exact
+  1,798,728-cell retained mask, preserved the source bytes/sidecar and six
+  History rows, and the opened derivative accepted a real Exposure edit.
+- `generative-remove-raw`: formal run
+  `2026-12-20T21-25-37.365Z_16f9aec0_5e09ee66`; two detector requests produced
+  one combined 1657×1245 mask and one exact-mask Apply/DNG. Both whole-bird
+  regions passed. Preview fill/surround RGB differences were at most 3.40 and
+  reopened-final-DNG interior/local-ring differences at most 2.04 levels per
+  channel, below the strict 12. The derivative opened automatically and the
+  source RAW stayed byte-identical. Temporary single-bird control run
+  `2026-12-20T21-24-08.968Z_16f9aec0_0c9ba210` also passed with unchanged
+  assertions and identical pre-fix control preview RGB; the restored spec
+  SHA-256 was verified as
+  `07193ed35f9e8658345fe3a54ef0fa5524d10f745fe4db6dc9bb8e3a8c8158ed`.
 - `generative-remove-virtual-copy`: run
-  `2026-12-20T17-43-50.594Z_33aceb54_9a0bb5dd`; source imgid 1 and copy imgid 3
-  shared one path, 2048×1152 completed previews stayed isolated in both
-  directions, a real Exposure edit changed only the copy, and in-flight
-  busy/armed/reset plus stale-reply checks passed.
-- `ai-models-page`: run
-  `2026-12-20T17-34-33.104Z_33aceb54_ecdb65a0`; all model-card headers had zero
-  overflow, outside elements, clipping and overlaps, including the wrapped LaMa
-  size/status row. Missing/installed Heal setup states, dialog keyboard focus
-  and the Auto Cull link passed.
+  `2026-12-20T21-32-21.196Z_16f9aec0_724eded7`; source imgid 1 and copy imgid 3
+  shared one path, completed and in-flight previews and pending selections
+  stayed isolated, stale replies appeared on neither photo, and a real Exposure
+  edit changed the copy. This case makes no Apply claim; Apply is covered by
+  `generative-remove` and `generative-remove-raw`.
 
-A separate final RAW Apply engine driver passed source-byte preservation,
-history/metadata inheritance, derivative reopen and native CFA checks: samples
-outside the conservative removal exclusion stayed bit-identical and samples
-inside the unexpanded mask core changed. External `darktable-cli` rendering was
-not available, so that compatibility check remains unrun. Earlier GUI runs are
-historical and do not validate these final binaries.
+The earlier `ai-models-page` run
+`2026-12-20T17-34-33.104Z_33aceb54_ecdb65a0` and earlier GUI/deep-driver passes
+are historical and do not validate these final binaries. External
+`darktable-cli` rendering was not available, so that compatibility check
+remains unrun.
 
 The JPEG cases require the exact `app/sample/stairs-to-mountain.jpg` fixture.
 The RAW case requires the exact calibrated `PC160631.ORF` (SHA-256
 `5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d`) and a
-RAW-configured `local.json`; it covers one bird at normalized 0.894, 0.397, not
-other RAWs, brush removal or GUI Apply. The runner stages
+RAW-configured `local.json`; the revised case covers two birds at normalized
+0.894, 0.397 and 0.824, 0.471, one combined preview and one GUI Apply producing
+exactly one DNG. Other RAWs and brush removal are not covered. The runner stages
 `build/ai-models/lama/`, `build/ai-models/mask-object-sam21-small/` and
 `build/_deps/onnxruntime/lib/libonnxruntime.so` into the isolated profile unless
 `DT_ORT_LIBRARY` explicitly selects another runtime. Missing models or runtime
@@ -142,10 +146,24 @@ requires the ordinary final render, spot/list geometry, History, engine edit
 requests and saved XMP to remain unchanged. A second LaMa request is
 interrupted by switching to the staged photo; its release is observed and the
 stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
-the bundled photo's foreground stone, verifies real SAM+LaMa preview pixels,
-and changes spot selection to invalidate that preview without creating a mask
-or retouch edit, then disarms **AI object**. Full-window and preview-canvas
+the bundled photo's foreground stone, requires a counted pending outline and no
+LaMa request, then chooses **Remove selected object** and verifies real
+SAM+LaMa preview pixels. **Hide preview** must retain the pending outline and
+enable **Remove selected object** to recreate the preview without another
+detection. It then changes spot selection to invalidate that preview and clear
+the pending outline without creating a mask or retouch edit, before disarming
+**AI object**. Full-window and preview-canvas
 screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
+
+The calibrated RAW case clicks two isolated birds through the real object
+picker. Each detection must increase the pending count without sending
+`lama_remove`. **Remove selected objects (2)** then sends exactly one combined
+request; region-specific mask and pixel checks cover both birds. One **Apply
+removal** must reuse that exact raster, report success and create exactly one
+`PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.
+The derivative must open automatically, clear the temporary preview, and pass
+nonblank interior-versus-local-ring RGB checks within the same strict 12-level
+limit at both birds in its final render.
 
 The separate `generative-remove-virtual-copy` case independently paints and
 selects a normal Heal spot, proves that it changes the render, and waits for its
@@ -153,7 +171,8 @@ saved XMP before starting the virtual-copy checks. It completes a brush preview,
 uses the real **Photo > Create Virtual Copy** action, and requires the same path
 with different real imgids. It checks completed-preview isolation in both
 directions, applies a different real Exposure edit to the copy, and checks
-busy/armed/reset and stale-reply behavior during in-flight SAM+LaMa AI. A fresh
+busy/armed/reset and stale-reply behavior during SAM detection, the explicit
+Remove action and in-flight LaMa AI. A fresh
 initial engine open may use `imgid=-1`; the exact copied path comes from that
 open request while the active filmstrip thumb supplies the real source imgid.
 

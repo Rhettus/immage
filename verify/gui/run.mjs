@@ -444,7 +444,8 @@ try {
       const calibrated = '5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d';
       if (hash(await readFile(copiedFixture)) !== calibrated)
         throw new Blocked('generative-remove-raw requires the calibrated PC160631.ORF configured fixture');
-      report.generativeRemoveFixture = { raw: 'PC160631.ORF', sha256: calibrated, object: [.894, .397] };
+      report.generativeRemoveFixture = { raw: 'PC160631.ORF', sha256: calibrated,
+        objects: [[.894, .397], [.824, .471]] };
     } else {
       const sample = join(root, 'app/sample/stairs-to-mountain.jpg');
       if (hash(await readFile(copiedFixture)) !== hash(await readFile(sample)))

@@ -1540,12 +1540,16 @@ def heal():
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
         + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
         + '<div class="sample-actions">'
-        + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around an object to preview its removal. The preview is not saved.')
+        + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around each object to add it to the selection. Then choose Remove selected objects to preview their removal together. The preview is not saved.')
         + icon_label(GEN_BRUSH_ICON,'Remove selected spots','Paint spots with the brush and select them, then choose this button to preview their removal. The preview is not saved.',disabled=True)
-        + icon_label(GEN_APPLY_ICON,'Apply removal','Create a new file beside the photo with this removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
+        + '</div>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'Cancel AI object','Cancel object selection, clear the selected objects and return to the normal Heal brush.')
+        + icon_label(GEN_OBJECT_ICON,'Remove selected objects (2)','Preview the removal of all selected AI objects together. The preview is not saved.')
+        + icon_label(GEN_APPLY_ICON,'Apply removal','Create one new file beside the photo for the whole selection, with the removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
         + '<button type="button" class="btn small">Hide preview</button>'
         + '</div>'
-        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes a new file beside the photo (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
+        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes one new file beside the photo for the whole selection (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
         + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
         + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
 
@@ -1613,7 +1617,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview. Generative remove previews an AI removal with the icon-label buttons; Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes to a new file beside the photo with the complete edits kept, and the original is never modified.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove accumulates counted AI-object outlines and previews their combined removal with the icon-label buttons, or previews selected brush spots. Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes one new file beside the photo for the whole selection with the complete edits kept, and the original is never modified.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

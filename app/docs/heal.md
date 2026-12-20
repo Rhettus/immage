@@ -48,8 +48,8 @@ linked to the spot.
 
 ## Preview generative removal (experimental)
 
-Preview an AI fill for an object or a brushed area without changing the
-photo's saved edit. Install the optional **Generative removal (LaMa)** model
+Preview an AI fill for one or more objects or a brushed area without changing
+the photo's saved edit. Install the optional **Generative removal (LaMa)** model
 first. When the model is missing, choose **Set up in Preferences** beside
 **Generative remove** to open **Preferences › General › AI models** at the LaMa
 card. The button disappears once the model is installed. Read its license and
@@ -58,19 +58,24 @@ and educational terms. Heal never downloads this model automatically. The first 
 object removal may also download the object-detection model. If the removal
 model is unavailable, Immage reports that nothing was removed. The existing
 object-selection and brush icons appear beside **AI object** and **Remove
-selected spots**. Hover over either button to see how that option works. AI
-object expands its outline slightly to cover the whole object's edge and uses
-the surrounding area to match the fill's color; brushed removal keeps the
-spots' painted shapes.
+selected spots**. Hover over either button to see how that option works. Each
+AI object click adds an outline to a counted selection. **Remove selected
+objects** combines those outlines, expands them slightly to cover each whole
+object's edge and uses the surrounding area to match the fill's color. Brushed
+removal keeps the spots' painted shapes.
 
-### Remove an object with AI
+### Remove one or more objects with AI
 
 1. Open **Heal** and find **Generative remove** in the panel.
 2. Choose **AI object**.
-3. Click the object, or drag a box around it. Immage finds the object and
-   shows the filled preview on the photo.
-4. Choose **Hide preview** to return to the unmodified photo. Choose **Cancel
-   AI object** to return to the normal Heal brush.
+3. Click each object, or drag a box around it. Immage adds each outline to the
+   selection and updates the count on **Remove selected objects**. Detection
+   does not remove anything yet.
+4. Choose **Remove selected object** or **Remove selected objects** to preview
+   the whole selection together.
+5. Choose **Hide preview** to return to the unmodified photo while keeping the
+   selection, so you can add another object. Choose **Cancel AI object** to
+   clear the selection and return to the normal Heal brush.
 
 ### Remove a brushed area
 
@@ -86,7 +91,8 @@ full resolution; small RAW objects use the same object-centered crop as the
 preview. The filled area can look smoother than the surrounding texture.
 Brushed removal uses the spots' shapes and feather at full strength;
 their **Opacity** setting applies to normal Heal, not to this preview. Changing
-the spots, their selection, or the photo's edit clears the preview.
+the spots, their selection, the pending AI objects, or the photo's edit clears
+the preview.
 
 The model works in a limited color range. Saturated out-of-gamut colors and
 very bright specular highlights can be clamped, shifting hue or brightness in
@@ -94,14 +100,16 @@ the filled area. This color clamp is confined to the masked fill.
 
 ### Apply the removal to a new file
 
-1. Create the preview with **AI object** or **Remove selected spots**.
+1. Select one or more AI objects and choose **Remove selected objects**, or
+   select painted spots and choose **Remove selected spots**.
 2. Choose **Apply removal** and wait for the job to finish.
 3. Find the new file beside the original. A RAW photo produces
-   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. A name suffix is
-   added when that file already exists.
-4. Open the new file to continue editing. Its pixels contain the removal, and
-   the original's complete edits, masks and metadata are copied so they remain
-   editable. The original file is never modified.
+   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. Multiple AI
+   objects are applied together in this one file, not in separate files. A name
+   suffix is added when that file already exists.
+4. Immage opens the new file so you can continue editing. Its pixels contain
+   the removal, and the original's complete edits, masks and metadata are
+   copied so they remain editable. The original file is never modified.
 
 RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG

@@ -13,13 +13,16 @@ Improvements
   brighter, matching darktable's corrected midgray, and OpenCL rendering is
   more precise. Photos edited in this release need Immage 0.52 or later.
 - **Generative remove (experimental):** The Heal panel can preview an AI fill
-  for an object selected with **AI object** or for spots painted with the
-  brush. The icon buttons have tooltips, brushed removal uses the spots'
-  shapes and feather at full strength, and changing the spots, selection or
-  edit clears the preview. **Apply removal** creates a new file beside the
-  untouched original: a DNG for a uint16 Bayer RAW or a JPEG for a JPEG. The
-  new file keeps the original's complete edits, masks, EXIF orientation,
-  embedded color profile and other metadata editable. The optional LaMa model
+  for one or more objects selected with **AI object** or for spots painted with
+  the brush. AI object clicks accumulate outlines in a counted selection;
+  **Remove selected objects** previews them together, using each RAW area's
+  surrounding colors to match the fill. The icon buttons have
+  tooltips, brushed removal uses the spots' shapes and feather at full strength,
+  and changing the spots, selection or edit clears the preview. **Apply removal**
+  creates one new file beside the untouched original for the whole selection: a
+  DNG for a uint16 Bayer RAW or a JPEG for a JPEG. The new file keeps the
+  original's complete edits, masks, EXIF orientation, embedded color profile
+  and other metadata editable. The optional LaMa model
   is downloaded from Preferences only after license confirmation; Heal never
   downloads it automatically. X-Trans, linear or 4-color sensors, monochrome
   photos, RAW flat-field correction and non-JPEG formats such as TIFF and PNG

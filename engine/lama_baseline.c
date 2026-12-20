@@ -284,6 +284,19 @@ void lama_baseline_proxy_inverse(const float srgb[3],
   }
 }
 
+float lama_baseline_surround_exposure(double channel_sum,
+                                      size_t sample_count,
+                                      float fallback)
+{
+  if(sample_count == 0) return fallback;
+  const double mean = channel_sum / (3.0 * (double)sample_count);
+  // Bright local surrounds may need exposure below the tiled path's former
+  // 1.0 floor. The identical value is used for inverse, so the domain
+  // roundtrip cancels inside the unclamped domain.
+  if(mean <= 1e-6) return fallback;
+  return CLAMPF((float)(0.18 / mean), 0.05f, 100.0f);
+}
+
 // ---------------------------------------------------------------- pure: re-mosaic
 
 int lama_baseline_fc(int row, int col, uint32_t filters)
@@ -1351,6 +1364,35 @@ static int _count_intersecting_tiles(const uint8_t *native_mask,
   return total;
 }
 
+// Normalize each tile from its own unmasked, valid working-RGB surround.
+// This allocation-free pass uses the same proxy -> native -> working mapping
+// as the tile source loop below. Empty or black surrounds retain the global
+// fallback. The returned value is used symmetrically for forward and inverse.
+static float _tile_surround_exposure(const lama_baseline_t *b,
+                                     const uint8_t *native_mask,
+                                     int tx, int ty, int tw, int th,
+                                     float scale, float fallback)
+{
+  const int w = b->width, h = b->height, ww = b->work_width;
+  double sum = 0.0;
+  size_t samples = 0;
+  for(int y = 0; y < th; y++)
+    for(int x = 0; x < tw; x++)
+    {
+      const int px = tx + x, py = ty + y;
+      const int nx = CLAMP((int)((float)px / scale), 0, w - 1);
+      const int ny = CLAMP((int)((float)py / scale), 0, h - 1);
+      if(native_mask[(size_t)ny * w + nx] > 0) continue;
+      int wx = 0, wy = 0;
+      if(!_native_to_working(b, nx, ny, &wx, &wy)) continue;
+      const size_t src = ((size_t)wy * ww + wx) * 3;
+      sum += b->working_rgb[src + 0] + b->working_rgb[src + 1]
+           + b->working_rgb[src + 2];
+      samples++;
+    }
+  return lama_baseline_surround_exposure(sum, samples, fallback);
+}
+
 
 // ---------------------------------------------------------------- bilinear resize (matches lama_remove.c::_lr_resize)
 
@@ -1654,14 +1696,8 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
                   + b->working_rgb[src + 2];
         crop_samples++;
       }
-    float crop_exposure = exposure;
-    if(crop_samples)
-    {
-      const double crop_mean = crop_sum / (3.0 * crop_samples);
-      // Bright local crops may need exposure below the tiled path's 1.0 floor.
-      // The identical value is used for inverse, so the domain roundtrip cancels.
-      if(crop_mean > 1e-6) crop_exposure = CLAMPF((float)(0.18 / crop_mean), 0.05f, 100.0f);
-    }
+    const float crop_exposure =
+      lama_baseline_surround_exposure(crop_sum, crop_samples, exposure);
 
     for(int y = 0; y < crop_h; y++)
       for(int x = 0; x < crop_w; x++)
@@ -1783,6 +1819,9 @@ crop_cleanup:
           break;
         }
 
+        const float tile_exposure =
+          _tile_surround_exposure(b, native_mask, tx, ty, tw, th, scale, exposure);
+
         // Build source-resolution tile from working image (bilinear sample).
         // First fill tile_src at tw x th from the working image, then
         // bilinear-resize to 512x512 for inference.
@@ -1799,7 +1838,7 @@ crop_cleanup:
               const size_t src = ((size_t)wy * ww + wx) * 3;
               gboolean cn = FALSE, cw = FALSE;
               lama_baseline_proxy_forward(&b->working_rgb[src], wb,
-                                          b->adobe_XYZ_to_CAM, exposure,
+                                          b->adobe_XYZ_to_CAM, tile_exposure,
                                           &tile_src[dst], &cn, &cw);
               if(clamp_report)
               {
@@ -1853,7 +1892,7 @@ crop_cleanup:
             float gen_cam[3];
             gboolean ic = FALSE;
             lama_baseline_proxy_inverse(&tile_out_resized[tidx], wb,
-                                        b->adobe_XYZ_to_CAM, exposure,
+                                        b->adobe_XYZ_to_CAM, tile_exposure,
                                         gen_cam, &ic);
             if(clamp_report && ic) clamp_report->samples_inverse_clamped++;
 
@@ -1956,6 +1995,9 @@ crop_cleanup:
           break;
         }
 
+        const float tile_exposure =
+          _tile_surround_exposure(b, native_mask, tx, ty, tw, th, scale, exposure);
+
         // Build source-resolution tile, bilinear resize to 512x512.
         for(int y = 0; y < th; y++)
           for(int x = 0; x < tw; x++)
@@ -1970,7 +2012,7 @@ crop_cleanup:
               const size_t src = ((size_t)wy * ww + wx) * 3;
               gboolean cn = FALSE, cw = FALSE;
               lama_baseline_proxy_forward(&b->working_rgb[src], wb,
-                                          b->adobe_XYZ_to_CAM, exposure,
+                                          b->adobe_XYZ_to_CAM, tile_exposure,
                                           &tile_src[dst], &cn, &cw);
               if(clamp_report)
               {
@@ -2019,7 +2061,7 @@ crop_cleanup:
             float gen_cam[3];
             gboolean ic = FALSE;
             lama_baseline_proxy_inverse(&tile_out_resized[tidx], wb,
-                                        b->adobe_XYZ_to_CAM, exposure,
+                                        b->adobe_XYZ_to_CAM, tile_exposure,
                                         gen_cam, &ic);
             if(clamp_report && ic) clamp_report->samples_inverse_clamped++;
 

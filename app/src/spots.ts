@@ -112,6 +112,13 @@ export function spotsToMask(spots: Spot[]): Mask {
   return { name: "", shapes, invert: false, values: {} };
 }
 
+// Accumulated AI detections are independent additive outlines. Keeping them
+// as shapes until Remove lets the overlay and the preview/Apply raster share
+// exactly the same selection without creating a saved retouch mask.
+export function aiObjectsToMask(objects: Mask[]): Mask {
+  return { name: "", shapes: objects.flatMap((object) => object.shapes), invert: false, values: {} };
+}
+
 // the settings a fill and blur layer's spots share (one retouch instance in
 // darktable): "chromaticity" changes only the color, "normal" color and tone;
 // strength is 0-100; ranges limit it to a color, as a mask's do (masks.ts)

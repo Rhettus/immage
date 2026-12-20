@@ -26,7 +26,8 @@ const swatch = (c: [number, number, number] | null | undefined) =>
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
-                            onGenerativeRemove, generativeBusy, generativePreview, modelInstalled, aiObjectArmed, aiBusy,
+                            onGenerativeRemove, onGenerativeObjects, generativeBusy, generativePreview, modelInstalled,
+                            aiObjectArmed, aiObjectCount, aiBusy,
                             onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
@@ -38,10 +39,12 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onAddLayer: () => void;
   onRemoveLayer: (layer: number) => void;
   onGenerativeRemove: () => void;
+  onGenerativeObjects: () => void;
   generativeBusy: boolean;
   generativePreview: boolean;
   modelInstalled: boolean | null;
   aiObjectArmed: boolean;
+  aiObjectCount: number;
   aiBusy: boolean;
   onAiObjectToggle: () => void;
   onDismissGenerative: () => void;
@@ -257,11 +260,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             <span className="icon-label-icon" data-icon="object" aria-hidden="true">{TOOL_ICONS.object}</span>
             <span className="icon-label-text">{aiObjectArmed ? t("fields.heal.generative.cancel") : t("fields.heal.generative.object")}</span>
           </button>
-          <button type="button" className="btn small icon-label" title={t("fields.heal.generative.brushHint")}
-                  disabled={disabled || generativeBusy || aiBusy || aiObjectArmed || !selection.length}
-                  onClick={onGenerativeRemove}>
-            <span className="icon-label-icon" data-icon="brush" aria-hidden="true">{TOOL_ICONS.brush}</span>
-            <span className="icon-label-text">{t("fields.heal.generative.brush")}</span>
+          <button type="button" className="btn small icon-label"
+                  title={t(aiObjectArmed ? "fields.heal.generative.objectsHint" : "fields.heal.generative.brushHint")}
+                  disabled={disabled || generativeBusy || aiBusy || (aiObjectArmed ? !aiObjectCount : !selection.length)}
+                  onClick={aiObjectArmed ? onGenerativeObjects : onGenerativeRemove}>
+            <span className="icon-label-icon" data-icon={aiObjectArmed ? "object" : "brush"} aria-hidden="true">
+              {aiObjectArmed ? TOOL_ICONS.object : TOOL_ICONS.brush}
+            </span>
+            <span className="icon-label-text">{aiObjectArmed
+              ? aiObjectCount > 0
+                ? t("fields.heal.generative.objects", { n: aiObjectCount, count: formatNumber(aiObjectCount) })
+                : t("fields.heal.generative.objects")
+              : t("fields.heal.generative.brush")}</span>
           </button>
           {generativePreview && (
             <button type="button" className="btn small icon-label" title={t("fields.heal.generative.applyHint")}

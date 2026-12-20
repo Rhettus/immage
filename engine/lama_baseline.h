@@ -191,7 +191,8 @@ const void *lama_baseline_source_pixels(const lama_baseline_t *b);
 // lama_baseline_working_info. Used by the native identity diagnostic.
 const float *lama_baseline_working_pixels(const lama_baseline_t *b);
 
-// Working-image mean normalization used by the proxy, valid after Apply.
+// Whole-working-image mean normalization and local-surround fallback used by
+// the proxy, valid after Apply. Individual RAW crops/tiles may refine it.
 float lama_baseline_exposure(const lama_baseline_t *b);
 
 // RAW metadata for writing/verification: image defaults at open, replaced by
@@ -285,8 +286,9 @@ lama_baseline_result_t lama_baseline_reproject_mask(
 // and its inverse, then re-mosaic with UNIT WB {1,1,1} and per-site
 // black/range on the full sensor filters grid, clipped to the per-site
 // white level. Zero-alpha native samples are copied directly from the
-// source CFA. Exposure normalization is computed over valid working
-// pixels only.
+// source CFA. Global exposure normalization is computed over valid working
+// pixels only; each object crop or RAW tile refines it from its own unmasked,
+// valid surround and uses that same value in both proxy directions.
 //
 // For JPEG: composites only masked regions into the 4ch uint8 baseline.
 // sRGB input (detected via littleCMS from the actual embedded ICC
@@ -381,6 +383,15 @@ void lama_baseline_proxy_inverse(const float srgb[3],
                                  float exposure,
                                  float out_cam_rgb[3],
                                  gboolean *clamped);
+
+// Exposure normalization from unmasked local surround samples. channel_sum is
+// the sum of all three working-RGB channels and sample_count counts pixels.
+// Empty or effectively black surrounds retain fallback; otherwise normalize
+// their mean to 0.18 and clamp to [0.05,100]. The same value must be used for
+// the forward and inverse proxy transforms of that crop or tile.
+float lama_baseline_surround_exposure(double channel_sum,
+                                      size_t sample_count,
+                                      float fallback);
 
 // Re-mosaic a single RAW site: normalized un-WB'd camRGB channel value ->
 // raw ADC uint16. Uses UNIT WB (the inverse proxy already undid WB; never

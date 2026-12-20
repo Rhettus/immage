@@ -273,6 +273,27 @@ static int test_color_exposure_scaling(void)
   return 0;
 }
 
+static int test_surround_exposure(void)
+{
+  const float fallback = 2.5f;
+  REQUIRE_FEQ(lama_baseline_surround_exposure(27.0, 0, fallback),
+              fallback, 1e-6f);
+  REQUIRE_FEQ(lama_baseline_surround_exposure(0.0, 8, fallback),
+              fallback, 1e-6f);
+  REQUIRE_FEQ(lama_baseline_surround_exposure(3e-7, 1, fallback),
+              fallback, 1e-6f);
+  // A bright local mean of 0.9 needs 0.2, below the old tiled floor of 1.0.
+  REQUIRE_FEQ(lama_baseline_surround_exposure(27.0, 10, fallback),
+              0.2f, 1e-6f);
+  REQUIRE_FEQ(lama_baseline_surround_exposure(5.4, 10, fallback),
+              1.0f, 1e-6f);
+  REQUIRE_FEQ(lama_baseline_surround_exposure(3000000.0, 1, fallback),
+              0.05f, 1e-6f);
+  REQUIRE_FEQ(lama_baseline_surround_exposure(0.00003, 1, fallback),
+              100.0f, 1e-6f);
+  return 0;
+}
+
 // ---------------------------------------------------------------- 3. mask sampling
 
 static int test_mask_sample_integer_coords(void)
@@ -1586,6 +1607,7 @@ int main(void)
   RUN(test_saturated_proxy_roundtrip);
   RUN(test_color_roundtrip_clamp_reporting);
   RUN(test_color_exposure_scaling);
+  RUN(test_surround_exposure);
   RUN(test_mask_sample_integer_coords);
   RUN(test_mask_sample_half_pixel);
   RUN(test_mask_sample_edge_clamping);

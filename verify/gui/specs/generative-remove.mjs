@@ -53,9 +53,22 @@ async function assertGenerativeCleared(t, label) {
   return until(async () => {
     const state = await t.driver.observe(sectionState);
     const canvas = await t.driver.observe(selector => !!document.querySelector(selector), PREVIEW);
-    return state && !canvas && !state.busy && !state.buttons.some(button =>
+    const pending = await t.driver.observe(() => !!document.querySelector('[data-generative-object-count]'));
+    return state && !canvas && !pending && !state.busy && !state.buttons.some(button =>
       button.text === 'Hide preview' || (button.text === 'Cancel AI object' && button.on)) ? state : false;
-  }, `${label}: preview, busy and armed state are cleared`, 10000);
+  }, `${label}: preview, pending objects, busy and armed state are cleared`, 10000);
+}
+
+function objectSelectionState() {
+  const overlay = document.querySelector('[data-generative-object-count]');
+  const button = [...document.querySelectorAll('.heal-generative button')]
+    .find(button => /^Remove selected objects?/.test(button.textContent.trim()));
+  return {
+    count: overlay ? Number(overlay.getAttribute('data-generative-object-count')) : 0,
+    label: button?.textContent.trim() ?? '',
+    disabled: button?.disabled ?? true,
+    icon: button?.querySelector('.icon-label-icon')?.getAttribute('data-icon') ?? null,
+  };
 }
 
 function sectionState() {
@@ -446,8 +459,9 @@ export async function generativeRemove(t) {
   // Subsequent same-session comparisons use the reopened base-stack labels.
   baseline.state = await t.driver.observe(retouchState);
 
-  // Real SAM object segmentation followed by LaMa. Changing the spot selection
-  // invalidates this completed preview without changing the retouch itself.
+  // Real SAM object segmentation is accumulated first; the explicit Remove
+  // action then sends one LaMa request. Changing the spot selection invalidates
+  // this completed preview without changing the retouch itself.
   logOffset = (await t.engineLog()).length;
   await textButton(t, SECTION, 'AI object');
   await until(async () => {
@@ -458,17 +472,43 @@ export async function generativeRemove(t) {
   await t.driver.point(objectAt.x, objectAt.y);
   await until(async () => requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'ai_object'),
     'real AI object inference was requested', INFERENCE_TIMEOUT);
-  await waitPreview(t, 'ai-object-preview');
+  await until(async () => {
+    const state = await t.driver.observe(objectSelectionState);
+    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled
+      && state.icon === 'object' ? state : false;
+  }, 'one detected object is pending with an enabled combined Remove action', INFERENCE_TIMEOUT);
+  assert(!requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'lama_remove'),
+    'object detection alone does not start LaMa');
+  await textButton(t, SECTION, 'Remove selected object (1)');
   await until(async () => requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'lama_remove'),
-    'AI object removal reached lama_remove', INFERENCE_TIMEOUT);
+    'the explicit AI object Remove action reached lama_remove', INFERENCE_TIMEOUT);
+  await waitPreview(t, 'ai-object-preview');
   await ordinaryUnchanged(t, spotted, 'AI object preview');
   await assertRetouchUnchanged(t, baseline, 'AI object preview', { selection: [true], logOffset, overlay: false });
   assert(!(await t.fixtureFiles()).includes(`${t.fixture.file}.dtdata`),
     'AI object removal creates no pixel-mask sidecar');
 
+  // Hide keeps the pending vector outline, so Remove can recreate the preview
+  // without detecting the object again. A later spot edit still clears it.
+  await textButton(t, SECTION, 'Hide preview');
+  await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW),
+    'Hide preview removes the AI canvas');
+  const retained = await until(async () => {
+    const state = await t.driver.observe(objectSelectionState);
+    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled ? state : false;
+  }, 'Hide preview retains the pending AI object and enables Remove again');
+  t.measure({ name: 'ai-object-hide-retains-selection', retained });
+  await ordinaryUnchanged(t, spotted, 'AI object Hide preview');
+  await textButton(t, SECTION, 'Remove selected object (1)');
+  await waitPreview(t, 'ai-object-preview-restored');
+  await ordinaryUnchanged(t, spotted, 'AI object restored preview');
+  await assertRetouchUnchanged(t, baseline, 'AI object restored preview', { selection: [true], logOffset, overlay: false });
+
   await click(t, '.heal-selection-list input[type="checkbox"]');
   await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW),
     'changing spot selection invalidates the AI preview');
+  await until(() => t.driver.observe(() => !document.querySelector('[data-generative-object-count]')),
+    'changing spot selection also clears the pending AI object');
   await ordinaryUnchanged(t, spotted, 'AI preview invalidation');
   await assertRetouchUnchanged(t, baseline, 'AI preview invalidation', { selection: [false], logOffset, overlay: false });
   await t.evidence('ai-preview-invalidated');
@@ -685,6 +725,13 @@ export async function generativeRemoveVirtualCopy(t) {
   }, 'AI object is armed on the edited copy');
   const aiObjectAt = await photoOverlay(t, OBJECT_AT, '.zone-object-box');
   await t.driver.point(aiObjectAt.x, aiObjectAt.y);
+  await until(async () => {
+    const state = await t.driver.observe(objectSelectionState);
+    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled ? state : false;
+  }, 'the copy has one pending AI object', INFERENCE_TIMEOUT);
+  assert(!requestAfter(await t.engineLog(), aiLog, request => request.cmd === 'lama_remove'),
+    'the copy detection waits for the explicit Remove action');
+  await textButton(t, SECTION, 'Remove selected object (1)');
   const copyLama = await until(async () => requestAfter(await t.engineLog(), aiLog,
     request => request.cmd === 'lama_remove'), 'the copy AI removal reaches LaMa', INFERENCE_TIMEOUT);
   assert(Number.isInteger(copyLama.job), 'the copy AI removal has a job identity');
