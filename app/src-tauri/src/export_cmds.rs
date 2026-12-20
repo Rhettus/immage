@@ -211,6 +211,7 @@ pub(crate) async fn pano_preview(app: AppHandle, state: State<'_, AppState>, job
 // the share guard; the engine receives `imgid`, never an unguarded path.
 // Model delivery is the Preferences framework's job in production; the spike
 // registers "lama" via --models.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job: u64,
@@ -450,6 +451,7 @@ fn lama_remove_extension(source: &Path) -> &'static str {
 // meanwhile; merge_cancel stops it before publication. `path` is the
 // source's, used for the share guard and the target's folder; the engine
 // receives `imgid`, never an unguarded path
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn lama_apply(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
