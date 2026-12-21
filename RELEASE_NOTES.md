@@ -7,7 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Darktable 5.8 release candidate:** Updated rendering engine. Some film
+- **Darktable 5.8 stable:** Updated rendering engine. Immage now pins to
+  darktable's stable release instead of development snapshots. Some film
   simulations are about 0.8 EV brighter, and GPU rendering is more accurate.
   Edits saved in 0.52 need Immage 0.52 or later.
 - **Generative removal:** Remove AI-selected objects or brushed spots in
