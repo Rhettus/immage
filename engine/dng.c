@@ -25,6 +25,7 @@
 // the same storage with a linear Rec.2020 matrix instead of camera RGB.
 
 #include "dng.h"
+#include "engine.h"
 #include "strip.h"
 
 #include "common/darktable.h"
@@ -122,7 +123,9 @@ static void _set_common_half_fields(TIFF *tif, const int width, const int height
   const uint8_t version[4] = { 1, 4, 0, 0 }, backward[4] = { 1, 4, 0, 0 };
   TIFFSetField(tif, TIFFTAG_DNGVERSION, version);
   TIFFSetField(tif, TIFFTAG_DNGBACKWARDVERSION, backward);
-  gchar *software = g_strdup_printf("Immage, on darktable %s", darktable_package_version);
+  gchar *dt_version = engine_darktable_version();
+  gchar *software = g_strdup_printf("Immage, on darktable %s", dt_version);
+  g_free(dt_version);
   TIFFSetField(tif, TIFFTAG_SOFTWARE, software);
   g_free(software);
 

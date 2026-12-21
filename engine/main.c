@@ -652,8 +652,10 @@ static gboolean _cmd_sidecars(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_version(JsonObject *req, JsonBuilder *b, char **err)
 {
 // darktable's own, which picks the AI models' release
+  gchar *dt_version = engine_darktable_version();
   json_builder_set_member_name(b, "version");
-  json_builder_add_string_value(b, darktable_package_version);
+  json_builder_add_string_value(b, dt_version);
+  g_free(dt_version);
 // whether Merge to HDR can align brackets: darktable built with OpenCV
   json_builder_set_member_name(b, "hdr_align");
   json_builder_add_boolean_value(b, hdr_merge_can_align());
