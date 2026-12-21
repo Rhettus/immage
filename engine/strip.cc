@@ -30,6 +30,9 @@
 #include <stdexcept>
 #include <string>
 #include <map>
+#include <algorithm>
+#include <utility>
+#include <vector>
 #include <glib/gstdio.h>
 #include "common/image.h"
 
@@ -560,7 +563,235 @@ gboolean dng_orientation_metadata(const char *path, const int orientation)
   catch(const std::exception &) { return FALSE; }
 }
 
-gboolean denoised_metadata(const char *path, const int orientation)
+// Embedded lens corrections for a generated DNG (denoised_metadata).
+// exiv2 does not write a raw's makernote into a DNG, so the Olympus and Fuji
+// corrections darktable reads there (exif.cc, _check_lens_correction_data)
+// are lost, and dt_exif_read_blob drops a source DNG's own OpcodeList3.
+// Sony and Panasonic need nothing: dt_exif_read_blob copies theirs into IFD0.
+// The rest go in as DNG WarpRectilinear and VignetteRadial opcodes, which
+// darktable's lens module applies through the same embedded metadata method
+// (lens.cc, CORRECTION_TYPE_DNG). Olympus distortion converts exactly; Fuji's
+// splines and Olympus CA are least-squares fits of the curves lens.cc's
+// _init_coeffs_md_v2 builds, with every fine-tune at 1.
+
+namespace
+{
+struct LensSample
+{
+  double r, cor[3];
+};
+
+// lens.cc's _interpolate_linear_spline, in double
+double _spline(const double *x, const double *y, const int n, const double v)
+{
+  if(v < x[0]) return y[0];
+  for(int i = 1; i < n; i++)
+    if(v >= x[i - 1] && v <= x[i]) return y[i - 1] + (v - x[i - 1]) * (y[i] - y[i - 1]) / (x[i] - x[i - 1]);
+  return y[n - 1];
+}
+
+// least squares of y on r^(first + 2i), i < n, over the image (r <= 1).
+// weighted by r^2: a warp error moves a pixel by r times it, and more of the
+// image lies at a larger r
+void _fit(const std::vector<double> &r, const std::vector<double> &y, const int first, const int n, double *k)
+{
+  double a[5][6] = { { 0 } };
+  for(size_t s = 0; s < r.size(); s++)
+  {
+    if(r[s] > 1.0) continue;
+    const double w = r[s] * r[s];
+    double p[5];
+    for(int i = 0; i < n; i++) p[i] = pow(r[s], first + 2 * i);
+    for(int m = 0; m < n; m++)
+    {
+      for(int c = 0; c < n; c++) a[m][c] += w * p[m] * p[c];
+      a[m][n] += w * p[m] * y[s];
+    }
+  }
+  for(int c = 0; c < n; c++)
+  {
+    int pivot = c;
+    for(int m = c + 1; m < n; m++)
+      if(fabs(a[m][c]) > fabs(a[pivot][c])) pivot = m;
+    for(int j = 0; j <= n; j++) std::swap(a[c][j], a[pivot][j]);
+    for(int m = 0; m < n; m++)
+      if(m != c && a[c][c] != 0)
+      {
+        const double f = a[m][c] / a[c][c];
+        for(int j = c; j <= n; j++) a[m][j] -= f * a[c][j];
+      }
+  }
+  for(int c = 0; c < n; c++) k[c] = a[c][c] != 0 ? a[c][n] / a[c][c] : 0.0;
+}
+
+constexpr int LENS_SAMPLES = 512;
+
+// lens.cc's Olympus multipliers at output radius r
+std::vector<LensSample> _olympus_samples(const dt_image_correction_data_t *cd)
+{
+  const auto &o = cd->olympus;
+  const double drs = o.has_dist ? o.dist[3] : 1, k2 = o.has_dist ? o.dist[0] : 0,
+               k4 = o.has_dist ? o.dist[1] : 0, k6 = o.has_dist ? o.dist[2] : 0;
+  std::vector<LensSample> out;
+  for(int i = 0; i <= LENS_SAMPLES; i++)
+  {
+    const double r = (double)i / LENS_SAMPLES, rs2 = (r * drs) * (r * drs);
+    const double g = drs * (1 + rs2 * (k2 + rs2 * (k4 + rs2 * k6)));
+    const double rd2 = (g * r) * (g * r);
+    LensSample s = { r, { g, g, g } };
+    if(o.has_ca)
+    {
+      s.cor[0] += g * (o.ca[0] + rd2 * (o.ca[1] + rd2 * o.ca[2]));
+      s.cor[2] += g * (o.ca[3] + rd2 * (o.ca[4] + rd2 * o.ca[5]));
+    }
+    out.push_back(s);
+  }
+  return out;
+}
+
+// lens.cc's Fuji knots, with the zero knot it adds
+int _fuji_knots(const dt_image_correction_data_t *cd, double kn[12], double dist[12], double car[12],
+                double cab[12], double vig[12])
+{
+  const auto &f = cd->fuji;
+  int n = 0;
+  if(f.knots[0] > 0.f)
+  {
+    kn[0] = 0; dist[0] = 1; car[0] = cab[0] = 0; vig[0] = 1;
+    n = 1;
+  }
+  for(int i = 0; i < f.nc && i < 11; i++, n++)
+  {
+    kn[n] = f.cropf * f.knots[i];
+    dist[n] = f.distortion[i] / 100.0 + 1;
+    car[n] = f.ca_r[i];
+    cab[n] = f.ca_b[i];
+    vig[n] = f.vignetting[i] / 100.0;
+  }
+  return n;
+}
+
+// lens.cc maps each source radius to the output radius it lands on
+std::vector<LensSample> _fuji_samples(const dt_image_correction_data_t *cd)
+{
+  double kn[12], dist[12], car[12], cab[12], vig[12];
+  const int n = _fuji_knots(cd, kn, dist, car, cab, vig);
+  std::vector<LensSample> out;
+  for(int i = 0; i <= LENS_SAMPLES; i++)
+  {
+    const double rin = (double)i / LENS_SAMPLES, m = _spline(kn, dist, n, rin);
+    out.push_back({ rin / m, { m * (1 + _spline(kn, car, n, rin)), m, m * (1 + _spline(kn, cab, n, rin)) } });
+  }
+  return out;
+}
+
+void _be32(std::vector<Exiv2::byte> &b, const uint32_t v)
+{
+  for(int s = 24; s >= 0; s -= 8) b.push_back(static_cast<Exiv2::byte>(v >> s));
+}
+
+void _be_double(std::vector<Exiv2::byte> &b, const double v)
+{
+  uint64_t u;
+  memcpy(&u, &v, sizeof(u));
+  for(int s = 56; s >= 0; s -= 8) b.push_back(static_cast<Exiv2::byte>(u >> s));
+}
+
+void _opcode(std::vector<Exiv2::byte> &b, const uint32_t id, const uint32_t size)
+{
+  _be32(b, id);
+  _be32(b, 0x01030000); // DNG 1.3.0.0, which introduced both
+  _be32(b, 0);
+  _be32(b, size);
+}
+
+// planes x 6 warp terms, and 5 vignette terms; NULL leaves one out
+void _write_opcodes(Exiv2::ExifData &exif, const int planes, const double warp[3][6], const double cw[2],
+                    const double *vig, const double *cv)
+{
+  std::vector<Exiv2::byte> list;
+  _be32(list, (warp ? 1 : 0) + (vig ? 1 : 0));
+  if(warp)
+  {
+    _opcode(list, 1, 4 + 8 * (planes * 6 + 2));
+    _be32(list, planes);
+    for(int p = 0; p < planes; p++)
+      for(int i = 0; i < 6; i++) _be_double(list, warp[p][i]);
+    _be_double(list, cw[0]);
+    _be_double(list, cw[1]);
+  }
+  if(vig)
+  {
+    _opcode(list, 3, 8 * 7);
+    for(int i = 0; i < 5; i++) _be_double(list, vig[i]);
+    _be_double(list, cv[0]);
+    _be_double(list, cv[1]);
+  }
+  // IFD0: exiv2 cannot add a tag to the raw's SubIFD, and darktable reads
+  // OpcodeList3 from IFD0 when the SubIFD has none (exif.cc, _check_dng_opcodes)
+  Exiv2::DataValue value(list.data(), static_cast<long>(list.size()), Exiv2::invalidByteOrder, Exiv2::undefined);
+  exif["Exif.Image.OpcodeList3"] = value;
+}
+
+void _lens_opcodes(Exiv2::ExifData &exif, const dt_image_t *src)
+{
+  if(!src) return;
+  const dt_image_correction_data_t *cd = &src->exif_correction_data;
+  const double centre[2] = { 0.5, 0.5 }; // lens.cc takes the image center
+  double warp[3][6] = { { 0 } };
+  if(src->exif_correction_type == CORRECTION_TYPE_DNG)
+  {
+    if(!cd->dng.has_warp && !cd->dng.has_vignette) return;
+    const int planes = cd->dng.planes == 3 ? 3 : 1;
+    for(int p = 0; p < planes; p++)
+      for(int i = 0; i < 6; i++) warp[p][i] = cd->dng.cwarp[p][i];
+    const double cw[2] = { cd->dng.centre_warp[0], cd->dng.centre_warp[1] };
+    double vig[5], cv[2] = { cd->dng.centre_vig[0], cd->dng.centre_vig[1] };
+    for(int i = 0; i < 5; i++) vig[i] = cd->dng.cvig[i];
+    _write_opcodes(exif, planes, cd->dng.has_warp ? warp : NULL, cw, cd->dng.has_vignette ? vig : NULL, cv);
+    return;
+  }
+  std::vector<LensSample> samples;
+  if(src->exif_correction_type == CORRECTION_TYPE_OLYMPUS)
+    samples = _olympus_samples(cd);
+  else if(src->exif_correction_type == CORRECTION_TYPE_FUJI && cd->fuji.nc > 0)
+    samples = _fuji_samples(cd);
+  else
+    return;
+  std::vector<double> r, y;
+  for(const auto &s : samples) r.push_back(s.r);
+  for(int p = 0; p < 3; p++)
+  {
+    y.clear();
+    for(const auto &s : samples) y.push_back(s.cor[p]);
+    _fit(r, y, 0, 4, warp[p]);
+  }
+  double vig[5], *v = NULL;
+  if(src->exif_correction_type == CORRECTION_TYPE_FUJI)
+  {
+    double kn[12], dist[12], car[12], cab[12], vg[12];
+    const int n = _fuji_knots(cd, kn, dist, car, cab, vg);
+    std::vector<double> vr, dv;
+    for(int i = 0; i <= LENS_SAMPLES; i++)
+    {
+      const double x = (double)i / LENS_SAMPLES;
+      vr.push_back(x);
+      // lens.cc divides by the spline's value; VignetteRadial by 1 + its polynomial
+      dv.push_back(1.0 / std::max(1e-4, _spline(kn, vg, n, x)) - 1);
+    }
+    _fit(vr, dv, 2, 5, vig);
+    v = vig;
+  }
+  _write_opcodes(exif, 3, warp, centre, v, centre);
+}
+} // namespace
+
+// stamp a generated file with the source orientation and its embedded lens
+// corrections, preserving the metadata the writer put there (the generated
+// DNG's calibration, layout and color tags). `xmp_key`/`xmp_value` add the
+// caller's provenance marker, NULL for none
+static gboolean _generated_metadata(const char *path, const int orientation, const dt_image_t *src,
+                                    const char *xmp_key, const char *xmp_value)
 {
   try
   {
@@ -574,13 +805,69 @@ gboolean denoised_metadata(const char *path, const int orientation)
 #endif
     image->readMetadata();
     image->exifData()["Exif.Image.Orientation"] = _exif_orientation(orientation);
-    // Keep the source ISO, but prevent automatic denoise presets from
-    // processing pixels that the model has already denoised.
-    image->xmpData()["Xmp.darktable.neural_restore"] = "raw-denoise";
+    _lens_opcodes(image->exifData(), src);
+    if(xmp_key) image->xmpData()[xmp_key] = xmp_value;
     image->writeMetadata();
     return TRUE;
   }
   catch(const std::exception &) { return FALSE; }
+}
+
+gboolean denoised_metadata(const char *path, const int orientation, const dt_image_t *src)
+{
+  // Keep the source ISO, but prevent automatic denoise presets from
+  // processing pixels that the model has already denoised.
+  return _generated_metadata(path, orientation, src, "Xmp.darktable.neural_restore", "raw-denoise");
+}
+
+// rendered_metadata() deliberately keeps a generated DNG's normalized camera
+// IDs so a camera-labelled rendered positive is not mistaken for that camera's
+// raw. A native CFA removal is different: it is the same camera's raw pixels,
+// and exiv2 needs the original Make/Model to decode maker-note lens names.
+// Restore just those two source tags, not the output's calibration or layout.
+static gboolean _generated_camera_ids(const char *path, const void *blob, const int size)
+{
+  if(!blob || size <= 0) return TRUE;
+  try
+  {
+    _lock lock;
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+    gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+    auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+    g_free(wide);
+#else
+    auto image = Exiv2::ImageFactory::open(path);
+#endif
+    image->readMetadata();
+    Exiv2::ExifData source;
+    Exiv2::ExifParser::decode(source, static_cast<const uint8_t *>(blob), size);
+    auto &dest = image->exifData();
+    for(const char *tag : { "Make", "Model" })
+    {
+      const Exiv2::ExifKey key((std::string("Exif.Image.") + tag).c_str());
+      auto source_datum = source.findKey(key);
+      if(source_datum == source.end()) continue;
+      auto old = dest.findKey(key);
+      if(old != dest.end()) dest.erase(old);
+      dest.add(key, &source_datum->value());
+    }
+    image->writeMetadata();
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
+// the generative removal Apply derivative (design rev 4, "RAW writer and
+// metadata sequence"): the same source orientation and embedded lens
+// opcodes as denoised_metadata, but no Xmp.darktable.neural_restore -- the
+// destination keeps the source's complete history, raw denoise included, so
+// nothing may mark its pixels as already denoised. a distinct Immage
+// provenance marker takes its place
+gboolean generative_remove_metadata(const char *path, const int orientation, const dt_image_t *src,
+                                    const void *blob, const int size)
+{
+  return _generated_metadata(path, orientation, src, "Xmp.immage.generativeRemove", "generative-remove")
+         && _generated_camera_ids(path, blob, size);
 }
 
 // XMP has no standard deletion value for GPS. Mark Immage sidecars as
@@ -618,6 +905,45 @@ int location_sidecar_missing(const char *path)
     return missing;
   }
   catch(const std::exception &) { return 0; }
+}
+
+// what a sidecar says beyond the edit and darktable's own bookkeeping
+static bool _sidecar_content(const char *path, std::map<std::string, std::string> &content)
+{
+  // keys an unedited photo can lose: its (empty) history and pipe order, the
+  // formats' versions, and when darktable imported, wrote or exported it
+  static const char *bookkeeping[] = {
+    "history", "masks_history", "iop_order", "xmp_version", "raw_params", "auto_presets_applied",
+    "import_timestamp", "change_timestamp", "export_timestamp", "print_timestamp"
+  };
+  gchar *data = NULL;
+  gsize len = 0;
+  if(!g_file_get_contents(path, &data, &len, NULL)) return false;
+  const std::string packet(data, len);
+  g_free(data);
+  Exiv2::XmpData xmp;
+  if(Exiv2::XmpParser::decode(xmp, packet) != 0) return false;
+  const std::string dt = "Xmp.darktable.";
+  for(const auto &datum : xmp)
+  {
+    const std::string key = datum.key();
+    if(key == "Xmp.xmpMM.DerivedFrom") continue;
+    bool skip = false;
+    for(const char *name : bookkeeping) skip = skip || key.compare(0, dt.size() + strlen(name), dt + name) == 0;
+    if(!skip) content[key] += datum.toString() + "\n";
+  }
+  return true;
+}
+
+gboolean sidecar_adds_nothing(const char *path, const char *fresh)
+{
+  try
+  {
+    _lock lock;
+    std::map<std::string, std::string> have, base;
+    return _sidecar_content(path, have) && _sidecar_content(fresh, base) && have == base;
+  }
+  catch(const std::exception &) { return FALSE; }
 }
 
 // Called on request/import threads. Cache source metadata across virtual copies

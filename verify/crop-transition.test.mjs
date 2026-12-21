@@ -86,10 +86,10 @@ test('entering crop preserves displayed orientation before resetting placement',
       const env = {
         session: ref({values: cropped ? {crop_l: 0.1, crop_t: 0.1, crop_r: 0.9, crop_b: 0.9,
           crop_rd: 3, crop_rn: 2} : {}, bypass() {}}),
-        gridRef: ref(false), croppingRef: ref(false),
+        gridRef: ref(false), croppingRef: ref(false), cropRequestRef: ref(0),
         placementRef: ref({fullWidth: width, fullHeight: height}),
         cropCustoms: [], ASPECTS: [{id: '3:2', ratio: [3, 2]}],
-        setBaMode() {}, setCompare() {},
+        ensureRightOpen() {}, setBaMode() {}, setCompare() {},
         prepareCropView() { env.placementRef.current = null; },
         setCropRect() {}, setCropOwn() {}, setCropEntry() {}, setCropAspect() {},
         setCropPortrait(value) { env.portrait = value; }, setCropping() {},
@@ -99,4 +99,106 @@ test('entering crop preserves displayed orientation before resetting placement',
       assert.equal(env.placementRef.current, null);
     }
   }
+});
+
+test('entering crop from Grid opens the target photo, skips videos, and cancels stale async opens', async () => {
+  const start = source.indexOf('  const enterCrop =');
+  const end = source.indexOf('  const leaveCrop =', start);
+  assert.ok(start >= 0 && end > start);
+  const {code} = transformSync('enter-crop-grid.ts', source.slice(start, end));
+  const enter = new Function('env', `with(env) { ${code}; return enterCrop; }`);
+
+  const makeEnv = (overrides = {}) => {
+    const calls = [];
+    const env = {
+      session: ref({values: {}, context: {orientation: 0, sensorWidth: 6000, sensorHeight: 4000}, bypass(m, on) { calls.push(['bypass', m, on]); }}),
+      gridRef: ref(true), croppingRef: ref(false), cropRequestRef: ref(0),
+      statsOpenRef: ref(false), previewRef: ref(false), openGen: ref(1),
+      inspectedRef: ref({imgid: 1, kind: 'RAW'}),
+      shownRef: ref([{imgid: 1, kind: 'RAW'}, {imgid: 2, kind: 'RAW'}]),
+      selectionRef: ref(new Set([1])), pickAnchor: ref(1),
+      placementRef: ref(null),
+      cropCustoms: [], ASPECTS: [],
+      isVideo: item => item.kind === 'VIDEO',
+      photoOnly: item => item.kind !== 'VIDEO',
+      isOpen: item => item.imgid === 1,
+      photoToOpenOnLeaveGrid(_grid, _shown, sel, _anchor, isOpenFn) {
+        const id = [...sel][0];
+        const item = env.shownRef.current.find(x => x.imgid === id) ?? null;
+        return item && !isOpenFn(item) ? item : null;
+      },
+      setGrid(on) { env.gridRef.current = on; calls.push(['setGrid', on]); },
+      ensureRightOpen() { calls.push(['ensureRightOpen']); },
+      setBaMode() {}, setCompare() {},
+      prepareCropView() { env.placementRef.current = null; },
+      setCropRect() {}, setCropOwn() {}, setCropEntry() {}, setCropAspect() {},
+      setCropPortrait(v) { env.portrait = v; },
+      setCropping(v) { env.cropping = v; },
+      openEntry: async () => true,
+      calls,
+      ...overrides,
+    };
+    return env;
+  };
+
+  // 1. Selected photo is already open: leaves Grid and enters Crop immediately.
+  const sameEnv = makeEnv();
+  enter(sameEnv)();
+  assert.equal(sameEnv.gridRef.current, false);
+  assert.equal(sameEnv.croppingRef.current, true);
+  assert.equal(sameEnv.cropping, true);
+  assert.deepEqual(sameEnv.calls.slice(0, 2), [['setGrid', false], ['ensureRightOpen']]);
+  assert.ok(sameEnv.calls.some(([c, m, on]) => c === 'bypass' && m === 'crop' && on === true));
+
+  // 2. Selected item is a video: stays in Grid and does nothing.
+  const videoEnv = makeEnv({
+    inspectedRef: ref({imgid: 3, kind: 'VIDEO'}),
+    shownRef: ref([{imgid: 1, kind: 'RAW'}, {imgid: 3, kind: 'VIDEO'}]),
+    selectionRef: ref(new Set([3])), pickAnchor: ref(3),
+  });
+  enter(videoEnv)();
+  assert.equal(videoEnv.gridRef.current, true);
+  assert.equal(videoEnv.croppingRef.current, false);
+  assert.deepEqual(videoEnv.calls, []);
+
+  // 3. Different photo selected: leaves Grid, awaits openEntry, and enters Crop on the new portrait session.
+  let resolveOpen;
+  const diffEnv = makeEnv({
+    inspectedRef: ref({imgid: 2, kind: 'RAW'}),
+    selectionRef: ref(new Set([2])), pickAnchor: ref(2),
+    openEntry(target) {
+      diffEnv.openGen.current++;
+      return new Promise(r => { resolveOpen = r; });
+    },
+  });
+  enter(diffEnv)();
+  assert.equal(diffEnv.gridRef.current, false, 'leaves Grid immediately');
+  assert.equal(diffEnv.croppingRef.current, false, 'waits for target photo to open');
+  diffEnv.session.current = {
+    values: {},
+    context: {orientation: 0, sensorWidth: 4000, sensorHeight: 6000},
+    bypass(m, on) { diffEnv.calls.push(['bypass', m, on]); },
+  };
+  resolveOpen(true);
+  await new Promise(r => setImmediate(r));
+  assert.equal(diffEnv.croppingRef.current, true);
+  assert.equal(diffEnv.portrait, true, 'uses new portrait session context when placement is not ready yet');
+
+  // 4. Grid reopened while openEntry is in flight: cancels entering Crop.
+  let resolveCancelled;
+  const raceEnv = makeEnv({
+    inspectedRef: ref({imgid: 2, kind: 'RAW'}),
+    selectionRef: ref(new Set([2])), pickAnchor: ref(2),
+    openEntry() {
+      raceEnv.openGen.current++;
+      return new Promise(r => { resolveCancelled = r; });
+    },
+  });
+  enter(raceEnv)();
+  raceEnv.setGrid(true);
+  raceEnv.cropRequestRef.current++;
+  resolveCancelled(true);
+  await new Promise(r => setImmediate(r));
+  assert.equal(raceEnv.croppingRef.current, false);
+  assert.equal(raceEnv.gridRef.current, true);
 });

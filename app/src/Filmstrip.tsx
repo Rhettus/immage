@@ -34,7 +34,7 @@ export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPri
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
 export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridViewKey, gridFolderKey, restoreSavedGrid, readingGrid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
-                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null }: {
+                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null, reviewFiltered = false }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
   // the open photo's knownKey(), for its cell while that is still a known
@@ -69,6 +69,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // an Auto Cull reviewed by set: the grid draws these rows (bands and photo lines) in fixed columns
   // instead of its own layout, whatever the Library's layout is. `images` is then the photos on screen, in order
   arranged?: Arranged | null;
+  // Auto Cull review in Folder order with a Show chip filtering the grid: keep flatView so returning restores scroll
+  reviewFiltered?: boolean;
   source?: FolderSource | null;           // the morfPhoto folder's drive: photos on it offline get a red dot
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -168,19 +170,21 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const rowAnchor = useRef<RowAnchor | null>(null);
   const previousRows = useRef(group.geo);
   const [bandRows, setBandRows] = useState<[number, number]>([0, 0]);
-  const viewKey = JSON.stringify([gridViewKey, libraryLayout, !!arranged]);
+  const inReviewView = !!arranged || reviewFiltered;
+  const viewKey = JSON.stringify([gridViewKey, libraryLayout, inReviewView]);
   const savedViewKey = gridFolderKey ? JSON.stringify([gridFolderKey, libraryLayout]) : null;
   const [savedGrid] = useState(loadGridPosition);
   const consumedSavedGrid = useRef(false);
   const matchingSavedGrid = restoreSavedGrid && !consumedSavedGrid.current &&
     savedGrid?.key === savedViewKey ? savedGrid : null;
-  // the plain grid's first row in view, kept while By set arranges the grid
+  // the plain grid's first row in view, kept while By set or a review chip alters the grid
   // (which measures over gridView), so closing the review returns to it
   const flatView = useRef<{ key: string; photo: number | string; offset: number; top: number } | null>(null);
   const wasArranged = useRef(!!arranged);
+  const wasInReviewView = useRef(inReviewView);
   const leavingSets = useRef(false);
   const rememberView = (root: HTMLElement) => {
-    if (arranged) { reflowAnchor.current = null; return; }
+    if (inReviewView) { reflowAnchor.current = null; return; }
     if (!grid || !count) { reflowAnchor.current = null; return; }
     const top = root.scrollTop;
     const pad = padding(root);
@@ -245,8 +249,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   useLayoutEffect(() => {
     const entering = grid && !wasGrid.current;
     wasGrid.current = grid;
-    if (wasArranged.current && !arranged) leavingSets.current = true;
-    if (arranged) leavingSets.current = false;
+    if (wasInReviewView.current && !inReviewView) leavingSets.current = true;
+    if (inReviewView) leavingSets.current = false;
+    wasInReviewView.current = inReviewView;
     // By set starts at the top, with the first set, not at the photo that was open in the plain grid
     const enteringSets = !wasArranged.current && !!arranged;
     wasArranged.current = !!arranged;

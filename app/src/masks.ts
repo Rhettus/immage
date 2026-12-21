@@ -110,6 +110,7 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
 export type { Refine };
 export const NO_REFINE: Refine = { feather: 0, blur: 0, detail: 0, contrast: 0 };
 export const isRefined = (m: Mask) => !!m.refine && Object.values(m.refine).some((v) => v !== 0);
+export const hasPixels = (m: Mask) => m.shapes.some((s) => isPixel(s) || (s.type === "object" && !!s.pixels));
 // a mask whose first drawn shape takes its backdrop (main.c, _object_shapes):
 // its paths alone show only the inset outline, which a thin part like a beak
 // lies outside, so its overlay is the engine's map
@@ -464,11 +465,12 @@ export const OVERLAY_COLORS = { yellow: [250, 220, 20] as Rgb, red: [230, 40, 40
 const OVERLAY_RED = OVERLAY_COLORS.red;
 
 // the overlay as RGBA, `w` pixels wide, for an image of aspect W:H: of the
-// whole image, or of the part `at` of it
+// whole image, or of the part `at` of it. `height` is an optional exact raster
+// height for callers that cap both dimensions rather than only the width.
 export function overlayPixels(m: Mask, w: number, W: number, H: number, ranges: RangeMap | null = null,
-                              color = OVERLAY_RED, at: Region = [0, 0, 1, 1]): ImageData {
+                              color = OVERLAY_RED, at: Region = [0, 0, 1, 1], height?: number): ImageData {
   const [x0, y0, x1, y1] = at;
-  const h = Math.max(1, Math.round((w * (y1 - y0) * H) / ((x1 - x0) * W)));
+  const h = height ?? Math.max(1, Math.round((w * (y1 - y0) * H) / ((x1 - x0) * W)));
   // maskAt(), from each shape's coverage as kept (cover())
   const g = gridOf(w, h, at, W, H);
   const drawn = m.shapes.filter((s): s is Drawn => !isRange(s) && !isPixel(s));
@@ -487,6 +489,66 @@ export function overlayPixels(m: Mask, w: number, W: number, H: number, ranges: 
       return combineRanged(m.invert, a, rangeAt(ranges!, x0 + ((i + 0.5) / w) * (x1 - x0), y0 + ((j + 0.5) / h) * (y1 - y0)));
     return m.invert ? 1 - a : a;
   }, color);
+}
+
+export type GrayMask = { gray: string; width: number; height: number };
+
+// base64 without a spread of the whole image (which can exceed the call
+// stack); the chunks are only an encoding detail, not a second mask copy
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 32768)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(binary);
+}
+
+// A removal mask in the same shown-image coordinates as the editor. White
+// at 100% makes overlayPixels' alpha the unscaled coverage, so its alpha
+// channel is the gray raster lama_remove expects.
+export function maskGrayBase64(m: Mask, maxEdge: number, W: number, H: number): GrayMask {
+  const cap = Math.max(1, Math.round(maxEdge));
+  const scale = Math.min(1, cap / Math.max(W, H));
+  const width = Math.max(1, Math.round(W * scale));
+  const height = Math.max(1, Math.round(H * scale));
+  const img = overlayPixels(m, width, W, H, null, [255, 255, 255, 100], [0, 0, 1, 1], height);
+  const gray = new Uint8Array(img.width * img.height);
+  for (let k = 0; k < gray.length; k++) gray[k] = img.data[4 * k + 3];
+  return { gray: bytesToBase64(gray), width: img.width, height: img.height };
+}
+
+// Square max-filter with zero padding, separable into two linear passes. The
+// scratch buffers are shared by every row/column; no per-pixel window loop or
+// full-image allocation per line is needed.
+function maxLine(source: Uint8Array, dest: Uint8Array, length: number, radius: number,
+                 stride: number, offset: number, values: Uint8Array, deque: Int32Array) {
+  let head = 0, tail = 0;
+  for (let right = 0; right < length + 2 * radius; right++) {
+    values[right] = right < radius || right >= length + radius ? 0 : source[(right - radius) * stride + offset];
+    while (tail > head && values[deque[tail - 1]] <= values[right]) tail--;
+    deque[tail++] = right;
+    const center = right - 2 * radius;
+    if (center < 0 || center >= length) continue;
+    while (deque[head] < center) head++;
+    dest[center * stride + offset] = values[deque[head]];
+  }
+}
+
+/** Expand a removal raster without changing its dimensions or normalized geometry. */
+export function dilateGrayMask(mask: GrayMask, radius: number): GrayMask {
+  const r = Math.max(0, Math.round(radius));
+  if (!r) return mask;
+  const { width, height } = mask;
+  const binary = atob(mask.gray);
+  if (width <= 0 || height <= 0 || binary.length !== width * height)
+    throw new Error("invalid lama mask dimensions");
+  const source = new Uint8Array(binary.length);
+  for (let k = 0; k < binary.length; k++) source[k] = binary.charCodeAt(k);
+  const horizontal = new Uint8Array(source.length), output = new Uint8Array(source.length);
+  const scratch = Math.max(width, height) + 2 * r + 1;
+  const values = new Uint8Array(scratch), deque = new Int32Array(scratch + 1);
+  for (let y = 0; y < height; y++) maxLine(source, horizontal, width, r, 1, y * width, values, deque);
+  for (let x = 0; x < width; x++) maxLine(horizontal, output, height, r, width, x, values, deque);
+  return { gray: bytesToBase64(output), width, height };
 }
 
 // the overlay from a map of the whole mask, as the engine's mask_map makes it

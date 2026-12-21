@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { SegmentedControl } from "./SegmentedControl";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { t } from "./i18n";
 import { IS_MAC } from "./keys";
@@ -34,11 +35,13 @@ function PluginSegments<Value extends string>({ label, options, value, onChange 
   onChange: (value: Value) => void;
 }) {
   return (
-    <div className="segmented stacker-segments" role="group" aria-label={label}>
-      {options.map(([choice, key]) =>
-        <button key={choice} type="button" className={choice === value ? "active" : undefined}
-          aria-pressed={choice === value} onClick={() => onChange(choice)}>{t(key)}</button>)}
-    </div>
+    <SegmentedControl
+      className="stacker-segments"
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options.map(([choice, key]) => ({ value: choice, label: t(key) }))}
+    />
   );
 }
 

@@ -53,6 +53,21 @@ test('wheel edits share a step across a pause, and each new drag starts a step',
   assert.equal(startsEditStep(u, editGroup(['cg_shadows_hue', 'cg_shadows_sat'], 1), 101, 1), true);
 });
 
+test('WB refinement rounds share a pick, and each repeated pick starts a step', () => {
+  const u = stack([], []);
+  const ids = ['temp', 'tint'];
+  const first = editGroup(ids, 100);
+  assert.equal(startsEditStep(u, first, 100, 100), true);
+  u.key = first;
+  u.at = 100;
+  assert.equal(startsEditStep(u, editGroup([...ids].reverse(), 100), 5000, 100), false);
+  const second = editGroup(ids, 101);
+  assert.equal(startsEditStep(u, second, 101, 101), true);
+  u.key = second;
+  u.at = 101;
+  assert.equal(startsEditStep(u, editGroup(ids, 101), 102, 101), false);
+});
+
 test('ordinary edits still use the one-second grouping window', () => {
   const u = stack([], []);
   assert.equal(startsEditStep(u, editGroup(['exposure']), 1005), false);

@@ -1,0 +1,24 @@
+[
+ {
+  "label": "8 Exposure mapping / exposure_pick",
+  "reply": {
+   "black": 0.0,
+   "exposure": -0.5693833827972412,
+   "input_lightness": 59.27967834472656,
+   "ms": 0.0,
+   "ok": true,
+   "output_lightness": 59.27967834472656
+  }
+ },
+ {
+  "label": "8 Exposure mapping / zero target",
+  "reply": {
+   "black": null,
+   "exposure": null,
+   "input_lightness": 59.27967834472656,
+   "ms": 0.0,
+   "ok": true,
+   "output_lightness": 49.999996185302734
+  }
+ }
+]

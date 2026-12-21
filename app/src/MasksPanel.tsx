@@ -28,6 +28,7 @@ import { GroupHeading } from "./GroupHeading";
 import { bandWeights, useProbe } from "./probe";
 import type { BrushSettings, MaskTool } from "./MaskOverlay";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 import { fieldText } from "./fieldText";
 
 export type ToolTarget = "new" | "add" | "subtract";
@@ -371,15 +372,29 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
       const customColors = m?.customHsl ?? [];
       const key = (["hue", "sat", "lum"] as const)[hslTab];
       return <>
-        <div className="segmented tabs">
-          {HSL_TABS.map((label, i) => (
-            <button key={label} className={i === hslTab ? "active" : ""} onClick={() => setHslTab(i)}>{fieldText(label)}</button>
-          ))}
-          <button className={customActive ? "active" : ""} onClick={() => setHslTab(HSL_TABS.length)}>
-            {t("fields.customHsl.tab")}
-            {customColors.length > 0 && <span className="custom-hsl-badge">{customColors.length}</span>}
-          </button>
-        </div>
+        <SegmentedControl
+          role="tablist"
+          className="tabs"
+          value={hslTab}
+          onChange={(v) => setHslTab(v as number)}
+          options={[
+            ...HSL_TABS.map((label, i) => ({
+              value: i,
+              label: fieldText(label),
+              ariaControls: `hsl-tab-${i}`,
+            })),
+            {
+              value: HSL_TABS.length,
+              label: (
+                <>
+                  {t("fields.customHsl.tab")}
+                  {customColors.length > 0 && <span className="custom-hsl-badge">{customColors.length}</span>}
+                </>
+              ),
+              ariaControls: "hsl-tab-custom",
+            },
+          ]}
+        />
         {customActive && customHsl ? (
           <CustomHslSection
             colors={customColors}

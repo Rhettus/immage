@@ -12,6 +12,7 @@ import type { ModuleLayout } from "./advancedLayout";
 import type { AdvancedState } from "./session";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 import { moduleName } from "./manifest";
 
 type Bands = NonNullable<ModuleLayout["bands"]>;
@@ -87,12 +88,20 @@ export function ModuleBands({ op, bands, state, disabled, onFields }: {
 
   return (
     <div className="module-card-curve module-card-bands" data-bands={op}>
-      <div className="segmented small module-card-tabs" role="tablist">
-        {tabs.map((t, i) => (
-          <button key={t.ch} role="tab" aria-selected={t.ch === ch} className={t.ch === ch ? "active" : ""} title={t.title ? fieldText(t.title) : undefined}
-                  data-bands-channel={t.label} onClick={() => setTab(i)}>{fieldText(t.label)}</button>
-        ))}
-      </div>
+      <SegmentedControl
+        role="tablist"
+        size="small"
+        className="module-card-tabs"
+        value={tab}
+        onChange={(v) => setTab(Number(v))}
+        options={tabs.map((t, i) => ({
+          value: i,
+          label: fieldText(t.label),
+          title: t.title ? fieldText(t.title) : undefined,
+          ariaControls: `module-bands-tab-${t.ch}`,
+          data: { "data-bands-channel": t.label },
+        }))}
+      />
       <svg ref={svg} className={`curve bands-area${disabled ? " disabled" : ""}`} viewBox={`0 0 ${W} ${H}`}
            aria-label={t("fields.bands.graph", { module: fieldText(moduleName(op)), channel: fieldText(cur.label) })}
            onPointerMove={(e) => {

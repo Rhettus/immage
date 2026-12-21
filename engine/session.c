@@ -21,6 +21,7 @@
 
 #include "engine.h"
 #include "strip.h"
+#include "common/noiseprofiles.h"
 
 // the edit changed: the main pipe follows now, the others before their next
 // frame. synch_top takes only the latest history item, so a second change
@@ -905,6 +906,8 @@ static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const 
 gboolean session_write_field(dt_iop_module_t *mod, const char *name, const double num,
                              char **err)
 {
+  if(!g_strcmp0(mod->op, "retouch") && g_str_has_prefix(name, "shape_scale:"))
+    return masks_retouch_move(mod, name + strlen("shape_scale:"), num, err);
   if(!g_strcmp0(mod->op, "temperature")) wb_show_own(mod);
   if(!g_strcmp0(mod->op, "colorin")
      && (!g_strcmp0(name, "input_profile") || !g_strcmp0(name, "working_profile")))
@@ -1114,6 +1117,10 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   const gboolean illuminant_edit = alone && !g_strcmp0(mod->op, "channelmixerrgb")
     && (!strcmp(alone, "illuminant") || !strcmp(alone, "illum_fluo") || !strcmp(alone, "illum_led")
         || !strcmp(alone, "temperature"));
+  const gboolean custom_xy_edit = !illuminant_edit && !g_strcmp0(mod->op, "channelmixerrgb")
+    && ((field && (!strcmp(field, "x") || !strcmp(field, "y")))
+        || (params && (json_object_has_member(params, "x") || json_object_has_member(params, "y"))
+            && !json_object_has_member(params, "temperature")));
   double illuminant_was = 0.0;
   if(illuminant_edit && !session_read_field(mod, "illuminant", FALSE, &illuminant_was, err))
   {
@@ -1148,6 +1155,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
     g_list_free(names);
   }
   if(illuminant_edit) wb_illuminant_changed(mod, alone, (int)illuminant_was);
+  if(custom_xy_edit) wb_illuminant_custom_changed(mod);
   g_list_free(members);
 
   if(has_enabled) mod->enabled = enabled;
@@ -2045,6 +2053,82 @@ dt_iop_module_t *session_find_named(const char *op, const char *name)
   return NULL;
 }
 
+// Emit the exact native coefficients of one measured or automatic noise profile.
+static void _noise_profile_json(JsonBuilder *b, const dt_noiseprofile_t *profile,
+                                const char *name, const int exif_iso, const int shift,
+                                const gboolean automatic)
+{
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "name");
+  json_builder_add_string_value(b, name);
+  json_builder_set_member_name(b, "automatic");
+  json_builder_add_boolean_value(b, automatic);
+  json_builder_set_member_name(b, "iso");
+  json_builder_add_int_value(b, profile->iso);
+  json_builder_set_member_name(b, "exif_iso");
+  json_builder_add_int_value(b, exif_iso);
+  json_builder_set_member_name(b, "shift");
+  json_builder_add_int_value(b, shift);
+  json_builder_set_member_name(b, "coefficients");
+  json_builder_begin_object(b);
+  for(int k = 0; k < 3; k++)
+  {
+    char field[16];
+    snprintf(field, sizeof(field), "a[%d]", k);
+    json_builder_set_member_name(b, field);
+    json_builder_add_double_value(b, profile->a[k]);
+    snprintf(field, sizeof(field), "b[%d]", k);
+    json_builder_set_member_name(b, field);
+    json_builder_add_double_value(b, profile->b[k]);
+  }
+  json_builder_end_object(b);
+  json_builder_end_object(b);
+}
+
+// denoiseprofile.c: exact ISO first, then native interpolation between
+// neighbors, then the DNG profile or generic Poissonian fallback.
+static void _noise_profile_auto_json(JsonBuilder *b, const dt_image_t *image,
+                                     GList *profiles, const int shift)
+{
+  const int exif_iso = image->exif_iso;
+  const int iso = exif_iso >> shift;
+  dt_noiseprofile_t automatic = dt_noiseprofile_generic;
+  const char *kind = "generic";
+  const dt_noiseprofile_t *last = NULL;
+  for(GList *iter = profiles; iter; iter = g_list_next(iter))
+  {
+    const dt_noiseprofile_t *profile = iter->data;
+    if(profile->iso == iso)
+    {
+      automatic = *profile;
+      kind = "found";
+      break;
+    }
+    if(last && last->iso < iso && profile->iso > iso)
+    {
+      automatic.iso = iso;
+      dt_noiseprofile_interpolate(last, profile, &automatic);
+      kind = "interpolated";
+      break;
+    }
+    last = profile;
+  }
+  if(!g_strcmp0(kind, "generic") && image->has_dng_noise_profile)
+  {
+    automatic.iso = exif_iso;
+    for(int k = 0; k < 3; k++)
+    {
+      automatic.a[k] = image->dng_noise_a[k];
+      automatic.b[k] = image->dng_noise_b[k];
+    }
+    kind = "dng";
+  }
+  // darktable's automatic sentinel causes commit_params to find the profile
+  // again from this image and its current highlight compensation setting.
+  if(g_strcmp0(kind, "generic")) automatic.a[0] = -1.0f;
+  _noise_profile_json(b, &automatic, kind, exif_iso, shift, TRUE);
+}
+
 // a key "op#name" reads the instance so named; one not made yet reads as
 // the first instance's defaults, switched off. a key "op@N" reads the
 // instance whose multi_priority is N (as `instances` lists it, and as `set`
@@ -2072,6 +2156,105 @@ gboolean session_get(JsonObject *ops, JsonBuilder *b, char **err)
     json_builder_set_member_name(b, "default_enabled");
     json_builder_add_boolean_value(b, mod->default_enabled);
     JsonArray *fields = json_object_get_array_member(ops, n->data);
+    if(!missing && !g_strcmp0(mod->op, "filmicrgb") && fields && json_array_get_length(fields) == 0)
+    {
+      void (*curve)(const dt_iop_module_t *, float *, float *, float *, float *, int, float *) = NULL;
+      if(mod->so->module && g_module_symbol(mod->so->module, "immage_filmic_curve", (gpointer *)&curve))
+      {
+        float samples[201], mapping[201], saturation[201], ranges[33], info[11];
+        curve(mod, samples, mapping, saturation, ranges, G_N_ELEMENTS(samples), info);
+        const char *keys[] = { "filmic_curve", "filmic_mapping", "filmic_saturation", "filmic_ranges", "filmic_curve_info" };
+        const float *arrays[] = { samples, mapping, saturation, ranges, info };
+        const int counts[] = { G_N_ELEMENTS(samples), G_N_ELEMENTS(mapping), G_N_ELEMENTS(saturation),
+                               G_N_ELEMENTS(ranges), G_N_ELEMENTS(info) };
+        for(int i = 0; i < G_N_ELEMENTS(keys); i++)
+        {
+          json_builder_set_member_name(b, keys[i]);
+          json_builder_begin_array(b);
+          for(int k = 0; k < counts[i]; k++)
+            json_builder_add_double_value(b, isfinite(arrays[i][k]) ? arrays[i][k] : 0.f);
+          json_builder_end_array(b);
+        }
+      }
+    }
+    if(!missing && !g_strcmp0(mod->op, "agx") && fields && json_array_get_length(fields) == 0)
+    {
+      void (*curve)(const dt_iop_module_t *, float *, int, float *) = NULL;
+      void (*read_exposure)(const dt_iop_module_t *, float, float *) = NULL;
+      if(mod->so->module && g_module_symbol(mod->so->module, "immage_agx_curve", (gpointer *)&curve)
+         && g_module_symbol(mod->so->module, "immage_agx_read_exposure", (gpointer *)&read_exposure))
+      {
+        // Prefer the first enabled unmasked instance, as darktable's exposure proxy does.
+        dt_iop_module_t *exposure = NULL;
+        for(GList *iter = _s.dev.iop; iter; iter = g_list_next(iter))
+        {
+          dt_iop_module_t *candidate = iter->data;
+          if(g_strcmp0(candidate->op, "exposure") || !candidate->enabled || candidate->iop_order == INT_MAX) continue;
+          if(!exposure) exposure = candidate;
+          if(candidate->blend_params->mask_mode == DEVELOP_MASK_DISABLED
+             || candidate->blend_params->mask_mode == DEVELOP_MASK_ENABLED)
+          {
+            exposure = candidate;
+            break;
+          }
+        }
+        float ev = 0.f;
+        float (*effective)(dt_iop_module_t *) = NULL;
+        if(exposure && exposure->so->module && g_module_symbol(exposure->so->module, "immage_effective_exposure", (gpointer *)&effective))
+          ev = effective(exposure);
+        float values[4], samples[201], info[9];
+        curve(mod, samples, G_N_ELEMENTS(samples), info);
+        read_exposure(mod, ev, values);
+        const char *paths[] = { "range_black_relative_ev", "range_white_relative_ev", "curve_pivot_x", "curve_gamma" };
+        json_builder_set_member_name(b, "agx_curve");
+        json_builder_begin_array(b);
+        for(int k = 0; k < G_N_ELEMENTS(samples); k++)
+          json_builder_add_double_value(b, isfinite(samples[k]) ? samples[k] : 0.f);
+        json_builder_end_array(b);
+        const char *info_names[] = { "toe_x", "toe_y", "pivot_x", "pivot_y", "shoulder_x", "shoulder_y", "gamma", "toe_warning", "shoulder_warning" };
+        json_builder_set_member_name(b, "agx_curve_info");
+        json_builder_begin_object(b);
+        for(int k = 0; k < G_N_ELEMENTS(info); k++)
+        {
+          json_builder_set_member_name(b, info_names[k]);
+          json_builder_add_double_value(b, isfinite(info[k]) ? info[k] : 0.f);
+        }
+        json_builder_end_object(b);
+        json_builder_set_member_name(b, "agx_read_exposure");
+        json_builder_begin_object(b);
+        for(int k = 0; k < G_N_ELEMENTS(values); k++)
+        {
+          json_builder_set_member_name(b, paths[k]);
+          json_builder_add_double_value(b, values[k]);
+        }
+        json_builder_end_object(b);
+      }
+    }
+    gboolean noise_profiles_requested = FALSE;
+    if(!g_strcmp0(mod->op, "denoiseprofile"))
+      for(guint i = 0; fields && i < json_array_get_length(fields); i++)
+        if(!g_strcmp0(json_array_get_string_element(fields, i), "a[0]"))
+          noise_profiles_requested = TRUE;
+    if(noise_profiles_requested)
+    {
+      const dt_image_t *image = &_s.dev.image_storage;
+      GList *profiles = dt_noiseprofile_get_matching(image);
+      const int exif_iso = image->exif_iso;
+      const int shift = MAX(0, (int)floorf(image->exif_highlight_preservation));
+      json_builder_set_member_name(b, "noise_profiles");
+      json_builder_begin_array(b);
+      _noise_profile_auto_json(b, image, profiles, shift);
+      if(shift > 0) _noise_profile_auto_json(b, image, profiles, 0);
+      for(GList *iter = profiles; iter; iter = g_list_next(iter))
+      {
+        const dt_noiseprofile_t *profile = iter->data;
+        _noise_profile_json(b, profile, profile->name, exif_iso, 0, FALSE);
+      }
+      if(image->has_dng_noise_profile)
+        _noise_profile_json(b, &dt_noiseprofile_generic, "generic", exif_iso, 0, FALSE);
+      json_builder_end_array(b);
+      g_list_free_full(profiles, dt_noiseprofile_free);
+    }
     for(int pass = 0; pass < 2; pass++)
     {
       json_builder_set_member_name(b, pass ? "defaults" : "params");
@@ -2079,6 +2262,15 @@ gboolean session_get(JsonObject *ops, JsonBuilder *b, char **err)
       for(guint i = 0; fields && i < json_array_get_length(fields); i++)
       {
         const char *name = json_array_get_string_element(fields, i);
+        if(!g_strcmp0(mod->op, "retouch") && !g_strcmp0(name, "shape_scales"))
+        {
+          if(!pass && !missing && !masks_retouch_scales_json(b, mod, err))
+          {
+            g_list_free(names);
+            return FALSE;
+          }
+          continue;
+        }
         double num = 0.0;
         if(!session_read_field(mod, name, pass || missing, &num, err)) { g_list_free(names); return FALSE; }
         json_builder_set_member_name(b, name);
@@ -3601,7 +3793,9 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     g_autofree char *metadata_error = NULL;
     const gboolean failed = !copied || (metadata_changed
       ? !library_preset_metadata_restore(i->imgid, patch, &metadata_error)
-      : (!batch->metadata_only && library_write_sidecar(i->imgid)));
+      // a redone reset leaves no more behind than the reset did
+      : (!batch->metadata_only && (!back && !edited ? library_write_reset_sidecar(i->imgid)
+                                                    : library_write_sidecar(i->imgid))));
     if(!batch->metadata_only) dt_mipmap_cache_remove(i->imgid);
     json_builder_begin_object(b);
     json_builder_set_member_name(b, "imgid"); json_builder_add_int_value(b, i->imgid);
@@ -3638,7 +3832,7 @@ gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **
   _hold_open(imgid);
   dt_history_delete_on_image_ext(imgid, FALSE, TRUE);
   dt_tag_detach_by_string("darktable|changed", imgid, FALSE, FALSE);
-  const gboolean failed = library_write_sidecar(imgid);
+  const gboolean failed = library_write_reset_sidecar(imgid);
   dt_mipmap_cache_remove(imgid);
   if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
   engine_add_bool(b, "edited", dt_image_altered(imgid));

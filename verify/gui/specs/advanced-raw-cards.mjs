@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
-import { click } from '../support/controls.mjs';
+import { click, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { meanError, inAdvanced, openCard, setFocusMode, turnOn, exists, choice, pick, type, readoutOf, dragAt } from '../support/cards.mjs';
 import { bandsCase } from './advanced-curve-cards.mjs';
@@ -122,4 +122,34 @@ export async function advancedRawCards(t) {
   const tempAfter = await until(simpleTemp, 'Simple Temp reads again');
   t.measure({ name: 'simple-temp', before: tempBefore.shown, after: tempAfter.shown });
   assert.notEqual(tempAfter.shown, tempBefore.shown, 'Simple Temp follows the white balance module');
+}
+
+// A camera with measured ISO profiles should offer distinct choices.
+export async function profiledDenoiseProfiles(t) {
+  if (!t.fixture.raw) throw new Blocked('profiled-denoise-profiles needs a RAW fixture with camera noise profiles');
+  await settledPhoto(t);
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'detail', 'denoiseprofile');
+    await turnOn(t, card.sel);
+    const read = () => choice(t, card.sel, 'adv:noise-profile');
+    const menu = await until(read, 'camera noise profile menu');
+    const automatic = menu.options[0].label;
+    const alternate = menu.options.filter(option => Number(option.value) > 0).at(-1)?.label;
+    if (!alternate) throw new Blocked('the fixture has no measured camera noise profiles');
+    const exact = (label) => new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+    await pick(t, card.sel, 'adv:noise-profile', exact(automatic));
+    await settledPhoto(t);
+    await pick(t, card.sel, 'adv:noise-profile', exact(alternate));
+    await until(async () => (await read()).current === alternate, 'measured noise profile selected');
+    await settledPhoto(t);
+    await t.evidence('profiled-denoise-measured');
+    await undoRedo(t, 'undo');
+    await until(async () => (await read()).current === automatic, 'undo restores automatic profile');
+    await undoRedo(t, 'redo');
+    await until(async () => (await read()).current === alternate, 'redo restores measured profile');
+    await pick(t, card.sel, 'adv:noise-profile', exact(automatic));
+    await until(async () => (await read()).current === automatic, 'automatic noise profile selected');
+    await settledPhoto(t);
+    await t.evidence('profiled-denoise-automatic');
+  });
 }

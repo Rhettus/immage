@@ -2,10 +2,10 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click } from '../support/controls.mjs';
-import { settledPhoto } from './smoke.mjs';
+import { click, openTool } from '../support/controls.mjs';
+import { settledPhoto, startup } from './smoke.mjs';
 import * as read from '../support/observations.mjs';
-import { inAdvanced, openCard, turnOn, meanError, undoRedo, count, exists, pick, pointAt, dragAt, type, readout } from '../support/cards.mjs';
+import { inAdvanced, openCard, turnOn, meanError, undoRedo, count, exists, choice, pick, pointAt, dragAt, type, readout } from '../support/cards.mjs';
 
 // the wavelet curve editor's knots, as their heights in the graph's own units
 export const knots = (t, sel) => t.driver.observe(s => [...document.querySelectorAll(`${s} circle.bands-knot`)].map(c => +c.getAttribute('cy')), sel);
@@ -112,5 +112,115 @@ export async function advancedCurveCards(t) {
     await until(async () => !(await exists(t, `${dn.sel} [data-bands="denoiseprofile"]`)), 'no wavelet curves for non-local means');
     await pick(t, dn.sel, 'adv:mode', /^wavelets$/i);
     await bandsCase(t, dn, 'denoiseprofile', 'denoiseprofile', .001);
+  });
+}
+
+export async function retouchWavelet(t) {
+  await openTool(t, 'heal');
+  await pointAt(t, 'svg.spot-svg', .5, .5);
+  await until(() => exists(t, 'svg.spot-svg circle.spot-pin'), 'Heal spot added');
+  await openTool(t, 'adjust');
+  await inAdvanced(t, async () => {
+    const { sel } = await openCard(t, 'detail', 'retouch');
+    await type(t, sel, 'num_scales', '3');
+    const base = await settledPhoto(t);
+    const toggle = `${sel} [data-control-id="adv:wavelet-preview"] input`;
+    const canvas = `${sel} canvas.retouch-wavelet-preview:not([hidden])`;
+    const pixels = () => t.driver.observe(s => document.querySelector(s)?.toDataURL() ?? null, canvas);
+    await click(t, toggle);
+    const detail = await until(pixels, 'Retouch detail scale preview');
+    await pick(t, sel, 'adv:wavelet-scale', /^Residual$/);
+    await until(async () => {
+      const next = await pixels();
+      return next && next !== detail;
+    }, 'Retouch residual preview differs from the detail preview');
+    assert.equal((await settledPhoto(t)).hash, base.hash, 'the diagnostic leaves the edited canvas unchanged');
+    await t.evidence('retouch-wavelet-residual');
+    await click(t, toggle);
+    assert(!await exists(t, canvas), 'closing the diagnostic removes its canvas');
+  });
+}
+
+export async function retouchShapeScales(t) {
+  const pins = 'svg.spot-svg circle.spot-pin:not(.source)';
+  const spotCount = async (n, phase) => {
+    const visible = await until(async () => {
+      const positions = await t.driver.observe(sel => [...document.querySelectorAll(sel)].map(pin =>
+        [Number(pin.getAttribute('cx')), Number(pin.getAttribute('cy'))]), pins);
+      return positions.length === n && positions;
+    }, `Basic shows ${n} spots after ${phase}`);
+    t.measure({ name: phase, visible });
+  };
+  const shapeRows = (sel) => t.driver.observe(s => [...document.querySelectorAll(
+    `${s} [data-control-id^="adv:shape_scale:"]`)].map(row => row.dataset.controlId), sel);
+
+  await openTool(t, 'heal');
+  await pointAt(t, 'svg.spot-svg', .35, .4);
+  await spotCount(1, 'create first shape');
+  await pointAt(t, 'svg.spot-svg', .65, .6);
+  await spotCount(2, 'create second shape');
+  await openTool(t, 'adjust');
+  let first, second;
+  await inAdvanced(t, async () => {
+    const { sel } = await openCard(t, 'detail', 'retouch');
+    await type(t, sel, 'num_scales', '3');
+    [first, second] = await shapeRows(sel);
+    assert(first && second && first !== second);
+    const layer = async (id, name) => until(async () =>
+      (await choice(t, sel, id))?.current === name, `${id} is on ${name}`);
+    await pick(t, sel, first, /^2$/);
+    await layer(first, '2');
+    await settledPhoto(t);
+    await openTool(t, 'heal');
+    await spotCount(1, 'move to detail');
+    await pointAt(t, 'svg.spot-svg', .25, .65);
+    await spotCount(2, 'add a Basic spot');
+    await undoRedo(t, 'undo');
+    await spotCount(1, 'undo Basic spot');
+    await undoRedo(t, 'undo');
+    await spotCount(2, 'undo move to detail');
+    await undoRedo(t, 'redo');
+    await spotCount(1, 'redo move to detail');
+    await openTool(t, 'adjust');
+    await openCard(t, 'detail', 'retouch');
+    await layer(first, '2');
+    await pick(t, sel, first, /^Original image$/);
+    await layer(first, 'Original image');
+    await settledPhoto(t);
+    await openTool(t, 'heal');
+    await spotCount(2, 'move to Original image');
+    await undoRedo(t, 'undo');
+    await spotCount(1, 'undo move to Original image');
+    await undoRedo(t, 'redo');
+    await spotCount(2, 'redo move to Original image');
+    await pointAt(t, 'svg.spot-svg', .35, .4);
+    await click(t, '.heal-actions button:first-child');
+    await spotCount(1, 'delete the returned shape');
+    await settledPhoto(t);
+    await undoRedo(t, 'undo');
+    await undoRedo(t, 'undo');
+    await spotCount(1, 'undo deletion and return the same shape to detail');
+    await openTool(t, 'adjust');
+    await openCard(t, 'detail', 'retouch');
+    await layer(first, '2');
+    assert.deepEqual(new Set(await shapeRows(sel)), new Set([first, second]));
+    await undoRedo(t, 'redo');
+    await layer(first, 'Original image');
+    await settledPhoto(t);
+    await openTool(t, 'adjust');
+    await openCard(t, 'detail', 'retouch');
+    await pick(t, sel, second, /^Residual$/);
+    await layer(second, 'Residual');
+    await settledPhoto(t);
+    await t.evidence('retouch-assigned-shapes');
+  });
+  await until(async () => (await t.sidecars()).length > 0, 'Retouch sidecar saved');
+  await t.restart();
+  await startup(t);
+  await inAdvanced(t, async () => {
+    const { sel } = await openCard(t, 'detail', 'retouch');
+    assert.deepEqual(new Set(await shapeRows(sel)), new Set([first, second]), 'same native shapes after restart');
+    assert.equal((await choice(t, sel, first)).current, 'Original image');
+    assert.equal((await choice(t, sel, second)).current, 'Residual');
   });
 }

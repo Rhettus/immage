@@ -20,6 +20,7 @@
 #pragma once
 
 #include <glib.h>
+#include "common/image.h"
 
 G_BEGIN_DECLS
 
@@ -68,7 +69,21 @@ gboolean rendered_metadata(const char *path, const void *blob, int size, gboolea
 
 // Stamp the source orientation and raw denoise marker without replacing the
 // generated DNG's existing metadata. orientation is darktable's flip bits.
-gboolean denoised_metadata(const char *path, int orientation);
+// `src`, the raw denoised, gives its embedded lens correction where the
+// source's own tags cannot follow into a DNG.
+gboolean denoised_metadata(const char *path, int orientation, const dt_image_t *src);
+
+// The generative removal Apply derivative (design rev 4): the same source
+// orientation stamp and embedded lens opcodes as denoised_metadata, but
+// WITHOUT Xmp.darktable.neural_restore -- the destination keeps the source's
+// complete history, raw denoise included. A distinct Immage provenance
+// marker (Xmp.immage.generativeRemove) is written instead. Call it after
+// rendered_metadata(), which preserves the generated DNG's calibration,
+// layout and color tags. The source EXIF blob restores its original Make and
+// Model so maker-note lens names still decode; this is only for native CFA
+// output, never a camera-labelled rendered positive.
+gboolean generative_remove_metadata(const char *path, int orientation, const dt_image_t *src,
+                                    const void *blob, int size);
 
 // Stamp a source orientation on a generated DNG while preserving its metadata.
 gboolean dng_orientation_metadata(const char *path, int orientation);
@@ -77,6 +92,10 @@ gboolean dng_orientation_metadata(const char *path, int orientation);
 // missing returns bit 1 for coordinates and bit 2 for altitude, or 0 if unmanaged
 gboolean location_sidecar_mark(const char *path);
 int location_sidecar_missing(const char *path);
+
+// TRUE when the sidecar `path` of a photo without history says nothing that
+// `fresh`, one written for the same file as newly imported, does not
+gboolean sidecar_adds_nothing(const char *path, const char *fresh);
 
 // Camera body serial from standard EXIF/DNG or recognized maker notes; caller frees.
 char *camera_body_serial(const char *path);

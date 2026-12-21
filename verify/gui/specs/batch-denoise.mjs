@@ -1,13 +1,473 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Batch AI Denoise on two copied RAW fixtures with a selected JPEG that is
+// skipped (9e2b5478, b6d0efbc). Beyond the dialog, progress and refreshed-grid
+// flow, the case first edits the first RAW through real WebDriver input — a
+// grid Transform flip, a Basic Exposure drag, and a drawn gradient mask with a
+// masked Exposure nudge — then verifies the written files independently of the
+// app, from the run's own fixture copies only (no DOM state mutation, no Tauri
+// calls, read-only file inspection the runner allows):
+//
+//  - 9e2b5478: the denoised DNG's own TIFF bytes are parsed for OpcodeList3
+//    (tag 51022). A DNG source's own opcode list is parsed too and must
+//    reappear in the output's IFD0 with the same opcode ids and coefficients
+//    (equal within darktable's float round-trip); a source format whose
+//    embedded correction darktable does not read as DNG opcodes (Sony,
+//    Panasonic, Canon, Nikon) must produce none. For an Olympus ORF source the
+//    correction data lives in the makernote (Exif.OlympusIp.0x150a/0x150c),
+//    which this spec deliberately does not parse: whatever the DNG carries is
+//    structure-checked and measured, and the hard presence assert needs the
+//    runner to record the source's correction type (reported with the case).
+//  - b6d0efbc: both XMP sidecars are parsed. The denoised DNG's history must
+//    be the source's active stack minus the sensor-encoding modules, carried
+//    verbatim per module instance (params and blend/mask data equal), with nums
+//    renumbered contiguously from 0 and history_end matching the stack — the
+//    old safe-paste gaps that truncated later edits must not reappear. The
+//    unedited second RAW's DNG must carry none of the first photo's edits.
+//
+// Prerequisite: the runner copies the rawdenoise-nind model into the isolated
+// profile before launch; while build/ai-models/rawdenoise-nind is missing
+// (currently a dangling symlink) the run cannot start — a blocked
+// prerequisite, never a pass.
 import assert from 'node:assert/strict';
-import { click, reveal } from '../support/controls.mjs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
+import { Blocked, panel, textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
+import * as read from '../support/observations.mjs';
+import { settledPhoto } from './smoke.mjs';
+
+const en = JSON.parse(await readFile(new URL('../../../app/src/locales/en.json', import.meta.url), 'utf8'));
+const say = (key, fallback) => en[key] ?? fallback;
+const RIGHT = '\uE014'; // WebDriver right-arrow key
+
+// ---------------------------------------------------------------------------
+// Read-only TIFF/DNG inspection of this run's own fixture copies.
+// ---------------------------------------------------------------------------
+
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
+const TAG_SUBIFDS = 330, TAG_PHOTOMETRIC = 262, TAG_ORIENTATION = 274, TAG_OPCODE_LIST3 = 51022;
+const PHOTOMETRIC_CFA = 32803, PHOTOMETRIC_LINEAR_RAW = 34892;
+const OPCODE_WARP_RECTILINEAR = 1, OPCODE_VIGNETTE_RADIAL = 3;
+// darktable also reads opcode 9 (gain map) from OpcodeList3, but denoised_metadata
+// (engine/strip.cc) carries only warp and vignette; other ids are measured, not asserted.
+const CARRIED_OPCODES = [OPCODE_WARP_RECTILINEAR, OPCODE_VIGNETTE_RADIAL];
+
+function ifdEntries(buf, offset, little) {
+  const u16 = o => little ? buf.readUInt16LE(o) : buf.readUInt16BE(o);
+  const u32 = o => little ? buf.readUInt32LE(o) : buf.readUInt32BE(o);
+  const count = u16(offset);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    const at = offset + 2 + i * 12;
+    const type = u16(at + 2), n = u32(at + 4);
+    const size = (TYPE_SIZE[type] ?? 1) * n;
+    entries.push({ tag: u16(at), type, count: n, at: size <= 4 ? at + 8 : u32(at + 8), size });
+  }
+  return { entries, next: u32(offset + 2 + count * 12) };
+}
+
+// IFD0, its chain and every SubIFD (tag 330), depth- and count-limited.
+// Accepts the raw containers' TIFF magics: 42 (TIFF/DNG/CR2/NEF/ARW), 0x4f52
+// (Olympus ORF, 'IIRO') and 0x55 (Panasonic RW2, 'IIU').
+export function tiffIfds(buf) {
+  const little = buf.toString('latin1', 0, 2) === 'II';
+  const magic = little ? buf.readUInt16LE(2) : buf.readUInt16BE(2);
+  if (![42, 0x4f52, 0x55].includes(magic)) throw new Error('not a TIFF/DNG raw file');
+  const u32 = o => little ? buf.readUInt32LE(o) : buf.readUInt32BE(o);
+  const ifds = [];
+  const walk = (offset, depth) => {
+    if (!offset || depth > 6 || ifds.length >= 64 || offset + 2 > buf.length) return;
+    const { entries, next } = ifdEntries(buf, offset, little);
+    ifds.push({ offset, entries, byTag: new Map(entries.map(e => [e.tag, e])) });
+    for (const e of entries)
+      if (e.tag === TAG_SUBIFDS)
+        for (let i = 0; i < e.count; i++) walk(u32(e.at + i * 4), depth + 1);
+    walk(next, depth);
+  };
+  walk(u32(4), 0);
+  return { little, ifds };
+}
+
+function tagUint(buf, ifd, tag, little) {
+  const e = ifd.byTag.get(tag);
+  if (!e) return null;
+  if (e.type === 3) return little ? buf.readUInt16LE(e.at) : buf.readUInt16BE(e.at);
+  if (e.type === 4 || e.type === 13) return little ? buf.readUInt32LE(e.at) : buf.readUInt32BE(e.at);
+  return null;
+}
+
+function tagBytes(buf, ifd, tag) {
+  const e = ifd.byTag.get(tag);
+  return e ? buf.subarray(e.at, e.at + e.size) : null;
+}
+
+// DNG opcode list: u32be count, then per opcode u32be id, version, flags, size
+// and payload (all big-endian, darktable/src/common/dng_opcode.c).
+export function parseOpcodeList(bytes) {
+  const u32 = o => bytes.readUInt32BE(o);
+  const count = u32(0);
+  const out = [];
+  let at = 4;
+  for (let i = 0; i < count; i++) {
+    if (at + 16 > bytes.length) throw new Error('opcode list header past end of tag');
+    const id = u32(at), version = u32(at + 4), flags = u32(at + 8), size = u32(at + 12);
+    if (at + 16 + size > bytes.length) throw new Error(`opcode ${id} payload past end of tag`);
+    out.push({ id, version, flags, payload: bytes.subarray(at + 16, at + 16 + size) });
+    at += 16 + size;
+  }
+  return out;
+}
+
+// WarpRectilinear payload: u32be planes, planes * 6 f64be terms, 2 f64be centre.
+function warpDoubles(payload) {
+  const planes = payload.readUInt32BE(0);
+  const doubles = [];
+  for (let i = 0; i < planes * 6 + 2; i++) doubles.push(payload.readDoubleBE(4 + i * 8));
+  return { planes, coefficients: doubles.slice(0, planes * 6), centre: doubles.slice(planes * 6) };
+}
+
+// VignetteRadial payload: 5 f64be terms and 2 f64be centre.
+function vignetteDoubles(payload) {
+  const doubles = [];
+  for (let i = 0; i < 7; i++) doubles.push(payload.readDoubleBE(i * 8));
+  return { coefficients: doubles.slice(0, 5), centre: doubles.slice(5) };
+}
+
+// Every OpcodeList3 in the file, with the index of the IFD holding it (0 = IFD0).
+export function fileOpcodeLists(buf) {
+  const { little, ifds } = tiffIfds(buf);
+  const found = [];
+  ifds.forEach((ifd, index) => {
+    const bytes = tagBytes(buf, ifd, TAG_OPCODE_LIST3);
+    if (bytes) found.push({ ifd: index, opcodes: parseOpcodeList(bytes) });
+  });
+  return { little, ifds, found };
+}
+
+// The sensor class of a written DNG from its own bytes: any IFD (the raw payload
+// IFD is a SubIFD in the canonical thumb-IFD0 layout) declaring CFA or LinearRaw.
+function sensorClass(buf) {
+  const { little, ifds } = tiffIfds(buf);
+  let cfa = false, linear = false;
+  for (const ifd of ifds) {
+    const p = tagUint(buf, ifd, TAG_PHOTOMETRIC, little);
+    if (p === PHOTOMETRIC_CFA) cfa = true;
+    if (p === PHOTOMETRIC_LINEAR_RAW) linear = true;
+  }
+  return linear ? 'linear' : cfa ? 'bayer' : 'unknown';
+}
+
+// ---------------------------------------------------------------------------
+// Read-only XMP sidecar history inspection (darktable's own attribute format).
+// ---------------------------------------------------------------------------
+
+export function historyOf(text) {
+  const end = Number(text.match(/darktable:history_end="(\d+)"/)?.[1] ?? 0);
+  const entries = [];
+  for (const m of text.matchAll(/<rdf:li\s+([^>]*?)\/>/gs)) {
+    const a = m[1];
+    const operation = a.match(/darktable:operation="([^"]*)"/)?.[1];
+    if (operation == null) continue;
+    entries.push({
+      num: Number(a.match(/darktable:num="(\d+)"/)?.[1] ?? NaN),
+      operation,
+      enabled: a.match(/darktable:enabled="(\d)"/)?.[1] === '1',
+      multiPriority: Number(a.match(/darktable:multi_priority="(\d+)"/)?.[1] ?? 0),
+      params: a.match(/darktable:params="([^"]*)"/)?.[1] ?? '',
+      blendopParams: a.match(/darktable:blendop_params="([^"]*)"/)?.[1] ?? '',
+    });
+  }
+  return { end, entries: entries.sort((x, y) => x.num - y.num) };
+}
+
+// The active stack (below history_end), one latest entry per module instance.
+export function activeGroups(history) {
+  const groups = new Map();
+  for (const e of history.entries) {
+    if (!(e.num < history.end)) continue;
+    const key = `${e.operation}#${e.multiPriority}`;
+    const cur = groups.get(key);
+    if (!cur || e.num > cur.num) groups.set(key, e);
+  }
+  return groups;
+}
+
+// A stable serialization of an activeGroups map (JSON.stringify drops Maps).
+const groupsKey = g => JSON.stringify(Object.fromEntries([...g.entries()].sort(([a], [b]) => (a < b ? -1 : 1))));
+
+const sidecarText = async (t, file) => (await t.sidecarsNamed()).find(s => s.file === file)?.text ?? null;
+
+// Wait until the sidecar exists, satisfies test, and four reads in a row agree.
+async function settledHistory(t, file, test, what, timeout = 90000) {
+  let last = null, same = 0;
+  return until(async () => {
+    const text = await sidecarText(t, file);
+    if (!text) return false;
+    const now = historyOf(text);
+    if (!test(now)) { same = 0; last = null; return false; }
+    const serialized = JSON.stringify(now);
+    same = serialized === last ? same + 1 : 0;
+    last = serialized;
+    return same >= 3 ? now : false;
+  }, what, timeout);
+}
+
+// ---------------------------------------------------------------------------
+// Real WebDriver edit steps on the first RAW.
+// ---------------------------------------------------------------------------
+
+// Flip the only selected photo from the grid's Transform submenu (release-0510's
+// gridTransform path), so no crop mode is entered.
+async function flipInGrid(t, thumb) {
+  const c = await reveal(t, thumb);
+  await t.driver.rightClick(c.x, c.y);
+  await until(() => t.driver.observe(() => !!document.querySelector('.context-menu')), 'the photo menu');
+  const p = await reveal(t, '.context-menu .has-sub > button', say('library.menu.transform', 'Transform'));
+  await t.driver.move(p.x, p.y);
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.context-menu.submenu')]
+    .some(e => getComputedStyle(e).display !== 'none')), 'the Transform submenu');
+  await textButton(t, '.context-menu.submenu', say('library.menu.flipH', 'Flip Horizontal'));
+  await until(() => t.driver.observe(() => !document.querySelector('.context-menu')), 'the menu closes after the flip');
+  await t.evidence('denoise-first-flipped');
+}
+
+async function openInEdit(t, thumbImage) {
+  const c = await reveal(t, thumbImage);
+  await t.driver.point(c.x, c.y, 2);
+  await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')),
+    'the double-click opens the photo and leaves the grid');
+  await settledPhoto(t);
+}
+
+// Drag the Basic panel's Exposure slider up by one stop (smoke's exposure path).
+async function editExposure(t) {
+  await panel(t, 'basic');
+  const slider = await until(async () => {
+    const s = await t.driver.observe(read.exposure);
+    return s?.visible && s.hit && !s.disabled && s;
+  }, 'a visible Exposure slider');
+  const baseline = await settledPhoto(t);
+  const target = Math.min(slider.max, slider.value + 1);
+  const { x, y, width, height } = slider.bounds;
+  const at = v => ({ x: x + 8 + (width - 16) * (v - slider.min) / (slider.max - slider.min), y: y + height / 2 });
+  await t.driver.drag(at(slider.value), at(target));
+  await until(async () => Math.abs((await t.driver.observe(read.exposure)).value - target) < .3, `Exposure near ${target}`);
+  await settledPhoto(t, p => p.hash !== baseline.hash);
+  await t.evidence('denoise-first-exposure');
+}
+
+// Draw a linear-gradient mask on the photo and raise the exposure through it
+// (mask-fold's draw and mask-menu's Tone nudge), so the source history carries
+// mask data that b6d0efbc must carry over.
+async function editMask(t) {
+  await openTool(t, 'masks');
+  const baseline = await settledPhoto(t);
+  // Arm the Linear Gradient tool and verify it took: the shape menu's button
+  // toggles the tool, and the photo's svg.mask-svg carries the .drawing class
+  // only while a tool is armed. A dropped menu click leaves the tool unarmed
+  // and the drag below pans the viewer instead of drawing, so re-click only
+  // while unarmed (never re-click an armed tool: it would disarm it).
+  const armed = () => t.driver.observe(() => !!document.querySelector('svg.mask-svg.drawing'));
+  const pickGradient = async (label) => {
+    if (!await t.driver.observe(() => !!document.querySelector('.shape-menu-list'))) await click(t, '.create-mask');
+    await textButton(t, '.shape-menu-list', say('fields.text.Linear Gradient', 'Linear Gradient'));
+    await until(armed, label, 5000);
+  };
+  if (!await armed()) {
+    await pickGradient('the Linear Gradient tool armed').catch(async () => {
+      if (await armed()) return;
+      await pickGradient('the Linear Gradient tool armed (retried)');
+    });
+  }
+  const photo = await reveal(t, 'svg.mask-svg');
+  const rows = () => t.driver.observe(() => document.querySelectorAll('.mask-list .mask-row').length);
+  const masksBefore = await rows();
+  const draw = () => t.driver.drag({ x: photo.x - photo.bounds.width * .15, y: photo.y },
+                                   { x: photo.x + photo.bounds.width * .15, y: photo.y + photo.bounds.height * .12 });
+  await draw();
+  // The drag must draw a mask. A dropped drag is retried once with the tool
+  // still armed; a second miss fails the case rather than masking an app bug.
+  if (!await until(async () => (await rows()) > masksBefore, 'the drag drew a mask', 5000).catch(() => false)) {
+    await draw();
+    await until(async () => (await rows()) > masksBefore, 'the drag drew a mask (retried)', 5000);
+  }
+  if (!(await t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]'))))
+    await click(t, '[data-mask-group="Tone"]');
+  await until(() => t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]')),
+    'the mask Tone group open');
+  const slider = await reveal(t, rangeSelector('l_exposure'));
+  const before = +slider.value;
+  await t.driver.point(slider.bounds.x + slider.bounds.width * (before - slider.min) / (slider.max - slider.min), slider.y);
+  await t.driver.keys(...Array(8).fill(RIGHT));
+  await until(async () => +(await t.driver.observe(inspect, rangeSelector('l_exposure'))).value > before + .05,
+    'the masked exposure raised');
+  await settledPhoto(t, p => p.hash !== baseline.hash);
+  await t.evidence('denoise-first-mask');
+}
+
+// ---------------------------------------------------------------------------
+// File-derived expectations and assertions.
+// ---------------------------------------------------------------------------
+
+const close = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+
+function assertOpcodeStructure(stem, opcodes) {
+  for (const o of opcodes) {
+    assert(CARRIED_OPCODES.includes(o.id), `${stem}: unexpected opcode id ${o.id} in the denoised DNG`);
+    assert.equal(o.version, 0x01030000, `${stem}: opcode ${o.id} declares DNG 1.3.0.0`);
+    if (o.id === OPCODE_WARP_RECTILINEAR) {
+      assert(o.payload.length >= 4, `${stem}: warp payload holds its plane count`);
+      const { planes, coefficients, centre } = warpDoubles(o.payload);
+      assert([1, 3].includes(planes), `${stem}: warp plane count ${planes}`);
+      assert.equal(o.payload.length, 4 + 8 * (planes * 6 + 2), `${stem}: warp payload size`);
+      assert([...coefficients, ...centre].every(Number.isFinite), `${stem}: warp coefficients are finite`);
+    } else {
+      assert.equal(o.payload.length, 56, `${stem}: vignette payload size`);
+      const { coefficients, centre } = vignetteDoubles(o.payload);
+      assert([...coefficients, ...centre].every(Number.isFinite), `${stem}: vignette coefficients are finite`);
+    }
+  }
+}
+
+// 9e2b5478: what the denoised DNG must carry, derived from the source's own bytes.
+function checkLensOpcodes(t, stem, src, dng) {
+  const out = fileOpcodeLists(dng);
+  const ifd0 = out.found.find(f => f.ifd === 0);
+  const ext = src.ext;
+  const measure = { name: `${stem}-lens-opcodes`, source: ext,
+    ifd0: ifd0 ? ifd0.opcodes.map(o => o.id) : [],
+    otherIfds: out.found.filter(f => f.ifd !== 0).map(f => ({ ifd: f.ifd, ids: f.opcodes.map(o => o.id) })) };
+  if (ext === '.dng') {
+    // A DNG source's own list is parsed independently; darktable reads ids 1, 3
+    // (and 9, which denoised_metadata does not carry — measured, not asserted).
+    const srcLists = fileOpcodeLists(src.buf).found.flatMap(f => f.opcodes);
+    const expected = srcLists.filter(o => CARRIED_OPCODES.includes(o.id));
+    measure.sourceIds = srcLists.map(o => o.id);
+    if (expected.length) {
+      assert(ifd0, `${stem}: the source DNG's OpcodeList3 is rewritten into the denoised DNG's IFD0`);
+      assertOpcodeStructure(stem, ifd0.opcodes);
+      assert.deepEqual(ifd0.opcodes.map(o => o.id).sort((a, b) => a - b), expected.map(o => o.id).sort((a, b) => a - b),
+        `${stem}: the same lens-correction opcode ids carry over`);
+      for (const o of ifd0.opcodes) {
+        const s = expected.find(x => x.id === o.id);
+        if (o.id === OPCODE_WARP_RECTILINEAR) {
+          const a = warpDoubles(o.payload), b = warpDoubles(s.payload);
+          assert.equal(a.planes, b.planes, `${stem}: the warp plane count carries over`);
+          assert(a.coefficients.every((v, i) => close(v, b.coefficients[i])),
+            `${stem}: the warp coefficients carry over (darktable stores them as float)`);
+          assert(a.centre.every((v, i) => close(v, b.centre[i])), `${stem}: the warp centre carries over`);
+        } else {
+          const a = vignetteDoubles(o.payload), b = vignetteDoubles(s.payload);
+          assert(a.coefficients.every((v, i) => close(v, b.coefficients[i])),
+            `${stem}: the vignette coefficients carry over`);
+          assert(a.centre.every((v, i) => close(v, b.centre[i])), `${stem}: the vignette centre carries over`);
+        }
+      }
+    } else {
+      assert(!ifd0, `${stem}: a source DNG without lens-correction opcodes produces none`);
+    }
+  } else if (ext === '.orf') {
+    // Olympus correction data is in the makernote (Exif.OlympusIp.0x150a/0x150c),
+    // not parsed here: structure-check whatever appeared and measure the rest.
+    // The hard presence assert needs the runner to record the source's
+    // correction type; both locally available ORFs shoot with it Off.
+    if (ifd0) assertOpcodeStructure(stem, ifd0.opcodes);
+    measure.note = 'ORF makernote not parsed in-spec; presence asserted only structurally';
+  } else {
+    // Sony/Panasonic travel in IFD0 natively and Canon/Nikon carry no embedded
+    // correction darktable reads: _lens_opcodes writes no OpcodeList3.
+    assert(!ifd0, `${stem}: no OpcodeList3 is written for a ${ext} source`);
+  }
+  t.measure(measure);
+  return out;
+}
+
+// b6d0efbc: the denoised sidecar's history against the source's active stack.
+function checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip) {
+  const src = activeGroups(srcHistory);
+  const expected = new Map([...src].filter(([key, e]) => !strip.has(e.operation) && e.operation !== 'mask_manager'));
+  const dst = dstHistory.entries;
+  // the renumbering the commit added: contiguous from 0, history_end on the stack
+  assert.deepEqual(dst.map(e => e.num), dst.map((_, i) => i),
+    `${stem}: the denoised history is renumbered contiguously from 0`);
+  assert.equal(dstHistory.end, dst.length,
+    `${stem}: history_end matches the contiguous stack (no truncation of later edits)`);
+  // every edited module instance carries over verbatim
+  for (const [key, e] of expected) {
+    const d = dst.find(x => x.operation === e.operation && x.multiPriority === e.multiPriority);
+    assert(d, `${stem}: ${key} carries over to the denoised DNG`);
+    assert.equal(d.enabled, e.enabled, `${stem}: ${key} keeps its enabled state`);
+    assert.equal(d.params, e.params, `${stem}: ${key} params carry over verbatim`);
+    assert.equal(d.blendopParams, e.blendopParams, `${stem}: ${key} blend/mask data carries over verbatim`);
+  }
+  // the drawn mask's manager entry exists only because masks_history was copied
+  if ([...src.values()].some(e => e.operation === 'mask_manager'))
+    assert(dst.some(e => e.operation === 'mask_manager'),
+      `${stem}: the drawn mask's manager entry carries over`);
+  // the sensor-encoding modules of the source RAW are stripped, not copied
+  for (const op of strip)
+    assert(!dst.some(e => e.operation === op), `${stem}: sensor module ${op} is not copied to the DNG`);
+  // the last active edit sits below history_end (the old gap-truncation bug)
+  const last = [...expected.values()].sort((a, b) => a.num - b.num).at(-1);
+  if (last) {
+    const d = dst.find(x => x.operation === last.operation && x.multiPriority === last.multiPriority);
+    assert(d && d.num < dstHistory.end, `${stem}: the last edit (${last.operation}) is below history_end`);
+  }
+  t.measure({ name: `${stem}-history`, source: [...src.keys()], denoised: dst.map(e => `${e.operation}#${e.multiPriority}`),
+    historyEnd: dstHistory.end, stripped: [...strip] });
+  return expected;
+}
+
+// ---------------------------------------------------------------------------
 
 export async function batchDenoise(t) {
   const tile = stem => `.filmstrip.grid .thumb[title^="${stem}"]`;
   const first = `${tile('denoise-first.')} .thumb-image`;
   const dialog = '.modal.denoise';
   await click(t, '.rail .library-toggle');
+  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'the Library grid');
+
+  // The copied sources of this run, discovered from the fixture folder itself.
+  const sources = {};
+  for (const stem of ['denoise-first', 'denoise-second']) {
+    const name = (await t.fixtureFiles()).find(n => n.startsWith(`${stem}.`) && !n.endsWith('.xmp'));
+    if (!name) throw new Blocked(`${stem}: no copied source in the run's fixture folder`);
+    sources[stem] = { name, ext: name.slice(stem.length).toLowerCase(), buf: await readFile(join(t.fixtureDir, name)) };
+  }
+  const firstSrc = sources['denoise-first'];
+  t.measure({ name: 'batch-denoise-sources', files: Object.values(sources).map(s => s.name) });
+  // snapshot before any edit: a fresh copy has no sidecar, so every entry found
+  // later came from this case's own WebDriver input
+  const preEdit = await sidecarText(t, `${firstSrc.name}.xmp`);
+
+  // --- edit the first RAW through real input (flips/masks the fixture supports) ---
+  await click(t, first);
+  await flipInGrid(t, first);
+  await openInEdit(t, first);
+  await editExposure(t);
+  await editMask(t);
+  await click(t, '.rail .library-toggle');
+  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'back in the Library grid');
+
+  // The source sidecar must record the edits (file-derived preconditions).
+  const srcHistory = await settledHistory(t, `${firstSrc.name}.xmp`, h => {
+    const active = [...activeGroups(h).values()];
+    return active.some(e => e.operation === 'flip')
+      && active.some(e => e.operation === 'mask_manager')
+      && active.some(e => e.operation === 'exposure');
+  }, 'the source sidecar records the flip, mask and exposure edits');
+  const srcActive = activeGroups(srcHistory);
+  assert([...srcActive.values()].some(e => e.operation === 'flip'), 'the grid flip is in the source sidecar');
+  assert([...srcActive.values()].some(e => e.operation === 'mask_manager'), 'the drawn mask is in the source sidecar');
+  assert([...srcActive.values()].some(e => e.operation === 'exposure'), 'the exposure edit is in the source sidecar');
+  if (preEdit) {
+    const before = activeGroups(historyOf(preEdit));
+    assert([...srcActive].some(([k, e]) => !before.has(k) || before.get(k).params !== e.params
+      || before.get(k).blendopParams !== e.blendopParams), 'the edits changed the source sidecar history');
+  }
+
+  // --- the existing batch flow ---
   await click(t, first);
   await t.driver.chord('\uE009', 'a');
   const { x, y } = await reveal(t, first);
@@ -38,5 +498,49 @@ export async function batchDenoise(t) {
     assert((await t.fixtureFiles()).includes(`${stem}_raw-denoise.dng`), `${stem} DNG written`);
     await until(() => t.driver.observe(selector => !!document.querySelector(selector),
       tile(`${stem}_raw-denoise.dng`)), `${stem} DNG in refreshed Library`);
+  }
+
+  // --- independent file inspection of what the batch wrote ---
+  let firstExpected = null;
+  for (const stem of ['denoise-first', 'denoise-second']) {
+    const src = sources[stem];
+    const dngName = `${stem}_raw-denoise.dng`;
+    const dng = await readFile(join(t.fixtureDir, dngName));
+    // the marker denoised_metadata stamps into the DNG's own XMP
+    assert(dng.includes('neural_restore') && dng.includes('raw-denoise'),
+      `${stem}: the DNG carries the raw-denoise marker`);
+    // the orientation stamp denoised_metadata writes matches the source's tag
+    const srcTiff = tiffIfds(src.buf), outTiff = tiffIfds(dng);
+    const srcOrientation = tagUint(src.buf, srcTiff.ifds[0], TAG_ORIENTATION, srcTiff.little);
+    if (srcOrientation != null)
+      assert.equal(tagUint(dng, outTiff.ifds[0], TAG_ORIENTATION, outTiff.little), srcOrientation,
+        `${stem}: the DNG keeps the source orientation tag`);
+    checkLensOpcodes(t, stem, src, dng);
+
+    // the sensor-encoding modules stripped from the copy depend on the output's
+    // own sensor class (ai.c: demosaic only for a linear DNG)
+    const strip = new Set(['rawprepare', 'scalepixels', 'rotatepixels', 'gamma']);
+    if (sensorClass(dng) === 'linear') strip.add('demosaic');
+
+    const dstHistory = await settledHistory(t, `${dngName}.xmp`, () => true, `${stem} denoised sidecar written`);
+    if (stem === 'denoise-first') {
+      firstExpected = checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip);
+      // the batch must not have rewritten the source's own sidecar
+      const after = await sidecarText(t, `${src.name}.xmp`);
+      assert(after && groupsKey(activeGroups(historyOf(after))) === groupsKey(srcActive),
+        'the source sidecar is unchanged by the batch');
+    } else {
+      // the unedited second RAW: no structural requirement beyond contiguity,
+      // and none of the first photo's edits may appear
+      assert.deepEqual(dstHistory.entries.map(e => e.num), dstHistory.entries.map((_, i) => i),
+        `${stem}: the denoised history is renumbered contiguously from 0`);
+      assert.equal(dstHistory.end, dstHistory.entries.length, `${stem}: history_end matches the stack`);
+      for (const e of dstHistory.entries)
+        assert(![...firstExpected.values()].some(x => x.operation === e.operation
+          && x.multiPriority === e.multiPriority && x.params === e.params),
+        `${stem}: no edit of the first photo leaked into the unedited second DNG (${e.operation})`);
+      t.measure({ name: `${stem}-history`, denoised: dstHistory.entries.map(e => `${e.operation}#${e.multiPriority}`),
+        historyEnd: dstHistory.end });
+    }
   }
 }

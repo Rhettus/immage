@@ -1,4 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//
+// a69a5049 (Culling: a held X or label key toggles only once) is MANUAL-ONLY in this suite.
+// The fix ignores KeyboardEvent.repeat for X (toggleReject) and the color label keys 6-9 in the
+// culling lightbox (GridCulling.tsx), but WebKitWebDriver cannot deliver repeat keydowns, and the
+// app-only boundary (verify/gui/AGENTS.md) forbids synthesizing them:
+// - The W3C WebDriver actions model has no timer-based auto-repeat: keyDown + pause + keyUp
+//   dispatches exactly one keydown, so "holding" a key through WebDriver never repeats.
+// - WebKitGTK 2.54.2's SimulatedInputDispatcher.cpp (Source/WebKit/UIProcess/Automation) dispatches
+//   KeyPress/KeyRelease only when the pressed-key set changes between keyframes; a keyDown for an
+//   already-pressed key changes nothing and dispatches no event. The file contains no repeat handling,
+//   and the automation protocol's KeyboardInteractionType (KeyPress/KeyRelease/InsertByKey,
+//   Automation.json) carries no repeat flag, so no repeat:true keydown can reach the page.
+// A held-key sequence here would therefore pass even against the pre-fix app (only one keydown
+// arrives) and would claim coverage it does not have. Manual check instead: in the culling preview
+// (F), hold X or any of 6-9 for over a second - the reject flag or label must change exactly once
+// and stay; repeat in an Auto Cull review, where X decides the cull's proposal. Single presses are
+// driven below and assert one toggle per press.
 import assert from 'node:assert/strict';
 import { until, pause } from '../support/webdriver.mjs';
 import { click } from '../support/controls.mjs';
@@ -309,6 +326,11 @@ export async function gridCulling(t) {
   await until(() => t.driver.observe(() => document.querySelector('.modal-backdrop[aria-label="Culling preview"] [aria-label="Red label"]')?.getAttribute('aria-pressed') === 'true'),
     '6 toggles the red label');
   await t.evidence('culling-rating');
+  // a69a5049: the held-key half (X and 6-9 ignore auto-repeat) is manual-only - WebKitWebDriver
+  // delivers no repeat keydowns (see the header note), and no events are synthesized here. The single
+  // presses above assert one toggle per press; the report carries the manual check as unverified.
+  t.measure({ name: 'culling-held-key-repeat', status: 'unverified', manual: true,
+    reason: 'WebKitWebDriver cannot deliver repeat keydowns (no timer-based auto-repeat in the W3C actions model; WebKitGTK 2.54.2 SimulatedInputDispatcher dispatches key events only on pressed-set changes, with no repeat flag in the automation protocol). Manual check: hold X or 6-9 in the culling preview - the reject flag or label must change exactly once and stay, in a plain preview and in an Auto Cull review.' });
   await t.driver.keys('\uE00C'); // WebDriver Escape
   await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop[aria-label="Culling preview"]')), 'preview closes with Escape');
   await pause(300);

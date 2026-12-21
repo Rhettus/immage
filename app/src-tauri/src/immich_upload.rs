@@ -137,6 +137,7 @@ impl Immich {
             "webp" => "image/webp",
             "jxl" => "image/jxl",
             "avif" => "image/avif",
+            "heic" | "heif" => "image/heic",
             _ => "application/octet-stream",
         };
         let form = |device: bool| -> Result<multipart::Form, String> {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { until, pause } from '../support/webdriver.mjs';
 import { resetAll, panel, expandSections, Blocked } from '../support/scenario.mjs';
-import { inspect, reveal, click, rangeSelector, openTool, undoRedo } from '../support/controls.mjs';
+import { inspect, reveal, click, rangeSelector, openTool, undoRedo, assertSegmented } from '../support/controls.mjs';
 import { settledPhoto } from './smoke.mjs';
 import * as read from '../support/observations.mjs';
 
@@ -10,7 +10,9 @@ async function basic(t) {
   const p = await t.driver.observe(read.panelTitle);
   assert(p, 'Basic panel exists');
   if (!p.open) await t.driver.point(p.x, p.y);
-  return reveal(t, rangeSelector('exposure'));
+  const exposure = await reveal(t, rangeSelector('exposure'));
+  await assertSegmented(t, '[data-control-id="bw_mode"]');
+  return exposure;
 }
 export async function sliderInput(t) {
   await basic(t);

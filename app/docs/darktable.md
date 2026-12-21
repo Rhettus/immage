@@ -6,13 +6,10 @@ which you can edit in either application.
 
 ## Compatibility
 
-Immage may include darktable modules newer than the stable release on your
-computer. A stable release may warn that a module is newer, omit it, or reset
-it to its defaults. This can change how the photo looks. Immage masks also
-use a format that released darktable versions cannot read. If you use both
-applications, first try Immage on copies or on photos you have not edited in
-darktable. Immage 0.50.1 uses a development version from the darktable 5.7
-cycle, leading to darktable 5.8.
+As of 0.52.0, Immage follows the latest stable darktable release (currently
+darktable 5.8). Both applications share the same darktable modules. Immage AI
+masks use a format that darktable cannot read directly. If you use both
+applications, try Immage on copies first and keep unfamiliar sidecar entries.
 
 ## Immage information in sidecars
 

@@ -6,6 +6,7 @@ import { commands, type BundleView as Bundle, type Value } from "./commands";
 import { immichUrl } from "./immich";
 import { settings } from "./settings";
 import { t, formatNumber } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 // what only the page knows and the scrubber must find in the text: folders,
 // photo names, the Immich server, and the preferences the user has set
@@ -138,12 +139,22 @@ export function SupportBundleDialog({ values, onClose }: { values: SupportValues
           : t("dialogs.support.nothingToReplace")} {t("dialogs.support.selectionHelp")}</p>}
         {busy && !bundle && <p role="status">{t("dialogs.common.collecting")}</p>}
         {bundle && <>
-          <div className="sb-tabs" role="tablist">
-            {bundle.files.map((f, n) => <button key={f.name} role="tab" aria-selected={n === tab}
-              className={`sb-tab${n === tab ? " on" : ""}`} onClick={() => switchTab(n)}>
-              {f.name}{removed[f.name]?.size ? ` (${t("dialogs.support.leftOut", { count: formatNumber(removed[f.name].size) })})` : ""}</button>)}
-          </div>
-          <div ref={scroller} className="sb-lines" style={{ height: VIEW }} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+          <SegmentedControl
+            role="tablist"
+            wrap
+            className="sb-tabs"
+            label={t("dialogs.support.title")}
+            value={tab}
+            onChange={switchTab}
+            options={bundle.files.map((f, n) => ({
+              value: n,
+              id: `support-bundle-${n}-tab`,
+              ariaControls: `support-bundle-${n}-panel`,
+              label: <>{f.name}{removed[f.name]?.size ? ` (${t("dialogs.support.leftOut", { count: formatNumber(removed[f.name].size) })})` : ""}</>,
+            }))}
+          />
+          <div ref={scroller} id={`support-bundle-${tab}-panel`} role="tabpanel" aria-labelledby={`support-bundle-${tab}-tab`}
+               className="sb-lines" style={{ height: VIEW }} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
             <div style={{ height: lines.length * ROW, position: "relative" }}>
               {lines.slice(first, end).map((l, k) => {
                 const i = first + k;

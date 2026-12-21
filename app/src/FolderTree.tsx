@@ -16,7 +16,11 @@ import { useMenuClose } from "./FileMenu";
 import { NameEdit } from "./MasksPanel";
 import { baseName, within } from "./paths";
 import { pressPhoto, usePhotoDrag } from "./photoDrag";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
+import { IndexMenuItems, type FolderIndex } from "./FolderMenu";
+
+// whole up to 99,999, compact above it (the tooltip has the whole number)
+const countShown = (n: number) => formatNumber(n, n > 99_999 ? { notation: "compact", maximumFractionDigits: 1 } : undefined);
 
 // the drive a folder is on (folder_volumes, volumes.rs)
 export type { Volume };
@@ -27,8 +31,8 @@ const chevron = (
        strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7" /></svg>
 );
 
-export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon,
-                             onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError }: {
+export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon, index,
+                             onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError, onStats, offlineOpens }: {
   roots: string[];
   volumes: Map<string, Volume>;        // by root
   hostNames: Record<string, string>;   // the user's names for servers, by host
@@ -42,6 +46,8 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   icon: React.ReactNode;
   driveIcon: React.ReactNode;
   networkIcon: React.ReactNode;
+  /** the Library Index's icon, count and menu entries of a folder (catalogUi.tsx) */
+  index: FolderIndex;
   onToggle: (path: string) => void;
   onFold: (mount: string) => void;
   onOpen: (path: string) => void;
@@ -51,13 +57,16 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   transfer: { source: string; target: string } | null;
   onRenameHost: (host: string, name: string) => void;  // "" goes back to the host
   onError: (message: string) => void;
+  onStats: (path: string) => void;
+  /** Statistics is showing: a folder whose drive is away opens too, as its numbers are on this computer */
+  offlineOpens: boolean;
 }) {
   const [editingHost, setEditingHost] = useState<string | null>(null);
   const [removeDrive, setRemoveDrive] = useState<{ name: string; roots: string[] } | null>(null);
   const [children, setChildren] = useState<Map<string, SubFolder[]>>(new Map());
   // a folder's right-click menu, and the folder a new subfolder is being
   // named in (its row, first among the subfolders, until Enter or Esc)
-  const [menu, setMenu] = useState<{ x: number; y: number; path: string; offline: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; path: string; listed: boolean; offline: boolean } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [creating, setCreating] = useState<string | null>(null);
   const creatingRef = useRef<string | null>(null);
@@ -95,6 +104,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     // Publish each folder as it arrives: a slow or unavailable drive must
     // not hold back the children of another folder the user just expanded.
     for (const p of expanded) {
+      if (index.kids(p) !== null) continue;
       void commands.listSubfolders(p).then((list) => {
         if (stale) return;
         setChildren((old) => {
@@ -125,9 +135,11 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     el.scrollIntoView({ block: "nearest" });
   };
 
-  const row = (path: string, name: string, depth: number, hasChildren: boolean, offline = false): React.ReactNode => {
+  const row = (path: string, name: string, depth: number, hasChildren: boolean, offline = false, listed = false): React.ReactNode => {
     const open = expanded.has(path);
-    const kids = open ? children.get(path)?.filter((k) => !hidden.has(k.path)) : undefined;
+    const kids = open ? (index.kids(path) ?? children.get(path))?.filter((k) => !hidden.has(k.path)) : undefined;
+    const indexed = index.row(path, listed);
+    const photos = index.count(path);
     const holdsPhoto = path === photo && path !== current;
     const busy = transfer && [transfer.source, transfer.target].some((root) => within(path, root));
     opens.current.set(path, hasChildren && !offline && !busy);
@@ -141,7 +153,12 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
              data-folder-path={path} data-folder-refuse={refuse ? "1" : undefined}
              title={busy ? t("dialogs.folderMove.busy") : offline ? t("library.folders.pathOffline", { path }) : path}
              ref={path === photo ? revealPhoto : (revealKey > 0 && path === current ? revealCurrent : undefined)}
-             style={{ paddingLeft: 8 + depth * 14 }} onClick={() => { if (!busy) onOpen(path); }}
+             style={{ paddingLeft: 8 + depth * 14 }} onClick={(e) => {
+               if (busy) return;
+               const away = offlineOpens ? null : index.away(path);
+               if (away) index.show(away, e.currentTarget.getBoundingClientRect());
+               else onOpen(path);
+             }}
              onPointerDown={(e) => {
                if (offline || transfer || (e.target as Element).closest("button, input")) return;
                pressPhoto(e, { folder: { path, name }, count: () => 1, from: () => [path],
@@ -150,15 +167,16 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
              onContextMenu={(e) => {
                e.preventDefault();
                e.stopPropagation();
-               setMenu({ x: e.clientX, y: e.clientY, path, offline });
+               setMenu({ x: e.clientX, y: e.clientY, path, listed, offline });
              }}>
           <button className={`twisty${open ? " open" : ""}${hasChildren ? "" : " none"}`} tabIndex={-1}
                   onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggle(path); }}>
             {chevron}
           </button>
-          {icon}<span className="name">{name}</span>
+          {index.icon(indexed, name, path, offline || !!busy, icon)}
+          <span className="name">{name}</span>
           {holdsPhoto && <span className="photo-dot" title={t("library.folders.openPhoto")} />}
-          <RemoveButton className="remove" label={t("library.folders.removeFromList")} onClick={() => onRemove(path)} />
+          {photos !== null && <span className="idx-count" title={t("catalog.tree.photos", { n: photos, count: formatNumber(photos) })}>{countShown(photos)}</span>}
         </div>
         {(creating === path || (kids && kids.length > 0)) && (
           <ul>
@@ -179,7 +197,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
 
   // a root's twisty shows until it is known to have no subfolders
   const rootRow = (r: string, depth: number) =>
-    row(r, baseName(r), depth, children.get(r)?.length !== 0, volumes.get(r)?.online === false);
+    row(r, baseName(r), depth, (index.kids(r) ?? children.get(r))?.length !== 0, volumes.get(r)?.online === false || index.away(r) !== null, true);
 
   // drives in the order their first folder was added
   const drives = new Map<string, string[]>();
@@ -188,9 +206,9 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     drives.set(mount, [...(drives.get(mount) ?? []), r]);
   }
   const folderMenu = menu && (
-    <FolderMenu {...menu} onClose={closeMenu}
+    <FolderMenu {...menu} index={index} onClose={closeMenu}
                 onNew={() => newFolder(menu.path)} onCull={() => window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both", folder: menu.path } }))}
-                onRemove={() => onRemove(menu.path)} />
+                onStats={() => onStats(menu.path)} onRemove={() => onRemove(menu.path)} />
   );
   if (drives.size < 2) return <>
     <ul className="folders">{roots.map((r) => rootRow(r, 0))}</ul>
@@ -230,13 +248,14 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     </ul>
     {folderMenu}
     {removeDrive && <RemoveDriveDialog name={removeDrive.name}
+      indexed={removeDrive.roots.some((r) => { const i = index.row(r, false); return (i.kind === "in" || i.kind === "holds") && !i.accelerator; })}
       onClose={() => setRemoveDrive(null)}
       onConfirm={() => { setRemoveDrive(null); onRemoveDrive(removeDrive.roots); }} />}
   </>);
 }
 
-function RemoveDriveDialog({ name, onClose, onConfirm }: {
-  name: string; onClose: () => void; onConfirm: () => void;
+function RemoveDriveDialog({ name, indexed, onClose, onConfirm }: {
+  name: string; indexed: boolean; onClose: () => void; onConfirm: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -251,7 +270,7 @@ function RemoveDriveDialog({ name, onClose, onConfirm }: {
     onKeyDown={(e) => e.stopPropagation()}
     onCancel={(e) => { e.preventDefault(); onClose(); }}>
     <div className="modal-head"><h2 id="remove-drive-title">{t("library.folders.removeDriveFromList")}</h2></div>
-    <div className="modal-body"><p id="remove-drive-message">{t("library.folders.removeDriveConfirm", { name })}</p></div>
+    <div className="modal-body"><p id="remove-drive-message">{t("library.folders.removeDriveConfirm", { name })}{indexed ? " " + t("catalog.remove.drive") : ""}</p></div>
     <div className="modal-foot">
       <button ref={cancel} className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
       <button className="btn primary" onClick={onConfirm}>{t("library.folders.removeFromList")}</button>
@@ -260,13 +279,13 @@ function RemoveDriveDialog({ name, onClose, onConfirm }: {
 }
 
 // a folder's right-click menu: a new subfolder in it, the folder in the
-// file manager, and taking it off the list, as its × does
-function FolderMenu({ x, y, path, offline, onNew, onCull, onRemove, onClose }: {
-  x: number; y: number; path: string; offline: boolean;
-  onNew: () => void; onCull: () => void; onRemove: () => void; onClose: () => void;
+// file manager, and taking it off the list
+function FolderMenu({ x, y, path, listed, offline, index, onNew, onCull, onStats, onRemove, onClose }: {
+  x: number; y: number; path: string; listed: boolean; offline: boolean; index: FolderIndex;
+  onNew: () => void; onCull: () => void; onStats: () => void; onRemove: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
-  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 170);
+  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 270);
   const why = offline ? t("library.folders.notConnected") : undefined;
   // one cull at a time: the menu is built when it opens, so this is current then
   const culling = cullState().running;
@@ -275,7 +294,9 @@ function FolderMenu({ x, y, path, offline, onNew, onCull, onRemove, onClose }: {
       <button disabled={offline} title={why} onClick={() => { onClose(); onNew(); }}>{t("library.folders.newFolderMenu")}</button>
       <button disabled={offline || culling} title={why ?? (culling ? t("library.folders.cullRunning") : undefined)}
               onClick={() => { onClose(); onCull(); }}>{t("library.folders.autoCullMenu")}</button>
+      <button onClick={() => { onClose(); onStats(); }}>{t("catalog.folder.stats")}</button>
       <div className="menu-sep" />
+      <IndexMenuItems path={path} listed={listed} offline={offline} x={x} y={y} index={index} go={(f) => () => { onClose(); f(); }} />
       <button disabled={offline} title={why}
               onClick={() => { onClose(); void revealItemInDir(path).catch(() => {}); }}>{t("library.menu.showIn", { manager: FILE_MANAGER })}</button>
       <div className="menu-sep" />

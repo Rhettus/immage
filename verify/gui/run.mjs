@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, truncate } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate } from 'node:fs/promises';
 import { constants, rmSync, readFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, resolve, join, basename, extname } from 'node:path';
@@ -13,11 +13,13 @@ import { AppDriver, until, pause } from './support/webdriver.mjs';
 import { resolveCases, suites, cases } from './suites.mjs';
 import { pathFree, visiblePath } from './support/privacy.mjs';
 import { availableMemory } from './support/memory.mjs';
+import { diskSnapshot } from './support/disk.mjs';
 import { Journal } from './support/journal.mjs';
 import { parseProcessStat, sampleProcesses } from './support/process-memory.mjs';
 import { implementationFor } from './registry.mjs';
 import { benchmarkFilename, parseViewport } from './support/benchmark.mjs';
 import { Blocked } from './support/scenario.mjs';
+import { createRunAbort, failRunningCase, setUntilAbortSignal } from './support/run-lifecycle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -28,7 +30,7 @@ const git = (...args) => {
 };
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  console.log('node verify/gui/run.mjs --config verify/gui/local.json [--suite smoke|regressions|controls|crop|workflows|inventory|all | --case NAME[,NAME...]] [--fixture NAME] [--viewport WIDTHxHEIGHT] [--failure-screenshots-only] [--list]');
+  console.log('node verify/gui/run.mjs --config verify/gui/local.json [--suite smoke|regressions|controls|crop|workflows|inventory|all | --case NAME[,NAME...]] [--fixture NAME] [--viewport WIDTHxHEIGHT] [--failure-screenshots-only] [--export-fallback format|depth] [--list]');
   process.exit(0);
 }
 if (args.includes('--list')) {
@@ -36,17 +38,26 @@ if (args.includes('--list')) {
   process.exit(0);
 }
 let configFile = 'verify/gui/local.json', selected = 'smoke', fixtureName = 'configured', expectedViewport = null;
-let failureScreenshotsOnly = false;
+let failureScreenshotsOnly = false, exportFallback = null;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--config' && args[i + 1]) configFile = args[++i];
   else if (args[i] === '--fixture' && args[i + 1]) fixtureName = args[++i];
   else if (args[i] === '--viewport' && args[i + 1]) expectedViewport = parseViewport(args[++i]);
   else if (args[i] === '--failure-screenshots-only') failureScreenshotsOnly = true;
+  else if (args[i] === '--export-fallback' && ['format', 'depth'].includes(args[i + 1])) exportFallback = args[++i];
   else if (['--suite', '--case'].includes(args[i]) && args[i + 1]) selected = args[++i];
   else throw Error(`Unknown argument: ${args[i]}`);
 }
 const selectedCases = resolveCases(selected);
-if (!['configured','landscape','portrait','endpoints','negative','fur','checker','camera-a','camera-b','camera-missing','hostile'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
+const generativeRemove = selectedCases.includes('generative-remove');
+const generativeRaw = selectedCases.includes('generative-remove-raw');
+const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
+const generativeOrt = generativeCase
+  ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
+  : null;
+if (exportFallback && !selectedCases.includes('export-dng'))
+  throw Error('--export-fallback requires --case export-dng');
+if (!['configured','landscape','portrait','endpoints','negative','fur','checker','camera-a','camera-b','camera-missing','hostile','retouch-native'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
 const id = `${new Date().toISOString().replaceAll(':', '-')}_${git('rev-parse', '--short', 'HEAD')}_${randomUUID().slice(0, 8)}`;
 const out = join(root, 'verify/results/gui', id);
 await mkdir(out, { recursive: true });
@@ -55,11 +66,12 @@ const report = { id, runnerPid: process.pid, status: 'blocked', started: new Dat
   host: hostname(), platform: process.platform, arch: process.arch,
   display: { wayland: process.env.WAYLAND_DISPLAY, x11: process.env.DISPLAY, backend: process.env.XDG_SESSION_TYPE },
   coverage: 'Visible Linux app using system WebKit. Only selected cases are exercised; case status, subchecks, limitations and evidence are recorded below and in report.json.',
-  selected, selectedCases, expectedViewport, failureScreenshotsOnly,
+  selected, selectedCases, expectedViewport, failureScreenshotsOnly, exportFallbackRequested: exportFallback,
   actions: [], cases: [], errors: [] };
 const journal = new Journal(out);
 journal.checkpoint(report);
-let monitor, monitoring = false, resourceFailure, driverStart;
+let monitor, monitoring = false, driverStart;
+const runAbort = createRunAbort();
 let driver, processDriver, lock, logHandle, acquired = false;
 // morfphoto-mirror: a scratch tree on the 9p host share, and (with
 // morfphoto-prefs) a private session bus and keychain so a saved API key never
@@ -79,7 +91,8 @@ async function cleanupMirror() {
     if (!path) continue;
     mirrorRun[key] = null;
     if (!removable(path, prefix)) { report.errors.push(`Refused to remove ${path}: not a folder this run made`); continue; }
-    await pause(1500); // the app and its engine may still be flushing
+    // Cleanup must finish after an abort; do not inherit the run's signal here.
+    await pause(1500, null); // the app and its engine may still be flushing
     try {
       await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
       report.mirrorCleanup = { ...report.mirrorCleanup, [key]: { path, removed: !(await stat(path).then(() => true, () => false)) } };
@@ -149,7 +162,12 @@ async function startPrivateKeychain(profile, out) {
       'an unencrypted default keyring written to <profile>/data/keyrings first'] };
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
-  report.status = 'failure'; report.errors.push(`Interrupted by ${signal}`);
+  const previousFailure = runAbort.error;
+  const interruption = Error(`Interrupted by ${signal}`);
+  runAbort.abort(previousFailure ?? interruption);
+  report.status = 'failure';
+  if (previousFailure) report.errors.push(previousFailure.message);
+  report.errors.push(interruption.message);
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   if (acquired) lock.stdin.end();
@@ -166,6 +184,11 @@ async function memoryPreflight(stage) {
   journal.checkpoint(report);
   if (!snapshot.allowed) throw Error(`GUI launch blocked by memory preflight: ${snapshot.reasons.join('; ')}. No app was launched; do not stop unrelated processes automatically.`);
 }
+async function diskPreflight(stage) {
+  const snapshot = await diskSnapshot('/');
+  (report.diskPreflight ??= []).push({ stage, ...snapshot });
+  journal.checkpoint(report);
+}
 async function executable(path) {
   const full = await realpath(resolve(root, path));
   await access(full, constants.X_OK);
@@ -174,10 +197,14 @@ async function executable(path) {
 }
 async function finishReport() {
   if (monitor) clearInterval(monitor);
+  failRunningCase(report, runAbort.error ?? Error(report.errors.at(-1) ?? 'GUI run ended before the active case finished.'), journal);
+  report.diskFinal = await diskSnapshot('/');
   report.finished = new Date().toISOString();
   journal.checkpoint(report);
   const md = [`# GUI verification: ${report.status}`, '', `Run: ${id}`, '',
-    `Checkout: ${report.commit}${report.dirty ? ' (dirty)' : ''}`, '', report.coverage, '',
+    `Checkout: ${report.commit}${report.dirty ? ' (dirty)' : ''}`,
+    `Disk available at finish: ${report.diskFinal.availableBytes} bytes on ${report.diskFinal.path}`, '',
+    report.coverage, '',
     ...report.cases.flatMap(c => [
       `- ${c.name}: ${c.status}${c.error ? ` — ${c.error}` : ''}`,
       ...c.subchecks.filter(check => check.status === 'failure').map(check => `  - failed subcheck ${check.name}: expected ${check.expected ?? 'pass'}; observed ${check.observed ?? 'failure'}`),
@@ -191,6 +218,7 @@ try {
   if (gitError) throw Error(`Git metadata is unavailable: ${gitError.message}`);
   if (process.platform !== 'linux') throw Error('This initial runner supports Linux only.');
   await memoryPreflight('before-setup');
+  await diskPreflight('before-setup');
   if (!process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) throw Error('A visible desktop is required.');
   const config = JSON.parse(await readFile(resolve(root, configFile), 'utf8'));
   const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision', 'negativeRoll'];
@@ -228,6 +256,12 @@ try {
   });
   report.lock = { path: lockFile, ownerPid: process.pid, machine: hostname(), run: id };
   const profile = join(out, 'profile'), fixtures = join(out, 'fixtures');
+  // Linux Edit In discovery reads fixed paths below HOME. Give the Add
+  // Program and Plugins Preferences cases a disposable home; XDG
+  // data/config/cache/state stay isolated for every case, and the real home
+  // is never written or scanned by these cases.
+  const isolatedHome = selectedCases.some(name => ['edit-in-plugin-add', 'edit-in-plugin-prefs'].includes(name)) ? join(out, 'home') : null;
+  if (isolatedHome) await mkdir(isolatedHome, { recursive: true });
   await mkdir(fixtures);
   for (const part of ['data', 'config', 'cache', 'state']) await mkdir(join(profile, part), { recursive: true });
   let copiedFixture = join(fixtures, basename(fixture));
@@ -261,13 +295,43 @@ try {
     await copyFile(fixture, copiedFixture);
     for (const name of ['notes.txt', 'bad-image.jpg.xmp', 'partial.immage-part', 'document.pdf'])
       await writeFile(join(fixtures, name), 'not a photo');
-  } else if (selectedCases.includes('edit-in-choice')) {
+  } else if (selectedCases.includes('heal-native-forms')) {
+    if (selectedCases.some(n => !['startup', 'heal-native-forms'].includes(n)))
+      throw Error('heal-native-forms edits a pristine native-sidecar fixture and must run alone (after startup)');
+    if (fixtureName !== 'retouch-native')
+      throw new Blocked('heal-native-forms requires --fixture retouch-native so the runner generates its disposable TIFF and native XMP');
+    try {
+      const output = execFileSync('python3', ['-I', join(root, 'verify/gui/support/retouch-native-fixture.py'),
+        '--out', fixtures, '--engine', engine], { stdio: 'pipe', encoding: 'utf8', timeout: 180000 });
+      const setup = JSON.parse(output.trim().split('\n').at(-1));
+      copiedFixture = setup.photo;
+      report.retouchNativeFixture = setup;
+    } catch (error) {
+      throw new Blocked(`heal-native-forms fixture generation failed: ${String(error.stderr ?? error.message).trim()}`);
+    }
+  } else if (selectedCases.includes('edit-in-program-choosers')) {
+    if (selectedCases.some(n => !['startup', 'edit-in-program-choosers'].includes(n)))
+      throw Error('edit-in-program-choosers chmods its fixture folder and must run alone (after startup)');
+    const { programChooserFixtures } = await import('./specs/edit-in-program-choosers.mjs');
+    const setup = await programChooserFixtures({ fixtures, dataDir: join(profile, 'data', 'app.immage'), root });
+    copiedFixture = setup.launchFile;
+    report.programChooserFixtures = setup.report;
+  } else if (selectedCases.includes('edit-in-choice') || selectedCases.includes('edit-in-refresh')) {
     const layered = join(root, 'app/src-tauri/tests/fixtures/layered.tif');
     copiedFixture = join(fixtures, 'layered.tif');
     const readOnly = join(fixtures, 'read-only.TIFF');
     await copyFile(layered, copiedFixture);
     await copyFile(layered, readOnly);
     await chmod(readOnly, 0o444);
+    await symlink('layered.tif', join(fixtures, 'alias.tif'));
+    // hardlink.tif must share its inode with a partner other than layered.tif:
+    // the app refuses Edit Original on any multiply-linked file (b7cd2ba5,
+    // single_link) and shows that original-path reason before the shared-version
+    // count, so layered.tif itself must keep nlink == 1 for the spec's
+    // shared-version inline reason check.
+    const hardlinkPartner = join(fixtures, 'hardlink-partner.tif');
+    await copyFile(layered, hardlinkPartner);
+    await link(hardlinkPartner, join(fixtures, 'hardlink.tif'));
     const editor = join(fixtures, 'test-editor');
     await writeFile(editor, '#!/bin/sh\nprintf "%s\\n" "$1" >> "$0.launches"\n', { mode: 0o700 });
     const data = join(profile, 'data', 'app.immage');
@@ -300,6 +364,38 @@ try {
     for (const stem of ['ecp-a', 'ecp-b', 'ecp-c']) await copyFile(join(corpus, source), join(fixtures, stem + ext));
     copiedFixture = join(fixtures, 'ecp-a' + ext);
     report.editedCullingPreviewFixture = { source, copies: ['ecp-a' + ext, 'ecp-b' + ext, 'ecp-c' + ext] };
+  }
+  // compare-zoom: two unedited RAWs of one camera, A launches and B is its neighbour
+  if (selectedCases.includes('compare-zoom')) {
+    if (selectedCases.some(n => !['startup', 'compare-zoom'].includes(n)))
+      throw Error('compare-zoom launches with its own RAW copies and must run alone (after startup)');
+    const { COMPARE_ZOOM_RAWS, COMPARE_ZOOM_COPIES } = await import('./specs/compare-zoom.mjs');
+    const corpus = join(root, 'benchmarking/corpus'), have = await readdir(corpus).catch(() => []);
+    if (!COMPARE_ZOOM_RAWS.every(n => have.includes(n))) throw new Blocked('compare-zoom needs ' + COMPARE_ZOOM_RAWS.join(' and ') + ' in the local benchmarking/corpus/');
+    await rm(copiedFixture, { force: true });
+    for (const [i, src] of COMPARE_ZOOM_RAWS.entries()) await copyFile(join(corpus, src), join(fixtures, COMPARE_ZOOM_COPIES[i] + '.ARW'));
+    copiedFixture = join(fixtures, COMPARE_ZOOM_COPIES[0] + '.ARW');
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.compareZoomFixture = { sources: COMPARE_ZOOM_RAWS, copies: COMPARE_ZOOM_COPIES.map(n => n + '.ARW') };
+  }
+  // compare-zoom-sizes: one picture twice, A full size and B resized small; A launches, B is its neighbour
+  if (selectedCases.includes('compare-zoom-sizes')) {
+    if (selectedCases.some(n => !['startup', 'compare-zoom-sizes'].includes(n)))
+      throw Error('compare-zoom-sizes launches with its own JPEG copies and must run alone (after startup)');
+    const { COMPARE_SIZES_SOURCE, COMPARE_SIZES_COPIES, COMPARE_SIZES_B_LONG_EDGE } = await import('./specs/compare-zoom-sizes.mjs');
+    const src = join(root, 'benchmarking/corpus', COMPARE_SIZES_SOURCE);
+    if (!(await access(src).then(() => true, () => false))) throw new Blocked('compare-zoom-sizes needs ' + COMPARE_SIZES_SOURCE + ' in the local benchmarking/corpus/');
+    await rm(copiedFixture, { force: true });
+    await copyFile(src, join(fixtures, COMPARE_SIZES_COPIES[0]));
+    try { execFileSync('magick', [src, '-auto-orient', '-resize', `${COMPARE_SIZES_B_LONG_EDGE}x${COMPARE_SIZES_B_LONG_EDGE}`, '-quality', '90', join(fixtures, COMPARE_SIZES_COPIES[1])], { stdio: 'pipe' }); }
+    catch { throw new Blocked('compare-zoom-sizes needs ImageMagick (magick) to resize its second photo'); }
+    copiedFixture = join(fixtures, COMPARE_SIZES_COPIES[0]);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.compareZoomSizesFixture = { source: COMPARE_SIZES_SOURCE, copies: COMPARE_SIZES_COPIES };
   }
   // negative-roll: five camera RAWs of one color negative roll, from the folder
   // local.json names under negativeRoll, spread across its sorted list and
@@ -350,14 +446,66 @@ try {
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
+  if (generativeCase) {
+    // Each case is calibrated to exact fixture bytes, never an arbitrary
+    // configured image. Only the original JPEG case needs the pristine second
+    // photo for its stale-reply switch.
+    if (generativeRaw) {
+      const calibrated = '5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d';
+      if (hash(await readFile(copiedFixture)) !== calibrated)
+        throw new Blocked('generative-remove-raw requires the calibrated PC160631.ORF configured fixture');
+      report.generativeRemoveFixture = { raw: 'PC160631.ORF', sha256: calibrated,
+        objects: [[.894, .397], [.824, .471]] };
+    } else {
+      const sample = join(root, 'app/sample/stairs-to-mountain.jpg');
+      if (hash(await readFile(copiedFixture)) !== hash(await readFile(sample)))
+        throw new Blocked('generative-remove cases require app/sample/stairs-to-mountain.jpg as the configured fixture');
+      report.generativeRemoveFixture = { sample: 'app/sample/stairs-to-mountain.jpg' };
+      if (generativeRemove) {
+        const stalePhoto = 'generative-remove-stale.jpg';
+        await copyFile(copiedFixture, join(fixtures, stalePhoto));
+        report.generativeRemoveFixture.stalePhoto = stalePhoto;
+      }
+    }
+
+    // The release app reads models from its isolated app-data models folder.
+    // Copy both pinned/local packages into that profile; never download or use
+    // the user's model directory. DT_ORT_LIBRARY defaults to this build's ORT
+    // only for this case and an explicit environment selection still wins.
+    const { cp } = await import('node:fs/promises');
+    const required = {
+      lama: ['config.json', 'model.onnx'],
+      'mask-object-sam21-small': ['config.json', 'encoder.onnx', 'decoder.onnx'],
+    };
+    const models = {};
+    for (const [model, files] of Object.entries(required)) {
+      const source = join(root, 'build/ai-models', model);
+      const destination = join(profile, 'data', 'app.immage', 'models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, destination, { recursive: true, dereference: true });
+        models[model] = { source, destination, files };
+      } catch (error) {
+        throw new Blocked(`generative-remove cases need ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`generative-remove cases need ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    report.generativeRemove = { models, onnxRuntime: generativeOrt,
+      runtimeSource: process.env.DT_ORT_LIBRARY ? 'environment' : 'worktree build default' };
+  }
   if (selectedCases.includes('batch-denoise')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
       throw new Blocked('batch-denoise needs a configured Bayer RAW fixture');
     const { cp } = await import('node:fs/promises');
     const model = 'rawdenoise-nind';
-    await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
-      { recursive: true, dereference: true });
+    try {
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`batch-denoise needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
+    }
     for (const stem of ['denoise-first', 'denoise-second'])
       await copyFile(copiedFixture, join(fixtures, stem + ext));
     await rm(copiedFixture);
@@ -431,6 +579,10 @@ try {
     const { findFolderReturnFixtures } = await import('./specs/find-folder-return.mjs');
     report.findFolderReturnFixtures = await findFolderReturnFixtures(fixtures, copiedFixture);
   }
+  if (selectedCases.includes('statistics')) {
+    const { statisticsFixtures } = await import('./specs/statistics.mjs');
+    report.statisticsFixtures = await statisticsFixtures(fixtures, copiedFixture);
+  }
   if (selectedCases.includes('justified-layout')) {
     const { justifiedFixtures } = await import('./specs/justified-layout.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
@@ -455,6 +607,10 @@ try {
     for (let i = 0; i < readingCount; i++) await link(copiedFixture, join(fixtures, readingName(i) + ext));
     report.gridReturnReadingFixtures = readingCount;
   }
+  if (selectedCases.includes('crop-from-grid-info')) {
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    await copyFile(copiedFixture, join(fixtures, `crop-grid-2${ext}`));
+  }
   if (selectedCases.includes('library-menu-rate')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));
@@ -466,10 +622,24 @@ try {
     for (const [name, stems] of Object.entries(release0510Fixtures))
       if (selectedCases.includes(name)) for (const stem of stems) await copyFile(copiedFixture, join(fixtures, stem + ext));
   }
-  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel')) {
+  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel') || selectedCases.includes('culling-auto-advance')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
+  }
+  if (selectedCases.includes('culling-pair-format')) {
+    const corpus = join(root, 'benchmarking/corpus');
+    const names = await readdir(corpus).catch(() => []);
+    const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
+    if (!raw) throw new Blocked('culling-pair-format needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in benchmarking/corpus/');
+    const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
+    const sampleJpg = join(root, 'app/sample/stairs-to-mountain.jpg');
+    for (const stem of ['pair-01', 'pair-02']) {
+      await copyFile(join(corpus, raw), join(fixtures, stem + ext));
+      await copyFile(sampleJpg, join(fixtures, stem + '.JPG'));
+    }
+    await copyFile(join(corpus, raw), join(fixtures, 'solo-03' + ext));
+    report.cullingPairFormatFixtures = { raw, pairs: [`pair-01${ext}`, `pair-02${ext}`], solo: `solo-03${ext}` };
   }
   // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
@@ -509,10 +679,11 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
       || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
-      || selectedCases.includes('auto-cull-leave')) {
-    const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
+      || selectedCases.includes('auto-cull-leave') || selectedCases.some(name => /^segmented-fit-(de|en|es|fr|it|ja|pt)$/.test(name))) {
+    const { SHARP, WIDE, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
-    for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const sharp = selectedCases.includes('auto-cull') ? [...SHARP, ...WIDE] : SHARP;
+    for (const name of sharp) await copyFile(copiedFixture, join(fixtures, name + ext));
     try {
       const unlike = ['vflip', 'negate'];
       for (const [i, name] of SOFT.entries()) execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture,
@@ -520,7 +691,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     } catch (e) {
       throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
-    report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+    report.autoCullFixtures = { sharp: sharp.length, soft: SOFT.length };
     if (selectedCases.includes('auto-cull')) {
       const second = join(fixtures, NEXT[0] + '.jpg');
       execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
@@ -560,6 +731,47 @@ with sqlite3.connect(sys.argv[1]) as db:
     const ext = extname(copiedFixture);
     for (const name of ['mark-a', 'mark-b']) await copyFile(copiedFixture, join(fixtures, name + ext));
   }
+  if (selectedCases.includes('thumbnail-backgrounds')) {
+    const ext = extname(copiedFixture);
+    for (const name of ['thumb-bg-1', 'thumb-bg-2', 'thumb-bg-3'])
+      await copyFile(copiedFixture, join(fixtures, name + ext));
+  }
+  // These cases need a particular profile failure or a real completed export.
+  // Their notices are time-dependent, so each gets a fresh launch by itself.
+  for (const name of ['preset-error-copy', 'job-notices']) {
+    if (selectedCases.includes(name) && selectedCases.some(n => !['startup', name].includes(n)))
+      throw Error(`${name} seeds a time-dependent profile/job fixture and must run alone (after startup)`);
+  }
+  if (selectedCases.includes('preset-error-copy')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.presetErrorFixture = 'The case makes this isolated runtime directory read-only for a real preset save failure, then restores it';
+  }
+  if (selectedCases.includes('job-notices')) {
+    const dest = join(fixtures, 'job-notice-export');
+    await mkdir(dest);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.export': JSON.stringify({ dir: dest, sourceFolder: false, useSubfolder: false,
+        conflict: 'unique', askMigrated: true, reveal: false, scope: 'current' }) }, null, 2));
+    report.jobNoticeFixture = { dest };
+  }
+  // Local Library Index only. The Immich-mapping drive-away variant is part of
+  // the user's excluded Immich integration scope and is not seeded here.
+  if (selectedCases.includes('library-index')) {
+    if (selectedCases.some(n => !['startup', 'library-index'].includes(n)))
+      throw Error('library-index needs a fresh catalog and must run alone (after startup)');
+    const { libraryIndexFixtures } = await import('./specs/library-index.mjs');
+    const paths = await libraryIndexFixtures(fixtures, copiedFixture);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.library': JSON.stringify({ folders: [fixtures, paths.second, paths.gamma], expanded: [] }) }, null, 2));
+    report.libraryIndexFixtures = { root: paths.root, second: paths.second, gamma: paths.gamma,
+      first: paths.first, small: paths.small, bulk: paths.bulk, bulkCount: paths.bulkCount };
+  }
   if (selectedCases.includes('keyword-selection')) {
     const { KEYWORD_FIXTURES } = await import('./specs/release-0490.mjs');
     for (const name of KEYWORD_FIXTURES) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
@@ -582,6 +794,13 @@ with sqlite3.connect(sys.argv[1]) as db:
     const replies = output.trim().split('\n').map(line => JSON.parse(line)).filter(reply => !('tag' in reply));
     if (replies.length < 3 || replies.some(reply => reply.ok === false)) throw Error('Could not seed the History fixture');
     await access(`${copiedFixture}.xmp`);
+  }
+  // Local Find over the Library Index: a never-opened subfolder with a good
+  // copy and two corrupt-header copies judged by their valid sidecars. The
+  // cases add it to the index through the visible Folders row themselves.
+  if (selectedCases.includes('local-search-index') || selectedCases.includes('find-missing')) {
+    const { libraryIndexSearchFixtures } = await import('./specs/local-search.mjs');
+    report.libraryIndexSearchFixtures = await libraryIndexSearchFixtures(fixtures, copiedFixture);
   }
   // find-live: copies of the fixture, one of which the case rates
   if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
@@ -846,14 +1065,50 @@ with sqlite3.connect(sys.argv[1]) as db:
       'immage.language': 'fr', 'immage.tour.done': '1',
     }));
   }
+  if (selectedCases.includes('export-dng')) {
+    const probeWork = await mkdtemp(join(out, 'export-probe-'));
+    const replyPath = join(out, 'export-formats-reply.json');
+    execFileSync('python3', ['-I', join(root, 'verify/gui/support/export-formats-probe.py'),
+      '--engine', engine, '--work', probeWork, '--output', replyPath], { stdio: 'pipe', timeout: 180000 });
+    const reply = JSON.parse(await readFile(replyPath, 'utf8'));
+    report.exportFormats = reply;
+    const maxima = { avif: [8, 10, 12], heif: [8, 10, 12], exr: [16, 32] };
+    const candidates = [];
+    for (const [format, depths] of Object.entries(maxima)) {
+      const offered = Array.isArray(reply.formats[format]) ? reply.formats[format] : [];
+      if (!offered.length) candidates.push({ format, bpp: depths[0], kind: 'format' });
+      else for (const bpp of depths.filter(depth => !offered.includes(depth)))
+        candidates.push({ format, bpp, kind: 'depth' });
+    }
+    const seed = exportFallback ? candidates.find(candidate => candidate.kind === exportFallback) : candidates[0];
+    if (exportFallback && !seed)
+      throw new Blocked(`export-dng --export-fallback ${exportFallback}: the engine reply proves no unavailable ${exportFallback} candidate; refusing to claim that fallback as passed`);
+    if (seed) {
+      const runtime = join(profile, 'data', 'app.immage');
+      await mkdir(runtime, { recursive: true });
+      const settingsPath = join(runtime, 'settings.json');
+      const existing = JSON.parse(await readFile(settingsPath, 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '{}';
+        throw error;
+      }));
+      const saved = existing['immage.export'] ? JSON.parse(existing['immage.export']) : {};
+      await writeFile(settingsPath, JSON.stringify({ ...existing, 'immage.tour.done': '1',
+        'immage.export': JSON.stringify({ ...saved, format: seed.format, bpp: seed.bpp, askMigrated: true }) }, null, 2));
+      report.exportFallbackSeed = seed;
+    } else report.exportFallbackSeed = { blocked: 'the engine offers every probed format and depth' };
+  }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,
     XDG_DATA_HOME: join(profile, 'data'), XDG_CONFIG_HOME: join(profile, 'config'),
     XDG_CACHE_HOME: join(profile, 'cache'), XDG_STATE_HOME: join(profile, 'state'),
+    ...(isolatedHome ? { HOME: isolatedHome } : {}),
     DT_ENGINE_BIN: engine, TAURI_WEBVIEW_AUTOMATION: 'true',
+    ...(generativeOrt ? { DT_ORT_LIBRARY: generativeOrt } : {}),
     ...(mirrorRun.address ? { DBUS_SESSION_BUS_ADDRESS: mirrorRun.address } : {}) };
-  report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) => /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k))) };
+  report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) =>
+    /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k) || (k === 'HOME' && isolatedHome))) };
   await memoryPreflight('before-launch');
+  await diskPreflight('before-launch');
   const { open } = await import('node:fs/promises'); logHandle = await open(join(out, 'driver-app.log'), 'w');
   processDriver = spawn(tauriDriver, ['--port', String(port), '--native-port', String(nativePort), '--native-driver', nativeDriver],
     { cwd: root, env, detached: true, stdio: ['ignore', logHandle.fd, logHandle.fd] });
@@ -869,15 +1124,22 @@ with sqlite3.connect(sys.argv[1]) as db:
       report.memory = { last: reading, peakRssSum: Math.max(report.memory?.peakRssSum ?? 0, children.rssSum) };
       journal.checkpoint(report);
       if (system.MemAvailable < 1024 ** 3 || system.swapUsedFraction > .85) {
-        resourceFailure = Error('GUI run stopped: available RAM below 1 GiB or swap usage above 85%.');
-        journal.event('resource-stop', { error: resourceFailure.message });
+        const failure = Error('GUI run stopped: available RAM below 1 GiB or swap usage above 85%.');
+        journal.event('resource-stop', { error: failure.message });
+        runAbort.abort(failure);
         try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {}
+      }
+      if (driverStart && children.identityLost) {
+        const failure = Error('GUI run stopped: tauri-driver process identity was lost; the app/driver exited or the PID was reused.');
+        journal.event('driver-identity-lost', { error: failure.message });
+        runAbort.abort(failure);
       }
     } catch (error) { journal.event('memory-error', { message: error.message }); }
     finally { monitoring = false; }
   };
+  setUntilAbortSignal(runAbort.signal);
   await sample();
-  if (resourceFailure) throw resourceFailure;
+  if (runAbort.error) throw runAbort.error;
   monitor = setInterval(sample, 2000);
   driver = new AppDriver(`http://127.0.0.1:${port}`, log);
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
@@ -935,7 +1197,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     // otherwise race the splash/main-window transition and initial layout.
     if (name !== 'startup') await prepareViewport();
     const run = implementationFor(name);
-    if (resourceFailure) throw resourceFailure;
+    if (runAbort.error) throw runAbort.error;
     const c = { name, definition: cases[name], status: 'running', measurements: [], subchecks: [], started: new Date().toISOString() };
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
@@ -961,6 +1223,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');
+        await diskPreflight('before-restart-launch');
         await driver.open(binary, restoreLibrary ? undefined : copiedFixture);
         await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
         await until(async () => {
@@ -999,10 +1262,12 @@ with sqlite3.connect(sys.argv[1]) as db:
       // plain file names in this run's own app data folder (app.immage), nothing else
       runtimeFile: file => { if (!/^[A-Za-z0-9._-]+$/.test(file) || file.startsWith('..')) throw Error(`Not a plain file name: ${file}`); return join(profile, 'data', 'app.immage', file); },
       runtimeRead: async function (file) { try { return await readFile(this.runtimeFile(file), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
+      engineExportFormats: async () => JSON.parse(await readFile(join(out, 'export-formats-reply.json'), 'utf8')),
       // move one such file into this case's evidence folder (the profile is on the same filesystem)
       runtimeAside: async function (file, to) { const dest = join(caseDir, to); await rename(this.runtimeFile(file), dest); journal.event('runtime-file-moved', { case: name, file, to: dest }); return dest; },
       // this run's own copied fixture folder and darktable config folder, for cases that add files to them
       fixtureDir: fixtures, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
+      isolatedHome,
       fixtureFiles:()=>readdir(fixtures), engineLog:()=>readFile(join(profile,'data','app.immage','engine.log'),'utf8'),
       // names in this run's own thumbnail cache folder (cache.rs, XDG_CACHE_HOME/app.immage/thumbs); empty before it exists
       thumbCacheNames: () => readdir(join(profile, 'cache', 'app.immage', 'thumbs')).catch(() => []),
@@ -1042,8 +1307,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       journal.event('screenshot', { case: name, label });
     } };
     try {
-      await run(t);
-      if (resourceFailure) throw resourceFailure;
+      if (runAbort.error) throw runAbort.error;
+      await runAbort.race(run(t));
+      if (runAbort.error) throw runAbort.error;
+      if (c.finished) throw Error('Case was already finalized during shutdown.');
       const failed = c.subchecks.filter(check => check.status === 'failure');
       if (failed.length) {
         c.status = 'failure'; c.error = `Failed subchecks: ${failed.map(check => check.name).join(', ')}`;
@@ -1054,10 +1321,17 @@ with sqlite3.connect(sys.argv[1]) as db:
       else c.status = 'pass';
     }
     catch (e) {
-      c.status = e.name === 'Blocked' ? 'blocked' : 'failure'; c.error = e.stack;
-      try { await t.evidence('failure', undefined, true); } catch (capture) { c.captureError = capture.message; }
-      throw e;
-    } finally { c.finished = new Date().toISOString(); journal.event('case-finished', { name, status: c.status }); journal.checkpoint(report); }
+      const failure = runAbort.error ?? e;
+      if (!c.finished) {
+        c.status = failure.name === 'Blocked' ? 'blocked' : 'failure'; c.error = failure.stack;
+        try { await t.evidence('failure', undefined, true); } catch (capture) { c.captureError = capture.message; }
+      }
+      throw failure;
+    } finally {
+      if (!c.finished) {
+        c.finished = new Date().toISOString(); journal.event('case-finished', { name, status: c.status }); journal.checkpoint(report);
+      }
+    }
   }
   await prepareViewport(); // Also enforce the requirement for startup-only runs.
   // App and engine output must have landed in this run's XDG profile.
@@ -1065,14 +1339,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   await access(engineLog);
   report.isolation = { engineLog, fixtureOriginalUnchanged: hash(await readFile(fixture)) === report.fixture.sha256 };
   if (!report.isolation.fixtureOriginalUnchanged) throw Error('Original fixture changed.');
-  if (resourceFailure) throw resourceFailure;
+  if (runAbort.error) throw runAbort.error;
   const failedCases = report.cases.filter(c => c.status === 'failure');
   if (failedCases.length) {
     report.status = 'failure';
     report.errors.push(`Failed cases: ${failedCases.map(c => c.name).join(', ')}`);
   } else report.status = 'pass';
 } catch (error) {
-  if (resourceFailure) report.errors.push(resourceFailure.message);
+  if (runAbort.error) report.errors.push(runAbort.error.message);
   if (report.status === 'running') report.status = error.name === 'Blocked' ? 'blocked' : 'failure';
   report.errors.push(error.stack ?? error.message);
 } finally {

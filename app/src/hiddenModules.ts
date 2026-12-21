@@ -257,10 +257,8 @@ export function applyAdvancedPreset(id: string, layouts: ModuleLayout[]): boolea
 }
 
 function createUserPresetId(existingIds: ReadonlySet<string>): string {
-  let candidate = `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  while (existingIds.has(candidate)) {
-    candidate = `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  }
+  let candidate = `user-${crypto.randomUUID()}`;
+  while (existingIds.has(candidate)) candidate = `user-${crypto.randomUUID()}`;
   return candidate;
 }
 

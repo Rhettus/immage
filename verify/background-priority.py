@@ -78,6 +78,7 @@ class Engine:
         self.pending = b''
         self.replies = collections.deque()
         self.tagged = {}
+        self.progress_replies = collections.deque()
         self.tag = 0
 
     def send(self, data):
@@ -95,10 +96,20 @@ class Engine:
             if not line.strip():
                 continue
             reply = json.loads(line)
+            if reply.get('progress'):
+                # A tag's latest-reply slot can overwrite a fast progress line
+                # before the driver reads it. Keep every progress line too.
+                self.progress_replies.append(reply)
             if 'tag' in reply:
                 self.tagged[reply['tag']] = (time.monotonic(), reply)
             else:
                 self.replies.append(reply)
+
+    def drain_progress(self):
+        """Return every progress reply not yet collected by a test driver."""
+        drained = list(self.progress_replies)
+        self.progress_replies.clear()
+        return drained
 
     def pump(self, timeout):
         """Read replies; file tagged ones, return an untagged one (os.read, so

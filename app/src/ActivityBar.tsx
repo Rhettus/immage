@@ -93,10 +93,9 @@ export function JobActivity({ job }: { job: Job }) {
   const action = job.action;
   if (job.summary !== null) {
     return (
-      <Notice className="activity waiting" stamp={job.summary} onDone={() => dismissJob(job.id)}>
+      <Notice className="activity waiting" stamp={job.summary} onDone={() => dismissJob(job.id)} role="status">
         <span className={job.failed ? "failed" : ""}>{job.summary}</span>
         {action && <button onClick={() => { dismissJob(job.id); action.run(); }}>{action.label}</button>}
-        <button onClick={() => dismissJob(job.id)}>{t("library.activity.ok")}</button>
       </Notice>
     );
   }

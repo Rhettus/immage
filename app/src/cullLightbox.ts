@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The lightbox's Compare view while an Auto Cull is under review: which photo goes left and right, the suggested
-// rejects the arrow keys walk, and the nearest kept frame for a blur reject. Pure: GridCulling.tsx draws it.
+// The lightbox's Compare view while an Auto Cull is under review: which photos go in the panes (1–6 splits), the
+// frames the arrow keys walk, and the nearest kept frame for a blur reject. Pure: GridCulling.tsx / LightboxCompare.tsx draw it.
 import type { CullDecision } from "./commands";
 import { decisionKey, exifSeconds, inBlurStop } from "./cullModel";
 
 export type Pic = { imgid: number; path: string; version?: number; exif?: { datetime?: string; file_datetime?: string } };
 // `bw`: the width of the bitmap actually drawn, when it is smaller than `w` (a preview of a larger photo)
 export type Size = { w: number; h: number; bw?: number };
-export type LightboxView = "single" | "compare";
+
+export const MIN_SPLITS = 1;
+export const MAX_SPLITS = 6;
+export const DEFAULT_SPLITS = 2;
 
 // The photo's pixel size in the drawn bitmap's orientation and crop. Library dimensions
 // (`entry.width`/`entry.height`) can be unrotated sensor dimensions (e.g. 6000x4000 for a
@@ -28,8 +31,22 @@ export function paneSize(bitmap: { width: number; height: number }, known: Size 
 export const LIGHTBOX_VIEW_KEY = "immage.cull.lightboxView";
 // whether the lightbox's Auto Cull inspector is opened beside the photo ("1") or folded to one line over it
 export const INSPECTOR_OPEN_KEY = "immage.cull.inspectorOpen";
-// Compare unless Single was chosen
-export const parseLightboxView = (raw: string | null | undefined): LightboxView => raw === "single" ? "single" : "compare";
+// Migrates legacy "single" -> 1, "compare" -> 2, numeric "1".."6" -> clamped 1..6; defaults to 2.
+export function parseLightboxSplits(raw: string | null | undefined): number {
+  if (raw === "single") return 1;
+  if (raw === "compare") return 2;
+  if (raw == null || raw.trim() === "") return DEFAULT_SPLITS;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return DEFAULT_SPLITS;
+  return Math.min(MAX_SPLITS, Math.max(MIN_SPLITS, Math.round(n)));
+}
+
+export function compareGrid(count: number): { cols: number; rows: number } {
+  const n = Math.min(MAX_SPLITS, Math.max(1, Math.round(count)));
+  if (n <= 3) return { cols: n, rows: 1 };
+  if (n === 4) return { cols: 2, rows: 2 };
+  return { cols: 3, rows: 2 };
+}
 
 // what the right-hand tag says: a duplicate's suggested reject, a frame kept, or a blur reject's nearest kept frame
 export type RightTag = "reject" | "keep" | "nearest";
@@ -37,6 +54,7 @@ export type CompareView<T extends Pic> = {
   kind: "set" | "blur";
   left: T;
   right: T | null;
+  panes: T[];
   tag: RightTag | null;
   // the right photo's place among the suggested rejects (1-based), 0 when it is not one
   at: number;
@@ -65,7 +83,8 @@ export function nearestKept<T extends Pic>(from: T, order: readonly T[], isKept:
 
 // `list` is the lightbox's walk (a set's frames, or the blur rejects), `order` every photo in grid order. Null when
 // the photo has no decision or is a single keeper: Compare has nothing to say about it
-export function compareView<T extends Pic>(current: T, list: readonly T[], order: readonly T[], decisions: Map<string, CullDecision>): CompareView<T> | null {
+export function compareView<T extends Pic>(current: T, list: readonly T[], order: readonly T[], decisions: Map<string, CullDecision>, splits = DEFAULT_SPLITS): CompareView<T> | null {
+  const n = Math.min(MAX_SPLITS, Math.max(MIN_SPLITS, Math.round(splits)));
   const d = decisionOf(decisions, current);
   if (!d) return null;
   if (d.group !== null) {
@@ -78,14 +97,45 @@ export function compareView<T extends Pic>(current: T, list: readonly T[], order
     const right = current.imgid === best.imgid ? rejects[0] ?? members.find((i) => i.imgid !== best.imgid) ?? null : current;
     const at = right ? rejects.findIndex((i) => i.imgid === right.imgid) + 1 : 0;
     const tag: RightTag | null = !right ? null : at > 0 ? "reject" : "keep";
-    return { kind: "set", left: best, right, tag, at, total: rejects.length, strip: members, rejects };
+    let panes: T[];
+    if (n <= 1) {
+      panes = [current];
+    } else {
+      const others = members.filter((i) => i.imgid !== best.imgid);
+      const pageSize = Math.max(1, n - 1);
+      if (current.imgid === best.imgid) {
+        panes = [best, ...others.slice(0, pageSize)];
+      } else {
+        const idx = others.findIndex((i) => i.imgid === current.imgid);
+        const page = idx >= 0 ? Math.floor(idx / pageSize) : 0;
+        panes = [best, ...others.slice(page * pageSize, (page + 1) * pageSize)];
+      }
+    }
+    return { kind: "set", left: best, right, panes, tag, at, total: rejects.length, strip: members, rejects };
   }
   // a photo of the Blurry photos stop stays in Compare after Keep: it is still one of them
   if (d.status !== "reject" && !inBlurStop(d)) return null;
   const strip = list.filter((i) => { const x = decisionOf(decisions, i); return x?.group === null && (x.status === "reject" || inBlurStop(x)); });
   const right = nearestKept(current, order, (i) => { const x = decisionOf(decisions, i); return x?.status === "keep"; });
   const at = strip.findIndex((i) => i.imgid === current.imgid) + 1;
-  return { kind: "blur", left: current, right, tag: right ? "nearest" : null, at, total: strip.length, strip, rejects: strip };
+  let panes: T[];
+  if (n <= 1) {
+    panes = [current];
+  } else if (n === 2) {
+    panes = right ? [current, right] : [current];
+  } else {
+    const idx = strip.findIndex((i) => i.imgid === current.imgid);
+    const page = idx >= 0 ? Math.floor(idx / n) : 0;
+    panes = idx >= 0 ? strip.slice(page * n, (page + 1) * n) : [current];
+  }
+  return { kind: "blur", left: current, right, panes, tag: right ? "nearest" : null, at, total: strip.length, strip, rejects: strip };
+}
+
+// Step through every frame in the strip (used by Compare mode's ← / → keys)
+export function stepAllFrames<T extends Pic>(strip: readonly T[], current: T, dir: 1 | -1): T | null {
+  const at = strip.findIndex((i) => i.imgid === current.imgid);
+  if (at < 0) return null;
+  return strip[at + dir] ?? null;
 }
 
 // the photo ← or → goes to in Compare: the next suggested reject, not every photo. From a frame that is not one

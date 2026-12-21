@@ -35,6 +35,8 @@ export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || 
 
 export type ImageEntry = {
   localIndex?: { assetId: string; variantId: string; subject: string };
+  // a search result known from the Library Index alone, whose drive may be away
+  indexOnly?: boolean;
   imgid: number;
   media_kind?: "photo" | "video" | null;
   video_fingerprint?: string | null;
@@ -58,8 +60,9 @@ export type ImageEntry = {
   copy?: boolean;
   morfphotoPreview?: boolean | null;
   // an Immich search result (immich.ts): the server's asset, and the file on
-  // this computer when its external library is here too
-  remote?: { assetId: string; originalPath: string; localPath: string | null };
+  // this computer when its external library is here too; mappedPath is where
+  // that file would be, there or not
+  remote?: { assetId: string; originalPath: string; localPath: string | null; mappedPath?: string };
 };
 
 // an image as the folder's last read found it (open_folder's snapshot),
@@ -293,7 +296,7 @@ const THUMB_SIZE = 240; // device pixels; the engine picks the next cached size 
 // kept on disk for fetchCachedThumb(). `background`: no one waits on it (off
 // screen, rendered ahead), so a photo it must import first waits behind the
 // imports the user waits on
-export async function fetchThumb(imgid: number, size: number, entry?: ImageEntry, proof = false,
+export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version">, proof = false,
   foreground = false, preferSource = false, cameraPreview = false, editedPreview = false,
   background = false): Promise<ImageBitmap> {
   const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground, { preferSource, cameraPreview, editedPreview }, background);

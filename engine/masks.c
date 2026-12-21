@@ -20,6 +20,11 @@
 // masks and local adjustments: shapes, combined masks, spots, ranges, zones and sampling
 
 #include "engine.h"
+#include "common/rgb_norms.h"
+#include "common/math.h"
+#include "common/color_harmony.h"
+#include "common/color_ryb.h"
+#include "common/colorspaces_inline_conversions.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
 static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
@@ -221,26 +226,27 @@ static gboolean _has_members(const dt_masks_form_t *root)
 
 // dt_masks_create() with an id no form or group marker of the develop holds:
 // darktable numbers forms from the clock (time() plus a counter from zero), so
+static gboolean _form_id_taken(const int id)
+{
+  for(const GList *l = _s.dev.forms; l; l = g_list_next(l))
+  {
+    const dt_masks_form_t *form = l->data;
+    if(form->formid == id) return TRUE;
+    if(!(form->type & DT_MASKS_GROUP)) continue;
+    for(const GList *p = form->points; p; p = g_list_next(p))
+      if(((const dt_masks_point_group_t *)p->data)->formid == id) return TRUE;
+  }
+  return FALSE;
+}
+
 // an engine restarted within seconds of a save makes ids the loaded edit
 // already uses, and the new form then answers to the old one's id
 static dt_masks_form_t *_new_form(const dt_masks_type_t type)
 {
   dt_masks_form_t *f = dt_masks_create(type);
   if(!f) return NULL;
-  for(;;)
-  {
-    gboolean taken = FALSE;
-    for(const GList *l = _s.dev.forms; l && !taken; l = g_list_next(l))
-    {
-      const dt_masks_form_t *o = l->data;
-      taken = o->formid == f->formid;
-      if(taken || !(o->type & DT_MASKS_GROUP)) continue;
-      for(const GList *p = o->points; p && !taken; p = g_list_next(p))
-        taken = ((const dt_masks_point_group_t *)p->data)->formid == f->formid;
-    }
-    if(!taken) return f;
-    f->formid++;
-  }
+  while(_form_id_taken(f->formid)) f->formid++;
+  return f;
 }
 
 // `f` and every form under it into `set`
@@ -1688,6 +1694,63 @@ static int _rt_index(dt_iop_module_t *m, const size_t count, const dt_mask_id_t 
   return -1;
 }
 
+gboolean masks_retouch_scales_json(JsonBuilder *b, dt_iop_module_t *m, char **err)
+{
+  size_t size = 0, count = 0;
+  if(!_rt_forms(m, &size, &count))
+  {
+    *err = g_strdup("retouch has no rt_forms");
+    return FALSE;
+  }
+  const dt_masks_form_t *group = dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id);
+  for(const GList *l = group && (group->type & DT_MASKS_GROUP) ? group->points : NULL; l; l = l->next)
+  {
+    const dt_masks_point_group_t *point = l->data;
+    const dt_masks_form_t *shape = dt_masks_get_from_id(&_s.dev, point->formid);
+    if(!shape || !shape->points) continue;
+    gboolean basic = FALSE;
+    const int index = _rt_index(m, count, shape->formid, FALSE, &basic, err);
+    if(*err) return FALSE;
+    if(index < 0) continue;
+    char key[64];
+    double scale = 0.0;
+    g_snprintf(key, sizeof(key), "rt_forms[%d].scale", index);
+    if(!session_read_field(m, key, FALSE, &scale, err)) return FALSE;
+    g_snprintf(key, sizeof(key), "shape_scale:%d", shape->formid);
+    masks_add_num(b, key, scale);
+  }
+  return TRUE;
+}
+
+gboolean masks_retouch_move(dt_iop_module_t *m, const char *id, const double scale, char **err)
+{
+  char *end = NULL;
+  const gint64 formid = g_ascii_strtoll(id, &end, 10);
+  size_t size = 0, count = 0;
+  if(end == id || *end || formid < 1 || formid > INT_MAX ||
+     !isfinite(scale) || scale != floor(scale) || scale < 0 || scale > 16 ||
+     !_rt_forms(m, &size, &count))
+  {
+    *err = g_strdup("invalid Retouch shape or scale");
+    return FALSE;
+  }
+  const dt_masks_form_t *group = dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id);
+  for(const GList *l = group && (group->type & DT_MASKS_GROUP) ? group->points : NULL; l; l = l->next)
+  {
+    const dt_masks_point_group_t *point = l->data;
+    if(point->formid != formid) continue;
+    gboolean basic = FALSE;
+    const int index = _rt_index(m, count, point->formid, FALSE, &basic, err);
+    if(*err) return FALSE;
+    if(index < 0) break;
+    char key[64];
+    g_snprintf(key, sizeof(key), "rt_forms[%d].scale", index);
+    return session_write_field(m, key, scale, err);
+  }
+  *err = g_strdup("Retouch shape is no longer in this instance");
+  return FALSE;
+}
+
 // one spot from the client, in shown-image units:
 //   circle: x, y, r (radius, a fraction of the shown width)
 //   brush:  points [[x, y], ...], size (diameter, a fraction of the width)
@@ -1790,10 +1853,124 @@ static gboolean _spot_fields(dt_iop_module_t *m, const size_t k, const dt_masks_
   return TRUE;
 }
 
+// One Basic spot projected into the shown image.
+static gboolean _spot_json(JsonBuilder *b, dt_iop_module_t *m, const dt_masks_form_t *f,
+                           const dt_masks_point_group_t *gp, const int k, const gboolean fill,
+                           const int layer, char **err)
+{
+  const float pw = _s.pipe.processed_width;
+  const float imin = MIN(_s.pipe.iwidth, _s.pipe.iheight);
+  double algo = 0;
+  gchar field[64];
+  g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
+  if(!session_read_field(m, field, FALSE, &algo, err)) return FALSE;
+  float x, y, len, ang;
+  json_builder_begin_object(b);
+  if(!fill)
+  {
+    json_builder_set_member_name(b, "form_id");
+    json_builder_add_int_value(b, f->formid);
+  }
+  json_builder_set_member_name(b, "mode");
+  json_builder_add_string_value(b, algo == _RT_CLONE ? "clone" : algo == _RT_BLUR ? "blur"
+                                                       : algo == _RT_FILL ? "fill" : "heal");
+  masks_add_num(b, "opacity", gp->opacity);
+  if(!fill)
+  {
+    _to_shown(f->source[0], f->source[1], &x, &y);
+    masks_add_num(b, "sx", x);
+    masks_add_num(b, "sy", y);
+  }
+  else
+  {
+    json_builder_set_member_name(b, "layer");
+    json_builder_add_int_value(b, layer);
+    static const char *const names[] = { "blur_type", "blur_radius", "fill_mode", "fill_brightness" };
+    for(int i = 0; i < 4; i++)
+    {
+      double v = 0;
+      if((algo == _RT_BLUR) != (i < 2)) continue;
+      g_snprintf(field, sizeof(field), "rt_forms[%d].%s", k, names[i]);
+      if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
+      // the enums as whole numbers, as the client takes them
+      if(i == 0 || i == 2)
+      {
+        json_builder_set_member_name(b, names[i]);
+        json_builder_add_int_value(b, (gint64)v);
+      }
+      else
+        masks_add_num(b, names[i], v);
+    }
+    if(algo == _RT_FILL)
+    {
+      json_builder_set_member_name(b, "fill_color");
+      json_builder_begin_array(b);
+      for(int c = 0; c < 3; c++)
+      {
+        double v = 0;
+        g_snprintf(field, sizeof(field), "rt_forms[%d].fill_color[%d]", k, c);
+        if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
+        json_builder_add_double_value(b, v);
+      }
+      json_builder_end_array(b);
+    }
+  }
+  if(f->type & DT_MASKS_CIRCLE)
+  {
+    const dt_masks_point_circle_t *c = f->points->data;
+    const float r = c->radius + c->border;
+    _to_shown(c->center[0], c->center[1], &x, &y);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "circle");
+    masks_add_num(b, "x", x);
+    masks_add_num(b, "y", y);
+    _to_shown_vec(c->center[0], c->center[1], r * imin, 0.0f, &len, &ang);
+    masks_add_num(b, "r", len / pw);
+    masks_add_num(b, "feather", c->border / fmaxf(r, 1e-6f));
+  }
+  else if(f->type & DT_MASKS_BRUSH)
+  {
+    const dt_masks_point_brush_t *p0 = f->points->data;
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "brush");
+    _to_shown_vec(p0->corner[0], p0->corner[1], p0->border[0] * imin, 0.0f, &len, &ang);
+    masks_add_num(b, "size", 2.0f * len / pw);
+    masks_add_num(b, "feather", 1.0f - p0->hardness);
+    json_builder_set_member_name(b, "points");
+    json_builder_begin_array(b);
+    for(const GList *q = f->points; q; q = g_list_next(q))
+    {
+      const dt_masks_point_brush_t *pt = q->data;
+      _to_shown(pt->corner[0], pt->corner[1], &x, &y);
+      json_builder_begin_array(b);
+      json_builder_add_double_value(b, x);
+      json_builder_add_double_value(b, y);
+      json_builder_end_array(b);
+    }
+    json_builder_end_array(b);
+  }
+  json_builder_end_object(b);
+  return TRUE;
+}
+
+static gboolean _spot_same_geometry(JsonObject *projected, JsonObject *submitted)
+{
+  static const char *const fields[] = {
+    "type", "sx", "sy", "x", "y", "r", "size", "points", "feather",
+  };
+  for(size_t i = 0; i < G_N_ELEMENTS(fields); i++)
+  {
+    JsonNode *before = json_object_get_member(projected, fields[i]);
+    JsonNode *after = json_object_get_member(submitted, fields[i]);
+    if(before != after && (!before || !after || !json_node_equal(before, after))) return FALSE;
+  }
+  return TRUE;
+}
+
 // instance `m` (the base retouch, or a fill and blur layer's, `layer`, when
 // `fill`) with `spots` in place of the spots the client edits on it
 static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolean fill, const int layer,
-                             char **err)
+                             GHashTable *observed, char **err)
 {
   size_t esize = 0, count = 0;
   uint8_t *rt = _rt_forms(m, &esize, &count);
@@ -1811,8 +1988,15 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     g_strlcpy(grp->name, group, sizeof(grp->name));
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }
-  // the spots the client edits go, to be made again; the others stay, in
-  // their order, their rt_forms entries kept whole
+  // Keep native forms and their full Retouch parameters for spots whose
+  // Basic projection was retained. Only replace shapes with changed geometry.
+  g_autoptr(GHashTable) submitted_by_id = g_hash_table_new(g_direct_hash, g_direct_equal);
+  for(guint i = 0; !fill && i < spots->len; i++)
+  {
+    JsonObject *o = g_ptr_array_index(spots, i);
+    const gint64 id = json_object_get_int_member_with_default(o, "form_id", 0);
+    if(id > 0 && id <= INT_MAX) g_hash_table_insert(submitted_by_id, GINT_TO_POINTER(id), o);
+  }
   uint8_t *kept = g_malloc0(esize * count);
   size_t nk = 0;
   GList *keep = NULL;
@@ -1824,6 +2008,41 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     const int k = f ? _rt_index(m, count, gp->formid, fill, &ours, err) : -1;
     // darktable's ellipse and path spots are not the client's to edit
     ours = ours && f && (f->type & (DT_MASKS_CIRCLE | DT_MASKS_BRUSH));
+    JsonObject *submitted = g_hash_table_lookup(submitted_by_id, GINT_TO_POINTER(gp->formid));
+    if(k >= 0 && ours && submitted && !*err)
+    {
+      g_autoptr(JsonBuilder) builder = json_builder_new();
+      if(_spot_json(builder, m, f, gp, k, FALSE, 0, err))
+      {
+        g_autoptr(JsonNode) projected = json_builder_get_root(builder);
+        JsonObject *before = json_node_get_object(projected);
+        if(!_spot_same_geometry(before, submitted))
+        {
+          dt_masks_form_t *replacement = _spot_shape(submitted, FALSE, err);
+          if(replacement)
+          {
+            replacement->formid = f->formid;
+            g_strlcpy(replacement->name, f->name, sizeof(replacement->name));
+            g_list_find(_s.dev.forms, f)->data = replacement;
+            dt_masks_free_form(f);
+          }
+        }
+        const char *mode = json_object_get_string_member_with_default(submitted, "mode", "heal");
+        if(!*err && g_strcmp0(mode, json_object_get_string_member(before, "mode")))
+        {
+          char field[64];
+          g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
+          session_write_field(m, field, !g_strcmp0(mode, "clone") ? _RT_CLONE : _RT_HEAL, err);
+        }
+        gp->opacity = CLAMP(json_object_get_double_member_with_default(submitted, "opacity", 1.0), 0.0, 1.0);
+        ours = FALSE;
+      }
+    }
+    // A Basic write can omit a form that entered scale zero after its
+    // projection was read. Only an observed form can be deleted by omission.
+    if(!submitted && observed && !g_hash_table_contains(observed, GINT_TO_POINTER(gp->formid)))
+      ours = FALSE;
+    if(k >= 0 && !ours && submitted) g_ptr_array_remove(spots, submitted);
     if(*err)
     {
       g_free(kept);
@@ -1855,6 +2074,8 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     JsonObject *o = g_ptr_array_index(spots, k);
     dt_masks_form_t *f = _spot_shape(o, fill, err);
     if(!f) return FALSE;
+    const gint64 id = json_object_get_int_member_with_default(o, "form_id", 0);
+    if(!fill && id > 0 && id <= INT_MAX && !_form_id_taken(id)) f->formid = id;
     g_snprintf(f->name, sizeof(f->name), fill ? "immage fill #%u" : "immage spot #%u", k + 1);
     _s.dev.forms = g_list_append(_s.dev.forms, f);
     dt_masks_point_group_t *gp = calloc(1, sizeof(dt_masks_point_group_t));
@@ -1895,7 +2116,7 @@ static dt_iop_module_t *_fill_make(const int layer, char **err)
   return m;
 }
 
-gboolean masks_spots_set(JsonArray *spots, char **err)
+gboolean masks_spots_set(JsonArray *spots, JsonArray *observed_form_ids, char **err)
 {
   dt_iop_module_t *m = session_module("retouch", err);
   if(!m) return FALSE;
@@ -1910,15 +2131,25 @@ gboolean masks_spots_set(JsonArray *spots, char **err)
     const int layer = CLAMP(json_object_get_int_member_with_default(o, "layer", 0), 0, MASKS_FILL_LAYERS - 1);
     g_ptr_array_add(!g_strcmp0(mode, "fill") || !g_strcmp0(mode, "blur") ? fills[layer] : plain, o);
   }
+  g_autoptr(GHashTable) observed = NULL;
+  if(observed_form_ids)
+  {
+    observed = g_hash_table_new(g_direct_hash, g_direct_equal);
+    for(guint i = 0; i < json_array_get_length(observed_form_ids); i++)
+    {
+      const gint64 id = json_array_get_int_element(observed_form_ids, i);
+      if(id > 0 && id <= INT_MAX) g_hash_table_add(observed, GINT_TO_POINTER(id));
+    }
+  }
   gboolean ok = TRUE;
   // a photo with fill and blur spots only needs no heal instance of its own
   if(plain->len || _spots_group(m, _SPOTS_GROUP))
-    ok = _spots_write(m, plain, FALSE, 0, err);
+    ok = _spots_write(m, plain, FALSE, 0, observed, err);
   for(int l = 0; ok && l < MASKS_FILL_LAYERS; l++)
   {
     dt_iop_module_t *fm = fills[l]->len ? _fill_make(l, err) : masks_fill_instance(l);
     if(fills[l]->len && !fm) ok = FALSE;
-    else if(fm) ok = _spots_write(fm, fills[l], TRUE, l, err);
+    else if(fm) ok = _spots_write(fm, fills[l], TRUE, l, NULL, err);
   }
   g_ptr_array_free(plain, TRUE);
   for(int l = 0; l < MASKS_FILL_LAYERS; l++) g_ptr_array_free(fills[l], TRUE);
@@ -1939,103 +2170,16 @@ static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean f
     return FALSE;
   }
   const dt_masks_form_t *grp = m->blend_params ? dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id) : NULL;
-  const float pw = _s.pipe.processed_width;
-  const float imin = MIN(_s.pipe.iwidth, _s.pipe.iheight);
   for(const GList *l = grp && (grp->type & DT_MASKS_GROUP) ? grp->points : NULL; l; l = g_list_next(l))
   {
     const dt_masks_point_group_t *gp = l->data;
     const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, gp->formid);
     if(!f || !f->points || !(f->type & (DT_MASKS_CIRCLE | DT_MASKS_BRUSH))) continue;
-    // darktable's own spots too, those masks_spots_set() would remake
     gboolean ours = FALSE;
     const int k = _rt_index(m, count, f->formid, fill, &ours, err);
     if(*err) return FALSE;
     if(k < 0 || !ours) continue;
-    double algo = 0;
-    gchar field[64];
-    g_snprintf(field, sizeof(field), "rt_forms[%d].algorithm", k);
-    if(!session_read_field(m, field, FALSE, &algo, err)) return FALSE;
-    float x, y, len, ang;
-    json_builder_begin_object(b);
-    json_builder_set_member_name(b, "mode");
-    json_builder_add_string_value(b, algo == _RT_CLONE ? "clone" : algo == _RT_BLUR ? "blur"
-                                                         : algo == _RT_FILL ? "fill" : "heal");
-    masks_add_num(b, "opacity", gp->opacity);
-    if(!fill)
-    {
-      _to_shown(f->source[0], f->source[1], &x, &y);
-      masks_add_num(b, "sx", x);
-      masks_add_num(b, "sy", y);
-    }
-    else
-    {
-      json_builder_set_member_name(b, "layer");
-      json_builder_add_int_value(b, layer);
-      static const char *const names[] = { "blur_type", "blur_radius", "fill_mode", "fill_brightness" };
-      for(int i = 0; i < 4; i++)
-      {
-        double v = 0;
-        if((algo == _RT_BLUR) != (i < 2)) continue;
-        g_snprintf(field, sizeof(field), "rt_forms[%d].%s", k, names[i]);
-        if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
-        // the enums as whole numbers, as the client takes them
-        if(i == 0 || i == 2)
-        {
-          json_builder_set_member_name(b, names[i]);
-          json_builder_add_int_value(b, (gint64)v);
-        }
-        else
-          masks_add_num(b, names[i], v);
-      }
-      if(algo == _RT_FILL)
-      {
-        json_builder_set_member_name(b, "fill_color");
-        json_builder_begin_array(b);
-        for(int c = 0; c < 3; c++)
-        {
-          double v = 0;
-          g_snprintf(field, sizeof(field), "rt_forms[%d].fill_color[%d]", k, c);
-          if(!session_read_field(m, field, FALSE, &v, err)) return FALSE;
-          json_builder_add_double_value(b, v);
-        }
-        json_builder_end_array(b);
-      }
-    }
-    if(f->type & DT_MASKS_CIRCLE)
-    {
-      const dt_masks_point_circle_t *c = f->points->data;
-      const float r = c->radius + c->border;
-      _to_shown(c->center[0], c->center[1], &x, &y);
-      json_builder_set_member_name(b, "type");
-      json_builder_add_string_value(b, "circle");
-      masks_add_num(b, "x", x);
-      masks_add_num(b, "y", y);
-      _to_shown_vec(c->center[0], c->center[1], r * imin, 0.0f, &len, &ang);
-      masks_add_num(b, "r", len / pw);
-      masks_add_num(b, "feather", c->border / fmaxf(r, 1e-6f));
-    }
-    else if(f->type & DT_MASKS_BRUSH)
-    {
-      const dt_masks_point_brush_t *p0 = f->points->data;
-      json_builder_set_member_name(b, "type");
-      json_builder_add_string_value(b, "brush");
-      _to_shown_vec(p0->corner[0], p0->corner[1], p0->border[0] * imin, 0.0f, &len, &ang);
-      masks_add_num(b, "size", 2.0f * len / pw);
-      masks_add_num(b, "feather", 1.0f - p0->hardness);
-      json_builder_set_member_name(b, "points");
-      json_builder_begin_array(b);
-      for(const GList *q = f->points; q; q = g_list_next(q))
-      {
-        const dt_masks_point_brush_t *pt = q->data;
-        _to_shown(pt->corner[0], pt->corner[1], &x, &y);
-        json_builder_begin_array(b);
-        json_builder_add_double_value(b, x);
-        json_builder_add_double_value(b, y);
-        json_builder_end_array(b);
-      }
-      json_builder_end_array(b);
-    }
-    json_builder_end_object(b);
+    if(!_spot_json(b, m, f, gp, k, fill, layer, err)) return FALSE;
   }
   return TRUE;
 }
@@ -3825,6 +3969,10 @@ static dt_dev_pixelpipe_iop_t *_stage_piece(const _stage_t stage, const dt_iop_m
     {
       if(pc->module->iop_order >= negadoctor->iop_order) break;
     }
+    else if(stage == _STAGE_RGB_INPUT || stage == _STAGE_LAB_INPUT)
+    {
+      if(pc->module == anchor) break;
+    }
     else if(stage == _STAGE_COLORMAPPING || stage == _STAGE_TEMPERATURE || stage == _STAGE_CHECKER_INPUT
             || stage == _STAGE_RETOUCH_IN || stage == _STAGE_HSL_IN)
     {
@@ -3904,9 +4052,11 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   dt_iop_module_t *reader = NULL;
   _stage_piece(eff_stage, anchor, placement, ashift, negadoctor, &reader);
   dt_iop_module_t *last = _s.dev.history_last_module;
-  // Upright and both retouch pickers map coordinates into the producer's
+  // Upright, analysis of module inputs, and both retouch pickers use a producer's
   // region, which can start away from the origin after a crop.
-  const gboolean allow_offset = stage == _STAGE_ASHIFT || stage == _STAGE_RETOUCH || stage == _STAGE_RETOUCH_IN;
+  const gboolean allow_offset = stage == _STAGE_ASHIFT || stage == _STAGE_RETOUCH
+                                || stage == _STAGE_RETOUCH_IN || stage == _STAGE_RGB_INPUT
+                                || stage == _STAGE_LAB_INPUT;
   // a render served from the cache leaves pieces made since (a new
   // instance remakes them all) with no region and their output uncached,
   // and the others with the region of the last render that ran them, such
@@ -3973,10 +4123,10 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // read that way. the conversion is kept until the next one
   static float *converted = NULL;
   static dt_iop_buffer_dsc_t converted_dsc;
-  if(stage == _STAGE_COLORMAPPING)
+  if(stage == _STAGE_COLORMAPPING || stage == _STAGE_LAB_INPUT)
   {
-    // colormapping.c works on Lab (default_colorspace), which the pipe
-    // converts its input to; read it as that
+    // Keep Lab inputs as the producer handed them on. If the producer was
+    // in RGB, convert it to Lab as the pixelpipe does for these modules.
     if(dsc->cst == IOP_CS_RGB)
     {
       if(converted) dt_free_align(converted);
@@ -3987,8 +4137,14 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
         return FALSE;
       }
       dt_iop_colorspace_type_t cst = IOP_CS_RGB;
-      dt_ioppr_transform_image_colorspace(piece->module, data, converted, roi.width, roi.height, IOP_CS_RGB,
-                                          IOP_CS_LAB, &cst, dt_ioppr_get_pipe_work_profile_info(&_s.ppipe));
+      dt_ioppr_transform_image_colorspace(stage == _STAGE_LAB_INPUT ? anchor : piece->module,
+                                          data, converted, roi.width, roi.height, IOP_CS_RGB, IOP_CS_LAB,
+                                          &cst, dt_ioppr_get_pipe_work_profile_info(&_s.ppipe));
+      if(stage == _STAGE_LAB_INPUT && cst != IOP_CS_LAB)
+      {
+        *err = g_strdup("could not convert the module input to Lab");
+        return FALSE;
+      }
       converted_dsc = *dsc;
       converted_dsc.cst = IOP_CS_LAB;
       data = converted;
@@ -3996,7 +4152,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
     }
     if(dsc->cst != IOP_CS_LAB)
     {
-      *err = g_strdup("the image is not in Lab at color mapping's input");
+      *err = g_strdup_printf("the image is not in Lab at %s input", anchor->op);
       return FALSE;
     }
     w->data = data;
@@ -4032,6 +4188,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // ahead of colorin there is no working profile, nor need of one: line
   // detection reads the camera's RGB as it is
   if(stage != _STAGE_ASHIFT && stage != _STAGE_CHECKER_INPUT && stage != _STAGE_CHECKER_OUTPUT
+     && stage != _STAGE_RGB_INPUT
      && !dt_develop_blendif_init_masking_profile(piece, &w->profile, DEVELOP_BLEND_CS_RGB_SCENE))
   {
     *err = g_strdup("no masking profile");
@@ -4316,13 +4473,132 @@ gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage
   return TRUE;
 }
 
+// Use the picker box in the final image and map it to the module input, as
+// dt_color_picker_backtransform_box() and dt_color_picker_box() do.
+static gboolean _picker_box(const _working_t *w, const dt_iop_module_t *module,
+                              const float area[4], int box[4])
+{
+  const float left = area[0] * w->pw;
+  const float top = area[1] * w->ph;
+  const float right = area[2] * w->pw;
+  const float bottom = area[3] * w->ph;
+  DT_ALIGNED_ARRAY float corners[8] = { left, top, right, bottom, right, top, left, bottom };
+  if(!dt_dev_distort_backtransform_plus(&_s.dev, &_s.ppipe, 0, DT_DEV_TRANSFORM_DIR_ALL, corners, 4))
+    return FALSE;
+  for(int i = 0; i < 8; i += 2)
+  {
+    corners[i] = CLAMP(corners[i], 0.f, (float)_s.ppipe.iwidth);
+    corners[i + 1] = CLAMP(corners[i + 1], 0.f, (float)_s.ppipe.iheight);
+  }
+  if(!dt_dev_distort_transform_plus(&_s.dev, &_s.ppipe, module->iop_order,
+                                    DT_DEV_TRANSFORM_DIR_BACK_EXCL, corners, 4))
+    return FALSE;
+
+  const int extent[2] = { w->roi.width, w->roi.height };
+  const int origin[2] = { w->roi.x, w->roi.y };
+  for(int axis = 0; axis < 2; axis++)
+  {
+    // Order the coordinates along each axis, then average the two at each edge.
+    float values[4];
+    for(int i = 0; i < 4; i++)
+    {
+      const float value = corners[2 * i + axis];
+      if(!isfinite(value)) return FALSE;
+      int j = i;
+      for(; j > 0 && values[j - 1] > value; j--) values[j] = values[j - 1];
+      values[j] = value;
+    }
+    const float start = .5f * (values[0] + values[1]) * w->roi.scale - origin[axis];
+    const float end = .5f * (values[2] + values[3]) * w->roi.scale - origin[axis];
+    if(start >= extent[axis] || end < 0.f) return FALSE;
+    box[axis] = CLAMP((int)start, 0, extent[axis] - 1);
+    box[axis + 2] = CLAMP((int)end, box[axis] + 1, extent[axis]);
+  }
+  return TRUE;
+}
+
+static gboolean _default_picker_box(const _working_t *w, const dt_iop_module_t *module, int box[4])
+{
+  const float area[4] = { .02f, .02f, .98f, .98f };
+  return _picker_box(w, module, area, box);
+}
+
+gboolean masks_exposure_pick(dt_iop_module_t *target, const float area[4], float lightness, JsonBuilder *b, char **err)
+{
+  gboolean (*pick)(dt_iop_module_t *, const float *, const dt_iop_order_iccprofile_info_t *, float, float *) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_exposure_pick", (gpointer *)&pick))
+  {
+    *err = g_strdup("exposure picker is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("exposure picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats stats;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, stats, w.dsc->cst, IOP_CS_NONE, NULL);
+  float values[4];
+  if(!pick(target, stats[DT_PICK_MEAN], dt_ioppr_get_pipe_input_profile_info(&_s.ppipe), lightness, values))
+  {
+    *err = g_strdup("exposure could not calculate area mapping");
+    return FALSE;
+  }
+  const char *names[] = { "input_lightness", "output_lightness", "exposure", "black" };
+  for(int i = 0; i < 4; i++)
+  {
+    if(isfinite(values[i])) masks_add_num(b, names[i], values[i]);
+    else
+    {
+      json_builder_set_member_name(b, names[i]);
+      json_builder_add_null_value(b);
+    }
+  }
+  return TRUE;
+}
+
+gboolean masks_exposure_info(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  float (*bias)(dt_iop_module_t *) = NULL;
+  float (*computed)(dt_iop_module_t *, dt_dev_pixelpipe_iop_t *) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_exposure_highlight_bias", (gpointer *)&bias)
+     || !g_module_symbol(target->so->module, "immage_exposure_computed", (gpointer *)&computed))
+  {
+    *err = g_strdup("exposure diagnostics are unavailable");
+    return FALSE;
+  }
+  masks_add_num(b, "highlight_bias", bias(target));
+  double mode;
+  if(!session_read_field(target, "mode", FALSE, &mode, err)) return FALSE;
+  float ev = NAN;
+  if(target->enabled && mode == 1)
+  {
+    _working_t w;
+    if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+    dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+    if(piece) ev = computed(target, piece);
+  }
+  if(isfinite(ev)) masks_add_num(b, "computed_ec", ev);
+  else
+  {
+    json_builder_set_member_name(b, "computed_ec");
+    json_builder_add_null_value(b);
+  }
+  return TRUE;
+}
+
 // AgX's "auto tune levels" (agx.c, _apply_auto_tune_exposure): its input
 // over darktable's default picker box, 2% in from each edge (lib.c,
 // dt_lib_colorpicker_reset_box_area), denoised as its picker asks, and
 // the darkest and brightest channel as black and white relative exposure
-gboolean masks_agx_auto(JsonBuilder *b, char **err)
+gboolean masks_agx_auto(dt_iop_module_t *target, const float area[4], gboolean pivot, JsonBuilder *b, char **err)
 {
-  dt_iop_module_t *agx = session_module("agx", err);
+  dt_iop_module_t *agx = target ? target : session_module("agx", err);
   if(!agx) return FALSE;
   if(!agx->enabled)
   {
@@ -4332,17 +4608,1343 @@ gboolean masks_agx_auto(JsonBuilder *b, char **err)
   double scaling = 0.0;
   if(!session_read_field(agx, "dynamic_range_scaling", FALSE, &scaling, err)) return FALSE;
   _working_t w;
-  if(!_working_at(&w, _STAGE_TONEMAPPER, err)) return FALSE;
-  const int box[4] = { (int)(0.02f * w.roi.width), (int)(0.02f * w.roi.height),
+  if(target ? !_working_at_module(&w, _STAGE_RGB_INPUT, target, err)
+            : !_working_at(&w, _STAGE_TONEMAPPER, err)) return FALSE;
+  int box[4] = { (int)(0.02f * w.roi.width), (int)(0.02f * w.roi.height),
                        (int)(0.98f * w.roi.width), (int)(0.98f * w.roi.height) };
+  if(target && !(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
+  {
+    *err = g_strdup("AgX auto tune area is outside the module input");
+    return FALSE;
+  }
   lib_colorpicker_stats pick;
   dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  if(pivot)
+  {
+    gboolean (*pick_pivot)(const dt_iop_module_t *, dt_aligned_pixel_t,
+                           const dt_iop_order_iccprofile_info_t *, float *, float *) = NULL;
+    const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+    float x, y;
+    if(!agx->so->module || !g_module_symbol(agx->so->module, "immage_agx_pick_pivot", (gpointer *)&pick_pivot)
+       || !pick_pivot(agx, pick[DT_PICK_MEAN], profile, &x, &y))
+    {
+      *err = g_strdup("AgX could not calculate the pivot");
+      return FALSE;
+    }
+    masks_add_num(b, "pivot_x", x);
+    masks_add_num(b, "pivot_y", y);
+  }
   const float black = fminf(pick[DT_PICK_MIN][0], fminf(pick[DT_PICK_MIN][1], pick[DT_PICK_MIN][2]));
   const float white = fmaxf(pick[DT_PICK_MAX][0], fmaxf(pick[DT_PICK_MAX][1], pick[DT_PICK_MAX][2]));
   // agx.c's _epsilon
   const float eps = 1e-6f;
   masks_add_num(b, "black_ev", CLAMPF(log2f(fmaxf(eps, black) / 0.18f) * (1.f + scaling), -20.f, -0.1f));
   masks_add_num(b, "white_ev", CLAMPF(log2f(fmaxf(eps, white) / 0.18f) * (1.f + scaling), 0.1f, 20.f));
+  return TRUE;
+}
+
+gboolean masks_filmic_pick(dt_iop_module_t *target, const float area[4], int mode, JsonBuilder *b, char **err)
+{
+  void (*pick_levels)(const dt_iop_module_t *, const float *, const float *, const float *,
+                      const dt_iop_order_iccprofile_info_t *, int, float *) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_filmic_pick", (gpointer *)&pick_levels))
+  {
+    *err = g_strdup("Filmic picker unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
+  {
+    *err = g_strdup("Filmic picker area is outside module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  float values[4];
+  pick_levels(target, pick[DT_PICK_MEAN], pick[DT_PICK_MIN], pick[DT_PICK_MAX], profile, mode, values);
+  const char *paths[] = { "grey_point_source", "black_point_source", "white_point_source", "output_power" };
+  for(int k = 0; k < 4; k++) masks_add_num(b, paths[k], values[k]);
+  return TRUE;
+}
+
+// RGB levels uses the pinned module's input and its active channel, matching
+// rgblevels.c _auto_levels and color_picker_apply.
+gboolean masks_rgblevels_pick(dt_iop_module_t *target, const float area[4], int channel, int mode,
+                              JsonBuilder *b, char **err)
+{
+  typedef struct { int autoscale; dt_iop_rgb_norms_t preserve_colors; float levels[3][3]; } params_t;
+  if(!target->enabled || target->params_size != sizeof(params_t))
+  {
+    *err = g_strdup("RGB levels unavailable");
+    return FALSE;
+  }
+  const params_t *p = target->params;
+  channel = p->autoscale ? channel : 0;
+  float levels[3];
+  memcpy(levels, p->levels[channel], sizeof(levels));
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4] = { 0, 0, w.roi.width, w.roi.height };
+  float point_area[4];
+  if(area && mode)
+  {
+    const float x = MIN(0.99999994f, .5f * (area[0] + area[2]));
+    const float y = MIN(0.99999994f, .5f * (area[1] + area[3]));
+    point_area[0] = point_area[2] = x;
+    point_area[1] = point_area[3] = y;
+    area = point_area;
+  }
+  if(area && !_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("RGB levels picker area is outside module input");
+    return FALSE;
+  }
+  if(mode == 0)
+  {
+    // The pinned region scan includes both endpoints. A collapsed region
+    // falls back to the full input, just as _get_selected_area does.
+    if(area)
+    {
+      box[2] = MIN(box[2], w.roi.width - 1);
+      box[3] = MIN(box[3], w.roi.height - 1);
+      if(box[2] <= box[0] || box[3] <= box[1])
+      {
+        box[0] = box[1] = 0;
+        box[2] = w.roi.width - 1;
+        box[3] = w.roi.height - 1;
+      }
+      box[2]++;
+      box[3]++;
+    }
+    const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+    float min = FLT_MAX, max = -FLT_MAX;
+    const float *data = w.data;
+    for(int y = box[1]; y < box[3]; y++)
+      for(int x = box[0]; x < box[2]; x++)
+      {
+        const float *pixel = data + 4 * ((size_t)y * w.roi.width + x);
+        const int count = !p->autoscale && p->preserve_colors == DT_RGB_NORM_NONE ? 3 : 1;
+        for(int c = 0; c < count; c++)
+        {
+          const float v = p->autoscale ? pixel[channel]
+            : p->preserve_colors == DT_RGB_NORM_NONE ? pixel[c]
+            : dt_rgb_norm(pixel, p->preserve_colors, profile);
+          if(v >= 0.f) { min = fminf(min, v); max = fmaxf(max, v); }
+        }
+      }
+    levels[0] = CLAMP(min, 0.f, 1.f);
+    levels[2] = CLAMP(max, 0.f, 1.f);
+    levels[1] = (levels[0] + levels[2]) / 2.f;
+  }
+  else
+  {
+    lib_colorpicker_stats pick;
+    const int x = (box[0] + box[2] - 1) / 2, y = (box[1] + box[3] - 1) / 2;
+    const int point[4] = { x, y, x + 1, y + 1 };
+    dt_color_picker_helper(w.dsc, w.data, &w.roi, point, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+    const float v = pick[DT_PICK_MEAN][0];
+    if(mode == 1) levels[0] = v > levels[1] ? levels[1] - FLT_EPSILON : v;
+    else if(mode == 2 && v >= levels[0] && v <= levels[2]) levels[1] = v;
+    else if(mode == 3) levels[2] = v < levels[1] ? levels[1] + FLT_EPSILON : v;
+  }
+  for(int k = 0; k < 3; k++)
+  {
+    char path[32];
+    g_snprintf(path, sizeof(path), "levels[%d][%d]", channel, k);
+    masks_add_num(b, path, levels[k]);
+  }
+  return TRUE;
+}
+
+gboolean masks_toneequal_auto(dt_iop_module_t *target, gboolean contrast, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto adjustment needs an enabled tone equalizer");
+    return FALSE;
+  }
+  gboolean (*adjust)(const dt_dev_pixelpipe_iop_t *, const float *, const dt_iop_roi_t *, gboolean, float *) = NULL;
+  if(!target->so->module || !g_module_symbol(target->so->module, "immage_toneequal_auto", (gpointer *)&adjust))
+  {
+    *err = g_strdup("tone equalizer auto adjustment is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  // The RGB input stage invalidates the producer and downstream outputs, so
+  // the target filter settings and input ROI were computed for this preview.
+  const dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  float value;
+  if(!piece || memcmp(&piece->processed_roi_in, &w.roi, sizeof(w.roi))
+     || !adjust(piece, w.data, &w.roi, contrast, &value))
+  {
+    *err = g_strdup("tone equalizer could not calculate the auto adjustment");
+    return FALSE;
+  }
+  masks_add_num(b, "value", value);
+  return TRUE;
+}
+
+gboolean masks_toneequal_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  gboolean (*read_bins)(const dt_dev_pixelpipe_iop_t *, const float *, const dt_iop_roi_t *, int *, size_t) = NULL;
+  if(!target->enabled || !target->so->module
+     || !g_module_symbol(target->so->module, "immage_toneequal_histogram", (gpointer *)&read_bins))
+  {
+    *err = g_strdup("tone equalizer histogram is unavailable");
+    return FALSE;
+  }
+
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  int bins[256];
+  if(!piece || memcmp(&piece->processed_roi_in, &w.roi, sizeof(w.roi))
+     || !read_bins(piece, w.data, &w.roi, bins, G_N_ELEMENTS(bins)))
+  {
+    *err = g_strdup("tone equalizer could not calculate the histogram");
+    return FALSE;
+  }
+
+  json_builder_set_member_name(b, "bins");
+  json_builder_begin_array(b);
+  for(size_t i = 0; i < G_N_ELEMENTS(bins); i++) json_builder_add_int_value(b, bins[i]);
+  json_builder_end_array(b);
+  return TRUE;
+}
+
+gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, const float area[4],
+                                 JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto tune needs an enabled input profile correction");
+    return FALSE;
+  }
+  double mode, security;
+  if(!session_read_field(target, "mode", FALSE, &mode, err)
+     || !session_read_field(target, "security_factor", FALSE, &security, err))
+    return FALSE;
+  // PROFILEGAMMA_LOG is the only mode with the logarithmic Auto tune control.
+  if(mode != 0.0)
+  {
+    *err = g_strdup("input profile auto tune needs logarithmic mode");
+    return FALSE;
+  }
+
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!(area ? _picker_box(&w, target, area, box) : _default_picker_box(&w, target, box)))
+  {
+    *err = g_strdup("input profile picker area is outside the module input");
+    return FALSE;
+  }
+
+  // profile_gamma.c uses the maximum channel of each RGB statistic, without
+  // denoising. Individual black and white picks use the existing middle gray,
+  // and the white pick uses the existing black exposure.
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const gboolean pick_gray = !field || !strcmp(field, "grey_point");
+  const gboolean pick_black = !field || !strcmp(field, "shadows_range");
+  const gboolean pick_white = !field || !strcmp(field, "dynamic_range");
+  double gray = 100.f * max3f(pick[DT_PICK_MEAN]);
+  if(!pick_gray && !session_read_field(target, "grey_point", FALSE, &gray, err)) return FALSE;
+  if(!isfinite(gray) || gray <= 0.0)
+  {
+    *err = g_strdup("input profile picker needs a valid middle gray");
+    return FALSE;
+  }
+  if(field && pick_gray)
+  {
+    masks_add_num(b, "value", gray);
+    return TRUE;
+  }
+
+  const float noise = powf(2.f, -16.f);
+  const float safety = 1.f + (float)security / 100.f;
+  const float black = max3f(pick[DT_PICK_MIN]);
+  const float white = max3f(pick[DT_PICK_MAX]);
+  double shadows = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  if(!pick_black && !session_read_field(target, "shadows_range", FALSE, &shadows, err)) return FALSE;
+  const float dynamic_range = Log2Thres(white / ((float)gray / 100.f), noise) * safety - (float)shadows;
+  if(!isfinite(shadows) || (pick_black && !isfinite(black))
+     || (pick_white && (!isfinite(white) || !isfinite(dynamic_range))))
+  {
+    *err = g_strdup("input profile picker could not calculate the exposure range");
+    return FALSE;
+  }
+  if(field) masks_add_num(b, "value", pick_black ? shadows : dynamic_range);
+  else
+  {
+    masks_add_num(b, "grey_point", gray);
+    masks_add_num(b, "shadows_range", shadows);
+    masks_add_num(b, "dynamic_range", dynamic_range);
+  }
+  return TRUE;
+}
+
+gboolean masks_colorbalance_pick(dt_iop_module_t *target, const float area[4], const char *field,
+                                 gboolean sample_hue, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs enabled color balance rgb");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color balance picker area is outside the module input");
+    return FALSE;
+  }
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("no working profile for color balance picker");
+    return FALSE;
+  }
+
+  const gboolean white = !strcmp(field, "white_fulcrum");
+  const gboolean gray = !strcmp(field, "grey_fulcrum");
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, ych = { 0 };
+  // Match colorbalancergb.c's pipe_RGB_to_Ych and color_picker_apply.
+  dt_ioppr_rgb_matrix_to_xyz(pick[white ? DT_PICK_MAX : DT_PICK_MEAN], xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  XYZ_to_Ych(xyz_d65, ych);
+  const float value = white ? log2f(ych[0]) : gray ? ych[0]
+                            : rad2degf(get_hue_angle_from_Ych(ych)) + 30.f + (sample_hue ? 0.f : 180.f);
+  const float chroma = ych[1] * ych[0];
+  if(!isfinite(value) || (!white && !gray && !isfinite(chroma)))
+  {
+    *err = g_strdup("color balance picker could not calculate the requested value");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "edit");
+  json_builder_begin_object(b);
+  if(white || gray) masks_add_num(b, field, value);
+  else
+  {
+    char *chroma_field = g_strdup(field);
+    chroma_field[strlen(field) - 1] = 'C';
+    masks_add_num(b, field, value - 360.f * floorf(value / 360.f));
+    masks_add_num(b, chroma_field, chroma);
+    g_free(chroma_field);
+  }
+  json_builder_end_object(b);
+  return TRUE;
+}
+
+gboolean masks_colorequal_pick(dt_iop_module_t *target, const float area[4], gboolean hue, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color equalizer");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color equalizer picker area is outside the module input");
+    return FALSE;
+  }
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("no working profile for color equalizer picker");
+    return FALSE;
+  }
+
+  lib_colorpicker_stats pick;
+  if(hue)
+  {
+    dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_JZCZHZ, profile);
+    json_builder_set_member_name(b, "hue");
+    // Both hue origins are sampled by darktable's JzCzhz picker. Use
+    // the narrower range so an area crossing the hue seam stays narrow.
+    if(pick[DT_PICK_MEAN][0] < 0.0001f || pick[DT_PICK_MEAN][1] < 0.0001f)
+    {
+      json_builder_add_null_value(b);
+      return TRUE;
+    }
+    const gboolean shifted = pick[DT_PICK_MAX][2] - pick[DT_PICK_MIN][2]
+                           > pick[DT_PICK_MAX][3] - pick[DT_PICK_MIN][3];
+    const int channel = shifted ? 3 : 2;
+    float positions[] = { pick[DT_PICK_MEAN][channel], pick[DT_PICK_MIN][channel], pick[DT_PICK_MAX][channel] };
+    for(size_t i = 0; i < G_N_ELEMENTS(positions); i++)
+    {
+      const float position = positions[i] + (shifted ? 0.5f : 0.0f) - 20.0f / 360.0f;
+      if(!isfinite(position))
+      {
+        json_builder_add_null_value(b);
+        return TRUE;
+      }
+      // _get_hueval in colorequal.c removes the graph's 20-degree origin.
+      positions[i] = position - floorf(position);
+    }
+    json_builder_begin_array(b);
+    for(size_t i = 0; i < G_N_ELEMENTS(positions); i++) json_builder_add_double_value(b, positions[i]);
+    json_builder_end_array(b);
+    return TRUE;
+  }
+
+  // colorequal.c uses the per-channel RGB maxima in the current pipe profile.
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, ych = { 0 };
+  dt_ioppr_rgb_matrix_to_xyz(pick[DT_PICK_MAX], xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  XYZ_to_Ych(xyz_d65, ych);
+  const float value = log2f(ych[0]);
+  if(!isfinite(value))
+  {
+    *err = g_strdup("white level picker could not calculate a luminance");
+    return FALSE;
+  }
+  masks_add_num(b, "value", value);
+  return TRUE;
+}
+
+gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled monochrome module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("monochrome picker area is outside the module input");
+    return FALSE;
+  }
+
+  // monochrome.c uses an area picker in Lab without denoising.
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  double a = pick[DT_PICK_MEAN][1];
+  double chroma_b = pick[DT_PICK_MEAN][2];
+  const float da = pick[DT_PICK_MAX][1] - pick[DT_PICK_MIN][1];
+  const float db = pick[DT_PICK_MAX][2] - pick[DT_PICK_MIN][2];
+  if(!isfinite(a) || !isfinite(chroma_b) || !isfinite(da) || !isfinite(db))
+  {
+    *err = g_strdup("monochrome picker could not measure the selected area");
+    return FALSE;
+  }
+  double size = CLAMP((da + db) / 128.0, .5, 3.0);
+  double old_a, old_b;
+  if(!session_read_field(target, "a", FALSE, &old_a, err)
+     || !session_read_field(target, "b", FALSE, &old_b, err))
+    return FALSE;
+  if(fabs(a - old_a) < .0001 && fabs(chroma_b - old_b) < .0001)
+  {
+    // The pinned picker keeps the previous filter when the center matches.
+    a = old_a;
+    chroma_b = old_b;
+    if(!session_read_field(target, "size", FALSE, &size, err)) return FALSE;
+  }
+  masks_add_num(b, "a", a);
+  masks_add_num(b, "b", chroma_b);
+  masks_add_num(b, "size", size);
+  return TRUE;
+}
+
+// --- Color harmonizer: RYB/UCS LUTs, hue picker, and auto-detect (matches colorharmonizer.c) ---
+#define _CH_LUT_SIZE 720
+static gboolean _ch_luts_ready = FALSE;
+static float _ch_ucs_to_ryb[_CH_LUT_SIZE];
+static float _ch_ryb_to_ucs[_CH_LUT_SIZE];
+
+static float _ch_hue_dist(float a, float b)
+{
+  float d = fabsf(a - b);
+  return d > 0.5f ? 1.0f - d : d;
+}
+
+static float _ch_hue_lerp(float a, float b, float t)
+{
+  float d = b - a;
+  if(d > 0.5f) d -= 1.0f;
+  else if(d < -0.5f) d += 1.0f;
+  float r = a + d * t;
+  r -= floorf(r);
+  return r;
+}
+
+static float _ch_find_max_chroma(float ucs_hue)
+{
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  const float H = ucs_hue * DT_2PI_F - M_PI_F;
+  float lo = 0.0f, hi = 2.0f;
+  for(int iter = 0; iter < 16; iter++)
+  {
+    const float mid = 0.5f * (lo + hi);
+    const dt_aligned_pixel_t jch = { 0.65f, mid, H, 0.0f };
+    dt_aligned_pixel_t srgb = { 0 };
+    dt_UCS_JCH_to_sRGB(jch, L_white, srgb);
+    if(srgb[0] >= 0.0f && srgb[0] <= 1.0f
+       && srgb[1] >= 0.0f && srgb[1] <= 1.0f
+       && srgb[2] >= 0.0f && srgb[2] <= 1.0f)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return lo;
+}
+
+static void _ch_build_luts(void)
+{
+  if(_ch_luts_ready) return;
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  for(int i = 0; i < _CH_LUT_SIZE; i++)
+  {
+    const float ucs_hue = (float)i / (float)_CH_LUT_SIZE;
+    const float H = ucs_hue * DT_2PI_F - M_PI_F;
+    const float C = _ch_find_max_chroma(ucs_hue) * 0.85f;
+    const dt_aligned_pixel_t jch = { 0.65f, C, H, 0.0f };
+    dt_aligned_pixel_t srgb = { 0 }, lin = { 0 }, hcv = { 0 };
+    dt_UCS_JCH_to_sRGB(jch, L_white, srgb);
+    for(int c = 0; c < 3; c++) srgb[c] = CLAMP(srgb[c], 0.0f, 1.0f);
+    dt_sRGB_to_linear_sRGB(srgb, lin);
+    dt_RGB_2_HCV(lin, hcv);
+    _ch_ucs_to_ryb[i] = dt_rgb_hue_to_ryb_hue(hcv[0]);
+  }
+  for(int j = 0; j < _CH_LUT_SIZE; j++)
+  {
+    const float target = (float)j / (float)_CH_LUT_SIZE;
+    float best_d = 2.0f;
+    int best_i = 0;
+    for(int i = 0; i < _CH_LUT_SIZE; i++)
+    {
+      const float d = _ch_hue_dist(_ch_ucs_to_ryb[i], target);
+      if(d < best_d) { best_d = d; best_i = i; }
+    }
+    _ch_ryb_to_ucs[j] = (float)best_i / (float)_CH_LUT_SIZE;
+  }
+  _ch_luts_ready = TRUE;
+}
+
+static float _ch_ucs_to_ryb_fast(float ucs_hue)
+{
+  _ch_build_luts();
+  ucs_hue -= floorf(ucs_hue);
+  const float f = ucs_hue * (float)_CH_LUT_SIZE;
+  const int i0 = ((int)floorf(f)) % _CH_LUT_SIZE;
+  const int i1 = (i0 + 1) % _CH_LUT_SIZE;
+  return _ch_hue_lerp(_ch_ucs_to_ryb[i0], _ch_ucs_to_ryb[i1], f - floorf(f));
+}
+
+static float _ch_ryb_to_ucs_fast(float ryb_hue)
+{
+  _ch_build_luts();
+  ryb_hue -= floorf(ryb_hue);
+  const float f = ryb_hue * (float)_CH_LUT_SIZE;
+  const int i0 = ((int)floorf(f)) % _CH_LUT_SIZE;
+  const int i1 = (i0 + 1) % _CH_LUT_SIZE;
+  return _ch_hue_lerp(_ch_ryb_to_ucs[i0], _ch_ryb_to_ucs[i1], f - floorf(f));
+}
+
+gboolean masks_colorharmonizer_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color harmonizer module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color harmonizer picker could not read the working profile");
+    return FALSE;
+  }
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color harmonizer picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t px_rgb = { fmaxf(pick[DT_PICK_MEAN][0], 0.0f),
+                                fmaxf(pick[DT_PICK_MEAN][1], 0.0f),
+                                fmaxf(pick[DT_PICK_MEAN][2], 0.0f), 0.0f };
+  dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, xyy = { 0 }, jch = { 0 };
+  dt_ioppr_rgb_matrix_to_xyz(px_rgb, xyz_d50, profile->matrix_in_transposed,
+                             profile->lut_in, profile->unbounded_coeffs_in,
+                             profile->lutsize, profile->nonlinearlut);
+  XYZ_D50_to_D65(xyz_d50, xyz_d65);
+  dt_D65_XYZ_to_xyY(xyz_d65, xyy);
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  xyY_to_dt_UCS_JCH(xyy, L_white, jch);
+  float hue = (jch[2] + M_PI_F) / DT_2PI_F;
+  if(!isfinite(hue))
+  {
+    *err = g_strdup("color harmonizer picker could not calculate a hue");
+    return FALSE;
+  }
+  hue -= floorf(hue);
+  masks_add_num(b, "hue", hue);
+  return TRUE;
+}
+
+gboolean masks_colorharmonizer_auto(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("auto-detect needs an enabled color harmonizer module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color harmonizer picker could not read the working profile");
+    return FALSE;
+  }
+  const float L_white = Y_to_dt_UCS_L_star(1.0f);
+  float histo[360] = { 0 };
+  const size_t npix = (size_t)w.roi.width * (size_t)w.roi.height;
+  for(size_t k = 0; k < npix; k++)
+  {
+    const float *px = w.data + k * 4;
+    dt_aligned_pixel_t rgb = { fmaxf(px[0], 0.0f), fmaxf(px[1], 0.0f), fmaxf(px[2], 0.0f), 0.0f };
+    dt_aligned_pixel_t xyz_d50 = { 0 }, xyz_d65 = { 0 }, xyy = { 0 }, jch = { 0 };
+    dt_ioppr_rgb_matrix_to_xyz(rgb, xyz_d50, profile->matrix_in_transposed,
+                               profile->lut_in, profile->unbounded_coeffs_in,
+                               profile->lutsize, profile->nonlinearlut);
+    XYZ_D50_to_D65(xyz_d50, xyz_d65);
+    dt_D65_XYZ_to_xyY(xyz_d65, xyy);
+    xyY_to_dt_UCS_JCH(xyy, L_white, jch);
+    if(isfinite(jch[1]) && isfinite(jch[2]) && jch[1] > 0.01f)
+    {
+      float h = (jch[2] + M_PI_F) / DT_2PI_F;
+      h -= floorf(h);
+      int bin = (int)floorf(h * 360.0f) % 360;
+      if(bin < 0) bin += 360;
+      histo[bin] += jch[1];
+    }
+  }
+  for(int pass = 0; pass < 3; pass++)
+  {
+    float tmp[360];
+    for(int i = 0; i < 360; i++)
+      tmp[i] = (histo[(i + 359) % 360] + histo[i] + histo[(i + 1) % 360]) / 3.0f;
+    memcpy(histo, tmp, sizeof(histo));
+  }
+  float total = 0.0f;
+  for(int i = 0; i < 360; i++) total += histo[i];
+  if(total <= 0.0f)
+  {
+    *err = g_strdup("color harmonizer auto-detect found no chromatic pixels");
+    return FALSE;
+  }
+  _ch_build_luts();
+  int best_rule = 3;
+  float best_anchor = 0.1f;
+  float best_score = -1.0f;
+  for(int r = 0; r < 9; r++)
+  {
+    for(int a = 0; a < 360; a++)
+    {
+      const float anchor = (float)a / 360.0f;
+      const int rotation = ((int)roundf(_ch_ucs_to_ryb_fast(anchor) * 360.0f)) % 360;
+      float node_angles[4] = { 0 };
+      int num_nodes = 0;
+      dt_color_harmony_get_sector_angles((dt_color_harmony_type_t)(r + 1), rotation, node_angles, &num_nodes);
+      if(num_nodes <= 0) continue;
+      float nodes[4];
+      for(int n = 0; n < num_nodes; n++) nodes[n] = _ch_ryb_to_ucs_fast(node_angles[n]);
+      const float sigma = 0.5f / (float)num_nodes;
+      const float inv_2s2 = 1.0f / (2.0f * sigma * sigma);
+      float weighted = 0.0f;
+      for(int bin = 0; bin < 360; bin++)
+      {
+        if(histo[bin] <= 0.0f) continue;
+        const float bh = ((float)bin + 0.5f) / 360.0f;
+        float max_w = 0.0f;
+        for(int n = 0; n < num_nodes; n++)
+        {
+          const float d = _ch_hue_dist(bh, nodes[n]);
+          const float wgt = expf(-d * d * inv_2s2);
+          if(wgt > max_w) max_w = wgt;
+        }
+        weighted += histo[bin] * max_w;
+      }
+      const float score = weighted / total;
+      if(score > best_score)
+      {
+        best_score = score;
+        best_rule = r;
+        best_anchor = anchor;
+      }
+    }
+  }
+  json_builder_set_member_name(b, "rule");
+  json_builder_add_int_value(b, best_rule);
+  masks_add_num(b, "anchor_hue", best_anchor);
+  return TRUE;
+}
+
+// --- Graduated density, Split-toning, Colorize: HSL color pickers (match IOPs) ---
+static gboolean _masks_rgb_hsl_pick(dt_iop_module_t *target, const char *label, const float area[4],
+                                    JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  float H = 0.0f, S = 0.0f, L = 0.0f;
+  rgb2hsl(pick[DT_PICK_MEAN], &H, &S, &L);
+  if(!isfinite(H) || !isfinite(S))
+  {
+    *err = g_strdup_printf("%s picker could not measure the selected point", label);
+    return FALSE;
+  }
+  masks_add_num(b, "hue", CLAMP(H, 0.0f, 1.0f));
+  masks_add_num(b, "saturation", CLAMP(S, 0.0f, 1.0f));
+  return TRUE;
+}
+
+gboolean masks_graduatednd_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _masks_rgb_hsl_pick(target, "graduated density", area, b, err);
+}
+
+gboolean masks_splittoning_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _masks_rgb_hsl_pick(target, "split-toning", area, b, err);
+}
+
+gboolean masks_colorize_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled colorize module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("colorize picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t XYZ = { 0.0f };
+  dt_aligned_pixel_t rgb = { 0.0f };
+  dt_Lab_to_XYZ(pick[DT_PICK_MEAN], XYZ);
+  dt_XYZ_to_sRGB(XYZ, rgb);
+  float H = 0.0f, S = 0.0f, L = 0.0f;
+  rgb2hsl(rgb, &H, &S, &L);
+  if(!isfinite(H) || !isfinite(S))
+  {
+    *err = g_strdup("colorize picker could not measure the selected point");
+    return FALSE;
+  }
+  masks_add_num(b, "hue", CLAMP(H, 0.0f, 1.0f));
+  masks_add_num(b, "saturation", CLAMP(S, 0.0f, 1.0f));
+  return TRUE;
+}
+
+static void _masks_add_vec3(JsonBuilder *b, const char *name, const float v[3])
+{
+  json_builder_set_member_name(b, name);
+  json_builder_begin_array(b);
+  for(int k = 0; k < 3; k++) json_builder_add_double_value(b, v[k]);
+  json_builder_end_array(b);
+}
+
+// borders.c / watermark.c: colors stored as sRGB [r, g, b] in 0..1,
+// sampled from the module's sRGB input (after colorout).
+static gboolean _srgb_input_pick(dt_iop_module_t *target, const float area[4], const char *label,
+                                 JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const float r = pick[DT_PICK_MEAN][0], g = pick[DT_PICK_MEAN][1], bl = pick[DT_PICK_MEAN][2];
+  if(!isfinite(r) || !isfinite(g) || !isfinite(bl))
+  {
+    *err = g_strdup_printf("%s picker could not measure the selected point", label);
+    return FALSE;
+  }
+  masks_add_num(b, "r", CLAMP(r, 0.0f, 1.0f));
+  masks_add_num(b, "g", CLAMP(g, 0.0f, 1.0f));
+  masks_add_num(b, "b", CLAMP(bl, 0.0f, 1.0f));
+  return TRUE;
+}
+
+gboolean masks_borders_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _srgb_input_pick(target, area, "framing", b, err);
+}
+
+gboolean masks_watermark_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _srgb_input_pick(target, area, "watermark", b, err);
+}
+
+// tonecurve.c picker_scale(): L in 0..100 -> 0..1, a/b in -128..128 -> 0..1.
+gboolean masks_tonecurve_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled tone curve module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("tone curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_NONE, NULL);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("tone curve picker could not measure the selected area");
+      return FALSE;
+    }
+    const float scaled[3] = {
+      CLAMP(in[0] / 100.0f, 0.0f, 1.0f),
+      CLAMP((in[1] + 128.0f) / 256.0f, 0.0f, 1.0f),
+      CLAMP((in[2] + 128.0f) / 256.0f, 0.0f, 1.0f),
+    };
+    _masks_add_vec3(b, names[s], scaled);
+  }
+  return TRUE;
+}
+
+// rgbcurve.c picker_scale(): scales RGB (independent) or luminance (linked)
+// and optionally compensates middle gray to match the curve graph axes.
+static void _rgbcurve_picker_scale(const float *in, float out[3], const int autoscale,
+                                  const gboolean compensate,
+                                  const dt_iop_order_iccprofile_info_t *work_profile)
+{
+  if(autoscale == 1)
+  {
+    for(int c = 0; c < 3; c++)
+      out[c] = (compensate && work_profile) ? dt_ioppr_compensate_middle_grey(in[c], work_profile) : in[c];
+  }
+  else
+  {
+    const float val = work_profile
+      ? dt_ioppr_get_rgb_matrix_luminance(in, work_profile->matrix_in, work_profile->lut_in,
+                                          work_profile->unbounded_coeffs_in, work_profile->lutsize,
+                                          work_profile->nonlinearlut)
+      : dt_camera_rgb_luminance(in);
+    out[0] = (compensate && work_profile) ? dt_ioppr_compensate_middle_grey(val, work_profile) : val;
+    out[1] = out[2] = 0.0f;
+  }
+  for(int c = 0; c < 3; c++) out[c] = CLAMP(out[c], 0.0f, 1.0f);
+}
+
+static gboolean _rgbcurve_sample(dt_iop_module_t *target, const float area[4],
+                                 int *out_autoscale, float scaled[3][3], char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled RGB curve module");
+    return FALSE;
+  }
+  double autoscale = 0.0, compensate = 0.0;
+  if(!session_read_field(target, "curve_autoscale", FALSE, &autoscale, err)
+     || !session_read_field(target, "compensate_middle_grey", FALSE, &compensate, err))
+    return FALSE;
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("RGB curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("RGB curve picker could not measure the selected area");
+      return FALSE;
+    }
+    _rgbcurve_picker_scale(in, scaled[s], (int)autoscale, compensate != 0.0, work_profile);
+  }
+  *out_autoscale = (int)autoscale;
+  return TRUE;
+}
+
+gboolean masks_rgbcurve_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  int autoscale = 0;
+  float scaled[3][3];
+  if(!_rgbcurve_sample(target, area, &autoscale, scaled, err)) return FALSE;
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++) _masks_add_vec3(b, names[s], scaled[s]);
+  return TRUE;
+}
+
+static void _rgbcurve_insert_node(float xs[20], float ys[20], int *count, const float x, const float y)
+{
+  int sel = *count;
+  for(int k = 0; k < *count; k++)
+  {
+    if(xs[k] > x) { sel = k; break; }
+  }
+  for(int i = *count; i > sel; i--)
+  {
+    xs[i] = xs[i - 1];
+    ys[i] = ys[i - 1];
+  }
+  xs[sel] = x;
+  ys[sel] = y;
+  (*count)++;
+}
+
+// rgbcurve.c color_picker_apply(): builds curve nodes on `channel` from the
+// sampled area (mode: 0 = flat, 1 = positive, -1 = negative).
+gboolean masks_rgbcurve_set_values(dt_iop_module_t *target, const float area[4], int channel, int mode,
+                                   JsonBuilder *b, char **err)
+{
+  if(channel < 0 || channel > 2 || mode < -1 || mode > 1)
+  {
+    *err = g_strdup("invalid RGB curve picker channel or mode");
+    return FALSE;
+  }
+  int autoscale = 0;
+  float scaled[3][3];
+  if(!_rgbcurve_sample(target, area, &autoscale, scaled, err)) return FALSE;
+  const int ch = autoscale == 1 ? channel : 0;
+
+  float xs[20] = { 0.0f, 1.0f };
+  float ys[20] = { 0.0f, 1.0f };
+  int count = 2;
+  const float inc = 0.05f * (float)mode;
+  _rgbcurve_insert_node(xs, ys, &count, scaled[0][ch], scaled[0][ch]);
+  _rgbcurve_insert_node(xs, ys, &count, CLAMP(scaled[1][ch] - inc, 0.0f, 1.0f),
+                        CLAMP(scaled[1][ch] + inc, 0.0f, 1.0f));
+  _rgbcurve_insert_node(xs, ys, &count, scaled[2][ch], scaled[2][ch]);
+  if(count == 5)
+  {
+    _rgbcurve_insert_node(xs, ys, &count,
+                          CLAMP(xs[1] - inc + (xs[3] - xs[1]) * 0.5f, 0.0f, 1.0f),
+                          CLAMP(ys[1] + inc + (ys[3] - ys[1]) * 0.5f, 0.0f, 1.0f));
+  }
+
+  // Keep (0, 0) and (1, 1) endpoints and strictly increasing x (matching
+  // DT_IOP_RGBCURVE_MIN_X_DISTANCE) so flat/saturated picks cannot stall spline fit.
+  const float min_dist = 0.0025f;
+  float out_x[20] = { 0.0f };
+  float out_y[20] = { 0.0f };
+  int out_count = 1;
+  for(int k = 1; k < count - 1; k++)
+  {
+    if(xs[k] - out_x[out_count - 1] > min_dist && 1.0f - xs[k] > min_dist)
+    {
+      out_x[out_count] = xs[k];
+      out_y[out_count] = ys[k];
+      out_count++;
+    }
+  }
+  out_x[out_count] = 1.0f;
+  out_y[out_count] = 1.0f;
+  out_count++;
+
+  char key[48];
+  g_snprintf(key, sizeof(key), "curve_num_nodes[%d]", ch);
+  json_builder_set_member_name(b, key);
+  json_builder_add_int_value(b, out_count);
+  g_snprintf(key, sizeof(key), "curve_type[%d]", ch);
+  json_builder_set_member_name(b, key);
+  json_builder_add_int_value(b, 2); // MONOTONE_HERMITE
+  for(int k = 0; k < out_count; k++)
+  {
+    g_snprintf(key, sizeof(key), "curve_nodes[%d][%d].x", ch, k);
+    masks_add_num(b, key, out_x[k]);
+    g_snprintf(key, sizeof(key), "curve_nodes[%d][%d].y", ch, k);
+    masks_add_num(b, key, out_y[k]);
+  }
+  return TRUE;
+}
+
+// colorzones.c: sample Lab input into LCh [L/100, C/(128*sqrt(2)), h] in 0..1.
+gboolean masks_colorzones_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color zones module");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color zones picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_LCH, NULL);
+  const float norm_c = 128.0f * (float)M_SQRT2;
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup("color zones picker could not measure the selected area");
+      return FALSE;
+    }
+    const float scaled[3] = {
+      CLAMP(in[0] / 100.0f, 0.0f, 1.0f),
+      CLAMP(in[1] / norm_c, 0.0f, 1.0f),
+      CLAMP(in[2], 0.0f, 1.0f),
+    };
+    _masks_add_vec3(b, names[s], scaled);
+  }
+  return TRUE;
+}
+
+// colorchecker.c and colorbalance.c color_picker_apply(): both modules take
+// Lab input, so the picker's minimum, mean and maximum are the Lab values at
+// the module input (self->picked_color_min, picked_color, picked_color_max).
+// Neither module scales them here: the patch choice and the CDL fits are the
+// caller's, from these values.
+static gboolean _lab_range_pick(dt_iop_module_t *target, const float area[4], const char *label,
+                                JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup_printf("picker needs an enabled %s module", label);
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_LAB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup_printf("%s picker area is outside the module input", label);
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, IOP_CS_LAB, IOP_CS_LAB, NULL);
+  const int stats[3] = { DT_PICK_MIN, DT_PICK_MEAN, DT_PICK_MAX };
+  const char *names[3] = { "min", "mean", "max" };
+  for(int s = 0; s < 3; s++)
+  {
+    const float *in = pick[stats[s]];
+    if(!isfinite(in[0]) || !isfinite(in[1]) || !isfinite(in[2]))
+    {
+      *err = g_strdup_printf("%s picker could not measure the selected area", label);
+      return FALSE;
+    }
+    _masks_add_vec3(b, names[s], in);
+  }
+  return TRUE;
+}
+
+gboolean masks_colorchecker_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _lab_range_pick(target, area, "color look up table", b, err);
+}
+
+gboolean masks_colorbalance_lgg_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  return _lab_range_pick(target, area, "color balance", b, err);
+}
+
+// satcurvergb.c color_picker_apply(): compute normalized perceptual saturation
+// using the module's current formula (JzAzBz or dt UCS) and work profile.
+gboolean masks_satcurvergb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled saturation curve module");
+    return FALSE;
+  }
+  gboolean (*pick_sat)(const dt_iop_module_t *, const dt_dev_pixelpipe_iop_t *,
+                       const dt_iop_order_iccprofile_info_t *,
+                       const float[4], const float[4], const float[4], float[3]) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_satcurvergb_pick", (gpointer *)&pick_sat)
+     || !pick_sat)
+  {
+    *err = g_strdup("saturation curve picker is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("saturation curve picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  for(int s = 0; s < 3; s++)
+  {
+    const int idx = s == 0 ? DT_PICK_MEAN : s == 1 ? DT_PICK_MIN : DT_PICK_MAX;
+    if(!isfinite(pick[idx][0]) || !isfinite(pick[idx][1]) || !isfinite(pick[idx][2]))
+    {
+      *err = g_strdup("saturation curve picker could not measure the selected area");
+      return FALSE;
+    }
+  }
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!work_profile) work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  float s_norm[3] = { 0.0f, 0.0f, 0.0f };
+  if(!pick_sat(target, piece, work_profile, pick[DT_PICK_MEAN], pick[DT_PICK_MIN], pick[DT_PICK_MAX], s_norm))
+  {
+    *err = g_strdup("saturation curve picker could not evaluate saturation");
+    return FALSE;
+  }
+  const float mean = CLAMP(s_norm[0], 0.0f, 1.0f);
+  const float s1 = CLAMP(s_norm[1], 0.0f, 1.0f);
+  const float s2 = CLAMP(s_norm[2], 0.0f, 1.0f);
+  masks_add_num(b, "mean", mean);
+  masks_add_num(b, "min", fminf(s1, s2));
+  masks_add_num(b, "max", fmaxf(s1, s2));
+  return TRUE;
+}
+
+gboolean masks_satcurvergb_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  gboolean (*read_bins)(const dt_iop_module_t *, const dt_dev_pixelpipe_iop_t *,
+                        const dt_iop_order_iccprofile_info_t *,
+                        const float *, const dt_iop_roi_t *, int *, size_t) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_satcurvergb_histogram", (gpointer *)&read_bins)
+     || !read_bins)
+  {
+    *err = g_strdup("saturation curve histogram is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!work_profile) work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  int bins[256];
+  if(!read_bins(target, piece, work_profile, w.data, &w.roi, bins, G_N_ELEMENTS(bins)))
+  {
+    *err = g_strdup("saturation curve could not calculate the histogram");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "bins");
+  json_builder_begin_array(b);
+  for(size_t i = 0; i < G_N_ELEMENTS(bins); i++) json_builder_add_int_value(b, bins[i]);
+  json_builder_end_array(b);
+  return TRUE;
+}
+
+gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
+                                  float a, float b_val, float c, float d, JsonBuilder *b, char **err)
+{
+  dt_dev_pixelpipe_t *pipe = &_s.pipe;
+  if(!pipe || pipe->processed_width <= 0 || pipe->processed_height <= 0)
+  {
+    *err = g_strdup("pipe is not ready for graduated density geometry");
+    return FALSE;
+  }
+  dt_dev_pixelpipe_iop_t *piece = NULL;
+  for(GList *n = pipe->nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *p = n->data;
+    if(p && p->module == target) { piece = p; break; }
+  }
+  const float wp = piece && piece->buf_out.width > 0 ? (float)piece->buf_out.width : (float)pipe->processed_width;
+  const float hp = piece && piece->buf_out.height > 0 ? (float)piece->buf_out.height : (float)pipe->processed_height;
+  const float wd = (float)pipe->processed_width;
+  const float ht = (float)pipe->processed_height;
+
+  if(to_grad)
+  {
+    // (a, b_val) = (xa, ya), (c, d) = (xb, yb) in normalized shown-image [0..1]
+    float pts[4] = { a * wd, b_val * ht, c * wd, d * ht };
+    if(piece)
+      dt_dev_distort_backtransform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+    const float ua = pts[0] / wp, va = pts[1] / hp;
+    const float ub = pts[2] / wp, vb = pts[3] / hp;
+    const float v = atan2f(vb - va, ub - ua);
+    float rotation = rad2degf(-v);
+    if(rotation > 180.0f) rotation -= 360.0f;
+    if(rotation < -180.0f) rotation += 360.0f;
+    const float offset = 50.0f * (-2.0f * sinf(v) * ua + sinf(v) - cosf(v) + 1.0f + 2.0f * cosf(v) * va);
+    masks_add_num(b, "rotation", rotation);
+    masks_add_num(b, "offset", offset);
+    return TRUE;
+  }
+
+  // from_grad: a = rotation (deg), b_val = offset
+  const float rotation = a;
+  const float offset = b_val;
+  const float v = deg2radf(-rotation);
+  const float sinv = sinf(v);
+  const float cosv = cosf(v);
+  float xx1 = 0.0f, yy1 = 0.0f, xx2 = 0.0f, yy2 = 0.0f;
+  if(fabsf(sinv) < 1e-5f)
+  {
+    if(cosv > 0.0f)
+    {
+      yy1 = yy2 = hp * offset / 100.0f;
+      xx1 = 0.1f * wp; xx2 = 0.9f * wp;
+    }
+    else
+    {
+      yy1 = yy2 = hp * (1.0f - offset / 100.0f);
+      xx1 = 0.9f * wp; xx2 = 0.1f * wp;
+    }
+  }
+  else if(fabsf(cosv) < 1e-5f)
+  {
+    if(sinv < 0.0f)
+    {
+      xx1 = xx2 = wp * offset / 100.0f;
+      yy1 = 0.9f * hp; yy2 = 0.1f * hp;
+    }
+    else
+    {
+      xx1 = xx2 = wp * (1.0f - offset / 100.0f);
+      yy1 = 0.1f * hp; yy2 = 0.9f * hp;
+    }
+  }
+  else
+  {
+    // Intersect line with y = 0 and y = hp, then clip to [0, wp] x [0, hp]
+    xx1 = (sinv - cosv + 1.0f - offset / 50.0f) * wp * 0.5f / sinv;
+    yy1 = 0.0f;
+    xx2 = (sinv + cosv + 1.0f - offset / 50.0f) * wp * 0.5f / sinv;
+    yy2 = hp;
+    // Clip to x in [0, wp]
+    if(xx1 < 0.0f || xx1 > wp)
+    {
+      const float cx = xx1 < 0.0f ? 0.0f : wp;
+      const float t = (cx - xx1) / (xx2 - xx1);
+      if(isfinite(t)) { xx1 = cx; yy1 = yy1 + t * (yy2 - yy1); }
+    }
+    if(xx2 < 0.0f || xx2 > wp)
+    {
+      const float cx = xx2 < 0.0f ? 0.0f : wp;
+      const float t = (cx - xx1) / (xx2 - xx1);
+      if(isfinite(t)) { xx2 = cx; yy2 = yy1 + t * (yy2 - yy1); }
+    }
+    const float dx = xx2 - xx1, dy = yy2 - yy1;
+    xx1 += dx * 0.1f; yy1 += dy * 0.1f;
+    xx2 -= dx * 0.1f; yy2 -= dy * 0.1f;
+    const gboolean want_ltr = (rotation > -90.0f && rotation < 90.0f);
+    if((want_ltr && xx1 > xx2) || (!want_ltr && xx1 < xx2))
+    {
+      float tx = xx1, ty = yy1;
+      xx1 = xx2; yy1 = yy2;
+      xx2 = tx; yy2 = ty;
+    }
+  }
+  float pts[4] = { xx1, yy1, xx2, yy2 };
+  if(piece)
+    dt_dev_distort_transform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+  masks_add_num(b, "xa", pts[0] / wd);
+  masks_add_num(b, "ya", pts[1] / ht);
+  masks_add_num(b, "xb", pts[2] / wd);
+  masks_add_num(b, "yb", pts[3] / ht);
+  return TRUE;
+}
+
+gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err)
+{
+  if(!target->enabled)
+  {
+    *err = g_strdup("picker needs an enabled color calibration module");
+    return FALSE;
+  }
+  double adapt = 0.0;
+  if(!session_read_field(target, "adaptation", FALSE, &adapt, err)) return FALSE;
+  if((int)adapt == 4)
+  {
+    *err = g_strdup("CAT picker requires an active chromatic adaptation method");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  if(!profile)
+  {
+    *err = g_strdup("color calibration picker could not read the working profile");
+    return FALSE;
+  }
+  int box[4];
+  if(!_picker_box(&w, target, area, box))
+  {
+    *err = g_strdup("color calibration picker area is outside the module input");
+    return FALSE;
+  }
+  lib_colorpicker_stats pick;
+  dt_color_picker_helper(w.dsc, w.data, &w.roi, box, FALSE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
+  dt_aligned_pixel_t XYZ = { 0.f };
+  dot_product(pick[DT_PICK_MEAN], profile->matrix_in, XYZ);
+  double x = 0.0, y = 0.0, temp = 0.0;
+  if(!wb_channelmixerrgb_pick_xyz(target, XYZ, &x, &y, &temp, err)) return FALSE;
+  json_builder_set_member_name(b, "illuminant");
+  json_builder_add_int_value(b, 7);
+  masks_add_num(b, "x", x);
+  masks_add_num(b, "y", y);
+  masks_add_num(b, "temperature", temp);
   return TRUE;
 }
 
@@ -4913,19 +6515,66 @@ gboolean masks_zones(const int width, const int height, const float w, const _st
   return ok;
 }
 
+static dt_dev_pixelpipe_iop_t *_mask_carrier(GPtrArray **muted)
+{
+  dt_iop_module_t *anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
+  dt_dev_pixelpipe_iop_t *anchor_piece = anchor ? session_piece(&_s.ppipe, anchor) : NULL;
+  if(anchor_piece && !anchor_piece->enabled && (anchor->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+    return anchor_piece;
+  dt_dev_pixelpipe_iop_t *fallback = NULL;
+  gboolean past_anchor = anchor == NULL;
+  GPtrArray *between = g_ptr_array_new();
+  for(GList *n = _s.ppipe.nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *pc = n->data;
+    if(!past_anchor)
+    {
+      if(pc->module == anchor) past_anchor = TRUE;
+      continue;
+    }
+    const char *op = pc->module->op;
+    if(!g_strcmp0(op, "sigmoid") || !g_strcmp0(op, "agx") || !g_strcmp0(op, "filmicrgb")
+       || !g_strcmp0(op, "filmic") || !g_strcmp0(op, "basecurve") || !g_strcmp0(op, "colorout"))
+      break;
+    if((pc->module->flags() & IOP_FLAGS_SUPPORTS_BLENDING)
+       && dt_develop_blend_default_module_blend_colorspace(pc->module) == DEVELOP_BLEND_CS_RGB_SCENE)
+    {
+      if(!pc->enabled && !masks_instance_owner(pc->module))
+      {
+        *muted = between;
+        return pc;
+      }
+      if(!fallback) fallback = pc;
+    }
+    if(pc->enabled && masks_instance_owner(pc->module)) g_ptr_array_add(between, pc);
+  }
+  g_ptr_array_free(between, TRUE);
+  if(fallback) return fallback;
+  if(anchor_piece && (anchor->flags() & IOP_FLAGS_SUPPORTS_BLENDING)) return anchor_piece;
+  for(GList *n = _s.ppipe.nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *pc = n->data;
+    if((pc->module->flags() & IOP_FLAGS_SUPPORTS_BLENDING) && !pc->enabled) return pc;
+  }
+  return NULL;
+}
+
 // mask `name` as darktable makes it, refinements and all, 0-255 over a
 // width x height grid of the shown image, written to `out`: the mask of the
 // first instance of it that is on, kept by the preview pipe (it stores every
 // piece's mask), without the instance's opacity. with `op` instead of a
 // name ("diffuse#sharpen"), that module's own mask, such as the whole-image
 // one its details threshold refines (_write_details()).
+// when `!op` and no instance carries the mask yet, a scene-referred module
+// on `_s.ppipe` temporarily renders the group (with `invert` if given) and
+// is restored before returning so history and subsequent renders stay clean.
 // with `scale` > 0, the map is of a window instead, as session_render() places
 // one: *width x *height at (x, y) of the image scaled by `scale`, one point
 // per pixel, made at that scale. refinements depend on the scale (the
 // feather's window grows with its square root, the detail mask is found
 // at the pipe's size), so this is the mask a render of that view used.
 // the window is clipped to the image, and *width, *height say what is left
-gboolean masks_mask_map(const char *name, const char *op, int *width, int *height,
+gboolean masks_mask_map(const char *name, const char *op, const gboolean invert, int *width, int *height,
                         const double vscale, const int vx, const int vy, const char *out, char **err)
 {
   dt_masks_form_t *grp = name ? _mask_group(name) : NULL;
@@ -4955,11 +6604,19 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     return FALSE;
   }
   if(!session_ppipe_ready(err)) return FALSE;
+  const gboolean prev_store = _s.ppipe.store_all_raster_masks;
   _s.ppipe.store_all_raster_masks = TRUE;
-  // a mask with no adjustment yet has only an instance that is off, holding
-  // its refinements (session.ts, REFINE_CARRIER), and an instance that is off
-  // makes no mask: it is turned on in the preview pipe alone, whose output
-  // is not shown, until synch_all turns it off again on the pipe's next use
+  gboolean ok = FALSE;
+  dt_dev_pixelpipe_iop_t *temp_off = NULL;
+  dt_dev_pixelpipe_iop_t *carrier = NULL;
+  gboolean carrier_prev_enabled = FALSE;
+  GPtrArray *muted = NULL;
+  dt_masks_form_t *temp_ranges = NULL;
+  GArray *saved_range_states = NULL;
+  // a mask with no adjustment yet has either an instance that is off
+  // (holding refinements, session.ts REFINE_CARRIER) or no instance at all;
+  // either way, it is enabled/attached temporarily on the preview pipe alone
+  // and completely restored before returning
   if(!mod)
   {
     dt_dev_pixelpipe_iop_t *on = NULL, *off = NULL;
@@ -4971,7 +6628,58 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
       if(pc->enabled) on = pc;
       else if(!off) off = pc;
     }
-    if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+    if(!on && off)
+    {
+      temp_off = off;
+      session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+    }
+    else if(!on && !off)
+    {
+      carrier = _mask_carrier(&muted);
+      if(!carrier)
+      {
+        *err = g_strdup_printf("no module to render mask '%s'", name);
+        goto cleanup;
+      }
+      for(guint i = 0; muted && i < muted->len; i++)
+      {
+        dt_dev_pixelpipe_iop_t *pc = g_ptr_array_index(muted, i);
+        pc->enabled = FALSE;
+      }
+      dt_iop_module_t *cm = carrier->module;
+      carrier_prev_enabled = carrier->enabled;
+      const dt_develop_blend_colorspace_t cst = dt_develop_blend_default_module_blend_colorspace(cm);
+      dt_masks_form_t *ranges = cst == DEVELOP_BLEND_CS_RGB_SCENE ? _ranges_group(grp) : NULL;
+      const dt_masks_point_group_t *mk = dt_masks_group_marker(grp);
+      const gboolean mk_inv = mk && (mk->state & DT_MASKS_STATE_OP_INVERT);
+      const gboolean eff_inv = invert || mk_inv;
+      dt_develop_blend_params_t tmp_blend = *cm->default_blendop_params;
+      tmp_blend.blend_cst = cst;
+      tmp_blend.blendif = 0;
+      memset(tmp_blend.blendif_parameters, 0, sizeof(tmp_blend.blendif_parameters));
+      memset(tmp_blend.blendif_boost_factors, 0, sizeof(tmp_blend.blendif_boost_factors));
+      tmp_blend.mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+      tmp_blend.mask_id = (ranges ? ranges : grp)->formid;
+      tmp_blend.mask_combine &= ~(DEVELOP_COMBINE_INV | DEVELOP_COMBINE_MASKS_POS | DEVELOP_COMBINE_INCL);
+      tmp_blend.opacity = 100.0f;
+      if(ranges && _channels_group(grp))
+      {
+        temp_ranges = ranges;
+        saved_range_states = g_array_new(FALSE, FALSE, sizeof(int));
+        for(GList *l = ranges->points; l; l = g_list_next(l))
+        {
+          dt_masks_point_group_t *pt = l->data;
+          if(dt_masks_point_is_marker(pt)) continue;
+          g_array_append_val(saved_range_states, pt->state);
+          const gboolean pt_inv = (dt_masks_get_from_id(&_s.dev, pt->formid) == grp && mk_inv) ? !eff_inv : eff_inv;
+          if(pt_inv) pt->state |= DT_MASKS_STATE_INVERSE;
+          else pt->state &= ~DT_MASKS_STATE_INVERSE;
+        }
+      }
+      else if(invert && !mk_inv)
+        tmp_blend.mask_combine |= DEVELOP_COMBINE_MASKS_POS;
+      session_preview_commit(cm, carrier_prev_enabled ? cm->params : cm->default_params, &tmp_blend, TRUE);
+    }
   }
   int pw = 0, ph = 0;
   dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &pw, &ph);
@@ -4997,7 +6705,7 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, ox, oy, rw, rh, scale, DT_DEVICE_NONE))
     {
       *err = g_strdup("the mask render failed");
-      return FALSE;
+      goto cleanup;
     }
     piece = NULL;
     for(GList *n = _s.ppipe.nodes; n && !piece; n = g_list_next(n))
@@ -5005,23 +6713,25 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
       dt_dev_pixelpipe_iop_t *pc = n->data;
       const dt_develop_blend_params_t *bp = pc->module->blend_params;
       if(mod ? pc->enabled && pc->module == mod
+             : carrier ? pc == carrier
              : pc->enabled && bp && masks_instance_group(pc->module) == grp && _mask_instance_tag(pc->module, name))
         piece = pc;
     }
     if(!piece)
     {
       *err = g_strdup_printf("mask '%s' drives nothing that is on", name);
-      return FALSE;
+      goto cleanup;
     }
     mask = piece->raster_masks ? g_hash_table_lookup(piece->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID)) : NULL;
   }
   if(!mask)
   {
     *err = g_strdup_printf("no mask kept for '%s'", name);
-    return FALSE;
+    goto cleanup;
   }
   const _working_t w = { .roi = piece->processed_roi_out, .pw = pw, .ph = ph, .piece = piece };
-  const float opacity = fmaxf(1e-3f, piece->module->blend_params->opacity / 100.0f);
+  const dt_develop_blend_params_t *pbp = piece->blendop_data;
+  const float opacity = fmaxf(1e-3f, pbp->opacity / 100.0f);
   const int gw = *width, gh = *height;
   const size_t n = (size_t)gw * gh;
   // the grid's points as fractions of the whole shown image
@@ -5049,10 +6759,43 @@ gboolean masks_mask_map(const char *name, const char *op, int *width, int *heigh
     const float v = (top * (1.0f - ay) + bot * ay) / opacity;
     map[k] = (uint8_t)CLAMP(v * 255.0f + 0.5f, 0.0f, 255.0f);
   }
-  const gboolean ok = engine_transient_write(out, map, n, NULL, 0);
+  ok = engine_transient_write(out, map, n, NULL, 0);
   g_free(map);
   g_free(pts);
   if(!ok) *err = g_strdup_printf("could not write '%s'", out);
+cleanup:
+  if(saved_range_states && temp_ranges)
+  {
+    guint idx = 0;
+    for(GList *l = temp_ranges->points; l && idx < saved_range_states->len; l = g_list_next(l))
+    {
+      dt_masks_point_group_t *pt = l->data;
+      if(dt_masks_point_is_marker(pt)) continue;
+      pt->state = g_array_index(saved_range_states, int, idx++);
+    }
+    g_array_free(saved_range_states, TRUE);
+  }
+  if(carrier)
+  {
+    int inv_order = carrier->module->iop_order;
+    if(carrier->raster_masks) g_hash_table_remove(carrier->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+    session_preview_commit(carrier->module, carrier->module->params, carrier->module->blend_params, carrier_prev_enabled);
+    for(guint i = 0; muted && i < muted->len; i++)
+    {
+      dt_dev_pixelpipe_iop_t *pc = g_ptr_array_index(muted, i);
+      pc->enabled = TRUE;
+      inv_order = MIN(inv_order, pc->module->iop_order);
+    }
+    dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, inv_order, "mask map ");
+  }
+  if(muted) g_ptr_array_free(muted, TRUE);
+  if(temp_off)
+  {
+    if(temp_off->raster_masks) g_hash_table_remove(temp_off->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+    session_preview_commit(temp_off->module, temp_off->module->params, temp_off->module->blend_params, FALSE);
+    dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, temp_off->module->iop_order, "mask map ");
+  }
+  _s.ppipe.store_all_raster_masks = prev_store;
   return ok;
 }
 

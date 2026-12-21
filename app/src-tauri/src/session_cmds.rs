@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -150,6 +150,317 @@ pub(crate) async fn agx_auto(state: State<'_, AppState>) -> Result<AgxAutoReply,
     serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}"))
 }
 
+// Sample the enabled AgX instance in the current editor's pipe.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn agx_auto_instance(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, epoch: u64) -> Result<AgxAutoReply, String> {
+    let req = json!({ "cmd": "agx_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("agx_auto_instance", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn exposure_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, target_lightness: serde_json::Number, area: [serde_json::Number; 4], epoch: u64) -> Result<ExposurePickReply, String> {
+    let req = json!({ "cmd": "exposure_pick", "imgid": imgid, "priority": priority, "name": name,
+                      "target_lightness": target_lightness, "box": area });
+    state.request_in_epoch("exposure_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("exposure_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn exposure_info(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, epoch: u64) -> Result<ExposureInfoReply, String> {
+    let req = json!({ "cmd": "exposure_info", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("exposure_info", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("exposure_info: unexpected reply: {e}")))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rgblevels_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+    name: String, channel: i32, mode: i32, area: Option<[serde_json::Number; 4]>, epoch: u64)
+    -> Result<std::collections::BTreeMap<String, serde_json::Number>, String> {
+    let mut req = json!({ "cmd": "rgblevels_pick", "imgid": imgid, "priority": priority, "name": name,
+        "channel": channel, "mode": mode });
+    if let Some(area) = area { req["box"] = json!(area); }
+    state.request_in_epoch("rgblevels_pick", req, Some(epoch), |reply| {
+        let mut values = std::collections::BTreeMap::new();
+        for c in 0..3 {
+            for k in 0..3 {
+                let key = format!("levels[{c}][{k}]");
+                if let Some(value) = reply[&key].as_number() { values.insert(key, value.clone()); }
+            }
+        }
+        if values.len() != 3 { return Err("rgblevels_pick: invalid levels".into()); }
+        Ok(values)
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn filmic_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                               name: String, mode: i32, area: Option<[serde_json::Number; 4]>, epoch: u64)
+                               -> Result<std::collections::BTreeMap<String, serde_json::Number>, String> {
+    let mut req = json!({ "cmd": "filmic_pick", "imgid": imgid, "priority": priority, "name": name, "mode": mode });
+    if let Some(area) = area { req["box"] = json!(area); }
+    state.request_in_epoch("filmic_pick", req, Some(epoch), |reply| {
+        let mut values = std::collections::BTreeMap::new();
+        for key in ["grey_point_source", "black_point_source", "white_point_source", "output_power"] {
+            values.insert(key.to_string(), reply[key].as_number().cloned().ok_or_else(|| format!("filmic_pick: missing {key}"))?);
+        }
+        Ok(values)
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn agx_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                            name: String, pivot: bool, area: [serde_json::Number; 4], epoch: u64) -> Result<AgxAutoReply, String> {
+    let req = json!({ "cmd": "agx_pick", "imgid": imgid, "priority": priority, "name": name, "pivot": pivot, "box": area });
+    state.request_in_epoch("agx_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("agx_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn toneequal_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, action: String, epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "toneequal_auto", "imgid": imgid, "priority": priority,
+                      "name": name, "action": action });
+    state.request_in_epoch("toneequal_auto", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "toneequal_auto: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn toneequal_histogram(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                       name: String, epoch: u64) -> Result<Vec<u32>, String> {
+    let req = json!({ "cmd": "toneequal_auto", "imgid": imgid, "priority": priority,
+                      "name": name, "action": "histogram" });
+    state.request_in_epoch("toneequal_histogram", req, Some(epoch), |mut reply|
+        serde_json::from_value(reply["bins"].take()).map_err(|e| format!("toneequal_histogram: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profilegamma_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, epoch: u64) -> Result<ProfilegammaAutoReply, String> {
+    let req = json!({ "cmd": "profilegamma_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("profilegamma_auto", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("profilegamma_auto: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profilegamma_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, field: String, area: [serde_json::Number; 4],
+                                     epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "profilegamma_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "field": field, "box": area });
+    state.request_in_epoch("profilegamma_pick", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "profilegamma_pick: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorequal_hue_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                       name: String, area: [serde_json::Number; 4],
+                                       epoch: u64) -> Result<Option<[serde_json::Number; 3]>, String> {
+    let req = json!({ "cmd": "colorequal_hue_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "box": area });
+    state.request_in_epoch("colorequal_hue_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply["hue"].clone())
+            .map_err(|e| format!("colorequal_hue_pick: unexpected reply: {e}")))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorbalance_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, field: String, sample_hue: bool,
+                                     area: [serde_json::Number; 4], epoch: u64)
+                                     -> Result<std::collections::HashMap<String, serde_json::Number>, String> {
+    let req = json!({ "cmd": "colorbalance_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "field": field, "sample_hue": sample_hue, "box": area });
+    state.request_in_epoch("colorbalance_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply["edit"].clone())
+            .map_err(|e| format!("colorbalance_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorequal_white_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, area: [serde_json::Number; 4],
+                                         epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "colorequal_white_pick", "imgid": imgid, "priority": priority,
+                      "name": name, "box": area });
+    state.request_in_epoch("colorequal_white_pick", req, Some(epoch), |reply|
+        reply["value"].as_number().cloned().ok_or_else(|| "colorequal_white_pick: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn monochrome_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                    name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<MonochromePickReply, String> {
+    let req = json!({ "cmd": "monochrome_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("monochrome_pick", req, Some(epoch), |reply|
+        serde_json::from_value(reply).map_err(|e| format!("monochrome_pick: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorharmonizer_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<serde_json::Number, String> {
+    let req = json!({ "cmd": "colorharmonizer_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorharmonizer_pick", req, Some(epoch), |reply|
+        reply["hue"].as_number().cloned().ok_or_else(|| "colorharmonizer_pick: unexpected reply".into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorharmonizer_auto(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorharmonizer_auto", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("colorharmonizer_auto", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn graduatednd_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "graduatednd_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("graduatednd_pick", req, Some(epoch), Ok)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn graduatednd_points(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                       name: String, mode: String,
+                                       a: f64, b: f64, c: f64, d: f64, epoch: u64) -> Result<Value, String> {
+    let req = if mode == "to_grad" {
+        json!({ "cmd": "graduatednd_points", "imgid": imgid, "priority": priority, "name": name,
+                "mode": "to_grad", "xa": a, "ya": b, "xb": c, "yb": d })
+    } else {
+        json!({ "cmd": "graduatednd_points", "imgid": imgid, "priority": priority, "name": name,
+                "mode": "from_grad", "rotation": a, "offset": b })
+    };
+    state.request_in_epoch("graduatednd_points", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn channelmixerrgb_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                         name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "channelmixerrgb_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("channelmixerrgb_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn splittoning_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "splittoning_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("splittoning_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorize_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorize_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorize_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn borders_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                 name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "borders_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("borders_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn watermark_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                   name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "watermark_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("watermark_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorzones_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                    name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorzones_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorzones_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorchecker_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorchecker_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorchecker_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn colorbalance_lgg_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "colorbalance_lgg_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("colorbalance_lgg_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn satcurvergb_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                     name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "satcurvergb_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("satcurvergb_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn satcurvergb_histogram(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                          name: String, epoch: u64) -> Result<Vec<u32>, String> {
+    let req = json!({ "cmd": "satcurvergb_histogram", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("satcurvergb_histogram", req, Some(epoch), |mut reply|
+        serde_json::from_value(reply["bins"].take()).map_err(|e| format!("satcurvergb_histogram: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tonecurve_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                   name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "tonecurve_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("tonecurve_pick", req, Some(epoch), Ok)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rgbcurve_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                  name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "rgbcurve_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });
+    state.request_in_epoch("rgbcurve_pick", req, Some(epoch), Ok)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rgbcurve_set_values(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                        name: String, channel: i32, mode: i32,
+                                        area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
+    let req = json!({ "cmd": "rgbcurve_set_values", "imgid": imgid, "priority": priority, "name": name,
+                      "channel": channel, "mode": mode, "box": area });
+    state.request_in_epoch("rgbcurve_set_values", req, Some(epoch), Ok)
+}
+
 // points (x, y pairs, 0-1) between the shown image and the input image
 // before any distortion; `to` is "shown" or "input"
 #[tauri::command]
@@ -178,8 +489,16 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
     let mut req = json!({ "cmd": "render", "width": width, "height": height, "rgba": state.frame_path });
+    if let Some(wavelet) = wavelet { req["wavelet"] = json!(wavelet); }
+    if let Some(mask) = filmic_mask { req["filmic_mask"] = json!(mask); }
+    if let Some(tone_mask) = tone_mask { req["tone_mask"] = json!(tone_mask); }
+    if let Some(color_mask) = color_mask { req["color_mask"] = json!(color_mask); }
+    if let Some(mask) = color_balance_mask { req["color_balance_mask"] = json!(mask); }
+    if let Some(mask) = colorzones_mask { req["colorzones_mask"] = json!(mask); }
+    if let Some(mask) = satcurvergb_mask { req["satcurvergb_mask"] = json!(mask); }
+    if let Some(mask) = contrastntexture_mask { req["contrastntexture_mask"] = json!(mask); }
     if let Some(id) = diagnostic_request { req["diagnostic_request"] = json!(id); }
     if let Some(skip) = skip {
         req["skip"] = json!(skip);

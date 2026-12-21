@@ -2775,6 +2775,17 @@
               "status": "pending"
             },
             {
+              "id": "tf_shear",
+              "label": "Shear",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
               "id": "tf_rotate",
               "label": "Rotate",
               "kind": "slider",

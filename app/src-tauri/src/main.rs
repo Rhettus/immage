@@ -51,6 +51,7 @@ mod search_filters;
 mod local_search;
 mod local_search_cmds;
 mod find_facets;
+mod index_query;
 mod mirror_notes;
 mod mirror_overrides;
 mod mirror_query;
@@ -74,6 +75,20 @@ mod renderer;
 mod pinch;
 mod pinch_math;
 mod volumes;
+mod catalog_db;
+mod catalog_sources;
+mod catalog_scan;
+mod catalog_cmds;
+mod catalog_container;
+mod catalog_tree;
+mod catalog_meta_job;
+mod catalog_stats;
+mod stats;
+mod stats_cmds;
+mod stats_sources;
+mod typed_stats;
+mod catalog_relink;
+mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
@@ -213,6 +228,11 @@ impl AppState {
     // and imports again
     fn request_then<T>(&self, operation: &'static str, req: Value,
                        then: impl FnOnce(Value) -> Result<T, String>) -> Result<T, String> {
+        self.request_in_epoch(operation, req, None, then)
+    }
+
+    fn request_in_epoch<T>(&self, operation: &'static str, req: Value, epoch: Option<u64>,
+                           then: impl FnOnce(Value) -> Result<T, String>) -> Result<T, String> {
         blocking(|| {
             let mut then = Some(then);
             for attempt in 0..3 {
@@ -225,6 +245,9 @@ impl AppState {
                 }
                 let asked = Instant::now();
                 let mut engine = self.engine.lock(operation, None);
+                if epoch.is_some_and(|expected| expected != engine.epoch()) {
+                    return Err("engine restarted".into());
+                }
                 engine.set_operation(operation);
                 let waited = asked.elapsed();
                 let result = engine.request_unsettled(req.clone());
@@ -625,6 +648,8 @@ fn main() {
 mod cull_e2e_tests;
 #[cfg(test)]
 mod catalog_meta_fixtures;
+#[cfg(test)]
+mod catalog_fakefs;
 #[cfg(test)]
 mod tests {
     use super::*;

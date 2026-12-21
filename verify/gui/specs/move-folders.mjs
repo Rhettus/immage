@@ -70,8 +70,10 @@ export async function moveFolders(t) {
     assert(confirmation.includes(label), `confirmation displays ${label}`);
   }
   assert.doesNotMatch(confirmation, /dialogs\.folderMove\./i);
-  const select = `${modal} select`;
-  assert.equal(await t.driver.observe((s) => document.querySelector(s).value, select), 'skip');
+  // Conflict resolution is a SegmentedControl (radiogroup of skip/overwrite
+  // buttons with data-value + aria-checked), not a <select>.
+  const conflict = (value) => `${modal} .move-clashes button[data-value="${value}"]`;
+  assert.equal(await t.driver.observe((s) => document.querySelector(s)?.getAttribute('aria-checked'), conflict('skip')), 'true');
   await textButton(t, `${modal} .modal-foot`, 'Cancel');
   assert.equal(await readFile(join(copy, 'notes.txt'), 'utf8'), 'old backup notes');
 
@@ -82,7 +84,7 @@ export async function moveFolders(t) {
   await t.driver.chord("\uE008", "\uE004");
   await t.driver.chord("\uE008", "\uE004");
   await t.driver.keys("\uE015");
-  await until(() => t.driver.observe((s) => document.querySelector(s)?.value === 'overwrite', select), 'Overwrite selected');
+  await until(() => t.driver.observe((s) => document.querySelector(s)?.getAttribute('aria-checked') === 'true', conflict('overwrite')), 'Overwrite selected');
   await t.evidence('folder-copy-buttons', `${modal} .modal-foot`);
   await textButton(t, `${modal} .modal-foot`, 'Copy');
   await until(async () => (await readFile(join(copy, 'notes.txt'), 'utf8')) === 'original notes', 'folder merged');

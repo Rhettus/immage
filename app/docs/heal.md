@@ -46,6 +46,67 @@ linked to the spot.
 - Drag the spot to move it.
 - Drag the source to move just the source.
 
+## Generative removal
+
+Fill AI-selected objects or brushed areas using the optional
+**Generative removal (LaMa)** model. When missing, click **Set up in Preferences**
+beside **Generative remove** to open **Preferences › General › AI models**.
+Accept the non-commercial research/educational license before downloading;
+Immage never downloads it automatically.
+
+- **AI object:** combines clicked/boxed object outlines, slightly expanded to
+  cover edges, and matches surrounding color.
+- **Remove selected spots:** keeps the painted brush shapes and feather.
+
+### Remove one or more objects with AI
+
+1. Open **Heal** and choose **AI object**.
+2. Click each object or drag a box around it. Immage adds each outline to the
+   selection count.
+3. Choose **Remove selected object(s)** to preview the fill.
+4. Click **Apply removal** to save a full-resolution result to a new DNG or
+   JPEG, **Hide preview** to keep adding objects, or **Cancel AI object** to
+   clear the selection.
+
+### Remove a brushed area
+
+1. Paint spots with the Heal brush and select them under **Select spots**.
+2. Click **Remove selected spots** to preview.
+3. Click **Apply removal** to save, or **Hide preview** to cancel.
+
+Previews run up to 2048 px on the long edge and never modify your saved edit,
+sidecar, or original. Changing the selection or edit clears the preview.
+
+The model works in a limited color range. Saturated out-of-gamut colors and
+very bright specular highlights can be clamped, shifting hue or brightness in
+the filled area. This color clamp is confined to the masked fill.
+
+### Apply the removal to a new file
+
+1. Select one or more AI objects and choose **Remove selected objects**, or
+   select painted spots and choose **Remove selected spots**.
+2. Choose **Apply removal** and wait for the job to finish.
+3. Find the new file beside the original. A RAW photo produces
+   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. Multiple AI
+   objects are applied together in this one file, not in separate files. A name
+   suffix is added when that file already exists.
+4. Immage opens the new file so you can continue editing. Its pixels contain
+   the removal, and the original's complete edits, masks and metadata are
+   copied so they remain editable. The original file is never modified.
+
+RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
+4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
+are not supported. Apply also refuses RAW photos using **Flat field
+correction**, rather than risking an incorrect fill. Immage reports the
+unsupported format or edit before creating a file. JPEG output preserves the
+embedded color profile and EXIF orientation.
+
+If copying the edits or masks fails after the new file is created, the error
+names that file and the failed step. Immage keeps the file for recovery and
+does not claim that Apply succeeded. If the photo is edited while Apply runs,
+Immage labels the new file as made from the earlier edit and does not open it
+over the newer photo.
+
 ## Heal, clone, fill or blur
 
 - **Heal**: copies texture from the source, matched to the spot's color and
@@ -73,6 +134,10 @@ switch them between the two. Any other mode button changes only the brush
 for new spots and clears a selection of another mode, so choosing Blur
 never turns a fill spot into a blur spot.
 **Delete selected spots** removes the whole selection.
+
+When you edit a Heal or Clone spot, other imported Heal and Clone spots keep
+their original shape. Changing only the opacity also keeps the selected
+spot's shape.
 
 ### Fill
 

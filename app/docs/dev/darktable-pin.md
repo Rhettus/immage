@@ -20,6 +20,25 @@ check the result.
   libtiff read photos rather than memory-map them, so a network share
   dropping fails a read instead of killing the engine
   (`src/common/exif.cc`, `_open_read`; `src/imageio/imageio_tiff.c`).
+  The AgX module exposes its SDR pivot-picker calculation to the headless
+  engine (`src/iop/agx.c`, `immage_agx_pick_pivot`), samples the SDR curve,
+  and reads the metadata-based levels using the pinned Exposure accessor
+  (`src/iop/exposure.c`, `immage_effective_exposure`). Exposure exposes its
+  area mapping and automatic exposure calculations and camera highlight bias
+  to the headless engine.
+  Retouch exposes the existing CPU wavelet display
+  (`src/iop/retouch.c`, `immage_retouch_display_scale`) via a per-piece
+  setting on the diagnostic follower.
+  Tone equalizer exposes its existing luminance mask display and histogram
+  calculation (`src/iop/toneequal.c`) to the headless engine. Mask display
+  uses the CPU path on the diagnostic follower. Filmic RGB exposes the
+  pinned spline and scene picker calculations, and its CPU highlight
+  reconstruction mask for the diagnostic follower. Color equalizer exposes
+  its existing guided-filter diagnostic through the same CPU follower
+  (`src/iop/colorequal.c`, `immage_colorequal_display_mask`). Color balance RGB
+  takes the mask range and checkerboard settings from the diagnostic follower
+  and uses darktable's existing CPU mask compositing
+  (`src/iop/colorbalancergb.c`, `immage_colorbalancergb_display_mask`).
   Folder metadata, the tag check of raw loads
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while
@@ -62,10 +81,8 @@ check the result.
 
 ## Which commits to pin
 
-- Today Immage follows darktable **master**, to be on the 5.8 line when
-  it is released.
-- When **darktable 5.8.0** is released, pin to its tag, `release-5.8.0`.
-  From then on, move only to 5.8.x release tags (bug fixes), until Immage
+- Today Immage is pinned to **`release-5.8.0`**.
+- From here, move only to 5.8.x release tags (bug fixes), until Immage
   moves to the next feature release on purpose.
 - Odd minor versions (5.7, 5.9) are darktable's development cycles: never
   pin a release to a development tag once a stable one exists.
@@ -160,8 +177,33 @@ To undo, check out the old commit in `darktable/` and commit that.
 | `engine/upright.c` no longer compiles, or Upright fits differently | `src/iop/ashift.c`, `ashift_lsd.c`, `ashift_nmsimplex.c` | upright.c copies ashift.c's line detection and fit at the revision its header names, and includes the other two files. Diff ashift.c from that revision and carry the changes over (`scripts/check_upstream_copies.py` lists it). |
 | Windows link error about darktable's AI data | the engine used a *variable* from the AI backend | The engine may call only *functions* from darktable's AI backend, never use its data: the static `darktable_ai` library pulls in `dt_conf_*` (fixed once, in 0.9.8). |
 | A `USE_AI=OFF` engine build fails | code outside `#ifdef HAVE_AI` | Wrap it; darktable's AGENTS.md wants both builds to work. |
+| macOS: `<cstddef> tried including <stddef.h> but didn't find libc++'s <stddef.h>` (Xcode 26) | darktable's `src/external/LibRaw-cmake/CMakeLists.txt` adds `LIBXML2_INCLUDE_DIR`, which resolves into the SDK and reaches the compile as `-isystem <SDK>/usr/include`, hoisting the C headers above libc++ | Fixed in `scripts/build.sh`'s Darwin cmake call: `-I$(xcrun --show-sdk-path)/usr/include/c++/v1` in `CMAKE_CXX_FLAGS`/`CMAKE_OBJCXX_FLAGS` (-I searches before -isystem). Do not patch LibRaw-cmake; if a pin move changes the symptom, re-derive the flag order from the failing compile command. |
 
 Commit each repair separately, with its reason in the message.
+
+### Immage-owned LaMa wrapper
+
+`engine/ort_lama.c` duplicates the pinned AI backend's ONNX Runtime discovery
+because darktable does not expose the session memory options this preview
+needs. It accepts ORT API 18 or newer, honors `plugins/ai/ort_library_path` and
+`DT_ORT_LIBRARY`, lazy-loads the same library instance on Linux, and uses the
+bundled link on Apple and Windows. When a pin move changes ORT headers,
+versions, library names or discovery in `src/ai/backend_onnx.c` and
+`src/ai/CMakeLists.txt`, repair both copies and `engine/CMakeLists.txt`; do not
+patch the upstream backend solely for LaMa. Keep `DisableMemPattern` and
+`DisableCpuMemArena` before `CreateSession`, and keep diagnostics on stderr so
+they cannot corrupt the stdout protocol.
+
+The LaMa export path also evicts an ephemeral snapshot's `DT_MIPMAP_FULL` and
+`DT_MIPMAP_F` float buffers after its reader is released and before snapshot
+removal. Ordinary image removal clears only 8-bit mip levels, so omitting this
+Immage-side eviction retains a float mip per request. If a pin move changes
+mipmap or snapshot ownership, revalidate this ordering rather than moving the
+workaround into the darktable patch. The diagnostics-only
+`[engine] lama snapshot float cache evicted` and
+`[engine] lama idle sentinel queued` stderr markers let the memory and shutdown
+drivers prove those paths ran; they are not rendering changes or protocol
+replies.
 
 ### Copied code
 
@@ -272,3 +314,5 @@ These break silently, and are the reason this page has a checklist:
 | Date | darktable from → to | Breaks fixed | Time | Notes |
 | --- | --- | --- | --- | --- |
 | 2026-11-03 | master 2747ed2a0d → 879067695e | classic mask groups converted to flexi on load lost subtracted shapes on reopening: the engine builds and reads flexi groups; Windows lock check accepts `darktable-engine.exe` | | CPU renders byte-exact against unpatched target for previews, exports, masks, object masks and all 53 looks; [review](darktable-update-review.md) |
+| 2026-12-18 | master b06f8befde → d4a74f5c73 (5.8 RC) | `engine/checker.c` carries upstream's CIEDE2000 delta-E fix (hue wrap, `H_avg_prime`, `R_T`); `verify/look-compat.c` passes `needs_decoded` (pre-existing drift from a3c55eaa); the working tree had drifted from the committed patch (spektrafilm `G_MODULE_EXPORT` variant), re-synced to the patch's pragma form | | patch applies cleanly; `_mask_input_fits` retained (the cache-hit stale-roi premise still holds at d4a74f5c73); sliders smoke test passed and look-compat byte-exact on all scenarios incl. legacy AgX/sigmoid; integration suite: patched and unpatched builds at d4a74f5c73 fail the same 104/193 against the stored references (fixture/flag mismatch, not pin- or patch-caused) with identical per-test diff counts — the patch changes no rendering; `doc/man` po4a targets failed on this machine's missing perl `Pod::Parser` during the move (pre-existing environment gap, newly triggered by upstream's manpage edit; resolved by installing `perl-pod-parser`, full build now clean) |
+| 2026-12-21 | master d4a74f5c73 (5.8 RC) → release-5.8.0 (f3d053079a) | none (26 commits: translations, release prep, raw-space mask visualize disable, IOP_CS_RAW blend guard, X-Trans clip&zoom division guard, active-pipe preset visibility) | | patch applies cleanly with no conflicts; `check_upstream_copies.py` OK on all 3 copies; full build clean (580/580) and `look-compat.py` byte-exact on all scenarios; `darktable-org/darktable-ai` lists `5.8.0` → `release-5.8.0` in `releases-index.json` but has not yet published the `release-5.8.0` release assets (404), so `MODEL_RELEASES` pins `5.8.0` to `nightly-5.7.0` until `release-5.8.0` is published upstream |

@@ -12,6 +12,34 @@ export const CZ_V1 = 0;             // splines_version: the old end-node scheme
 export const CZ_MAX_NODES = 20;     // DT_IOP_COLORZONES_MAXNODES
 export const CZ_MIN_X = 0.0025;     // DT_IOP_COLORZONES_MIN_X_DISTANCE
 export const CZ_CATMULL_ROM = 1;    // the curve_type _reset_parameters sets
+export const CZ_DEFAULT_RADIUS = 1 / 8; // 1 / DT_IOP_COLORZONES_BANDS
+
+// dt_iop_colorzones_get_params (colorzones.c 377-419): Gaussian pull of node y values
+export function czEditByArea(points: Point[], v1: boolean, periodic: boolean,
+                             mouseX: number, mouseY: number, radius: number): Point[] {
+  const bands = points.length;
+  const r2 = radius * radius;
+  const out = points.map(([x, y]): Point => [x, y]);
+  if (v1 && periodic && bands > 1) {
+    for (let k = 1; k < bands - 1; k++) {
+      const d = mouseX - out[k][0];
+      const f = Math.exp(-(d * d) / r2);
+      out[k][1] = Math.min(1, Math.max(0, (1 - f) * out[k][1] + f * mouseY));
+    }
+    const m = bands - 1;
+    const d0 = mouseX - out[0][0], dm = mouseX - out[m][0];
+    const f = Math.exp(-Math.min(d0 * d0, dm * dm) / r2);
+    out[0][1] = Math.min(1, Math.max(0, (1 - f) * out[0][1] + f * mouseY));
+    out[m][1] = Math.min(1, Math.max(0, (1 - f) * out[m][1] + f * mouseY));
+  } else {
+    for (let k = 0; k < bands; k++) {
+      const d = mouseX - out[k][0];
+      const f = Math.exp(-(d * d) / r2);
+      out[k][1] = Math.min(1, Math.max(0, (1 - f) * out[k][1] + f * mouseY));
+    }
+  }
+  return out;
+}
 
 // _colorzones_nodes: the stored count clamped to what the arrays and the
 // version allow (V1 reads nodes - 2, so it needs two)

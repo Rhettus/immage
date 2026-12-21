@@ -80,12 +80,13 @@ def accordion(id, title, body, opened=False, actions=''):
         f'<div class="collapse{" open" if opened else ""}" id="{id}"><div><div class="accordion-body">{body}</div></div></div></div>'
     )
 
-def navigator(id):
+def navigator(id, labels=None, title='Navigator'):
+    labels = labels or ['Fit','Fill','1:2','1:1','2:1']
     return (
-        '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
+        f'<div class="navigator"><div class="nav-head"><span>{title}</span>'
         + '<span class="nav-zoomset">'
-        + segments(['Fit','Fill','1:2','1:1','2:1'], 0, f'aria-label="Navigator zoom" data-navigator="{id}"')
-        + '<span class="nav-split"><button class="nav-pick">300%</button><select class="nav-more" aria-label="Zoom percentage"><option></option><option>75%</option><option>150%</option><option>300%</option><option>400%</option></select></span></span>'
+        + segments(labels, 0, f'aria-label="Navigator zoom" data-navigator="{id}"', 'small nav-zooms wrap inline')
+        + '<span class="nav-split"><button class="nav-pick">300%</button><select class="nav-more" aria-label="Zoom percentage"><option></option><option>75%</option><option>150%</option><option>300%</option><option>400%</option></select><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></span>'
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 
@@ -807,6 +808,16 @@ def about_prefs():
                     'Leaflet license</button><output></output></div>')
     )
 
+def ai_model_pref_card():
+    return ('<section class="pack-example" data-pack="lama">'
+        '<div class="pack-h"><div class="pack-t"><h5>Generative removal (LaMa)</h5>'
+        '<span class="pack-chip">Non-commercial</span><span class="pack-chip">208 MB</span></div>'
+        '<span class="pack-st" role="status">' + outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+        + '<span class="pack-st-text">Installed · verified</span></span></div>'
+        '<dl class="pack-dl"><dt>What it does</dt><dd>Fills a selected object or brushed area with surrounding content.</dd></dl>'
+        '<div class="pack-acts"><span class="pack-acts-grow"></span><button type="button" class="btn small">Remove</button></div></section>')
+
+
 def preferences():
     theme_icons = [
         ('Import theme', '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>'
@@ -839,7 +850,7 @@ def preferences():
                     'conic-gradient(#f33,#fd3,#3d5,#3cf,#36f,#c3f,#f33)')]),
                    'Mask overlay and heal brush.', 'a mask\'s overlay on the photo, and the heal brush\'s stroke as it is painted'))
     tabs = [
-        ('General', '', editing + workspace),
+        ('General', '', editing + workspace + '<h3>AI models</h3>' + ai_model_pref_card()),
         ('Performance', '', performance_prefs(include_gpu=True)),
         ('New Photos', copy_text('prefs.photos.lead'), new_photos_prefs()),
         ('Modules', pref_reveal_text('modules.lead'), module_prefs()),
@@ -903,36 +914,39 @@ TOK=['window','panel','card','inset','hover','text','text-2','text-3','track','t
 sw=''.join(f'<div class="ds-sw"><div class="chip" style="background:var(--{t})"></div><div class="t" data-token="{t}"><b>--{t}</b><span></span></div></div>' for t in TOK)
 fixed=[('x-danger','#ff6b6b','danger, reject'),('x-warn','#f5b041','warn'),('x-note','#d1ad62','note'),('x-good','#7fd18b','good'),('label-red','#e5484d','label'),('label-yellow','#f5c518','label'),('label-green','#46a758','label'),('label-blue','#3e7bfa','label'),('label-purple','#9b5de5','label')]
 sw2=''.join(f'<div class="ds-sw"><div class="chip" style="background:{h}"></div><div class="t"><b>--{t}</b><span>{h}</span><em>{u} · hard-coded</em></div></div>' for t,h,u in fixed)
-CT=[('var(--text)','var(--panel)',4.5,'Body text on panel'),('var(--text-2)','var(--card)',4.5,'Labels on card'),('var(--text-3)','var(--card)',4.5,'Pref hint on card'),('var(--text-3)','var(--inset)',4.5,'Hint on inset'),('var(--on-accent)','var(--accent)',4.5,'Primary button'),('var(--track)','var(--card)',3,'Slider track (non-text)'),('var(--focus)','var(--inset)',3,'Field focus border'),('#ff6b6b','var(--inset)',4.5,'Danger button (hard-coded)'),('#f5b041','var(--card)',4.5,'Warn hint (hard-coded)'),('#d1ad62','var(--panel)',4.5,'Note (hard-coded)')]
+CT=[('var(--text)','var(--panel)',4.5,'Body text on panel'),('var(--text-2)','var(--card)',4.5,'Labels on card'),('var(--text-3)','var(--card)',4.5,'Pref hint on card'),('var(--text-3)','var(--inset)',4.5,'Hint on inset'),('var(--on-accent)','var(--accent)',4.5,'Primary button'),('var(--track)','var(--card)',3,'Slider track (non-text)'),('var(--focus)','var(--inset)',3,'Field focus border'),('var(--error)','var(--inset)',4.5,'Danger button (--error)'),('var(--warn)','var(--card)',4.5,'Warn hint (--warn)'),('var(--success)','var(--card)',4.5,'Success hint (--success)')]
 ct=''.join(f'<tr data-contrast="{a}|{b}|{r}"><td><span class="sample" style="padding:2px 8px;border-radius:4px">Aa</span></td><td>{d}</td><td><code>{a}</code> on <code>{b}</code></td><td class="num ratio"></td><td class="num">{r}:1</td><td class="res"></td></tr>' for a,b,r,d in CT)
 C=[]
-C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers and Preferences.',[('Anatomy','Label; optional inline spinner.'),('Variants','default <code>.btn</code>, <code>.primary</code>, <code>.danger</code>, <code>.small</code>, <code>.small.on</code>'),('States','default, hover (<code>--hover</code>), focus (UA default ring today), disabled (opacity .45), loading'),('Copy','Verb first, Title Case ("Use Unique Name"); ellipsis only when another step follows ("Copy…").'),('A11y','7px×14px padding ≈ 32px tall. No explicit focus style (cleanup #3).'),('Source','styles.css:1066-1077, 1350, 2511')],
- [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel')],
+C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers and Preferences.',[('Anatomy','Label; optional inline icon or spinner.'),('Variants','default <code>.btn</code>, <code>.primary</code>, <code>.danger</code>, <code>.small</code>, <code>.small.on</code>, <code>.icon-label</code>'),('States','default, hover (<code>--hover</code>), focus (UA default ring today), disabled (opacity .45), loading'),('Copy','Verb first, Title Case ("Use Unique Name"); ellipsis only when another step follows ("Copy…").'),('A11y','7px×14px padding ≈ 32px tall. No explicit focus style (cleanup #3). Icon-label buttons keep the icon decorative and the visible label as the accessible name.'),('Source','styles.css:1066-1077, 1350, 2511')],
+ [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel'),
+  ex('Icon and label', '<button class="btn small icon-label"><span class="icon-label-icon" aria-hidden="true">'+outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')+'</span><span class="icon-label-text">AI object</span></button><button class="btn small icon-label"><span class="icon-label-icon" aria-hidden="true">'+outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')+'</span><span class="icon-label-text">Remove selected spots</span></button>',dcls='on-panel')],
  'One primary per footer, last on the right, after Cancel.','Two primaries, or a destructive action as the primary.'))
-C.append(comp('c-tool','Atom','Icon button (tool)','Icon-only actions in toolbars, panel heads and the right-hand rail.',[('Variants','<code>.tool</code> 28px, rail 34px, toolbar 24px wide, <code>.on</code>, <code>.reject.on</code>'),('States','hover, on, disabled (<code>--text-3</code>), focus (UA)'),('A11y','Needs <code>aria-label</code>; toggles use <code>aria-pressed</code>. 24px toolbar width meets 2.5.8 minimum.'),('Source','styles.css:805-844, 1238-1240; icons.tsx')],
+C.append(comp('c-tool','Atom','Icon button (tool)','Icon-only actions in toolbars, panel heads and the right-hand rail.',[('Variants','<code>.tool</code> 28px, rail 34px, toolbar 24px wide, <code>.on</code>, <code>.reject.on</code>'),('States','hover, on, disabled (<code>--text-3</code>), focus (UA)'),('A11y','Needs <code>aria-label</code> paired with a <code>title</code> tooltip (the mouse over); toggles use <code>aria-pressed</code>. A disabled button keeps its <code>title</code>, which carries the reason. 24px toolbar width meets 2.5.8 minimum.'),('Source','styles.css:805-844, 1238-1240; icons.tsx')],
  [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop &amp; Geometry">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div><div class="toolbar" style="display:flex"><div class="tool-group view-tools"><button class="tool view on" aria-label="Stack RAW+JPEG pairs" title="Unstack RAW+JPEG pairs" data-toggle aria-pressed="true">{IC["stack-pairs"]}</button><span class="sep"></span><button class="tool view" aria-label="Before / after">{IC["before-after"]}</button></div></div>',dcls='on-panel')],
  'Give every icon button an accessible name and a tooltip.','Rely on color alone for on/off; pair with aria-pressed.'))
-C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, Preferences, Find and metadata. Metadata can pair a field with an explicit selected-photo apply action.',[('Variants','dialog field (6px 9px, r7) plus 5 drifting recipes; native select with CSS caret'),('States','default, focus (border <code>--focus</code>), disabled (.4), error (proposed <code>aria-invalid</code>)'),('A11y','Field fill vs card ≈1.14:1, so the boundary is hard to see (1.4.11).'),('Source','styles.css:1043-1056, 892, 920, 2595, 2010, 2933, 2942')],
+C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, Preferences, Find and metadata. With several photos selected, Metadata writes a field to all of them and shows a Mixed placeholder when values differ.',[('Variants','dialog field (6px 9px, r7) plus 5 drifting recipes; native select with CSS caret'),('States','default, focus (border <code>--focus</code>), disabled (.4), error (proposed <code>aria-invalid</code>)'),('A11y','Field fill vs card ≈1.14:1, so the boundary is hard to see (1.4.11).'),('Source','styles.css:1043-1056, 892, 920, 2595, 2010, 2933, 2942')],
  [ex('Field, select, error, disabled','<input class="field" placeholder="file name, such as IMG_0001" aria-label="Search"><select class="select" aria-label="Language"><option>System default</option><option>English</option></select><input class="field" aria-label="Name" aria-invalid="true" value="bad/name"><input class="field" aria-label="Disabled" disabled value="disabled">',dcls='on-card'),
-  ex('Metadata field with selected-photo action','<div class="meta-text-control"><input class="field" aria-label="Caption" value="Mountain light"><button class="btn small">Apply to selected (3)</button></div>',dcls='on-card'),
+  ex('Metadata field with differing values (Mixed)','<div class="meta-text-control"><input class="field" aria-label="Caption" placeholder="Mixed"></div>',dcls='on-card'),
   ex('The six text-field recipes in use (cleanup #4)','<input class="field" value="dialog 6/9 r7" aria-label="a"><input class="field v-meta" value="meta 4/7 r6" aria-label="b"><input class="field v-kw" value="keyword 5/8 r6" aria-label="c"><input class="field v-preset" value="preset 7/10 r9" aria-label="d"><input class="field v-tile" value="tile 1/4 r4" aria-label="e"><input class="field v-print" value="12" aria-label="f">',dcls='on-card')],
  'Use the dialog recipe everywhere; label every field.','Use a placeholder as the only label.'))
-C.append(comp('c-slider','Atom → Molecule','Slider and labeled slider row','The core editing control: label, value readout, 3px track, 13px ring thumb.',[('Behavior','Drag; wheel moves a notch; double-click label or track resets to neutral; double-click readout to type (Enter commits, Esc cancels).'),('States','default, at-neutral (readout <code>--text-3</code>), disabled, editing, gradient tracks (Temp, Tint)'),('A11y','Arrow keys work natively. Reset and typed entry are pointer-only today (cleanup #7). Here, Enter on the readout edits.'),('Copy','Labels from darktable/Lightroom ("Exposure"); EV shown as +0.00.'),('Source','Controls.tsx:156-183; styles.css:445-531, 1941')],
+C.append(comp('c-slider','Atom → Molecule','Slider and labeled slider row','The core editing control: label, value readout, 3px track, 13px ring thumb.',[('Behavior','Drag; wheel moves a notch; double-click label/track or press Backspace/Delete to reset to neutral; double-click readout or press Enter on slider/readout to type (Enter commits, Esc cancels).'),('States','default, at-neutral (readout <code>--text-3</code>), disabled, editing, gradient tracks (Temp, Tint)'),('A11y','Arrow keys adjust value; Backspace/Delete resets; Enter opens typed entry on both slider and readout.'),('Copy','Labels from darktable/Lightroom ("Exposure"); EV shown as +0.00.'),('Source','Controls.tsx:210-290; styles.css:445-531, 1941')],
  [ex('Basic panel rows (drag, wheel, double-click)','<div style="width:100%;max-width:320px">'+sl('Temp',2000,12000,3940,5000,'kelvin',10,'temp')+sl('Tint',-150,150,32,0,'signed',1,'tint',glyph='<span aria-hidden="true">⇄</span>')+sl('Exposure',-5,5,0,0,'ev',0.01,'',True)+sl('Contrast',-100,100,0,0,'signed',1,'',True)+sl('Highlights',-100,100,-24,0,'signed',1,'',True)+'<div class="slider compact disabled"><label>Whites</label><input type="range" min="-100" max="100" value="0" data-neutral="0" disabled aria-label="Whites"><button type="button" class="value"></button></div></div>',dcls='on-card')],
  'Keep neutral obvious (dimmed readout) and resettable.','Hide the numeric value; photographers read it.'))
 C.append(comp('c-switch','Atom','Switch, checkbox, radio','Binary settings (switch in Preferences), confirmations (native checkbox), single choice (Find radios).',[('States','off, on, disabled (.4), focus (UA)'),('A11y','Switch is a native checkbox, so Space toggles. Off track 1.21:1 vs card (cleanup #8). Radios: roving tabindex, arrows.'),('Copy','Checkbox labels are sentences: "Don’t show this confirmation again".'),('Source','PrefsUI.tsx PrefSwitch; styles.css:543-569, 1039, 2290-2299; FindEditors.tsx:360')],
  [ex('Switch, checkbox row, radio group','<input type="checkbox" class="switch" aria-label="Include subfolders"><input type="checkbox" class="switch" checked aria-label="On"><input type="checkbox" class="switch" disabled aria-label="Disabled"><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label><div class="fe-radios" role="radiogroup" aria-label="Rejected" style="width:220px"><button role="radio" aria-checked="true" data-value="hide"><span class="fe-dot"></span><span class="name">Hide rejected</span><span class="count">12</span></button><button role="radio" aria-checked="false"><span class="fe-dot"></span><span class="name">Show rejected</span></button><button role="radio" aria-checked="false"><span class="fe-dot"></span><span class="name">Only rejected</span><span class="count">3</span></button></div>',dcls='on-card')],
  'Use a switch for settings that apply immediately.','Use a switch inside a dialog that needs Done/Cancel.'))
-C.append(comp('c-segmented','Atom','Segmented control and choice pills','2-4 mutually exclusive modes: Simple/Advanced, Smart/Filename, curve channels.',[('Variants','default, <code>.small</code>, channels (R/G/B fills), bordered pills (Color / B&W)'),('A11y','Mixed semantics today: aria-pressed (Find), role=tab (Color zones), none (Prefs) (cleanup #6).'),('Source','styles.css:421-443, 1354-1356; FindPanel.tsx:196')],
- [ex('Click to switch','<div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div><div class="segmented channels" data-single style="width:220px"><button class="active" aria-pressed="true">RGB</button><button class="ch-r" aria-pressed="false">R</button><button class="ch-g" aria-pressed="false">G</button><button class="ch-b" aria-pressed="false">B</button></div><div data-single style="display:flex;gap:6px"><button class="choice-pill" aria-pressed="true"><span aria-hidden="true">◉</span> Color</button><button class="choice-pill" aria-pressed="false"><span aria-hidden="true">◐</span> B&amp;W</button></div>',dcls='on-card')],
- 'Pick one semantic (radio group) and apply it everywhere.','Use segmented controls for actions.'))
+C.append(comp('c-segmented','Atom','Segmented control','Mutually exclusive modes and panel tabs in a recessed, bordered tray with a raised active pill: Treatment, Heal, Navigator zoom, curve channels and file tabs.',[('Variants','default, <code>small</code>, <code>wrap</code>, <code>inline</code>, <code>blocked</code> option, <code>channels</code> (R/G/B fills), <code>role="tablist"</code> (panel, channel and file tabs), localized options stay content-sized and wrap onto another row before label text splits'),('A11y','<code>SegmentedControl.tsx</code> uses <code>role="radiogroup"</code>/<code>role="radio"</code> with roving <code>tabIndex</code> and RTL-aware arrow keys by default; <code>role="tablist"</code>/<code>role="tab"</code> for panel tabs and <code>role="group"</code>/<code>aria-pressed</code> for action strips. Advanced module tabs use content-sized buttons so long labels wrap.'),('Source','SegmentedControl.tsx; Controls.tsx; HealPanel.tsx; ParametricEditor.tsx; CullGroups.tsx; Navigator.tsx; styles.css (.segmented)')],
+ [ex('Click to switch','<div class="segmented small" role="radiogroup" aria-label="Editing mode" data-single style="width:150px"><button role="radio" aria-checked="true" class="active">Simple</button><button role="radio" aria-checked="false">Advanced</button></div><div class="segmented channels" role="radiogroup" aria-label="Channel" data-single style="width:220px"><button role="radio" aria-checked="true" class="active">RGB</button><button role="radio" aria-checked="false" class="ch-r">R</button><button role="radio" aria-checked="false" class="ch-g">G</button><button role="radio" aria-checked="false" class="ch-b">B</button></div><div class="segmented choice" role="radiogroup" aria-label="Treatment" data-single><button role="radio" aria-checked="true" class="active">Color</button><button role="radio" aria-checked="false">B&amp;W</button></div>',dcls='on-card'),
+ ex('Localized labels fit','<div class="segmented heal-mode" style="width:240px" role="radiogroup" aria-label="Heal" data-single><button role="radio" aria-checked="true" class="active">Heilen</button><button role="radio" aria-checked="false">Klonen</button><button role="radio" aria-checked="false">Füllen</button><button role="radio" aria-checked="false">Weichzeichnen</button></div><div class="segmented small cg-sort" style="width:110px" role="group" aria-label="Sortierung" data-single><button aria-pressed="true" class="active">Qualität</button><button aria-pressed="false">Zeit</button></div>',dcls='on-card'),
+ ex('Long module tabs wrap','<div class="segmented small module-card-tabs" style="width:240px" role="tablist" aria-label="Color calibration"><button role="tab" aria-selected="true" class="active">CAT</button><button role="tab" aria-selected="false">R</button><button role="tab" aria-selected="false">G</button><button role="tab" aria-selected="false">B</button><button role="tab" aria-selected="false">Colorfulness</button><button role="tab" aria-selected="false">Brightness</button><button role="tab" aria-selected="false">Gray</button></div>',dcls='on-card')],
+ 'Use <code>SegmentedControl</code> with <code>radiogroup</code> for modes, <code>tablist</code> for panel tabs, and <code>group</code> for action strips.','Use segmented controls for one-off commands.'))
 C.append(comp('c-swatch','Atom','Color swatch, tag, badge, kbd','Labels, theme picker, file-type badges and shortcut keys.',[('A11y','Toolbar swatches 15px with 3px margins (spacing exception). Name each color (aria-label).'),('Source','styles.css:847-872, 366, 3154, 631, 1556; library.ts:68')],
  [ex('Swatches and small labels','<span style="display:flex"><button class="swatch" style="background:#e5484d" aria-label="Red" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#f5c518" aria-label="Yellow" data-toggle aria-pressed="true"></button><button class="swatch" style="background:#46a758" aria-label="Green" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#3e7bfa" aria-label="Blue" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#9b5de5" aria-label="Purple" data-toggle aria-pressed="false"></button></span><div class="pref-swatches" role="radiogroup" aria-label="Theme"><button class="swatch" role="radio" aria-checked="true" style="background:#0e0e0e" aria-label="Dark"></button><button class="swatch" role="radio" aria-checked="false" style="background:#171819" aria-label="Graphite"></button><button class="swatch" role="radio" aria-checked="false" style="background:#e5e5e5" aria-label="Light"></button></div><span class="thumb-type">ARW</span><span class="tag">2 edits</span><span class="module-card-tag">1</span><kbd>⌘Z</kbd>',dcls='on-card')],
  'Give each swatch a name and a visible selected ring.','Rely on hue alone to tell labels apart.'))
-C.append(comp('c-help','Atom','Help button and tooltip','The "?" next to a Preferences label opens an explanation.',[('Behavior','Shows on hover, focus and click; Esc hides.'),('A11y','16px target fails 2.5.8 without spacing; ring is <code>--text-3</code> (3.09:1). Four tooltip mechanisms exist (cleanup #4).'),('Source','PrefsUI.tsx PrefHelp; styles.css:3033-3035')],
+C.append(comp('c-help','Atom','Help button and tooltip','The "?" next to a Preferences label opens an explanation.',[('Behavior','Shows on hover, focus and click; Esc hides.'),('A11y','16px visible circle with a 24px hit area via <code>::after</code> at <code>inset: -5px</code> around its 14px padding box (WCAG 2.5.8). Four tooltip mechanisms exist.'),('Source','PrefsUI.tsx PrefHelp; styles.css:3441-3444')],
  [ex('Hover or Tab to it','<span class="pref-label-heading">Canvas <button class="pref-help" aria-label="Help for Canvas" aria-describedby-tip="tip1">?</button><span class="pref-help-tip" id="tip1" role="tooltip" hidden style="top:24px;left:0">Background behind the photo. L cycles colors.</span></span>',dcls='on-card')],
  'Keep the tip text short and also reachable by keyboard.','Put required information only in a tooltip.'))
-C.append(comp('c-feedback','Atom','Spinner, progress, status, notes','System status: working indicator, progress bars, the status pill, warnings.',[('Copy','Status messages are lowercase "area: message" ("presets: {error}"); errors say what happened and that nothing changed.'),('Source','styles.css:232-248, 1059, 220, 2144-2165, 334, 1714')],
+C.append(comp('c-feedback','Atom','Spinner, progress, status, notes','Working indicators, progress bars, status pills and warnings. Finished job notices fade automatically and can offer a follow-up action.',[('Copy','Status messages are lowercase "area: message" ("presets: {error}"); errors say what happened and that nothing changed.'),('Source','styles.css:232-248, 1059, 220, 2144-2165, 334, 1714')],
  [ex('Loading, progress, status, notes','<span class="working"><span class="spinner"></span></span><span class="spinner lg"></span><div class="progress" style="width:160px"><div class="bar" style="width:62%"></div></div><div class="progress indeterminate" style="width:160px"><div class="bar"></div></div><span class="status">5184 px × 2916 px (300 ppi)</span><div class="activity"><span>PhotoCraft: rendering</span><div class="bar"><div style="width:40%"></div></div></div><div class="activity"><span class="failed">PhotoCraft: nothing was saved</span></div><span class="note">raws only</span><span class="note-plain warn">changes apply next start</span>',dcls='on-panel')],
  'Say what is happening and offer an action when one exists.','Leave a spinner with no text for long jobs.'))
 def presence_panel():
@@ -1161,15 +1175,33 @@ def advanced():
     return ('<div class="advanced-stack" data-advanced><div class="panel-head"><h1>Adjustments</h1></div>'
             +search+''.join(groups)+'</div>')
 
+PIPETTE='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/><path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></svg>'
+def point_pick(fill):
+    """PointPickIcon: the pipette carrying a dot of the tone it picks."""
+    return ('<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+            '<g transform="translate(-1.2 -1.2) scale(0.9)"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/>'
+            '<path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></g>'
+            f'<circle cx="18.6" cy="18.6" r="4.4" fill="{fill}" stroke="currentColor" stroke-width="1.6"/></svg>')
+WAND='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>'
 C.append(comp('c-module','Molecule','Module card (source only)','A darktable module with a switch, fold button, and module actions.',
  [('States','On, off, folded, and a 1.2s highlight when revealed. Hidden and Simple are the only tags.'),
+  ('Action buttons','Pick-from-image and auto actions are <code>.module-action-btn</code> icon buttons (styled with <code>.ch-pick-btn</code>): a pipette for picking from the image, a wand for auto, a spinner while busy. Each pairs <code>title</code> (the mouse over) with <code>aria-label</code>; the black, gray and white point pickers carry a dot of their tone on the pipette, ringed in currentColor so it reads on dark and light themes.'),
   ('Accessibility','A fold button with aria-expanded and aria-controls is recommended here. The app uses a clickable head.'),
-  ('Source','ModuleCard.tsx, PresetMenu.tsx, InstanceMenu.tsx, FamilySwitch.tsx; styles.css:3140–3164')],
+  ('Source','ModuleCard.tsx, PresetMenu.tsx, InstanceMenu.tsx, FamilySwitch.tsx; styles.css:2945, 3140–3164')],
  [ex('Expanded module with a switch and actions','<div class="module-specimen">'+module_card(
      'mc-balance','color balance rgb',[('Vibrance',-100,100,20,0,'pct',1),('Contrast',-100,100,-10,0,'pct',1)],
-     opened=True,hidden_module=True)+'</div>',dcls='on-card')],
+     opened=True,hidden_module=True)+'</div>',dcls='on-card'),
+  ex('Card action buttons: pick from image, auto, busy',
+     '<div style="display:flex;gap:6px;align-items:center">'
+     f'<button class="btn module-action-btn" title="Pick black point from image" aria-label="Pick black point from image">{point_pick("#000000")}</button>'
+     f'<button class="btn module-action-btn" title="Pick medium gray point from image" aria-label="Pick medium gray point from image">{point_pick("#808080")}</button>'
+     f'<button class="btn module-action-btn" title="Pick white point from image" aria-label="Pick white point from image">{point_pick("#ffffff")}</button>'
+     f'<button class="btn module-action-btn" title="Auto tune levels" aria-label="Auto tune levels">{WAND}</button>'
+     '<button class="btn module-action-btn" aria-busy="true" title="Working…" aria-label="Working…"><span class="spin-inline"></span></button>'
+     '</div>',dcls='on-card'),
+  ex('Exposure area mapping', f'<div class="module-specimen"><button class="btn module-action-btn" title="Set the exposure adjustment using the selected area" aria-label="Pick color from image">{PIPETTE}</button><div class="module-card-section">Area exposure mapping</div><div class="choice-row"><span>Area mode</span><div class="segmented small" data-single><button class="active" aria-pressed="true">Correction</button><button aria-pressed="false">Measure</button></div></div><div class="choice-row"><span>Input</span><span class="exposure-lightness-swatch" style="background:rgb(101,101,101)"></span><span>42.5%</span></div><div class="choice-row"><span>Target</span><span class="exposure-lightness-swatch" style="background:rgb(119,119,119)"></span></div><label>Lightness <input type="range" min="0" max="100" value="50" aria-label="Lightness"></label></div>',dcls='on-card')],
  'Use the Instances menu to change the order of instances.','Add a drag handle or a modified badge.',seen='source only'))
-C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and hint on the left, control on the right.',[('Copy','Label Sentence case; summary one sentence with a period; hint lowercase, no period (two styles, cleanup #10).'),('A11y','Hints use <code>--text-3</code>: 3.09:1 on card (cleanup #2).'),('Source','PrefsUI.tsx PrefRow; styles.css:2480-2498')],
+C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and hint on the left, control on the right.',[('Copy','Label Sentence case; summary one sentence with a period; hint lowercase, no period (two styles).'),('A11y','Hints use <code>--text-3</code> (4.5:1+ on card and inset in Dark, Light, Graphite, Slate, and Warm Ash).'),('Source','PrefsUI.tsx PrefRow; styles.css:2480-2498')],
  [ex('Rows','<div class="pref-card" style="width:100%;max-width:560px"><h4>Editing</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Editing mode</span><span class="pref-hint">Simple sliders, or darktable’s modules.</span></div><div class="pref-control"><div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Language</span><span class="pref-hint">interface language; takes effect when Immage next starts</span></div><div class="pref-control"><select class="select" aria-label="Language"><option>System default</option></select></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Include subfolders</span></div><div class="pref-control"><input type="checkbox" class="switch" aria-label="Include subfolders"></div></div></div>','stack','on-panel'),
   ex('Switch with a related action',
      '<div class="pref-card" style="width:100%;max-width:560px"><h4>Auto Cull</h4>'
@@ -1189,12 +1221,14 @@ C.append(comp('c-search','Molecule','Search field and keyword chips','Find box; 
  'Name the remove buttons ("Remove desert").','Use × with no accessible name.'))
 C.append(comp('c-graphs','Molecule','Histogram and point curve','Read tones (histogram with clip toggles) and shape them (curve).',[('Behavior','Curve: drag points, click to add, drag off or double-click a point to remove, double-click empty area resets. Keyboard (added here): Tab to a point, arrows move, Delete removes.'),('A11y','The app\'s curve points are not keyboard reachable (ContrastEqualizer uses role=slider; PointCurve does not).'),('Source','HistogramView.tsx, histogram.ts:95, PointCurve.tsx, tonecurve.ts; styles.css:256-289, 570-589, 1208')],
  [ex('Histogram',histogram(),dcls='on-panel'),
-  ex('Point curve RGB channels (inferred)','<div style="width:260px"><div class="segmented small" data-single data-curve-channel="crv1" style="margin-bottom:8px"><button class="active" aria-pressed="true" data-value="rgb">RGB</button><button aria-pressed="false" data-value="ch0">R</button><button aria-pressed="false" data-value="ch1">G</button><button aria-pressed="false" data-value="ch2">B</button></div><svg class="curve" id="crv1" data-curve data-points="[[0,0],[0.25,0.2],[0.75,0.82],[1,1]]" data-readout="crv1o" aria-label="Tone curve"></svg><p class="note-plain" id="crv1o"></p></div>',dcls='on-card')],
+  ex('Point curve RGB channels (inferred)','<div style="width:260px"><div class="segmented small" data-single data-curve-channel="crv1" style="margin-bottom:8px"><button class="active" aria-pressed="true" data-value="rgb">RGB</button><button aria-pressed="false" data-value="ch0">R</button><button aria-pressed="false" data-value="ch1">G</button><button aria-pressed="false" data-value="ch2">B</button></div><svg class="curve" id="crv1" data-curve data-points="[[0,0],[0.25,0.2],[0.75,0.82],[1,1]]" data-readout="crv1o" aria-label="Tone curve"></svg><p class="note-plain" id="crv1o"></p></div>',dcls='on-card'),
+  ex('RGB levels and photo pickers', '<div style="width:260px"><svg class="curve" viewBox="0 0 260 70" aria-label="RGB levels"><path d="M65 0 V70 M130 0 V70 M195 0 V70" stroke="var(--border)" fill="none"/><path d="M12 0 V62 M130 0 V62 M248 0 V62" stroke="var(--text-2)" fill="none"/><path d="M7 70 L12 62 L17 70 M125 70 L130 62 L135 70 M243 70 L248 62 L253 70" stroke="var(--text-2)" fill="none"/></svg><button class="btn">Pick black point from image</button><button class="btn">Pick medium gray point from image</button><button class="btn">Pick white point from image</button><button class="btn">Auto levels</button><button class="btn">Auto region</button></div>',dcls='on-card'),
+  ex('Tone equalizer exposure histogram', '<svg class="curve" viewBox="0 0 256 128" role="img" aria-label="Exposure histogram behind a tone correction curve" style="width:260px"><path d="M0 128 L0 121 16 116 32 111 48 101 64 73 80 56 96 70 112 83 128 77 144 53 160 19 176 47 192 93 208 111 224 113 240 119 256 125 V128 Z" fill="var(--text-2)" opacity=".38"/><path class="line" d="M0 64 C48 59 73 43 112 43 S175 68 211 68 S241 63 256 64" fill="none"/></svg>',dcls='on-card')],
  'Offer numeric entry for points.','Make a curve point pointer-only.'))
 C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, blocking the window.',[('Anatomy','<code>.modal-head h2</code>, <code>.modal-body</code>, <code>.modal-foot</code> (Cancel, then primary on the right).'),('Behavior','Focus moves in; Tab trapped; Esc and outside click cancel; focus returns to the opener.'),('Copy','Title says the action; body says the consequence; buttons repeat the verb ("Reset", not "OK").'),('A11y','Two implementations in the app; some div dialogs lack role=dialog and a trap (cleanup #4). New dialogs (Edit In, plan v2) use a 2px <code>--focus</code> ring with a 2px offset on footer buttons (<code>.modal .btn:focus-visible</code>).'),('Source','ResetPhotosDialog.tsx, RenameDialog.tsx:132-150, App.tsx:9058-9110; styles.css:1009-1065')],
  [ex('Reset Photos confirmation (inferred)','<div class="ds-frame short" style="background:var(--window)"><div style="padding:16px"><button class="btn" data-dialog="dlg1">Reset photo…</button></div><div class="modal-backdrop" id="dlg1" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg1t" aria-describedby="dlg1d"><div class="modal-head"><h2 id="dlg1t">Reset photo</h2></div><div class="modal-body"><p id="dlg1d">Reset edits on this photo? Its edit history will be discarded and it will return to unedited.</p><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label></div><div class="modal-foot"><button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn danger" data-close="ok">Reset</button></div></div></div></div>','stack')],
  'Default focus to the safe choice for destructive dialogs.','Use "OK"; name the action.'))
-C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx and ModulePrefs.tsx; styles.css:2462–2494, 2878–2882')],
+C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('AI models','Model-card titles, license and size chips, and status labels wrap onto separate rows instead of overlapping. Heal\'s Set up in Preferences action appears only while LaMa is missing and scrolls directly to its card.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx, ModulePrefs.tsx, ModelCard.tsx and aiModels.css; styles.css:2462–2494, 2878–2882')],
  [ex('Click or arrow through tabs',preferences(),'stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
@@ -1444,6 +1478,43 @@ def tone_curve():
         '<div id="tone-param" role="tabpanel" aria-labelledby="param-tab" hidden>'
         + ''.join(sl(label,-100,100,0,0,'signed') for label in ('Highlights','Lights','Darks','Shadows'))+'</div>')
 
+def color_balance_range_graph():
+    return panel('Color balance rgb', '<h4>Luminance ranges</h4>'
+        '<svg class="curve color-equalizer-curve" viewBox="0 0 256 122" role="img" aria-label="Luminance ranges">'
+        '<defs><linearGradient id="color-balance-luma"><stop stop-color="black"/>'
+        '<stop offset="1" stop-color="white"/></linearGradient></defs>'
+        '<path class="grid" d="M0 28H256 M0 56H256 M0 84H256 M64 0V112 M128 0V112 M192 0V112"/>'
+        '<g fill="none" stroke="var(--text)" stroke-width="2">'
+        '<path opacity=".5" d="M0 2C96 2 102 104 256 110"/>'
+        '<path opacity=".75" d="M0 112C64 112 70 52 112 52S170 112 256 112"/>'
+        '<path d="M0 110C100 110 124 4 256 4"/></g>'
+        '<rect y="116" width="256" height="6" fill="url(#color-balance-luma)"/></svg>'
+        + sl('Shadows fall-off',0,300,100,100,'pct')
+        + sl('Highlights fall-off',0,300,100,100,'pct')
+        + sl('White fulcrum',-2,2,0,0,'EV',0.1)
+        + '<button class="btn" type="button" disabled>Pick white point from image</button>'
+        + pref_row('Mask preview', select('Mask preview', ('Off', 'Shadows', 'Midtones', 'Highlights'))))
+
+def color_equalizer_curve():
+    hue_axis = [0, 30, 55, 110, 180, 225, 267, 310, 360]
+    stops = ''.join(f'<stop offset="{i / 8}" stop-color="hsl({h} 80% 52%)"/>' for i, h in enumerate(hue_axis))
+    nodes = ''.join(f'<circle class="pt" cx="{max(4, min(252, i * 32))}" cy="{y}" r="4"/>'
+                    for i, y in enumerate([68, 68, 45, 49, 69, 76, 68, 68, 68]))
+    return panel('Color equalizer', '<svg class="curve color-equalizer-curve" viewBox="0 0 256 136" '
+        'role="img" aria-label="Saturation curve with fixed color points">'
+        '<defs><linearGradient id="color-equalizer-hue-axis">' + stops + '</linearGradient></defs>'
+        '<path class="identity" d="M0 68H256"/>'
+        '<rect x="45" y="5" width="36" height="126" fill="var(--text)" opacity="0.15"/>'
+        '<line x1="62" x2="62" y1="5" y2="131" stroke="var(--text)" opacity="0.65"/>'
+        '<path class="line" d="M0 68Q18 73 32 68T64 45T96 49T128 69T160 76T192 68T224 68T256 68"/>'
+        + nodes + '<rect x="0" y="131" width="256" height="5" fill="url(#color-equalizer-hue-axis)"/></svg>'
+        + sl('Node placement',-23,23,0,0,'deg',1)
+        + '<button class="btn" type="button" disabled>Show hue from photo</button>'
+        + '<h4>Options</h4>' + sl('White level',-2,2,1,1,'EV',0.1)
+        + '<button class="btn" type="button" disabled>Pick white level from photo</button>'
+        + '<label class="toggle"><span>Preview saturation weighting</span><input class="switch" type="checkbox"></label>'
+        + '<label class="toggle"><span>Preview adjustment</span><input class="switch" type="checkbox"></label>')
+
 def crop():
     return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
         + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
@@ -1453,12 +1524,34 @@ def crop():
         + '<button class="btn small" data-crop-transform="reset">Reset</button>'
         + button('Cancel','Crop preview canceled.')+button('Done','Crop preview applied.')+'<output></output></div></div>')
 
+GEN_OBJECT_ICON = outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')
+GEN_BRUSH_ICON = outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')
+GEN_APPLY_ICON = outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
+
+def icon_label(icon, label, title, disabled=False):
+    """HealPanel's icon-label button: a decorative icon beside its visible label."""
+    return (f'<button type="button" class="btn small icon-label" title="{title}"{" disabled" if disabled else ""}>'
+            f'<span class="icon-label-icon" aria-hidden="true">{icon}</span>'
+            f'<span class="icon-label-text">{label}</span></button>')
+
 def heal():
     return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
         + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)+sl('Opacity',0,100,100,100)
         + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
+        + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'AI object','Click or drag around each object to add it to the selection. Then choose Remove selected objects to preview their removal together. The preview is not saved.')
+        + icon_label(GEN_BRUSH_ICON,'Remove selected spots','Paint spots with the brush and select them, then choose this button to preview their removal. The preview is not saved.',disabled=True)
+        + '</div>'
+        + '<div class="sample-actions">'
+        + icon_label(GEN_OBJECT_ICON,'Cancel AI object','Cancel object selection, clear the selected objects and return to the normal Heal brush.')
+        + icon_label(GEN_OBJECT_ICON,'Remove selected objects (2)','Preview the removal of all selected AI objects together. The preview is not saved.')
+        + icon_label(GEN_APPLY_ICON,'Apply removal','Create one new file beside the photo for the whole selection, with the removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
+        + '<button type="button" class="btn small">Hide preview</button>'
+        + '</div>'
+        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes one new file beside the photo for the whole selection (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
         + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
         + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
 
@@ -1476,7 +1569,8 @@ HELP = ('<details class="help-example"><summary aria-label="About preview qualit
         '<a href="#c-prefs">Performance settings</a></div></details>')
 
 AUDIT_MOLECULES = [
-    ('c-navigator','Navigator','Change the preview zoom.',navigator('nav-demo')),
+    ('c-navigator','Navigator','Change the preview zoom. Localized zoom controls wrap instead of clipping.',
+     navigator('nav-demo') + navigator('nav-demo-fr', ['Ajuster','Remplir','1:2','1:1','2:1'], 'Navigateur')),
     ('c-accordion','Accordion with actions','Fold the Folders card or refresh its listing.',folders('acc-folders')),
     ('c-folder-tree','Folder tree','Three levels follow the installed-app capture. APG tree keyboard support is recommended here; the app has no arrow-key tree navigation. Use the arrow keys, Home or End, type a folder name, and press Enter or Space to select. Delete removes a demo row.',folders('tree-demo')),
     ('c-mask-menu','Grouped mask menu','Open the picker and choose from AI, Shapes, or Ranges.',masks('mask-picker-demo')),
@@ -1517,7 +1611,7 @@ AUDIT_ORGANISMS = [
         +'<p id="demo-cull-model">Install Faces or Select Subject to enable subject focus. <button class="btn" type="button">Set up</button></p>'
         +'<p><button class="btn primary" type="button">Run Auto Cull</button></p>'
         +'<h4>By set</h4><div class="cull-card-grid"><button class="cull-set-card" type="button"><div class="photo-fake dusk"></div><span>Set 7 · 1 keep · 3 rejects</span></button><button class="cull-set-card active" type="button"><div class="photo-fake dusk"></div><span>Set 8 · 2 keeps · 4 rejects</span></button></div><div class="cull-inline-drawer"><div class="cull-inline-head"><strong>Set 8</strong><span>Quality · Time</span><button type="button">Show rejects</button><button type="button">Compare</button><button type="button">Reviewed, next</button></div>'+grid()+'</div>'
-        +'<details class="cull-compare-demo"><summary>Culling Preview <kbd>F</kbd></summary><div class="lbc-header"><select class="lbc-name culling-stack-file" aria-label="Stack file for IMG_1280.RAW"><option>IMG_1280.RAW</option><option>IMG_1280.JPG</option><option>IMG_1280_raw-denoise.dng</option></select><div class="lbc-header-end"><bdi class="lbc-name">IMG_1281.RAW</bdi><div class="culling-actions">'+segments(['Single', 'Compare'], selected=1)+'<button class="tool" type="button" aria-label="Show why Auto Cull decided this" title="Show why Auto Cull decided this">'+outline('<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 .7-2 1.3-2 3m0 3h.01"/>')+'</button></div></div></div><div class="lbc-panes"><figure class="lbc-pane"><div class="photo-fake dusk"></div></figure><figure class="lbc-pane"><div class="photo-fake dusk"></div></figure></div><div class="lbc-pane-decisions"><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="false">Reject</button><button class="btn best" type="button" aria-pressed="true">Make best</button><span class="lbc-meta">Crispness 85</span></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="true">Reject</button><button class="btn best" type="button" aria-pressed="false">Make best</button><span class="lbc-meta">Crispness 59</span></div></div><div class="lbc-actions"><div class="lbc-nav"><button class="culling-set-button" type="button">← Previous</button></div><input type="range" aria-label="Zoom" /><div class="lbc-review">'+cull_strip(27, 21, 8)+'<button class="culling-set-button" type="button">Reviewed →</button></div></div></details>',True)),
+        +'<details class="cull-compare-demo"><summary>Culling Preview <kbd>F</kbd></summary><div class="lbc-header"><div class="lbc-header-info"><span>Set 8 · 2/4</span><bdi class="lbc-header-name">IMG_1281.RAW</bdi></div><div class="culling-actions"><div class="lbc-splits"><span class="lbc-splits-label">Splits</span><input type="range" min="1" max="6" step="1" value="2" aria-label="Splits" aria-valuetext="2 photos (Compare)" /><span class="lbc-splits-count" aria-hidden="true">2</span></div><button class="tool" type="button" aria-pressed="false" aria-label="Auto advance" title="Auto advance">'+outline('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>')+'</button><button class="tool" type="button" aria-label="Show why Auto Cull decided this" title="Show why Auto Cull decided this">'+outline('<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 .7-2 1.3-2 3m0 3h.01"/>')+'</button><button class="tool" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen">'+outline('<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>')+'</button></div></div><div class="lbc-panes"><figure class="lbc-pane"><div class="lbc-pane-head"><select class="lbc-name culling-stack-file" aria-label="Stack file for IMG_1280.RAW"><option>IMG_1280.RAW</option><option>IMG_1280.JPG</option><option>IMG_1280_raw-denoise.dng</option></select><span class="lbc-meta">Crispness 85</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="false">Reject</button><button class="btn best" type="button" aria-pressed="true">Make best</button></div></figure><figure class="lbc-pane active" aria-current="true"><div class="lbc-pane-head"><bdi class="lbc-name">IMG_1281.RAW</bdi><span class="lbc-meta">Crispness 59</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="true">Reject</button><button class="btn best" type="button" aria-pressed="false">Make best</button></div></figure></div><div class="lbc-actions"><div class="lbc-nav"><button class="culling-set-button" type="button">← Previous</button></div><input type="range" aria-label="Zoom" /><div class="lbc-review">'+cull_strip(27, 21, 8)+'<button class="culling-set-button" type="button">Reviewed →</button></div></div></details>',True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
     ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. The installed app capture shows no timestamps, snapshots, or section dividers.',history('history-demo')),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
@@ -1526,14 +1620,38 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove accumulates counted AI-object outlines and previews their combined removal with the icon-label buttons, or previews selected brush spots. Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes one new file beside the photo for the whole selection with the complete edits kept, and the original is never modified.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
+    ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',
+        panel('AgX','<svg class="curve agx-curve" viewBox="0 0 256 132" role="img" aria-label="Tone mapping curve">'
+            '<path class="grid" d="M32 116L256 4 M88 4V116 M144 4V116 M200 4V116 M32 4H256 M32 40H256 M32 82H256 M32 104H256"/>'
+            '<path fill="none" stroke="var(--text)" stroke-width="2" d="M32 116 C95 116 166 12 256 4"/>'
+            '<g fill="var(--text)" font-size="9"><circle cx="144" cy="60" r="3"/><text x="28" y="7" text-anchor="end">100%</text><text x="28" y="43" text-anchor="end">36%</text><text x="28" y="85" text-anchor="end">9%</text><text x="28" y="107" text-anchor="end">1%</text></g>'
+            '<text x="32" y="129" font-size="10" fill="var(--text)">-8 EV</text><text x="256" y="129" text-anchor="end" font-size="10" fill="var(--text)">4 EV</text></svg>'
+            '<button class="btn" type="button">Read exposure</button>'
+            + pref_row('Reset primaries',select('Reset primaries',('Reset primaries','Blender-like','Smooth','Unmodified')))
+            + '<button class="btn" type="button">Set from above</button>')),
+    ('c-filmic-curve','Filmic rgb tone mapping curve','See the contrast curve and pick scene levels from areas of the photo.',
+        panel('Filmic rgb',pref_row('Tone mapping curve',select('Tone mapping curve',('Look only','Look + mapping (lin)','Look + mapping (log)','Dynamic range mapping')))+'<svg class="curve agx-curve" viewBox="0 0 256 132" role="img" aria-label="Tone mapping curve">'
+            '<path class="grid" d="M32 116L252 4 M87 4V116 M142 4V116 M197 4V116 M32 32H252 M32 60H252 M32 88H252"/>'
+            '<path fill="none" stroke="var(--text)" stroke-width="2" d="M32 116 C98 116 203 4 252 4"/>'
+            '<g fill="var(--text)"><circle cx="96" cy="91" r="3"/><circle cx="179" cy="43" r="4" fill="var(--warn)"/><circle cx="188" cy="22" r="3"/></g>'
+            '<g fill="var(--text)" font-size="8" text-anchor="end"><text x="28" y="10">100%</text><text x="28" y="46">18%</text><text x="28" y="119">0%</text></g><g fill="var(--text)" font-size="9" text-anchor="middle"><text x="32" y="129">-8 EV</text><text x="179" y="129">0 EV</text><text x="232" y="129">4 EV</text></g></svg>'
+            + '<label><input type="checkbox" checked> Toggle axis labels and values display</label>'
+            + '<button class="btn" type="button">Pick the white point</button>'
+            + '<button class="btn" type="button">Pick the black point</button>'
+            + '<button class="btn" type="button">Auto tune levels</button>')),
+    ('c-profiled-denoise','Denoise (profiled)','Choose the automatic ISO profile or a measured camera profile.',
+        panel('Denoise (profiled)',pref_row('Profile',select('Profile',('Interpolated ISO 300','Canon EOS 1000D ISO 200','Canon EOS 1000D ISO 400'))))),
+    ('c-color-balance-ranges','Color balance rgb luminance ranges','See how shadows, midtones and highlights overlap and select a mask to preview.',color_balance_range_graph()),
+    ('c-color-equalizer-curve','Color equalizer curve','Move the fixed color points vertically. The shaded range shows hues sampled from the photo.',color_equalizer_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',
         accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),
     ('c-advanced','Advanced module stack','The ten group cards, search row, Module order tool, and empty group are seen in capture 56. Module cards, Add module, and search results are source only. The keyboard-operable folds are recommended. Use the Module Order dialog to reorder the pipe.',advanced()),
 ]
 PATTERN_EXAMPLES = [
+    ('White Balance picker pointer','<div style="position:relative;min-height:72px;border-radius:6px;background:var(--graph-bg)"><div class="wb-pointer" style="transform:translate(96px,36px)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/><path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/></svg><span>≈ 5,500 K</span></div></div>'),
     ('Viewer error strip','<div class="viewer-error" role="status"><strong>Preview unavailable</strong><span>Immage couldn’t open this photo.</span></div>'),
     ('Thumbnail loading progress','<div class="thumb-progress"><label for="loading-thumbs">Loading thumbnails · 12 of 30</label><progress id="loading-thumbs" value="12" max="30">40%</progress></div>'),
     ('Tour spotlight and callouts','<p>Follow the <a href="#c-banner">seven-step tour</a>. Steps 4 and 6 show handwritten callouts and arrows.</p>'),
@@ -1670,50 +1788,10 @@ P='''<section id="patterns"><h2 class="ds-h2" id="patterns-title">Patterns</h2><
 <tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. Macro Studio uses the Focus Stacker preset card with Name, Application, Look, and a single-row Default action for Ask every time, RAWs, and 16-bit TIFFs. Immage always writes these TIFFs beside the source photos. The chooser stays open if the launch is refused. A read-only destination shows a recovery banner and a read-only volume chip. DxO PureRAW sends original RAWs by default. Hold Option for Process Original RAW and Process a RAW Copy. Both check the results destination. RAW copies also require write access beside the source. All four preset cards have a collapsed Choose what the chooser offers disclosure. Hidden modes are absent from Default action and the chooser. Edited presets show Customized and Reset to preset. Every program card has a Default action select and a Preview Edit In link. The submenu shows each program’s action or asks hint, or the reason it is disabled. An ellipsis marks entries that open the chooser. Raster cards set the copy format and layer delivery. Generic cards set the file format and send several photos separately or together. Both editor cards can offer Edit Original. Changing a custom program’s strategy resets its options and default action. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
 <tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></div></section>'''
 CL = [
-    ('Theme the filmstrip and toolbar',
-     'One locked-row color still uses a dark fallback in every theme.',
-     'Derive the locked-row color from the active theme. Keep the existing aliases for the filmstrip and toolbar.',
-     '<code>--ui-locked-row</code>, theme tokens, and locked rows'),
-    ('Raise hint text above 4.5:1',
-     'Dark hint text is 3.09:1 on cards and 2.84:1 on inset surfaces. Light inset hints are 4.04:1.',
-     'Raise the hint color to #8e8e8e in Dark and #666 in Light. Use opacity for disabled controls.',
-     '<code>--text-3</code>, <code>--card</code>, <code>--inset</code>, Preferences and dialog hints, and menu shortcuts'),
-    ('Use one visible focus treatment',
-     'Focus looks different across inputs, buttons, and segmented controls. The field border can be as low as 2.03:1 against the inset.',
-     'Use a 2px focus ring, with a visible focus border on text fields and selects.',
-     '<code>--focus</code>, fields, selects, buttons, menus, and segmented controls'),
-    ('Merge near-duplicate components',
-     'Fields, menus, spinners, tooltips, and dialogs use multiple recipes. Some dialogs lack a role and focus trap.',
-     'Share the recurring variants and give dialogs a dialog role, focus trap, and focus return.',
-     'Text fields, menus, spinners, tooltips, and dialogs'),
-    ('Use semantic theme colors',
-     'Several danger and warning states use fixed colors that are low contrast in Light.',
-     'Use theme colors for error, success, and warning states. Choose a warning shade that stays legible across themes.',
-     '<code>--error</code>, <code>--success</code>, danger buttons, reject tools, and warning hints'),
-    ('Align segmented and tab semantics',
-     'Find choices expose pressed state, Color Zones uses tab roles, and app Preferences tabs expose neither state.',
-     'Use pressed state for mode buttons and tab semantics for controls that switch panes.',
-     'Find, Color Zones, Preferences tabs, and segmented controls'),
-    ('Add keyboard paths for slider values',
-     'Reset and typed entry rely on double-clicking. Curve points also lack keyboard focus in the app.',
-     'Provide keyboard actions for reset and typed entry, and let users focus and adjust curve points.',
-     'Slider tracks, value readouts, and curve points'),
-    ('Make tracks easier to see',
-     'Slider tracks and off switches are 1.21:1 against the card.',
-     'Mix the track color with a stronger foreground tone until it reaches 3:1 against the card.',
-     '<code>--track</code>, <code>--text-2</code>, slider tracks, and off switches'),
-    ('Provide 24px targets',
-     'Help, clipping, and small module controls can be smaller than 24px.',
-     'Extend their hit areas to 24px while keeping the visible icons and spacing.',
-     'Help, histogram clipping, module switches, and module card actions'),
-    ('Make interface copy consistent',
-     'Dialog titles and hints mix capitalization and quotation styles. The preset error string also reads like a status fragment.',
-     'Use sentence case and consistent punctuation. Give preset errors a clear message.',
-     'Dialog titles, Preferences hints, and <code>app.status.presetsSaved</code>'),
-    ('Put repeated dimensions on the scale',
-     'Type sizes, radii, spacing, and stack order include many one-off values.',
-     'Use the existing type and radius scale and name the recurring spacing and layer values.',
-     'Type, radius, spacing, and z-index tokens'),
+    ('Consolidate remaining field, menu, spinner, and tooltip recipes',
+     'Dialog accessibility (role, focus trap, focus return) is now shared via <code>useDialogFocus.ts</code>, while text fields, menus, spinners, and tooltips still have a few per-area CSS recipes.',
+     'Reuse one shared class/component recipe for recurring fields, menus, spinners, and tooltips as those areas are touched.',
+     'Text fields, menus, spinners, and tooltips'),
 ]
 cl = '<ol class="ds-cleanup">' + ''.join(
     f'<li><h3>{title}</h3><dl><dt>Problem</dt><dd>{problem}</dd>'

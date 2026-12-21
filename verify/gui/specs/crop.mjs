@@ -128,7 +128,7 @@ export async function cropStraightenReset(t) {
   const angle = '.crop-angle [data-control-id="tf_rotate"] input[type=range]';
   const placement = await t.driver.observe(() => ({
     transform: !!document.querySelector('.crop-transform'),
-    manual: ['tf_vertical', 'tf_horizontal', 'tf_aspect'].every(
+    manual: ['tf_vertical', 'tf_horizontal', 'tf_shear', 'tf_aspect'].every(
       id => !!document.querySelector(`.crop-transform [data-control-id="${id}"]`)),
     upright: document.querySelectorAll('.crop-transform .upright button').length,
     straighten: !!document.querySelector('.crop-angle button'),
@@ -215,6 +215,25 @@ export async function cropStraightenReset(t) {
   await t.evidence('crop-transform-reset');
   await textButton(t, '.crop-buttons', 'Done');
   await settledPhoto(t, p => p.hash === baseline.hash);
+}
+
+// the Shear slider in Crop's Transform: dragging it changes the photo, Undo
+// takes the change back, and Reset sets it to 0
+export async function cropShear(t) {
+  const baseline = await settledPhoto(t);
+  await enter(t);
+  const shear = '.crop-transform [data-control-id="tf_shear"] input[type=range]';
+  const slider = await reveal(t, shear);
+  assert.equal(Number((await t.driver.observe(inspect, shear)).value), 0, 'Shear starts at 0');
+  await t.driver.drag(slider, { x: slider.x + slider.bounds.width / 5, y: slider.y });
+  const value = await until(async () => { const v = Number((await t.driver.observe(inspect, shear)).value); return v > 1 && v; }, 'Shear moves right');
+  const sheared = await settledPhoto(t, p => p.hash !== baseline.hash);
+  await t.evidence('shear-set');
+  await textButton(t, '.crop-buttons', 'Reset');
+  await until(async () => Math.abs(Number((await t.driver.observe(inspect, shear)).value)) < .5, 'Reset sets Shear to 0');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+  t.measure({ name: 'crop-shear', value, shearedHash: sheared.hash, baselineHash: baseline.hash });
+  await textButton(t, '.crop-buttons', 'Done');
 }
 
 // undo and redo by keyboard inside the crop tool: a quarter turn undone
@@ -423,4 +442,170 @@ export async function cropGuidedUpright(t) {
   assert.equal((await t.driver.observe(inspect, constrainSel)).checked, true, 'Reset restores Constrain crop On');
   await settledPhoto(t, p => p.hash === baseline.hash);
   await textButton(t, '.crop-buttons', 'Done');
+}
+
+export async function cropFromGridInfo(t) {
+  const GRID = '.filmstrip.grid';
+  const present = (sel) => t.driver.observe(s => !!document.querySelector(s), sel);
+  const infoState = () => t.driver.observe(() => {
+    const info = document.querySelector('.info-overlay');
+    const crop = document.querySelector('.crop-overlay');
+    if (!info) return { shown: false, cropZ: crop ? Number(getComputedStyle(crop).zIndex) : null };
+    const r = info.getBoundingClientRect();
+    const cs = getComputedStyle(info);
+    return {
+      shown: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && Number(cs.opacity) > 0,
+      name: info.querySelector('.info-name')?.textContent?.trim() ?? '',
+      text: info.textContent?.trim() ?? '',
+      zIndex: Number(cs.zIndex),
+      pointerEvents: cs.pointerEvents,
+      cropZ: crop ? Number(getComputedStyle(crop).zIndex) : null,
+    };
+  });
+
+  await settledPhoto(t);
+  // startup hides the Info Overlay (mode 2) for privacy; turn it on (mode 0) before entering Library
+  if (!(await infoState()).shown) {
+    await t.driver.keys('i');
+    await until(async () => (await infoState()).shown, 'Info overlay enabled before Library');
+  }
+  // Enter Library (Grid) view via the Library rail button
+  if (!await present(GRID)) {
+    await click(t, 'button[data-tour="library"]');
+    await until(() => present(GRID), 'Library grid opens');
+  }
+  const cropBtnInGrid = await t.driver.observe(inspect, 'button[data-tour="crop"]');
+  assert.equal(cropBtnInGrid.disabled, false, 'Crop & Geometry rail button must be enabled in Library view');
+
+  // 1. Click Crop directly from Library view on the currently open photo
+  await click(t, 'button[data-tour="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens directly from Library view');
+  const g1 = await until(() => t.driver.observe(geometry), 'crop geometry ready');
+  assert(g1.rect.width > 50 && g1.rect.height > 50, 'crop rect rendered');
+
+  // Verify Info Overlay is visible and stacked above .crop-overlay without blocking pointer events
+  const info1 = await until(async () => {
+    const s = await infoState();
+    return s.shown ? s : null;
+  }, 'Info overlay visible during Crop');
+  assert(info1.name.length > 0, 'Info overlay displays filename');
+  assert(info1.zIndex > (info1.cropZ ?? 0), `Info overlay z-index (${info1.zIndex}) must be above crop-overlay (${info1.cropZ})`);
+  assert.equal(info1.pointerEvents, 'none', 'Info overlay keeps pointer-events: none');
+
+  // Cycle Info Overlay with I while in Crop (mode 0 -> mode 1 -> hidden -> mode 0)
+  // Run before t.evidence(), which intentionally hides Info Overlay for path privacy.
+  await t.driver.keys('i');
+  const infoMode1 = await until(async () => {
+    const s = await infoState();
+    return s.shown && s.text !== info1.text ? s : null;
+  }, 'I cycles Info overlay to mode 1 during Crop');
+  await t.driver.keys('i');
+  await until(async () => !(await infoState()).shown, 'I hides Info overlay during Crop');
+  await t.driver.keys('i');
+  await until(async () => (await infoState()).shown, 'I restores Info overlay during Crop');
+  await t.evidence('crop-from-grid-info-open');
+  // t.evidence() hid Info Overlay for path privacy; re-enable it before testing the second Grid photo
+  if (!(await infoState()).shown) {
+    await t.driver.keys('i');
+    await until(async () => (await infoState()).shown, 'Info overlay re-enabled after evidence');
+  }
+
+  // 2. Return to Library view, select the second copy (crop-grid-2.*), and click Crop directly
+  await click(t, 'button[data-tour="library"]');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'Library button returns to Grid and closes Crop');
+  const secondThumb = await until(() => t.driver.observe((gridSel) => {
+    const el = [...document.querySelectorAll(`${gridSel} .thumb[data-imgid]`)].find(e => /^crop-grid-2\./i.test(e.title));
+    return el ? { imgid: el.dataset.imgid, title: el.title } : null;
+  }, GRID), 'second copy thumbnail in Grid');
+  await click(t, `${GRID} .thumb[data-imgid="${secondThumb.imgid}"]`);
+  await click(t, 'button[data-tour="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens on newly selected Grid photo');
+  const info2 = await until(async () => {
+    const s = await infoState();
+    return s.shown && s.name === secondThumb.title ? s : null;
+  }, `Info overlay shows newly opened photo (${secondThumb.title}) in Crop`);
+  await t.evidence('crop-from-grid-second-photo');
+
+  // 3. Photo menu path (a9f1286a residual): from Library, Photo menu → Crop & Geometry
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the second photo');
+  await click(t, 'button[data-tour="library"]');
+  await until(() => present(GRID), 'Library grid for the Photo menu path');
+  if (!await present('[data-menu="Photo"]')) throw new Blocked('no in-window menu strip on this platform');
+  await click(t, '[data-menu="Photo"]');
+  await until(() => t.driver.observe(() => document.querySelector('[data-menu="Photo"]')?.getAttribute('aria-expanded') === 'true'), 'the Photo menu open');
+  const cropItem = await t.driver.observe(inspect, '[data-menu-item="crop"]');
+  assert(cropItem && !cropItem.disabled, 'Crop & Geometry is enabled in the Photo menu from Library');
+  await click(t, '[data-menu-item="crop"]');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens from Library via the Photo menu');
+  await t.evidence('crop-from-grid-photo-menu');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the Photo menu path');
+
+  // 4. R key path (a9f1286a residual): from Library, press R
+  await click(t, 'button[data-tour="library"]');
+  await until(() => present(GRID), 'Library grid for the R key path');
+  await t.driver.keys('r');
+  await until(async () => !await present(GRID) && await present('.crop-overlay'), 'Crop opens from Library via the R key');
+  await t.evidence('crop-from-grid-r-key');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(async () => !await present('.crop-overlay'), 'Cancel exits Crop after the R key path');
+
+  // Clean up: hide Info Overlay again (mode 2); Crop is already closed by the steps above
+  while ((await infoState()).shown) {
+    await t.driver.keys('i');
+    await new Promise(r => setTimeout(r, 150));
+  }
+  t.measure({ name: 'crop-from-grid-info', info1, infoMode1, info2 });
+}
+
+// Issue #144 (86dbed46): an unapplied crop is discarded when switching to
+// Library view, by the G key or the Library toolbar button. Before the fix
+// both were ignored while cropping; now they leave Crop without applying and
+// show the grid. The photo pixels are unchanged: the draft crop never reached
+// the photo. Needs central registration in registry.mjs and suites.mjs.
+export async function cropDiscardOnGrid(t) {
+  const GRID = '.filmstrip.grid';
+  const present = (sel) => t.driver.observe(s => !!document.querySelector(s), sel);
+  // a case before may have left the Library grid open
+  if (await present(GRID)) { await t.driver.keys('g'); await until(async () => !await present(GRID), 'back in the editor first'); }
+  const baseline = await settledPhoto(t);
+
+  // make a draft crop: drag the NW handle inward so the framing changes
+  const draftCrop = async (what) => {
+    await enter(t);
+    const g0 = await t.driver.observe(geometry);
+    const h = await reveal(t, '.crop-handle.nw');
+    await t.driver.drag(h, { x: h.x + 60, y: h.y + 40 });
+    await until(async () => {
+      const g = await t.driver.observe(geometry);
+      return g && area(g) < area(g0) - 20 && g;
+    }, `crop framing changes before the ${what} discard`);
+    await t.evidence(`crop-discard-${what}-draft`);
+  };
+  // leave the grid with G and require the photo pixels to match the baseline:
+  // the discarded draft never reached the photo
+  const reopenUnchanged = async (what) => {
+    await t.driver.keys('g');
+    await until(async () => !await present(GRID), `G leaves the grid after the ${what} discard`);
+    await settledPhoto(t, p => p.hash === baseline.hash);
+    await t.evidence(`crop-discard-${what}-restored`);
+  };
+
+  // --- G key path: G while cropping discards the crop and shows the grid ---
+  await draftCrop('g');
+  await t.driver.keys('g');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'G discards the crop and shows the grid');
+  await t.evidence('crop-discard-g-grid');
+  await reopenUnchanged('g');
+
+  // --- Library toolbar button path: the button discards the crop and shows the grid ---
+  await settledPhoto(t);
+  await draftCrop('toolbar');
+  await click(t, 'button[data-tour="library"]');
+  await until(async () => await present(GRID) && !await present('.crop-overlay'), 'Library button discards the crop and shows the grid');
+  await t.evidence('crop-discard-toolbar-grid');
+  await reopenUnchanged('toolbar');
+
+  t.measure({ name: 'crop-discard-on-grid', baselineHash: baseline.hash });
 }

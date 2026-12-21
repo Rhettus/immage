@@ -58,6 +58,22 @@ async function menuInside(t, tile, label) {
   return { menu, more };
 }
 
+// hover a tile until its ... button shows: WebKitWebDriver occasionally drops
+// a pointer move, and the hover state can go stale across the reflow that
+// follows a deletion, so park the pointer off the tile first (a same-spot move
+// fires no enter event) and move back onto it, retrying a few times
+async function hoverMore(t, name) {
+  const more = `${tileOf(name)} .more`;
+  const shown = () => t.driver.observe(s => document.querySelector(s) && getComputedStyle(document.querySelector(s)).visibility === 'visible', more);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const target = await reveal(t, tileOf(name));
+    await t.driver.move(4, 4);
+    await t.driver.move(target.x, target.y);
+    if (await until(shown, 'menu button', 2000).catch(() => false)) return;
+  }
+  await until(shown, 'menu button', 5000);
+}
+
 export async function presetTileMenu(t) {
   if (t.fixture.raw) throw new Blocked('preset-tile-menu uses the isolated JPEG fixture');
   // #132: the Presets tool shows only Looks; Editing Presets' Manage presets
@@ -88,9 +104,7 @@ export async function presetTileMenu(t) {
     // leave the user presets as found: delete the ones this case made, with the menu's two-step Delete
     for (const name of made) {
       if (!await has(t, tileOf(name))) continue;
-      const target = await reveal(t, tileOf(name));
-      await t.driver.move(target.x, target.y);
-      await until(() => t.driver.observe(s => document.querySelector(s) && getComputedStyle(document.querySelector(s)).visibility === 'visible', `${tileOf(name)} .more`), 'menu button');
+      await hoverMore(t, name);
       await click(t, `${tileOf(name)} .more`);
       await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete');
       await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete: are you sure?');

@@ -36,5 +36,88 @@
    "ms": 0.0,
    "ok": true
   }
+ },
+ {
+  "label": "8 AgX auto / get",
+  "reply": {
+   "modules": {
+    "agx@0": {
+     "agx_curve": [
+      2.941027332781232e-08,
+      0.00048382830573245883,
+      0.0009764648857526481
+     ],
+     "agx_curve_info": {
+      "gamma": 2.200000047683716,
+      "pivot_x": 0.6060606241226196,
+      "pivot_y": 0.4586564302444458,
+      "shoulder_warning": 0.0,
+      "shoulder_x": 0.6060606241226196,
+      "shoulder_y": 0.4586564302444458,
+      "toe_warning": 0.0,
+      "toe_x": 0.6060606241226196,
+      "toe_y": 0.4586564302444458
+     },
+     "agx_read_exposure": {
+      "curve_gamma": 2.200000047683716,
+      "curve_pivot_x": 0.6666666269302368,
+      "range_black_relative_ev": -8.800000190734863,
+      "range_white_relative_ev": 4.400000095367432
+     },
+     "default_enabled": false,
+     "defaults": {},
+     "enabled": true,
+     "params": {}
+    }
+   },
+   "ms": 0.0,
+   "ok": true
+  }
+ },
+ {
+  "label": "8 AgX auto / get",
+  "reply": {
+   "modules": {
+    "denoiseprofile@0": {
+     "default_enabled": false,
+     "defaults": {
+      "a[0]": 9.999999747378752e-05,
+      "a[1]": 9.999999747378752e-05,
+      "a[2]": 9.999999747378752e-05,
+      "b[0]": 0.0,
+      "b[1]": 0.0,
+      "b[2]": 0.0
+     },
+     "enabled": false,
+     "noise_profiles": [
+      {
+       "automatic": true,
+       "coefficients": {
+        "a[0]": 9.999999747378752e-05,
+        "a[1]": 9.999999747378752e-05,
+        "a[2]": 9.999999747378752e-05,
+        "b[0]": 0.0,
+        "b[1]": 0.0,
+        "b[2]": 0.0
+       },
+       "exif_iso": 0,
+       "iso": 0,
+       "name": "generic",
+       "shift": 0
+      }
+     ],
+     "params": {
+      "a[0]": 9.999999747378752e-05,
+      "a[1]": 9.999999747378752e-05,
+      "a[2]": 9.999999747378752e-05,
+      "b[0]": 0.0,
+      "b[1]": 0.0,
+      "b[2]": 0.0
+     }
+    }
+   },
+   "ms": 0.0,
+   "ok": true
+  }
  }
 ]

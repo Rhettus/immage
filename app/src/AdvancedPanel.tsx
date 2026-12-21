@@ -7,6 +7,7 @@ import { PanelHead } from "./PanelCard";
 import { commands, type ModuleSchema } from "./commands";
 import { ModuleCard } from "./ModuleCard";
 import type { InstanceChoice } from "./InstanceMenu";
+import type { Instance } from "./commands";
 import type { Session } from "./session";
 import type { Turn } from "./manifest";
 import { checkerBoxPaths } from "./ModuleChecker";
@@ -254,17 +255,46 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
   const levels = layout.levels ? [0, 1, 2].flatMap((c) => [0, 1, 2].map((k) => `levels[${c}][${k}]`)) : [];
   const b = layout.bands;
   const bands = b ? Array.from({ length: b.channels }, (_, c) => Array.from({ length: b.count }, (__, k) => [`x[${c}][${k}]`, `y[${c}][${k}]`]).flat()).flat() : [];
-  return [...layout.fields.flatMap(layoutPaths), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
-    ...(layout.graph ? GRAPHS[layout.graph].fields : [])];
+  const monochrome = layout.op === "monochrome" ? ["a", "b", "size"] : [];
+  return [...layout.fields.flatMap(layoutPaths), ...monochrome, ...(layout.op === "denoiseprofile" ? ["a[0]", "a[1]", "a[2]", "b[0]", "b[1]", "b[2]"] : []), ...(layout.op === "channelmixerrgb" ? ["x", "y", ...checkerBoxPaths] : []), ...(layout.op === "colorcorrection" ? ["hia", "hib", "loa", "lob"] : []), ...(layout.op === "lowlight" ? Array.from({ length: 6 }, (_, k) => [`transition_x[${k}]`, `transition_y[${k}]`]).flat() : []), ...(layout.op === "colorharmonizer" ? ["anchor_hue", "custom_hue[0]", "custom_hue[1]", "custom_hue[2]", "custom_hue[3]"] : []), ...(layout.op === "graduatednd" ? ["offset"] : []), ...levels, ...bands, ...(layout.patches ? patchPaths() : []), ...(layout.clusters ? clusterPaths() : []), ...(layout.lensPick ? ["lens_pick"] : []), ...curve,
+    ...(layout.op === "satcurvergb" ? ["gf_protect_from", "gf_protect_to"] : []),
+    ...(layout.graph ? GRAPHS[layout.graph].fields : []), ...(layout.op === "retouch" ? ["shape_scales"] : [])];
 };
 
 // the cards opened or folded by hand, by group and instance, while the app
 // runs: a group folded and shown again keeps its cards as they were left
 const cardFolds = new Map<string, boolean>();
 
-export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos }: {
+let activeGraduatednd: Instance | null = null;
+const graduatedndListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveGraduatednd(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeGraduatednd || activeGraduatednd.op !== onlyIf.op || activeGraduatednd.priority !== onlyIf.priority)) return;
+  activeGraduatednd = inst;
+  for (const fn of graduatedndListeners) fn(inst);
+}
+export function subscribeActiveGraduatednd(fn: (inst: Instance | null) => void): () => void {
+  graduatedndListeners.add(fn);
+  fn(activeGraduatednd);
+  return () => { graduatedndListeners.delete(fn); };
+}
+
+let activeVignette: Instance | null = null;
+const vignetteListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveVignette(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeVignette || activeVignette.op !== onlyIf.op || activeVignette.priority !== onlyIf.priority)) return;
+  activeVignette = inst;
+  for (const fn of vignetteListeners) fn(inst);
+}
+export function subscribeActiveVignette(fn: (inst: Instance | null) => void): () => void {
+  vignetteListeners.add(fn);
+  fn(activeVignette);
+  return () => { vignetteListeners.delete(fn); };
+}
+
+export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos, onGraduatedndActive }: {
   id: string; title: string; open: boolean; onToggle: (solo: boolean) => void;
   session?: Session | null; revision?: number; record?: AdvancedEdit;
+  onGraduatedndActive?: (instance: Instance | null) => void;
   onToneMapperGuard?: (req: ToneMapperGuardRequest) => void;
   // Simple's values set as one undo step, for a card of a Simple instance
   onSimple?: (entries: [string, number][], label: string) => void;
@@ -292,6 +322,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
       for (const i of insts) {
         const layout = i.owner === null ? layoutFor(i.op, id) : undefined;
         if (!layout) continue;
+        if (layout.existingOnly && !i.in_history && !i.enabled) continue;
         // the schema even with no instance to show: Add module needs it
         found.set(i.op, await schemaOf(i.op));
         if (shows(layout, i)) await session.loadAdvanced(i.op, i.priority, cardFields(layout));
@@ -300,7 +331,6 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     })().catch(() => {});
     return () => { live = false; };
   }, [session, id]);
-  void revision;
   // a card for each instance the photo uses: on, in its history, or added or
   // changed here. the rest wait in Add module. cards follow the group's
   // curated order, a module's instances together in pipe order
@@ -310,7 +340,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
       if (!layout || !shows(layout, i)) return [];
       const schema = loaded.schemas.get(i.op);
       const state = session.advanced.get(`${i.op}#${i.priority}`);
-      return layout && schema && state ? [{ i, layout, schema, state }] : [];
+      if (!schema || !state) return [];
+      if (layout.existingOnly && !i.in_history && !state.enabled) return [];
+      return [{ i, layout, schema, state }];
     })
     : [];
   const tmAllowed = (op: string) => !TONE_MAPPER_OPS.has(op) || !!session?.toneMappable;
@@ -320,7 +352,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const pinnedSet = loadPinnedModules();
   const shown = (c: typeof all[number]) =>
     c.state.enabled || c.i.in_history || session!.cardsShown.has(`${c.i.op}#${c.i.priority}`)
-    || (c.i.priority === 0 && !c.layout.instance && isPinned(pinnedSet, id, c.i.op) && c.i.switchable !== false && tmAllowed(c.i.op));
+    || (c.i.priority === 0 && !c.layout.instance && !c.layout.existingOnly
+      && isPinned(pinnedSet, id, c.i.op) && c.i.switchable !== false && tmAllowed(c.i.op));
   // a family member that is off gives way to one that is on
   const familyOn = (f: { ops: string[] }) => all.some((c) => f.ops.includes(c.i.op) && c.state.enabled);
   const cards = all.filter((c) => {
@@ -352,6 +385,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const add = (op: string) => {
     if (!tmAllowed(op)) return;
     const l = layoutFor(op, id)!;
+    if (l.existingOnly) return;
     if (l.instance) {
       session!.addNamedModule(op, l.instance.name);
       onSimple!(l.instance.add, `Add module: ${l.title}`);
@@ -369,6 +403,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     guardToneMapper(op, 0, l.title, doAdd, doSwitch);
   };
   const choices = visibleLayouts(groupLayouts(id), hiddenSet).flatMap((l) => {
+    if (l.existingOnly) return [];
     // a named card's instance may not exist yet: the module's first says
     // whether darktable can apply it
     const first = session?.instances.find((i) => i.op === l.op && i.priority === 0);
@@ -416,6 +451,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
           {cards.length === 0 && choices.length === 0 && <div className="advanced-empty">{t("fields.advanced.noModules")}</div>}
           {cards.map(({ i, layout, schema, state }) => {
             const key = `${i.op}#${i.priority}`;
+            const cardSchema = i.op === "retouch" ? {
+              ...schema,
+              fields: schema.fields.map((field) => field.path === "merge_from_scale"
+                ? { ...field, max: Math.max(0, Math.min(15, state.params.num_scales ?? state.defaults.num_scales ?? 0)) }
+                : field),
+            } : schema;
             const sib = cards.filter((c) => c.i.op === i.op).map((c) => c.i);
             const index = sib.indexOf(i);
             const onInstance = (c: InstanceChoice, name?: string) => {
@@ -424,7 +465,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 rename: "Rename instance", up: "Move instance", down: "Move instance", delete: "Delete instance",
                 remove: "Remove from mask", reset: "Reset module", pin: "Toggle pin" };
               if (c === "remove" || c === "reset" || c === "pin") return;
-              if ((c === "new" || c === "duplicate") && !tmAllowed(i.op)) return;
+              if ((c === "new" || c === "duplicate") && (layout.existingOnly || !tmAllowed(i.op))) return;
               const runInstance = () => {
                 // each action its own step, however quickly the next follows
                 record?.([`adv:${key}:${c}:${performance.now()}`], `${steps[c]}: ${layout.title}`);
@@ -469,20 +510,96 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
             };
             return (
               <ModuleCard key={key} folds={folds} hidden={isHidden(hiddenSet, id, i.op)}
-                pinned={!layout.instance && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
-                onTogglePin={!layout.instance && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
+                pinned={!layout.instance && !layout.existingOnly && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
+                onTogglePin={!layout.instance && !layout.existingOnly && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
                 blockEnable={!tmAllowed(i.op)} blockReason={tmReason(i.op)}
-                instance={i} layout={layout} schema={schema} state={state}
+                instance={i} layout={layout} schema={cardSchema} state={state}
                 family={(() => {
                   const f = familyOf(i.op);
                   return f && familyOptions(f, i.op).length > 1 ? { label: f.label, options: familyOptions(f, i.op), onPick: (to: string) => switchTo(cards.find((c) => c.i === i)!, f, to) } : undefined;
                 })()}
                 photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
+                readExposureInfo={i.op === "exposure" ? () => session!.exposureInfo(i) : undefined}
+                onExposurePick={i.op === "exposure" ? (target, apply) => session!.exposurePick(i, target, apply) : undefined}
+                onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
+                  applyFieldEdit(edit, false, `monochrome-pick:${performance.now()}`)) : undefined}
+                onHarmonizerAuto={i.op === "colorharmonizer" ? () => session!.colorharmonizerAuto(i) : undefined}
+                onHarmonizerPick={i.op === "colorharmonizer" ? (field) => session!.colorharmonizerPick(i, (hue) =>
+                  applyFieldEdit({ [field]: hue }, false, `colorharmonizer-pick:${performance.now()}`)) : undefined}
+                onGraduatedndPick={i.op === "graduatednd" ? () => session!.graduatedndPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `graduatednd-pick:${performance.now()}`)) : undefined}
+                onChannelmixerrgbPick={i.op === "channelmixerrgb" ? () => session!.channelmixerrgbPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `channelmixerrgb-pick:${performance.now()}`)) : undefined}
+                onSplittoningPick={i.op === "splittoning" ? (section) => session!.splittoningPick(i, section, (edit) =>
+                  applyFieldEdit(edit, false, `splittoning-pick-${section}:${performance.now()}`)) : undefined}
+                onColorizePick={i.op === "colorize" ? () => session!.colorizePick(i, (edit) =>
+                  applyFieldEdit(edit, false, `colorize-pick:${performance.now()}`)) : undefined}
+                onBordersPick={i.op === "borders" ? (field) => session!.bordersPick(i, field, (edit) =>
+                  applyFieldEdit(edit, false, `borders-pick-${field}:${performance.now()}`)) : undefined}
+                onWatermarkPick={i.op === "watermark" ? () => session!.watermarkPick(i, (edit) =>
+                  applyFieldEdit(edit, false, `watermark-pick:${performance.now()}`)) : undefined}
+                onTonecurvePick={i.op === "tonecurve" ? (apply) => session!.tonecurvePick(i, apply) : undefined}
+                onRgbcurvePick={i.op === "rgbcurve" ? (apply) => session!.rgbcurvePick(i, apply) : undefined}
+                onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => session!.rgbcurveSetValues(i, channel, (edit) =>
+                  applyFieldEdit(edit, false, `rgbcurve-set-${channel}:${performance.now()}`)) : undefined}
+                onColorzonesPick={i.op === "colorzones" ? (apply) => session!.colorzonesPick(i, apply) : undefined}
+                onSatcurvergbPick={i.op === "satcurvergb" ? (apply) => session!.satcurvergbPick(i, apply) : undefined}
+                onOpenChange={i.op === "graduatednd" ? (isOpen) => {
+                  setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i);
+                  onGraduatedndActive?.(isOpen ? i : null);
+                } : i.op === "vignette" ? (isOpen) => {
+                  setActiveVignette(isOpen ? i : null, isOpen ? undefined : i);
+                } : undefined}
+                onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
+                onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {
+                  const apply = (picked: Record<string, number>) => {
+                    const { sensorWidth: width, sensorHeight: height } = session!.context;
+                    const edit = Object.keys(picked).length === 1
+                      ? editOf(layout, field, picked[field], state.params, { width, height })
+                      : picked;
+                    applyFieldEdit(edit, false, `level-pick:${performance.now()}`);
+                  };
+                  if (i.op === "agx") session!.agxPick(i, field, apply);
+                  else if (i.op === "filmicrgb") session!.filmicPick(i, field, apply);
+                  else if (i.op === "colorbalancergb") session!.colorbalancePick(i, field, apply);
+                  else if (i.op === "colorequal") session!.colorequalWhitePick(i, (value) => apply({ [field]: value }));
+                  else session!.profilegammaPick(i, field, (value) => apply({ [field]: value }));
+                } : undefined}
+                onProfilegammaAuto={i.op === "profile_gamma" ? () => session!.profilegammaAuto(i) : undefined}
+                onAgxAuto={i.op === "agx" ? () => session!.agxAutoLevels(i) : undefined}
+                onRgbLevelsAuto={i.op === "rgblevels" ? channel => session!.rgbLevelsAuto(i, channel) : undefined}
+                onRgbLevelsPick={i.op === "rgblevels" ? (channel, mode) =>
+                  session!.rgbLevelsPick(i, channel, mode, edit => applyFieldEdit(edit, false, `rgb-levels-pick:${performance.now()}`)) : undefined}
+                onFilmicAuto={i.op === "filmicrgb" ? () => session!.filmicAuto(i) : undefined}
+                readFilmicCurve={i.op === "filmicrgb" ? () => session!.filmicDiagnostics(i) : undefined}
+                readFilmicMask={i.op === "filmicrgb" ? () => session!.filmicMask(i) : undefined}
+                readAgxCurve={i.op === "agx" ? () => session!.agxDiagnostics(i, false) : undefined}
+                onAgxReadExposure={i.op === "agx" ? async () => (await session!.agxDiagnostics(i))?.agx_read_exposure ?? null : undefined}
+                toneequalRevision={revision}
+                readToneequalHistogram={i.op === "toneequal" ? () => session!.toneequalHistogram(i) : undefined}
+                readToneequalMask={i.op === "toneequal" ? () => session!.toneequalMask(i) : undefined}
+                readColorequalMask={i.op === "colorequal" ? (mode) => session!.colorequalMask(i, mode) : undefined}
+                colorequalRevision={revision}
+                readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => session!.colorBalanceMask(i, settings) : undefined}
+                colorBalanceRevision={revision}
+                readColorzonesMask={i.op === "colorzones" ? (mode) => session!.colorzonesMask(i, mode) : undefined}
+                readSatcurvergbMask={i.op === "satcurvergb" ? () => session!.satcurvergbMask(i) : undefined}
+                readSatHistogram={i.op === "satcurvergb" ? () => session!.satcurvergbHistogram(i) : undefined}
+                readContrastMask={i.op === "contrastntexture" ? (band) => session!.contrastntextureMask(i, band) : undefined}
+                onColorcheckerPick={i.op === "colorchecker" ? (apply) => session!.colorcheckerPick(i, apply) : undefined}
+                onColorbalancePick={i.op === "colorbalance" ? (apply) => session!.colorbalanceLggPick(i, apply) : undefined}
+                onToneequalAuto={i.op === "toneequal" ? (action) => session!.toneequalAuto(i, action) : undefined}
                 onField={(path, v, coalesce) => {
                   const c = session!.context;
                   applyFieldEdit(editOf(layout, path, v, state.params, { width: c.sensorWidth, height: c.sensorHeight }), coalesce, path);
                 }}
                 onFields={(edit, coalesce, editId, gesture) => {
+                  // Filmic auto returns the complete native adjustment, which
+                  // already includes the gray shift and hardness calculation.
+                  if (i.op === "filmicrgb" && editId.startsWith("filmic-auto:")) {
+                    applyFieldEdit(edit, coalesce, editId, gesture);
+                    return;
+                  }
                   const c = session!.context;
                   const size = { width: c.sensorWidth, height: c.sensorHeight };
                   const all = Object.entries(edit).reduce((acc, [path, v]) => ({ ...acc, ...editOf(layout, path, v, { ...state.params, ...acc }, size) }), {});
@@ -545,7 +662,6 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
   const signature = session?.instances.filter((i) => i.owner === "mask" && i.mask === mask)
     .map((i) => `${i.op}#${i.priority}`).join(",") ?? "";
   const [loaded, setLoaded] = useState<{ session: Session; mask: string; signature: string; schemas: Map<string, ModuleSchema> } | null>(null);
-  void revision;
   useEffect(() => {
     if (!session) return;
     let live = true;
@@ -615,6 +731,61 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         instance={i} layout={layout} schema={schema} state={state} siblings={siblings.length} index={siblingIndex}
         focus={focused?.key === key ? focused.nonce : undefined}
         photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
+        readExposureInfo={i.op === "exposure" ? () => s.exposureInfo(i) : undefined}
+        onExposurePick={i.op === "exposure" ? (target, apply) => s.exposurePick(i, target, apply) : undefined}
+        onHarmonizerAuto={i.op === "colorharmonizer" ? () => s.colorharmonizerAuto(i) : undefined}
+        onHarmonizerPick={i.op === "colorharmonizer" ? (field) => s.colorharmonizerPick(i, (hue) => {
+          record?.([`mask:${mask}:${key}:harmonizer-pick`], layout.title);
+          s.setFields(i.op, i.priority, { [field]: hue }, false);
+        }) : undefined}
+        onGraduatedndPick={i.op === "graduatednd" ? () => s.graduatedndPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:graduatednd-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onChannelmixerrgbPick={i.op === "channelmixerrgb" ? () => s.channelmixerrgbPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:channelmixerrgb-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onSplittoningPick={i.op === "splittoning" ? (section) => s.splittoningPick(i, section, (edit) => {
+          record?.([`mask:${mask}:${key}:splittoning-pick-${section}`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onColorizePick={i.op === "colorize" ? () => s.colorizePick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:colorize-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onBordersPick={i.op === "borders" ? (field) => s.bordersPick(i, field, (edit) => {
+          record?.([`mask:${mask}:${key}:borders-pick-${field}`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onWatermarkPick={i.op === "watermark" ? () => s.watermarkPick(i, (edit) => {
+          record?.([`mask:${mask}:${key}:watermark-pick`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onTonecurvePick={i.op === "tonecurve" ? (apply) => s.tonecurvePick(i, apply) : undefined}
+        onRgbcurvePick={i.op === "rgbcurve" ? (apply) => s.rgbcurvePick(i, apply) : undefined}
+        onRgbcurveSetValues={i.op === "rgbcurve" ? (channel) => s.rgbcurveSetValues(i, channel, (edit) => {
+          record?.([`mask:${mask}:${key}:rgbcurve-set-${channel}`], layout.title);
+          s.setFields(i.op, i.priority, edit, false);
+        }) : undefined}
+        onColorzonesPick={i.op === "colorzones" ? (apply) => s.colorzonesPick(i, apply) : undefined}
+        onSatcurvergbPick={i.op === "satcurvergb" ? (apply) => s.satcurvergbPick(i, apply) : undefined}
+        onOpenChange={i.op === "graduatednd" ? (isOpen) => setActiveGraduatednd(isOpen ? i : null, isOpen ? undefined : i)
+          : i.op === "vignette" ? (isOpen) => setActiveVignette(isOpen ? i : null, isOpen ? undefined : i)
+          : undefined}
+        toneequalRevision={revision}
+        readToneequalHistogram={i.op === "toneequal" ? () => s.toneequalHistogram(i) : undefined}
+        readToneequalMask={i.op === "toneequal" ? () => s.toneequalMask(i) : undefined}
+        readColorequalMask={i.op === "colorequal" ? (mode) => s.colorequalMask(i, mode) : undefined}
+        colorequalRevision={revision}
+        readColorBalanceMask={i.op === "colorbalancergb" ? (settings) => s.colorBalanceMask(i, settings) : undefined}
+        colorBalanceRevision={revision}
+        readColorzonesMask={i.op === "colorzones" ? (mode) => s.colorzonesMask(i, mode) : undefined}
+        readSatcurvergbMask={i.op === "satcurvergb" ? () => s.satcurvergbMask(i) : undefined}
+        readSatHistogram={i.op === "satcurvergb" ? () => s.satcurvergbHistogram(i) : undefined}
+        readContrastMask={i.op === "contrastntexture" ? (band) => s.contrastntextureMask(i, band) : undefined}
+        onColorcheckerPick={i.op === "colorchecker" ? (apply) => s.colorcheckerPick(i, apply) : undefined}
+        onColorbalancePick={i.op === "colorbalance" ? (apply) => s.colorbalanceLggPick(i, apply) : undefined}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}
         trouble={i.op === "channelmixerrgb" ? s.catTrouble.get(i.priority) : 0}

@@ -20,6 +20,7 @@ import { ResetIcon } from "./icons";
 import type { ImmichSearch } from "./immich";
 import { formatNumber, t } from "./i18n";
 import { FilterEditor } from "./FindEditors";
+import { SegmentedControl } from "./SegmentedControl";
 import { useLibraryFacets } from "./libraryFacets";
 import { categoryTitle, editorId, FilterGroup, FilterRow, GROUP_TITLE, rowId, summarize } from "./FindFilters";
 
@@ -190,13 +191,31 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
           </div>
         )}
         <div className="find-row find-modewhere">
-          <div className="segmented small" role="group" aria-label={t("library.search.matchAgainst")} title={t("library.search.matchAgainst")}>
-            <button className={modeShown === "smart" ? "active" : ""} aria-pressed={modeShown === "smart"}
-                    aria-disabled={smart ? undefined : "true"} title={smart ? t("library.search.photoContent") : t("library.search.smartUnavailable")}
-                    onClick={() => { if (smart) send({ ...state, search: { ...s, mode: "smart" } }, s.text.trim() !== ""); }}>{t("library.search.smart")}</button>
-            <button className={modeShown === "filename" ? "active" : ""} aria-pressed={modeShown === "filename"}
-                    onClick={() => send({ ...state, search: { ...s, mode: "filename" } }, s.text.trim() !== "")}>{t("library.search.filename")}</button>
-          </div>
+          <SegmentedControl
+            size="small"
+            label={t("library.search.matchAgainst")}
+            title={t("library.search.matchAgainst")}
+            value={modeShown}
+            onChange={(v) => {
+              if (v === "smart") {
+                if (smart) send({ ...state, search: { ...s, mode: "smart" } }, s.text.trim() !== "");
+              } else {
+                send({ ...state, search: { ...s, mode: "filename" } }, s.text.trim() !== "");
+              }
+            }}
+            options={[
+              {
+                value: "smart",
+                label: t("library.search.smart"),
+                blocked: !smart,
+                title: smart ? t("library.search.photoContent") : t("library.search.smartUnavailable"),
+              },
+              {
+                value: "filename",
+                label: t("library.search.filename"),
+              },
+            ]}
+          />
           <div className="find-where">
             <span className="find-where-label">{t("library.find.searchIn")}</span>
             <select className="field" aria-label={t("library.find.searchIn")} value={where}

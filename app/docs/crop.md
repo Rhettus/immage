@@ -6,8 +6,9 @@ Crop, straighten, rotate and flip the photo.
 the usual keys: R opens it, X swaps landscape and portrait, and holding ⇧ draws a
 straighten line.
 
-Open a photo for editing, then select **Crop & Geometry** on the rail or press
-R. While cropping, the whole photo shows with the crop frame on top.
+Select **Crop & Geometry** on the rail or press R, either in the editor or with a
+photo selected in Library view. While cropping, the whole photo shows with the
+crop frame on top.
 
 ![The crop tool with its rule-of-thirds guides, and the Crop panel with crop and transform controls](images/crop.png)
 <!-- screenshot: Crop tool on a landscape photo, guides showing, the Crop panel with Done -->
@@ -38,13 +39,14 @@ Level a tilted horizon by drawing a line along it.
 3. Check the crop edges and select **Done**.
 
 If Auto follows a ridge instead of the horizon, draw the line by hand. You can
-also hold ⇧ and drag without selecting the ruler, or adjust **Rotate** directly.
+also hold ⇧ and drag, or drag with the right mouse button, without selecting
+the ruler. Or adjust **Rotate** directly.
 
 The **Crop & Geometry** panel shows both the **Cropped** pixel dimensions
 (updated as you adjust the rectangle) and the **Original** uncropped
 dimensions. It also holds Transform: **Perspective correction** (the
-**Upright** buttons), the **Vertical**, **Horizontal** and **Aspect**
-corrections, and **Constrain crop** are below Rotate and Flip. Leave
+**Upright** buttons), the **Vertical**, **Horizontal**, **Shear** and
+**Aspect** corrections, and **Constrain crop** are below Rotate and Flip. Leave
 **Constrain crop** on to automatically trim empty edges after rotation or
 perspective correction, or turn it off to display the complete transformed
 result so you can frame the crop yourself. Use Lens Corrections in Adjustments
@@ -82,8 +84,9 @@ crop. To turn it off, see [New Photos](preferences.md#new-photos).
 
 - Click the straighten button (the ruler), then drag along something that
   should be level or upright.
-- Or hold ⇧ and drag anywhere on the photo. While you draw, a signed angle
-  beside the line shows the rotation that will be applied when you release.
+- Or hold ⇧ and drag anywhere on the photo, or drag with the right mouse
+  button. While you draw, a signed angle beside the line shows the rotation
+  that will be applied when you release.
 - Or click **Auto**, beside the Rotate slider, to level the photo from its own
   straight lines. It sets Rotate only, using the **Level** fit of
   **Perspective correction**, and is unavailable while an Upright mode is on,
@@ -112,8 +115,9 @@ The crop turns with the photo.
 
 - **Done**, R or Enter applies the crop frame. Rotation and Transform
   adjustments take effect as you make them.
-- **Cancel** or Esc discards crop-frame changes and leaves rotation and
-  Transform adjustments in place.
+- **Cancel**, Esc, **Library view**, or G discards unapplied crop-frame changes
+  and leaves rotation and Transform adjustments in place. Choosing **Library
+  view** or pressing G opens Library view.
 - **Reset** immediately restores the camera orientation, **Original** aspect
   and whole frame, and clears the rotation, perspective corrections, Upright
   mode and guides. Undo restores the previous saved settings.

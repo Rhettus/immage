@@ -57,7 +57,15 @@ case "$(uname -s)" in
   Darwin)
     python3 -I scripts/fetch_onnxruntime.py
     if [ ! -f build/build.ninja ]; then
+      # Xcode 26's libc++ hard-errors when <stddef.h> resolves outside its
+      # own header directory: darktable's LibRaw-cmake adds
+      # LIBXML2_INCLUDE_DIR, which resolves into the SDK and CMake emits as
+      # -isystem <SDK>/usr/include, hoisting the C headers above libc++.
+      # -I searches before -isystem, so hoist libc++'s own directory back
+      # to the front (the same workaround the Mac build has always needed).
       cmake -S darktable -B build -G Ninja $engine_flags \
+            -DCMAKE_CXX_FLAGS="-I$(xcrun --show-sdk-path)/usr/include/c++/v1" \
+            -DCMAKE_OBJCXX_FLAGS="-I$(xcrun --show-sdk-path)/usr/include/c++/v1" \
             -DOpenMP_ROOT="$(brew --prefix libomp)" -DIMMAGE_ROOT="$root"
     fi
     sh app/scripts/build_dmg.sh

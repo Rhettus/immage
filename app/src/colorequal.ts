@@ -27,13 +27,13 @@ const CENTER_WEIGHT = 22.5;
 // colorequal.c's radial basis at the smoothing it gives saturation and
 // brightness, and hue at its default curve (smoothing_hue 1)
 const SMOOTHING = Math.PI;
-const TERMS = Math.ceil(3 * Math.sqrt(SMOOTHING));
 const rad = (deg: number) => (deg * Math.PI) / 180;
-const phi = (d: number) => {
-  let s = 0;
-  for (let l = 0; l < TERMS; l++) s += Math.exp((-l * l) / SMOOTHING) * Math.cos(l * Math.abs(d));
-  return Math.exp(s);
+const rbf = (smoothing: number) => {
+  const terms = Array.from({ length: Math.ceil(3 * Math.sqrt(smoothing)) }, (_, l) =>
+    Math.exp((-l * l) / smoothing));
+  return (d: number) => Math.exp(terms.reduce((sum, weight, l) => sum + weight * Math.cos(l * d), 0));
 };
+const phi = rbf(SMOOTHING);
 // _get_hue_node: node k at k·45° plus ANGLE_SHIFT, at the default node placement
 const nodeHue = (k: number) => rad(k * 45 + 20);
 
@@ -93,3 +93,33 @@ export const toNodes = (effects: number[]) => apply(P, effects);
 // the sliders' effects that set these node offsets. exact for any nodes,
 // so a band darktable or an older Immage set reads as a mix of sliders
 export const fromNodes = (nodes: number[]) => apply(P_INV, nodes);
+
+export const EQ_COLORS = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Lavender", "Magenta"] as const;
+export const EQ_CHANNELS = { Hue: "hue", Saturation: "sat", Brightness: "bright" } as const;
+export type EqChannel = keyof typeof EQ_CHANNELS;
+export const eqPaths = (channel: EqChannel) => EQ_COLORS.map((color) => `${EQ_CHANNELS[channel]}_${color.toLowerCase()}`);
+export const eqNeutral = (channel: EqChannel) => channel === "Hue" ? 0 : 1;
+export const eqY = (value: number, channel: EqChannel) => channel === "Hue" ? 0.5 - value / 360 : 1 - value / 2;
+
+// colorequal.c _area_set_value, including the Bauhaus percent factor and
+// offset for saturation and brightness.
+export function eqValue(y: number, channel: EqChannel): number {
+  const pos = Math.max(0, Math.min(1, y));
+  const value = channel === "Hue" ? (0.5 - pos) * (100 / 180) * 100 * 2 * Math.PI : 2 * (1 - pos);
+  return Math.round(value * (channel === "Hue" ? 100 : 10000)) / (channel === "Hue" ? 100 : 10000);
+}
+
+// The GUI LUT has its nodes at their unshifted positions, then shifts the
+// sampled curve and handles horizontally. Hue is interpolated in degrees
+// here, which is equivalent to the engine's interpolation in radians.
+export function eqCurve(nodes: number[], channel: EqChannel, hueShift: number, hueSmoothing: number) {
+  const basis = channel === "Hue" && hueSmoothing > 0 && hueSmoothing !== 1
+    ? rbf(SMOOTHING / hueSmoothing) : phi;
+  const matrix = nodes.map((_, i) => nodes.map((_, j) => basis(nodeHue(i) - nodeHue(j))));
+  const weights = solve(matrix, nodes.map((value) => [value])).map(([weight]) => weight);
+  return (position: number) => {
+    const angle = rad(position * 360 - hueShift + 20);
+    const value = weights.reduce((sum, weight, i) => sum + weight * basis(angle - nodeHue(i)), 0);
+    return eqY(channel === "Hue" ? value : Math.max(0, value), channel);
+  };
+}

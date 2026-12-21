@@ -49,18 +49,18 @@ with tempfile.TemporaryDirectory(prefix="immage-culling-") as tmp:
         e.ask(cmd="close")
         rawid = e.ask(cmd="open", path=str(raw))["imgid"]
         e.ask(cmd="close")
-        reply = e.ask(cmd="thumb", imgid=rawid, size=0, out=str(output))
-        assert reply.get("ok") and reply.get("source") == "embedded", reply
-        assert reply["width"] > 1000 and reply["height"] > 1000, reply
-        assert len(output.read_bytes()) == reply["width"] * reply["height"] * 4
-        native_size = reply["width"], reply["height"]
         fit = e.ask(cmd="thumb", imgid=rawid, size=800, prefer_source=True, out=str(output))
         assert fit.get("ok") and fit.get("source") == "embedded", fit
         assert max(fit["width"], fit["height"]) == 800, fit
         assert len(output.read_bytes()) == fit["width"] * fit["height"] * 4
         fit = e.ask(cmd="thumb", imgid=rawid, size=16000, prefer_source=True, out=str(output))
         assert fit.get("ok") and fit.get("source") == "embedded", fit
-        assert (fit["width"], fit["height"]) == native_size, fit
+        assert fit["width"] > 1000 and fit["height"] > 1000, fit
+        # 100% inspection (size 0) is the photo's own pixels: this camera
+        # preview is smaller than the processed photo, so it is rendered
+        assert max(fit["width"], fit["height"]) < 6000, fit
+        reply = e.ask(cmd="thumb", imgid=rawid, size=0, out=str(output))
+        assert reply.get("ok") and reply.get("source") == "rendered", reply
         e.ask(cmd="open", path=str(raw))
         e.ask(cmd="baseline_end")
         e.ask(cmd="set", op="exposure", enabled=True, params={"exposure": 1.0})

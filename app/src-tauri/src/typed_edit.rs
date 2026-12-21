@@ -136,6 +136,8 @@ pub enum Spot {
         sy: Option<Number>,
         feather: Number,
         opacity: Number,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        form_id: Option<i32>,
         #[serde(flatten)]
         fill: SpotFill,
     },
@@ -149,6 +151,8 @@ pub enum Spot {
         sy: Option<Number>,
         feather: Number,
         opacity: Number,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        form_id: Option<i32>,
         #[serde(flatten)]
         fill: SpotFill,
     },

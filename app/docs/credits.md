@@ -10,10 +10,6 @@ license terms and full notices, see [License](#license).
   MIT / Apache-2.0.
 - [**React**](https://react.dev/) and [**Vite**](https://vite.dev/): the
   interface and its build. MIT.
-- [**RapidRAW**](https://github.com/CyberTimon/RapidRAW): the inspiration
-  for the look of the interface and for building a raw editor on Tauri,
-  React and Rust. Only its appearance was matched, from screenshots; none
-  of its code is used.
 - [**t3mujinpack**](https://github.com/t3mujinpack/t3mujinpack) by João
   Almeida: the film emulation styles shipped as looks
   (`app/looks/t3mujinpack/`). MIT.
@@ -25,6 +21,12 @@ license terms and full notices, see [License](#license).
   et al.: the Select Subject and Background model, in the ONNX export by
   [onnx-community](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX).
   MIT. Auto Cull's Subject focus uses it too.
+- [**LaMa**](https://github.com/advimman/lama) by the LaMa authors: the
+  optional generative-removal model, in the ONNX export by
+  [Carve](https://huggingface.co/Carve/LaMa-ONNX). Code Apache-2.0. The
+  big-lama weights were trained on
+  [Places2](https://sites.google.com/view/places2dataset) and are limited
+  to non-commercial research and educational use.
 - [**YuNet**](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
   by Shiqi Yu and
   [**SFace**](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface)
@@ -69,6 +71,13 @@ license terms and full notices, see [License](#license).
   start (`app/sample/`). CC0.
 - [**Poppins**](https://fonts.google.com/specimen/Poppins) via
   [Fontsource](https://fontsource.org/): the interface typeface. OFL-1.1.
+- [**Instrument Serif**](https://fonts.google.com/specimen/Instrument+Serif) and
+  [**JetBrains Mono**](https://www.jetbrains.com/lp/mono/) via Fontsource: the
+  headings and figures of Statistics. OFL-1.1.
+- [**Immich Insights**](https://github.com/laurinml/Immich-Insights) by
+  laurinml: the idea for two of Statistics' charts, the hours of the week and
+  every week of every year, and for naming charts by the question they answer.
+  None of its code is used. MIT.
 - [**Homebrew**](https://brew.sh/) on the Mac,
   [**MSYS2**](https://www.msys2.org/) on Windows and
   [**Ubuntu**](https://ubuntu.com/) on Linux: the libraries darktable

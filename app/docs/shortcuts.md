@@ -51,7 +51,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | \ | Before |
 | Y | Next before / after view: side by side, split left / right, split top / bottom |
 | C | Compare with another photo (← → step it, Esc leaves) |
-| Shift+middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
+| Middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
 | J | Show or hide shadow and highlight clipping |
 | H | Next scope: histogram, waveform, RGB parade, vectorscope, waveform + vectorscope (⇧H back) |
 | I | Cycle the info over the photo: file and capture, exposure and lens, none |
@@ -88,20 +88,20 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 
-In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
+In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. With **Auto advance** on, rating, label, **P** and **X** keys also move to the next photo. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
 
 ## Photos
 
 | Key | Action |
 | --- | --- |
-| ← → | Previous or next photo |
-| 0 - 5 | Rating, for every selected photo |
+| ← → | In the editor, open the previous or next photo from the one you are editing |
+| 0 - 5 | Set the star rating, including while cropping. In the Library, rate the selection. Use 0 to clear stars. |
 | 6 - 9 | Red, yellow, green or blue label, for every selected photo |
 | X | Reject |
 | ⌘-click | In the filmstrip: add a photo to the selection, or take it out |
 | ⇧-click | In the filmstrip: select the run from the last clicked photo |
 | ⌥1 - ⌥9 | Open saved filter 1 to 9 (Find's saved filters, in list order) |
-| G | Grid view of the folder, as the rail's Library button (G or Esc goes back) |
+| G | Grid view of the folder, as the rail's **Library view** button (G or Esc goes back) |
 | ⌘= ⌘- | In grid view: larger or smaller thumbnails |
 | Pinch, ⌘-scroll | In grid view: resize the thumbnails smoothly |
 
@@ -109,7 +109,7 @@ In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the ac
 
 | Key | Action |
 | --- | --- |
-| W | White balance picker (Esc cancels) |
+| W | White balance picker (click again, outside the photo, or Esc to stop) |
 | Double-click | A slider or its name: reset it |
 | Double-click | A slider's value: type one |
 | ⇧-drag | A slider: a tenth of the movement, for fine changes |
@@ -146,7 +146,7 @@ letters below replace their usual shortcuts; other keys keep working. See
 | R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
-| ⇧-drag | Straighten: along what should be level or upright |
+| ⇧-drag, or right-drag | Straighten: along what should be level or upright |
 | ⌘[ | Rotate left |
 | ⌘] | Rotate right |
 

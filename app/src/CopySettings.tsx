@@ -4,6 +4,7 @@
 // Lightroom's Copy Settings: which parts of an edit to copy, by panel and
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
+import { useDialogFocus } from "./useDialogFocus";
 import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
@@ -19,6 +20,7 @@ import { settings } from "./settings";
 import type { AdvancedCopy } from "./advancedEdits";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 
 export type CopyGroup = { id: string; label: string; ids: string[] };
 
@@ -136,6 +138,7 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
     setOn(next);
   };
   const copy = () => { saveCopyGroups(on); onCopy(on); onClose(); };
+  const dialogRef = useDialogFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -146,13 +149,23 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
   });
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal copy-settings">
+      <div ref={dialogRef} className="modal copy-settings" role="dialog" aria-modal="true" aria-labelledby="copy-settings-title">
         <div className="modal-head">
-          <h2>{t("fields.copy.title")}</h2>
-          <div className="segmented small">
-            <button onClick={checkAll}>{t("fields.copy.checkAll")}</button>
-            <button onClick={() => setOn(new Set())}>{t("fields.copy.checkNone")}</button>
-          </div>
+          <h2 id="copy-settings-title">{t("fields.copy.title")}</h2>
+          <SegmentedControl
+            size="small"
+            role="group"
+            label={t("fields.copy.title")}
+            value={"" as "all" | "none" | ""}
+            onChange={(v) => {
+              if (v === "all") checkAll();
+              else if (v === "none") setOn(new Set());
+            }}
+            options={[
+              { value: "all", label: t("fields.copy.checkAll") },
+              { value: "none", label: t("fields.copy.checkNone") },
+            ]}
+          />
         </div>
         <div className="modal-body copy-groups">
           {COPY_GROUPS.map((g) => (

@@ -4,14 +4,19 @@
 // O key (b7626da), export file-name token completion (1d1a85c), keyword
 // removal across a selection (ef6ccd0) with dismissed recent keywords kept out
 // of autocomplete (c14322c), and Find's missing-information, GPS and
-// orientation filters (27b7902, 8c26730). The cases run in English, which the
+// orientation filters (27b7902, 8c26730). find-missing also covers the local
+// parts of f14e792e and fe8202b0: Find over the Library Index, and a file
+// whose header cannot be parsed judged by its sidecar (the Immich merge half
+// of fe8202b0 is out of scope). The cases run in English, which the
 // isolated profile defaults to.
 import assert from 'node:assert/strict';
+import { extname } from 'node:path';
 import { click, openTool, reveal, inspect } from '../support/controls.mjs';
 import { Blocked, choose, textButton } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { dismissTour, settledPhoto } from './smoke.mjs';
 import { category, openFind } from './find.mjs';
+import { INDEX_SUBFOLDER, indexFolderThroughUi, indexSearchNames, waitFindSettled } from './local-search.mjs';
 
 const ENTER = '', ESC = '', DOWN = '', BACKSPACE = '', CONTROL = '';
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
@@ -74,13 +79,9 @@ export async function healOverlay(t) {
   t.measure({ name: 'heal-overlay-on', ...on });
   await t.evidence('heal-overlay-on');
 
-  // the switch hides the tint and outline; the photo is unchanged
-  const at = await t.driver.observe(() => {
-    const r = [...document.querySelectorAll('label.toggle')].find(l => l.querySelector('span')?.textContent.trim() === 'Show overlay (O)')
-      ?.querySelector('input')?.getBoundingClientRect();
-    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
-  await t.driver.point(at.x, at.y);
+  // the switch hides the tint and outline; the photo is unchanged. Reveal it
+  // through real wheel input: preceding range cases can leave the panel scrolled.
+  await click(t, '.heal-show + label.toggle input.switch');
   const off = await until(async () => { const d = await t.driver.observe(drawn); return !d.on && d.tint === 0 && d.targets === 0 && d; },
     'Show overlay off hides the tint and outline', 15000);
   assert.equal(await t.driver.observe(spotCount), 1, 'hiding the overlay keeps the spot');
@@ -321,7 +322,27 @@ async function segment(t, group, label) {
     const still = r && last && r.x === last.x && r.y === last.y;
     last = r; return still && r;
   }, `${group}: ${label}`);
+  // WebKitWebDriver occasionally drops a click. The app marks the active
+  // segment aria-pressed, so verify the click CHANGED the segment's state and
+  // re-click once with fresh coordinates only when nothing changed. Compare
+  // against the previous state, not against pressed: the spec also
+  // deliberately deactivates toggle segments (Orientation), and expecting
+  // pressed there would re-click a deliberate toggle-off back on.
+  const pressed = () => t.driver.observe((g, l) => {
+    const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
+    return b?.getAttribute('aria-pressed') === 'true';
+  }, group, label);
+  const was = await pressed();
   await t.driver.point(at.x, at.y);
+  if (!await until(async () => (await pressed()) !== was, `${group}: ${label} toggles`, 3000).catch(() => false)) {
+    const again = await t.driver.observe((g, l) => {
+      const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
+      const r = b?.getBoundingClientRect();
+      return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, group, label);
+    await t.driver.point(again.x, again.y);
+    await until(async () => (await pressed()) !== was, `${group}: ${label} toggles (retried)`, 5000);
+  }
 }
 
 // Unrated keeps photos without stars; No keywords drops a keyworded one;
@@ -400,4 +421,142 @@ export async function findMissing(t) {
   assert(landscape + portrait <= all && landscape + portrait >= all - 1, `Landscape (${landscape}) and Portrait (${portrait}) cover the folder`);
   t.measure({ name: 'find-missing', all, starred: starred.length, withGps, withoutGps, landscape, portrait });
   await removeRow(t, 'Image dimensions', all);
+
+  // ---- The Library Index judges a file whose header cannot be parsed ----
+  // (f14e792e and the local part of fe8202b0; the Immich merge half of
+  // fe8202b0 is out of scope). The runner makes a never-opened subfolder of
+  // the fixture folder (libraryIndexSearchFixtures in local-search.mjs, called
+  // from run.mjs before launch): a plain copy and two copies whose headers no
+  // reader can parse, each with a valid sidecar. This section indexes that
+  // folder through the Folders list UI and searches All folders, which reads
+  // the Library Index (f14e792e); a corrupt header is judged by its sidecar
+  // and matches no filter for something missing (fe8202b0).
+  {
+    const ext = extname(t.fixture.file);
+    const names = indexSearchNames(ext);
+    const dir = `${t.fixtureDir}/${INDEX_SUBFOLDER}`;
+    const cell = name => `.filmstrip.grid .thumb[data-imgid][title=${JSON.stringify(name)}]`;
+    const findScope = `${pop} select[aria-label="Search in"]`;
+    // only VISIBLE cells count as listed: the selector matches any .filmstrip
+    // thumb, and a hidden strip or a stale hidden grid must not read as results
+    const titles = () => t.driver.observe(s => [...document.querySelectorAll(s)]
+      .filter(e => e.offsetParent !== null).map(e => e.title), cells);
+    // the photos rated and keyworded above, by name (the grid still browses)
+    const ratedTitle = await t.driver.observe(s => document.querySelector(s)?.title ?? null, rated);
+    const taggedTitle = await t.driver.observe(s => document.querySelector(s)?.title ?? null, `${grid} .thumb[data-imgid="${second}"]`);
+
+    await indexFolderThroughUi(t, dir);
+
+    // All folders reads the index: the never-opened photos are listed, the
+    // corrupt-header ones judged by their sidecars
+    await openFind(t);
+    await choose(t, findScope, 'library');
+    const baseline = await until(async () => {
+      const now = await titles();
+      return [names.good, names.rated, names.unknown].every(n => now.includes(n)) ? now : null;
+    }, 'All folders lists the indexed never-opened photos', 60000);
+    const baselineCount = baseline.length;
+    // the sidecars judge without the photos being opened: rating and label show
+    const marks = await t.driver.observe((ratedSel, unknownSel) => ({
+      stars: document.querySelector(ratedSel)?.querySelectorAll('.thumb-stars button.on').length ?? -1,
+      label: !!document.querySelector(unknownSel)?.querySelector('.labels .dot'),
+    }), cell(names.rated), cell(names.unknown));
+    assert.equal(marks.stars, 4, 'the sidecar rating shows on the never-opened corrupt-header photo');
+    assert(marks.label, 'the sidecar label shows on the corrupt-header photo');
+    await t.evidence('find-index-sidecar-marks');
+
+    // a filter's search: the result set changes, then settles
+    const changed = async (from, label) => {
+      await until(async () => {
+        const now = (await titles()).join('\n');
+        return now !== from ? now : null;
+      }, `${label} changes the results`, 60000);
+      await waitFindSettled(t, label);
+      return titles();
+    };
+    const restored = async label => until(async () => {
+      const now = await titles();
+      return now.length === baselineCount && [names.good, names.rated, names.unknown].every(n => now.includes(n)) ? now : null;
+    }, `${label} restores the whole result set`, 60000);
+    const removeFindRow = async name => {
+      await click(t, `${pop} .fr-x[aria-label="Remove ${name}"]`);
+      await until(async () => !await rowOn(t, name), `${name} off`);
+      await restored(name);
+    };
+    const before = async () => (await titles()).join('\n');
+
+    // Unrated: the sidecar's rating judges the corrupt-header photo rated, and
+    // a photo whose metadata is unknown is not called unrated (fe8202b0)
+    await category(t, 'Rating & flags');
+    let from = await before();
+    await click(t, `${pop} .fe-unrated`);
+    await until(async () => await rowOn(t, 'Rating & flags'), 'Unrated turns the row on');
+    let now = await changed(from, 'Unrated');
+    assert(now.includes(names.good), 'the plain never-opened copy is listed as unrated');
+    assert(!now.includes(names.rated), 'the sidecar rating keeps the corrupt-header photo out of Unrated');
+    assert(!now.includes(names.unknown), 'a header that cannot be read is not judged unrated');
+    if (ratedTitle) assert(!now.includes(ratedTitle), 'the photo rated above is out of Unrated');
+    assert.equal(await t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on')]
+      .find(r => r.querySelector('.fr-title')?.textContent.trim() === 'Rating & flags')?.querySelector('.fr-sum')?.textContent.trim()), 'Unrated');
+    await t.evidence('find-index-unrated');
+    await removeFindRow('Rating & flags');
+
+    // No keywords: the sidecar's keywords judge, and unknown is not keywordless
+    await category(t, 'Keywording');
+    from = await before();
+    await click(t, `${pop} .fe-missing input`);
+    await until(async () => await rowOn(t, 'Keywording'), 'No keywords turns the row on');
+    now = await changed(from, 'No keywords');
+    assert(now.includes(names.good), 'the plain never-opened copy is listed as keywordless');
+    assert(!now.includes(names.rated), 'the sidecar keywords keep the corrupt-header photo out of No keywords');
+    assert(!now.includes(names.unknown), 'a header that cannot be read is not judged keywordless');
+    if (taggedTitle) assert(!now.includes(taggedTitle), 'the photo keyworded above is out of No keywords');
+    await t.evidence('find-index-no-keywords');
+    await removeFindRow('Keywording');
+
+    // GPS: the index reads no GPS from a sidecar, so a header that cannot be
+    // read leaves GPS unknown, not missing (fe8202b0)
+    await category(t, 'GPS coordinates');
+    from = await before();
+    await segment(t, 'GPS coordinates', 'Without GPS');
+    await until(async () => await rowOn(t, 'GPS coordinates'), 'Without GPS turns the row on');
+    now = await changed(from, 'Without GPS');
+    assert(!now.includes(names.rated), 'no GPS is not asserted of a photo whose header cannot be read');
+    assert(!now.includes(names.unknown), 'no GPS is not asserted of a photo whose header cannot be read');
+    const goodWithout = now.includes(names.good);
+    await t.evidence('find-index-without-gps');
+    from = await before();
+    await segment(t, 'GPS coordinates', 'With GPS');
+    now = await changed(from, 'With GPS');
+    assert(!now.includes(names.rated), 'the corrupt-header photo has no known GPS either way');
+    assert(!now.includes(names.unknown), 'the corrupt-header photo has no known GPS either way');
+    const goodWith = now.includes(names.good);
+    assert.notEqual(goodWith, goodWithout, 'With and Without GPS split the never-opened copy by its known GPS');
+    await t.evidence('find-index-with-gps');
+    await removeFindRow('GPS coordinates');
+
+    // the sidecar judges positively too: its rating satisfies a stars filter
+    await category(t, 'Rating & flags');
+    from = await before();
+    await click(t, `${pop} .fe-stars button[aria-label="3 stars and up"]`);
+    await until(async () => await rowOn(t, 'Rating & flags'), 'the stars filter turns the row on');
+    now = await changed(from, '3 stars and up');
+    assert(now.includes(names.rated), 'the sidecar rating satisfies the stars filter although the header cannot be read');
+    assert(!now.includes(names.good), 'the unrated copy is out of the stars filter');
+    assert(!now.includes(names.unknown), 'an unknown rating does not satisfy the stars filter');
+    assert.equal(await t.driver.observe(s => document.querySelector(s)?.querySelectorAll('.thumb-stars button.on').length ?? -1, cell(names.rated)),
+      4, 'the cell shows the sidecar rating');
+    await t.evidence('find-index-sidecar-rating');
+    await removeFindRow('Rating & flags');
+
+    // leave Find as the case found it: no filters, This folder, the grid browsing
+    const clear = `${pop} .find-clear`;
+    if (!await t.driver.observe(s => document.querySelector(s)?.disabled, clear)) {
+      await click(t, clear);
+      await until(() => t.driver.observe(s => document.querySelector(s)?.disabled, clear), 'Find is cleared');
+    }
+    await choose(t, findScope, 'folder');
+    await until(async () => await count(t, cells) === all, 'the folder grid is back', 60000);
+    t.measure({ name: 'find-index-sidecar', baseline: baselineCount, goodWithout, goodWith });
+  }
 }

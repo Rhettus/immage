@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 // 0.51.0 Library features: the grid's Transform submenu (686d1bbb, 1c757362), batch
-// Caption and Lens (511a42c9, f43f7104), the Collections right-click menu (af22be3f)
+// metadata (511a42c9, f43f7104; every text field since #144), batch Location set/remove
+// with shared/Mixed coordinates (60629203), the Collections right-click menu (af22be3f)
 // and Crop no longer swallowing the grid's rating keys (20a8009d). The cases run in
 // English, which the isolated profile defaults to. They have not been run yet.
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ const thumb = title => `${GRID} .thumb[data-imgid][title=${JSON.stringify(title)
 export const release0510Fixtures = {
   'grid-transform': ['tf-1', 'tf-2', 'tf-3'],
   'batch-metadata': ['bm-1', 'bm-2', 'bm-3'],
-  'crop-rating-keys': ['cr-1', 'cr-2'],
+  'crop-rating-keys': ['cr-1', 'cr-2', 'cr-3'],
 };
 
 async function enterGrid(t, count) {
@@ -171,6 +172,20 @@ async function valueFor(t, title, label, expected) {
   return fieldValue(t, label);
 }
 
+const mixedPlaceholder = (t, label) => t.driver.observe(s => document.querySelector(s)?.placeholder ?? null, FIELD(label));
+const banner = t => t.driver.observe(() => document.querySelector('.metadata .meta-batch')?.textContent.trim() ?? null);
+const BATCH_DIALOG = 'dialog.batch-metadata-dialog[open]';
+async function confirmBatchDialog(t, { action = 'Apply', skipConfirmation = false } = {}) {
+  await until(() => present(t, BATCH_DIALOG), 'Batch metadata confirmation open');
+  if (skipConfirmation) {
+    const check = `${BATCH_DIALOG} input[type="checkbox"]`;
+    await click(t, check);
+    await until(async () => (await t.driver.observe(inspect, check))?.checked === true, "Don't ask again ticked");
+  }
+  await textButton(t, BATCH_DIALOG, action);
+  await until(async () => !await present(t, BATCH_DIALOG), 'Batch metadata confirmation closed');
+}
+
 export async function batchMetadata(t) {
   if (!t.fixtureDir) throw new Blocked('no fixture folder');
   await enterGrid(t, 4);
@@ -178,33 +193,128 @@ export async function batchMetadata(t) {
   await openMetadata(t);
   const lens0 = await valueFor(t, c, 'Lens');
   const caption0 = await valueFor(t, c, 'Caption');
+  assert.equal(await banner(t), null, 'one photo selected shows no Editing line');
 
-  // two photos selected: a Caption and a Lens, each applied to both
+  // two photos selected: text and lens fields confirm first, then write to both on Enter or blur, no Apply button
   await selectPair(t, a, b);
   await enabledField(t, 'Caption');
-  const applyButtons = await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')].map(e => e.textContent.trim()));
-  assert.deepEqual(applyButtons.filter(x => x === 'Apply to selected (2)'), ['Apply to selected (2)', 'Apply to selected (2)'], 'Caption and Lens each offer Apply to selected (2)');
+  const batchCaption0 = await fieldValue(t, 'Caption');
+  await until(async () => await banner(t) === 'Editing 2 photos', 'the Editing 2 photos line');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.metadata .meta-text-control .btn').length), 0, 'no Apply to selected button');
+
+  // canceling the confirmation reverts the input without writing
+  await replaceText(t, 'Caption', 'Canceled caption');
+  await t.driver.keys(ENTER);
+  await confirmBatchDialog(t, { action: 'Cancel' });
+  await until(async () => await fieldValue(t, 'Caption') === batchCaption0, 'Cancel reverts Caption');
+
+  // confirming applies the change; checking "Don't ask again" skips subsequent confirmations
   await replaceText(t, 'Caption', 'Batch caption');
-  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been applied', 60000);
-  await t.evidence('batch-metadata-caption');
+  await t.driver.keys(ENTER);
+  await confirmBatchDialog(t, { action: 'Apply' });
+
+  // ---- Location: shared coordinates, Mixed, and batch set/remove through the same confirmation (60629203) ----
+  // Inserted before the Title step saves the "Don't ask again" setting, so the
+  // location writes below go through the real batch confirmation dialog.
+  const LOC = '.location-editor input.field[id^="coordinates-"]';
+  const locValue = () => t.driver.observe(s => document.querySelector(s)?.value ?? null, LOC);
+  const locPlaceholder = () => t.driver.observe(s => document.querySelector(s)?.placeholder ?? null, LOC);
+  const locLoaded = () => until(async () => {
+    const el = await t.driver.observe(inspect, LOC);
+    return el && !el.disabled;
+  }, 'Location field loaded', 30000);
+  // read the location of one photo selected alone, once its value has loaded
+  const locFor = async (title, expected) => {
+    await selectOnly(t, title);
+    await locLoaded();
+    if (expected !== undefined) await until(async () => await locValue() === expected,
+      `${title}: Location reads ${JSON.stringify(expected)}`);
+    return locValue();
+  };
+
+  // the pair is still selected from the Caption step; the Location Apply button names the count
+  await locLoaded();
+  const locApplyLabel = await t.driver.observe(() => {
+    const btn = [...document.querySelectorAll('.location-actions .btn')].find(b => b.textContent.includes('Apply'));
+    return btn?.textContent.trim() ?? null;
+  });
+  assert.equal(locApplyLabel, 'Apply to 2 photos', 'the batch Location Apply button names the count');
+
+  // set a shared location on both photos through the confirmation flow
+  await click(t, LOC);
+  await t.driver.keys(...'51.5074, -0.1278');
+  await textButton(t, '.location-actions', 'Apply to 2 photos');
+  await confirmBatchDialog(t, { action: 'Apply' });
+  await until(async () => await locValue() === '51.5074, -0.1278', 'the shared location is shown for the pair');
+  await t.evidence('batch-metadata-location-set');
+
+  // each photo carries the location when selected alone
+  assert.equal(await locFor(a, '51.5074, -0.1278'), '51.5074, -0.1278', `${a} shows the shared location`);
+  assert.equal(await locFor(b, '51.5074, -0.1278'), '51.5074, -0.1278', `${b} shows the shared location`);
+
+  // give one photo a different location alone (single photo: no batch confirmation)
+  await selectOnly(t, a);
+  await locLoaded();
+  await click(t, LOC);
+  await t.driver.chord(CONTROL, 'a');
+  await t.driver.keys(...'48.8566, 2.3522');
+  await textButton(t, '.location-actions', 'Apply');
+  await until(async () => await locValue() === '48.8566, 2.3522', `${a} shows its own location`);
+  assert.equal(await present(t, BATCH_DIALOG), false, 'a single-photo Location edit asks no confirmation');
+
+  // the pair now differs: the field is empty with a Mixed placeholder
+  await selectPair(t, a, b);
+  await locLoaded();
+  await until(async () => await locPlaceholder() === 'Mixed', 'Location reads Mixed for the differing pair');
+  assert.equal(await locValue(), '', 'a mixed Location field is empty');
+  await t.evidence('batch-metadata-location-mixed');
+
+  // remove the location from both through the confirmation flow (Clear, since the value is empty)
+  await textButton(t, '.location-actions', 'Remove location');
+  await confirmBatchDialog(t, { action: 'Clear' });
+  assert.equal(await locFor(a, ''), '', `${a} location removed`);
+  assert.equal(await locFor(b, ''), '', `${b} location removed`);
+  await t.evidence('batch-metadata-location-removed');
+
+  // back to the pair for the Title step
+  await selectPair(t, a, b);
+  await replaceText(t, 'Title', 'Batch title');
+  await click(t, FIELD('Creator')); // clicking away commits the Title
+  await confirmBatchDialog(t, { action: 'Apply', skipConfirmation: true });
+  await t.evidence('batch-metadata-title-blur');
   await replaceText(t, 'Lens', 'Batch Lens 35mm');
   await t.driver.keys(ENTER);
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the lens has been applied', 60000);
-  await t.evidence('batch-metadata-lens');
+  assert.equal(await present(t, BATCH_DIALOG), false, "Don't ask again suppresses later confirmations");
+  await pause(1500);
 
-  // each applied photo shows both; the third shows neither
+  // each edited photo shows all three; the third shows none
   for (const title of [a, b]) {
     await valueFor(t, title, 'Caption', 'Batch caption');
+    assert.equal(await fieldValue(t, 'Title'), 'Batch title', `${title} shows the Title`);
     assert.equal(await fieldValue(t, 'Lens'), 'Batch Lens 35mm', `${title} shows the Lens name`);
   }
   assert.equal(await valueFor(t, c, 'Caption', caption0), caption0, `${c} keeps its own Caption`);
   assert.equal(await fieldValue(t, 'Lens'), lens0, `${c} keeps its own Lens`);
   await t.evidence('batch-metadata-unselected');
 
+  // differing values show empty with a Mixed placeholder; clicking through them writes nothing
+  await valueFor(t, a, 'Creator');
+  await replaceText(t, 'Creator', 'Creator A');
+  await t.driver.keys(ENTER);
+  await selectPair(t, a, b);
+  await until(async () => await mixedPlaceholder(t, 'Creator') === 'Mixed', 'Creator reads Mixed');
+  assert.equal(await fieldValue(t, 'Creator'), '', 'a mixed field is empty');
+  await click(t, FIELD('Creator'));
+  await click(t, FIELD('Title')); // focus out of the untouched field
+  await pause(1000);
+  assert.equal(await valueFor(t, a, 'Creator', 'Creator A'), 'Creator A', 'an untouched mixed field keeps each photo\'s value');
+  await selectPair(t, a, b);
+  await replaceText(t, 'Creator', 'Creator Both');
+  await t.driver.keys(ENTER);
+  assert.equal(await valueFor(t, b, 'Creator', 'Creator Both'), 'Creator Both', 'typing in a mixed field writes it to both');
+
   // one photo alone: Lens edits commit on Enter, persist across selections, and clearing restores the first value
+  await valueFor(t, c, 'Lens', lens0);
   await replaceText(t, 'Lens', 'Solo Lens 85mm');
   await t.driver.keys(ENTER);
   await valueFor(t, a, 'Lens', 'Batch Lens 35mm');
@@ -212,19 +322,14 @@ export async function batchMetadata(t) {
   await replaceText(t, 'Lens', '');
   await t.driver.keys(ENTER);
   await until(async () => await fieldValue(t, 'Lens') === lens0, `clearing the Lens field restores ${JSON.stringify(lens0)}`);
-  await valueFor(t, a, 'Lens', 'Batch Lens 35mm');
-  assert.equal(await valueFor(t, c, 'Lens', lens0), lens0, 'the cleared Lens stays cleared after selecting another photo and back');
 
   // leave the two copies as found
   await selectPair(t, a, b);
-  await replaceText(t, 'Caption', '');
-  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
-  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been cleared', 60000);
-  await replaceText(t, 'Lens', '');
-  await t.driver.keys(ENTER);
-  await until(async () => !(await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')]
-    .some(e => e.textContent.trim() === 'Applying…'))), 'the lens override has been cleared', 60000);
+  for (const label of ['Caption', 'Title', 'Creator', 'Lens']) {
+    await replaceText(t, label, '');
+    await t.driver.keys(ENTER);
+  }
+  await pause(1500);
   await valueFor(t, a, 'Caption', caption0);
   t.measure({ name: 'batch-metadata', lens0, caption0 });
 }
@@ -369,9 +474,60 @@ export async function cropRatingKeys(t) {
   await t.evidence('crop-rating-keys-rated');
   await t.driver.keys('0');
   await until(async () => await stars(t, target) === 0, 'key 0 clears the rating');
-  // back to the editor, and out of Crop, as found
-  await t.driver.keys('g');
-  await until(async () => !await present(t, GRID), 'back in the editor');
-  if (await present(t, '.crop-buttons')) await textButton(t, '.crop-buttons', 'Cancel');
-  t.measure({ name: 'crop-rating-keys' });
+  const order = await titles(t);
+  assert.ok(order.length >= 3, 'the grid has a middle photo');
+  const [previous, middle, next] = order;
+  const tile = await reveal(t, thumb(middle));
+  await t.driver.point(tile.x, tile.y, 2);
+  await until(async () => !await present(t, GRID), 'double-click opens the middle photo for editing');
+  const active = '.filmstrip:not(.grid) .thumb.active';
+  const activeTitle = () => t.driver.observe(s => document.querySelector(s)?.title ?? null, active);
+  await until(async () => await activeTitle() === middle, 'middle photo is open');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === next, 'Right opens the next photo from the middle');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === middle, 'Left opens the middle photo again');
+  await settledPhoto(t);
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === previous, 'Left opens the preceding photo');
+  await settledPhoto(t);
+  const editStars = () => t.driver.observe(s =>
+    document.querySelector(s)?.querySelectorAll('.thumb-stars button.on').length ?? -1, active);
+  for (const n of [1, 2, 3, 4, 5]) {
+    await t.driver.keys(String(n));
+    await until(async () => await editStars() === n, `editor key ${n} gives ${n} stars`);
+  }
+  await click(t, 'button[data-tour="crop"]');
+  await until(() => present(t, '.crop-overlay'), 'Crop is active in the editor');
+  await t.driver.keys('2');
+  await until(async () => await editStars() === 2, '2 rates the open photo while cropping');
+  await t.driver.keys('0');
+  await until(async () => await editStars() === 0, '0 clears the rating while cropping');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await enterGrid(t, 3);
+  await t.driver.chord(CONTROL, 'a');
+  await t.driver.keys('3');
+  await until(async () => await stars(t, middle) === 3 && await stars(t, next) === 3, 'the test photos have three stars');
+  await openFind(t);
+  await category(t, 'Rating & flags');
+  await click(t, '.find-pop .fe-stars button[aria-label="3 stars and up"]');
+  const filteredTile = await reveal(t, thumb(middle));
+  await t.driver.point(filteredTile.x, filteredTile.y, 2);
+  await until(async () => !await present(t, GRID) && await activeTitle() === middle, 'open the middle filtered photo');
+  await settledPhoto(t);
+  await t.driver.keys('2');
+  await until(async () => await activeTitle() === null, 'the open photo drops out of the filtered strip');
+  await t.driver.keys('3');
+  await until(async () => await activeTitle() === middle && await editStars() === 3, '3 rates the open photo even while it is filtered out');
+  await t.driver.keys('2');
+  await until(async () => await activeTitle() === null, 'the open photo is filtered out again');
+  await t.driver.keys('');
+  await until(async () => await activeTitle() === next, 'Right steps from the filtered-out photo to its next neighbor');
+  await settledPhoto(t);
+  await enterGrid(t, 3);
+  await openFind(t);
+  await click(t, '.find-pop .find-clear');
+  t.measure({ name: 'crop-rating-keys', previous, middle, next });
 }

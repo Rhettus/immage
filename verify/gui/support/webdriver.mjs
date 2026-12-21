@@ -1,15 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { writeFile } from 'node:fs/promises';
+import { getUntilAbortSignal } from './run-lifecycle.mjs';
 
-export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Case/setup waits use the run's shared signal by default. Explicit null is
+// reserved for cleanup that must finish even after an abort.
+export const pause = (ms, signal = getUntilAbortSignal()) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason); return; }
+  const aborted = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted); reject(signal.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve(); }, ms);
+  signal?.addEventListener('abort', aborted, { once: true });
+});
 export async function until(fn, label, timeout = 30000) {
   const end = Date.now() + timeout;
+  const signal = getUntilAbortSignal();
   let last;
   do {
-    try { const value = await fn(); if (value) return value; } catch (error) { last = error; }
-    await pause(200);
+    if (signal?.aborted) throw signal.reason;
+    try {
+      const value = await fn();
+      if (signal?.aborted) throw signal.reason;
+      if (value) return value;
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      last = error;
+    }
+    await pause(200, signal);
   } while (Date.now() < end);
+  if (signal?.aborted) throw signal.reason;
   throw Error(`Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`);
 }
 
@@ -248,6 +266,18 @@ export class AppDriver {
         actions: [{ type: 'pointerUp', button: 1 }] }] });
     } finally { await this.command('DELETE', '/actions'); }
   }
+  // a right-button drag whose release comes `holdMs` after the last move, all in one actions request (WebKitWebDriver
+  // never delivers a right or middle release sent on its own). Returns the promise of the whole gesture: read the
+  // page meanwhile (the line is drawn during the hold), then await it
+  rightDragHold(from, to, holdMs = 1500) {
+    this.log({ action: 'right-drag-hold', from, to, holdMs });
+    const moves = Array.from({ length: 8 }, (_, i) => ({ type: 'pointerMove', duration: 80, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / 8), y: Math.round(from.y + (to.y - from.y) * (i + 1) / 8) }));
+    return this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+      { type: 'pointerDown', button: 2 }, ...moves, { type: 'pause', duration: holdMs }, { type: 'pointerUp', button: 2 }] }] })
+      .finally(() => this.command('DELETE', '/actions'));
+  }
   async release() {
     this.log({ action: 'release' });
     try {
@@ -303,6 +333,20 @@ export class AppDriver {
       actions: keys.flatMap(value => /^[A-Z]$/.test(value)
         ? [{ type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: '\uE008' }]
         : [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+  }
+  // press-and-hold primitives for keys the app treats as held (e.g. Backslash
+  // shows the Before photo only while held: keydown sets, keyup restores)
+  async keyDown(key) {
+    await this.guard();
+    this.log({ action: 'key-down', key });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
+      actions: [{ type: 'keyDown', value: key }] }] });
+  }
+  async keyUp(key) {
+    await this.guard();
+    this.log({ action: 'key-up', key });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
+      actions: [{ type: 'keyUp', value: key }] }] });
   }
   async chord(modifier, key) {
     await this.guard(); this.log({ action: 'chord', modifier, key });

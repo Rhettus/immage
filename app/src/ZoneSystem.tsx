@@ -12,6 +12,7 @@ import type { ObjectPrompt } from "./MaskOverlay";
 import { useProbe } from "./probe";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 import {
   DEFAULT_TRANSITION, PLACE_FIRST, PLACE_MAX, PLACE_NODES, ROMAN, ZONE_COLORS, ZONE_COUNT, placeInOrder,
   grayRange, grayWeights, localReverses, placeTable, placedZone, placementCrossing, placementFit, rangeCenter,
@@ -303,10 +304,16 @@ export function ZoneAdjust({ pinned, offsets, onPlace, zoneMasks, selected: sel,
 
   return (
     <div className="zone-adjust">
-      <div className="segmented tabs">
-        <button className={tab === "placement" ? "active" : ""} onClick={() => setTab("placement")}>{t("fields.zone.placement")}</button>
-        <button className={tab === "local" ? "active" : ""} onClick={() => setTab("local")}>{t("fields.zone.local")}</button>
-      </div>
+      <SegmentedControl
+        role="tablist"
+        className="tabs"
+        value={tab}
+        onChange={(v) => setTab(v as any)}
+        options={[
+          { value: "placement", label: t("fields.zone.placement"), ariaControls: "zone-placement" },
+          { value: "local", label: t("fields.zone.local"), ariaControls: "zone-local" },
+        ]}
+      />
 
       {tab === "placement" && (
         <>
@@ -372,13 +379,22 @@ export function ZoneAdjust({ pinned, offsets, onPlace, zoneMasks, selected: sel,
           )}
           <div className="zone-parts" title={t("fields.zone.colorMaskHint")}>
             <span className="zone-parts-label">{t("fields.zone.colorMask")}</span>
-            <div className="segmented small">
-              <button className={!part ? "active" : ""} disabled={disabled} onClick={() => onPart(null, false)}>{t("fields.zone.all")}</button>
-              {parts.map(([kind, label]) => (
-                <button key={kind} className={part?.kind === kind ? "active" : ""} disabled={disabled || partBusy}
-                        onClick={() => onPart(kind, part?.invert ?? false)}>{fieldText(label)}</button>
-              ))}
-            </div>
+            <SegmentedControl
+              size="small"
+              value={part ? part.kind : "all"}
+              onChange={(v) => {
+                if (v === "all") onPart(null, false);
+                else onPart(v as any, part?.invert ?? false);
+              }}
+              options={[
+                { value: "all", label: t("fields.zone.all"), disabled },
+                ...parts.map(([kind, label]) => ({
+                  value: kind,
+                  label: fieldText(label),
+                  disabled: disabled || partBusy,
+                })),
+              ]}
+            />
             <button className={`btn small${boxing ? " on" : ""}`} disabled={disabled || partBusy}
                     title={t("fields.zone.objectHint")} onClick={() => onBoxing(!boxing)}>
               + {t("fields.zone.object")}

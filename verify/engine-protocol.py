@@ -53,15 +53,15 @@ ROOT = background.ROOT
 
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
-agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
-ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release faces_infer folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
-mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
+agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
+ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
+checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove look lut_files lut_folder look_amount mask
+mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-presets print print_profile_add print_profiles printer printers quit range_map
-remove_copy render sample save set sidecars softproof spektra_fetch
-spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key watermarks wb_presets
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_pick save set sidecars softproof spektra_fetch
+spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -134,7 +134,7 @@ def anywhere(img):
     metadata, settings and information commands, and the argument errors of
     the heavy ones. `img` is a photo id that exists or not."""
     return [
-        R('version'), R('opencl'), R('ai_accel'), R('fonts'), R('keywords'),
+        R('version'), R('opencl'), R('ai_accel'), R('fonts'), R('export_formats'), R('keywords'),
         R('data_backup', label='data_backup no path'),
         R('data_backup', path='{tmp}/no-such-folder/data.db', label='data_backup unwritable'),
         R('spektra_stocks'),
@@ -198,6 +198,11 @@ def anywhere(img):
         R('pano_merge', label='pano_merge none'),
         R('pano_merge', imgids=[0, 0], label='pano_merge invalid'),
         R('pano_preview', imgids=[img], label='pano_preview one'),
+        R('lama_remove', imgid=0, rects=[], label='lama_remove untagged rejected'),
+        R('lama_identity_check', imgid=0, rects=[], label='lama_identity_check untagged rejected'),
+        R('lama_apply', imgid=0, rects=[], label='lama_apply untagged rejected'),
+        R('lama_apply_check', label='lama_apply_check untagged rejected'),
+        R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
 
@@ -424,6 +429,11 @@ def tagged(img):
         T('export', '{out}/te.jpg', imgid=img, out='{out}/te.jpg'),
         T('export', imgid=0, out='{out}/te.jpg', label='export tagged invalid id'),
         T('export_release', job=9),
+        T('lama_remove', job=9, imgid=img, rects=[], label='lama_remove tagged no hold'),
+        T('lama_identity_check', job=9, imgid=img, rects=[], label='lama_identity_check tagged no hold'),
+        T('lama_apply', job=9, imgid=img, rects=[], label='lama_apply tagged no hold'),
+        T('lama_apply_check', label='lama_apply_check tagged no target'),
+        T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
         T('pano_merge', imgids=[], label='pano_merge tagged none'),
@@ -659,6 +669,816 @@ class Run:
         for req in reqs:
             self.run_one(name, req)
 
+    def exposure_area_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 Exposure mapping', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'exposure-area.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='exposure', enabled=True,
+                   params={'mode': 0, 'exposure': 0, 'black': 0, 'compensate_exposure_bias': 0})['ok']
+        instance = next(m for m in ask('instances')['instances'] if m['op'] == 'exposure' and m['priority'] == 0)
+        identity = dict(imgid=imgid, priority=0, name=instance['name'])
+        info = ask('exposure_info', **identity)
+        assert info['ok'] and info['highlight_bias'] == 0 and info['computed_ec'] is None, info
+        box = [.15, .15, .85, .85]
+        result = ask('exposure_pick', **identity, box=box, target_lightness=50)
+        assert result['ok'] and abs(result['input_lightness'] - result['output_lightness']) < .01, result
+        assert ask('set', op='exposure', priority=0, enabled=True,
+                   params={key: result[key] for key in ('exposure', 'black')})['ok']
+        measured = ask('exposure_pick', **identity, box=box, target_lightness=50, label='measure adjusted area')
+        assert measured['ok'] and abs(measured['output_lightness'] - 50) < .01, measured
+        zero = ask('exposure_pick', **identity, box=box, target_lightness=0, label='zero target')
+        assert zero['ok'] and zero['exposure'] is None and zero['black'] is None, zero
+        assert not ask('exposure_pick', **identity, box=box, target_lightness=101, label='invalid target')['ok']
+        assert not ask('exposure_pick', **identity, box=[1, 1, 0, 0], target_lightness=50, label='invalid rectangle')['ok']
+
+    def rgblevels_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 RGB levels', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'rgblevels.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='rgblevels', enabled=True,
+                   params={'autoscale': 0, 'levels[0][0]': 0, 'levels[0][1]': .5, 'levels[0][2]': 1})['ok']
+        target = next(m for m in ask('instances')['instances'] if m['op'] == 'rgblevels')
+        identity = {k: target[k] for k in ('priority', 'name')} | {'imgid': imgid}
+
+        def levels(reply, channel):
+            assert reply['ok'], reply
+            return [reply[f'levels[{channel}][{k}]'] for k in range(3)]
+
+        auto = levels(ask('rgblevels_pick', **identity, channel=0, mode=0), 0)
+        assert 0 <= auto[0] <= auto[1] <= auto[2] <= 1, auto
+        assert abs(auto[1] - (auto[0] + auto[2]) / 2) < 1e-6
+        box = [.1, .1, .4, .4]
+        region = levels(ask('rgblevels_pick', **identity, channel=0, mode=0, box=box), 0)
+        assert auto[0] <= region[0] <= region[2] <= auto[2], region
+        for mode in (1, 2, 3):
+            pick = levels(ask('rgblevels_pick', **identity, channel=0, mode=mode, box=[.25, .25, .25, .25]), 0)
+            for k in range(3):
+                if k != mode - 1:
+                    assert pick[k] == [0, .5, 1][k], pick
+        assert ask('set', op='rgblevels', params={'autoscale': 1})['ok']
+        for channel in range(3):
+            levels(ask('rgblevels_pick', **identity, channel=channel, mode=0), channel)
+        assert not ask('rgblevels_pick', **identity, channel=3, mode=0)['ok']
+        assert not ask('rgblevels_pick', **identity, channel=0, mode=1)['ok']
+        assert not ask('rgblevels_pick', **(identity | {'name': 'wrong'}), channel=0, mode=0)['ok']
+        ask('close')
+
+    def filmic_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 Filmic RGB', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'filmic.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='filmicrgb', enabled=True, params={'custom_grey': 1})['ok']
+        target = next(m for m in ask('instances')['instances'] if m['op'] == 'filmicrgb')
+        identity = {k: target[k] for k in ('priority', 'name')} | {'imgid': imgid}
+        key = f"filmicrgb@{target['priority']}"
+        def graph():
+            return ask('get', modules={key: []})['modules'][key]
+
+        original = graph()
+        for field in ('filmic_curve', 'filmic_mapping'):
+            assert len(original[field]) == 201 and all(0 <= v <= 1 for v in original[field])
+        assert len(original['filmic_saturation']) == 201
+        assert len(original['filmic_ranges']) == 33
+        assert original['filmic_mapping'] != original['filmic_curve']
+        assert ask('set', op='filmicrgb', params={'contrast': 2.0})['ok']
+        edited = graph()
+        for field in ('filmic_curve', 'filmic_mapping', 'filmic_ranges'):
+            assert edited[field] != original[field], field
+        assert ask('set', op='filmicrgb', params={'version': 0, 'saturation': -10})['ok']
+        legacy = graph()
+        assert legacy['filmic_curve_info'][9] == 1
+        assert legacy['filmic_saturation'] != edited['filmic_saturation']
+        assert ask('set', op='filmicrgb', params={'version': 4})['ok']
+        assert graph()['filmic_curve_info'][9] == 0
+        auto = ask('filmic_pick', **identity, mode=0, label='auto levels')
+        assert auto['ok'] and auto['black_point_source'] < 0 < auto['white_point_source'], auto
+        for mode in (1, 2, 3):
+            pick = ask('filmic_pick', **identity, mode=mode, box=[.1, .1, .4, .4], label=f'pick mode {mode}')
+            assert pick['ok'] and 1 <= pick['output_power'] <= 10, pick
+        assert not ask('filmic_pick', **identity, mode=4, label='invalid mode')['ok']
+        assert not ask('filmic_pick', **identity, mode=1.5, box=[.1, .1, .4, .4],
+                       label='fractional mode')['ok']
+        assert not ask('filmic_pick', **identity, mode=1, label='missing area')['ok']
+        frame = Path(self.tmp) / 'filmic-mask.rgba'
+        def render(**options):
+            reply = ask('render', width=64, height=48, draft=True, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+        assert ask('set', op='filmicrgb', params={'enable_highlight_reconstruction': 1,
+                                                 'reconstruct_threshold': -2})['ok']
+        before = render()
+        params = ask('module_state', op='filmicrgb', priority=identity['priority'])['now']
+        mask = render(filmic_mask=identity)
+        assert mask != before
+        assert render(filmic_mask=identity) == mask
+        assert render() == before
+        assert ask('module_state', op='filmicrgb', priority=identity['priority'])['now'] == params
+        assert not ask('render', filmic_mask=identity | {'name': 'wrong'}, label='wrong mask instance')['ok']
+        assert not ask('render', filmic_mask=identity, tone_mask=identity, label='mixed diagnostics')['ok']
+        ask('close')
+
+    def agx_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('8 AgX auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'agx.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='agx', enabled=True, params={}, label='enable base AgX')['ok']
+        assert ask('set', op='agx', instance='Target', enabled=True,
+                   params={'dynamic_range_scaling': 0.5}, label='enable second AgX')['ok']
+        modules = ask('instances')['instances']
+        base = next(m for m in modules if m['op'] == 'agx' and m['priority'] == 0)
+        target = next(m for m in modules if m['op'] == 'agx' and m['name'] == 'Target')
+
+        def tune(instance, label, **overrides):
+            fields = {'imgid': imgid, 'priority': instance['priority'], 'name': instance['name']}
+            return ask('agx_auto', label=label, **(fields | overrides))
+
+        legacy = ask('agx_auto', label='legacy AgX')
+        first = tune(base, 'target base AgX')
+        second = tune(target, 'target second AgX')
+        assert legacy['ok'] and first['ok'] and second['ok'], (legacy, first, second)
+        assert first['black_ev'] != second['black_ev'], (first, second)
+        identity = {'imgid': imgid, 'priority': base['priority'], 'name': base['name']}
+        sampled = ask('agx_pick', **identity, box=[.02, .02, .98, .98], label='pick default box')
+        assert sampled['ok'] and all(sampled[field] == first[field] for field in ('black_ev', 'white_ev')), sampled
+        area = ask('agx_pick', **identity, box=[.1, .1, .3, .3], label='pick smaller area')
+        assert area['ok'] and any(area[field] != sampled[field] for field in ('black_ev', 'white_ev')), area
+        pivot = ask('agx_pick', **identity, pivot=True, box=[.1, .1, .3, .3], label='pick pivot')
+        assert pivot['ok'] and 0 < pivot['pivot_x'] < 1 and 0 < pivot['pivot_y'] < 1, pivot
+        other_pivot = ask('agx_pick', **identity, pivot=True, box=[.7, .7, .9, .9], label='pick another pivot')
+        assert other_pivot['ok'] and other_pivot['pivot_x'] != pivot['pivot_x'], other_pivot
+        assert 'pivot_x' not in area and 'pivot_y' not in area, area
+        assert not ask('agx_pick', **identity, box=[1, 0, 0, 1], label='invalid picker rectangle')['ok']
+        assert not tune(target, 'wrong AgX name', name='Old name')['ok']
+        assert not tune(target, 'wrong AgX photo', imgid=imgid + 1)['ok']
+        key = 'agx@0'
+        def diagnostics():
+            return ask('get', modules={key: []})['modules'][key]
+        initial = diagnostics()
+        assert len(initial['agx_curve']) == 201
+        assert all(0 <= y <= 1 for y in initial['agx_curve'])
+        info = initial['agx_curve_info']
+        assert 0 < info['toe_x'] <= info['pivot_x'] <= info['shoulder_x'] < 1, info
+        assert 0.01 <= info['gamma'] <= 100, info
+        noise = ask('get', modules={'denoiseprofile@0': ['a[0]', 'a[1]', 'a[2]', 'b[0]', 'b[1]', 'b[2]']})['modules']['denoiseprofile@0']
+        assert noise['noise_profiles'][0]['automatic'] and noise['noise_profiles'][0]['coefficients'] == noise['defaults'], noise
+        assert ask('set', op='agx', priority=0, enabled=True,
+                   params={'curve_contrast_around_pivot': 2.0, 'dynamic_range_scaling': 0})['ok']
+        edited_curve = diagnostics()['agx_curve']
+        assert edited_curve != initial['agx_curve']
+        target_key = f"agx@{target['priority']}"
+        other = ask('get', modules={target_key: []})['modules'][target_key]
+        assert other['agx_curve'] != diagnostics()['agx_curve']
+        assert ask('set', op='agx', priority=target['priority'], params={'curve_contrast_around_pivot': 4.0})['ok']
+        assert ask('get', modules={target_key: []})['modules'][target_key]['agx_curve'] != other['agx_curve']
+        assert diagnostics()['agx_curve'] == edited_curve
+        assert ask('set', op='exposure', enabled=True,
+                   params={'mode': 0, 'exposure': 2, 'compensate_exposure_bias': 0, 'compensate_hilite_pres': 0})['ok']
+        state = diagnostics()['agx_read_exposure']
+        assert abs(state['range_black_relative_ev'] + 7) < 0.0001, state
+        assert abs(state['range_white_relative_ev'] - 5.6) < 0.0001, state
+        assert 0 <= state['curve_pivot_x'] <= 1 and 0.01 <= state['curve_gamma'] <= 100, state
+        assert diagnostics()['agx_read_exposure'] == state
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        assert tune(target, 'target second AgX on cropped photo')['ok']
+        assert ask('set', op='agx', priority=target['priority'], enabled=False, label='disable second AgX')['ok']
+        assert not tune(target, 'disabled AgX')['ok']
+        ask('close')
+
+    def toneequal_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('9 Tone equalizer auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'toneequal.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='toneequal', enabled=True, params={'details': 4}, label='enable EIGF')['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'toneequal')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        frame = Path(self.tmp) / 'tone-preview.rgba'
+
+        def render(**options):
+            assert ask('render', width=64, height=48, rgba=str(frame), **options)['ok']
+            return frame.read_bytes()
+
+        def saved_params():
+            return ask('module_state', op='toneequal', priority=target['priority'])['now']
+
+        original_params = saved_params()
+        normal = render()
+        diagnostic = render(tone_mask=target)
+        assert diagnostic != normal
+        assert render(draft=True) == normal, 'mask display must not affect draft renders'
+        assert render() == normal, 'mask display must not affect ordinary renders'
+        assert not ask('render', tone_mask=target | {'imgid': imgid + 1}, label='stale mask photo')['ok']
+        histogram = ask('toneequal_auto', **target, action='histogram', label='mask histogram')['bins']
+        assert len(histogram) == 256 and sum(histogram) == 64 * 48
+        assert sum(count > 0 for count in histogram) > 1
+        assert saved_params() == original_params, 'diagnostics must leave module settings unchanged'
+        assert ask('set', op='toneequal', params={'exposure_boost': 1}, label='shift mask exposure')['ok']
+        assert ask('toneequal_auto', **target, action='histogram')['bins'] != histogram
+        assert render(tone_mask=target) != diagnostic
+        for action in ('exposure', 'contrast'):
+            result = ask('toneequal_auto', **target, action=action, label=f'auto {action}')
+            assert result['ok'] and -16 <= result['value'] <= 16, result
+        assert not ask('toneequal_auto', **(target | {'name': 'wrong'}), action='exposure', label='stale target')['ok']
+        assert ask('set', op='toneequal', params={'details': 0}, label='no guided filter')['ok']
+        assert not ask('toneequal_auto', **target, action='contrast', label='contrast without guided filter')['ok']
+        assert ask('toneequal_auto', **target, action='exposure', label='exposure without guided filter')['ok']
+        assert ask('set', op='toneequal', enabled=False, params={}, label='disable tone equalizer')['ok']
+        assert not ask('toneequal_auto', **target, action='exposure', label='disabled target')['ok']
+        ask('close')
+
+        flat = Path(self.tmp) / 'toneequal-flat.tif'
+        pixels = 64 * 48 * 3
+        flat.write_bytes(background.tiff(64, 48)[:-pixels] + bytes([128]) * pixels)
+        target['imgid'] = ask('open', path=str(flat), label='open flat photo')['imgid']
+        assert ask('set', op='toneequal', enabled=True, params={'details': 2}, label='enable guided filter')['ok']
+        flat_contrast = ask('toneequal_auto', **target, action='contrast', label='contrast on flat photo')
+        assert not flat_contrast['ok'], flat_contrast
+        assert ask('toneequal_auto', **target, action='exposure', label='exposure on flat photo')['ok']
+        ask('close')
+
+    def profilegamma_auto_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('10 Input profile auto', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'profilegamma.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='profile_gamma', enabled=True,
+                   params={'mode': 0, 'security_factor': 0}, label='enable logarithmic mode')['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'profile_gamma')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        initial = ask('profilegamma_auto', **target, label='auto tune levels')
+        assert initial['ok'] and initial['grey_point'] > 0 and initial['dynamic_range'] > 0, initial
+        assert ask('set', op='profile_gamma', params={'security_factor': 50}, label='set safety factor')['ok']
+        adjusted = ask('profilegamma_auto', **target, label='auto tune with safety factor')
+        assert adjusted['ok'] and adjusted['grey_point'] == initial['grey_point'], adjusted
+        for field in ('shadows_range', 'dynamic_range'):
+            assert abs(adjusted[field] - 1.5 * initial[field]) < 1e-5, (initial, adjusted)
+        # All three picks over the default area reproduce Auto when each
+        # subsequent pick is given the previous field's measured value.
+        area = [.02, .02, .98, .98]
+
+        def pick(field, label=None, **overrides):
+            return ask('profilegamma_pick', label=label or field,
+                       **(target | {'field': field, 'box': area} | overrides))
+
+        for field in ('grey_point', 'shadows_range', 'dynamic_range'):
+            result = pick(field)
+            assert result['ok'] and abs(result['value'] - adjusted[field]) < 1e-5, result
+            assert ask('set', op='profile_gamma', params={field: result['value']},
+                       label=f'apply {field}')['ok']
+        local = pick('grey_point', 'pick a different area', box=[.1, .1, .3, .3])
+        assert local['ok'] and abs(local['value'] - adjusted['grey_point']) > 1e-3, local
+        assert not pick('security_factor', 'unknown picker field')['ok']
+        assert not pick('grey_point', 'empty picker area', box=[.2, .2, .2, .6])['ok']
+        assert not pick('grey_point', 'stale picker target', name='wrong')['ok']
+        assert not ask('profilegamma_auto', **(target | {'name': 'wrong'}), label='stale target')['ok']
+        assert ask('set', op='profile_gamma', params={'mode': 1}, label='enable gamma mode')['ok']
+        assert not ask('profilegamma_auto', **target, label='auto tune in gamma mode')['ok']
+        assert not pick('grey_point', 'picker in gamma mode')['ok']
+        assert ask('set', op='profile_gamma', enabled=False, label='disable input profile correction')['ok']
+        assert not ask('profilegamma_auto', **target, label='disabled target')['ok']
+        ask('close')
+
+    def colorequal_white_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 Color equalizer white level', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorequal.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorequal', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorequal')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorequal_white_pick', **target, box=left_box)
+        right = ask('colorequal_white_pick', **target, box=right_box)
+        assert left['ok'] and right['ok'] and left['value'] < right['value'], (left, right)
+        left_hue = ask('colorequal_hue_pick', **target, box=left_box)
+        right_hue = ask('colorequal_hue_pick', **target, box=right_box)
+        for result in (left_hue, right_hue):
+            assert result['ok'] and len(result['hue']) == 3, result
+            assert all(0 <= value < 1 for value in result['hue']), result
+        assert abs(left_hue['hue'][0] - right_hue['hue'][0]) > .05, (left_hue, right_hue)
+        assert ask('set', op='exposure', enabled=True, params={'exposure': 1})['ok']
+        exposed = ask('colorequal_white_pick', **target, box=left_box)
+        assert exposed['ok'] and abs(exposed['value'] - left['value'] - 1) < 1e-4, (exposed, left)
+        assert not ask('colorequal_white_pick', **(target | {'name': 'wrong'}), box=left_box)['ok']
+        assert not ask('colorequal_white_pick', **target, box=[0, 0, 0, 1])['ok']
+        frame = Path(self.tmp) / 'color-preview.rgba'
+
+        def render(**options):
+            assert ask('render', width=64, height=48, rgba=str(frame), **options)['ok']
+            return frame.read_bytes()
+
+        assert ask('set', op='colorequal', params={
+            'hue_red': 30, 'sat_red': 1.8, 'bright_red': 0.6,
+        })['ok']
+        normal = render()
+        params = ask('module_state', op='colorequal', priority=target['priority'])['now']
+        previews = {}
+        for mode in (1, 2, 3, 5, 6, 7):
+            previews[mode] = render(color_mask=target | {'mode': mode})
+            assert previews[mode] != normal, mode
+            assert render(draft=True) == normal, ('diagnostic leaked into draft', mode)
+        assert previews[2] != previews[3]
+        assert previews[6] != previews[7]
+        assert render() == normal
+        assert ask('module_state', op='colorequal', priority=target['priority'])['now'] == params
+        for invalid in ({'mode': 0}, {'mode': 4}, {'mode': 8}, {'imgid': imgid + 1}, {'name': 'wrong'}):
+            assert not ask('render', color_mask=target | {'mode': 1} | invalid)['ok'], invalid
+        assert not ask('render', color_mask=target | {'mode': 1}, tone_mask=target)['ok']
+        assert ask('set', op='colorequal', enabled=False, params={})['ok']
+        assert not ask('colorequal_white_pick', **target, box=left_box)['ok']
+        ask('close')
+
+    def colorbalance_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 Color balance RGB', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorbalance.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorbalancergb', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorbalancergb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left, right = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        for region in ('global', 'shadows', 'midtones', 'highlights'):
+            hue, chroma = f'{region}_H', f'{region}_C'
+            direct = ask('colorbalance_pick', **target, field=hue, box=left, sample_hue=True)['edit']
+            opposite = ask('colorbalance_pick', **target, field=hue, box=left)['edit']
+            assert set(direct) == set(opposite) == {hue, chroma}
+            assert 0 <= direct[hue] < 360 and 0 <= opposite[hue] < 360
+            assert abs(abs(direct[hue] - opposite[hue]) - 180) < 1e-4
+            assert direct[chroma] == opposite[chroma] > 0
+        for field in ('white_fulcrum', 'grey_fulcrum'):
+            low = ask('colorbalance_pick', **target, field=field, box=left)['edit'][field]
+            high = ask('colorbalance_pick', **target, field=field, box=right)['edit'][field]
+            assert low < high, (field, low, high)
+        assert not ask('colorbalance_pick', **target, field='contrast', box=left)['ok']
+        assert not ask('colorbalance_pick', **(target | {'name': 'wrong'}), field='global_H', box=left)['ok']
+        frame = Path(self.tmp) / 'color-balance-mask.rgba'
+
+        def render(**options):
+            reply = ask('render', width=64, height=48, draft=True, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            assert (reply['width'], reply['height']) == (64, 48), reply
+            data = frame.read_bytes()
+            assert len(data) == 64 * 48 * 4
+            return data
+
+        before = render()
+        params = ask('module_state', op='colorbalancergb', priority=target['priority'])['now']
+        mask = target | {'mode': 1, 'checkerSize': 8, 'checker1': [1, 1, 1], 'checker2': [.18, .18, .18]}
+        previews = [render(color_balance_mask=mask | {'mode': mode}) for mode in (1, 2, 3)]
+        assert len(set([before, *previews])) == 4
+        assert render(color_balance_mask=mask) == previews[0]
+        assert render(color_balance_mask=mask | {'checkerSize': 16}) != previews[0]
+        assert render(color_balance_mask=mask | {'checker1': [1, 0, 0]}) != previews[0]
+        assert ask('module_state', op='colorbalancergb', priority=target['priority'])['now'] == params
+        assert render() == before
+        assert ask('set', op='colorbalancergb', params={'shadows_weight': 1.5})['ok']
+        assert render(color_balance_mask=mask) != previews[0]
+        for invalid in ({'mode': 4}, {'mode': 1.5}, {'checkerSize': 1}, {'checkerSize': 8.5},
+                        {'checker1': ['1', 0, 0]}, {'checker2': [0, 0, 2]}, {'checker2': [0, 0]},
+                        {'imgid': imgid + 1}, {'name': 'wrong'}):
+            assert not ask('render', color_balance_mask=mask | invalid)['ok'], invalid
+        assert not ask('render', color_balance_mask=mask, tone_mask=target)['ok']
+        assert ask('set', op='colorbalancergb', enabled=False, params={})['ok']
+        assert not ask('render', color_balance_mask=mask)['ok']
+        assert not ask('colorbalance_pick', **target, field='global_H', box=left)['ok']
+        ask('close')
+
+    def colorharmonizer_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('13 Color harmonizer', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorharmonizer.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorharmonizer', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorharmonizer')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorharmonizer_pick', **target, box=left_box, label='pick left')
+        right = ask('colorharmonizer_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] < 1, left
+        assert right['ok'] and 0 <= right['hue'] < 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05, (left, right)
+        point = ask('colorharmonizer_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] < 1, point
+        auto = ask('colorharmonizer_auto', **target, label='auto detect')
+        assert auto['ok'] and isinstance(auto['rule'], int) and 0 <= auto['rule'] <= 8 and 0 <= auto['anchor_hue'] < 1, auto
+        assert not ask('colorharmonizer_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        assert not ask('colorharmonizer_auto', **(target | {'name': 'wrong'}), label='stale auto target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('colorharmonizer_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='colorharmonizer', enabled=False, params={})['ok']
+        assert not ask('colorharmonizer_pick', **target, box=left_box, label='disabled pick')['ok']
+        assert not ask('colorharmonizer_auto', **target, label='disabled auto')['ok']
+        ask('close')
+
+        flat = Path(self.tmp) / 'colorharmonizer-flat.tif'
+        pixels = 64 * 48 * 3
+        flat.write_bytes(background.tiff(64, 48)[:-pixels] + bytes([128]) * pixels)
+        flat_id = ask('open', path=str(flat), label='open flat photo')['imgid']
+        assert ask('set', op='colorharmonizer', enabled=True, params={})['ok']
+        flat_mod = next(m for m in ask('instances')['instances'] if m['op'] == 'colorharmonizer')
+        flat_target = {'imgid': flat_id, 'priority': flat_mod['priority'], 'name': flat_mod['name']}
+        assert not ask('colorharmonizer_auto', **flat_target, label='auto on flat photo')['ok']
+        ask('close')
+
+    def graduatednd_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('14 Graduated density', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'graduatednd.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='graduatednd', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'graduatednd')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('graduatednd_pick', **target, box=left_box, label='pick left')
+        right = ask('graduatednd_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('graduatednd_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+
+        fg = ask('graduatednd_points', **target, mode='from_grad', rotation=0.0, offset=50.0, label='from_grad horizontal')
+        assert fg['ok'] and all(k in fg for k in ('xa', 'ya', 'xb', 'yb')), fg
+        assert abs(fg['ya'] - 0.5) < 1e-4 and abs(fg['yb'] - 0.5) < 1e-4 and fg['xa'] < fg['xb'], fg
+        tg = ask('graduatednd_points', **target, mode='to_grad', xa=fg['xa'], ya=fg['ya'], xb=fg['xb'], yb=fg['yb'],
+                 label='to_grad horizontal')
+        assert tg['ok'] and abs(tg['rotation']) < 1e-3 and abs(tg['offset'] - 50.0) < 1e-3, tg
+
+        for rot, off in ((30.0, 40.0), (90.0, 30.0)):
+            fg_case = ask('graduatednd_points', **target, mode='from_grad', rotation=rot, offset=off,
+                          label=f'from_grad {rot}')
+            assert fg_case['ok'] and all(k in fg_case for k in ('xa', 'ya', 'xb', 'yb')), fg_case
+            tg_case = ask('graduatednd_points', **target, mode='to_grad',
+                          xa=fg_case['xa'], ya=fg_case['ya'], xb=fg_case['xb'], yb=fg_case['yb'],
+                          label=f'to_grad {rot}')
+            assert tg_case['ok'] and abs(tg_case['rotation'] - rot) < 1e-2 and abs(tg_case['offset'] - off) < 1e-2, tg_case
+
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        fg_crop = ask('graduatednd_points', **target, mode='from_grad', rotation=15.0, offset=55.0,
+                      label='from_grad cropped')
+        assert fg_crop['ok'], fg_crop
+        tg_crop = ask('graduatednd_points', **target, mode='to_grad',
+                      xa=fg_crop['xa'], ya=fg_crop['ya'], xb=fg_crop['xb'], yb=fg_crop['yb'],
+                      label='to_grad cropped')
+        assert tg_crop['ok'] and abs(tg_crop['rotation'] - 15.0) < 1e-1 and abs(tg_crop['offset'] - 55.0) < 1e-1, (fg_crop, tg_crop)
+
+        assert not ask('graduatednd_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        assert not ask('graduatednd_points', **(target | {'name': 'wrong'}), mode='from_grad', rotation=0.0, offset=50.0,
+                       label='stale points target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('graduatednd_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='graduatednd', enabled=False, params={})['ok']
+        assert not ask('graduatednd_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
+    def channelmixerrgb_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('15 Color calibration CAT pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'channelmixerrgb-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'adaptation': 1})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'channelmixerrgb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('channelmixerrgb_pick', **target, box=left_box, label='pick left')
+        right = ask('channelmixerrgb_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and left['illuminant'] == 7 and 0 < left['x'] < 1 and 0 < left['y'] < 1 and 1667 <= left['temperature'] <= 25000, left
+        assert right['ok'] and right['illuminant'] == 7 and 0 < right['x'] < 1 and 0 < right['y'] < 1 and 1667 <= right['temperature'] <= 25000, right
+        assert abs(left['x'] - right['x']) > 1e-3 or abs(left['y'] - right['y']) > 1e-3, (left, right)
+        point = ask('channelmixerrgb_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and point['illuminant'] == 7, point
+
+        # Custom x/y edit without temperature updates temperature
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'illuminant': 7, 'x': left['x'], 'y': left['y']})['ok']
+        got = ask('get', modules={'channelmixerrgb@0': ['x', 'y', 'temperature']})['modules']['channelmixerrgb@0']['params']
+        assert abs(got['x'] - left['x']) < 1e-5 and abs(got['y'] - left['y']) < 1e-5, got
+        assert abs(got['temperature'] - left['temperature']) < 2.0, got
+
+        assert not ask('channelmixerrgb_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('channelmixerrgb_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='channelmixerrgb', enabled=True, params={'adaptation': 4})['ok']
+        assert not ask('channelmixerrgb_pick', **target, box=left_box, label='bypassed adaptation pick')['ok']
+        assert ask('set', op='channelmixerrgb', enabled=False, params={})['ok']
+        assert not ask('channelmixerrgb_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
+    def splittoning_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('16 Split-toning pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'splittoning-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='splittoning', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'splittoning')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('splittoning_pick', **target, box=left_box, label='pick left')
+        right = ask('splittoning_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('splittoning_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+        assert not ask('splittoning_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('splittoning_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='splittoning', enabled=False, params={})['ok']
+        assert not ask('splittoning_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
+    def colorize_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('17 Colorize pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorize-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorize', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorize')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('colorize_pick', **target, box=left_box, label='pick left')
+        right = ask('colorize_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and 0 <= left['hue'] <= 1 and 0 <= left['saturation'] <= 1, left
+        assert right['ok'] and 0 <= right['hue'] <= 1 and 0 <= right['saturation'] <= 1, right
+        assert abs(left['hue'] - right['hue']) > 0.05 or abs(left['saturation'] - right['saturation']) > 0.05, (left, right)
+        point = ask('colorize_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['hue'] <= 1 and 0 <= point['saturation'] <= 1, point
+        assert not ask('colorize_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale pick target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('colorize_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='colorize', enabled=False, params={})['ok']
+        assert not ask('colorize_pick', **target, box=left_box, label='disabled pick')['ok']
+        ask('close')
+
+    def borders_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('18 Framing pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'borders-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='borders', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'borders')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('borders_pick', **target, box=[0.1, 0.1, 0.25, 0.9], label='pick left')
+        right = ask('borders_pick', **target, box=[0.75, 0.1, 0.9, 0.9], label='pick right')
+        assert left['ok'] and all(0 <= left[c] <= 1 for c in ('r', 'g', 'b')), left
+        assert right['ok'] and all(0 <= right[c] <= 1 for c in ('r', 'g', 'b')), right
+        assert any(abs(left[c] - right[c]) > 0.05 for c in ('r', 'g', 'b')), (left, right)
+        point = ask('borders_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= point[c] <= 1 for c in ('r', 'g', 'b')), point
+        assert not ask('borders_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('borders_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='borders', enabled=False, params={})['ok']
+        assert not ask('borders_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def tonecurve_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('19 Tone curve pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'tonecurve-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='tonecurve', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'tonecurve')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('tonecurve_pick', **target, box=[0.05, 0.1, 0.2, 0.9], label='pick left')
+        right = ask('tonecurve_pick', **target, box=[0.7, 0.1, 0.9, 0.9], label='pick right')
+        for r in (left, right):
+            assert r['ok'] and all(len(r[k]) == 3 for k in ('min', 'mean', 'max')), r
+            for ch in range(3):
+                assert 0 <= r['min'][ch] <= r['mean'][ch] + 1e-6 and r['mean'][ch] <= r['max'][ch] + 1e-6 and r['max'][ch] <= 1, r
+        assert any(abs(left['mean'][ch] - right['mean'][ch]) > 0.05 for ch in range(3)), (left, right)
+        point = ask('tonecurve_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= v <= 1 for v in point['mean']), point
+        assert not ask('tonecurve_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0.5, 0.5, 0.1, 0.5]):
+            assert not ask('tonecurve_pick', **target, box=box, label=f'invalid box {box}')['ok']
+        assert ask('set', op='tonecurve', enabled=False, params={})['ok']
+        assert not ask('tonecurve_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def rgbcurve_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('20 RGB curve pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'rgbcurve-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='rgbcurve', enabled=True, params={'curve_autoscale': 1})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'rgbcurve')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        area = [0.1, 0.1, 0.9, 0.9]
+        picked = ask('rgbcurve_pick', **target, box=area, label='pick area')
+        assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+        for ch in range(3):
+            assert 0 <= picked['min'][ch] <= picked['mean'][ch] + 1e-6 and picked['mean'][ch] <= picked['max'][ch] + 1e-6 and picked['max'][ch] <= 1, picked
+        point = ask('rgbcurve_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= v <= 1 for v in point['mean']), point
+        for mode in (0, 1, -1):
+            built = ask('rgbcurve_set_values', **target, channel=1, mode=mode, box=area, label=f'set values mode={mode}')
+            assert built['ok'] and built.get('curve_num_nodes[1]', 0) >= 3 and built.get('curve_type[1]') == 2, built
+        assert not ask('rgbcurve_set_values', **target, channel=3, mode=0, box=area, label='bad channel')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=2, box=area, label='bad mode')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=0, box=[0.5, 0.5, 0.5, 0.5], label='point box rejected')['ok']
+        assert not ask('rgbcurve_pick', **(target | {'name': 'wrong'}), box=area, label='stale target')['ok']
+        assert ask('set', op='rgbcurve', enabled=False, params={})['ok']
+        assert not ask('rgbcurve_pick', **target, box=area, label='disabled pick')['ok']
+        assert not ask('rgbcurve_set_values', **target, channel=0, mode=0, box=area, label='disabled set')['ok']
+        ask('close')
+
+    def watermark_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('21 Watermark pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'watermark-pick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='watermark', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'watermark')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left = ask('watermark_pick', **target, box=[0.1, 0.1, 0.25, 0.9], label='pick left')
+        right = ask('watermark_pick', **target, box=[0.75, 0.1, 0.9, 0.9], label='pick right')
+        assert left['ok'] and all(0 <= left[c] <= 1 for c in ('r', 'g', 'b')), left
+        assert right['ok'] and all(0 <= right[c] <= 1 for c in ('r', 'g', 'b')), right
+        assert any(abs(left[c] - right[c]) > 0.05 for c in ('r', 'g', 'b')), (left, right)
+        point = ask('watermark_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and all(0 <= point[c] <= 1 for c in ('r', 'g', 'b')), point
+        assert not ask('watermark_pick', **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.2, 0.2], label='stale target')['ok']
+        assert ask('set', op='watermark', enabled=False, params={})['ok']
+        assert not ask('watermark_pick', **target, box=[0.1, 0.1, 0.2, 0.2], label='disabled pick')['ok']
+        ask('close')
+
+    def colorzones_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('22 Color zones', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'colorzones.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'colorzones.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='colorzones', enabled=True, params={'curve[2][0].y': 0.85, 'curve[0][0].y': 0.65})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'colorzones')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        picked = ask('colorzones_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='pick area')
+        assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+        for ch in range(3):
+            assert 0 <= picked['min'][ch] <= picked['mean'][ch] + 1e-6 and picked['mean'][ch] <= picked['max'][ch] + 1e-6 and picked['max'][ch] <= 1, picked
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='colorzones', priority=target['priority'])['now']
+        mask_h = render(colorzones_mask=target | {'mode': 2})
+        mask_l = render(colorzones_mask=target | {'mode': 0})
+        assert mask_h != before and mask_l != before and mask_h != mask_l
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='colorzones', priority=target['priority'])['now'] == params
+        assert not ask('render', colorzones_mask=target | {'mode': 3}, label='bad channel')['ok']
+        assert not ask('render', colorzones_mask=target | {'name': 'wrong', 'mode': 2}, label='stale target')['ok']
+        assert ask('set', op='colorzones', enabled=False, params={})['ok']
+        assert not ask('colorzones_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='disabled pick')['ok']
+        assert not ask('render', colorzones_mask=target | {'mode': 2}, label='disabled mask')['ok']
+        ask('close')
+
+    def satcurvergb_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('23 Saturation curve', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'satcurvergb.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'satcurvergb.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='satcurvergb', enabled=True, params={
+            'formula': 1, 'use_guided_filter': 1, 'gf_protect_from': 0.05, 'gf_protect_to': 0.25,
+        })['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'satcurvergb')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        picked = ask('satcurvergb_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='pick area')
+        assert picked['ok'] and 0 <= picked['min'] <= picked['max'] <= 1 and 0 <= picked['mean'] <= 1, picked
+        point = ask('satcurvergb_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
+        assert point['ok'] and 0 <= point['mean'] <= 1, point
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='satcurvergb', priority=target['priority'])['now']
+        mask = render(satcurvergb_mask=target)
+        assert mask != before
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='satcurvergb', priority=target['priority'])['now'] == params
+        assert not ask('render', satcurvergb_mask=target | {'name': 'wrong'}, label='stale target')['ok']
+        assert not ask('render', satcurvergb_mask=target, tone_mask=target, label='mixed diagnostics')['ok']
+        assert ask('set', op='satcurvergb', enabled=False, params={})['ok']
+        assert not ask('satcurvergb_pick', **target, box=[0.1, 0.1, 0.9, 0.9], label='disabled pick')['ok']
+        assert not ask('render', satcurvergb_mask=target, label='disabled mask')['ok']
+        ask('close')
+
+    def lab_pick_and_contrast_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('24 Lab pickers and Contrast & texture', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'labpick.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        frame = Path(self.tmp) / 'labpick.rgba'
+        imgid = ask('open', path=str(photo))['imgid']
+        for op, cmd in (('colorchecker', 'colorchecker_pick'), ('colorbalance', 'colorbalance_lgg_pick')):
+            module = next(m for m in ask('instances')['instances'] if m['op'] == op)
+            target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+            assert not ask(cmd, **target, box=[0.1, 0.1, 0.9, 0.9], label=f'{op} disabled pick')['ok']
+            assert ask('set', op=op, enabled=True, params={})['ok']
+            picked = ask(cmd, **target, box=[0.1, 0.1, 0.9, 0.9], label=f'{op} pick area')
+            assert picked['ok'] and all(len(picked[k]) == 3 for k in ('min', 'mean', 'max')), picked
+            assert picked['min'][0] <= picked['mean'][0] + 1e-4 <= picked['max'][0] + 2e-4, picked
+            point = ask(cmd, **target, box=[0.25, 0.25, 0.25, 0.25], label=f'{op} pick point')
+            assert point['ok'], point
+            assert not ask(cmd, **(target | {'name': 'wrong'}), box=[0.1, 0.1, 0.9, 0.9], label=f'{op} stale target')['ok']
+            assert ask('set', op=op, enabled=False, params={})['ok']
+        assert ask('set', op='contrastntexture', enabled=True, params={'gain_fine': 0.6, 'gain_medium': 0.4, 'gain_coarse': 0.3})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'contrastntexture')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+
+        def render(draft=True, **options):
+            reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
+            assert reply['ok'], reply
+            return frame.read_bytes()
+
+        before = render()
+        params = ask('module_state', op='contrastntexture', priority=target['priority'])['now']
+        bands = [render(contrastntexture_mask=target | {'mode': mode}) for mode in range(4)]
+        assert all(band != before for band in bands) and bands[3] != bands[0], 'every band previews and the low pass differs from a detail band'
+        assert render(draft=True) == before and render(draft=False) == before
+        assert ask('module_state', op='contrastntexture', priority=target['priority'])['now'] == params
+        assert not ask('render', contrastntexture_mask=target | {'mode': 4}, label='bad band')['ok']
+        assert not ask('render', contrastntexture_mask=target | {'name': 'wrong'}, label='stale target')['ok']
+        assert not ask('render', contrastntexture_mask=target, satcurvergb_mask=target, label='mixed diagnostics')['ok']
+        assert ask('set', op='contrastntexture', enabled=False, params={})['ok']
+        assert not ask('render', contrastntexture_mask=target, label='disabled mask')['ok']
+        ask('close')
+
+    def monochrome_pick_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
+
+        photo = Path(self.tmp) / 'monochrome.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', path=str(photo))['imgid']
+        assert ask('set', op='monochrome', enabled=True, params={})['ok']
+        module = next(m for m in ask('instances')['instances'] if m['op'] == 'monochrome')
+        target = {'imgid': imgid, 'priority': module['priority'], 'name': module['name']}
+        left_box, right_box = [0.05, 0.1, 0.2, 0.9], [0.7, 0.1, 0.9, 0.9]
+        left = ask('monochrome_pick', **target, box=left_box, label='pick left')
+        right = ask('monochrome_pick', **target, box=right_box, label='pick right')
+        assert left['ok'] and right['ok'], (left, right)
+        assert 0.5 <= left['size'] <= 3 and 0.5 <= right['size'] <= 3, (left, right)
+        assert abs(left['a'] - right['a']) + abs(left['b'] - right['b']) > 5, (left, right)
+        assert ask('set', op='exposure', enabled=True, params={'exposure': 1})['ok']
+        exposed = ask('monochrome_pick', **target, box=left_box, label='pick after RGB exposure')
+        assert exposed['ok'], exposed
+        assert ask('set', op='crop', enabled=True, params={'cx': 0.2, 'cy': 0.1, 'cw': 0.8, 'ch': 0.9})['ok']
+        assert ask('monochrome_pick', **target, box=right_box, label='pick cropped photo')['ok']
+        assert not ask('monochrome_pick', **(target | {'name': 'wrong'}), box=left_box, label='stale target')['ok']
+        for box in ('bad', [0, 0, 1], [0, 0, '1', 1], [0, 0, 2, 1], [0, 0, 0, 1]):
+            assert not ask('monochrome_pick', **target, box=box, label=f'invalid area {box}')['ok']
+        ask('close')
+
     def order_cases(self, photo):
         """A module's move, a refused one, the reset, and a custom order that
         survives a save and reopen, each read back with `order_info`."""
@@ -762,6 +1582,22 @@ class Run:
         self.order_cases(a)
         self.state('3 open', anywhere(1) + photo_files(1) + photo_edits(1) + tagged(1)
                    + malformed())
+        untagged = self.results['3 open / lama_remove untagged rejected']['replies'][0]
+        assert not untagged['ok'] and untagged['error'] == 'lama_remove requires a tagged export request', untagged
+        no_hold = self.results['3 open / lama_remove tagged no hold']['replies'][0]
+        assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
+        untagged_identity = self.results['3 open / lama_identity_check untagged rejected']['replies'][0]
+        assert not untagged_identity['ok'] and untagged_identity['error'] == 'lama_identity_check requires a tagged export request', untagged_identity
+        no_hold_identity = self.results['3 open / lama_identity_check tagged no hold']['replies'][0]
+        assert not no_hold_identity['ok'] and no_hold_identity['error'] == 'the removal was not asked for this photo', no_hold_identity
+        untagged_apply = self.results['3 open / lama_apply untagged rejected']['replies'][0]
+        assert not untagged_apply['ok'] and untagged_apply['error'] == 'lama_apply requires a tagged export request', untagged_apply
+        no_hold_apply = self.results['3 open / lama_apply tagged no hold']['replies'][0]
+        assert not no_hold_apply['ok'] and no_hold_apply['error'] == 'the removal was not asked for this photo', no_hold_apply
+        untagged_check = self.results['3 open / lama_apply_check untagged rejected']['replies'][0]
+        assert not untagged_check['ok'] and untagged_check['error'] == 'lama_apply_check requires a tagged export request', untagged_check
+        no_target_check = self.results['3 open / lama_apply_check tagged no target']['replies'][0]
+        assert not no_target_check['ok'] and no_target_check['error'] == 'lama_apply_check requires a target path', no_target_check
         # closed again
         self.state('4 closed', [R('close'), R('close', label='close again')])
         self.state('4 closed', anywhere(1) + photo_files(1) + photo_edits(1) + tagged(1)
@@ -823,6 +1659,27 @@ class Run:
         original = next(image for image in reloaded if image['version'] == 0)
         assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
         assert original['metadata']['title'] == '', original
+        self.exposure_area_cases()
+        self.agx_auto_cases()
+        self.filmic_cases()
+        self.rgblevels_cases()
+        self.toneequal_auto_cases()
+        self.profilegamma_auto_cases()
+        self.monochrome_pick_cases()
+        self.colorequal_white_pick_cases()
+        self.colorbalance_pick_cases()
+        self.colorharmonizer_cases()
+        self.graduatednd_cases()
+        self.channelmixerrgb_pick_cases()
+        self.splittoning_pick_cases()
+        self.colorize_pick_cases()
+        self.borders_pick_cases()
+        self.tonecurve_pick_cases()
+        self.rgbcurve_pick_cases()
+        self.watermark_pick_cases()
+        self.colorzones_cases()
+        self.satcurvergb_cases()
+        self.lab_pick_and_contrast_cases()
         self.state('5 dated', [R('quit')])
 
 

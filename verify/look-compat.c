@@ -285,7 +285,7 @@ int main(int argc, char **argv)
   dt_conf_set_bool("cache_disk_backend_full", FALSE);
   if(!strcmp(argv[1], "--reload-legacy"))
   {
-    CHECK(session_open_image(argv[2], NO_IMGID, NULL, &err));
+    CHECK(session_open_image(argv[2], NO_IMGID, NULL, TRUE, &err));
     char *base = g_path_get_basename(argv[2]);
     char op[32] = {0};
     int version = 0;
@@ -323,7 +323,7 @@ int main(int argc, char **argv)
   }
   if(!strcmp(argv[1], "--reload-multi"))
   {
-    CHECK(session_open_image(argv[2], NO_IMGID, NULL, &err));
+    CHECK(session_open_image(argv[2], NO_IMGID, NULL, TRUE, &err));
     dt_hash_t actual_hashes[6];
     multi_hashes(actual_hashes);
     gchar *path = g_build_filename(argv[3], "multi.hashes", NULL);
@@ -350,7 +350,7 @@ int main(int argc, char **argv)
   if(!strcmp(argv[1], "--reload"))
   {
     // This process has a fresh in-memory library: only the XMP carries edits.
-    CHECK(session_open_image(argv[2], NO_IMGID, NULL, &err));
+    CHECK(session_open_image(argv[2], NO_IMGID, NULL, TRUE, &err));
     dt_iop_module_t *look = looks_look_instance("exposure", FALSE);
     CHECK(look && look->enabled);
     dt_masks_form_t *group = dt_masks_get_from_id(&_s.dev, look->blend_params->mask_id);
@@ -379,7 +379,7 @@ int main(int argc, char **argv)
     puts("look masks: fresh-process sidecar import, exact params/geometry and rebuilt pixels passed");
     return 0;
   }
-  CHECK(session_open_image(argv[1], NO_IMGID, NULL, &err));
+  CHECK(session_open_image(argv[1], NO_IMGID, NULL, TRUE, &err));
   check_hdr_migration(argv[3]);
   dt_iop_module_t *source = session_module("exposure", &err);
   CHECK(source && session_write_field(source, "exposure", 1.5, &err));
@@ -438,7 +438,7 @@ int main(int argc, char **argv)
   gchar *other_style = g_build_filename(argv[3], "compat-other.dtstyle", NULL);
   CHECK(g_file_test(other_style, G_FILE_TEST_EXISTS));
   dt_styles_delete_by_name("compat-other");
-  CHECK(session_open_image(argv[2], NO_IMGID, NULL, &err));
+  CHECK(session_open_image(argv[2], NO_IMGID, NULL, TRUE, &err));
   GBytes *baseline = preview(NULL);
   gchar *label = NULL;
   GList *items = looks_style_items(style, &label, &err);
@@ -638,7 +638,7 @@ int main(int argc, char **argv)
   CHECK(g_file_set_contents(expected_path, expected_pixels, expected_length, NULL));
   g_free(expected_path);
   CHECK(session_save(&err));
-  CHECK(session_open_image(argv[2], NO_IMGID, NULL, &err));
+  CHECK(session_open_image(argv[2], NO_IMGID, NULL, TRUE, &err));
   look = looks_look_instance("exposure", FALSE);
   CHECK(look && look->enabled);
   CHECK(dt_masks_get_from_id(&_s.dev, look->blend_params->mask_id));
@@ -668,7 +668,7 @@ int main(int argc, char **argv)
   }
   // Keep A's sidecar intact; use a separate photo for the two-module roundtrip.
   gchar *multi_path = g_build_filename(argv[3], "multi.png", NULL);
-  CHECK(session_open_image(multi_path, NO_IMGID, NULL, &err));
+  CHECK(session_open_image(multi_path, NO_IMGID, NULL, TRUE, &err));
   CHECK(looks_look(other_style, &err));
   GBytes *multi_pixels = preview(NULL);
   dt_hash_t before_multi[6], after_multi[6];
@@ -682,7 +682,7 @@ int main(int argc, char **argv)
   CHECK(g_file_set_contents(multi_expected, multi_data, multi_length, NULL));
   g_free(multi_expected);
   CHECK(session_save(&err));
-  CHECK(session_open_image(multi_path, NO_IMGID, NULL, &err));
+  CHECK(session_open_image(multi_path, NO_IMGID, NULL, TRUE, &err));
   multi_hashes(after_multi);
   CHECK(!memcmp(before_multi, after_multi, sizeof(before_multi)));
   GBytes *multi_reopened = preview(NULL);

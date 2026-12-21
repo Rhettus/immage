@@ -7,16 +7,23 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { ImageEntry } from "./library";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
+import { batchLocation } from "./metaBatch";
 import { commands, type Place } from "./commands";
 
 type Location = NonNullable<ImageEntry["location"]>;
 const osmCopyright = "https://www.openstreetmap.org/copyright";
 const pin = L.divIcon({ className: "location-pin", html: "<span></span>", iconSize: [20, 20], iconAnchor: [10, 10] });
 
-export function LocationEditor({ image, onSaved }: {
+// with `batch` (two or more local photos) the editor shows the location they
+// share, or Mixed, and Apply and Remove go to `onBatchSave` for all of them
+export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
   image: ImageEntry; onSaved: (location: Location | null) => void;
+  batch?: ImageEntry[]; onBatchSave?: (location: Location | null) => void;
 }) {
+  const many = batch.length > 1 && !!onBatchSave;
+  const shared = many ? batchLocation(batch) : null;
+  const sharedKey = shared ? `${batch.length}:${shared.mixed}:${shared.any}:${shared.value?.latitude},${shared.value?.longitude}` : "";
   const [saved, setSaved] = useState<Location | null>(null);
   const [draft, setDraft] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -57,6 +64,12 @@ export function LocationEditor({ image, onSaved }: {
     setSaved(null);
     setDraft("");
     setError("");
+    if (shared) {
+      setSaved(shared.value);
+      setDraft(shared.value ? `${shared.value.latitude}, ${shared.value.longitude}` : "");
+      setLoaded(true);
+      return () => { placeRequest.current++; };
+    }
     commands.meta(image.imgid).then(({ image: entry }) => {
       if (stale) return;
       const location = entry.location ?? null;
@@ -65,7 +78,8 @@ export function LocationEditor({ image, onSaved }: {
       setLoaded(true);
     }).catch((e) => { if (!stale) setError(String(e)); });
     return () => { stale = true; placeRequest.current++; };
-  }, [image.imgid, image.location?.latitude, image.location?.longitude]);
+  // `shared` is a new object each render: sharedKey stands for it
+  }, [image.imgid, image.location?.latitude, image.location?.longitude, sharedKey]);
 
   const updateBounds = useCallback(() => {
     if (!expanded) { setMapBounds({}); requestAnimationFrame(() => map.current?.invalidateSize()); return; }
@@ -161,6 +175,7 @@ export function LocationEditor({ image, onSaved }: {
   }, [expanded]);
 
   const save = async (location: Location | null) => {
+    if (many) { onBatchSave!(location); return; }
     setBusy(true); setError("");
     try {
       await commands.metaSet(image.imgid, { location });
@@ -189,6 +204,8 @@ export function LocationEditor({ image, onSaved }: {
   };
 
   const disabled = !loaded || busy || !!image.remote;
+  const applyLabel = many ? t("library.location.applyMany", { n: batch.length, count: formatNumber(batch.length) }) : t("library.location.apply");
+  const placeholder = shared?.mixed ? t("dialogs.metadata.mixed") : "37.7749, -122.4194";
   const mapUi = showMap && createPortal(<div ref={mapRegion} className={`location-map-region${expanded ? " expanded" : ""}${dark ? " dark" : ""}`} style={mapBounds}
     onWheel={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <div className="location-map-toolbar">
@@ -198,7 +215,7 @@ export function LocationEditor({ image, onSaved }: {
         <button className="btn" type="submit" disabled={!query.trim() || searching}>{searching ? t("library.location.searching") : t("library.location.findPlaces")}</button>
       </form>
       <label><input type="checkbox" checked={dark} onChange={(event) => setDark(event.target.checked)} /> {t("library.location.dark")}</label>
-      {!expanded && <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : t("library.location.apply")}</button>}
+      {!expanded && <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : applyLabel}</button>}
       <button ref={collapseButton} className="btn" aria-label={expanded ? t("library.location.collapseMap") : t("library.location.expandMap")}
         onClick={() => { focusAfterCollapse.current = false; setExpanded(!expanded); }}>{expanded ? t("library.location.collapse") : t("library.location.expand")}</button>
     </div>
@@ -214,9 +231,9 @@ export function LocationEditor({ image, onSaved }: {
     {expanded && <div className="location-map-overlay-actions">
       <label htmlFor={`map-coordinates-${image.imgid}`}>{t("library.location.coordinates")}</label>
       <input id={`map-coordinates-${image.imgid}`} className="field" value={draft} disabled={disabled}
-        placeholder="37.7749, -122.4194" onChange={(event) => setDraft(event.target.value)} />
-      <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : t("library.location.apply")}</button>
-      <button className="btn" disabled={disabled || !saved} onClick={() => void save(null)}>{t("library.location.remove")}</button>
+        placeholder={placeholder} onChange={(event) => setDraft(event.target.value)} />
+      <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : applyLabel}</button>
+      <button className="btn" disabled={disabled || !(shared ? shared.any : saved)} onClick={() => void save(null)}>{t("library.location.remove")}</button>
     </div>}
     <div ref={host} className="location-map" data-map-zoom={map.current?.getZoom() ?? ""}
       aria-label={t("library.location.map")} />
@@ -238,12 +255,12 @@ export function LocationEditor({ image, onSaved }: {
     <div className="location-heading">{t("library.location.title")}</div>
     <label htmlFor={`coordinates-${image.imgid}`}>{t("library.location.coordinates")}</label>
     <input id={`coordinates-${image.imgid}`} className="field" value={draft} disabled={disabled}
-      placeholder="37.7749, -122.4194" onChange={(event) => setDraft(event.target.value)}
+      placeholder={placeholder} onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Enter" && valid && !disabled) void save({ latitude, longitude }); }} />
     {draft && !valid && <p className="location-error">{t("library.location.invalid")}</p>}
     <div className="location-actions">
-      <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : t("library.location.apply")}</button>
-      <button className="btn" disabled={disabled || !saved} onClick={() => void save(null)}>{t("library.location.remove")}</button>
+      <button className="btn" disabled={disabled || !valid} onClick={() => void save({ latitude, longitude })}>{busy ? t("library.location.saving") : applyLabel}</button>
+      <button className="btn" disabled={disabled || !(shared ? shared.any : saved)} onClick={() => void save(null)}>{t("library.location.remove")}</button>
       <button ref={expandButton} className="btn" aria-label={showMap ? t("library.location.hideMap") : t("library.location.showMap")} disabled={disabled}
         onClick={() => { setShowMap(!showMap); setExpanded(false); }}>{showMap ? t("library.location.hideMap") : t("library.location.showMap")}</button>
     </div>

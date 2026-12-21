@@ -20,28 +20,31 @@
   --hover: #2a2a2a;       /* hover fill; also pref-row dividers */
   --text: #f0f0f0;        /* primary text */
   --text-2: #a3a3a3;      /* labels, secondary text */
-  --text-3: #6b6b6b;      /* hints, disabled, shortcut hints (fails AA as body text: see cleanup #2) */
-  --track: #2e2e2e;       /* slider track, switch off */
+  --text-3: #8e8e8e;      /* hints, disabled, shortcut hints (meets AA 4.5:1 on card/inset) */
+  --track: #696969;       /* slider track, switch off (meets 3:1 non-text contrast on card) */
   --thumb: #f5f5f5;       /* slider thumb ring */
   --accent: #ffffff;      /* primary button, active segment, switch on, curve line */
   --border: #333333;      /* menu borders, separators */
   --on-accent: #111111;   /* text on --accent */
-  --focus: #a3a3a3;       /* focused field border and some focus rings */
-  --error: #ef7777;
-  --success: #78bb87;
-  --graph-bg: #181818;
+  --focus: #a3a3a3;       /* unified 2px focus ring and focused field border */
+  --error: #ef7777;       /* danger buttons, reject tools, errors */
+  --success: #78bb87;     /* positive status hints and pills */
+  --warn: #f5b041;        /* warning banners, notes, hints (#8a5000 in light scheme) */
+  --graph-bg: #181818; /* neutral plot surface, used by the AgX, Color equalizer, and Color balance rgb graphs */
   --graph-grid: #262626;
+  /* The Tone equalizer histogram uses --text-2 at 38% opacity. The Color equalizer sample uses --text at 15% for the range and 65% for the center. */
   --guide: 255, 255, 255; /* S: overlay guides over the photo, as r, g, b */
 
-  /* ---- Hard-coded semantic colors (not theme tokens; they do not change with the theme) */
-  --x-danger: #ff6b6b;    /* S: .btn.danger, .context-menu .danger, .tool.reject.on, .activity .failed (17 uses) */
-  --x-warn: #f5b041;      /* S: .prefs-status.warn, .pref-hint .warn, .note-plain.warn */
-  --x-note: #d1ad62;      /* S: .note, .export-presets .tool.dirty::after */
-  --x-good: #7fd18b;      /* S: .pref-hint .good */
+  /* ---- Semantic aliases & non-theme accent colors */
+  --x-danger: var(--error);
+  --x-warn: var(--warn);
+  --x-note: var(--warn);
+  --x-good: var(--success);
   --x-select-blue: rgba(64, 128, 255, 0.9); /* S: selection rectangles */
   --label-red: #e5484d; --label-yellow: #f5c518; --label-green: #46a758; --label-blue: #3e7bfa; --label-purple: #9b5de5; /* L:68 LABEL_COLORS */
   --ch-r: #ff6b6b; --ch-g: #5fd068; --ch-b: #6b9bff; /* S: .curve .line.ch0-2 */
   --scrim: rgba(0, 0, 0, 0.55); /* S: .modal-backdrop, dialog::backdrop */
+  /* The WB pipette/readout reuses --accent, --panel, --text and --fs-small; no picker-specific tokens (S: .wb-pointer). */
 
   /* ---- Type (S :root "the type scale: every text's size is one of these") */
   --font: "Poppins", -apple-system, "Helvetica Neue", sans-serif; /* S body */
@@ -155,3 +158,6 @@
   --ui-window-161616: var(--window);
   --ui-window-171717: var(--window);
 }
+:root[data-scheme="light"] { --warn: #8a5000; }
+
+.exposure-lightness-swatch { inline-size: 30px; block-size: 16px; border: 1px solid var(--border); border-radius: 3px; }

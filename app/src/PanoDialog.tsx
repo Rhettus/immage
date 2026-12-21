@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { commands, type PanoPreview as Preview } from "./commands";
 import { settings } from "./settings";
 import { t, formatNumber } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export type Projection = "auto" | "spherical" | "cylindrical" | "perspective";
 
@@ -135,12 +136,17 @@ export function PanoDialog({ photos, onRun, onClose }: {
             {t("dialogs.pano.previewOverlap", { used: formatNumber(preview.used), count: formatNumber(count) })}
           </p>}
           <div className="pano-label">{t("dialogs.pano.projection")}</div>
-          <div className="segmented choice" role="group" aria-label={t("dialogs.pano.projection")}>
-            {PROJECTIONS.map((p) => (
-              <button key={p.id} className={projection === p.id ? "active" : ""} title={p.title} aria-pressed={projection === p.id}
-                      onClick={() => setProjection(p.id)}>{p.label}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            className="choice"
+            label={t("dialogs.pano.projection")}
+            value={projection}
+            onChange={setProjection}
+            options={PROJECTIONS.map((p) => ({
+              value: p.id,
+              label: p.label,
+              title: p.title,
+            }))}
+          />
           <p className="pano-hint">{PROJECTIONS.find((p) => p.id === projection)?.title}</p>
           <label className="row check">
             <input type="checkbox" checked={crop} onChange={(e) => setCrop(e.target.checked)} />

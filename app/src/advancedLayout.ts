@@ -8,6 +8,8 @@
 // module's gui_init and gui_changed, one entry per module.
 import { autoCrop } from "./transform";
 import type { Turn } from "./manifest";
+import { getHarmonyNodes, nodeSatTrack } from "./colorharmonizer";
+import { HUE_TRACK, saturationTrack, splittoningBalanceTrack } from "./hsl";
 
 export type LayoutField = {
   path: string;    // a schema path, or "name[i]" for one element of an array
@@ -28,6 +30,8 @@ export type LayoutField = {
   // (dt_bauhaus_combobox_add), with these names and values; on an enum,
   // the names of the values offered, which darktable gives the menu itself
   choices?: [string, number][];
+  // show an enum or choices control as a dropdown menu even with 3 or fewer options
+  menu?: boolean;
   // input color profile's profile menus: the engine's own field over the
   // module's type and file name (session.c), with the profiles this photo
   // can use as its choices
@@ -58,6 +62,8 @@ export type LayoutField = {
   grey?: (params: Record<string, number>) => string | null;
   // darktable shows the field only for some settings of the others
   showIf?: (params: Record<string, number>) => boolean;
+  // optional CSS gradient track for sliders
+  track?: string | ((params: Record<string, number>) => string);
 };
 
 // the element paths a field reads and writes
@@ -82,6 +88,8 @@ export type ModuleLayout = {
   group: string;   // the panel (manifest.ts) whose Advanced group holds the card
   title: string;
   fields: LayoutField[];
+  // An editor for instances already used by the photo, with no Add module entry.
+  existingOnly?: boolean;
   // the card is for Immage's instance so named (Simple's B&W "bw"), which
   // the module's other cards leave out; Add module sets these Simple values,
   // which make it
@@ -110,7 +118,7 @@ export type ModuleLayout = {
   // method. `lens_pick` is the engine's own field, read and written per
   // instance like a param, so the card loads it with its other fields
   lensPick?: boolean;
-  // a point curve above the fields (tonecurve and rgbcurve; Immage's own
+  // a point curve above the fields (basecurve, tonecurve and rgbcurve; Immage's own
   // editor, ModuleCurves), one per channel, with the interpolation method
   // darktable's combobox sets on every channel at once. `count` and `node`
   // name a channel's node count and node x or y field, `type` its
@@ -141,6 +149,7 @@ export type ModuleLayout = {
     tabs: (params: Record<string, number>) => boolean;
     editable: (params: Record<string, number>, ch: number) => boolean;
     colored?: boolean;
+    movableEnds?: boolean;
   };
 };
 
@@ -328,11 +337,12 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // channelmixerrgb.c gui_init (its notebook pages, NOTEBOOK_PAGE with no
     // swap, so input R/G/B are elements 0/1/2) and _update_illuminants for
-    // what the CAT page shows. the auto-detect illuminants (8, 9) need
-    // AI_ACTIVATED, which channelmixerrgb.c leaves undefined. left out: the
-    // hue and chroma sliders of the custom illuminant (darktable converts
-    // them to x and y), the CCT label, picker and area color mapping; an "as shot in camera" illuminant greys adaptation
-    // out, which depends on the photo
+    // what the CAT page shows. Custom illuminant hue and chroma sliders
+    // convert to x and y, and the CAT area picker sets the custom illuminant.
+    // the auto-detect illuminants (8, 9) need AI_ACTIVATED, which
+    // channelmixerrgb.c leaves undefined. left out: the CCT label and area
+    // color mapping; an "as shot in camera" illuminant greys adaptation out,
+    // which depends on the photo
     op: "channelmixerrgb", group: "basic", title: "Color calibration",
     fields: CALIBRATION,
   },
@@ -343,6 +353,7 @@ export const LAYOUTS: ModuleLayout[] = [
     fields: [
       { path: "mode", label: "Mode" },
       { path: "compensate_exposure_bias", label: "Compensate camera exposure", showIf: (p) => p.mode !== 1 },
+      { path: "compensate_hilite_pres", label: "Compensate highlight preservation", showIf: (p) => p.mode !== 1 },
       { path: "exposure", label: "Exposure", soft: [-3, 4], unit: "EV", digits: 3, showIf: (p) => p.mode !== 1 },
       { path: "deflicker_percentile", label: "Percentile", unit: "%", digits: 1, showIf: (p) => p.mode === 1 },
       { path: "deflicker_target_level", label: "Target level", unit: "EV", digits: 1, showIf: (p) => p.mode === 1 },
@@ -371,8 +382,8 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // agx.c gui_init, _add_exposure_box, _create_basic_curve_controls_box, _create_advanced_box,
     // _add_look_box, _create_primaries_page, _update_redraw_dynamic_gui; default preferences, so
-    // no Curve tab. left out: the curve graph, all pickers and the read exposure, reset primaries
-    // and set from above buttons (not params). pivot x shows offset + x * range in EV from the
+    // no Curve tab. The Settings graph, pickers and Primaries actions are in ModuleCard.
+    // pivot x shows offset + x * range in EV from the
     // white and black params (_update_pivot_slider_settings), so only its hard range is static
     op: "agx", group: "basic", title: "AgX",
     fields: [
@@ -416,6 +427,16 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "blue_outset", label: "Blue purity boost", tab: "Primaries", section: "After tone mapping", unit: "%", digits: 2, showIf: (p) => !p.disable_primaries_adjustments && !p.completely_reverse_primaries },
       { path: "blue_unrotation", label: "Blue reverse rotation", tab: "Primaries", section: "After tone mapping", factor: 57.29578, unit: "°", digits: 1, showIf: (p) => !p.disable_primaries_adjustments && !p.completely_reverse_primaries },
     ],
+    // agx.c's _update_pivot_x keeps the pivot at the same exposure,
+    // clamped to the new interval when an endpoint moves past it.
+    derive: (p, _size, before): Record<string, number> => {
+      const black = p.range_black_relative_ev, white = p.range_white_relative_ev;
+      const oldBlack = before.range_black_relative_ev, oldWhite = before.range_white_relative_ev;
+      if (black === oldBlack && white === oldWhite) return {};
+      const pivot = oldBlack + before.curve_pivot_x * (oldWhite - oldBlack);
+      if (!(white > black) || !Number.isFinite(pivot)) return {};
+      return { curve_pivot_x: Math.min(1, Math.max(0, (pivot - black) / (white - black))) };
+    },
   },
   {
     // sigmoid.c gui_init (look, color processing, collapsible primaries then display luminance
@@ -446,9 +467,8 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // filmicrgb.c gui_init (graph over a notebook of five pages) and gui_changed (hardness,
     // custom gray, color science rules); "%" sliders get no factor because their hard max is
-    // above 10. left out: the curve graph, the auto tune levels picker, the three scene
-    // pickers, the display reconstruction mask button; compensate_icc_black and spline_version
-    // have no widget; no custom editor needed. reconstruction sliders are only greyed, not hidden
+    // above 10. Graph, scene pickers and reconstruction mask are in ModuleCard.
+    // compensate_icc_black and spline_version have no widget.
     op: "filmicrgb", group: "basic", title: "Filmic rgb",
     fields: [
       { path: "grey_point_source", label: "Middle gray luminance", tab: "Scene", soft: [0.1, 36], unit: "%", showIf: (p) => p.custom_grey === 1 },
@@ -482,16 +502,43 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "noise_level", label: "Add noise in highlights", tab: "Options" },
       { path: "noise_distribution", label: "Type of noise", tab: "Options" },
     ],
-    // moving threshold or transition turns reconstruction on, and security factor, gray source
-    // and auto hardness rewrite other sliders (white, black, hardness) in gui_changed; none of
-    // that is a showIf rule
+    derive: (p, _size, before): Record<string, number> => {
+      const edit: Record<string, number> = {};
+      let black = p.black_point_source, white = p.white_point_source;
+      if (p.security_factor !== before.security_factor) {
+        const scale = (100 + p.security_factor) / (100 + before.security_factor);
+        black *= scale;
+        white *= scale;
+      } else if (p.grey_point_source !== before.grey_point_source && p.grey_point_source > 0 && before.grey_point_source > 0) {
+        const shift = Math.log2(before.grey_point_source / p.grey_point_source);
+        black -= shift;
+        white += shift;
+      }
+      if (black !== p.black_point_source) edit.black_point_source = black;
+      if (white !== p.white_point_source) edit.white_point_source = white;
+      if (p.auto_hardness && (p.auto_hardness !== before.auto_hardness || black !== before.black_point_source || white !== before.white_point_source)) {
+        const power = Math.log(p.grey_point_target / 100) / Math.log(-black / (white - black));
+        if (Number.isFinite(power)) edit.output_power = Math.min(10, Math.max(1, power));
+      }
+      if (p.reconstruct_threshold !== before.reconstruct_threshold || p.reconstruct_feather !== before.reconstruct_feather)
+        edit.enable_highlight_reconstruction = 1;
+      return edit;
+    },
   },
   {
     // basecurve.c gui_init, gui_changed and gui_update (the two fusion sliders show only
-    // while fusion is not none). left out: basecurve, basecurve_nodes and basecurve_type
-    // (the curve graph, which needs a curve editor with node add, drag, remove and curve type)
-    // and the scale for graph slider (a graph view setting, not a param)
+    // while fusion is not none). The curve uses channel 0. Left out:
+    // the scale for graph slider (a graph view setting, not a param).
     op: "basecurve", group: "basic", title: "Base curve",
+    curves: {
+      channels: ["RGB"],
+      movableEnds: true,
+      count: () => "basecurve_nodes[0]",
+      node: (_, k, axis) => `basecurve[0][${k}].${axis}`,
+      type: () => "basecurve_type[0]",
+      tabs: () => false,
+      editable: () => true,
+    },
     fields: [
       { path: "preserve_colors", label: "Preserve colors" },
       { path: "exposure_fusion", label: "Fusion", choices: [["None", 0], ["Two exposures", 1], ["Three exposures", 2]] },
@@ -501,9 +548,11 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // contrastntexture.c gui_init; no gui_changed rule hides a field. left
-    // out: the mask preview buttons on detail level and the three gain
-    // sliders, which toggle a display mode rather than set a parameter
+    // contrastntexture.c gui_init; no gui_changed rule hides a field. the
+    // mask preview buttons on detail level and the three gain sliders
+    // (show_details_callback) are toggles under those sliders in ModuleCard:
+    // they pick a display mode of the card, never a parameter, one at a time,
+    // and end with the card's close, the module turning off or another photo
     op: "contrastntexture", group: "basic", title: "Contrast & texture",
     fields: [
       { path: "base_detail_level", label: "Base detail level", soft: [1, 10] },
@@ -550,9 +599,7 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // colorbalancergb.c gui_init (a notebook of master, 4 ways and masks
-    // pages); gui_changed only repaints slider backgrounds. left out: the
-    // luminance range graph, the mask preview and hue picker buttons, and the
-    // mask preview settings (checker colors and size, kept in darktablerc)
+    // pages); the Masks tab adds the checkerboard previews in ModuleCard.
     op: "colorbalancergb", group: "basic", title: "Color balance rgb",
     fields: COLORBALANCERGB, wheels: CB_WHEELS,
   },
@@ -560,8 +607,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // tonecurve.c gui_init and gui_changed (preserve colors shows only for
     // RGB, linked channels); the curve is ModuleCurves, whose a and b tabs
     // edit only in the manual Lab mode (tonecurve.c, where autoscale_ab
-    // leaves those curves alone). left out: the scale for graph slider and
-    // the pickers
+    // leaves those curves alone), with a photo color picker for L/a/b markers.
+    // left out: the scale for graph slider
     op: "tonecurve", group: "tonecurve", title: "Tone curve",
     fields: [
       { path: "tonecurve_autoscale_ab", label: "Color space" },
@@ -579,10 +626,11 @@ export const LAYOUTS: ModuleLayout[] = [
   {
     // rgbcurve.c gui_init and _rgbcurve_show_hide_controls (preserve colors
     // shows only for linked channels); the curve is ModuleCurves, with the
-    // R, G and B tabs only in the independent mode. left out: the pickers
+    // R, G and B tabs only in the independent mode, and both photo pickers
+    // (show color marker and create curve from area).
     op: "rgbcurve", group: "tonecurve", title: "RGB curve",
     fields: [
-      { path: "curve_autoscale", label: "Mode" },
+      { path: "curve_autoscale", label: "Mode", menu: true },
       { path: "compensate_middle_grey", label: "Compensate middle gray" },
       { path: "preserve_colors", label: "Preserve colors", showIf: (p) => p.curve_autoscale === 0 },
     ],
@@ -600,7 +648,6 @@ export const LAYOUTS: ModuleLayout[] = [
     // rgblevels.c gui_init and _rgblevels_show_hide_controls (preserve colors
     // shows only for linked channels); the levels widget (black, gray and white
     // handles, R, G and B tabs for independent channels) follows the mode.
-    // left out: the pickers, auto levels and select region
     op: "rgblevels", group: "tonecurve", title: "RGB levels",
     levels: { after: "autoscale" },
     fields: [
@@ -612,9 +659,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // toneequal.c gui_init (the simple, advanced and masking pages) and
     // show_guiding_controls (the guided filter settings hide for no filter,
     // and mask contrast compensation shows only for the guided filter and
-    // EIGF). left out: the advanced page's curve graph, which needs a curve
-    // editor; curve smoothing (a slider computed from smoothing, not the
-    // param itself); the mask display toggle and the two auto-adjust buttons
+    // EIGF). The Advanced curve and its transformed smoothing slider share
+    // the same bands as Simple. Mask display and histogram are readouts.
     op: "toneequal", group: "tonecurve", title: "Tone equalizer",
     fields: [
       // dt_bauhaus_widget_set_label names the simple page's bands by their EV
@@ -627,6 +673,7 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "highlights", label: "-2 EV", tab: "Simple", unit: "EV" },
       { path: "whites", label: "-1 EV", tab: "Simple", unit: "EV" },
       { path: "speculars", label: "+0 EV", tab: "Simple", unit: "EV" },
+      { path: "smoothing", label: "curve smoothing", tab: "Advanced" },
       { path: "exposure_boost", label: "Mask exposure compensation", tab: "Advanced", soft: [-4, 4], unit: "EV" },
       { path: "contrast_boost", label: "Mask contrast compensation", tab: "Advanced", soft: [-2, 2], unit: "EV",
         showIf: (p) => p.details === 2 || p.details === 4 },
@@ -662,24 +709,21 @@ export const LAYOUTS: ModuleLayout[] = [
     // collapsible "options". the percent sliders have a hard max <= 10, so
     // set_format gives them factor 100 (not repeated); _init_sliders offsets
     // saturation and brightness by -100 so 1.0 reads 0%. the four guided
-    // filter sliders hide with use_filter (gui_changed). smoothing_hue shows
-    // only on the graph's hue page (g->channel, a gui state not a param), so
-    // it is listed unconditionally. left out: the hue/saturation/brightness
-    // graph itself (needs a custom editor, drawn with a node-dragging curve
-    // per page), the node placement and white level pickers and the two mask
-    // preview quad buttons (not params)
+    // filter sliders hide with use_filter. ModuleCard draws the active tab's
+    // node graph and shows smoothing_hue on Hue. The color and white level
+    // pickers sample the photo through the module input. The guided-filter
+    // previews follow the active channel and appear while the filter is on.
     op: "colorequal", group: "hsl", title: "Color equalizer",
     fields: COLOREQUAL,
   },
   {
     // satcurvergb.c gui_init and gui_changed: the formula combobox, then the
-    // collapsible "guided filter" section. gui_changed only greys the section
-    // out (not hidden): it needs the darktable UCS formula, and its sliders
-    // also need use_guided_filter. the saturation and brilliance curves are
-    // ModuleGraph (Simple's SaturationCurve). left out: gf_protect_from and
-    // gf_protect_to (darktable shows them as the computed "protect
-    // near-neutrals" center and "protection transition width" sliders, not
-    // params), and the picker and mask display buttons
+    // collapsible "guided filter" section. gui_changed disables the guided filter
+    // section when not using darktable UCS or when use_guided_filter is off.
+    // The saturation and brilliance curves are ModuleGraph (SaturationCurve),
+    // with a photo saturation picker and saturation mask preview. Derived
+    // protect center and transition width sliders map to gf_protect_from and
+    // gf_protect_to when use_guided_filter is enabled.
     op: "satcurvergb", group: "hsl", title: "Saturation curve", graph: "satcurve",
     fields: [
       { path: "formula", label: "Saturation formula" },
@@ -711,10 +755,11 @@ export const LAYOUTS: ModuleLayout[] = [
     // colorzones.c gui_init: the three from_params widgets under the graph
     // (select by, process mode, mix); gui_changed hides nothing. the graph is
     // ModuleGraph's ColorZonesCurve: the lightness, chroma and hue pages,
-    // node add, drag and remove, and the interpolation combobox editing
-    // curve_type of the shown page. splines_version (no widget) is kept as
-    // read. left out: the pickers, edit by area and display selection (not
-    // params). enum value 3 of channel has no description and is not offered
+    // node add, drag and remove, edit by area, photo LCh sample picker,
+    // selection mask preview, and the interpolation combobox editing curve_type
+    // of the shown page. splines_version (no widget) is kept as read.
+    // left out: create curve from area picker. enum value 3 of channel has no
+    // description and is not offered
     op: "colorzones", group: "hsl", title: "Color zones", graph: "colorzones",
     fields: [
       { path: "channel", label: "Select by", options: [0, 1, 2] },
@@ -723,18 +768,20 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // colorharmonizer.c gui_init and _update_visibility: rule, node count
-    // (custom rule only), the four pull sliders, then the collapsible
-    // "saturation" section. a saturation slider shows for each harmony node:
-    // the node count of the rule (get_harmony_nodes with the color_harmony.h
-    // sector table: monochromatic 1, analogous 3, analogous complementary 4,
-    // complementary 2, split complementary 3, dyad 2, triad 3, tetrad 4,
-    // square 4) or num_custom_nodes for custom. left out: anchor_hue and
-    // custom_hue[0..3] (darktable shows them as degrees on an RYB wheel via
-    // _ucs_to_ryb_fast, a nonlinear conversion from the stored UCS hue, so
-    // they need a custom hue editor), the node swatches, the auto detect and
-    // vectorscope sync buttons, and the anchor hue and custom hue pickers
+    // colorharmonizer.c gui_init and _update_visibility: rule, auto-detect,
+    // RYB anchor/custom hue sliders + pickers, swatches, vectorscope sync,
+    // pull sliders, and per-node saturation sliders.
     op: "colorharmonizer", group: "hsl", title: "Color harmonizer",
+    derive: (params, _size, before) => {
+      if (params.rule === 9 && (before.rule ?? 3) !== 9) {
+        const nodes = getHarmonyNodes(before.rule ?? 3, before.anchor_hue ?? 0.1, [], 4);
+        const n = Math.min(4, Math.max(2, nodes.length));
+        const out: Record<string, number> = { num_custom_nodes: n };
+        for (let i = 0; i < n; i++) out[`custom_hue[${i}]`] = nodes[i] ?? nodes[0] ?? 0;
+        return out;
+      }
+      return {};
+    },
     fields: [
       { path: "rule", label: "Harmony rule" },
       { path: "num_custom_nodes", label: "Nodes", digits: 0, showIf: (p) => p.rule === 9 },
@@ -742,10 +789,18 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "pull_width", label: "Pull width", digits: 2 },
       { path: "neutral_protection", label: "Neutral color protection", digits: 2 },
       { path: "smoothing", label: "Smoothing", digits: 2 },
-      { path: "node_saturation[0]", label: "Hue 1", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 0 },
-      { path: "node_saturation[1]", label: "Hue 2", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 1 },
-      { path: "node_saturation[2]", label: "Hue 3", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 2 },
-      { path: "node_saturation[3]", label: "Hue 4", section: "Saturation", unit: "%", factor: 100, digits: 0, showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 3 },
+      { path: "node_saturation[0]", label: "Hue 1", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[0] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 0 },
+      { path: "node_saturation[1]", label: "Hue 2", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[1] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 1 },
+      { path: "node_saturation[2]", label: "Hue 3", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[2] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 2 },
+      { path: "node_saturation[3]", label: "Hue 4", section: "Saturation", unit: "%", factor: 100, digits: 0,
+        track: (p) => nodeSatTrack(getHarmonyNodes(p.rule ?? 3, p.anchor_hue ?? 0.1, [p["custom_hue[0]"] ?? 0, p["custom_hue[1]"] ?? 0.25, p["custom_hue[2]"] ?? 0.5, p["custom_hue[3]"] ?? 0.75], p.num_custom_nodes ?? 4)[3] ?? 0),
+        showIf: (p) => (p.rule === 9 ? Math.min(4, Math.max(2, p.num_custom_nodes)) : [1, 3, 4, 2, 3, 2, 3, 4, 4][p.rule]) > 3 },
     ],
   },
   {
@@ -768,11 +823,9 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // colorcorrection.c gui_init: the a/b grid, then one saturation slider.
-    // left out: hia, hib, loa and lob, which darktable only edits by dragging
-    // the highlight and shadow handles on the grid (they need a custom grid
-    // editor); the slider has no description, darktable labels it from the
-    // field name
+    // colorcorrection.c gui_init: the a/b grid (ColorCorrectionGrid over hia,
+    // hib, loa and lob), then one saturation slider; the slider has no
+    // description, darktable labels it from the field name
     op: "colorcorrection", group: "hsl", title: "Color correction",
     fields: [
       { path: "saturation", label: "Saturation" },
@@ -784,8 +837,11 @@ export const LAYOUTS: ModuleLayout[] = [
     // patch's target and a relative/absolute target combobox; ModulePatches
     // draws them over source_L/a/b, target_L/a/b and num_patches (a click
     // selects, a double-click resets and a right-click deletes a patch).
-    // left out: the color picker that picks the patch for a color in the
-    // photo, and shift+click to replace a patch with the picked color
+    // the picker button selects the patch nearest the picked Lab color
+    // (color_picker_apply) and shift+click replaces or adds a patch with it
+    // (checker_button_press). darktable keeps the picker on after a pick;
+    // here one click on the photo is one pick, and its color is held for
+    // shift+click until the photo changes or the card closes
     op: "colorchecker", group: "hsl", title: "Color look up table",
     patches: true,
     fields: [],
@@ -846,8 +902,8 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // monochrome.c gui_init: the highlights slider under the filter graph.
-    // left out: a, b and size, the virtual color filter's place and size,
-    // which the graph sets by dragging and scrolling
+    // ModuleCard draws the virtual filter over a, b and size. The
+    // photo picker reads this instance's input Lab.
     op: "monochrome", group: "bw", title: "Monochrome",
     fields: [
       { path: "highlights", label: "Highlights" },
@@ -864,11 +920,13 @@ export const LAYOUTS: ModuleLayout[] = [
     // colorbalance.c gui_init, set_visible_widgets and _configure_slider_blocks
     // (the list layout's section headings); the master section hides in the
     // legacy sRGB mode. index 0 of lift, gamma and gain is the factor, 1-3
-    // red, green and blue (CHANNEL_*). left out: the color control sliders
-    // combobox, a darktablerc preference (HSL by default, which hides the RGB
-    // sliders here), the hue and saturation sliders it shows instead, which
-    // darktable computes from the RGB factors, the block layout preference,
-    // the auto optimizers (slope, offset, power only) and the pickers
+    // red, green and blue (CHANNEL_*). ModuleCard adds, from
+    // ColorBalanceTools, the color control sliders choice (a darktablerc
+    // preference there, kept in Immage's settings; it starts at both, not
+    // HSL, so the RGB sliders stay), each block's hue and saturation sliders,
+    // the factor, neutralize and contrast fulcrum pickers and the auto
+    // optimizers (slope, offset, power only), with the math in colorbalance.ts.
+    // left out: the block layout preference (list, columns or tabs)
     op: "colorbalance", group: "colorgrading", title: "Color balance",
     fields: [
       { path: "mode", label: "Mode" },
@@ -892,25 +950,29 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // splittoning.c gui_init and gui_init_section: shadows and highlights,
-    // each a hue in degrees and a saturation, then the properties section.
-    // left out: the color buttons and pickers beside each section
+    // each a hue in degrees, saturation, color swatch, and photo picker, then
+    // the properties section.
     op: "splittoning", group: "colorgrading", title: "Split-toning",
     fields: [
-      { path: "shadow_hue", label: "Hue", section: "Shadows", factor: 360, unit: "°" },
-      { path: "shadow_saturation", label: "Saturation", section: "Shadows" },
-      { path: "highlight_hue", label: "Hue", section: "Highlights", factor: 360, unit: "°" },
-      { path: "highlight_saturation", label: "Saturation", section: "Highlights" },
-      { path: "balance", label: "Balance", section: "Properties", factor: -100, offset: 100, digits: 4 },
+      { path: "shadow_hue", label: "Hue", section: "Shadows", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "shadow_saturation", label: "Saturation", section: "Shadows",
+        track: (p) => saturationTrack(p.shadow_hue ?? 0) },
+      { path: "highlight_hue", label: "Hue", section: "Highlights", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "highlight_saturation", label: "Saturation", section: "Highlights",
+        track: (p) => saturationTrack(p.highlight_hue ?? 0.2) },
+      { path: "balance", label: "Balance", section: "Properties", factor: -100, offset: 100, digits: 4,
+        track: (p) => splittoningBalanceTrack(p.shadow_hue ?? 0, p.highlight_hue ?? 0.2) },
       { path: "compress", label: "Compress", section: "Properties", unit: "%" },
     ],
   },
   {
-    // colorize.c gui_init: four sliders, nothing hidden. left out: the hue
-    // picker and version, which darktable keeps internally
+    // colorize.c gui_init: four sliders, color swatch, and photo hue/saturation
+    // picker. left out: version, which darktable keeps internally
     op: "colorize", group: "colorgrading", title: "Colorize",
     fields: [
-      { path: "hue", label: "Hue", factor: 360, unit: "°" },
-      { path: "saturation", label: "Saturation", unit: "%" },
+      { path: "hue", label: "Hue", factor: 360, unit: "°", track: HUE_TRACK },
+      { path: "saturation", label: "Saturation", unit: "%",
+        track: (p) => saturationTrack(p.hue ?? 0) },
       { path: "lightness", label: "Lightness", unit: "%" },
       { path: "source_lightness_mix", label: "Source mix", unit: "%" },
     ],
@@ -945,6 +1007,23 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
+    // retouch.c's wavelet bar limits the decomposition to 15 and updates
+    // merge_from_scale in the same change when the scale count drops.
+    op: "retouch", group: "detail", title: "Retouch", existingOnly: true,
+    fields: [
+      { path: "num_scales", label: "scales:", soft: [0, 15], digits: 0 },
+      { path: "merge_from_scale", label: "merge from:", soft: [0, 15], digits: 0 },
+    ],
+    derive: (p) => {
+      const num_scales = Math.max(0, Math.min(15, Math.round(p.num_scales)));
+      const merge_from_scale = Math.max(0, Math.min(num_scales, Math.round(p.merge_from_scale)));
+      return {
+        ...(num_scales !== p.num_scales ? { num_scales } : {}),
+        ...(merge_from_scale !== p.merge_from_scale ? { merge_from_scale } : {}),
+      };
+    },
+  },
+  {
     // sharpen.c gui_init: three sliders, no visibility rules. Simple's
     // Sharpening with sharpen drives the first instance
     op: "sharpen", group: "detail", title: "Sharpen",
@@ -972,8 +1051,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // the wavelet curves (x and y) follow the wavelets modes (denoiseprofile.c
     // gui_changed): tabs all, R, G and B, or luma and chroma (Y0, U0V0) for
     // the Y0U0V0 color mode, which only the new transform offers.
-    // left out: the profile combobox (a and b, from the noise profile
-    // database for the camera and ISO) and the variance labels
+    // The camera noise profile selector is rendered by ModuleCard.
+    // Left out: the variance labels.
     op: "denoiseprofile", group: "detail", title: "Denoise (profiled)",
     bands: {
       before: "overshooting", channels: 6, count: 7,
@@ -1139,14 +1218,14 @@ export const LAYOUTS: ModuleLayout[] = [
     // factor show for the specific model only. gui_changed refits the crop
     // box (do_crop) on every edit; derive does that with Simple's autoCrop,
     // which fits the photo's own aspect (darktable's "original format") and
-    // knows no shear or lens model, so the card leaves out the automatic
-    // cropping menu, shear and the lens model and sets Simple's: the
-    // specific model at 28 mm, crop factor 1 and no lens dependence renders
-    // as generic does and applies the aspect adjust. darktable names the
-    // lens shifts the other way round for a photo turned a quarter, a rule
-    // that reads the image. left out too: lens dependence (hidden in
-    // darktable), the structure and fit buttons (Simple's Upright) and the
-    // crop box and drawn lines. Simple's Transform panel drives the module
+    // knows no lens model, so the card leaves out the automatic cropping
+    // menu and the lens model and sets Simple's: the specific model at
+    // 28 mm, crop factor 1 and no lens dependence renders as generic does
+    // and applies the aspect adjust. darktable names the lens shifts the
+    // other way round for a photo turned a quarter, a rule that reads the
+    // image. left out too: lens dependence (hidden in darktable), the
+    // structure and fit buttons (Simple's Upright) and the crop box and drawn
+    // lines. Simple's Transform panel drives the module
     op: "ashift", group: "transform", title: "Rotate and perspective",
     touch: { set: [["mode", 1], ["f_length", 28], ["crop_factor", 1], ["orthocorr", 0]] },
     derive: (p, size) => p.cropmode === 0
@@ -1156,6 +1235,7 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "rotation", label: "Rotation", soft: [-10, 10], factor: -1, unit: "°" },
       { path: "lensshift_v", label: "Lens shift (vertical)", section: "Manual perspective", soft: [-1, 1], digits: 3 },
       { path: "lensshift_h", label: "Lens shift (horizontal)", section: "Manual perspective", soft: [-1, 1], digits: 3 },
+      { path: "shear", label: "Shear", section: "Manual perspective", soft: [-0.2, 0.2], digits: 3 },
       { path: "aspect", label: "Aspect adjust", section: "Manual perspective" },
     ],
   },
@@ -1193,8 +1273,9 @@ export const LAYOUTS: ModuleLayout[] = [
   },
   {
     // vignette.c gui_init (four sliders, a "position / form" section, then center, shape,
-    // automatic ratio, ratio and dithering); gui_changed/gui_update only grey out the
-    // ratio slider while autoratio is on (insensitive, not hidden), so there is no showIf
+    // automatic ratio, ratio and dithering); gui_changed/gui_update grey out the
+    // ratio slider while autoratio is on (insensitive, not hidden). On-photo handles
+    // are wired via VignetteOverlay when the card is open and enabled.
     // omitted: unbound (no widget)
     op: "vignette", group: "effects", title: "Vignetting",
     fields: [
@@ -1206,7 +1287,8 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "center.y", label: "Vertical center", section: "Position / form", digits: 3 },
       { path: "shape", label: "Shape", section: "Position / form" },
       { path: "autoratio", label: "Automatic ratio", section: "Position / form" },
-      { path: "whratio", label: "Width/height ratio", section: "Position / form", digits: 3 },
+      { path: "whratio", label: "Width/height ratio", section: "Position / form", digits: 3,
+        grey: (p) => p.autoratio ? "Set by Automatic ratio" : null },
       { path: "dithering", label: "Dithering", section: "Position / form" },
     ],
   },
@@ -1258,27 +1340,25 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
-    // lowlight.c gui_init: a custom curve graph, then the blueness slider
-    // omitted: transition_x[6] and transition_y[6] (the graph's curve nodes; needs a custom
-    // curve editor)
+    // lowlight.c gui_init: a six-node transition curve graph (LowlightCurve
+    // over transition_x[6] and transition_y[6]), then the blueness slider
     op: "lowlight", group: "effects", title: "Lowlight vision",
     fields: [
       { path: "blueness", label: "Blue shift", unit: "%" },
     ],
   },
   {
-    // graduatednd.c gui_init; gui_changed only redraws the line/saturation gradient
-    // rotation is negated (factor -1) and hue shows 0..1 as degrees (factor 360)
-    // not params (omitted): the on-canvas line (drag to define position and rotation),
-    // the hue slider's color picker button
-    // offset has no widget (set only by dragging the line on the canvas)
+    // graduatednd.c gui_init: density, hardness, rotation, hue (with picker),
+    // saturation, plus on-photo line placement (offset has no slider widget).
     op: "graduatednd", group: "effects", title: "Graduated density",
     fields: [
       { path: "density", label: "Density", unit: "EV" },
       { path: "hardness", label: "Hardness", unit: "%" },
       { path: "rotation", label: "Rotation", factor: -1, unit: "°" },
-      { path: "hue", label: "Hue", factor: 360, unit: "°" },
-      { path: "saturation", label: "Saturation", unit: "%" },
+      { path: "hue", label: "Hue", factor: 360, unit: "°",
+        track: "linear-gradient(to right, #ff0000 0%, #ffff00 16.6%, #00ff00 32.2%, #00ffff 49.8%, #0000ff 66.4%, #ff00ff 83%, #ff0000 100%)" },
+      { path: "saturation", label: "Saturation", unit: "%",
+        track: (p) => `linear-gradient(to right, rgb(51,51,51) 0%, hsl(${Math.round((p.hue ?? 0) * 360)}, 100%, 50%) 100%)` },
     ],
   },
   {
@@ -1300,8 +1380,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // the aspect_text, pos_h_text and pos_v_text char arrays have no widget of their own;
     // the frame line widgets are greyed out (not hidden) unless size > 0 and 0 < pos_h < 1
     // and 0 < pos_v < 1 (frameReason), so there is no showIf
-    // the color buttons are rgb fields. omitted: the image picker beside each (needs the
-    // color picker), max_border_size (no widget)
+    // the color buttons are rgb fields with photo color pickers beside each.
+    // omitted: max_border_size (no widget)
     op: "borders", group: "effects", title: "Framing",
     fields: [
       { path: "basis", label: "Basis" },
@@ -1321,8 +1401,7 @@ export const LAYOUTS: ModuleLayout[] = [
     // "placement" section (rotate, scale, scale on, 3x3 alignment grid, offsets); the two
     // advanced scale combos only show for scale_base "advanced options" (gui_changed)
     // rotate displays negated (factor -1); scale has a soft max of 100
-    // the color button is an rgb field, without the image picker beside it (needs the color
-    // picker)
+    // the color button is an rgb field with a photo color picker beside it
     // the marker menu and its refresh button are the engine's field `wm_marker` over
     // filename (files.c)
     // the alignment grid (ModuleAlign) sits after the scale combos, before the offsets
@@ -1454,10 +1533,8 @@ export const LAYOUTS: ModuleLayout[] = [
     // "gamma" (linear, gamma) or "log" (grey point, black relative exposure,
     // dynamic range, then the optimize automatically section)
     // the stack page is chosen by mode (gui_changed)
-    // omitted: the "auto tune levels" button and the color pickers attached to
-    // grey_point, shadows_range and dynamic_range (not params); changing
-    // security_factor also rescales dynamic_range and shadows_range in
-    // gui_changed, which derive below does
+    // ModuleCard shows area pickers for the three logarithmic levels.
+    // Changing security_factor rescales both ranges in gui_changed.
     // the label of security_factor and the three log sliders come from the
     // schema descriptions (middle gray luma, black relative exposure, dynamic
     // range, safety factor); linear and gamma have empty descriptions

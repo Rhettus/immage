@@ -7,6 +7,7 @@
 // mask anchor, before the tone mapper), so what the histogram counts, what
 // the overlay shows and what a zone mask selects are the same pixels
 
+import { TONE_BANDS } from "./toneEqualizer";
 import { settings } from "./settings";
 
 export const ZONE_GRAY = 0.1845;
@@ -158,8 +159,7 @@ export const PLACE_FIRST = 2;
 export const PLACE_NODES = 9;
 export const PLACE_MAX = 2;
 // the equalizer's nodes, -8 to 0 EV, darkest first
-export const PLACE_FIELDS = ["noise", "ultra_deep_blacks", "deep_blacks", "blacks", "shadows", "midtones",
-                             "highlights", "whites", "speculars"];
+export const PLACE_FIELDS = TONE_BANDS;
 export const PLACE_BOOST = -5 - Math.log2(ZONE_GRAY);
 export const placeId = (k: number) => `zp_${k}`;
 export const placeIds = Array.from({ length: PLACE_NODES }, (_, i) => placeId(PLACE_FIRST + i));

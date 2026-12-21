@@ -222,7 +222,8 @@ const COMMANDS = {
     return request(req);
   },
   masks: async ({ fields }) => (await request({ cmd: "masks", fields })).masks,
-  spots: async ({ spots } = {}) => await request({ cmd: "spots", ...(spots ? { spots } : {}) }),
+  spots: ({ spots, observedFormIds } = {}) => request({ cmd: "spots",
+    ...(spots ? { spots } : {}), ...(observedFormIds ? { observed_form_ids: observedFormIds } : {}) }),
   spots_fill: async ({ layer, blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", layer: layer ?? 0, ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
   hsl_custom: ({ mask, colors, bwMode } = {}) => request({ cmd: "hsl_custom", ...(mask != null ? { mask } : {}), ...(colors != null ? { colors } : {}), ...(bwMode != null ? { bwMode } : {}) }),
   spots_enable: ({ on }) => request({ cmd: "spots_enable", on }),
@@ -286,11 +287,12 @@ const COMMANDS = {
   // u32 width and height, then a byte a point
   range_map: async ({ ranges, width, height, retouchInput, layer, stage, mask }) =>
     sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, layer: layer ?? 0, ...(stage != null ? { stage } : {}), ...(mask != null ? { mask } : {}), out: range })),
-  mask_map: async ({ name, op, width, height, view }) => {
+  mask_map: async ({ name, op, width, height, view, invert }) => {
     const req = { cmd: "mask_map", width, height, out: range };
     if (name != null) req.name = name;
     if (op != null) req.op = op;
     if (view) for (const k of ["x", "y", "scale"]) req[k] = view[k];
+    if (invert != null) req.invert = invert;
     const r = await request(req);
     return sized(r.width ?? width, r.height ?? height, r);
   },

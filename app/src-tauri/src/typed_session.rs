@@ -96,11 +96,30 @@ pub struct GetReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
+pub struct NoiseProfile {
+    pub name: String,
+    pub automatic: bool,
+    pub iso: i32,
+    pub exif_iso: i32,
+    pub shift: i32,
+    pub coefficients: BTreeMap<String, Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
 pub struct ModuleInfo {
     pub enabled: bool,
     pub default_enabled: bool,
     pub params: BTreeMap<String, Number>,
     pub defaults: BTreeMap<String, Number>,
+    pub noise_profiles: Option<Vec<NoiseProfile>>,
+    pub filmic_curve: Option<Vec<Number>>,
+    pub filmic_mapping: Option<Vec<Number>>,
+    pub filmic_saturation: Option<Vec<Number>>,
+    pub filmic_ranges: Option<Vec<Number>>,
+    pub filmic_curve_info: Option<Vec<Number>>,
+    pub agx_curve: Option<Vec<Number>>,
+    pub agx_curve_info: Option<BTreeMap<String, Number>>,
+    pub agx_read_exposure: Option<BTreeMap<String, Number>>,
 }
 
 // a mask's refinement, as darktable's blend parameters hold it: feather and
@@ -220,9 +239,41 @@ pub struct SampleReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
+pub struct ExposurePickReply {
+    pub input_lightness: Number,
+    pub output_lightness: Number,
+    pub exposure: Option<Number>,
+    pub black: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ExposureInfoReply {
+    pub highlight_bias: Number,
+    pub computed_ec: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
 pub struct AgxAutoReply {
     pub black_ev: Number,
     pub white_ev: Number,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot_x: Option<Number>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot_y: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct MonochromePickReply {
+    pub a: Number,
+    pub b: Number,
+    pub size: Number,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ProfilegammaAutoReply {
+    pub grey_point: Number,
+    pub shadows_range: Number,
+    pub dynamic_range: Number,
 }
 
 // `save`'s reply: whether the photo now reads as edited (darktable's history
@@ -291,6 +342,39 @@ pub struct PreviewReply {
     pub height: u64,
 }
 
+#[derive(Serialize, Deserialize, Type)]
+pub struct WaveletPreview {
+    pub priority: u32,
+    pub scale: u32,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ToneMaskPreview {
+    pub imgid: i64,
+    pub priority: i32,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct ColorMaskPreview {
+    pub imgid: i64,
+    pub priority: i32,
+    pub name: String,
+    pub mode: u32,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorBalanceMaskPreview {
+    pub imgid: i64,
+    pub priority: i32,
+    pub name: String,
+    pub mode: u32,
+    pub checker1: [Number; 3],
+    pub checker2: [Number; 3],
+    pub checker_size: u32,
+}
+
 // the frame the page asks `render` for: the whole image fitted into
 // width x height, or, with a scale (1.0 is 100%), the width x height window at
 // (x, y) of the scaled image
@@ -299,6 +383,23 @@ pub struct PreviewReply {
 pub struct RenderRequest {
     pub width: u32,
     pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wavelet: Option<WaveletPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone_mask: Option<ToneMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filmic_mask: Option<ToneMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_mask: Option<ColorMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_balance_mask: Option<ColorBalanceMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colorzones_mask: Option<ColorMaskPreview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub satcurvergb_mask: Option<ToneMaskPreview>,
+    // mode: 0 coarse, 1 medium, 2 fine, 3 the base detail level's low pass
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contrastntexture_mask: Option<ColorMaskPreview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

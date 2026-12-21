@@ -19,7 +19,7 @@ export type ActionId =
   | "rate-0" | "rate-1" | "rate-2" | "rate-3" | "rate-4" | "rate-5"
   | "label-red" | "label-yellow" | "label-green" | "label-blue" | "reject" | "auto-cull"
   | "zoom-in" | "zoom-out" | "zoom-toggle" | "fullscreen-preview" | "culling-preview" | "grid" | "before-after" | "compare"
-  | "hide-panels" | "clipping" | "next-scope" | "info-overlay" | "canvas" | "soft-proof" | "perf-overlay"
+  | "stats" | "hide-panels" | "clipping" | "next-scope" | "info-overlay" | "canvas" | "soft-proof" | "perf-overlay"
   | "shortcuts" | "user-guide" | "support-bundle" | "about";
 
 export type Platform = "mac" | "other";
@@ -42,7 +42,7 @@ export const ACTION_IDS: readonly ActionId[] = [
   "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5",
   "label-red", "label-yellow", "label-green", "label-blue", "reject", "auto-cull",
   "zoom-in", "zoom-out", "zoom-toggle", "fullscreen-preview", "culling-preview", "grid", "before-after", "compare",
-  "hide-panels", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof", "perf-overlay",
+  "stats", "hide-panels", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof", "perf-overlay",
   "shortcuts", "user-guide", "support-bundle", "about",
 ];
 
@@ -123,6 +123,7 @@ export const MENUS: Menu[] = [
       item("grid", t("menu.grid"), "G"),
       item("before-after", t("menu.before-after"), "Y"),
       item("compare", t("menu.compare"), "C"), sep(),
+      item("stats", t("menu.stats")), sep(),
       item("hide-panels", t("menu.hide-panels"), "Tab"),
       item("clipping", t("menu.clipping"), "J"),
       item("next-scope", t("menu.next-scope"), "H"),
@@ -189,17 +190,19 @@ export function nativeAccel(shortcut: string): string | undefined {
 export type { NativeItem, NativeMenu };
 
 export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCullingPhotos: boolean, cropping: boolean, preview: boolean,
-                                    cull: { photos: boolean; running: boolean } = { photos: hasCullingPhotos, running: false }): ReadonlySet<ActionId> {
+                                    cull: { photos: boolean; running: boolean } = { photos: hasCullingPhotos, running: false },
+                                    canCrop = hasPhoto): ReadonlySet<ActionId> {
   const disabled = new Set<ActionId>();
   if (!grid || !hasCullingPhotos) disabled.add("culling-preview");
   // Auto Cull needs listed photos on this computer, and runs one cull at a time
   if (!grid || !cull.photos || cull.running) disabled.add("auto-cull");
   if (!preview && (grid || !hasPhoto)) disabled.add("fullscreen-preview");
   if (grid || !hasPhoto) {
-    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof", "crop"] as const) {
+    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof"] as const) {
       disabled.add(id);
     }
   }
+  if (!canCrop) disabled.add("crop");
   if (cropping) {
     for (const id of ["grid", "before-after", "compare"] as const) disabled.add(id);
   }

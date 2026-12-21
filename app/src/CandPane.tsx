@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePane } from "./comparePane";
 import type { Size } from "./cullLightbox";
-import { fitScaleOf, followB, partnerScale, type Pt } from "./compareAlign";
+import { clampCenter, fitScaleOf, followB, partnerScale, type Pt } from "./compareAlign";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 
@@ -37,10 +37,13 @@ export function CandPane({ entry, full, margin, gate, thumbnail, prepare, view, 
     const el = box.current, cv = canvas.current, s = sizeRef.current, a = view();
     if (!el || !cv || !s || !a) { geom.current = null; return; }
     const dpr = window.devicePixelRatio || 1, W = el.clientWidth, H = el.clientHeight;
-    const scale = partnerScale(a.z, a.fitA, fitScaleOf(W * dpr, H * dpr, 2 * margin * dpr, s));
+    // compute B's Fit from its full pixel dimensions so a smaller grid thumbnail never shifts B's size while loading
+    const fitB = fitScaleOf(W * dpr, H * dpr, 2 * margin * dpr, { w: s.w, h: s.h });
+    const scale = partnerScale(a.z, a.fitA, fitB);
     // at Fit (or under) the photo is centred; zoomed, A's centre moved by the offset
-    const c = a.centered ? { x: 0.5, y: 0.5 } : followB(a.center, offset.current);
+    const f = a.centered ? { x: 0.5, y: 0.5 } : followB(a.center, offset.current);
     const cw = (s.w * scale) / dpr, ch = (s.h * scale) / dpr;
+    const c = clampCenter(f, cw, ch, W, H);
     cv.style.width = `${cw}px`; cv.style.height = `${ch}px`;
     cv.style.transform = `translate(${W / 2 - c.x * cw}px, ${H / 2 - c.y * ch}px)`;
     geom.current = { w: s.w, h: s.h, scale, cx: c.x, cy: c.y, width: W, height: H };

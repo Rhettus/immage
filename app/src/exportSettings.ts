@@ -41,10 +41,13 @@ export type TextItem = {
   beforeBorders: boolean;
 };
 
-export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl" | "dng";
-export type BitDepth = 8 | 10 | 12 | 16;
-export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl", "dng"];
-const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
+export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl" | "avif" | "heif" | "exr" | "dng";
+export type BitDepth = 8 | 10 | 12 | 16 | 32;
+export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"];
+const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16, 32];
+const JXL_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
+const AV_DEPTHS: readonly BitDepth[] = [8, 10, 12];
+const EXR_DEPTHS: readonly BitDepth[] = [16, 32];
 
 export type Settings = {
   dir: string;
@@ -102,7 +105,7 @@ export const DEFAULTS: Settings = {
   conflict: "ask", reveal: false, scope: "current", dateFormat: "YYYYMMDD", target: "folder", album: "",
 };
 
-export const newId = () => Math.random().toString(36).slice(2, 10);
+export const newId = () => crypto.randomUUID();
 
 export const newBorder = (): BorderItem => ({
   id: newId(), identical: true, top: 3, left: 3, right: 3, bottom: 3, unit: "short", color: "#ffffff",
@@ -139,24 +142,58 @@ function migrate(raw: Record<string, unknown>): Partial<Settings> {
   return out as Partial<Settings>;
 }
 
-// the formats that take a quality (JPEG XL's 100 is lossless)
-export const hasQuality = (format: ExportFormat) => format === "jpeg" || format === "webp" || format === "jxl";
+// the formats that take a quality (JPEG XL's 100 is lossless; AVIF and HEIF 100 is still lossy)
+export const hasQuality = (format: ExportFormat) => format === "jpeg" || format === "webp" || format === "jxl"
+  || format === "avif" || format === "heif";
 
-// the bit depths a format offers; none for JPEG and WebP
-export const bitDepths = (format: ExportFormat): readonly BitDepth[] =>
-  format === "jxl" ? BIT_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
+// what this engine can write, from its probe (`export_formats`): the formats
+// it probes (AVIF, HEIF, OpenEXR) with the bit depths that worked. A probed
+// format missing here or listed without depths cannot be written. null means
+// the answer has not come, or failed: every format is offered then
+export type FormatSupport = Partial<Record<ExportFormat, readonly number[]>> | null;
+const PROBED: readonly ExportFormat[] = ["avif", "heif", "exr"];
+
+// the bit depths a format offers; none for JPEG and WebP. With the engine's
+// answer, only the depths it can write
+export const bitDepths = (format: ExportFormat, support: FormatSupport = null): readonly BitDepth[] => {
+  const all: readonly BitDepth[] = format === "jxl" ? JXL_DEPTHS : format === "avif" || format === "heif" ? AV_DEPTHS
+    : format === "exr" ? EXR_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
+  return support && PROBED.includes(format) ? all.filter((b) => support[format]?.includes(b)) : all;
+};
+
+// the formats the dialog offers, in its order
+export const availableFormats = (support: FormatSupport): readonly ExportFormat[] =>
+  EXPORT_FORMATS.filter((f) => !support || !PROBED.includes(f) || bitDepths(f, support).length > 0);
 
 // the bit depth an export of this format is written at: TIFF and PNG take
 // only 8 or 16, so a 10 or 12 chosen for JPEG XL writes 16
-export const depthOf = (format: ExportFormat, bpp: number): BitDepth =>
-  format === "jxl" ? (BIT_DEPTHS.includes(bpp as BitDepth) ? bpp as BitDepth : 8)
+export const depthOf = (format: ExportFormat, bpp: number, support: FormatSupport = null): BitDepth => {
+  const offered = bitDepths(format, support);
+  const wanted: BitDepth = format === "jxl" || format === "avif" || format === "heif"
+    ? (bitDepths(format).includes(bpp as BitDepth) ? bpp as BitDepth : 8)
+    : format === "exr" ? (bpp === 16 ? 16 : 32)
     : bitDepths(format).length ? (bpp === 8 ? 8 : 16) : 8;
+  return offered.length && !offered.includes(wanted) ? offered[0] : wanted;
+};
+
+// the settings an export of these would use on this engine: a format it
+// cannot write becomes JPEG, a bit depth it cannot write the nearest it can.
+// Saved settings are not changed by this
+export const withSupport = <T extends Pick<Settings, "format" | "bpp">>(s: T, support: FormatSupport): T => {
+  if (!support) return s;
+  const format = availableFormats(support).includes(s.format) ? s.format : "jpeg";
+  const bpp = bitDepths(format, support).length ? depthOf(format, s.bpp, support) : s.bpp;
+  return format === s.format && bpp === s.bpp ? s : { ...s, format, bpp };
+};
 
 // the quality and bit depth an export request sends for these settings
-export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp">) => ({
-  quality: hasQuality(s.format) ? s.quality : null,
-  bpp: bitDepths(s.format).length ? depthOf(s.format, s.bpp) : null,
-});
+export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp">, support: FormatSupport = null) => {
+  const e = withSupport(s, support);
+  return {
+    quality: hasQuality(e.format) ? s.quality : null,
+    bpp: bitDepths(e.format, support).length ? depthOf(e.format, e.bpp, support) : null,
+  };
+};
 
 // a saved value that no longer means anything falls back to the default
 const sane = (s: Settings): Settings => ({
@@ -227,8 +264,33 @@ export async function loadPresets(): Promise<ExportPreset[]> {
     return Array.isArray(f?.presets) ? f.presets as unknown as ExportPreset[] : [];
   } catch { return []; }
 }
+// runs `run` jobs one after another in call order: every save writes the same
+// temporary file, so two at once would corrupt it. A job that fails rejects to
+// its own caller only; the next job still runs
+export function serialQueue() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T,>(job: () => Promise<T>): Promise<T> => {
+    const next = tail.then(job, job);
+    tail = next.catch(() => undefined);
+    return next;
+  };
+}
+const saveQueue = serialQueue();
 export const savePresets = (presets: ExportPreset[]) =>
-  commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] });
+  saveQueue(() => commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] }));
+
+// the list with preset `id` moved to final position `index` (clamped); the same
+// array when nothing changes or the id is unknown; never mutates
+export function movePreset<T extends { id: string }>(list: T[], id: string, index: number): T[] {
+  const from = list.findIndex((p) => p.id === id);
+  if (from < 0) return list;
+  const to = Math.max(0, Math.min(list.length - 1, Math.trunc(index)));
+  if (to === from || Number.isNaN(to)) return list;
+  const out = list.slice();
+  const [p] = out.splice(from, 1);
+  out.splice(to, 0, p);
+  return out;
+}
 
 export const presetOf = (s: Settings): Partial<Settings> =>
   Object.fromEntries(PRESET_KEYS.map((k) => [k, s[k]])) as Partial<Settings>;

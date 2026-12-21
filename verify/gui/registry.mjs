@@ -1,7 +1,10 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
+import { editInRefresh } from './specs/edit-in-refresh.mjs';
+import { importBackup } from './specs/import-backup.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
+import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
@@ -33,8 +36,8 @@ import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
-import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,beforeAfterIdle,cropZoomDims } from './specs/crop.mjs';
-import { rangeContract,choiceContract } from './specs/ranges.mjs';
+import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid } from './specs/crop.mjs';
+import { rangeContract,choiceContract,wbPicker } from './specs/ranges.mjs';
 import * as workflows from './specs/workflows.mjs';
 import * as dialogs from './specs/dialogs.mjs';
 import * as regressions from './specs/regressions.mjs';
@@ -61,7 +64,7 @@ import { advancedPresets } from './specs/advanced-presets.mjs';
 import { editingPresets } from './specs/editing-presets.mjs';
 import { advancedTonemapper } from './specs/advanced-tonemapper.mjs';
 import { tonemapperLdr, tonemapperRawGuard } from './specs/tonemapper-guard.mjs';
-import { advancedGroups } from './specs/advanced-groups.mjs';
+import { advancedGroups, advancedModuleControls, toneequalDiagnostics } from './specs/advanced-groups.mjs';
 import { advancedModuleOrder } from './specs/advanced-module-order.mjs';
 import { advancedSearch } from './specs/advanced-search.mjs';
 import { advancedHidden } from './specs/advanced-hidden.mjs';
@@ -69,11 +72,15 @@ import { advancedSync } from './specs/advanced-sync.mjs';
 import { advancedEditors } from './specs/advanced-editors.mjs';
 import { advancedColorCards } from './specs/advanced-color-cards.mjs';
 import { advancedChecker } from './specs/advanced-checker.mjs';
-import { advancedCurveCards } from './specs/advanced-curve-cards.mjs';
-import { advancedRawCards } from './specs/advanced-raw-cards.mjs';
+import { advancedCurveCards, retouchWavelet, retouchShapeScales } from './specs/advanced-curve-cards.mjs';
+import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-cards.mjs';
+import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers, colorHarmonizer, graduatedDensity, vignetteOverlay, splitToning, colorizeCard, bordersPickers, tonecurvePicker, rgbcurvePickers, watermarkPicker, colorzonesControls, satcurvergbControls } from './specs/level-area-pickers.mjs';
+import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, colorcalibrationCat, colorcorrectionGrid, lowlightCurve } from './specs/lab-cards.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { healFill } from './specs/heal-fill.mjs';
+import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
+import { generativeRemoveRaw } from './specs/generative-remove-raw.mjs';
 import { healRangeHover, maskRangeHover } from './specs/range-hover.mjs';
 import { panelPeek } from './specs/panel-peek.mjs';
 import { eyeOrder } from './specs/eye-order.mjs';
@@ -86,6 +93,7 @@ import { moveFolders } from './specs/move-folders.mjs';
 import { moveCompanions, moveSubfolders, moveMenuItems } from './specs/move-options.mjs';
 import { exportSubfolders } from './specs/export-subfolders.mjs';
 import { exportNumberFields } from './specs/export-number-fields.mjs';
+import { exportPresetOrder } from './specs/export-preset-order.mjs';
 import { renamePhotos } from './specs/rename-photos.mjs';
 import { unmountedShare } from './specs/unmounted-share.mjs';
 import { folderMenu } from './specs/folder-menu.mjs';
@@ -98,6 +106,8 @@ import { morfphotoMirror } from './specs/morfphoto-mirror.mjs';
 import { detailGroup } from './specs/detail-group.mjs';
 import { recentKeywords } from './specs/recent-keywords.mjs';
 import { gridCulling, gridCullingControls, gridCullingPriority, virtualCopyKeywords } from './specs/grid-culling.mjs';
+import { cullingAutoAdvance } from './specs/culling-auto-advance.mjs';
+import { cullingPairFormat } from './specs/culling-pair-format.mjs';
 import { editedCullingPreview } from './specs/edited-culling-preview.mjs';
 import { openFailureRecovery } from './specs/open-failure.mjs';
 import { photoFilter } from './specs/photo-filter.mjs';
@@ -109,6 +119,8 @@ import { findFolderReturn } from './specs/find-folder-return.mjs';
 import { newPhotoDefaults } from './specs/new-photo-defaults.mjs';
 import { jpegCrop } from './specs/jpeg-crop.mjs';
 import { comparePan } from './specs/compare-pan.mjs';
+import { compareZoom } from './specs/compare-zoom.mjs';
+import { compareZoomSizes } from './specs/compare-zoom-sizes.mjs';
 import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
@@ -123,14 +135,26 @@ import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
 import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
+import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
 import { gridTransform, batchMetadata, collectionsMenu, cropRatingKeys } from './specs/release-0510.mjs';
 import { hslCustom } from './specs/hsl-custom.mjs';
+import { editInPluginPrefs, editInPluginAdd } from './specs/edit-in-plugin-prefs.mjs';
+import { editInProgramChoosers } from './specs/edit-in-program-choosers.mjs';
+import { libraryIndex } from './specs/library-index.mjs';
+import { localSearchIndex } from './specs/local-search.mjs';
+import { segmentedAria, focusRings, hitTargets, keyboardReadout, curveKeyboard,
+  modalFocusTrap, tooltipEscape, thumbnailBackgrounds, presetErrorCopy, jobNotices } from './specs/ui-interactions.mjs';
+import { segmentedFitDe, segmentedFitEn, segmentedFitEs, segmentedFitFr, segmentedFitIt, segmentedFitJa, segmentedFitPt } from './specs/segmented-fit.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, 'editing-presets': editingPresets, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+  'segmented-fit-de': segmentedFitDe, 'segmented-fit-en': segmentedFitEn, 'segmented-fit-es': segmentedFitEs,
+  'segmented-fit-fr': segmentedFitFr, 'segmented-fit-it': segmentedFitIt, 'segmented-fit-ja': segmentedFitJa, 'segmented-fit-pt': segmentedFitPt,
   'batch-denoise': batchDenoise,
   'edit-in-choice': editInChoice,
+  'edit-in-refresh': editInRefresh,
+  'import-backup': importBackup,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,
   'japanese-screens': japaneseScreens,
@@ -156,6 +180,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'tethering-preferences': tetheringPreferences,
   'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
+  statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
   'culling-panel': cullingPanel,
@@ -166,6 +191,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-leave': autoCullLeave,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
+  'culling-auto-advance': cullingAutoAdvance,
+  'culling-pair-format': cullingPairFormat,
   'edited-culling-preview': editedCullingPreview,
   'open-failure-recovery': openFailureRecovery,
   'photo-filter': photoFilter,
@@ -177,6 +204,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'new-photo-defaults': newPhotoDefaults,
   'jpeg-crop': jpegCrop,
   'compare-pan': comparePan,
+  'compare-zoom': compareZoom,
+  'compare-zoom-sizes': compareZoomSizes,
   'find-live': findLive,
   'find-no-clip': findNoClip,
   'find-sizes': findSizes,
@@ -197,6 +226,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'move-menu-items': moveMenuItems,
   'export-subfolders': exportSubfolders,
   'export-number-fields': exportNumberFields,
+  'export-preset-order': exportPresetOrder,
   'folder-menu': folderMenu,
   'remove-drive': removeDrive,
   'library-menu-rate': libraryMenuRate,
@@ -227,16 +257,18 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),
-  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-zoom-dims':cropZoomDims,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
+  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
   'native-reset':workflows.nativeReset,curves:workflows.curves,wheels:workflows.wheels,equalizer:workflows.equalizer,
   'saturation-curve':workflows.saturationCurve,
-  masks:workflows.masks,heal:workflows.heal,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
+  masks:workflows.masks,heal:workflows.heal,'heal-native-forms':workflows.healNativeForms,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
   'preferences-matrix':dialogs.preferencesMatrix,'slider-wheel':dialogs.sliderWheel,'export-options':dialogs.exportOptions,'export-destination':dialogs.exportDestination,
   filters:dialogs.filters,presets:dialogs.presets,shortcuts:dialogs.shortcuts,
   'clipping-mode': clippingMode,
   'before-hold': beforeHold,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
+  'straighten-drag': straightenDrag,
+  'straighten-right-click': straightenRightClick,
   'histogram-endpoints':regressions.histogramEndpoints,'preview-alignment':regressions.previewAlignment,
   'loupe-grid':regressions.loupeGrid,'mask-loupe':regressions.maskLoupe,'grain-hover':regressions.grainHover,'presets-hover-release':regressions.presetsHoverRelease,'detail-without-loupe':regressions.detailWithoutLoupe,'detail-fit-drag':regressions.detailFitDrag,'camera-body':regressions.cameraBody,
   'rejected-deletion':regressions.rejectedDeletion,'folder-race':regressions.folderRace,panorama,'immich-workflow':immichWorkflow,
@@ -270,6 +302,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'tonemapper-ldr': tonemapperLdr,
   'tonemapper-raw-guard': tonemapperRawGuard,
   'advanced-groups': advancedGroups,
+  'advanced-module-controls': advancedModuleControls,
+  'toneequal-diagnostics': toneequalDiagnostics,
   'advanced-search': advancedSearch,
   'advanced-hidden': advancedHidden,
   'advanced-sync': advancedSync,
@@ -277,10 +311,42 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'advanced-color-cards': advancedColorCards,
   'advanced-checker': advancedChecker,
   'advanced-curve-cards': advancedCurveCards,
+  'retouch-wavelet': retouchWavelet,
+  'retouch-shape-scales': retouchShapeScales,
   'advanced-raw-cards': advancedRawCards,
+  'profiled-denoise-profiles': profiledDenoiseProfiles,
+  'color-equalizer-pickers': colorEqualizerPickers,
+  'color-equalizer-masks': colorEqualizerMasks,
+  'color-balance-pickers': colorBalancePickers,
+  'color-balance-masks': colorBalanceMasks,
+  'level-area-pickers': levelAreaPickers,
+  'filmic-base-levels': filmicBaseLevels,
+  'agx-diagnostics': agxDiagnostics,
+  'exposure-area-mapping': exposureAreaMapping,
+  'wb-picker': wbPicker,
+  'color-harmonizer': colorHarmonizer,
+  'graduated-density': graduatedDensity,
+  'vignette': vignetteOverlay,
+  'splittoning': splitToning,
+  'colorize': colorizeCard,
+  'borders-pickers': bordersPickers,
+  'tonecurve-picker': tonecurvePicker,
+  'rgbcurve-pickers': rgbcurvePickers,
+  'watermark-picker': watermarkPicker,
+  'colorzones-controls': colorzonesControls,
+  'satcurvergb-controls': satcurvergbControls,
+  'colorchecker-pickers': colorcheckerPickers,
+  'colorcalibration-cat': colorcalibrationCat,
+  'colorcorrection-grid': colorcorrectionGrid,
+  'lowlight-curve': lowlightCurve,
+  'contrastntexture-previews': contrastntexturePreviews,
+  'colorbalance-controls': colorbalanceControls,
   'advanced-file-cards': advancedFileCards,
   'colorzones-curves': colorzonesCurves,
   'heal-fill': healFill,
+  'generative-remove': generativeRemove,
+  'generative-remove-raw': generativeRemoveRaw,
+  'generative-remove-virtual-copy': generativeRemoveVirtualCopy,
   'mask-range-hover': maskRangeHover,
   'heal-range-hover': healRangeHover,
   'heal-overlay': healOverlay,
@@ -288,6 +354,21 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'keyword-selection': keywordSelection,
   'find-missing': findMissing,
   'hsl-custom': hslCustom,
+  'edit-in-plugin-prefs': editInPluginPrefs,
+  'edit-in-plugin-add': editInPluginAdd,
+  'edit-in-program-choosers': editInProgramChoosers,
+  'library-index': libraryIndex,
+  'local-search-index': localSearchIndex,
+  'segmented-aria': segmentedAria,
+  'focus-rings': focusRings,
+  'hit-targets': hitTargets,
+  'keyboard-readout': keyboardReadout,
+  'curve-keyboard': curveKeyboard,
+  'modal-focus-trap': modalFocusTrap,
+  'tooltip-escape': tooltipEscape,
+  'thumbnail-backgrounds': thumbnailBackgrounds,
+  'preset-error-copy': presetErrorCopy,
+  'job-notices': jobNotices,
 };
 for(const [name,definition] of Object.entries(cases)) if(definition.kind)
   implementations[name] = t => ({range:rangeContract,choice:choiceContract,module:moduleOutput}[definition.kind])(t,definition);

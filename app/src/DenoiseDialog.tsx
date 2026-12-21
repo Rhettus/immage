@@ -12,6 +12,7 @@ import { commands } from "./commands";
 import { fetchThumb, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 import { settings } from "./settings";
+import { useDialogFocus } from "./useDialogFocus";
 
 const AMOUNT_KEY = "immage.denoiseAmount";
 function loadAmount(): number {
@@ -161,10 +162,11 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
     return { u: keep((e.clientX - r.left) / r.width, rw / 2), v: keep((e.clientY - r.top) / r.height, rh / 2) };
   };
 
+  const dialogRef = useDialogFocus(onClose);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal denoise">
-        <div className="modal-head"><h2>{t("dialogs.denoise.title")}</h2></div>
+      <div ref={dialogRef} className="modal denoise" role="dialog" aria-modal="true" aria-labelledby="denoise-title">
+        <div className="modal-head"><h2 id="denoise-title">{t("dialogs.denoise.title")}</h2></div>
         <div className="modal-body denoise-body">
           <div className="denoise-view" title={t("dialogs.denoise.holdToCompare")}
                onPointerDown={() => setHolding(true)} onPointerUp={() => setHolding(false)}

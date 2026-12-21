@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, PreviewQueue } from '../app/src/culling.ts';
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { letterOf } from '../app/src/cullKeys.ts';
+import { cullingKey, pickCullingTarget, fallbackPhoto, autoAdvanceStep, autoAdvanceTarget, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, parsePairFormat, preferredStackMember, PreviewQueue } from '../app/src/culling.ts';
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec.startsWith('./')) {
+      const url = new URL(spec + '.ts', ctx.parentURL);
+      if (existsSync(url)) return next(url.href, ctx);
+    }
+    return next(spec, ctx);
+  },
+});
+const { stepAllFrames } = await import('../app/src/cullLightbox.ts');
 
 test('keyword selection wins over hover, including filtered-out selections', () => {
   const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
@@ -47,7 +60,7 @@ function fixture(overrides = {}) {
   const calls = [];
   const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
   const env = { reviewing: false, compareOn: false, cv: null, subject: null, video: false, remotePhoto: false, writing: false, targets: [], photo: null, current: null, images, allImages: images,
-    selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, direction: {current:1},
+    selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, autoAdvanceStep, autoAdvanceTarget, stepAllFrames, autoAdvance: false, letterOf, reviewKey: () => null, reviewDecision: () => undefined, reviewedNext: () => calls.push(['reviewedNext']), direction: {current:1},
     zoomRef: {current:null}, zoomAnchor: {current:null},
     document: { querySelector: selector => selector.includes(':hover') ? {getAttribute: () => '3'} : null },
     setTargets: v => calls.push(['targets', v]), keywordGeneration: { current: 0 }, space: {current:false}, setSpaceHeld() {},
@@ -450,4 +463,118 @@ test('the lightbox falls back to the photo now at the same position, else the la
   assert.equal(fallbackPhoto(list, 1), 11);
   assert.equal(fallbackPhoto(list, 7), 12);
   assert.equal(fallbackPhoto([], 0), null);
+});
+
+test('auto advance picks the next photo in the last arrow direction, including across Compare strip', () => {
+  const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
+  const strip = [{imgid: 10}, {imgid: 11}];
+  const s = { on: true, repeat: false, remote: false, compare: false, images, strip, photo: 2, direction: 1 };
+  assert.equal(autoAdvanceTarget(s), 3);
+  assert.equal(autoAdvanceTarget({ ...s, direction: -1 }), 1);
+  // the end of the list: stay on the photo
+  assert.equal(autoAdvanceTarget({ ...s, photo: 3 }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: 1, direction: -1 }), null);
+  // off, a held key, a remote photo (nothing changed)
+  assert.equal(autoAdvanceTarget({ ...s, on: false }), null);
+  assert.equal(autoAdvanceTarget({ ...s, repeat: true }), null);
+  assert.equal(autoAdvanceTarget({ ...s, remote: true }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: null }), null);
+  assert.equal(autoAdvanceTarget({ ...s, photo: 9 }), null);
+  // Compare walks strip and signals reviewNext when going forward past the last frame
+  assert.deepEqual(autoAdvanceStep({ ...s, compare: true, photo: 10 }), { photo: 11, reviewNext: false });
+  assert.deepEqual(autoAdvanceStep({ ...s, compare: true, photo: 11 }), { photo: null, reviewNext: true });
+  assert.deepEqual(autoAdvanceStep({ ...s, compare: true, photo: 10, direction: -1 }), { photo: null, reviewNext: false });
+  assert.deepEqual(autoAdvanceStep({ ...s, photo: 3 }), { photo: null, reviewNext: false });
+  assert.deepEqual(autoAdvanceStep({ ...s, compare: true, on: false, photo: 11 }), { photo: null, reviewNext: false });
+});
+
+test('auto advance uses the list from before the change, so a photo filtered out by it does not double step', () => {
+  const before = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
+  const s = { on: true, repeat: false, remote: false, compare: false, images: before, photo: 2, direction: 1 };
+  // photo 2 leaves the filtered list after the change; the target is still 3, which stays in it
+  const after = before.filter((i) => i.imgid !== 2);
+  const to = autoAdvanceTarget(s);
+  assert.equal(to, 3);
+  // with the shown photo already 3, the fallback has nothing to do (the old index 1 is photo 3)
+  assert.equal(after.some((i) => i.imgid === to), true);
+  assert.equal(fallbackPhoto(after, after.indexOf(after.find((i) => i.imgid === to))), to);
+});
+
+test('actual handler: auto advance follows a rating, pick and label key, not a repeat or a click', () => {
+  const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
+  const { press, calls } = fixture({ autoAdvance: true, images, photo: 2, current: images[1] });
+  press('3'); press('p', {}, { code: 'KeyP' }); press('7');
+  assert.deepEqual(calls, [['meta', 2, { rating: 3, rejected: false }], ['photo', 3], ['pick', 2], ['photo', 3],
+    ['meta', 2, { labels: 2 }], ['photo', 3]]);
+  calls.length = 0;
+  press('3', {}, { repeat: true });
+  assert.deepEqual(calls.filter(c => c[0] === 'photo'), []);
+  const off = fixture({ autoAdvance: false, images, photo: 2, current: images[1] });
+  off.press('3');
+  assert.deepEqual(off.calls.filter(c => c[0] === 'photo'), []);
+});
+
+test('actual handler: auto advance after X writes the flag on the shown photo, or decides the review proposal', () => {
+  const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0, rejected: false }, { imgid: 3, labels: 0 }];
+  const plain = fixture({ autoAdvance: true, images, photo: 2, current: images[1] });
+  plain.press('x');
+  assert.deepEqual(plain.calls, [['meta', 2, { rejected: true }], ['photo', 3]]);
+  const d = { status: 'keep' };
+  const review = fixture({ autoAdvance: true, images, photo: 2, current: images[1], reviewing: true,
+    reviewDecision: () => d, decideCull: (x, s) => review.calls.push(['decide', x === d, s]) });
+  review.press('x');
+  assert.deepEqual(review.calls, [['decide', true, 'reject'], ['photo', 3]]);
+});
+
+test('actual handler: Compare arrows walk all frames in cv.strip and Auto advance moves to next set at end', () => {
+  const strip = [{ imgid: 10, labels: 0 }, { imgid: 11, labels: 0 }];
+  const d = { status: 'keep' };
+  const f = fixture({
+    reviewing: true, compareOn: true, autoAdvance: true,
+    cv: { strip, rejects: [strip[1]] },
+    photo: 10, subject: strip[0], current: strip[0],
+    reviewDecision: () => d,
+    decideCull: (x, s) => f.calls.push(['decide', x === d, s]),
+  });
+  f.press('ArrowRight');
+  assert.deepEqual(f.calls, [['photo', 11]]);
+  f.calls.length = 0;
+  f.env.photo = 11; f.env.subject = strip[1]; f.env.current = strip[1];
+  f.press('x');
+  assert.deepEqual(f.calls, [['decide', true, 'reject'], ['reviewedNext']]);
+});
+
+test('culling pair format: defaults to raw, parses persisted choice, and prioritizes jpeg/heif or raw with override', () => {
+  assert.equal(parsePairFormat(null), 'raw');
+  assert.equal(parsePairFormat(undefined), 'raw');
+  assert.equal(parsePairFormat('raw'), 'raw');
+  assert.equal(parsePairFormat('other'), 'raw');
+  assert.equal(parsePairFormat('jpeg'), 'jpeg');
+
+  const kindOf = (name) => {
+    if (/\.(jpe?g|jpe)$/i.test(name)) return 'JPEG';
+    if (/\.(heic|heif|hif)$/i.test(name)) return 'HEIF';
+    if (/\.(orf|dng|arw|cr2|nef|ori)$/i.test(name)) return 'RAW';
+    return 'OTHER';
+  };
+  const raw = { imgid: 1, filename: 'P100.ORF' };
+  const jpg = { imgid: 2, filename: 'P100.JPG' };
+  const heif = { imgid: 3, filename: 'P100.HEIC' };
+  const denoise = { imgid: 4, filename: 'P100_raw-denoise.dng' };
+  const ori = { imgid: 5, filename: 'P100.ORI' };
+
+  assert.equal(preferredStackMember([raw, jpg], 'raw', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, heif], 'jpeg', undefined, kindOf), heif);
+  assert.equal(preferredStackMember([raw, heif, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, denoise, jpg], 'raw', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw, denoise, jpg], 'jpeg', undefined, kindOf), jpg);
+  assert.equal(preferredStackMember([raw, ori], 'jpeg', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([raw], 'jpeg', undefined, kindOf), raw);
+  assert.equal(preferredStackMember([jpg], 'raw', undefined, kindOf), jpg);
+  // per-photo override wins over global preference until cleared
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', raw.imgid, kindOf), raw);
+  assert.equal(preferredStackMember([raw, jpg], 'raw', jpg.imgid, kindOf), jpg);
+  // unknown override falls back to global preference
+  assert.equal(preferredStackMember([raw, jpg], 'jpeg', 999, kindOf), jpg);
 });

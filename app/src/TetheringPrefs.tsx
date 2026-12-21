@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useCallback, useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands, type OmPairing, type OmUsbCamera } from "./commands";
 import { t } from "./i18n";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { SegmentedControl } from "./SegmentedControl";
 
 const emptyPairing = { address: "", name: "", guid: "" };
 const utf8 = new TextEncoder();
 const isWindows = navigator.userAgent.includes("Windows");
+// Windows reaches the camera's tether interface only through WinUSB; Zadig
+// binds it. The user guide's Windows USB section has the same steps.
+const ZADIG_URL = "https://zadig.akeo.ie/";
+const WINUSB_STEPS = [
+  "prefs.tethering.winusbStep1",
+  "prefs.tethering.winusbStep2",
+  "prefs.tethering.winusbStep3",
+  "prefs.tethering.winusbStep4",
+  "prefs.tethering.winusbStep5",
+];
 
 function usbErrorKey(error: unknown): string {
   const code = error instanceof Error ? error.message : String(error);
@@ -179,17 +191,28 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
         label={t("prefs.tethering.connection")}
         hint={t(transport === "usb" ? usbTetherHint : "prefs.tethering.wifiTetherHint")}
       >
-        <select
-          className="field"
-          aria-label={t("prefs.tethering.connection")}
+        <SegmentedControl
+          label={t("prefs.tethering.connection")}
           value={transport}
           disabled={camera.busy}
-          onChange={event => onTransport(event.target.value === "usb" ? "usb" : "wifi")}
-        >
-          <option value="wifi">{t("prefs.tethering.connectionWifi")}</option>
-          <option value="usb" disabled={usbTetheringSupported !== true}>{t("prefs.tethering.connectionUsb")}</option>
-        </select>
+          onChange={onTransport}
+          options={[
+            { value: "wifi", label: t("prefs.tethering.connectionWifi") },
+            { value: "usb", label: t("prefs.tethering.connectionUsb"), disabled: usbTetheringSupported !== true },
+          ]}
+        />
       </PrefRow>
+      {transport === "usb" && isWindows && usbTetheringSupported !== false && <>
+        <PrefRow id="WinUSB driver" label={t("prefs.tethering.winusb")} hint={t("prefs.tethering.winusbHint")}>
+          <button type="button" className="btn" onClick={() => void openUrl(ZADIG_URL)}>
+            {t("prefs.tethering.winusbDownload")}
+          </button>
+        </PrefRow>
+        <ol className="tethering-winusb-steps">
+          {WINUSB_STEPS.map(step => <li key={step}>{t(step)}</li>)}
+        </ol>
+        <p className="tethering-winusb-undo">{t("prefs.tethering.winusbUndo")}</p>
+      </>}
       {transport === "wifi" && <>
       {usbPairingSupported === false && (
         <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbUnsupportedHint")}>

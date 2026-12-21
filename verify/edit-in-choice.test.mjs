@@ -458,10 +458,10 @@ async function renderPreset(plugin) {
 }
 
 function segments(card, label) {
-  const group = [...card.matchAll(/role="group" aria-label="([^"]+)">(.*?)<\/div>/gu)].find(([, name]) => name === label);
+  const group = [...card.matchAll(/role="radiogroup" aria-label="([^"]+)"[^>]*>(.*?)<\/div>/gu)].find(([, name]) => name === label);
   assert.ok(group, label);
-  return [...group[2].matchAll(/aria-pressed="(true|false)">([^<]+)<\/button>/gu)]
-    .map(([, pressed, text]) => [text, pressed === "true"]);
+  return [...group[2].matchAll(/aria-checked="(true|false)"[^>]*>([^<]+)<\/button>/gu)]
+    .map(([, checked, text]) => [text, checked === "true"]);
 }
 
 function selectOptions(card, label) {

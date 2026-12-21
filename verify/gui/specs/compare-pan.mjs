@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-// The editor's Compare (C): both photos share one zoom and, by default, one pan. Shift + middle-drag (or Shift +
-// Space + drag) pans only the pane under the pointer; the offset it leaves is kept by later locked pans and reset by another candidate. Shift +
-// middle-drag never draws a straighten line (compareAlign.ts, CandPane.tsx, App.tsx onSpacePanDown).
+// The editor's Compare (C): both photos share one zoom and, by default, one pan. Middle-drag (or Shift +
+// Space + drag) pans only the pane under the pointer; the offset it leaves is kept by later locked pans and reset by another candidate.
+// Middle-drag never draws a straighten line (compareAlign.ts, CandPane.tsx, App.tsx onSpacePanDown).
 import assert from 'node:assert/strict';
 import { until, pause } from '../support/webdriver.mjs';
 import { Blocked } from '../support/scenario.mjs';
@@ -79,7 +79,7 @@ export async function comparePan(t) {
   t.measure({ name: 'locked-pan-B', ...m2 });
   near(m2.bx, 40, 8, 'B moved by the drag (x)'); near(m2.ax, m2.bx, 3, 'A moved with B (x)'); near(m2.ay, m2.by, 3, 'A moved with B (y)');
 
-  // Shift + Space + drag on B: only B moves. (Shift + middle-drag is the same pan; it is driven last, below:
+  // Shift + Space + drag on B: only B moves. (Middle-drag is the same pan; it is driven last, below:
   // WebKitWebDriver delivers the middle button's press but not its release, so the page keeps it held)
   await t.driver.keyDown(SHIFT);
   await t.driver.keyDown(SPACE);
@@ -127,18 +127,15 @@ export async function comparePan(t) {
   const again = await still('zoomed in from B', g => g.zoom === 'in' && g.b.width > out.b.width * 1.3);
   t.measure({ name: 'zoom-from-B', aGrew: again.a.width / out.a.width, bGrew: again.b.width / out.b.width });
   assert(again.a.width > out.a.width * 1.3, 'A grew when B was clicked');
-  // last, as its release never arrives: Shift + middle-drag on B moves only B and draws no straighten line
+  // last, as its release never arrives: middle-drag on B moves only B and draws no straighten line
   const h0 = await still('before the middle-button pan');
-  await t.driver.keyDown(SHIFT);
-  try {
-    await t.driver.middleHold(centerOf(again.pane), { x: centerOf(again.pane).x - 50, y: centerOf(again.pane).y - 20 });
-    await pause(400);
-    const held = await read();
-    const mh = moved(h0, held);
-    t.measure({ name: 'solo-pan-middle', ...mh, line: held.line });
-    await t.evidence('middle-hold');
-    assert(!held.line, 'no straighten line while Shift + middle is held');
-    near(mh.bx, -50, 8, 'B moved by the Shift + middle-drag (x)'); near(mh.ax, 0, 2, 'A stayed during the Shift + middle-drag (x)');
-  } finally { await t.driver.keyUp(SHIFT); }
+  await t.driver.middleHold(centerOf(again.pane), { x: centerOf(again.pane).x - 50, y: centerOf(again.pane).y - 20 });
+  await pause(400);
+  const held = await read();
+  const mh = moved(h0, held);
+  t.measure({ name: 'solo-pan-middle', ...mh, line: held.line });
+  await t.evidence('middle-hold');
+  assert(!held.line, 'no straighten line while middle is held');
+  near(mh.bx, -50, 8, 'B moved by the middle-drag (x)'); near(mh.ax, 0, 2, 'A stayed during the middle-drag (x)');
   await pause(100);
 }

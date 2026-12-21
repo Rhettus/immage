@@ -35,6 +35,7 @@ import { settings } from "./settings";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 
 // a preset's values but the photo's modules: the tone mapper, which presets
 // made when it was a slider may hold. a film simulation's tools go on the
@@ -58,7 +59,7 @@ export function WBTools({ values, asShot, picking, disabled, negative, onPick, o
   return (
     <div className="wb-tools">
       <button className={`tool${picking ? " on" : ""}`} disabled={disabled} onClick={onPick}
-              title={t("fields.wb.pickHint")}><PipetteIcon /></button>
+              data-wb-picker aria-pressed={picking} title={t("fields.wb.pickHint")}><PipetteIcon /></button>
       <span className="wb-label">{t("fields.wb.short")}</span>
       <select value={negative ? "Custom" : current} disabled={disabled}
               onChange={(e) => {
@@ -364,21 +365,33 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
         <div className="panel-body">
           {detailLoupe}
           {p.graph === "tonecurve" && (
-            <div className="segmented tabs">
-              <button className={pointMode ? "active" : ""} onClick={() => !pointMode && toPoints()}>{t("fields.panel.point")}</button>
-              <button className={!pointMode ? "active" : ""} onClick={() => pointMode && onChange(controlById.get("tc_mode")!, 0)}>
-                {t("fields.panel.parametric")}
-              </button>
-            </div>
+            <SegmentedControl
+              role="tablist"
+              className="tabs"
+              value={pointMode ? "point" : "parametric"}
+              onChange={(v) => {
+                if (v === "point" && !pointMode) toPoints();
+                else if (v === "parametric" && pointMode) onChange(controlById.get("tc_mode")!, 0);
+              }}
+              options={[
+                { value: "point", label: t("fields.panel.point"), ariaControls: "tonecurve-point" },
+                { value: "parametric", label: t("fields.panel.parametric"), ariaControls: "tonecurve-parametric" },
+              ]}
+            />
           )}
           {p.graph === "tonecurve" && !pointMode && <CurveGraph values={values} histogram={histogram} mark={curveMark} />}
           {pointMode && (
-            <div className="segmented small channels">
-              {(["rgb", "r", "g", "b"] as const).map((c) => (
-                <button key={c} className={`${c === curveChannel ? "active" : ""} ch-${c}`}
-                        onClick={() => setCurveChannel(c)}>{c.toUpperCase()}</button>
-              ))}
-            </div>
+            <SegmentedControl
+              size="small"
+              className="channels"
+              value={curveChannel}
+              onChange={(v) => setCurveChannel(v as any)}
+              options={(["rgb", "r", "g", "b"] as const).map((c) => ({
+                value: c,
+                label: c.toUpperCase(),
+                className: `ch-${c}`,
+              }))}
+            />
           )}
           {pointMode && (
             <PointCurve key={curveChannel} points={pointsOf(values, curveChannel)} disabled={disabled}
@@ -394,21 +407,33 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                            lum={(id) => <Slider {...controlProps(controlById.get(id)!)} />} />
           )}
           {p.tabs && (
-            <div className="segmented tabs">
-              {p.sections.map((s, i) => (
-                <button key={s.title} className={i === tab ? "active" : ""} onClick={() => setTab(i)}>
-                  {fieldText(s.title)}
-                </button>
-              ))}
-              {p.id === "hsl" && (
-                <button className={customTab ? "active" : ""} onClick={() => setTab(p.sections.length)}>
-                  {t("fields.customHsl.tab")}
-                  {(customHsl?.colors.length ?? 0) > 0 && (
-                    <span className="custom-hsl-badge">{customHsl!.colors.length}</span>
-                  )}
-                </button>
-              )}
-            </div>
+            <SegmentedControl
+              role="tablist"
+              className="tabs"
+              value={customTab ? p.sections.length : tab}
+              onChange={(v) => {
+                const idx = Number(v);
+                if (idx === p.sections.length) setTab(p.sections.length);
+                else setTab(idx);
+              }}
+              options={[
+                ...p.sections.map((s, i) => ({
+                  value: i,
+                  label: fieldText(s.title),
+                })),
+                ...(p.id === "hsl" ? [{
+                  value: p.sections.length,
+                  label: (
+                    <>
+                      {t("fields.customHsl.tab")}
+                      {(customHsl?.colors.length ?? 0) > 0 && (
+                        <span className="custom-hsl-badge">{customHsl!.colors.length}</span>
+                      )}
+                    </>
+                  ),
+                }] : []),
+              ]}
+            />
           )}
           {customTab && customHsl && (
             <section>

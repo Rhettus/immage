@@ -34,6 +34,40 @@ node verify/gui/run.mjs --config verify/gui/local.json --case exposure
 node verify/gui/run.mjs --config verify/gui/local.json --case masks,panel-scroll
 ```
 
+Run `--case color-balance-pickers` with a color photo to check the luminance
+graph, white and gray picks, and a hue/chroma pick with undo. Run
+`--case color-balance-masks` for the three checkerboard mask previews and
+checker size.
+
+Run `--case color-equalizer-pickers` with a fixture that has visible color
+near its center. The case picks White level from the photo, undoes the edit,
+and checks that a hue sample appears on the Color equalizer graph.
+Run `--case color-equalizer-masks` to check guided-filter previews on the
+three color tabs, including switching modes and closing the preview.
+
+Run `--case exposure-area-mapping` to check area correction, undo, measurement
+and the automatic exposure readout on a RAW fixture.
+
+Run `--case wb-picker` with a color JPEG, then again with `--fixture negative`
+for Negative WB. Both branches check repeated picks, the approximate live
+Kelvin readout, fallback and pipette cursors, Undo/redo, and button, W, Escape,
+viewer-margin and outside-tool dismissal. The compositor follower also has a
+full hover-path assertion with unchanged photo pixels. Both branches passed at
+HEAD 2e68bb78 in runs 2026-12-19T07-50-22.392Z_2e68bb78_d583edfd and
+2026-12-19T07-53-23.464Z_2e68bb78_c6418ef4. Right-click is not driven because
+WebKitWebDriver disturbs subsequent pointer input; native cursor appearance and
+compositor trails remain manual checks.
+
+Run `--case filmic-base-levels` with a fresh color RAW to exercise the Base
+curve, Filmic RGB graph views, nonoverlapping range labels, scene pickers and
+reconstruction mask, and RGB levels pickers and Auto levels.
+
+Run `--case agx-diagnostics` with a RAW fixture to check graph refresh,
+Read exposure, all three primaries configurations, Set from above and undo.
+Run `--case profiled-denoise-profiles` with a RAW from a camera that has
+measured noise profiles. It checks the camera profile menu, selecting a
+measured profile, undo/redo and returning to the automatic profile.
+
 The `ai-mask-paste` case needs an installed
 `build/ai-models/mask-object-sam21-small/` model. The runner copies it into the
 isolated test profile before launch; it exercises real Select Object inference,
@@ -41,14 +75,140 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `generative-remove`, `generative-remove-raw` and
+`generative-remove-virtual-copy` cases cover the Heal **Generative remove**
+spike in separate solo launches. The split keeps earlier brush/SAM inferences
+from accumulating in one engine process and tripping the memory guards.
+
+Final validation of the accumulated multi-object selection, explicit Remove
+and per-tile RAW surround-exposure revision used app SHA-256
+`6892247827df02012dc452903e7205fa05806b4738bbcdbef4994aab5a092bd4`, normal
+engine SHA-256 `42296ec3fbd90b0f3af65d53a34f270f095c10de2131723ed2991e143a48b697`
+and deployed engine SHA-256
+`76ea7bc36a093b40a3930131f9c1d20a7f195e2ba5b453c447b7c5dac7bcae04` on Linux
+ARM64 with system WebKitGTK 2.54.2. These solo runs passed startup and their
+selected case, with zero runner errors or CSP violations and unchanged fixtures:
+
+- `generative-remove`: run
+  `2026-12-20T21-27-48.797Z_16f9aec0_cbc193dc`; counted AI selection, real
+  1788×1005 brush/AI previews, Hide/restore with an identical mask,
+  invalidation and stale-reply protection passed. JPEG Apply reused the exact
+  1,798,728-cell retained mask, preserved the source bytes/sidecar and six
+  History rows, and the opened derivative accepted a real Exposure edit.
+- `generative-remove-raw`: formal run
+  `2026-12-20T21-25-37.365Z_16f9aec0_5e09ee66`; two detector requests produced
+  one combined 1657×1245 mask and one exact-mask Apply/DNG. Both whole-bird
+  regions passed. Preview fill/surround RGB differences were at most 3.40 and
+  reopened-final-DNG interior/local-ring differences at most 2.04 levels per
+  channel, below the strict 12. The derivative opened automatically and the
+  source RAW stayed byte-identical. Temporary single-bird control run
+  `2026-12-20T21-24-08.968Z_16f9aec0_0c9ba210` also passed with unchanged
+  assertions and identical pre-fix control preview RGB; the restored spec
+  SHA-256 was verified as
+  `07193ed35f9e8658345fe3a54ef0fa5524d10f745fe4db6dc9bb8e3a8c8158ed`.
+- `generative-remove-virtual-copy`: run
+  `2026-12-20T21-32-21.196Z_16f9aec0_724eded7`; source imgid 1 and copy imgid 3
+  shared one path, completed and in-flight previews and pending selections
+  stayed isolated, stale replies appeared on neither photo, and a real Exposure
+  edit changed the copy. This case makes no Apply claim; Apply is covered by
+  `generative-remove` and `generative-remove-raw`.
+
+The earlier `ai-models-page` run
+`2026-12-20T17-34-33.104Z_33aceb54_ecdb65a0` and earlier GUI/deep-driver passes
+are historical and do not validate these final binaries. External
+`darktable-cli` rendering was not available, so that compatibility check
+remains unrun.
+
+The JPEG cases require the exact `app/sample/stairs-to-mountain.jpg` fixture.
+The RAW case requires the exact calibrated `PC160631.ORF` (SHA-256
+`5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d`) and a
+RAW-configured `local.json`; the revised case covers two birds at normalized
+0.894, 0.397 and 0.824, 0.471, one combined preview and one GUI Apply producing
+exactly one DNG. Other RAWs and brush removal are not covered. The runner stages
+`build/ai-models/lama/`, `build/ai-models/mask-object-sam21-small/` and
+`build/_deps/onnxruntime/lib/libonnxruntime.so` into the isolated profile unless
+`DT_ORT_LIBRARY` explicitly selects another runtime. Missing models or runtime
+block the run rather than skipping AI assertions. The JPEG Apply case also
+stages pristine `generative-remove-stale.jpg` for its photo-switch check.
+
+The initial panel must contain no instruction paragraph. The shared Masks
+object-selection and brush icons must appear beside their visible labels, with
+decorative SVG accessibility state and the label positioned next to the icon.
+Real pointer hovers over **AI object** and **Remove selected spots** must expose distinct nonempty
+button titles: each explains its own workflow and explicitly says that the
+preview is not saved or that the photo and saved edits are unchanged.
+
+The case uses real pointer input to paint/select a normal Heal spot and choose
+**Remove selected spots**. It requires the actual `.lama-remove-preview` canvas
+to be opaque, nonblank and meaningfully different from the ordinary sharp
+canvas, then checks **Hide preview**. Across preview, hide and invalidation it
+requires the ordinary final render, spot/list geometry, History, engine edit
+requests and saved XMP to remain unchanged. A second LaMa request is
+interrupted by switching to the staged photo; its release is observed and the
+stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
+the bundled photo's foreground stone, requires a counted pending outline and no
+LaMa request, then chooses **Remove selected object** and verifies real
+SAM+LaMa preview pixels. **Hide preview** must retain the pending outline and
+enable **Remove selected object** to recreate the preview without another
+detection. It then changes spot selection to invalidate that preview and clear
+the pending outline without creating a mask or retouch edit, before disarming
+**AI object**. Full-window and preview-canvas
+screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
+
+The calibrated RAW case clicks two isolated birds through the real object
+picker. Each detection must increase the pending count without sending
+`lama_remove`. **Remove selected objects (2)** then sends exactly one combined
+request; region-specific mask and pixel checks cover both birds. One **Apply
+removal** must reuse that exact raster, report success and create exactly one
+`PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.
+The derivative must open automatically, clear the temporary preview, and pass
+nonblank interior-versus-local-ring RGB checks within the same strict 12-level
+limit at both birds in its final render.
+
+The separate `generative-remove-virtual-copy` case independently paints and
+selects a normal Heal spot, proves that it changes the render, and waits for its
+saved XMP before starting the virtual-copy checks. It completes a brush preview,
+uses the real **Photo > Create Virtual Copy** action, and requires the same path
+with different real imgids. It checks completed-preview isolation in both
+directions, applies a different real Exposure edit to the copy, and checks
+busy/armed/reset and stale-reply behavior during SAM detection, the explicit
+Remove action and in-flight LaMa AI. A fresh
+initial engine open may use `imgid=-1`; the exact copied path comes from that
+open request while the active filmstrip thumb supplies the real source imgid.
+
+For a reproduction on a newly authorized build, recheck disk/RAM/swap and use
+the authorized empty floating workspace-9 wrapper. The normal memory admission
+and runtime guards still apply; any directed disk-space approval does not lower
+them. Launch only after that authorization and a build-ready announcement:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove
+```
+
+Run the virtual-copy case separately, never in the same launch:
+
+```sh
+DT_ORT_LIBRARY="$PWD/build/_deps/onnxruntime/lib/libonnxruntime.so" \
+  python3 /home/siftu/Documents/Git/immage/build/gui-tools/run-case-authorized.py generative-remove-virtual-copy
+```
+
 The `pixel-mask-select`, `pixel-mask-subtract`, `pixel-mask-persist` (suite
 `pixel-masks`) and `pixel-mask-darktable` cases use the same model for AI masks
-stored as pixels. `--fixture fur` is a synthetic body with fine strands for the
-soft-edge check. For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
+stored as pixels. `pixel-mask-select` passed on the final R5 binary in solo run
+`2026-12-20T09-19-46.890Z_c4676f48_d47d0a65`: real initial and refined
+`ai_object` requests used `pixels: true`, the overlay centre/corner alpha was
+`[140,0]`, mask-anchored Exposure reached 1.0 at 100% opacity, a second object
+was added, and the preserved XMP/`.dtdata` contains both objects and two
+pixel-mask PNGs. The report has no errors, CSP violations, fixture change or
+resource stop. The separate `pixel-mask-persist` case was not executed;
+`pixel-mask-subtract` and `pixel-mask-darktable` also remain not yet run live.
+`--fixture fur` is a synthetic body with fine strands for the soft-edge check.
+For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
 beside a copy of the launch photo (`darktable-object.<ext>`) with
 `verify/gui/support/pixel-object-fixture.py` (an object without an Immage
-recipe, as darktable's own tool leaves it). All four are written but not yet
-run live; the engine half is `verify/pixel-masks.py`.
+recipe, as darktable's own tool leaves it). The engine half is
+`verify/pixel-masks.py`.
 
 The `batch-denoise` case uses a configured Bayer RAW and the installed model in
 `build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
@@ -133,8 +293,11 @@ none has been run live yet (`liveValidated: false`).
   tile columns (and a look tile if there is one) and checks the menu lies inside
   the panel and window. It creates "GUI Menu n" presets when the panel has fewer
   than four user presets, and deletes them at the end.
-- `ai-models-page`: checks the Faces, Select Subject and Eye state cards in
-  Preferences > General > AI models, opens the Faces card's Download (or Remove)
+- `ai-models-page`: checks the Faces, Select Subject, Generative removal and Eye
+  state cards in Preferences > General > AI models, including wrapped
+  title/license/size/status layout without overlap, clipping or overflow. It
+  checks Heal's Set up shortcut only for a missing LaMa model and its direct
+  navigation to the model card, opens the Faces card's Download (or Remove)
   dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
@@ -297,9 +460,10 @@ selected photos, reads them back one photo at a time, and edits and clears one
 photo's Lens (copies `bm-1` to `bm-3`). `collections-menu` drives the saved
 filter right-click menu: Rename, Update from current Find, Move up and down,
 Delete with its confirmation, and the hover-only delete cross.
-`crop-rating-keys` enters Crop, returns to the grid and presses 1 to 5 and 0 on
-a selected photo (copies `cr-1` and `cr-2`). They right-click, so they keep to
-the usual caveat that later drags in the same launch may lose their press.
+`crop-rating-keys` checks grid ratings after leaving Crop, arrows after
+double-clicking a middle photo, and editor ratings with Crop active or the
+photo filtered out. It uses copies `cr-1` to `cr-3`.
+Right-click cases may affect later drags in the same launch.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
 counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether
@@ -520,8 +684,9 @@ node verify/gui/inventory.mjs --check
 node verify/gui/run.mjs --list
 ```
 
-These commands do not launch or interact with a GUI. After obtaining the approval
-required by `AGENTS.local.md`, a single run may select:
+These commands do not launch or interact with a GUI. Following the
+authorization rules in `AGENTS.local.md` (authorized for the directed
+commit/change; explicit approval otherwise), a single run may select:
 
 ```sh
 node verify/gui/run.mjs --config verify/gui/local.json --suite regressions
@@ -529,8 +694,8 @@ node verify/gui/run.mjs --config verify/gui/local.json --suite controls
 node verify/gui/run.mjs --config verify/gui/local.json --case module-options
 ```
 
-Each command is a separate GUI run requiring its own approval. New cases are
-implemented but await live validation. Build the production app again before
+New cases are implemented and require a passing live run before being marked
+validated. Build the production app again before
 running: `data-panel-id` and `data-control-id` are read-only observation attributes
 on manifest panels and range widgets. They never bypass UI interactions.
 The range walker visits mounted sliders in available panels, records disabled
@@ -576,8 +741,8 @@ and engine log as incomplete evidence. It is not a suite pass. Investigating
 runtime memory growth and adding per-process monitoring remain follow-ups.
 Do not stop unrelated apps, drop caches or change swap automatically to qualify.
 Check resources before workspace preparation where practical; every actual GUI
-run still requires approval, an empty workspace and restoration afterward per
-local instructions.
+run still requires authorization per `AGENTS.local.md`, an empty workspace and
+restoration afterward per local instructions.
 
 The read-only check can be exercised without launching any GUI:
 
@@ -596,7 +761,7 @@ prerequisites. Run `startup-restore`, `dng-thumbnail`,
 remaining cases by compatible fixtures and profile setup.
 
 ```sh
-# GUI commands: obtain fresh approval for each command first.
+# GUI commands: follow AGENTS.local.md authorization and workspace rules.
 node verify/gui/run.mjs --config verify/gui/local.json --case crop-portrait --fixture portrait
 node verify/gui/run.mjs --config verify/gui/local.json --case histogram-endpoints --fixture endpoints
 node verify/gui/run.mjs --config verify/gui/local.json --case negative --fixture negative
@@ -686,7 +851,7 @@ spread across the sorted list, without sidecars into its own fixture folder as
 Without the key or the files the case is blocked.
 
 ```sh
-# GUI command: obtain fresh approval first.
+# GUI command: follow AGENTS.local.md authorization and workspace rules.
 node verify/gui/run.mjs --config verify/gui/local.json --case negative-roll
 ```
 
@@ -918,7 +1083,7 @@ The generic case has approved Linux ARM64 VM passes at DPR 1 and 2, and both
 fractional draft variants passed at 125%:
 
 ```sh
-# Obtain fresh approval for each GUI run first.
+# Follow AGENTS.local.md authorization and workspace rules for each GUI run.
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark-screen
 node verify/gui/run.mjs --config verify/gui/local.json --case gui-benchmark-whole
@@ -1007,8 +1172,8 @@ photos into the fixture folder for the merge segment; `DEMO_SEGMENTS` retakes
 only the named segments (`layout`, `focus`, `sliders`, `masks`, `equalizer`,
 `merge`, `presets`, `film`, `zones`, `print`). Output goes to the ignored
 `verify/results/gui/demo/`. The Film segment needs the spektrafilm data pack and
-Print needs no profile for the tour. Like every GUI run, it needs approval and
-the workspace and memory preparation above.
+Print needs no profile for the tour. Like every GUI run, it follows the
+authorization, workspace, and memory preparation rules above.
 
 ## AgX preset import
 
@@ -1071,8 +1236,15 @@ another case in the same launch is an ordering effect, so rerun it alone:
   `fixture` for `control-detail-*`, `control-lens-hp_enable`, `crop-auto-straighten`,
   `lens-pick` and `lens-profile`; the hot-pixel DNG for `control-lens-hp_strength`
   and `control-lens-hp_threshold`.
-- Each launch writes about 8 MB per case; clear `fixtures/` and `profile/cache`
-  of finished runs when disk is short.
+- 0.52.0 cases that must run alone (after startup): `edit-in-refresh`,
+  `edit-in-plugin-prefs`, `edit-in-plugin-add`, `edit-in-program-choosers`,
+  `library-index`, `local-search-index`, `thumbnail-backgrounds`,
+  `preset-error-copy`, `job-notices`, `heal-native-forms` and `export-dng` —
+  each seeds profile state, its own fixtures or time-dependent notices that
+  other cases would disturb.
+- Each launch writes about 8 MB per case; after confirming no test process is
+  alive, clear finished runs' `fixtures/`, `profile/` and `home/` when disk is
+  short. Keep reports, logs, events and screenshots.
 
 ## 0.51.0 additions to existing cases
 
@@ -1093,3 +1265,161 @@ All of these passed live on Linux on 2026-12-14 (77ace8d3).
   killed again through the runner's `killEngine`; the photo must reopen with the
   mask listed, its Exposure kept, the canvas rendered with the masked edit, and no
   error status.
+
+## 0.52.0 coverage integration
+
+Run them with `node verify/gui/run.mjs --config verify/gui/local.json --case
+<name>` (each alone case after `startup` only). `liveValidated` and the
+verification text in `suites.mjs` record only retained passes; see `COVERAGE.md`
+for current status and the retained 2026-12-19 app-side failures. The following
+focused cases have passed: `edit-in-plugin-add`
+(2026-12-19T05-22-35.111Z_70ec8fa1_881250ad), `local-search-index`
+(2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7), `preset-error-copy`
+(2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0), and `job-notices`
+(2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1). These focused passes are not a
+full-matrix result.
+
+### Edit In programs (specs/edit-in-plugin-prefs.mjs, specs/edit-in-program-choosers.mjs, specs/edit-in-refresh.mjs, specs/edit-in-choice.mjs)
+
+- `--case edit-in-plugin-prefs` runs alone with an isolated HOME and profile:
+  the case seeds the isolated profile's `plugins.json` between restarts and
+  writes launch-recorder scripts into its own fixture folder, so any fixture
+  works and application discovery never scans the real HOME. It covers the recognized
+  PhotoCraft, Macro Studio and DxO PureRAW cards, defaults and offered modes,
+  Reset to preset, the four custom strategies, chooser previews, persistence
+  and removal. Native application/result folder choosers and real external
+  editors are not driven; the Helicon preset card is unavailable on Linux.
+- `--case edit-in-plugin-add` runs alone with an isolated HOME: the runner
+  creates `<run>/home` and launches the app with `HOME` pointed at it (next to
+  the XDG overrides), and the case fills `.local/bin` and `.local/share/applications`
+  with a recognized `photocraft` executable and `.desktop` recorder candidates.
+  Linux discovery only; without the isolated HOME the case reports Blocked.
+  Passed in run 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad.
+- `--case edit-in-program-choosers` runs alone: the runner calls
+  `programChooserFixtures` (exported from the spec), which copies three
+  distinct corpus RAWs plus a layered TIFF, writes four launch recorders and
+  seeds eight programs in `plugins.json`; the case throws Blocked naming
+  anything missing. An optional >268 MP photo copied as `huge.tif` enables the
+  large-render confirmation section. Recorders stand in for real external
+  editors; successful external rendering/return is not claimed.
+- `--case edit-in-refresh` runs alone with the same layered-TIFF launcher
+  fixtures as `edit-in-choice` (the runner now also makes `alias.tif`, a
+  symlink, and `hardlink.tif`) and requires ImageMagick (`magick`) to build the
+  atomically replaced result TIFF.
+- `--case edit-in-choice` (expanded) uses those symlink/hardlink/read-only
+  fixtures for the shared, symlinked, hardlinked and read-only TIFF refusals.
+- `--case import-backup` (specs/import-backup.mjs) is toggle/select smoke
+  coverage of Import > Destination > Also copy to a backup folder with any
+  fixture: the native folder chooser, the actual backup copy and the canImport
+  `backupRoot` term are not asserted (manual or headless).
+
+### Library Index and Find over the index (specs/library-index.mjs, specs/local-search.mjs)
+
+- `--case library-index` runs alone on a fresh catalog: the runner calls
+  `libraryIndexFixtures`, which makes disposable small folders and 100,000 hard
+  links in a second seeded root, and seeds `immage.library` with the fixture
+  folders. Local indexing only; the Immich-mapping drive-away variant
+  (`library-index-away`) is excluded from this integration and is not seeded.
+- `--case local-search-index` runs alone with a JPEG fixture: the runner calls
+  `libraryIndexSearchFixtures`, which makes the never-opened `index-only/`
+  subfolder with one good copy and two corrupt-header copies judged by their
+  valid XMP sidecars; the case adds the folder to the index through the Folders
+  row UI itself. The Immich merge half of fe8202b0 is excluded. Passed in run
+  2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7.
+
+### Statistics (specs/statistics.mjs)
+
+`--case statistics` with any JPEG: the runner calls `statisticsFixtures`, which
+makes 12 varied-EXIF photos (requires `exiftool`) and 36 filler copies. Covers
+the right-hand Library header button, chart rendering, maker cross-filtering,
+Open N in grid, Back to Statistics, Done/Escape and the results-bar close
+button, previous-folder restoration, and on-demand top-image thumbnails. The
+Accelerator thumbnail path needs the morfphoto-mirror fake-server pattern and
+is not covered.
+
+### UI interaction cases (specs/ui-interactions.mjs)
+
+Any fixture unless noted; Linux WebKitGTK only.
+
+- `--case segmented-aria` (a8156d6f): SegmentedControl tablist/radiogroup
+  roles, selected/checked states, aria-controls, roving tabindex and real
+  arrow-key navigation in Tone Curve and Preferences.
+- `--case focus-rings` (8c812b9c): the unified `:focus-visible` ring, computed
+  2px outline and theme focus color inside the Preferences focus trap.
+- `--case hit-targets` (8c812b9c): at least 24px computed hit areas and
+  hit-testing throughout their computed shapes for the histogram clipping,
+  module switch, Preferences help and Advanced card reset/menu icons, plus
+  visible text-rectangle overlap checks through `support/formatting.mjs`.
+  Passed at HEAD 2e68bb78 in run
+  2026-12-19T07-44-24.640Z_2e68bb78_4f4d5e54. Rounded outside-shape samples and
+  clipped Highlights/Advanced labels are recorded separately.
+- `--case keyboard-readout` and `--case curve-keyboard` (c7ff144b): slider
+  readout Enter/Space typed entry, rendered Exposure change, Delete/Backspace
+  reset and Escape cancellation; point-curve focusable points, aria-valuetext,
+  arrow and Shift+arrow movement, Delete removal and reset.
+- `--case modal-focus-trap` (609e8740) and `--case tooltip-escape` (59eaee72):
+  shared modal ARIA, initial focus, Tab trap, Escape close and focus
+  restoration; tooltip-first Escape leaves Preferences open, a second Escape
+  closes it.
+- `--case thumbnail-backgrounds` (4e27afe5) runs alone (the runner makes three
+  `thumb-bg-*` copies): distinct computed unselected/selected/active
+  backgrounds and the selected inset ring.
+- `--case preset-error-copy` (65a89a14) runs alone: the case makes the isolated
+  runtime directory read-only to drive a real save failure and restores it in
+  `finally`; it asserts the clarified "Could not save or load presets" status.
+  Passed in run 2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0 with `Permission
+  denied (os error 13)`. The earlier malformed-load fixture was blocked because
+  its notice expired during startup and is not claimed as passed.
+- `--case job-notices` (b64120e5) runs alone: the runner seeds an isolated
+  export destination; a real completed export must produce a role=status
+  notice with no OK button that fades on the real timer and is removed after
+  the 400 ms fade, and the exported file is verified. Passed in run
+  2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1.
+
+### Advanced card cases (specs/lab-cards.mjs)
+
+`--case colorcalibration-cat` and `--case lowlight-curve` (ef0fe43a) need a
+color fixture and require no card-text overlap or clipping through
+`support/formatting.mjs`. CAT passed at HEAD 2e68bb78 in run
+2026-12-19T08-03-47.183Z_2e68bb78_a91b5071 with chroma 300 and
+`overlaps: []` / `clipped: []` in both formatting states. Lowlight passed in run
+2026-12-19T07-06-05.236Z_2e68bb78_da5dc933 with initial radius 1/6 and the same
+empty formatting results. `--case colorcorrection-grid` checks grid editing and
+rendering rather than tab formatting; it passed in run
+2026-12-19T08-07-04.609Z_2e68bb78_19cecd2a. Clipped Highlights/Advanced labels
+in other panels remain recorded separately.
+
+### Export format probe (support/export-formats-probe.py)
+
+`--case export-dng` runs alone and compares the visible formats/depths with the
+exact engine `export_formats` reply. The runner starts an isolated headless
+engine through `verify/gui/support/export-formats-probe.py` (bounded requests,
+no GUI, no user photo). Two launches cover the distinct saved-settings
+branches:
+
+```sh
+node verify/gui/run.mjs --config verify/gui/local.json --case export-dng --export-fallback format
+node verify/gui/run.mjs --config verify/gui/local.json --case export-dng --export-fallback depth
+```
+
+The first proves an unavailable saved **format** falls back to JPEG; the second
+proves an unavailable saved **depth** keeps its format and selects the first
+offered depth. Saved settings are not rewritten. If the engine reply proves no
+candidate for the explicitly requested branch, the run is Blocked rather than
+claimed as passed. Settings only; no export is written.
+
+### Heal native forms (specs/workflows.mjs)
+
+`--case heal-native-forms --fixture retouch-native` runs alone. The runner
+calls `verify/gui/support/retouch-native-fixture.py`, which generates a
+1200×800 TIFF beside a darktable-native XMP with imported circle, brush,
+ellipse and path Retouch forms. The generator headlessly verifies all four
+forms, projection, write preservation and non-vacuous render regions before the
+GUI case checks that Basic edits preserve the native sidecar forms. Fixture and
+runner integration are complete; the GUI run is still pending and not passed.
+
+### Scope exclusions
+
+Tethering and Immich integrations are excluded from this integration, and
+`library-index-away` (the Immich-mapping drive-away variant of the Library
+Index case) is not in scope.

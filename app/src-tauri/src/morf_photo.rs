@@ -1356,6 +1356,7 @@ impl Config {
                     subject: "original".into(),
                     score: hit.score,
                     image,
+                    index_only: false,
                 });
             }
         }

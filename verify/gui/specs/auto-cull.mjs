@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Auto Cull in the Culling card: the Blur and Duplicate detection sections, the blocked Very accurate option,
 // a blur run, the culling lightbox's Compare view with the review keys, Reset, and a duplicate run.
+//
+// 47826e4b (Compare 1-6 panes with a full-screen toggle): step h drives the Splits slider through 3, 4, 5
+// and 6 and asserts the pane geometry and per-pane decisions the fixture set permits, then drives the
+// lightbox's full-screen toggle on and off. A set shows its best frame plus up to splits-1 other frames
+// (cullLightbox.ts compareView), so a set of M members shows min(splits, M) panes; the runner copies
+// SHARP plus the auto-cull-only WIDE copies make six identical sharp copies,
+// so this case exercises genuine 3/4/5/6-pane layouts. The sibling cases keep
+// the original three-copy SHARP fixture; they import SHARP/SOFT from here.
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, inspect, reveal } from '../support/controls.mjs';
+import { click, inspect, reveal, tabTo, assertSegmented } from '../support/controls.mjs';
 import { revealCulling } from './culling-panel.mjs';
 
 export const SHARP = [1, 2, 3].map(n => `cull-sharp-0${n}`);
+export const WIDE = [4, 5, 6].map(n => `cull-sharp-0${n}`);
 export const SOFT = [1, 2].map(n => `cull-soft-0${n}`);
 export const NEXT = [1, 2].map(n => `cull-next-0${n}`);
-const CTRL = '', ENTER = '', ESC = '', HOME = '', DOWN = '';
+const CTRL = '', ENTER = '', ESC = '', HOME = '', RIGHT = '', DOWN = '';
+const LEFT = '\uE012'; // WebDriver ArrowLeft, as an escape beside the literal codes above
 const RUN_MS = 180000;
 
 // 77963e38, 526edd36: the decision buttons of Culling Preview (Single's bottom bar and each Compare pane) use
@@ -207,17 +217,92 @@ export async function closeLightbox(t, label) {
   await t.driver.keys(ESC);
   await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), `${label}: Escape closes the lightbox`);
 }
+export async function setSplits(t, n) {
+  const sel = '.culling-backdrop .lbc-splits input[type="range"]';
+  await reveal(t, sel);
+  await tabTo(t, sel);
+  // Step from the current value with the arrow keys, one press at a time. Home would cross 1, where the
+  // lightbox leaves Compare and the slider remounts in the Single toolbar (GridCulling.tsx renders
+  // lightboxActions in .culling-toolbar when !compareOn), dropping keyboard focus mid-sequence and
+  // stranding the remaining presses on the page.
+  const read = () => t.driver.observe(s => {
+    const el = document.querySelector(s);
+    return el ? Number(el.value) : NaN;
+  }, sel);
+  let value = await read();
+  assert(Number.isInteger(value) && value >= 1 && value <= 6, `the Splits slider reads ${value}`);
+  for (let guard = 0; value !== n && guard < 6; guard++) {
+    const step = n > value ? 1 : -1;
+    await t.driver.keys(step > 0 ? RIGHT : LEFT);
+    value += step;
+    await until(async () => (await read()) === value, `Splits slider steps to ${value}`, 10000);
+  }
+  assert.equal(value, n, `Splits slider set to ${n}`);
+}
 async function showCompare(t, label) {
-  const active = await t.driver.observe(() => document.querySelector('.lbc-switch button:last-child')?.getAttribute('aria-pressed'));
-  assert(active !== null, `${label}: the lightbox has a Single/Compare switch`);
-  // nothing in this case chooses Single, so Compare is what a review opens with
-  assert.equal(active, 'true', `${label}: the lightbox opens in Compare`);
+  const splits = await t.driver.observe(() => document.querySelector('.lbc-splits input[type="range"]')?.value ?? null);
+  assert(splits !== null, `${label}: the lightbox has a Splits slider`);
+  // nothing in this case chooses Single (1), so Compare (2) is what a review opens with
+  assert.equal(splits, '2', `${label}: the lightbox opens in Compare`);
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), `${label}: Compare shows two panes`);
 }
 const panesLoaded = (t, label) => until(async () => {
   const a = await t.driver.observe(pane, 0), b = await t.driver.observe(pane, 1);
   return a?.loaded && b?.loaded && [a, b];
 }, `${label}: both Compare panes have drawn their photo`, 60000);
+
+// 47826e4b: read-only state of the Compare panes grid and the Splits slider (cullLightbox.ts compareGrid:
+// 1-3 panes in one row of n columns, 4 in 2x2, 5-6 in 3x2; styles.css .lbc-panes lays the panes out on
+// repeat(var(--lbc-cols), minmax(0, 1fr)) tracks with an 8px gap)
+const gridOf = n => (n <= 3 ? [n, 1] : n === 4 ? [2, 2] : [3, 2]);
+const PANE_GAP = 8;
+const compareState = () => {
+  const box = document.querySelector('.culling-backdrop .lbc-panes');
+  if (!box) return null;
+  const br = box.getBoundingClientRect(), cs = getComputedStyle(box);
+  const tracks = s => (s || '').trim().split(/\s+/).filter(Boolean).length;
+  const slider = document.querySelector('.culling-backdrop .lbc-splits input[type="range"]');
+  const panes = [...box.querySelectorAll('.lbc-pane')].map(p => {
+    const r = p.getBoundingClientRect();
+    const cv = p.querySelector('.lbc-view canvas');
+    let ink = 0;
+    if (cv && cv.width > 1 && cv.height > 1) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (let k = 3; k < d.length; k += 4 * 97) if (d[k] > 0) ink++;
+    }
+    // 526edd36: a pane names its photo and tag in its label; the tone is its one pressed decision
+    const pressed = p.querySelector('.lbc-pane-controls .cull-btn[aria-pressed="true"]');
+    const [name, ...rest] = (p.getAttribute('aria-label') ?? '').split(' · ');
+    return { name: rest.length ? name : null, tag: rest.join(' · ') || null,
+      tone: pressed ? ['best', 'keep', 'reject'].find(k => pressed.classList.contains(k)) : null,
+      buttons: p.querySelectorAll('.lbc-pane-controls .cull-decide .cull-btn').length,
+      loaded: ink > 0, rect: { x: r.x, y: r.y, w: r.width, h: r.height } };
+  });
+  return { value: slider?.value ?? null, valuetext: slider?.getAttribute('aria-valuetext') ?? null,
+    count: document.querySelector('.culling-backdrop .lbc-splits-count')?.textContent ?? null,
+    cols: box.style.getPropertyValue('--lbc-cols'), rows: box.style.getPropertyValue('--lbc-rows'),
+    trackCols: tracks(cs.gridTemplateColumns), trackRows: tracks(cs.gridTemplateRows),
+    box: { x: br.x, y: br.y, w: br.width, h: br.height }, panes };
+};
+
+// 47826e4b: read-only state of the lightbox's full-screen toggle (GridCulling.tsx lightboxActions and
+// styles.css .culling-fullscreen: the backdrop loses its dim, the lightbox loses border, radius and
+// shadow, and the reviewing body is sized to the whole window instead of fitLightbox's 90% frame)
+const fullscreenState = () => {
+  const backdrop = document.querySelector('.culling-backdrop');
+  const lightbox = backdrop?.querySelector('.culling-lightbox');
+  const body = backdrop?.querySelector('.culling-body');
+  const button = [...(backdrop?.querySelectorAll('.culling-actions button') ?? [])]
+    .find(b => ['Full screen', 'Exit full screen'].includes(b.getAttribute('aria-label')));
+  if (!backdrop || !lightbox || !body || !button) return null;
+  const br = body.getBoundingClientRect(), ls = getComputedStyle(lightbox);
+  return { label: button.getAttribute('aria-label'), pressed: button.getAttribute('aria-pressed'),
+    backdropFull: backdrop.classList.contains('culling-fullscreen'),
+    lightboxFull: lightbox.classList.contains('culling-fullscreen'),
+    background: getComputedStyle(backdrop).backgroundColor,
+    border: ls.borderTopWidth, radius: ls.borderTopLeftRadius,
+    body: { w: br.width, h: br.height }, viewport: [window.innerWidth, window.innerHeight] };
+};
 
 export async function autoCull(t) {
   // a. the grid, the Culling card, Focus mode
@@ -284,7 +369,7 @@ export async function autoCull(t) {
   assert.deepEqual(await readType(), general, 'General restores its own controls and scope');
 
   // c. Very accurate is blocked without the CLIP model
-  const radios = `${section('duplicates')} button[role="radio"]`;
+  const radios = `${section('duplicates')} button[data-tier]`;
   const fastRadio = `${section('duplicates')} button[data-tier="hash"]`;
   const blocked = `${section('duplicates')} button[role="radio"].blocked`;
   await until(() => t.driver.observe(s => !!document.querySelector(s), blocked), 'Very accurate is shown blocked (CLIP is not installed)');
@@ -368,7 +453,7 @@ export async function autoCull(t) {
   await t.driver.keys('x');
   await until(async () => (await verdict()) === 'reject', 'X again puts it back to reject');
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns for the reject');
-  assert.equal(await t.driver.observe(() => document.querySelector('.lbc-pane-decisions .cull-decide:first-child button:nth-child(2)')?.getAttribute('aria-pressed')), 'true',
+  assert.equal(await t.driver.observe(() => document.querySelector('.lbc-pane:first-child .lbc-pane-controls .cull-decide button:nth-child(2)')?.getAttribute('aria-pressed')), 'true',
     'the soft photo’s Reject button shows pressed again');
   await t.driver.keys('k');
   await until(async () => (await verdict()) === 'keep', 'K keeps the photo (cull decision)');
@@ -376,7 +461,7 @@ export async function autoCull(t) {
 
   // f2. the inspector folded to one line (Single only); a kept photo of the Blurry photos stop stays in Compare, so choose
   // Single: it shows the photo with Keep, Reject and Make best in the bottom bar, not upscaled at Fit
-  await click(t, '.lbc-switch button:first-child');
+  await setSplits(t, 1);
   assert(await t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-strip') && !document.querySelector('.culling-backdrop .cull-side')),
     'the inspector starts folded to one line over the photo');
   await until(() => t.driver.observe(() => !document.querySelector('.lbc-pane') && !!document.querySelector('.culling-bottom-bar .cull-decide')),
@@ -405,11 +490,11 @@ export async function autoCull(t) {
       throw Error(`${e.message}; seen ${JSON.stringify(seen)}`);
     });
   // the view chosen stays: Single until Compare is chosen again
-  await click(t, '.lbc-switch button:last-child');
+  await setSplits(t, 2);
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare when chosen');
-  await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (blur reject)');
+  await assertDecisionColors(t, '.lbc-pane:first-child .lbc-pane-controls', 'reject', 'Compare (blur reject)');
   await t.evidence('auto-cull-f2-compare-reject-colors');
-  await click(t, '.lbc-switch button:first-child');
+  await setSplits(t, 1);
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view shows the bottom bar');
   await click(t, '.culling-bottom-bar .cull-decide button:nth-child(1)');
   await until(async () => (await verdict()) === 'keep', 'the bottom bar Keep keeps it again');
@@ -422,10 +507,10 @@ export async function autoCull(t) {
   await click(t, '.culling-backdrop .cull-side .cull-head button');
   await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop .cull-side') && !!document.querySelector('.culling-backdrop .cull-strip')),
     'the fold button returns the inspector to one line');
-  // Compare again, which the later steps expect the lightbox to open with: X brings the switch back, K keeps
+  // Compare again, which the later steps expect the lightbox to open with: X brings the slider back, K keeps
   await t.driver.keys('x');
   await until(async () => (await verdict()) === 'reject', 'X rejects it once more');
-  await click(t, '.lbc-switch button:last-child');
+  await setSplits(t, 2);
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns');
   await t.driver.keys('k');
   await until(async () => (await verdict()) === 'keep', 'K keeps it again');
@@ -451,9 +536,9 @@ export async function autoCull(t) {
   await run(t, 'duplicates', 'Duplicate run');
   await t.evidence('auto-cull-h-duplicates-result');
   const dups = await allTiles(t);
-  const mine = SHARP.map(n => dups.find(x => x.name.startsWith(n)));
+  const mine = [...SHARP, ...WIDE].map(n => dups.find(x => x.name.startsWith(n)));
   assert(mine.every(x => x?.group), `the sharp copies each belong to a set ${JSON.stringify(mine)}`);
-  assert.equal(new Set(mine.map(x => x.group)).size, 1, 'the three sharp copies are in one set');
+  assert.equal(new Set(mine.map(x => x.group)).size, 1, 'the six sharp copies are in one set');
   const setId = mine[0].group;
   const members = dups.filter(x => x.group === setId);
   const nextSet = NEXT.map(n => dups.find(x => x.name.startsWith(n + '.')));
@@ -503,23 +588,23 @@ export async function autoCull(t) {
     const v = await t.driver.observe(views);
     return v.every(p => p.w <= p.cw + 1 && p.h <= p.ch + 1) && /Fit/.test(v[0].label ?? '') && 'ok';
   }, 'Z again fits both panes');
-  // each pane's controls hold its decisions and a crispness note, so the decisions are not the last child
-  const actions = '.lbc-pane-decisions .lbc-pane-controls:last-child .cull-decide';
-  assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane-decisions .cull-decide').length), 2,
+  // each pane holds its decisions and a crispness note
+  const actions = '.lbc-pane:last-child .lbc-pane-controls .cull-decide';
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane .lbc-pane-controls .cull-decide').length), 2,
     'each displayed photo has its own decisions');
   await click(t, `${actions} button:first-child`);
   await until(async () => (await tile(t, rejectName)).badge === 'keep', 'the right photo’s Keep changes its proposal');
-  await assertDecisionColors(t, '.lbc-pane-decisions', 'keep', 'Compare (set) after Keep');
+  await assertDecisionColors(t, '.lbc-pane.active .lbc-pane-controls', 'keep', 'Compare (set) after Keep');
   await t.evidence('auto-cull-h-keep-colors');
   assert.equal((await t.driver.observe(pane, 0)).name, bestBefore, 'keeping the right photo leaves the Best frame in place');
   await click(t, `${actions} button:nth-child(2)`);
   await until(async () => (await tile(t, rejectName)).badge === 'reject', 'the right photo’s Reject changes its proposal');
-  await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (set) after Reject');
+  await assertDecisionColors(t, '.lbc-pane.active .lbc-pane-controls', 'reject', 'Compare (set) after Reject');
   await t.evidence('auto-cull-h-reject-colors');
   await t.driver.keys('b');
-  await until(async () => (await t.driver.observe(pane, 0))?.name?.startsWith(rejectName + '.'), 'B makes the right-hand photo the best (left pane changes)');
+  await until(async () => (await t.driver.observe(pane, 0))?.name?.startsWith(rejectName + '.'), 'B makes the active photo the best (left pane changes)');
   assert.notEqual((await t.driver.observe(pane, 0)).name, bestBefore, 'the left pane no longer shows the old best');
-  await assertDecisionColors(t, '.lbc-pane-decisions', 'best', 'Compare (set) after Make best');
+  await assertDecisionColors(t, '.lbc-pane.active .lbc-pane-controls', 'best', 'Compare (set) after Make best');
   await t.evidence('auto-cull-h-made-best');
   const nextButton = await t.driver.observe(() => {
     // 526edd36: the button is a .culling-set-button at the end of .lbc-review (the footer's last block);
@@ -546,6 +631,93 @@ export async function autoCull(t) {
     throw new Error(`${e.message} ${JSON.stringify(r)}`);
   });
   assert(frames.length > 1);
+
+  // 47826e4b: drive the Splits slider through 3, 4, 5 and 6. The open photo is the set's best (B above),
+  // so compareView shows the best plus up to splits-1 other frames: min(splits, members.length) panes.
+  // Where the fixture set caps the pane count below the slider value, that cap is asserted and recorded.
+  for (const n of [3, 4, 5, 6]) {
+    const want = Math.min(n, members.length);
+    await setSplits(t, n);
+    const seen = await until(async () => {
+      const s = await t.driver.observe(compareState);
+      // the count label is React-rendered, so requiring it also waits out the state render: the range
+      // input's own DOM value moves natively on the key press, before React re-renders the panes
+      return s && s.value === String(n) && s.count === String(n)
+        && s.panes.length === want && s.panes.every(p => p.loaded) ? s : null;
+    }, `Splits ${n}: ${want} Compare panes drawn`, 60000);
+    assert.equal(seen.value, String(n), `Splits ${n}: the slider holds ${n}`);
+    assert.equal(seen.count, String(n), `Splits ${n}: the count label reads ${n}`);
+    assert.equal(seen.valuetext, `${n} photos (Compare)`, `Splits ${n}: the slider's value text names ${n} photos`);
+    // the grid follows the panes actually shown (compareGrid of the pane count, not of the slider value)
+    const [cols, rows] = gridOf(want);
+    assert.equal(Number(seen.cols), cols, `Splits ${n}: the panes grid declares ${cols} columns`);
+    assert.equal(Number(seen.rows), rows, `Splits ${n}: the panes grid declares ${rows} rows`);
+    assert.equal(seen.trackCols, cols, `Splits ${n}: ${cols} column tracks are laid out`);
+    assert.equal(seen.trackRows, rows, `Splits ${n}: ${rows} row tracks are laid out`);
+    // geometry: every pane fills its equal grid cell inside the container, and no two panes overlap
+    const cellW = (seen.box.w - PANE_GAP * (cols - 1)) / cols;
+    const cellH = (seen.box.h - PANE_GAP * (rows - 1)) / rows;
+    for (const p of seen.panes) {
+      assert(p.rect.x >= seen.box.x - 1 && p.rect.x + p.rect.w <= seen.box.x + seen.box.w + 1
+        && p.rect.y >= seen.box.y - 1 && p.rect.y + p.rect.h <= seen.box.y + seen.box.h + 1,
+      `Splits ${n}: pane ${p.name} lies inside the panes grid (${JSON.stringify(p.rect)} vs ${JSON.stringify(seen.box)})`);
+      assert(Math.abs(p.rect.w - cellW) <= 2 && Math.abs(p.rect.h - cellH) <= 2,
+        `Splits ${n}: pane ${p.name} fills its grid cell (${p.rect.w}x${p.rect.h} vs ${cellW.toFixed(1)}x${cellH.toFixed(1)})`);
+    }
+    for (let i = 0; i < seen.panes.length; i++) for (let j = i + 1; j < seen.panes.length; j++) {
+      const a = seen.panes[i].rect, b = seen.panes[j].rect;
+      assert(a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1,
+        `Splits ${n}: panes ${i} and ${j} do not overlap`);
+    }
+    // decisions: the best frame leads with Make best pressed, and every pane keeps its own three buttons
+    assert.equal(seen.panes[0].tag, 'Best of set', `Splits ${n}: the best frame leads the panes`);
+    assert.equal(seen.panes[0].tone, 'best', `Splits ${n}: the leading pane's Make best is pressed`);
+    for (const p of seen.panes) {
+      assert.equal(p.buttons, 3, `Splits ${n}: pane ${p.name} keeps Keep, Reject and Make best`);
+      assert(p.tone && p.name && p.tag, `Splits ${n}: pane ${p.name} shows its name, tag and decision`);
+    }
+    if (want < n) t.measure({ name: `auto-cull-splits-${n}`, status: 'capped', panes: want, slider: n, members: members.length,
+      reason: `the set has ${members.length} members, so Compare shows ${want} panes at Splits ${n}; ${n} distinct panes need a set of ${n} members (central fixture support: more identical sharp copies)` });
+    await t.evidence(`auto-cull-h-splits-${n}`);
+  }
+  // restore the two-pane Compare the following steps expect, with the best frame still leading
+  await setSplits(t, 2);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns to two panes');
+  assert((await t.driver.observe(pane, 0)).name.startsWith(rejectName + '.'), 'the best frame still leads after the splits walk');
+
+  // 47826e4b: the lightbox's full-screen toggle grows the review to the whole window and back. The button
+  // also asks the native window for simple fullscreen (commands.previewFullscreen); only the webview's
+  // own state is asserted here, and the toggle is driven back off before the review continues.
+  const fsButton = label => `.culling-backdrop .culling-actions button[aria-label="${label}"]`;
+  const before = await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    return s && s.label === 'Full screen' && s.pressed === 'false' && !s.backdropFull && s;
+  }, 'the full-screen button starts unpressed');
+  assert(!before.lightboxFull, 'the lightbox starts out of full screen');
+  await click(t, fsButton('Full screen'));
+  const fsOn = await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    return s && s.pressed === 'true' && s.label === 'Exit full screen' && s.backdropFull && s.lightboxFull
+      && s.border === '0px' && s.radius === '0px' && s.background !== before.background
+      && Math.abs(s.body.w - s.viewport[0]) <= 4 && Math.abs(s.body.h - s.viewport[1]) <= 4
+      && s.body.w > before.body.w + 4 && s;
+  }, 'full screen grows the review to the whole window', 15000);
+  assert(fsOn.body.w > before.body.w + 4, `the review frame grows (${before.body.w} -> ${fsOn.body.w})`);
+  await t.evidence('auto-cull-h-fullscreen');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'the Compare panes stay open in full screen');
+  await click(t, fsButton('Exit full screen'));
+  await until(async () => {
+    const s = await t.driver.observe(fullscreenState);
+    if (!s) return null;
+    // culling.ts fitLightbox: the fitted frame is 90% of the window, at most 32px smaller
+    const fitW = Math.max(1, Math.min(s.viewport[0] * .9, s.viewport[0] - 32));
+    const fitH = Math.max(1, Math.min(s.viewport[1] * .9, s.viewport[1] - 32));
+    return s.pressed === 'false' && s.label === 'Full screen' && !s.backdropFull && !s.lightboxFull
+      && s.border === '1px' && s.radius === '12px' && s.background === before.background
+      && Math.abs(s.body.w - fitW) <= 4 && Math.abs(s.body.h - fitH) <= 4 && s;
+  }, 'leaving full screen restores the fitted review frame', 15000);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the Compare panes are back after full screen');
+
   // More opens its menu over the lightbox, for the right-hand photo; Escape closes the menu, not the lightbox
   await click(t, '.lbc-actions .lbc-more');
   await until(() => t.driver.observe(() => !!document.querySelector('.cg-menu .cg-ask')), 'More opens its menu over the lightbox');
@@ -564,6 +736,7 @@ export async function autoCull(t) {
   await until(() => t.driver.observe(s => !!document.querySelector(s), drawer), 'the set opens its inline drawer');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-drawer-head').length), 1, 'only one drawer is open');
   const sort = `${drawer} .cg-sort`;
+  await assertSegmented(t, sort, 'group');
   await click(t, `${sort} button:last-child`);
   assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-pressed'), `${sort} button:last-child`), 'true', 'Time sort is active');
   await click(t, `${sort} button:first-child`);
@@ -592,7 +765,7 @@ export async function autoCull(t) {
   await t.driver.chord(CTRL, ENTER);
   await until(async () => { const names = await t.driver.observe(lightboxNames); return nextSet.some(x => names.includes(x.name)); }, 'Ctrl+Enter opens the next unreviewed set');
   await t.evidence('auto-cull-h-reviewed');
-  await click(t, '.lbc-switch button:first-child');
+  await setSplits(t, 1);
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view is visible');
   await click(t, '.culling-bar-end .culling-set-button');
   // the last set leads to the Blurry photos stop when photos in no set were rejected for blur (this fixture's soft photos);
@@ -640,8 +813,8 @@ export async function autoCullLearning(t) {
   await clickTile(t, name);
   await t.driver.keys('f');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-backdrop')), 'personalized review opens');
-  if (await t.driver.observe(() => document.querySelector('.lbc-switch button:first-child')?.getAttribute('aria-pressed') === 'false'))
-    await click(t, '.lbc-switch button:first-child');
+  if (await t.driver.observe(() => document.querySelector('.lbc-splits input[type="range"]')?.value !== '1'))
+    await setSplits(t, 1);
   if (!await t.driver.observe(() => !!document.querySelector('.cull-factors')))
     await click(t, '.cull-why');
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.cull-factors strong')].some(e => e.textContent === 'Your reviews')), 'Your reviews explanation');

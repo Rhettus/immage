@@ -7,7 +7,7 @@
 // mask, the mask's eye hiding its picked colors (Issue #114), the tab's slider
 // layout inside the panel (Issue #113), and reset/cleanup back to the baseline photo.
 import assert from 'node:assert/strict';
-import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
+import { click, inspect, openTool, rangeSelector, reveal, assertSegmented } from '../support/controls.mjs';
 import { openMaskGroup, panel, textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
@@ -201,9 +201,9 @@ async function assertCustomControlsRendered(t, scope) {
   assert(eye && eye.visible && !eye.disabled, 'Range preview eye button rendered and enabled');
   const repick = await reveal(t, `${scope} ${REPICK_BTN}`);
   assert(repick && repick.visible, 'Re-pick dropper button rendered');
-  const colorMode = await reveal(t, `${scope} .seg.heal-mode button`, 'Color');
+  const colorMode = await reveal(t, `${scope} .segmented.heal-mode button`, 'Color');
   assert(colorMode && colorMode.active, 'Color range mode defaults to Color');
-  await reveal(t, `${scope} .seg.heal-mode button`, 'Custom');
+  await reveal(t, `${scope} .segmented.heal-mode button`, 'Custom');
   for (const id of RANGE_IDS) {
     const c = await reveal(t, `${scope} ${rangeSelector(id)}`);
     assert(c && c.hit, `${id} range slider rendered`);
@@ -253,12 +253,13 @@ export async function hslCustom(t) {
   await t.evidence('hsl-custom-picked');
 
   // Issue #113: Color range -> Custom (ParametricEditor) channel tabs fit without overlapping
-  await textButton(t, `${hsl} .seg.heal-mode`, 'Custom');
+  await textButton(t, `${hsl} .segmented.heal-mode`, 'Custom');
   await until(() => t.driver.observe(s => !!document.querySelector(`${s} .pm-tabs`), hsl), 'Parametric channel tabs rendered');
+  await assertSegmented(t, `${hsl} .pm-tabs`, 'tablist');
   await assertTabRowLayout(t, `${hsl} .pm-tabs`, 'Parametric channel tabs');
   await reveal(t, `${hsl} .segmented.tabs button:first-child`);
   await t.evidence('hsl-custom-parametric');
-  await textButton(t, `${hsl} .seg.heal-mode`, 'Color');
+  await textButton(t, `${hsl} .segmented.heal-mode`, 'Color');
   await until(() => t.driver.observe(s => !document.querySelector(`${s} .pm-tabs`), hsl), 'Color range sliders restored');
 
   // 3. Adjust Hue, Saturation, Lightness, Uniformity and toggle Range overlay eye

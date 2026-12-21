@@ -24,6 +24,8 @@
 // Keep it identical to temperature.c, quirks included.
 
 #include "engine.h"
+#include "common/chromatic_adaptation.h"
+#include "common/colorspaces_inline_conversions.h"
 #include "common/illuminants.h"
 #include "common/wb_presets.h"
 
@@ -708,6 +710,122 @@ void wb_illuminant_changed(dt_iop_module_t *mod, const char *name, const int pre
     illuminant_to_xy(*illuminant, NULL, NULL, x, y, *temperature, *fluo, *illum_led);
   if(*illuminant != DT_ILLUMINANT_D && *illuminant != DT_ILLUMINANT_BB && !from_image)
     *temperature = _closest_cct(*x, *y);
+}
+
+// channelmixerrgb.c: _illum_xy_callback, keeping temperature synced when
+// custom illuminant (x, y) is edited directly
+void wb_illuminant_custom_changed(dt_iop_module_t *mod)
+{
+  dt_introspection_field_t *f = NULL;
+  char *err = NULL;
+  const int *illuminant = session_field_in(mod, mod->params, "illuminant", &f, &err);
+  const float *x = illuminant ? session_field_in(mod, mod->params, "x", &f, &err) : NULL;
+  const float *y = x ? session_field_in(mod, mod->params, "y", &f, &err) : NULL;
+  float *temperature = y ? session_field_in(mod, mod->params, "temperature", &f, &err) : NULL;
+  g_free(err);
+  if(!temperature || *illuminant != DT_ILLUMINANT_CUSTOM) return;
+  float t = xy_to_CCT(*x, *y);
+  if(t < 3000.f) t = CCT_reverse_lookup(*x, *y);
+  if(isfinite(t) && t > 0.f) *temperature = CLAMP(t, 1667.f, 25000.f);
+}
+
+// channelmixerrgb.c: _auto_set_illuminant in DT_SPOT_MODE_CORRECT with
+// default neutral gray target (L = 50, C = 0, H = 0) and channel mixing
+gboolean wb_channelmixerrgb_pick_xyz(dt_iop_module_t *mod, const float XYZ[3],
+                                    double *out_x, double *out_y, double *out_temp, char **err)
+{
+  dt_introspection_field_t *f = NULL;
+  const int *adaptation_p = session_field_in(mod, mod->params, "adaptation", &f, err);
+  const float *red = adaptation_p ? session_field_in(mod, mod->params, "red", &f, err) : NULL;
+  const float *green = red ? session_field_in(mod, mod->params, "green", &f, err) : NULL;
+  const float *blue = green ? session_field_in(mod, mod->params, "blue", &f, err) : NULL;
+  const gboolean *norm_R = blue ? session_field_in(mod, mod->params, "normalize_R", &f, err) : NULL;
+  const gboolean *norm_G = norm_R ? session_field_in(mod, mod->params, "normalize_G", &f, err) : NULL;
+  const gboolean *norm_B = norm_G ? session_field_in(mod, mod->params, "normalize_B", &f, err) : NULL;
+  if(!norm_B) return FALSE;
+
+  const dt_adaptation_t adaptation = (dt_adaptation_t)*adaptation_p;
+  if(adaptation == DT_ADAPTATION_RGB || adaptation >= DT_ADAPTATION_LAST)
+  {
+    *err = g_strdup("CAT picker requires an active chromatic adaptation method");
+    return FALSE;
+  }
+  if(!isfinite(XYZ[0]) || !isfinite(XYZ[1]) || !isfinite(XYZ[2]) || XYZ[0] + XYZ[1] + XYZ[2] <= 0.f)
+  {
+    *err = g_strdup("selected area is too dark to estimate illuminant");
+    return FALSE;
+  }
+
+  dt_colormatrix_t MIX = { { 0.f } };
+  const float nr = *norm_R ? MAX(NORM_MIN, red[0] + red[1] + red[2]) : 1.0f;
+  const float ng = *norm_G ? MAX(NORM_MIN, green[0] + green[1] + green[2]) : 1.0f;
+  const float nb = *norm_B ? MAX(NORM_MIN, blue[0] + blue[1] + blue[2]) : 1.0f;
+  for_three_channels(i)
+  {
+    MIX[0][i] = red[i] / nr;
+    MIX[1][i] = green[i] / ng;
+    MIX[2][i] = blue[i] / nb;
+  }
+
+  dt_aligned_pixel_t Lab_target = { 50.f, 0.f, 0.f, 0.f };
+  dt_aligned_pixel_t XYZ_target = { 0.f };
+  dt_aligned_pixel_t LMS_target = { 0.f };
+  dt_Lab_to_XYZ(Lab_target, XYZ_target);
+  const float Y_target = MAX(NORM_MIN, XYZ_target[1]);
+  dt_vector_div1(XYZ_target, XYZ_target, Y_target);
+  convert_any_XYZ_to_LMS(XYZ_target, LMS_target, adaptation);
+
+  float MIX_3x3[9];
+  pack_3xSSE_to_3x3(MIX, MIX_3x3);
+  float MIX_INV_3x3[9];
+  matrice_pseudoinverse((float (*)[3])MIX_3x3, (float (*)[3])MIX_INV_3x3, 3);
+  dt_colormatrix_t MIX_INV;
+  transpose_3x3_to_3xSSE(MIX_INV_3x3, MIX_INV);
+
+  dt_aligned_pixel_t temp = { 0.0f };
+  dot_product(LMS_target, MIX_INV, temp);
+  convert_any_LMS_to_XYZ(temp, XYZ_target, adaptation);
+  const float Y_mix = MAX(NORM_MIN, XYZ_target[1]);
+  dt_vector_div1(XYZ_target, XYZ_target, Y_mix);
+  convert_any_XYZ_to_LMS(XYZ_target, LMS_target, adaptation);
+
+  for(int c = 0; c < 3; c++)
+  {
+    if(!isfinite(LMS_target[c]) || fabsf(LMS_target[c]) < NORM_MIN)
+    {
+      *err = g_strdup("channel mixing matrix cannot invert target color");
+      return FALSE;
+    }
+  }
+
+  dt_aligned_pixel_t xyz_in = { XYZ[0], XYZ[1], XYZ[2], 0.f };
+  const float Y = MAX(NORM_MIN, xyz_in[1]);
+  dt_vector_div1(xyz_in, xyz_in, Y);
+  dt_aligned_pixel_t LMS = { 0.f };
+  convert_any_XYZ_to_LMS(xyz_in, LMS, adaptation);
+
+  dt_aligned_pixel_t D50;
+  convert_D50_to_LMS(adaptation, D50);
+
+  dt_aligned_pixel_t illuminant_LMS = { 0.f };
+  dt_aligned_pixel_t illuminant_XYZ = { 0.f };
+  for_three_channels(c) illuminant_LMS[c] = D50[c] * LMS[c] / LMS_target[c];
+  convert_any_LMS_to_XYZ(illuminant_LMS, illuminant_XYZ, adaptation);
+
+  const float sum = fmaxf(illuminant_XYZ[0] + illuminant_XYZ[1] + illuminant_XYZ[2], NORM_MIN);
+  const float x = illuminant_XYZ[0] / sum;
+  const float y = illuminant_XYZ[1] / sum;
+  if(!isfinite(x) || !isfinite(y))
+  {
+    *err = g_strdup("could not calculate illuminant chromaticity");
+    return FALSE;
+  }
+  float t = xy_to_CCT(x, y);
+  if(t < 3000.f) t = CCT_reverse_lookup(x, y);
+  *out_x = x;
+  *out_y = y;
+  *out_temp = isfinite(t) && t > 0.f ? CLAMP(t, 1667.f, 25000.f) : 5003.0;
+  return TRUE;
 }
 
 // temperature.c: gui_update's label for the params. as shot and camera

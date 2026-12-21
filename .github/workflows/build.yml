@@ -119,10 +119,22 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/ai-packs.test.mjs \
+            verify/catalog-ui.test.mjs \
+            verify/stats-catalog.test.mjs \
+            verify/stats-degenerate.test.mjs \
+            verify/stats-exposure.test.mjs \
+            verify/stats-model.test.mjs \
+            verify/stats-places.test.mjs \
+            verify/stats-thumbs.test.mjs \
+            verify/stats-top.test.mjs \
+            verify/window-title.test.mjs \
+            verify/folder-tree.test.mjs \
+            verify/i18n-keys.test.mjs \
             verify/ai-mask-paste.test.mjs \
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
             verify/blocking-commands.test.mjs \
+            verify/meta-batch.test.mjs \
             verify/chord-actions.test.mjs \
             verify/color-range.test.mjs \
             verify/locales.test.mjs \
@@ -152,6 +164,7 @@ jobs:
             verify/engine-commands.test.mjs \
             verify/engine-state.test.mjs \
             verify/export-format.test.mjs \
+            verify/export-presets-order.test.mjs \
             verify/file-menu.test.mjs \
             verify/filter-rejected.test.mjs \
             verify/find-model.test.mjs \
@@ -230,7 +243,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: clippy-test
       - name: cargo clippy
         working-directory: app/src-tauri
@@ -273,11 +286,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select Xcode 26.3
+        # the pinned darktable's rawspeed requires Xcode 26.3+ (apple clang
+        # 17.0.0.17000604); the macos-15 image defaults to Xcode 16.4
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - name: homebrew packages
         run: brew bundle install --file .github/Brewfile
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
-          save: ${{ github.event_name != 'pull_request' }}
+          save: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: macos-arm64
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -288,7 +305,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
       - run: npm ci
         working-directory: app
       - run: sh scripts/build.sh
@@ -361,7 +378,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
       # the engine, in MSYS2's shell, which does not see Windows' Node: the
       # node packages are installed from PowerShell below
       - run: sh scripts/build.sh
@@ -372,7 +389,7 @@ jobs:
         if: always()
         shell: msys2 {0}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ always() && github.event_name != 'pull_request' }}
+        if: ${{ always() && github.event_name != 'pull_request' && !inputs.release }}
         with:
           path: .ccache
           key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
@@ -467,7 +484,7 @@ jobs:
           key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
-          save: ${{ github.event_name != 'pull_request' }}
+          save: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -478,7 +495,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
       - run: npm ci
         working-directory: app

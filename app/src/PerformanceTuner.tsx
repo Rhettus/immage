@@ -9,6 +9,7 @@ import { measureTuner, searchTuner, trimmedMedian, tunerChanges, type TunerSetti
 import { tunerOptions, type TunerOption } from "./tunerOptions";
 import { startTunerWork, stopTunerWork, type WorkSample } from "./tunerWorkload";
 import { settings as store } from "./settings";
+import { SegmentedControl } from "./SegmentedControl";
 
 
 const PENDING = "immage.performanceTuner.pending";
@@ -199,8 +200,8 @@ export function PerformanceTuner({ run, onClose, onRelaunch, onOverlay, photo, r
       <section className="tuner-section">
         <h3>{t("dialogs.tuner.targets")}</h3>
         <div className="tuner-targets">
-          <label>{t("dialogs.tuner.frameRate")} <select className="field" value={fps} onChange={(e) => {setFps(Number(e.target.value));setVerified(false);setResult(null);setProposal(null);}}>{[15,30,60].map((n) => <option key={n} value={n}>{n} FPS</option>)}</select></label>
-          <label>{t("dialogs.tuner.maxLatency")} <select className="field" value={latency} onChange={(e) => {setLatency(Number(e.target.value));setVerified(false);setResult(null);setProposal(null);}}>{[50,80,100,200].map((n) => <option key={n} value={n}>{n} ms</option>)}</select></label>
+          <div className="tuner-target-field">{t("dialogs.tuner.frameRate")} <SegmentedControl size="small" inline label={t("dialogs.tuner.frameRate")} value={fps} onChange={(v) => { setFps(v); setVerified(false); setResult(null); setProposal(null); }} options={[15, 30, 60].map((n) => ({ value: n, label: `${n} FPS` }))} /></div>
+          <div className="tuner-target-field">{t("dialogs.tuner.maxLatency")} <SegmentedControl size="small" inline label={t("dialogs.tuner.maxLatency")} value={latency} onChange={(v) => { setLatency(v); setVerified(false); setResult(null); setProposal(null); }} options={[50, 80, 100, 200].map((n) => ({ value: n, label: `${n} ms` }))} /></div>
         </div>
         <p>{t("dialogs.tuner.targetsHint")}</p>
       </section>

@@ -14,7 +14,7 @@ registerHooks({
     return next(spec, ctx);
   },
 });
-const { NO_OFFSET, followB, leadA, panCenters, mapAnchor, fitScaleOf, partnerScale, scrollCenter, scrollFor, hasOffset } =
+const { NO_OFFSET, clampCenter, followB, leadA, panCenters, mapAnchor, mapAnchorBetween, followOffset, updateSoloOffset, computeOffsetsFromCenters, fitScaleOf, partnerScale, scrollCenter, scrollFor, hasOffset } =
   await import('../app/src/compareAlign.ts');
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -90,12 +90,13 @@ test('Fit never upscales a preview and each photo fits its own pane', () => {
   near(fitScaleOf(2400, 1600, 0, { w: 600, h: 400 }), 1);
 });
 
-test('the same numeric zoom is the same scale on each photo, Fit is each own', () => {
-  // A fits at 0.25, B (a larger photo) at 0.2
+test('partnerScale scales B proportionally by the Fit ratio, and keeps same-size photos equal', () => {
+  // A fits at 0.25, B (a larger photo) at 0.2: ratio is 0.8
   near(partnerScale(0.25, 0.25, 0.2), 0.2);
   near(partnerScale(0.125, 0.25, 0.2), 0.1);
-  near(partnerScale(1, 0.25, 0.2), 1);
-  near(partnerScale(2, 0.25, 0.2), 2);
+  near(partnerScale(0.5, 0.25, 0.2), 0.4);
+  near(partnerScale(1, 0.25, 0.2), 0.8);
+  near(partnerScale(2, 0.25, 0.2), 1.6);
   near(partnerScale(1, 0, 0.3), 0.3);
 });
 
@@ -108,4 +109,74 @@ test('scroll positions and photo centres convert both ways', () => {
   near(scrollCenter(0, 400, 300), 0.5);
   near(scrollFor(0.2, 400, 300), 0);
   near(scrollCenter(scrollFor(0.3, 400, 1000), 400, 1000), 0.3);
+});
+
+test('partnerScale is continuous across A\'s Fit and strictly increases in both size orders', () => {
+  for (const [fa, fb] of [[0.2, 1], [1, 0.2], [0.5, 0.5], [0.25, 0.2], [0.1, 0.15]]) {
+    near(partnerScale(fa, fa, fb), fb);
+    near(partnerScale(fa * 1.0005, fa, fb), fb * 1.0005);
+    let prev = 0;
+    for (let z = fa / 8; z <= 8; z *= 1.05) {
+      const p = partnerScale(z, fa, fb);
+      assert.ok(p > prev, `not increasing at z=${z} for ${fa}/${fb}`);
+      prev = p;
+    }
+  }
+});
+
+test('equal sizes give B the shared zoom at every level', () => {
+  near(partnerScale(0.5, 0.25, 0.25), 0.5);
+  near(partnerScale(1, 0.25, 0.25), 1);
+  near(partnerScale(2, 0.25, 0.25), 2);
+});
+
+test('different sizes keep the same visual magnification ratio', () => {
+  // cjoliprsf's example: ZF1 = 0.1, ZF2 = 0.15, A at 1:2 (0.5) => B at 0.75
+  near(partnerScale(0.5, 0.1, 0.15), 0.75);
+  near(partnerScale(0.5, 0.2, 1), 2.5);
+  near(partnerScale(1.04, 1, 0.2), 0.208);
+});
+
+test('clampCenter keeps a photo inside its pane and centres an axis that fits', () => {
+  // content 2000x600 in a 1000x800 pane: x edge = 1000 / 4000 = 0.25; y fits so centred at 0.5
+  assert.deepEqual(clampCenter(pt(0, 0), 2000, 600, 1000, 800), pt(0.25, 0.5));
+  assert.deepEqual(clampCenter(pt(1, 1), 2000, 600, 1000, 800), pt(0.75, 0.5));
+  assert.deepEqual(clampCenter(pt(0.4, 0.2), 2000, 600, 1000, 800), pt(0.4, 0.5));
+});
+
+test('panCenters with pane bounds stops both panes at their frame edges', () => {
+  const bounds = { a: { cw: 2000, ch: 2000, w: 1000, h: 1000 }, b: { cw: 2000, ch: 2000, w: 1000, h: 1000 } };
+  const r = panCenters({ a: pt(0.5, 0.5), b: pt(0.5, 0.5) }, 'a', pt(-0.8, 0.8), false, NO_OFFSET, bounds);
+  near(r.a.x, 0.75); near(r.a.y, 0.25);
+  near(r.b.x, 0.75); near(r.b.y, 0.25);
+  assert.deepEqual(r.offset, NO_OFFSET);
+});
+
+test('N-pane mapAnchorBetween and followOffset map between arbitrary pane offsets', () => {
+  const offs = [NO_OFFSET, pt(0.1, -0.05), pt(-0.2, 0.15)];
+  const a = { ix: 0.5, iy: 0.5, sx: 100, sy: 80 };
+  const mapped12 = mapAnchorBetween(a, offs[1], offs[2]);
+  near(mapped12.ix, 0.2); near(mapped12.iy, 0.7);
+  const f12 = followOffset(pt(0.5, 0.5), offs[1], offs[2]);
+  near(f12.x, 0.2); near(f12.y, 0.7);
+  assert.deepEqual(followOffset(pt(0.95, 0.1), NO_OFFSET, pt(0.2, -0.3)), pt(1, 0));
+});
+
+test('updateSoloOffset updates pane offsets cleanly for solo pans on pane 0 and other panes', () => {
+  const start = [NO_OFFSET, pt(0.1, 0), pt(-0.05, 0.1)];
+  // solo pan on pane 1 leaves pane 2 offset unchanged
+  const after1 = updateSoloOffset(start, 1, pt(0.5, 0.5), pt(0.65, 0.4));
+  assert.deepEqual(after1[0], NO_OFFSET);
+  near(after1[1].x, 0.25); near(after1[1].y, -0.1);
+  assert.deepEqual(after1[2], start[2]);
+  // solo pan on pane 0 shifts all other offsets by -delta
+  const after0 = updateSoloOffset(after1, 0, pt(0.5, 0.5), pt(0.6, 0.5));
+  assert.deepEqual(after0[0], NO_OFFSET);
+  near(after0[1].x, 0.15); near(after0[1].y, -0.1);
+  near(after0[2].x, -0.15); near(after0[2].y, 0.1);
+  // computeOffsetsFromCenters produces offsets relative to center 0
+  const fromCenters = computeOffsetsFromCenters([pt(0.5, 0.5), pt(0.7, 0.4), pt(0.4, 0.6)]);
+  assert.deepEqual(fromCenters[0], NO_OFFSET);
+  near(fromCenters[1].x, 0.2); near(fromCenters[1].y, -0.1);
+  near(fromCenters[2].x, -0.1); near(fromCenters[2].y, 0.1);
 });

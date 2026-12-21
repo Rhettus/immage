@@ -33,6 +33,7 @@ export function EditingPresets({
   onCreate,
   onApply,
   onManage,
+  onHover,
 }: {
   entries: EditingPresetEntry[];
   targetCount: number;
@@ -48,6 +49,8 @@ export function EditingPresets({
   onCreate: () => void;
   onApply: (entry: EditingPresetEntry, applyLens: boolean, replaceLens: boolean, applyMetadata: boolean) => void;
   onManage?: () => void;
+  // a row under the pointer, to preview on the open photo; null clears
+  onHover?: (entry: EditingPresetEntry | null) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(entries[0]?.id ?? null);
   const [query, setQuery] = useState("");
@@ -114,10 +117,28 @@ export function EditingPresets({
     setReview(null);
   };
 
+  const hoverRef = useRef(onHover);
+  hoverRef.current = onHover;
+  const hovering = useRef(false);
+  const hover = (entry: EditingPresetEntry | null) => {
+    if (!entry && !hovering.current) return;
+    hovering.current = !!entry;
+    hoverRef.current?.(entry);
+  };
+  // closing the card or leaving the page drops the preview; so does Escape
+  useEffect(() => { if (!open) hover(null); }, [open]);
+  useEffect(() => () => hover(null), []);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.code === "Escape") hover(null); };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, []);
+
   const row = (entry: EditingPresetEntry) => (
     <button key={entry.id} type="button" aria-pressed={selected?.id === entry.id}
       className="editing-preset-row" data-preset={entry.name} title={entry.details || entry.name}
-      onClick={() => { onPick(); setSelectedId(entry.id); }}>
+      onMouseEnter={() => hover(entry)} onMouseLeave={() => hover(null)}
+      onClick={() => { hover(null); onPick(); setSelectedId(entry.id); }}>
       <span className="name">{entry.name}</span>
       {entry.lensName && <Aperture className="editing-preset-mark" size={13} aria-hidden="true" />}
       {!!entry.metadata?.length && <Tag className="editing-preset-mark" size={13} aria-hidden="true" />}
@@ -137,7 +158,7 @@ export function EditingPresets({
         </PanelAction>
       </PanelHead>
       <Collapse open={open}>
-        <div className="editing-presets-body">
+        <div className="editing-presets-body" onWheel={() => hover(null)} onPointerLeave={() => hover(null)}>
           <input className="field editing-presets-search" type="search" value={query}
             placeholder={t("editingPresets.search")} aria-label={t("editingPresets.search")}
             onChange={(event) => setQuery(event.target.value)} />

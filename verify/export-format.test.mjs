@@ -28,7 +28,7 @@ registerHooks({
 
 const { settings } = await import('../app/src/settings.ts');
 const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
-const { bitDepths, exportOptionsFor, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
+const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
   assert.deepEqual(bitDepths('jxl'), [8, 10, 12, 16]);
@@ -109,4 +109,44 @@ test('folder patterns make one folder per part and drop the empty ones', () => {
   assert.equal(folderPath('{creator}/{title}', photo, meta), 'Ann/Paris_day 1');
   assert.equal(folderPath('{datecaptured}/{seq}', photo, meta, 7, 20, 'YYYY.MM'), '2026.11/007');
   assert.equal(folderPath('Export', photo, meta), 'Export');
+});
+
+test('AVIF and HEIF send quality and 8, 10 or 12 bit; OpenEXR sends 16 or 32 bit only', () => {
+  for (const format of ['avif', 'heif']) {
+    assert.deepEqual(bitDepths(format), [8, 10, 12], format);
+    assert.deepEqual(exportOptionsFor({ format, quality: 70, bpp: 10 }), { quality: 70, bpp: 10 }, format);
+    assert.deepEqual(exportOptionsFor({ format, quality: 70, bpp: 16 }), { quality: 70, bpp: 8 }, format);
+  }
+  assert.deepEqual(bitDepths('exr'), [16, 32]);
+  assert.deepEqual(exportOptionsFor({ format: 'exr', quality: 90, bpp: 16 }), { quality: null, bpp: 16 });
+  assert.deepEqual(exportOptionsFor({ format: 'exr', quality: 90, bpp: 8 }), { quality: null, bpp: 32 });
+  assert.ok(['avif', 'heif', 'exr'].every((f) => EXPORT_FORMATS.includes(f)));
+});
+
+test('only the formats and bit depths the engine can write are offered', () => {
+  const all = [...EXPORT_FORMATS];
+  assert.deepEqual(availableFormats(null), all, 'no answer keeps every format');
+  const support = { avif: [8, 10, 12], heif: [8], exr: [] };
+  assert.deepEqual(availableFormats(support), all.filter((f) => f !== 'exr'));
+  assert.deepEqual(availableFormats({}), all.filter((f) => !['avif', 'heif', 'exr'].includes(f)));
+  assert.deepEqual(bitDepths('heif', support), [8]);
+  assert.deepEqual(bitDepths('avif', support), [8, 10, 12]);
+  assert.deepEqual(bitDepths('jxl', support), [8, 10, 12, 16], 'unprobed formats are not filtered');
+  assert.deepEqual(bitDepths('tiff', {}), [8, 16]);
+  assert.equal(depthOf('heif', 12, support), 8);
+  assert.equal(depthOf('exr', 32, { exr: [16] }), 16);
+  assert.deepEqual(exportOptionsFor({ format: 'heif', quality: 80, bpp: 10 }, support), { quality: 80, bpp: 8 });
+  assert.deepEqual(exportOptionsFor({ format: 'avif', quality: 80, bpp: 10 }, support), { quality: 80, bpp: 10 });
+});
+
+test('a format the engine cannot write shows as JPEG without touching the saved settings', () => {
+  const saved = { format: 'heif', bpp: 10, quality: 80 };
+  const support = { avif: [8], heif: [], exr: [16, 32] };
+  assert.equal(withSupport(saved, support).format, 'jpeg');
+  assert.equal(withSupport(saved, support).bpp, 10, 'JPEG has no depth to adjust');
+  assert.equal(saved.format, 'heif');
+  assert.deepEqual(exportOptionsFor(saved, support), { quality: 80, bpp: null });
+  assert.equal(withSupport({ format: 'avif', bpp: 12 }, support).bpp, 8);
+  assert.equal(withSupport({ format: 'exr', bpp: 32 }, support).format, 'exr');
+  assert.equal(withSupport(saved, null), saved);
 });

@@ -6,7 +6,8 @@
 // fill and blur spots and the settings each layer's spots share, which spots
 // show, and Visualize Spots
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
+import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
@@ -15,6 +16,7 @@ import type { ShowSpots, SpotTool } from "./SpotOverlay";
 import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
 import { PanelHead } from "./PanelCard";
+import { SegmentedControl } from "./SegmentedControl";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
 
@@ -24,7 +26,10 @@ const swatch = (c: [number, number, number] | null | undefined) =>
 
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
-                            layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer }: {
+                            layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
+                            onGenerativeRemove, onGenerativeObjects, generativeBusy, generativePreview, modelInstalled,
+                            aiObjectArmed, aiObjectCount, aiBusy,
+                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -34,6 +39,20 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onActiveLayer: (layer: number) => void;
   onAddLayer: () => void;
   onRemoveLayer: (layer: number) => void;
+  onGenerativeRemove: () => void;
+  onGenerativeObjects: () => void;
+  generativeBusy: boolean;
+  generativePreview: boolean;
+  modelInstalled: boolean | null;
+  aiObjectArmed: boolean;
+  aiObjectCount: number;
+  aiBusy: boolean;
+  onAiObjectToggle: () => void;
+  onDismissGenerative: () => void;
+  onOpenModelPreferences: () => void;
+  onApply: () => void;                      // bakes the shown preview into a new derivative
+  canApply: boolean;                        // a valid preview's retained mask is still current
+  generativeApplying: boolean;              // the Apply job is on the engine's export thread
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
   onTool: (t: SpotTool) => void;
@@ -134,13 +153,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
     <div className="panel">
       <PanelHead title={t("fields.heal.title")} />
       <section>
-        <div className="seg heal-mode">
-          {MODES.map((m) => (
-            <button key={m} className={`btn small${mode === m ? " on" : ""}`} disabled={disabled}
-                    title={t(`fields.heal.mode.${m}.hint`)}
-                    onClick={() => setMode(m)}>{t(`fields.heal.mode.${m}`)}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="heal-mode"
+          label={t("fields.heal.title")}
+          disabled={disabled}
+          value={mode}
+          onChange={setMode}
+          options={MODES.map((m) => ({
+            value: m,
+            label: t(`fields.heal.mode.${m}`),
+            title: t(`fields.heal.mode.${m}.hint`),
+          }))}
+        />
         {listed.length > 0 && (
           <fieldset className="heal-selection" disabled={disabled}>
             <legend>{t("fields.heal.selection")}</legend>
@@ -166,13 +190,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <>
             <div className="heal-row">
               <span>{t("fields.heal.fill.with")}</span>
-              <div className="seg heal-mode">
-                {([1, 0] as const).map((v) => (
-                  <button key={v} className={`btn small${fillMode === v ? " on" : ""}`} disabled={disabled}
-                          title={v === 1 ? t("fields.heal.fill.color.hint") : t("fields.heal.fill.erase.hint")}
-                          onClick={() => set({ fill_mode: v }, isFill)}>{v === 1 ? t("fields.heal.fill.color") : t("fields.heal.fill.erase")}</button>
-                ))}
-              </div>
+              <SegmentedControl
+                className="heal-mode"
+                label={t("fields.heal.fill.with")}
+                disabled={disabled}
+                value={fillMode}
+                onChange={(v) => set({ fill_mode: v }, isFill)}
+                options={([1, 0] as const).map((v) => ({
+                  value: v,
+                  label: v === 1 ? t("fields.heal.fill.color") : t("fields.heal.fill.erase"),
+                  title: v === 1 ? t("fields.heal.fill.color.hint") : t("fields.heal.fill.erase.hint"),
+                }))}
+              />
             </div>
             {fillMode === 1 && (
               <div className="heal-row">
@@ -202,13 +231,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <>
             <div className="heal-row">
               <span>{t("fields.heal.blur.type")}</span>
-              <div className="seg heal-mode">
-                {([0, 1] as const).map((v) => (
-                  <button key={v} className={`btn small${blurType === v ? " on" : ""}`} disabled={disabled}
-                          title={v === 0 ? t("fields.heal.blur.gaussian.hint") : t("fields.heal.blur.bilateral.hint")}
-                          onClick={() => set({ blur_type: v }, isBlur)}>{v === 0 ? t("fields.heal.blur.gaussian") : t("fields.heal.blur.bilateral")}</button>
-                ))}
-              </div>
+              <SegmentedControl
+                className="heal-mode"
+                label={t("fields.heal.blur.type")}
+                disabled={disabled}
+                value={blurType}
+                onChange={(v) => set({ blur_type: v }, isBlur)}
+                options={([0, 1] as const).map((v) => ({
+                  value: v,
+                  label: v === 0 ? t("fields.heal.blur.gaussian") : t("fields.heal.blur.bilateral"),
+                  title: v === 0 ? t("fields.heal.blur.gaussian.hint") : t("fields.heal.blur.bilateral.hint"),
+                }))}
+              />
             </div>
             {renderSlider({ id: "spot_blur_radius", label: t("fields.heal.blur.radius"), min: 0.1, max: 200, step: 0.1, neutral: 10,
                             format: (v) => v.toFixed(1) }, radius, (v) => set({ blur_radius: v }, isBlur))}
@@ -224,6 +258,53 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <button className="btn small" disabled={disabled || !spots.length} onClick={onClear}>
             {t("fields.heal.clearAll")}{spots.length ? ` (${spots.length})` : ""}</button>
         </div>
+      </section>
+      <section className="heal-generative" aria-busy={generativeBusy}
+               data-model-installed={modelInstalled === null ? "unknown" : String(modelInstalled)}>
+        <div className="heal-sub heal-generative-head">
+          <span>{t("fields.heal.generative.title")}</span>
+          {modelInstalled === false && (
+            <button type="button" className="btn small" disabled={disabled} onClick={onOpenModelPreferences}>
+              {t("fields.heal.generative.modelSetup")}
+            </button>
+          )}
+        </div>
+        <div className="heal-actions">
+          <button type="button" className={`btn small icon-label${aiObjectArmed ? " on" : ""}`}
+                  title={aiObjectArmed ? t("fields.heal.generative.cancelHint") : t("fields.heal.generative.objectHint")}
+                  disabled={disabled || generativeBusy || aiBusy} onClick={onAiObjectToggle}>
+            <span className="icon-label-icon" data-icon="object" aria-hidden="true">{TOOL_ICONS.object}</span>
+            <span className="icon-label-text">{aiObjectArmed ? t("fields.heal.generative.cancel") : t("fields.heal.generative.object")}</span>
+          </button>
+          <button type="button" className="btn small icon-label"
+                  title={t(aiObjectArmed ? "fields.heal.generative.objectsHint" : "fields.heal.generative.brushHint")}
+                  disabled={disabled || generativeBusy || aiBusy || (aiObjectArmed ? !aiObjectCount : !selection.length)}
+                  onClick={aiObjectArmed ? onGenerativeObjects : onGenerativeRemove}>
+            <span className="icon-label-icon" data-icon={aiObjectArmed ? "object" : "brush"} aria-hidden="true">
+              {aiObjectArmed ? TOOL_ICONS.object : TOOL_ICONS.brush}
+            </span>
+            <span className="icon-label-text">{aiObjectArmed
+              ? aiObjectCount > 0
+                ? t("fields.heal.generative.objects", { n: aiObjectCount, count: formatNumber(aiObjectCount) })
+                : t("fields.heal.generative.objects")
+              : t("fields.heal.generative.brush")}</span>
+          </button>
+          {generativePreview && (
+            <button type="button" className="btn small icon-label" title={t("fields.heal.generative.applyHint")}
+                    disabled={disabled || generativeBusy || !canApply} onClick={onApply}>
+              <span className="icon-label-icon" data-icon="apply" aria-hidden="true"><Check size={14} /></span>
+              <span className="icon-label-text">{t("fields.heal.generative.apply")}</span>
+            </button>
+          )}
+          {generativePreview && (
+            <button type="button" className="btn small" disabled={generativeBusy} onClick={onDismissGenerative}>
+              {t("fields.heal.generative.dismiss")}
+            </button>
+          )}
+        </div>
+        {generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.applying")}</p>}
+        {generativeBusy && !generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.busy")}</p>}
+        {generativePreview && <p className="note-plain" role="status">{t("fields.heal.generative.preview")}</p>}
       </section>
       {(fillTool || fills) && (
         <section>
@@ -264,13 +345,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
       <section>
         <div className="heal-show">
           <span title={t("fields.heal.show.hint")}>{t("fields.heal.show")}</span>
-          <div className="seg heal-mode">
-            {(["always", "selected", "never"] as const).map((v) => (
-              <button key={v} className={`btn small${show === v ? " on" : ""}`} disabled={disabled}
-                      title={v === "always" ? t("fields.heal.show.always.hint") : v === "selected" ? t("fields.heal.show.selected.hint") : t("fields.heal.show.never.hint")}
-                      onClick={() => onShow(v)}>{v === "always" ? t("fields.heal.show.always") : v === "selected" ? t("fields.heal.show.selected") : t("fields.heal.show.never")}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            className="heal-mode"
+            label={t("fields.heal.show")}
+            disabled={disabled}
+            value={show}
+            onChange={onShow}
+            options={(["always", "selected", "never"] as const).map((v) => ({
+              value: v,
+              label: t(`fields.heal.show.${v}`),
+              title: t(`fields.heal.show.${v}.hint`),
+            }))}
+          />
         </div>
         <label className="toggle">
           <span>{t("fields.heal.showOverlay")}</span>

@@ -14,6 +14,7 @@ import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
 import { settings } from "./settings";
 import { formatDate, formatNumber, t } from "./i18n";
+import { useDialogFocus } from "./useDialogFocus";
 import { captureMillis, captureStamp } from "./captureTime";
 import { LABEL_COLORS } from "./starRating";
 import { GroupHeading } from "./GroupHeading";
@@ -693,13 +694,14 @@ export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos =
   const moduleGroups = [...new Map(moduleChoices.map((choice) => [choice.ref.op, choice.moduleLabel])).entries()]
     .sort(([, a], [, b]) => a.localeCompare(b));
 
+  const dialogRef = useDialogFocus(onClose);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal new-preset" onKeyDown={(e) => {
+      <div ref={dialogRef} className="modal new-preset" role="dialog" aria-modal="true" aria-labelledby="new-preset-title" onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
         if (e.key === "Enter" && ok) save();
       }}>
-        <div className="modal-head"><h2>{t("dialogs.presets.newTitle")}</h2></div>
+        <div className="modal-head"><h2 id="new-preset-title">{t("dialogs.presets.newTitle")}</h2></div>
         <div className="modal-body">
           <div className="row">
             <span className="k">{t("dialogs.presets.name")}</span>

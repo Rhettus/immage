@@ -6,6 +6,7 @@
 // format preference), the export itself, and turning the conversion off
 import type { NegativeExportFormat } from "./Preferences";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export function PositiveFooter({ format, onFormat, onExport, exporting, onTurnOff, turnOffLabel, turnOffTitle,
                                  disabled }: {
@@ -17,13 +18,18 @@ export function PositiveFooter({ format, onFormat, onExport, exporting, onTurnOf
   return (
     <div className="positive-foot">
       <div className="positive-row">
-        <div className="segmented small" role="group" aria-label={t("fields.positive.format")}>
-          {(["dng", "tiff"] as const).map((f) => (
-            <button key={f} className={format === f ? "active" : ""} disabled={disabled || exporting}
-                    title={t(f === "dng" ? "fields.positive.dngHint" : "fields.positive.tiffHint")}
-                    onClick={() => onFormat(f)}>{f.toUpperCase()}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="small"
+          label={t("fields.positive.format")}
+          disabled={disabled || exporting}
+          value={format}
+          onChange={(v) => onFormat(v as NegativeExportFormat)}
+          options={([["dng", t("fields.positive.dngHint")], ["tiff", t("fields.positive.tiffHint")]] as const).map(([f, hint]) => ({
+            value: f,
+            label: f.toUpperCase(),
+            title: hint,
+          }))}
+        />
         <button className="btn small" disabled={disabled || exporting} onClick={onExport}
                 title={t("fields.positive.exportHint", { format: format === "dng" ? "DNG" : "TIFF" })}>
           {exporting ? t("fields.positive.exporting") : t("fields.positive.export")}

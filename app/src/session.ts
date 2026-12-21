@@ -20,11 +20,11 @@ import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
-import type { CustomHslColor } from "./bindings";
-import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
+import type { ColorBalanceMaskPreview, CustomHslColor } from "./bindings";
+import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
-export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params };
+export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params; noiseProfiles?: NoiseProfile[] };
 export type HistoryColorBalance = Pick<ModuleInfo, "params" | "enabled">;
 // a card instance menu action (engine session_instance()); `other` and
 // `after` place a move, `name` is a rename's ("" for darktable's own)
@@ -191,6 +191,10 @@ export class Session {
   private unsaved = false;
   // the engine this session opened its photo in is gone (abandon)
   private dead = false;
+  // The editor supplies its current engine epoch only while this session owns it.
+  readoutEpoch: () => number | null = () => null;
+  private pipeActivity = 0;
+
   // modules switched off for the moment without touching their settings,
   // such as crop while the crop tool shows the whole image
   private bypassed = new Set<string>();
@@ -388,6 +392,13 @@ export class Session {
     }
   }
   private spotsDirty = false;
+  private observedSpotIds = new Set<number>();
+  private spotsRefresh = false;
+  // A projection refresh after an Advanced edit is not a Basic history step.
+  spotsRevision = Symbol();
+  spotPresence: ReadonlyMap<number, boolean> = new Map();
+  private createdSpotIds = new Set<number>();
+  private openedRetouchScales = new Map<string, Params>();
   // the layers whose settings the engine has yet to hear
   private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
@@ -400,7 +411,7 @@ export class Session {
   // lens or perspective correction changes; they are read back from the
   // engine once it has the new one
   private reshape = false;
-  onShapes: (() => void) | null = null;
+  onShapes: ((spotMembershipChanged?: boolean) => void) | null = null;
 
   // the photo's white balance is set in the white balance module with color
   // calibration off: temperature on, neither camera reference (wb.c's
@@ -416,6 +427,7 @@ export class Session {
   catTrouble = new Map<number, number>();
   // the white balance card asks the viewer to pick an area of the photo
   onWbAreaPick: (() => void) | null = null;
+  onModuleAreaPick: ((apply: (area: [number, number, number, number], sampleHue: boolean, shift?: boolean) => void, point?: boolean) => void) | null = null;
   private wbTimer: ReturnType<typeof setTimeout> | undefined;
   async refreshWb() {
     clearTimeout(this.wbTimer);
@@ -514,7 +526,7 @@ export class Session {
     }
     if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
-    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null)));
+    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null, null)));
     if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null))).colors;
     await s.refreshWb();
     s.requestRender();
@@ -637,6 +649,7 @@ export class Session {
   private editFrame: number | null = null;
   private coalesceWait?: number;
   private submitEdits(coalesce: boolean) {
+    this.pipeActivity++;
     // An in-flight job already batches input until it completes. Leave no
     // animation callback blocking its next round once the engine is free.
     // flushEdits also lets the busy pump cancel an obsolete base immediately.
@@ -753,6 +766,370 @@ export class Session {
     if (this.backgroundFailure) throw Error(this.backgroundFailure);
   }
 
+  agxAutoLevels(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.agxAutoInstance(this.imgid, instance.priority, instance.name, epoch));
+  }
+
+  filmicDiagnostics(instance: Pick<Instance, "priority">) {
+    const key = `filmicrgb@${instance.priority}`;
+    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], false);
+  }
+
+  filmicMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, filmicMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
+  rgbLevelsAuto(instance: Pick<Instance, "priority" | "name">, channel: number) {
+    return this.readModule((epoch) => commands.rgblevelsPick(this.imgid, instance.priority, instance.name, channel, 0, null, epoch));
+  }
+
+  rgbLevelsPick(instance: Pick<Instance, "priority" | "name">, channel: number, mode: number, apply: (edit: Params) => void) {
+    this.pickModuleArea((area, epoch) => commands.rgblevelsPick(this.imgid, instance.priority, instance.name, channel, mode, area, epoch), apply, mode !== 0);
+  }
+
+  filmicAuto(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.filmicPick(this.imgid, instance.priority, instance.name, 0, null, epoch));
+  }
+
+  filmicPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    const mode = field === "grey_point_source" ? 1 : field === "black_point_source" ? 2 : 3;
+    this.pickModuleArea((area, epoch) => commands.filmicPick(this.imgid, instance.priority, instance.name, mode, area, epoch), apply);
+  }
+
+  agxDiagnostics(instance: Pick<Instance, "priority">, flush = true) {
+    const key = `agx@${instance.priority}`;
+    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], flush);
+  }
+
+  toneequalAuto(instance: Pick<Instance, "priority" | "name">, action: "exposure" | "contrast") {
+    return this.readModule((epoch) => commands.toneequalAuto(this.imgid, instance.priority, instance.name, action, epoch));
+  }
+
+  toneequalHistogram(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.toneequalHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
+  satcurvergbHistogram(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.satcurvergbHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
+  toneequalMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, toneMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
+  colorequalMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, colorMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
+    }), false);
+  }
+
+  colorzonesMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, colorzonesMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
+    }), false);
+  }
+
+  satcurvergbMask(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, satcurvergbMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
+    }), false);
+  }
+
+  // band: 0 coarse, 1 medium, 2 fine details, 3 the base detail level's low pass
+  contrastntextureMask(instance: Pick<Instance, "priority" | "name">, band: number) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960, contrastntextureMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode: band },
+    }), false);
+  }
+
+  colorBalanceMask(
+    instance: Pick<Instance, "priority" | "name">,
+    settings: Pick<ColorBalanceMaskPreview, "mode" | "checker1" | "checker2" | "checkerSize">,
+  ) {
+    return this.readModule(() => renderFrame({
+      width: 960, height: 960,
+      colorBalanceMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, ...settings },
+    }), false);
+  }
+
+  profilegammaAuto(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.profilegammaAuto(this.imgid, instance.priority, instance.name, epoch));
+  }
+
+  exposureInfo(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.exposureInfo(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
+  exposurePick(instance: Pick<Instance, "priority" | "name">, target: number,
+               apply: (reply: Awaited<ReturnType<typeof commands.exposurePick>>) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.exposurePick(this.imgid, instance.priority, instance.name, target, area, epoch), apply);
+  }
+
+  agxPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    const pickOutput = field === "curve_pivot_y_linear_output";
+    const pivot = pickOutput || field === "curve_pivot_x";
+    this.pickModuleArea(async (area, epoch): Promise<Params | null> => {
+      const reply = await commands.agxPick(this.imgid, instance.priority, instance.name, pivot, area, epoch);
+      if (!pivot) return { [field]: field === "range_black_relative_ev" ? reply.black_ev : reply.white_ev };
+      if (reply.pivot_x == null || (pickOutput && reply.pivot_y == null)) return null;
+      return pickOutput && reply.pivot_y != null
+        ? { curve_pivot_x: reply.pivot_x, curve_pivot_y_linear_output: reply.pivot_y }
+        : { curve_pivot_x: reply.pivot_x };
+    }, apply);
+  }
+
+  profilegammaPick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (value: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.profilegammaPick(this.imgid, instance.priority, instance.name, field, area, epoch), apply);
+  }
+
+  colorequalHuePick(instance: Pick<Instance, "priority" | "name">, apply: (hue: [number, number, number] | null) => void) {
+    this.pickModuleArea(async (area, epoch) => ({
+      hue: await commands.colorequalHuePick(this.imgid, instance.priority, instance.name, area, epoch),
+    }), ({ hue }) => apply(hue));
+  }
+
+  colorbalancePick(instance: Pick<Instance, "priority" | "name">, field: string, apply: (edit: Params) => void) {
+    this.pickModuleArea((area, epoch, sampleHue) =>
+      commands.colorbalancePick(this.imgid, instance.priority, instance.name, field, sampleHue, area, epoch), apply);
+  }
+
+  colorequalWhitePick(instance: Pick<Instance, "priority" | "name">, apply: (value: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.colorequalWhitePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  monochromePick(instance: Pick<Instance, "priority" | "name">, apply: (edit: Record<string, number>) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.monochromePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  colorharmonizerAuto(instance: Pick<Instance, "priority" | "name">): Promise<{ rule: number; anchor_hue: number } | null> {
+    return this.readModule(async (epoch) => {
+      const r = await commands.colorharmonizerAuto(this.imgid, instance.priority, instance.name, epoch) as { rule?: number; anchor_hue?: number };
+      if (typeof r?.rule !== "number" || typeof r?.anchor_hue !== "number") return null;
+      return { rule: r.rule, anchor_hue: r.anchor_hue };
+    });
+  }
+
+  colorharmonizerPick(instance: Pick<Instance, "priority" | "name">, apply: (hue: number) => void) {
+    this.pickModuleArea((area, epoch) =>
+      commands.colorharmonizerPick(this.imgid, instance.priority, instance.name, area, epoch), apply, true);
+  }
+
+  graduatedndPick(instance: Pick<Instance, "priority" | "name">, apply: (edit: { hue: number; saturation: number }) => void) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.graduatedndPick(this.imgid, instance.priority, instance.name, area, epoch) as { hue?: number; saturation?: number };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return { hue: r.hue, saturation: r.saturation };
+    }, apply, true);
+  }
+
+  channelmixerrgbPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: { illuminant: number; x: number; y: number; temperature: number }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.channelmixerrgbPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        illuminant?: number; x?: number; y?: number; temperature?: number;
+      };
+      if (typeof r?.illuminant !== "number" || typeof r?.x !== "number"
+        || typeof r?.y !== "number" || typeof r?.temperature !== "number") return null;
+      return { illuminant: r.illuminant, x: r.x, y: r.y, temperature: r.temperature };
+    }, apply);
+  }
+
+  splittoningPick(
+    instance: Pick<Instance, "priority" | "name">,
+    section: "shadow" | "highlight",
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch): Promise<Record<string, number> | null> => {
+      const r = await commands.splittoningPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        hue?: number; saturation?: number;
+      };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return section === "shadow"
+        ? { shadow_hue: r.hue, shadow_saturation: r.saturation }
+        : { highlight_hue: r.hue, highlight_saturation: r.saturation };
+    }, apply, true);
+  }
+
+  colorizePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: { hue: number; saturation: number }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.colorizePick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        hue?: number; saturation?: number;
+      };
+      if (typeof r?.hue !== "number" || typeof r?.saturation !== "number") return null;
+      return { hue: r.hue, saturation: r.saturation };
+    }, apply, true);
+  }
+
+  private pickRgbColor(
+    call: (area: [number, number, number, number], epoch: number) => Promise<unknown>,
+    field: string,
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch): Promise<Record<string, number> | null> => {
+      const r = await call(area, epoch) as { r?: number; g?: number; b?: number };
+      if (typeof r?.r !== "number" || typeof r?.g !== "number" || typeof r?.b !== "number") return null;
+      return { [`${field}[0]`]: r.r, [`${field}[1]`]: r.g, [`${field}[2]`]: r.b };
+    }, apply, true);
+  }
+
+  private pickVec3Range(
+    call: (area: [number, number, number, number], epoch: number) => Promise<unknown>,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await call(area, epoch) as { min?: unknown; mean?: unknown; max?: unknown };
+      const isVec3 = (v: unknown): v is [number, number, number] =>
+        Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number");
+      if (!isVec3(r?.min) || !isVec3(r?.mean) || !isVec3(r?.max)) return null;
+      return { min: r.min, mean: r.mean, max: r.max };
+    }, apply);
+  }
+
+  bordersPick(
+    instance: Pick<Instance, "priority" | "name">,
+    field: "color" | "frame_color",
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickRgbColor((area, epoch) => commands.bordersPick(this.imgid, instance.priority, instance.name, area, epoch), field, apply);
+  }
+
+  watermarkPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickRgbColor((area, epoch) => commands.watermarkPick(this.imgid, instance.priority, instance.name, area, epoch), "color", apply);
+  }
+
+  // the module input's Lab minimum, mean and maximum, which colorchecker.c and
+  // colorbalance.c read from the picker (picked_color_min, picked_color, picked_color_max)
+  colorbalanceLggPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorbalanceLggPick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  colorcheckerPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (lab: [number, number, number]) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorcheckerPick(this.imgid, instance.priority, instance.name, area, epoch),
+      (picked) => apply(picked.mean));
+  }
+
+  tonecurvePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.tonecurvePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  rgbcurvePick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.rgbcurvePick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  colorzonesPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { min: [number, number, number]; mean: [number, number, number]; max: [number, number, number] }) => void,
+  ) {
+    this.pickVec3Range((area, epoch) => commands.colorzonesPick(this.imgid, instance.priority, instance.name, area, epoch), apply);
+  }
+
+  satcurvergbPick(
+    instance: Pick<Instance, "priority" | "name">,
+    apply: (picked: { mean: number; min: number; max: number }) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch) => {
+      const r = await commands.satcurvergbPick(this.imgid, instance.priority, instance.name, area, epoch) as {
+        mean?: unknown; min?: unknown; max?: unknown;
+      };
+      if (typeof r?.mean !== "number" || typeof r?.min !== "number" || typeof r?.max !== "number") return null;
+      return { mean: r.mean, min: r.min, max: r.max };
+    }, apply);
+  }
+
+  rgbcurveSetValues(
+    instance: Pick<Instance, "priority" | "name">,
+    channel: number,
+    apply: (edit: Record<string, number>) => void,
+  ) {
+    this.pickModuleArea(async (area, epoch, ctrl, shift): Promise<Record<string, number> | null> => {
+      const mode = ctrl ? 1 : shift ? -1 : 0;
+      const r = await commands.rgbcurveSetValues(this.imgid, instance.priority, instance.name, channel, mode, area, epoch);
+      if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(r)) {
+        if (k.startsWith("curve_") && typeof v === "number") out[k] = v;
+      }
+      return Object.keys(out).length ? out : null;
+    }, apply);
+  }
+
+  graduatedndPoints(
+    instance: Pick<Instance, "priority" | "name">,
+    mode: "from_grad" | "to_grad",
+    a: number, b: number, c = 0, d = 0,
+  ): Promise<Record<string, number> | null> {
+    return this.readModule(async (epoch) => {
+      const r = await commands.graduatedndPoints(this.imgid, instance.priority, instance.name, mode, a, b, c, d, epoch);
+      return (r && typeof r === "object" ? r : null) as Record<string, number> | null;
+    }, false);
+  }
+
+  private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean, shift: boolean) => Promise<T | null>,
+                            apply: (value: T) => void, point = false) {
+    const epoch = this.readoutEpoch();
+    if (epoch === null || this.dead || this.viewing) return;
+    this.onModuleAreaPick?.(async (area, sampleHue, shift = false) => {
+      const current = () => !this.dead && !this.before && !this.viewing && this.readoutEpoch() === epoch;
+      if (!current()) return;
+      try {
+        this.flushEdits();
+        await this.settled();
+        if (!current()) return;
+        const result = await read(area, epoch, sampleHue, shift);
+        if (current() && result !== null) apply(result);
+      } catch (error) {
+        if (current()) this.onError(String(error));
+      }
+    }, point);
+  }
+
+  private async readModule<T>(read: (epoch: number) => Promise<T>, flush = true): Promise<T | null> {
+    const epoch = this.readoutEpoch();
+    if (epoch === null || this.dead || this.before || this.viewing) return null;
+    // Passive diagnostics yield to the normal edit and preview schedule.
+    if (flush) this.flushEdits();
+    const activity = this.pipeActivity;
+    const current = () => !this.dead && !this.before && !this.viewing
+      && this.readoutEpoch() === epoch && this.pipeActivity === activity;
+    try {
+      await this.settled();
+      if (!current()) return null;
+      const result = await read(epoch);
+      return current() && this.idle ? result : null;
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    }
+  }
+
   async refreshMaskStates() {
     if (this.dead) return;
     await this.settled();
@@ -789,7 +1166,7 @@ export class Session {
   get idle() {
     return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
-      && !this.spotsPending && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
+      && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
       && !this.modulePending.length && !this.resetModulesPending;
   }
 
@@ -825,7 +1202,33 @@ export class Session {
     void this.pump();
   }
 
-  setSpots(spots: Spot[]) {
+  setSpots(spots: Spot[], restore?: { revision: symbol; presence: ReadonlyMap<number, boolean> }) {
+    if (restore) {
+      // A snapshot may predate a projection refresh. Its missing forms are
+      // deletions only if the Basic edit actually changed their presence.
+      for (const id of new Set([...this.spotPresence.keys(), ...restore.presence.keys()])) {
+        const present = (state: ReadonlyMap<number, boolean>) => state.get(id) ?? !this.createdSpotIds.has(id);
+        if (present(this.spotPresence) && !present(restore.presence)) this.observedSpotIds.add(id);
+      }
+      this.spotPresence = restore.presence;
+      this.spotsRevision = restore.revision;
+      this.spotsRefresh = true;
+    } else {
+      const before = new Set(this.spots.flatMap((spot) => spot.form_id == null ? [] : [spot.form_id]));
+      const after = new Set(spots.flatMap((spot) => spot.form_id == null ? [] : [spot.form_id]));
+      const presence = new Map(this.spotPresence);
+      for (const id of before) {
+        this.observedSpotIds.add(id);
+        if (!after.has(id)) presence.set(id, false);
+      }
+      for (const id of after) {
+        if (before.has(id)) continue;
+        if (!presence.has(id)) this.createdSpotIds.add(id);
+        presence.set(id, true);
+      }
+      this.spotPresence = presence;
+      this.spotsRevision = Symbol();
+    }
     this.spots = orderSpots(spots);
     this.spotsDirty = true;
     this.needRender = true;
@@ -1509,7 +1912,7 @@ export class Session {
   instances: Instance[] = [];
   advanced = new Map<string, AdvancedState>();
   private advancedFields = new Map<string, string[]>();
-  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean }>();
+  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean; fromBasic?: Set<string> }>();
   // cards whose instance another edit changed (a Simple slider on the same
   // module, a reset): read back once the engine has it
   private advancedStale = new Set<string>();
@@ -1559,10 +1962,25 @@ export class Session {
   async loadAdvanced(op: string, priority: number, fields: string[]) {
     const key = `${op}#${priority}`;
     this.advancedFields.set(key, fields);
+    const before = this.advanced.get(key);
     const reply = await traced("get_params", () => commands.getParams({ [`${op}@${priority}`]: fields }));
+    // An external card reload can finish after the pump dispatched a newer
+    // optimistic edit and removed it from advancedDirty.
+    if (op === "retouch" && before !== this.advanced.get(key)) return this.advanced.get(key);
     const info = reply.modules[`${op}@${priority}`];
-    if (info) this.advanced.set(key, { op, priority, enabled: this.maskCardEnabled(op, priority, info.enabled),
-      params: { ...info.params }, defaults: { ...info.defaults } });
+    if (info) {
+      const pending = op === "retouch" ? this.advancedDirty.get(key) : undefined;
+      const enabled = pending?.enabled ?? this.maskCardEnabled(op, priority, info.enabled);
+      this.advanced.set(key, { op, priority, enabled,
+        params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults }, noiseProfiles: info.noise_profiles ?? undefined });
+      if (op === "retouch") {
+        const opened = this.openedRetouchScales.get(key) ?? {};
+        for (const [field, value] of Object.entries(info.params)) {
+          if (field.startsWith("shape_scale:") && !(field in opened)) opened[field] = value;
+        }
+        this.openedRetouchScales.set(key, opened);
+      }
+    }
     return this.advanced.get(key);
   }
 
@@ -1602,18 +2020,46 @@ export class Session {
       params: { ...info.params, ...mapped?.params, ...advanced?.params } };
   }
 
+  historyAdvanced() {
+    const cards = new Map(this.advanced);
+    const retouch = cards.get("retouch#0");
+    if (retouch) {
+      const params = { ...retouch.params };
+      // A Basic undo can recreate a form before the Advanced card rereads it.
+      for (const spot of this.spots) {
+        if (hasSource(spot) && spot.form_id != null && spot.form_id > 0)
+          params[`shape_scale:${spot.form_id}`] ??= 0;
+      }
+      cards.set("retouch#0", { ...retouch, params });
+    }
+    return cards;
+  }
+
   // undo: put the cards back as a snapshot had them, after any module
   // state it restores (the pump sends module_state first)
   restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
                   customAgx: boolean, colorBalance?: HistoryColorBalance) {
     const replayBalance = colorBalance && rewritten.has("colorbalancergb");
+    const current = this.historyAdvanced();
+    // Older snapshots can predate opening the Retouch card. Supply only the
+    // original assignments for shapes still known to the live instance.
+    target = new Map(target);
+    for (const [key, opened] of this.openedRetouchScales) {
+      const now = current.get(key);
+      if (!now) continue;
+      const want = target.get(key);
+      const scales = Object.fromEntries(Object.entries(opened)
+        .filter(([field]) => field in now.params));
+      target.set(key, { ...now, ...want, params: { ...scales, ...want?.params } });
+    }
     for (const [key, want] of target) {
-      const now = this.advanced.get(key);
+      const now = current.get(key);
       if (!now || (replayBalance && key === "colorbalancergb#0")) continue;
       // Mapped writes can overwrite fields that match the current card.
       const replay = customAgx && key === "agx#0" && rewritten.has("agx");
       const params = replay ? want.params
-        : Object.fromEntries(Object.entries(want.params).filter(([p, x]) => now.params[p] !== x));
+        : Object.fromEntries(Object.entries(want.params).filter(([p, x]) =>
+          now.params[p] !== x && (!p.startsWith("shape_scale:") || p in now.params)));
       if (replay || Object.keys(params).length || want.enabled !== now.enabled)
         this.setAdvanced(want.op, want.priority, params, want.enabled);
     }
@@ -1675,7 +2121,19 @@ export class Session {
     const card = this.advanced.get(key);
     if (card) this.advanced.set(key, { ...card, enabled, params: { ...card.params, ...params } });
     const queued = this.advancedDirty.get(key);
-    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: { ...queued?.params, ...params } });
+    const pending = { ...queued?.params, ...params };
+    const fromBasic = key === "retouch#0" ? queued?.fromBasic ?? new Set<string>() : undefined;
+    if (fromBasic) {
+      for (const [field, scale] of Object.entries(params)) {
+        if (!field.startsWith("shape_scale:")) continue;
+        if (!(field in (queued?.params ?? {})) && (card?.params[field] ?? 0) === 0)
+          fromBasic.add(field);
+        // Undo and redo can cancel a pending move off zero before a form
+        // recreated by Basic exists in the engine.
+        if (scale === 0 && fromBasic.has(field)) delete pending[field];
+      }
+    }
+    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: pending, fromBasic });
     this.needRender = true;
     this.submitEdits(coalesce);
   }
@@ -2349,6 +2807,7 @@ export class Session {
 
   private async pump() {
     if (this.backgroundFailure || this.dead) return;
+    this.pipeActivity++;
     if (this.busy) {
       perf.event("pump.busy", { base: !!this.base, editPending: this.editPending });
       // the base can take seconds and would be stale: stopped, it is
@@ -2375,7 +2834,7 @@ export class Session {
     try {
       while (this.dirty.size || this.needRender || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
              || this.fitView || this.wantLook !== undefined
-             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.customHslPending
+             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.spotsRefresh || this.customHslPending
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
@@ -2439,11 +2898,19 @@ export class Session {
           this.needRender = true;
           continue;
         }
-        if (this.spotsPending) {
+        const retouch = this.advancedDirty.get("retouch#0");
+        const returnsToBasic = retouch && Object.entries(retouch.params).some(
+          ([field, scale]) => scale === 0 && field.startsWith("shape_scale:"));
+        if (this.spotsPending && !returnsToBasic) {
           const dirty = this.spotsDirty, fillDirty = [...this.fillDirty], on = !this.before;
           this.spotsDirty = false;
           this.fillDirty.clear();
-          if (dirty) await this.pumpTyped("spots", () => commands.spots(this.spots));
+          if (dirty) {
+            const spots = this.spots, observed = [...this.observedSpotIds];
+            this.observedSpotIds.clear();
+            await this.pumpTyped("spots", () => commands.spots(spots, observed));
+            if (this.advancedFields.has("retouch#0")) this.advancedStale.add("retouch#0");
+          }
           // after the spots: the first fill or blur spot makes the instance
           // these are the settings of
           for (const layer of fillDirty) {
@@ -2657,6 +3124,21 @@ export class Session {
           if (balance) this.rememberColorBalance(balance);
           const sent = [...this.advancedDirty.values()];
           this.advancedDirty.clear();
+          if (returnsToBasic && this.spotsDirty) {
+            // Return incoming forms to zero so Basic can edit them. Keep
+            // outgoing forms there until their own Basic writes are applied.
+            const outgoing: Params = {};
+            for (const spot of this.spots) {
+              if (!hasSource(spot) || spot.form_id == null) continue;
+              const field = `shape_scale:${spot.form_id}`;
+              const scale = retouch.params[field];
+              if (typeof scale !== "number" || scale === 0) continue;
+              outgoing[field] = scale;
+              delete retouch.params[field];
+            }
+            if (Object.keys(outgoing).length)
+              this.advancedDirty.set("retouch#0", { ...retouch, params: outgoing });
+          }
           for (const { op, priority, params, enabled, readSliders } of sent) {
             const key = `${op}#${priority}`;
             const inst = this.instances.find((i) => i.op === op && i.priority === priority);
@@ -2679,6 +3161,8 @@ export class Session {
             const wireEnabled = inst?.owner === "mask" && inst.mask
               ? enabled && !this.mask(inst.mask)?.hidden && !this.before : enabled;
             await this.pumpTyped("set_params", () => commands.setParams({ op, priority, params, enabled: wireEnabled }));
+            if (op === "retouch" && priority === 0 &&
+                Object.keys(params).some((field) => field.startsWith("shape_scale:"))) this.spotsRefresh = true;
             // Simple's sliders on the same instance read it again
             if (priority === 0 && boundFields()[op]) await this.reread(op, readSliders);
             // a lens pick also sets the lens method and geometry, which the card reads back
@@ -2722,11 +3206,25 @@ export class Session {
           this.onModules?.();
           continue;
         }
+        if (this.spotsRefresh) {
+          const spots = this.spots;
+          this.spotsRefresh = false;
+          const reply = await this.pumpTyped("spots", () => commands.spots(null, null));
+          if (spots === this.spots) {
+            this.spots = orderSpots(reply.spots);
+            const membershipChanged = spots.length !== this.spots.length ||
+              spots.some((spot, i) => spot.form_id !== this.spots[i].form_id);
+            this.onShapes?.(membershipChanged);
+          } else {
+            this.spotsRefresh = true;
+          }
+          continue;
+        }
         if (this.reshapeDue && !this.dirty.size) {
           this.reshape = false;
           const task = perf.begin("pump.task", { operation:"loadMasks", blockingPump:true });
           try { await this.loadMasks(); } finally { perf.finish(task); }
-          this.readSpots(await this.pumpTyped("spots", () => commands.spots(null)));
+          this.readSpots(await this.pumpTyped("spots", () => commands.spots(null, null)));
           this.onShapes?.();
           continue;
         }
@@ -2916,6 +3414,7 @@ export class Session {
 
   async close(confirmSave = false) {
     if (this.dead) return;
+    this.readoutEpoch = () => null;
     this.requestRender();
     window.clearTimeout(this.saveTimer);
     if (this.before) this.showBefore(null);

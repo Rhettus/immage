@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel, typedValue } from "./manifest";
 import { type CurveMark, CurveMarkView } from "./PointCurve";
 import { DELETE_AGX_PRESET_EVENT, LOAD_AGX_PRESET_EVENT, useAgxProfiles, userProfiles } from "./agxProfiles";
 import { type Histogram, histogramPath } from "./histogram";
@@ -15,6 +15,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { perf } from "./perf";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 
 // what ⌥-dragging a slider shows over the photo
 export type OptionPreview = { kind: "mask"; op: string } | { kind: "gray" };
@@ -241,7 +242,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
         </span>
       ) : <label onDoubleClick={reset}>{fieldText(c.label)}</label>}
       {editing ? (
-        <input className="value-edit" autoFocus defaultValue={String(+value.toFixed(4))}
+        <input className="value-edit" autoFocus defaultValue={editorText(c, value)}
                onFocus={(e) => e.target.select()}
                onKeyDown={(e) => {
                  e.stopPropagation();
@@ -251,19 +252,44 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                onBlur={(e) => {
                  const typed = parseFloat(e.target.value.replace(/[^0-9.+-]/g, ""));
                  if (!cancel.current && Number.isFinite(typed)) {
-                   const v = Math.min(c.max, Math.max(c.min, Math.round(typed / c.step) * c.step));
-                   send(v);
+                   send(typedValue(c, typed));
                  }
                  cancel.current = false;
                  setEditing(false);
                }} />
       ) : (
-        // double-click the number to type one
-        <span className="value" title={t("fields.control.typeValue")}
-              onDoubleClick={() => { if (!disabled) setEditing(true); }}>{c.format(value)}</span>
+        // double-click or press Enter/Space on the readout to type a value; Backspace/Delete resets
+        <span className="value" role="button" tabIndex={disabled ? -1 : 0}
+              aria-label={`${fieldText(c.label)}: ${c.format(value)}`}
+              title={t("fields.control.typeValue")}
+              onDoubleClick={() => { if (!disabled) setEditing(true); }}
+              onKeyDown={(e) => {
+                if (disabled) return;
+                if (e.code === "Enter" || e.code === "Space") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setEditing(true);
+                } else if (e.code === "Backspace" || e.code === "Delete") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  reset();
+                }
+              }}>{c.format(value)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
              onContextMenu={(e) => e.preventDefault()}
+             onKeyDown={(e) => {
+               if (disabled) return;
+               if (e.code === "Backspace" || e.code === "Delete") {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 reset();
+               } else if (e.code === "Enter") {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 setEditing(true);
+               }
+             }}
              style={track ? { ["--track" as string]: track } : undefined}
              className={track ? "custom-track" : ""}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}
@@ -290,7 +316,7 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
   if (c.menu) return (
     <div className="choice-row" data-control-id={c.id}>
       <span title={fieldText(c.note ?? "")}>{fieldText(c.label)}</span>
-      <select title={c.note ? fieldText(c.note) : undefined} className="field" value={value} disabled={disabled} onChange={(e) => {
+      <select aria-label={fieldText(c.label)} title={c.note ? fieldText(c.note) : undefined} className="field" value={value} disabled={disabled} onChange={(e) => {
         const v = Number(e.target.value);
         if (c.loadPreset && (v === LOAD_PRESET || v === DELETE_PRESET)) {
           e.target.value = String(value);
@@ -315,17 +341,23 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
     </div>
   );
   const options = (
-    <div data-control-id={c.id} className={`${c.inline ? "pills" : "segmented"} choice${disabled ? " disabled" : ""}`}>
-      {(c.options ?? []).map(([label, v]) => {
+    <SegmentedControl
+      className="choice"
+      label={fieldText(c.label)}
+      disabled={disabled}
+      data={{ "data-control-id": c.id }}
+      value={value}
+      onChange={onChange}
+      options={(c.options ?? []).map(([label, v]) => {
         const Icon = c.optionIcons?.[v];
-        return (
-          <button key={label} className={value === v ? "active" : ""} disabled={disabled}
-                  title={c.optionLabels?.[v] ? fieldText(label) : undefined} onClick={() => onChange(v)}>
-            {Icon && <Icon size={15} strokeWidth={1.8} />}{fieldText(c.optionLabels?.[v] ?? label)}
-          </button>
-        );
+        const optLabel = fieldText(c.optionLabels?.[v] ?? label);
+        return {
+          value: v,
+          label: <>{Icon && <Icon size={15} strokeWidth={1.8} />}{optLabel}</>,
+          title: c.optionLabels?.[v] ? fieldText(label) : undefined,
+        };
       })}
-    </div>
+    />
   );
   return c.inline ? <div className="choice-row"><span>{fieldText(c.label)}</span>{options}</div> : options;
 }

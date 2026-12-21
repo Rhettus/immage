@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { type Zoom, type Placement, ZOOMS, ZOOM_MENU } from "./zoom";
 import { t, formatNumber } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 import { settings } from "./settings";
 
 const percent = (z: number) => formatNumber(z, { style: "percent", maximumFractionDigits: 0 });
@@ -12,9 +13,9 @@ const loadPick = () => { const n = Number(settings.get(PICK)); return ZOOM_MENU.
 
 // the whole image, the zoom levels, and a rectangle over the part the
 // viewer shows; dragging the rectangle pans
-export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, onPan }: {
+export function Navigator({ thumb, zoom, placement: p, disabled, tools, onZoom, onPan }: {
   thumb: React.RefObject<HTMLCanvasElement | null>; zoom: Zoom; placement: Placement | null;
-  pin?: React.ReactNode;
+  tools?: React.ReactNode;
   disabled: boolean; onZoom: (z: Zoom) => void; onPan: (x: number, y: number, done: boolean) => void;
 }) {
   // the split button's face: the menu level last picked
@@ -34,18 +35,27 @@ export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, on
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   };
   const shown = rect && live
-    ? { ...rect, x: live.x - rect.w / 2, y: live.y - rect.h / 2 } : rect;
+    ? { ...rect, x: Math.max(0, Math.min(1 - rect.w, live.x - rect.w / 2)),
+                 y: Math.max(0, Math.min(1 - rect.h, live.y - rect.h / 2)) } : rect;
   return (
     <div className="navigator">
       <div className="nav-head">
         <span>{t("library.navigator.title")}</span>
         <span className="nav-zoomset">
-          <span className="segmented small nav-zooms">
-            {ZOOMS.map(([z, label]) => (
-              <button key={String(z)} className={z === zoom ? "active" : ""} disabled={disabled}
-                      onClick={() => onZoom(z)}>{label ?? t(z === "fit" ? "library.toolbar.fit" : "library.navigator.fill")}</button>
-            ))}
-          </span>
+          <SegmentedControl
+            inline
+            role="group"
+            size="small"
+            wrap
+            className="nav-zooms"
+            value={zoom}
+            onChange={(v) => onZoom(v as Zoom)}
+            options={ZOOMS.map(([z, label]) => ({
+              value: z,
+              label: label ?? t(z === "fit" ? "library.toolbar.fit" : "library.navigator.fill"),
+              disabled,
+            }))}
+          />
           <span className={`nav-split${zoom === pick ? " active" : ""}`}>
             <button className="nav-pick" disabled={disabled} onClick={() => onZoom(pick)}>{percent(pick)}</button>
             {/* the value stays empty, so picking the level already on the face still zooms */}
@@ -61,7 +71,7 @@ export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, on
             <ChevronDown size={11} aria-hidden="true" />
           </span>
         </span>
-        {pin}
+        {tools && <div className="head-tools">{tools}</div>}
       </div>
       <div className="nav-image">
         <div className="nav-pic"

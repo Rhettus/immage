@@ -10,6 +10,7 @@ export const icon = (path: React.ReactNode) => (
 export const CullingIcon = () => icon(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M8 9H5M5 9V12M16 15h3M19 15v-3" /></>);
 // two offset cards indicate the RAW and its companion file
 export const StackPairsIcon = () => icon(<><rect x="5" y="4" width="12" height="15" rx="1.5" /><path d="M8 2.5h9a2 2 0 0 1 2 2v12" /><path d="M8 8h6M8 11h6M8 14h4" /></>);
+export const StatsIcon = () => icon(<><path d="M4 20h16" /><rect x="5.5" y="11" width="3.5" height="9" rx="1" /><rect x="10.5" y="5" width="3.5" height="15" rx="1" /><rect x="15.5" y="9" width="3.5" height="11" rx="1" /></>);
 // the library: a row of photos stood on their edges, the last one leaning
 export const LibraryIcon = () => icon(<><rect x="3.5" y="5" width="4" height="15" rx="1" /><rect x="9.5" y="5" width="4" height="15" rx="1" />
   <path d="m16.4 7.2 3.6-1 2.6 12.6-3.6 1z" /></>);
@@ -68,6 +69,16 @@ export const FoldIcon = ({ open }: { open: boolean }) => icon(open
 export const ResetIcon = () => icon(<><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></>);
 export const PipetteIcon = () => icon(<><path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12" />
                                    <path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6" /><path d="m9 6 9 9" /></>);
+// a pipette carrying a dot of the tone it picks, for the black, gray and
+// white point pickers; the ring is currentColor so the dot stays visible on
+// both dark and light themes; no tone draws the plain pipette
+export const PointPickIcon = ({ tone }: { tone?: "black" | "gray" | "white" }) => tone ? icon(<>
+  <g transform="translate(-1.2 -1.2) scale(0.9)">
+    <path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12" />
+    <path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6" /><path d="m9 6 9 9" />
+  </g>
+  <circle cx="18.6" cy="18.6" r="4.4" strokeWidth="1.6"
+          fill={tone === "black" ? "#000000" : tone === "gray" ? "#808080" : "#ffffff"} /></>) : <PipetteIcon />;
 // a ruler at a slant, as Lightroom's Straighten tool
 export const RulerIcon = () => icon(<g transform="rotate(-35 12 12)"><rect x="2" y="8.5" width="20" height="7" rx="1.2" />
   <path d="M6 8.5v3M10 8.5v2M14 8.5v3M18 8.5v2" /></g>);

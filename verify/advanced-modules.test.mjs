@@ -859,13 +859,28 @@ test('Advanced graph cards write through the manifest maps', { skip: skip || fal
 });
 
 // the lens card's picker writes lens_pick to its own instance: Simple's
-// field, read and written per instance by the engine. the sample JPEG may
-// name no camera the Lensfun database lists lenses for; the test then skips
+// field, read and written per instance by the engine. The temporary JPEG
+// carries a known camera model for a usable Lensfun profile.
 test('Advanced lens card picks a lens for its own instance', { skip: skip || false }, async (t) => {
   const work = mkdtempSync(join(tmpdir(), 'immage-advlens-'));
   mkdirSync(join(work, 'photos'));
   const photo = join(work, 'photos', 'stairs.jpg');
-  copyFileSync(SAMPLE, photo);
+  // The bundled JPEG has no camera metadata. Give its disposable copy a
+  // known camera so the test exercises a correction Lensfun can actually use.
+  const make = Buffer.from('Canon\0'), model = Buffer.from('Canon EOS 1000D\0');
+  const tiff = Buffer.alloc(38 + make.length + model.length);
+  tiff.write('II', 0); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(2, 8);
+  for (const [offset, tag, value, dataOffset] of [[10, 0x10f, make, 38], [22, 0x110, model, 38 + make.length]]) {
+    tiff.writeUInt16LE(tag, offset); tiff.writeUInt16LE(2, offset + 2);
+    tiff.writeUInt32LE(value.length, offset + 4); tiff.writeUInt32LE(dataOffset, offset + 8);
+    value.copy(tiff, dataOffset);
+  }
+  const exif = Buffer.concat([Buffer.from('Exif\0\0'), tiff]);
+  const app1 = Buffer.alloc(4);
+  app1.writeUInt16BE(0xffe1, 0); app1.writeUInt16BE(exif.length + 2, 2);
+  const jpeg = readFileSync(SAMPLE);
+  writeFileSync(photo, Buffer.concat([jpeg.subarray(0, 2), app1, exif, jpeg.subarray(2)]));
   const e = new Engine(work);
   t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
   await e.call({ cmd: 'open', path: photo });
@@ -939,6 +954,50 @@ test('Advanced RGB levels handles and fields', { skip: skip || false }, async (t
   // independent channels: G alone
   await set({ autoscale: 1, 'levels[1][1]': 0.3 });
   assert.ok(!after.equals(await render('green')), 'a channel of its own changes the frame');
+});
+
+// Profiled denoise uses the pinned camera profile list and preserves instance identity.
+test('Advanced profiled denoise selects native camera noise coefficients', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-noiseprofiles-'));
+  const source = process.env.IMMAGE_NOISE_PROFILE_RAW || SAMPLE;
+  const photo = join(work, `noise${source.slice(source.lastIndexOf('.'))}`);
+  copyFileSync(source, photo);
+  const e = new Engine(work);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  await e.call({ cmd: 'open', path: photo });
+  const paths = ['a[0]', 'a[1]', 'a[2]', 'b[0]', 'b[1]', 'b[2]'];
+  const get = async () => (await e.call({ cmd: 'get', modules: { 'denoiseprofile@0': paths } })).modules['denoiseprofile@0'];
+  const noise = await get();
+  assert.ok(noise.noise_profiles.length > 0, 'automatic noise profile is always offered');
+  assert.deepEqual(noise.noise_profiles[0].coefficients, noise.defaults);
+  for (const profile of noise.noise_profiles) {
+    assert.deepEqual(Object.keys(profile.coefficients).sort(), paths);
+    assert.ok(Object.values(profile.coefficients).every(Number.isFinite));
+  }
+  if (process.env.IMMAGE_NOISE_PROFILE_RAW) {
+    assert.ok(noise.noise_profiles.length > 1, 'camera fixture has measured ISO profiles');
+    const automatic = noise.noise_profiles[0];
+    if (automatic.name === 'interpolated') {
+      const before = noise.noise_profiles.findLast(profile => !profile.automatic && profile.iso < automatic.iso);
+      const after = noise.noise_profiles.find(profile => !profile.automatic && profile.iso > automatic.iso);
+      assert.ok(before && after, 'interpolated ISO has measured neighbors');
+      assert.equal(automatic.coefficients['a[0]'], -1, 'native automatic profile sentinel');
+      const fraction = (automatic.iso - before.iso) / (after.iso - before.iso);
+      for (const path of paths.slice(1)) {
+        const expected = before.coefficients[path] * (1 - fraction) + after.coefficients[path] * fraction;
+        assert.ok(Math.abs(automatic.coefficients[path] - expected) <= Math.abs(expected) * 1e-6 + 1e-14, path);
+      }
+    }
+  }
+  for (const profile of [noise.noise_profiles.at(-1), noise.noise_profiles[0]]) {
+    await e.call({ cmd: 'set', op: 'denoiseprofile', priority: 0, params: profile.coefficients, enabled: true });
+    assert.deepEqual((await get()).params, profile.coefficients);
+  }
+  const second = (await e.call({ cmd: 'instance', action: 'new', op: 'denoiseprofile', priority: 0 })).priority;
+  const selected = noise.noise_profiles.at(-1).coefficients;
+  await e.call({ cmd: 'set', op: 'denoiseprofile', priority: second, params: selected, enabled: true });
+  assert.deepEqual((await e.call({ cmd: 'get', modules: { [`denoiseprofile@${second}`]: paths } })).modules[`denoiseprofile@${second}`].params, selected);
+  assert.deepEqual((await get()).params, noise.noise_profiles[0].coefficients);
 });
 
 // the wavelet curve editor of the denoise cards (ModuleBands): darktable's
@@ -1890,4 +1949,529 @@ test('Color calibration profiles and validates a photographed chart', { skip: sk
   }
   assert.ok(Math.abs(results[0].fit - results[1].fit) < 0.03, 'the fit agrees across source resolutions');
   assert.ok(Math.abs(results[0].checked - results[1].checked) < 0.03, 'validation agrees across source resolutions');
+});
+
+test('Color calibration custom illuminant LCh/xyY math and Color correction AB grid helpers', async () => {
+  const { xyYToLch, lchToXy, illuminantHueTrack, illuminantChromaTrack,
+    illuminantChromaTrackMax, snapIlluminantChroma, ILLUM_CHROMA_STEP, ILLUM_CHROMA_HARD_MAX } =
+    await import('../app/src/channelmixerrgb.ts');
+  const { CC_MAX, CC_GRID, ccCells, nearestCCHandle, ccToSvg, svgToCC, clampCC, clampSaturation } =
+    await import('../app/src/colorcorrection.ts');
+
+  // Round-trip LCh <-> xyY across hues and chromas
+  for (const hue of [0, 45, 135, 225, 315]) {
+    for (const chroma of [15, 50, 90]) {
+      const [x, y] = lchToXy(hue, chroma);
+      const back = xyYToLch(x, y);
+      const hueDiff = Math.min(Math.abs(back.hue - hue), 360 - Math.abs(back.hue - hue));
+      assert.ok(hueDiff < 1e-4, `hue round-trip ${hue} -> ${back.hue}`);
+      assert.ok(Math.abs(back.chroma - chroma) < 1e-4, `chroma round-trip ${chroma} -> ${back.chroma}`);
+    }
+  }
+  const neutral = xyYToLch(...lchToXy(120, 0));
+  assert.ok(neutral.chroma < 1e-6);
+  assert.match(illuminantHueTrack(), /^linear-gradient\(to right, /);
+  assert.match(illuminantChromaTrack(120, 100), /^linear-gradient\(to right, /);
+  assert.equal(ILLUM_CHROMA_STEP, 0.1);
+  assert.equal(illuminantChromaTrackMax(60), 100);
+  assert.ok(Math.abs(illuminantChromaTrackMax(100.01) - 100.1) < 1e-9);
+  const [hardX, hardY] = lchToXy(0.1, ILLUM_CHROMA_HARD_MAX);
+  const hardRoundtrip = xyYToLch(Math.fround(hardX), Math.fround(hardY)).chroma;
+  assert.ok(hardRoundtrip < ILLUM_CHROMA_HARD_MAX, 'float32 x/y can land just below the hard max');
+  assert.equal(illuminantChromaTrackMax(hardRoundtrip), ILLUM_CHROMA_HARD_MAX,
+    'the track rounds up to the step so the hard max stays reachable');
+  assert.equal(snapIlluminantChroma(hardRoundtrip), ILLUM_CHROMA_HARD_MAX,
+    'the displayed value snaps to the same step without changing the engine write');
+  assert.equal(snapIlluminantChroma(60.04), 60);
+  assert.equal(snapIlluminantChroma(-1), 0);
+  assert.equal(snapIlluminantChroma(ILLUM_CHROMA_HARD_MAX + 1), ILLUM_CHROMA_HARD_MAX);
+  assert.equal(illuminantChromaTrackMax(ILLUM_CHROMA_HARD_MAX + 1), ILLUM_CHROMA_HARD_MAX);
+
+  // Color correction 8x8 cells and shadow/highlight handle picking
+  const cells = ccCells(1);
+  assert.equal(cells.length, CC_GRID * CC_GRID);
+  assert.ok(cells.every((c) => /^rgb\(\d+,\d+,\d+\)$/.test(c)));
+  const handles = { loa: -15, lob: -10, hia: 15, hib: 10 };
+  assert.equal(nearestCCHandle(-14, -9, handles), 1);
+  assert.equal(nearestCCHandle(14, 9, handles), 2);
+  assert.equal(nearestCCHandle(0, 0, handles), 0);
+  const [sx, sy] = ccToSvg(-20, 20, 256, 5);
+  const [ba, bb] = svgToCC(sx, sy, 256, 5);
+  assert.ok(Math.abs(ba - (-20)) < 1e-6 && Math.abs(bb - 20) < 1e-6);
+  assert.equal(clampCC(100), CC_MAX);
+  assert.equal(clampCC(-100), -CC_MAX);
+  assert.equal(clampSaturation(10), 3);
+  assert.equal(clampSaturation(-10), -3);
+});
+
+test('HSL conversion helpers and Vignette overlay math', async () => {
+  const { hslToRgb, rgbToHsl, HUE_TRACK, saturationTrack, splittoningBalanceTrack } =
+    await import('../app/src/hsl.ts');
+  const { vignetteAxes, vignetteRadiusAt, vignetteAdvancedDragEdit } =
+    await import('../app/src/vignette.ts');
+
+  for (const [h, s, l] of [[0, 1, 0.5], [1 / 3, 0.75, 0.4], [0.65, 0.5, 0.6], [0.9, 0.25, 0.8]]) {
+    const [r, g, b] = hslToRgb(h, s, l);
+    const [bh, bs, bl] = rgbToHsl(r, g, b);
+    const hDiff = Math.min(Math.abs(bh - h), 1 - Math.abs(bh - h));
+    assert.ok(hDiff < 1e-6, `hue round-trip ${h} -> ${bh}`);
+    assert.ok(Math.abs(bs - s) < 1e-6, `sat round-trip ${s} -> ${bs}`);
+    assert.ok(Math.abs(bl - l) < 1e-6, `lig round-trip ${l} -> ${bl}`);
+  }
+  assert.deepEqual(hslToRgb(0.25, 0, 0.4), [0.4, 0.4, 0.4]);
+  assert.match(HUE_TRACK, /^linear-gradient\(to right, /);
+  assert.match(saturationTrack(0.5), /^linear-gradient\(to right, rgb\(51,51,51\) 0%, hsl\(180, 100%, 50%\) 100%\)$/);
+  assert.match(splittoningBalanceTrack(0.1, 0.6), /^linear-gradient\(to right, hsl\(36, 100%, 50%\) 0%, hsl\(216, 100%, 50%\) 100%\)$/);
+
+  assert.deepEqual(vignetteAxes(1200, 800, 1, 0.5), [0.5, 0.5]);
+  const [su, sv] = vignetteAxes(1200, 800, 0, 0.5);
+  assert.ok(Math.abs(su - 0.25) < 1e-6 && Math.abs(sv - 0.75) < 1e-6);
+  // Rectangle shape=0 (clamped exponent q=2000) must stay finite even far from center
+  const rectR = vignetteRadiusAt(0.99, 0.99, 0.5, 0.5, 0.25, 0.25, 0);
+  assert.ok(Number.isFinite(rectR) && Math.abs(rectR - (0.49 / 0.25) * 2 ** (1 / 2000)) < 1e-6, `rectR=${rectR}`);
+
+  // whratio is greyed out when autoratio is on, matching vignette.c gui_update
+  const { LAYOUTS } = await import('../app/src/advancedLayout.ts');
+  const whField = LAYOUTS.find((l) => l.op === 'vignette').fields.find((f) => f.path === 'whratio');
+  assert.equal(whField.grey({ autoratio: 0 }), null);
+  assert.ok(whField.grey({ autoratio: 1 }));
+
+  const base = { scale: 80, falloff_scale: 50, 'center.x': 0, 'center.y': 0, shape: 1, autoratio: 0, whratio: 1 };
+  assert.deepEqual(vignetteAdvancedDragEdit('center', 0.25, 0.75, 1000, 1000, base), { 'center.x': -0.5, 'center.y': 0.5 });
+  assert.deepEqual(vignetteAdvancedDragEdit('start', 0.8, 0.5, 1000, 1000, base), { scale: 60 });
+  assert.deepEqual(vignetteAdvancedDragEdit('end', 1.1, 0.5, 1000, 1000, base), { falloff_scale: 40 });
+  assert.deepEqual(vignetteAdvancedDragEdit('mid', 0.9, 0.5, 1000, 1000, base), { scale: 55 });
+  assert.deepEqual(vignetteAdvancedDragEdit('ratio_x', 0.7625, 0.5, 1000, 1000, base), { whratio: 0.5 });
+  assert.deepEqual(vignetteAdvancedDragEdit('ratio_y', 0.5, 0.2375, 1000, 1000, base), { whratio: 1.5 });
+});
+
+test('Split-toning and Colorize photo pickers and Vignette round-trip in engine', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-vsc-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  const opened = await e.call({ cmd: 'open', path: photo });
+  const imgid = opened.imgid;
+  const insts = (await e.call({ cmd: 'instances' })).instances;
+
+  for (const [op, cmd] of [['splittoning', 'splittoning_pick'], ['colorize', 'colorize_pick']]) {
+    const mod = insts.find((i) => i.op === op && i.priority === 0);
+    assert.ok(mod, `${op} instance missing`);
+    await assert.rejects(e.call({ cmd, imgid, priority: mod.priority, name: mod.name, box: [0.1, 0.1, 0.9, 0.9] }), /enabled/);
+    await e.call({ cmd: 'set', op, priority: mod.priority, enabled: true, params: {} });
+    const res = await e.call({ cmd, imgid, priority: mod.priority, name: mod.name, box: [0.2, 0.2, 0.4, 0.4] });
+    assert.ok(res.hue >= 0 && res.hue <= 1 && res.saturation >= 0 && res.saturation <= 1, `${cmd}: ${JSON.stringify(res)}`);
+  }
+
+  const vigParams = { scale: 65, falloff_scale: 40, 'center.x': -0.2, 'center.y': 0.15, shape: 1.5, autoratio: 0, whratio: 0.75 };
+  await e.call({ cmd: 'set', op: 'vignette', priority: 0, enabled: true, params: vigParams });
+  const got = (await e.call({ cmd: 'get', modules: { 'vignette@0': Object.keys(vigParams) } })).modules['vignette@0'].params;
+  for (const [k, v] of Object.entries(vigParams)) {
+    assert.ok(Math.abs(got[k] - v) < 1e-5, `vignette ${k}: ${got[k]} != ${v}`);
+  }
+});
+
+test('Framing, Tone curve and RGB curve photo pickers in engine', { skip: skip || false }, async () => {
+  const { curveFn } = await import('../app/src/tonecurve.ts');
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-bt-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const opened = await e.call({ cmd: 'open', path: photo });
+    const imgid = opened.imgid;
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+
+    // Framing (borders)
+    const borders = insts.find((i) => i.op === 'borders' && i.priority === 0);
+    assert.ok(borders, 'borders instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'borders_pick', imgid, priority: borders.priority, name: borders.name, box: [0.5, 0.5, 0.5, 0.5] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'borders', priority: borders.priority, enabled: true, params: {} });
+    const borderPick = await e.call({
+      cmd: 'borders_pick', imgid, priority: borders.priority, name: borders.name, box: [0.25, 0.3, 0.25, 0.3],
+    });
+    for (const c of ['r', 'g', 'b']) {
+      assert.ok(Number.isFinite(borderPick[c]) && borderPick[c] >= 0 && borderPick[c] <= 1, `borders ${c}=${borderPick[c]}`);
+    }
+    await e.call({ cmd: 'set', op: 'borders', priority: borders.priority, enabled: false, params: {} });
+
+    // Tone curve (tonecurve)
+    const tc = insts.find((i) => i.op === 'tonecurve' && i.priority === 0);
+    assert.ok(tc, 'tonecurve instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'tonecurve', priority: tc.priority, enabled: true, params: {} });
+    const tcPick = await e.call({
+      cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(tcPick.min[ch] >= 0 && tcPick.min[ch] <= tcPick.mean[ch] + 1e-6 && tcPick.mean[ch] <= tcPick.max[ch] + 1e-6 && tcPick.max[ch] <= 1,
+        `tonecurve ch=${ch}: ${JSON.stringify(tcPick)}`);
+    }
+    assert.ok(tcPick.max[0] > tcPick.min[0], 'tonecurve L area pick spans a range');
+    const tcPoint = await e.call({
+      cmd: 'tonecurve_pick', imgid, priority: tc.priority, name: tc.name, box: [0.5, 0.5, 0.5, 0.5],
+    });
+    assert.ok(tcPoint.mean.every((v) => v >= 0 && v <= 1));
+    await e.call({ cmd: 'set', op: 'tonecurve', priority: tc.priority, enabled: false, params: {} });
+
+    // RGB curve (rgbcurve)
+    const rc = insts.find((i) => i.op === 'rgbcurve' && i.priority === 0);
+    assert.ok(rc, 'rgbcurve instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await assert.rejects(
+      e.call({ cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 0, mode: 0, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'rgbcurve', priority: rc.priority, enabled: true, params: { curve_autoscale: 0 } });
+    const rcLinked = await e.call({
+      cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    assert.ok(rcLinked.min[0] >= 0 && rcLinked.min[0] <= rcLinked.mean[0] + 1e-6 && rcLinked.mean[0] <= rcLinked.max[0] + 1e-6 && rcLinked.max[0] <= 1);
+    assert.equal(rcLinked.mean[1], 0);
+    assert.equal(rcLinked.mean[2], 0);
+
+    for (const [mode, check] of [[0, (x, y) => Math.abs(y - x) < 1e-5], [1, (x, y) => y > x], [-1, (x, y) => y < x]]) {
+      const edit = await e.call({
+        cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 0, mode, box: [0.2, 0.2, 0.6, 0.6],
+      });
+      const n = edit['curve_num_nodes[0]'];
+      assert.ok(n >= 3, `mode=${mode} added nodes: ${n}`);
+      assert.equal(edit['curve_type[0]'], 2);
+      const pts = Array.from({ length: n }, (_, k) => [edit[`curve_nodes[0][${k}].x`], edit[`curve_nodes[0][${k}].y`]]);
+      assert.deepEqual(pts[0], [0, 0]);
+      assert.deepEqual(pts[n - 1], [1, 1]);
+      for (let k = 1; k < n; k++) assert.ok(pts[k][0] > pts[k - 1][0], `strictly increasing x: ${JSON.stringify(pts)}`);
+      const fn = curveFn(2, pts);
+      assert.ok(Number.isFinite(fn(0.5)));
+      assert.ok(pts.slice(1, -1).some(([x, y]) => check(x, y)), `mode=${mode} curve shape: ${JSON.stringify(pts)}`);
+    }
+
+    await e.call({ cmd: 'set', op: 'rgbcurve', priority: rc.priority, enabled: true, params: { curve_autoscale: 1 } });
+    const rcIndep = await e.call({
+      cmd: 'rgbcurve_pick', imgid, priority: rc.priority, name: rc.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(rcIndep.min[ch] >= 0 && rcIndep.min[ch] <= rcIndep.mean[ch] + 1e-6 && rcIndep.mean[ch] <= rcIndep.max[ch] + 1e-6 && rcIndep.max[ch] <= 1);
+    }
+    const greenEdit = await e.call({
+      cmd: 'rgbcurve_set_values', imgid, priority: rc.priority, name: rc.name, channel: 1, mode: 1, box: [0.2, 0.2, 0.6, 0.6],
+    });
+    assert.ok(greenEdit['curve_num_nodes[1]'] >= 3, `independent green nodes: ${JSON.stringify(greenEdit)}`);
+    assert.equal(greenEdit['curve_num_nodes[0]'], undefined);
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('Color zones edit-by-area and Saturation curve guided-filter protection math', async () => {
+  const { czEditByArea, CZ_DEFAULT_RADIUS } = await import('../app/src/colorzones.ts');
+  const { satProtectFromTo, satProtectToFromTo } = await import('../app/src/manifest.ts');
+
+  // czEditByArea pulls nodes by Gaussian weight around mouseX toward mouseY
+  const pts = [[0.125, 0.5], [0.5, 0.5], [0.875, 0.5]];
+  const pulled = czEditByArea(pts, false, true, 0.5, 0.9, CZ_DEFAULT_RADIUS);
+  assert.ok(Math.abs(pulled[1][1] - 0.9) < 1e-9);
+  assert.ok(pulled[0][1] > 0.5 && pulled[0][1] < 0.52);
+  assert.ok(Math.abs(pulled[0][1] - pulled[2][1]) < 1e-9);
+
+  // V1 periodic seam pulls endpoints together using nearest periodic distance
+  const v1 = czEditByArea([[0, 0.5], [0.5, 0.5], [1, 0.5]], true, true, 0.02, 0.8, 0.15);
+  assert.ok(Math.abs(v1[0][1] - v1[2][1]) < 1e-9 && v1[0][1] > 0.7);
+
+  // Saturation curve center/width <-> from/to
+  assert.deepEqual(satProtectFromTo(0, 0), { center: 0, width: 0 });
+  assert.deepEqual(satProtectToFromTo(0.25, 0.2), { gf_protect_from: 0.15, gf_protect_to: 0.35 });
+  const rt = satProtectFromTo(0.15, 0.35);
+  assert.ok(Math.abs(rt.center - 0.25) < 1e-9 && Math.abs(rt.width - 0.2) < 1e-9);
+  // Clamps to [0, 0.5] and keeps from <= to
+  assert.deepEqual(satProtectToFromTo(0.05, 0.3), { gf_protect_from: 0, gf_protect_to: 0.2 });
+  const hi = satProtectToFromTo(0.45, 0.3);
+  assert.ok(Math.abs(hi.gf_protect_from - 0.3) < 1e-9 && hi.gf_protect_to === 0.5);
+});
+
+test('Watermark, Color zones and Saturation curve pickers and masks in engine', { skip: skip || false }, async () => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-wcs-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const opened = await e.call({ cmd: 'open', path: photo });
+    const imgid = opened.imgid;
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+
+    // Watermark (watermark)
+    const wm = insts.find((i) => i.op === 'watermark' && i.priority === 0);
+    assert.ok(wm, 'watermark instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'watermark_pick', imgid, priority: wm.priority, name: wm.name, box: [0.5, 0.5, 0.5, 0.5] }),
+      /enabled/,
+    );
+    await e.call({ cmd: 'set', op: 'watermark', priority: wm.priority, enabled: true, params: {} });
+    const wmPick = await e.call({
+      cmd: 'watermark_pick', imgid, priority: wm.priority, name: wm.name, box: [0.25, 0.3, 0.25, 0.3],
+    });
+    for (const c of ['r', 'g', 'b']) {
+      assert.ok(Number.isFinite(wmPick[c]) && wmPick[c] >= 0 && wmPick[c] <= 1, `watermark ${c}=${wmPick[c]}`);
+    }
+    await e.call({ cmd: 'set', op: 'watermark', priority: wm.priority, enabled: false, params: {} });
+
+    // Color zones (colorzones)
+    const cz = insts.find((i) => i.op === 'colorzones' && i.priority === 0);
+    assert.ok(cz, 'colorzones instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'colorzones_pick', imgid, priority: cz.priority, name: cz.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    await e.call({
+      cmd: 'set', op: 'colorzones', priority: cz.priority, enabled: true,
+      params: { 'curve[2][0].y': 0.8, 'curve[0][0].y': 0.65 },
+    });
+    const czPick = await e.call({
+      cmd: 'colorzones_pick', imgid, priority: cz.priority, name: cz.name, box: [0.15, 0.15, 0.85, 0.85],
+    });
+    for (let ch = 0; ch < 3; ch++) {
+      assert.ok(czPick.min[ch] >= 0 && czPick.min[ch] <= czPick.mean[ch] + 1e-6 && czPick.mean[ch] <= czPick.max[ch] + 1e-6 && czPick.max[ch] <= 1,
+        `colorzones ch=${ch}: ${JSON.stringify(czPick)}`);
+    }
+    const czFrame = join(work, 'cz-normal.ppm');
+    const czMaskFrame = join(work, 'cz-mask.ppm');
+    await e.call({ cmd: 'render', width: 64, height: 48, draft: true, out: czFrame });
+    await e.call({
+      cmd: 'render', width: 64, height: 48, draft: true, out: czMaskFrame,
+      colorzones_mask: { imgid, priority: cz.priority, name: cz.name, mode: 2 },
+    });
+    assert.notDeepEqual(readFileSync(czFrame), readFileSync(czMaskFrame), 'colorzones mask preview differs from normal render');
+    await e.call({ cmd: 'set', op: 'colorzones', priority: cz.priority, enabled: false, params: {} });
+
+    // Saturation curve (satcurvergb)
+    const sc = insts.find((i) => i.op === 'satcurvergb' && i.priority === 0);
+    assert.ok(sc, 'satcurvergb instance missing');
+    await assert.rejects(
+      e.call({ cmd: 'satcurvergb_pick', imgid, priority: sc.priority, name: sc.name, box: [0.2, 0.2, 0.8, 0.8] }),
+      /enabled/,
+    );
+    for (const formula of [1, 0]) {
+      await e.call({
+        cmd: 'set', op: 'satcurvergb', priority: sc.priority, enabled: true,
+        params: { formula, use_guided_filter: formula === 1 ? 1 : 0, gf_protect_from: 0.05, gf_protect_to: 0.25 },
+      });
+      const scPick = await e.call({
+        cmd: 'satcurvergb_pick', imgid, priority: sc.priority, name: sc.name, box: [0.15, 0.15, 0.85, 0.85],
+      });
+      assert.ok(scPick.min >= 0 && scPick.min <= scPick.max && scPick.max <= 1 && scPick.mean >= 0 && scPick.mean <= 1,
+        `satcurvergb formula=${formula}: ${JSON.stringify(scPick)}`);
+    }
+    const scFrame = join(work, 'sc-normal.ppm');
+    const scMaskFrame = join(work, 'sc-mask.ppm');
+    await e.call({ cmd: 'render', width: 64, height: 48, draft: true, out: scFrame });
+    await e.call({
+      cmd: 'render', width: 64, height: 48, draft: true, out: scMaskFrame,
+      satcurvergb_mask: { imgid, priority: sc.priority, name: sc.name },
+    });
+    assert.notDeepEqual(readFileSync(scFrame), readFileSync(scMaskFrame), 'satcurvergb mask preview differs from normal render');
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('Color look up table patch picking rules', async () => {
+  const { nearestPatch, pickIntoPatch, MAX_PATCHES } = await import('../app/src/colorchecker.ts');
+  const patches = [[50, 10, 10], [20, -5, 0], [80, 0, 30]];
+  const P = (path) => {
+    const m = path.match(/^(source|target)_([Lab])\[(\d+)\]$/);
+    return m ? patches[+m[3]]?.['Lab'.indexOf(m[2])] ?? 0 : 0;
+  };
+  // color_picker_apply: nearest source, the first of equals, none without patches
+  assert.equal(nearestPatch(P, 3, [22, -4, 1]), 1);
+  assert.equal(nearestPatch(P, 3, [79, 1, 29]), 2);
+  assert.equal(nearestPatch(P, 0, [1, 1, 1]), null);
+  assert.equal(nearestPatch(() => 5, 4, [5, 5, 5]), 0);
+  // checker_button_press: a shift-click on a patch replaces its source and target
+  const hit = pickIntoPatch(P, 3, 1, [40, 12, -7]);
+  assert.equal(hit.patch, 1);
+  assert.deepEqual(hit.edit, {
+    num_patches: 3, 'source_L[1]': 40, 'target_L[1]': 40, 'source_a[1]': 12, 'target_a[1]': 12, 'source_b[1]': -7, 'target_b[1]': -7,
+  });
+  // past the last patch it adds one
+  const add = pickIntoPatch(P, 3, 9, [40, 12, -7]);
+  assert.equal(add.patch, 3);
+  assert.equal(add.edit.num_patches, 4);
+  // a channel within 1e-3 of zero, or a color within 1e-3 of an existing source, changes nothing
+  assert.equal(pickIntoPatch(P, 3, 1, [40, 0.0005, -7]), null);
+  assert.equal(pickIntoPatch(P, 3, 9, [50.0005, 10.0005, 10]), null);
+  assert.notEqual(pickIntoPatch(P, 3, 9, [50.002, 10, 10]), null);
+  // a full table has no room: the click replaces the patch under it
+  const full = pickIntoPatch(() => 3, MAX_PATCHES, 48, [40, 12, -7]);
+  assert.equal(full.patch, 48);
+  assert.equal(full.edit.num_patches, MAX_PATCHES);
+});
+
+test('Color balance picker math follows colorbalance.c', async () => {
+  const cb = await import('../app/src/colorbalance.ts');
+  const defaults = { 'lift[0]': 1, 'lift[1]': 1, 'lift[2]': 1, 'lift[3]': 1, 'gamma[0]': 1, 'gamma[1]': 1, 'gamma[2]': 1, 'gamma[3]': 1,
+    'gain[0]': 1, 'gain[1]': 1, 'gain[2]': 1, 'gain[3]': 1, grey: 18 };
+  const P = (cur) => (path) => cur[path] ?? defaults[path];
+  const range = { min: [12, 4, -3], mean: [52, 8, -6], max: [92, 3, -2] };
+  const Y = cb.labToXyz(range.mean)[1];
+  // hue and saturation: the RGB factors back to the sliders and round trip
+  const edit = cb.blockFromHsl('gain', 120, 40);
+  const back = cb.hueSaturation([edit['gain[1]'], edit['gain[2]'], edit['gain[3]']]);
+  assert.ok(Math.abs(back.hue - 120) < 1e-3 && Math.abs(back.sat - 40) < 1e-3, JSON.stringify(back));
+  assert.deepEqual(cb.hueSaturation([1, 1, 1]), { hue: 0, sat: 0 });
+  // each neutralize makes the picked patch come out at its own luminance
+  const patch = cb.labToXyz(range.mean);
+  const rgb = [1.3459433 * patch[0] - 0.2556075 * patch[1] - 0.0511118 * patch[2],
+    -0.5445989 * patch[0] + 1.5081673 * patch[1] + 0.0205351 * patch[2], 1.2118128 * patch[2]];
+  for (const block of cb.BLOCKS) {
+    const patches = cb.freshPatches();
+    const got = cb.neutralize(block, range, P({}), patches);
+    assert.ok(got, block);
+    assert.equal(patches.colorFlags[block], 'user');
+    const p = P(got);
+    for (let c = 0; c < 3; c++) {
+      const out = Math.pow(Math.max(rgb[c] * p(`gain[${c + 1}]`) + p(`lift[${c + 1}]`) - 1, 0), 2 - p(`gamma[${c + 1}]`));
+      assert.ok(Math.abs(out - Y) < 2e-3, `${block} channel ${c}: ${out} vs ${Y}`);
+    }
+  }
+  // the factor pickers: lift from the darkest, gamma from the mean, gain from the brightest
+  const patches = cb.freshPatches();
+  const lift = cb.factorFromLuma('lift', range, P({}), patches);
+  assert.ok(Math.abs(lift['lift[0]'] - (1 - cb.labToXyz(range.min)[1])) < 1e-9);
+  const gain = cb.factorFromLuma('gain', range, P({}), patches);
+  assert.ok(Math.abs(gain['gain[0]'] - 1 / cb.labToXyz(range.max)[1]) < 1e-9);
+  const gamma = cb.factorFromLuma('gamma', range, P({}), patches);
+  assert.ok(Math.abs(gamma['gamma[0]'] - (2 - Math.log(0.1842) / Math.log(Y))) < 1e-9);
+  assert.ok(cb.lumaFromPatches(patches));
+  // optimize luma: the fixed point of its rounds, from patches it fills itself
+  const auto = cb.freshPatches();
+  const luma = cb.optimizeLuma(range, P({}), auto);
+  assert.deepEqual(Object.values(auto.lumaFlags), ['auto', 'auto', 'auto']);
+  const yMin = cb.labToXyz(range.min)[1], yMax = cb.labToXyz(range.max)[1];
+  assert.ok(Math.abs(luma['gain[0]'] - luma['lift[0]'] / yMax) < 1e-6, JSON.stringify(luma));
+  assert.ok(Math.abs(luma['lift[0]'] - (1 - luma['gain[0]'] * yMin)) < 1e-6, JSON.stringify(luma));
+  assert.ok(!cb.lumaFromPatches(auto));
+  // optimize colors: the fitted factors stay within the quarter of neutral darktable allows
+  const colors = cb.freshPatches();
+  const fit = cb.optimizeColor(range, P({}), colors);
+  assert.deepEqual(Object.values(colors.colorFlags), ['auto', 'auto', 'auto']);
+  for (const [path, v] of Object.entries(fit)) {
+    assert.ok(Number.isFinite(v), path);
+    if (path.startsWith('lift')) assert.ok(Math.abs(v - 1) <= 0.025 + 1e-6, path);
+    else if (path.startsWith('gain')) assert.ok(v >= 0.75 - 1e-6 && v <= 1.25 + 1e-6, path);
+    else assert.ok(v >= 0.75 - 1e-6 && v <= 1.25 + 1e-6, path);
+  }
+  // the contrast fulcrum is a percent of luminance
+  const grey = cb.contrastFulcrum(range, P({}));
+  assert.ok(grey.grey >= 0.1 && grey.grey <= 100, JSON.stringify(grey));
+});
+
+test('Color look up table, Color balance and Contrast & texture pickers and previews in engine', { skip: skip || false }, async () => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-adv-cct-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  const e = new Engine(work);
+  try {
+    const { imgid } = await e.call({ cmd: 'open', path: photo });
+    const insts = (await e.call({ cmd: 'instances' })).instances;
+    const lab = (r, label) => {
+      for (const k of ['min', 'mean', 'max']) {
+        assert.equal(r[k].length, 3, `${label} ${k}`);
+        r[k].forEach((v) => assert.ok(Number.isFinite(v), `${label} ${k}`));
+      }
+      assert.ok(r.min[0] <= r.mean[0] + 1e-4 && r.mean[0] <= r.max[0] + 1e-4, `${label}: ${JSON.stringify(r)}`);
+    };
+    for (const [op, cmd] of [['colorchecker', 'colorchecker_pick'], ['colorbalance', 'colorbalance_lgg_pick']]) {
+      const inst = insts.find((i) => i.op === op && i.priority === 0);
+      assert.ok(inst, `${op} instance missing`);
+      await assert.rejects(e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.2, 0.2, 0.8, 0.8] }), /enabled/);
+      await e.call({ cmd: 'set', op, priority: inst.priority, enabled: true, params: {} });
+      const whole = await e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.05, 0.05, 0.95, 0.95] });
+      lab(whole, op);
+      assert.ok(whole.max[0] > whole.min[0], `${op} whole photo has a luminance range`);
+      const point = await e.call({ cmd, imgid, priority: inst.priority, name: inst.name, box: [0.5, 0.5, 0.5, 0.5] });
+      lab(point, `${op} point`);
+      await e.call({ cmd: 'set', op, priority: inst.priority, enabled: false, params: {} });
+    }
+
+    // Contrast & texture: a preview differs from the normal render and leaves it alone
+    const ct = insts.find((i) => i.op === 'contrastntexture' && i.priority === 0);
+    assert.ok(ct, 'contrastntexture instance missing');
+    const frame = (name) => join(work, `${name}.ppm`);
+    await e.call({ cmd: 'set', op: 'contrastntexture', priority: ct.priority, enabled: true,
+      params: { gain_fine: 0.6, gain_medium: 0.4, gain_coarse: 0.3, gain_highlights: 0.5, gain_shadows: 0.5 } });
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-before') });
+    const bands = [];
+    for (let mode = 0; mode < 4; mode++) {
+      await e.call({ cmd: 'render', width: 96, height: 64, out: frame(`ct-${mode}`),
+        contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode } });
+      bands.push(readFileSync(frame(`ct-${mode}`)));
+      assert.notDeepEqual(bands[mode], readFileSync(frame('ct-before')), `band ${mode} preview differs from the normal render`);
+    }
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert.notDeepEqual(bands[a], bands[b], `bands ${a} and ${b} differ`);
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-after') });
+    assert.deepEqual(readFileSync(frame('ct-after')), readFileSync(frame('ct-before')), 'a normal render after a preview is unchanged');
+    // never a saved parameter: an export after a preview equals one before it
+    // (a PPM carries no metadata, so the bytes are the pixels)
+    const exportBefore = join(work, 'ct-export-before.ppm'), exportAfter = join(work, 'ct-export-after.ppm');
+    await e.call({ cmd: 'export', imgid, out: exportBefore, format: 'ppm', bpp: 8, color_space: 'srgb', long_edge: 160 }, 600000);
+    await e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-mid'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 3 } });
+    await e.call({ cmd: 'export', imgid, out: exportAfter, format: 'ppm', bpp: 8, color_space: 'srgb', long_edge: 160 }, 600000);
+    assert.deepEqual(readFileSync(exportAfter), readFileSync(exportBefore), 'an export after a preview matches one before');
+    const params = (await e.call({ cmd: 'get', modules: { [`contrastntexture@${ct.priority}`]: ['gain_fine', 'base_detail_level'] } }))
+      .modules[`contrastntexture@${ct.priority}`];
+    assert.ok(params, 'contrastntexture parameters readable after a preview');
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-bad'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 4 } }), /band/);
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-two'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 0 },
+      satcurvergb_mask: { imgid, priority: 0, name: '' } }), /one render diagnostic/);
+    await e.call({ cmd: 'set', op: 'contrastntexture', priority: ct.priority, enabled: false, params: {} });
+    await assert.rejects(e.call({ cmd: 'render', width: 96, height: 64, out: frame('ct-off'),
+      contrastntexture_mask: { imgid, priority: ct.priority, name: ct.name, mode: 0 } }), /unavailable/);
+  } finally {
+    e.stop();
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+// a typed value is in the units the readout shows, and may pass the track's
+// soft range up to the hard limits; a control without `typed` keeps its track
+test('typed slider values use the shown units and the hard limits', async () => {
+  const { editorText, typedValue } = await import('../app/src/manifest.ts');
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  const control = (over) => ({ id: 'x', label: 'x', min: -1, max: 1.5, step: 0.01, format: String, ...over });
+  const percent = control({ typed: { factor: 100, offset: 0, min: -10, max: 10 } });
+  assert.equal(editorText(percent, 0.6), '60');
+  near(typedValue(percent, 60), 0.6);
+  near(typedValue(percent, 300), 3);
+  near(typedValue(percent, 5000), 10);
+  near(typedValue(percent, -5000), -10);
+  const offset = control({ min: 0.5, step: 0.0001, typed: { factor: 100, offset: -100, min: 0, max: 2 } });
+  assert.equal(editorText(offset, 1.25), '25');
+  near(typedValue(offset, 25), 1.25);
+  const inverted = control({ min: 0.5, step: 0.0001, typed: { factor: -100, offset: 100, min: 0.01, max: 1.99 } });
+  assert.equal(editorText(inverted, 0.8), '20');
+  near(typedValue(inverted, 20), 0.8);
+  near(typedValue(inverted, 500), 0.01);
+  near(typedValue(control({ min: 0, max: 25, typed: { max: 100 } }), 40), 40);
+  const plain = control({});
+  assert.equal(editorText(plain, 0.6), '0.6');
+  near(typedValue(plain, 60), 1.5);
 });

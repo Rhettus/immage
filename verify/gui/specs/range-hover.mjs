@@ -88,7 +88,7 @@ export async function healRangeHover(t) {
   await openTool(t, 'heal');
   await until(() => t.driver.observe(() => !!document.querySelector('.heal-mode')), 'the Heal panel');
   await textButton(t, '.heal-mode', 'Fill');
-  await textButton(t, '.seg.heal-mode', 'Range');
+  await textButton(t, '.segmented.heal-mode', 'Range');
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.heal-row')]
     .some(row => [...row.querySelectorAll('span')].some(s => s.textContent.trim() === 'Limit to color'))), 'Limit to color row');
   const box = await t.driver.observe(() => {
@@ -122,5 +122,5 @@ export async function healRangeHover(t) {
   await shown(t, 'Heal Shift+O-enabled overlay stays on after pointer leaves');
   await shiftO(t);
   await hidden(t, 'Heal Shift+O turns off the persistent overlay');
-  await textButton(t, '.seg.heal-mode', 'Off');
+  await textButton(t, '.segmented.heal-mode', 'Off');
 }

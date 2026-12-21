@@ -16,6 +16,7 @@ import {
 import { openDialog, openMenu, openSet, useCull } from "./cullStore";
 import { formatDate, formatNumber, t } from "./i18n";
 import { usePhotoDrag } from "./photoDrag";
+import { SegmentedControl } from "./SegmentedControl";
 
 export const GRID_GAP = 6;
 
@@ -309,10 +310,19 @@ export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
       })()}
       <span className="cg-right">
         {on.compact && !r.collapsed && <>
-          <div className="cg-sort" role="group" aria-label={t("cull.compact.sort")}>
-            <button type="button" aria-pressed={(on.sort ?? "quality") === "quality"} onClick={() => on.onSort?.("quality")}>{t("cull.compact.quality")}</button>
-            <button type="button" aria-pressed={on.sort === "time"} onClick={() => on.onSort?.("time")}>{t("cull.compact.time")}</button>
-          </div>
+          <SegmentedControl
+            role="group"
+            size="small"
+            wrap
+            className="cg-sort"
+            label={t("cull.compact.sort")}
+            value={on.sort ?? "quality"}
+            onChange={(sort) => on.onSort?.(sort)}
+            options={(["quality", "time"] as const).map((sort) => ({
+              value: sort,
+              label: t(`cull.compact.${sort}`),
+            }))}
+          />
           <button type="button" className="cg-compare" onClick={() => on.onCompare(r.set!)}>{t("cull.lightbox.compare")}</button>
           <button type="button" className="cg-reviewed" disabled={!!applying} onClick={() => void confirmNext()}>{t("cull.review.confirmNext")}</button>
           <button type="button" className="cg-more" aria-label={t("cull.more.title")} title={t("cull.more.title")} disabled={!!applying}

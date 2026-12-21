@@ -54,6 +54,66 @@ export const commands = {
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
+	/**  Every source with where it is now; relinks a volume that was remounted elsewhere. */
+	sourcesList: () => __TAURI_INVOKE<SourceStatus[]>("sources_list"),
+	sourceAdd: (args: SourceAdd) => __TAURI_INVOKE<Source>("source_add", { args }),
+	sourceUpdate: (id: number, patch: SourcePatch) => __TAURI_INVOKE<null>("source_update", { id, patch }),
+	/**  With `dry_run` only what removing would forget; otherwise removes. Never touches a file. */
+	sourceRemove: (id: number, dryRun: boolean) => __TAURI_INVOKE<RemovePreview>("source_remove", { id, dryRun }),
+	sourceRelink: (id: number, newPath: string, dryRun: boolean) => __TAURI_INVOKE<RelinkCheck>("source_relink", { id, newPath, dryRun }),
+	/**
+	 *  Starts scanning the given sources one after another (one NAS at a time);
+	 *  returns at once. Progress arrives as events.
+	 */
+	scanStart: (sourceIds: number[], light: boolean) => __TAURI_INVOKE<null>("scan_start", { sourceIds, light }),
+	/**  `job_id` None means every running scan. */
+	jobPause: (jobId: number | null) => __TAURI_INVOKE<null>("job_pause", { jobId }),
+	jobResume: (jobId: number | null) => __TAURI_INVOKE<null>("job_resume", { jobId }),
+	/**  Stops for good: the run is closed `cancelled` and a later scan starts afresh. */
+	jobCancel: (jobId: number | null) => __TAURI_INVOKE<null>("job_cancel", { jobId }),
+	/**  The last progress of every running scan. */
+	jobsActive: () => __TAURI_INVOKE<Progress[]>("jobs_active"),
+	catalogStatus: () => __TAURI_INVOKE<CatalogStatus>("catalog_status"),
+	/**
+	 *  The folders under each of `parents` ("" is the source's root) with their photo counts, from the
+	 *  catalog alone: it never touches the source's path. `generation` is the one the last reply gave;
+	 *  while nothing about the source moved the reply is `unchanged`.
+	 */
+	catalogTreeChildren: (sourceId: number, parents: string[], generation: number | null) => __TAURI_INVOKE<TreeReply>("catalog_tree_children", { sourceId, parents, generation }),
+	/**
+	 *  Marks every photo's metadata as not read so the page can index again (scan, then
+	 *  metadata). Refused while a job runs. Never opens or changes a photo file.
+	 */
+	catalogRebuild: () => __TAURI_INVOKE<number>("catalog_rebuild"),
+	/**
+	 *  Reads the headers and sidecars of every photo of the sources that a scan found new or
+	 *  changed (and retries earlier failures), then relinks renamed and moved photos. Progress comes as
+	 *  `catalog://metadata-progress`, the end as `catalog://metadata-finished`. Pause, resume and
+	 *  cancel are `job_pause`, `job_resume` and `job_cancel`, like a scan's.
+	 */
+	metadataStart: (sourceIds: number[]) => __TAURI_INVOKE<null>("metadata_start", { sourceIds }),
+	/**  The last progress of every running metadata job. */
+	metadataJobsActive: () => __TAURI_INVOKE<MetaProgress[]>("metadata_jobs_active"),
+	/**
+	 *  The Catalog statistics page: totals, sources, capture dates and analysis coverage. Read only, from
+	 *  stored state (catalog_stats.rs); no photo or source is touched.
+	 */
+	catalogStats: () => __TAURI_INVOKE<CatalogStats>("catalog_stats"),
+	/**
+	 *  The statistics of a scope under a filter. `sections` picks the blocks; an
+	 *  etag still current answers `{ notModified: true }`.
+	 */
+	statsQuery: (req: StatsRequest) => __TAURI_INVOKE<StatsReply>("stats_query", { req }),
+	/**  One map cell's side panel. */
+	statsPlace: (key: string, filter: StatsFilter, scope: StatsScope) => __TAURI_INVOKE<PlaceDetail>("stats_place", { key, filter, scope }),
+	/**  The next page of top images from a cursor `stats_query` or this command gave. */
+	statsTopPage: (cursor: string) => __TAURI_INVOKE<TopPageReply>("stats_top_page", { cursor }),
+	/**  Handles of every photo the scope and filter match, for "Open N in grid". */
+	statsOpenInGrid: (scope: StatsScope, filter: StatsFilter) => __TAURI_INVOKE<GridIds>("stats_open_in_grid", { scope, filter }),
+	/**  The grid's entries for handles from `stats_open_in_grid` (at most 20,000). */
+	statsGridEntries: (ids: string[]) => __TAURI_INVOKE<LibraryImage[]>("stats_grid_entries", { ids }),
+	/**  Cheap and polled while indexing: library-wide counts without building the index. */
+	statsCoverage: () => __TAURI_INVOKE<Coverage>("stats_coverage"),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
@@ -73,6 +133,37 @@ export const commands = {
 	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null, mask: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer, mask }),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
+	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
+	exposurePick: (imgid: number, priority: number, name: string, targetLightness: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<ExposurePickReply>("exposure_pick", { imgid, priority, name, targetLightness, area, epoch }),
+	exposureInfo: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ExposureInfoReply>("exposure_info", { imgid, priority, name, epoch }),
+	rgblevelsPick: (imgid: number, priority: number, name: string, channel: number, mode: number, area: [number, number, number, number] | null, epoch: number) => __TAURI_INVOKE<{ [key in string]: number }>("rgblevels_pick", { imgid, priority, name, channel, mode, area, epoch }),
+	filmicPick: (imgid: number, priority: number, name: string, mode: number, area: [number, number, number, number] | null, epoch: number) => __TAURI_INVOKE<{ [key in string]: number }>("filmic_pick", { imgid, priority, name, mode, area, epoch }),
+	agxPick: (imgid: number, priority: number, name: string, pivot: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_pick", { imgid, priority, name, pivot, area, epoch }),
+	toneequalAuto: (imgid: number, priority: number, name: string, action: string, epoch: number) => __TAURI_INVOKE<number>("toneequal_auto", { imgid, priority, name, action, epoch }),
+	toneequalHistogram: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<number[]>("toneequal_histogram", { imgid, priority, name, epoch }),
+	profilegammaAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ProfilegammaAutoReply>("profilegamma_auto", { imgid, priority, name, epoch }),
+	profilegammaPick: (imgid: number, priority: number, name: string, field: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("profilegamma_pick", { imgid, priority, name, field, area, epoch }),
+	colorequalHuePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<[number, number, number] | null>("colorequal_hue_pick", { imgid, priority, name, area, epoch }),
+	colorbalancePick: (imgid: number, priority: number, name: string, field: string, sampleHue: boolean, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<{ [key in string]: number }>("colorbalance_pick", { imgid, priority, name, field, sampleHue, area, epoch }),
+	colorequalWhitePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("colorequal_white_pick", { imgid, priority, name, area, epoch }),
+	monochromePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<MonochromePickReply>("monochrome_pick", { imgid, priority, name, area, epoch }),
+	colorharmonizerPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<number>("colorharmonizer_pick", { imgid, priority, name, area, epoch }),
+	colorharmonizerAuto: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<Value>("colorharmonizer_auto", { imgid, priority, name, epoch }),
+	graduatedndPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("graduatednd_pick", { imgid, priority, name, area, epoch }),
+	graduatedndPoints: (imgid: number, priority: number, name: string, mode: string, a: number | null, b: number | null, c: number | null, d: number | null, epoch: number) => __TAURI_INVOKE<Value>("graduatednd_points", { imgid, priority, name, mode, a, b, c, d, epoch }),
+	channelmixerrgbPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("channelmixerrgb_pick", { imgid, priority, name, area, epoch }),
+	splittoningPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("splittoning_pick", { imgid, priority, name, area, epoch }),
+	colorizePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorize_pick", { imgid, priority, name, area, epoch }),
+	bordersPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("borders_pick", { imgid, priority, name, area, epoch }),
+	watermarkPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("watermark_pick", { imgid, priority, name, area, epoch }),
+	colorzonesPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorzones_pick", { imgid, priority, name, area, epoch }),
+	colorcheckerPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorchecker_pick", { imgid, priority, name, area, epoch }),
+	colorbalanceLggPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorbalance_lgg_pick", { imgid, priority, name, area, epoch }),
+	satcurvergbPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("satcurvergb_pick", { imgid, priority, name, area, epoch }),
+	satcurvergbHistogram: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<number[]>("satcurvergb_histogram", { imgid, priority, name, epoch }),
+	tonecurvePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("tonecurve_pick", { imgid, priority, name, area, epoch }),
+	rgbcurvePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("rgbcurve_pick", { imgid, priority, name, area, epoch }),
+	rgbcurveSetValues: (imgid: number, priority: number, name: string, channel: number, mode: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("rgbcurve_set_values", { imgid, priority, name, channel, mode, area, epoch }),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
 	cancelBase: () => __TAURI_INVOKE<null>("cancel_base"),
 	save: () => __TAURI_INVOKE<SaveReply>("save"),
@@ -144,6 +235,7 @@ export const commands = {
 	renamePreview: (items: RenameItem[]) => __TAURI_INVOKE<RenameResult>("rename_preview", { items }),
 	renameFiles: (items: RenameItem[]) => __TAURI_INVOKE<RenameResult>("rename_files", { items }),
 	exportExisting: (items: ExportItem[], dir: string, subfolder: string | null, format: string) => __TAURI_INVOKE<ExistingFile[]>("export_existing", { items, dir, subfolder, format }),
+	exportFormats: () => __TAURI_INVOKE<ExportFormatsReply>("export_formats"),
 	exportPreview: (item: ExportItem, options: ExportOptions, cap: number) => __TAURI_INVOKE<ArrayBuffer>("export_preview", { item, options, cap }),
 	exportPresetsLoad: () => __TAURI_INVOKE<PresetsFile | null>("export_presets_load"),
 	exportPresetsSave: (presets: PresetsFile) => __TAURI_INVOKE<null>("export_presets_save", { presets }),
@@ -164,6 +256,8 @@ export const commands = {
 	panoMerge: (job: number, imgids: number[], projection: string, crop: boolean) => __TAURI_INVOKE<PanoReply>("pano_merge", { job, imgids, projection, crop }),
 	panoPreview: (job: number, imgids: number[], projection: string) => __TAURI_INVOKE<PanoPreview>("pano_preview", { job, imgids, projection }),
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
+	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
+	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
@@ -188,10 +282,10 @@ export const commands = {
 	masks: (fields: { [key in string]: string[] }) => __TAURI_INVOKE<MaskInfo[]>("masks", { fields }),
 	maskDelete: (name: string) => __TAURI_INVOKE<null>("mask_delete", { name }),
 	maskRename: (name: string, to: string) => __TAURI_INVOKE<null>("mask_rename", { name, to }),
-	maskMap: (name: string | null, op: string | null, width: number, height: number, view: MapView | null) => __TAURI_INVOKE<ArrayBuffer>("mask_map", { name, op, width, height, view }),
+	maskMap: (name: string | null, op: string | null, width: number, height: number, view: MapView | null, invert: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("mask_map", { name, op, width, height, view, invert }),
 	rangeMap: (ranges: Value[], width: number, height: number, retouchInput: boolean | null, layer: number | null, stage: string | null, mask: string | null) => __TAURI_INVOKE<ArrayBuffer>("range_map", { ranges, width, height, retouchInput, layer, stage, mask }),
 	zones: (width: number, height: number, transition: number, stage: string) => __TAURI_INVOKE<ArrayBuffer>("zones", { width, height, transition, stage }),
-	spots: (spots: Spot[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots }),
+	spots: (spots: Spot[] | null, observedFormIds: number[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots, observedFormIds }),
 	spotsEnable: (on: boolean) => __TAURI_INVOKE<null>("spots_enable", { on }),
 	spotsFill: (layer: number | null, blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { layer, blend, opacity, ranges }),
 	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode }),
@@ -398,9 +492,26 @@ export type AccelProvider = {
 	devices: AccelDevice[],
 };
 
+/**  The Accelerator's part of the Catalog, for the Library card and Preferences. */
+export type AcceleratorPart = {
+	folder: string,
+	/**  Photos in the local copy of the Accelerator's catalog. */
+	photos: number,
+	/**  The local copy is complete for the server the Accelerator is set to now. */
+	complete: boolean,
+	syncing: boolean,
+	error: string | null,
+	/**  Sources that overlap the folder (added before the Accelerator was set up): they are not scanned. */
+	covered_sources: number[],
+	/**  The Accelerator's own source row (`KIND`), when catalog.sqlite has it. */
+	source_id: number | null,
+};
+
 export type AgxAutoReply = {
 	black_ev: number,
 	white_ev: number,
+	pivot_x?: number | null,
+	pivot_y?: number | null,
 };
 
 export type AgxPresetsReply = {
@@ -462,6 +573,31 @@ export type AnalysisStatusAll = {
 	rows: AnalysisRow[],
 };
 
+export type ApertureDef = {
+	id: ApertureGroupId,
+	label: string,
+	fromF: number | null,
+	toF: number | null,
+	name: string,
+};
+
+export type ApertureGroupId = "a1" | "a2" | "a3" | "a4" | "a5";
+
+export type ApertureRow = {
+	id: ApertureGroupId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+};
+
+export type AspectClassId = "16:9" | "3:2" | "4:3" | "1:1" | "5:4" | "portrait" | "pano" | "other";
+
+export type AspectCount = {
+	id: AspectClassId,
+	n: number,
+	top: number,
+};
+
 export type Asset = {
 	id: string,
 	name: string,
@@ -487,6 +623,19 @@ export type AssetExif = {
 	focal: number | null,
 	datetime: string | null,
 };
+
+export type Availability = 
+/**  Mounted and reachable: where the source's root is now. */
+{ state: "Online"; detail: {
+	mount_point: string,
+	abs_root: string,
+} } | 
+/**  Behind an idle automount: not known to be away, not touched. */
+{ state: "Asleep"; detail: {
+	mount_point: string,
+} } | { state: "Offline"; detail: {
+	reason: string,
+} };
 
 export type BackupComponent = {
 	id: string,
@@ -525,6 +674,28 @@ export type Beat = {
 	visible: boolean,
 };
 
+export type BodyRow = {
+	key: string,
+	maker: string,
+	model: string,
+	n: number,
+	top: number,
+	keeperRate: KeeperRate,
+	cover: PhotoRef | null,
+	firstShot: string | null,
+	lastShot: string | null,
+	serials: number,
+	topLens: string | null,
+	topPlace: string | null,
+};
+
+export type BodyTimeline = {
+	body: string,
+	first: string,
+	last: string,
+	perYear: number[],
+};
+
 export type BuildInfo = {
 	app: string,
 	commit: string | null,
@@ -550,6 +721,20 @@ export type CameraSettings = {
 	capabilities: Capabilities,
 	/**  A change was asked for and the camera read it back. */
 	confirmed: boolean,
+};
+
+export type CameraYear = {
+	year: number,
+	n: number,
+	cumulative: number,
+};
+
+export type Cameras = {
+	known: number,
+	makers: MakerRow[],
+	bodies: BodyRow[],
+	years: CameraYear[],
+	timeline: BodyTimeline[] | null,
 };
 
 /**  What the page may offer for a camera. */
@@ -600,6 +785,45 @@ export type CarryReport = {
 	dropped: number,
 };
 
+/**
+ *  Everything the Statistics > Catalog page shows, read from the stored catalog
+ *  databases and the in-memory job state. No photo, folder or source is touched to make it.
+ */
+export type CatalogStats = {
+	/**  Unix seconds when this was computed. */
+	as_of: number,
+	schema: number,
+	/**  catalog.sqlite on disk. */
+	db_bytes: number,
+	/**  Scan and metadata jobs running now. */
+	jobs_running: number,
+	totals: StatsTotals,
+	/**  Present photos by file extension, most numerous first (at most 24). */
+	types: StatsType[],
+	sources: StatsSource[],
+	time: StatsTime,
+	pipelines: StatsPipelines,
+};
+
+export type CatalogStatus = {
+	path: string,
+	schema: number,
+	bytes: number,
+	photos: number,
+	missing: number,
+	sources: number,
+	online: number,
+	offline: number,
+	jobs_running: number,
+	/**
+	 *  Photos by metadata state: read, waiting, failed (retried by the next run) and
+	 *  unparsed (a format the Rust extractor cannot read).
+	 */
+	metadata: MetaCoverage,
+	/**  The Immage Accelerator's part of the Catalog, when it is on. */
+	accelerator: AcceleratorPart | null,
+};
+
 export type ChannelStats = {
 	min: number,
 	mean: number,
@@ -622,6 +846,25 @@ export type ChosenFile = {
 };
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
+
+export type ColorBalanceMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
+	mode: number,
+	checker1: [number, number, number],
+	checker2: [number, number, number],
+	checkerSize: number,
+};
+
+export type ColorLabel = "red" | "yellow" | "green" | "blue" | "purple";
+
+export type ColorMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
+	mode: number,
+};
 
 export type ColorProfiles = {
 	input: ([string, number])[],
@@ -652,6 +895,11 @@ export type Config = {
 	localPath: string,
 };
 
+export type Count = {
+	n: number,
+	top: number,
+};
+
 export type Counts = {
 	assets: number,
 	variants: number,
@@ -659,6 +907,19 @@ export type Counts = {
 	analyses: number,
 	analysed_photos: number,
 };
+
+export type Coverage = {
+	indexed: number,
+	total: number | null,
+	pending: number,
+	roots: number,
+	pendingRoots: PendingRoot[],
+	paused: boolean,
+	maxAgeSec: number,
+	state: CoverageState,
+};
+
+export type CoverageState = "ready" | "indexing" | "paused" | "no-roots" | "empty";
 
 export type CullApplyOptions = {
 	/**  flag the rejects (default). Off applies only the highlight options. */
@@ -969,6 +1230,12 @@ export type CustomHslColor = {
 	range: Value,
 };
 
+export type Defs = {
+	focal: FocalDef[],
+	aperture: ApertureDef[],
+	shutter: ShutterDef[],
+};
+
 export type DepthMap = {
 	width: number,
 	height: number,
@@ -1000,6 +1267,10 @@ export type ExistingFile = {
 export type ExportFailure = {
 	file: string,
 	error: string,
+};
+
+export type ExportFormatsReply = {
+	formats: { [key in string]: number[] },
 };
 
 export type ExportItem = {
@@ -1047,6 +1318,39 @@ export type ExportReply = {
 	album?: string | null,
 };
 
+export type Exposure = {
+	known: ExposureKnown,
+	aperture: ApertureRow[],
+	shutter: ShutterRow[],
+	iso: IsoRow[],
+	median: ExposureMedian,
+	apertureByShutter: number[][] | null,
+};
+
+export type ExposureInfoReply = {
+	highlight_bias: number,
+	computed_ec: number | null,
+};
+
+export type ExposureKnown = {
+	aperture: number,
+	shutter: number,
+	iso: number,
+};
+
+export type ExposureMedian = {
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+};
+
+export type ExposurePickReply = {
+	input_lightness: number,
+	output_lightness: number,
+	exposure: number | null,
+	black: number | null,
+};
+
 /**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
 export type EyesModelStatus = {
 	installed: boolean,
@@ -1068,7 +1372,18 @@ export type FacetReply = {
 	shutter: ([string, number])[],
 };
 
+export type FavouriteFocal = {
+	mm: number,
+	share: number | null,
+	topShare: number | null,
+};
+
 export type FetchState = "idle" | "running" | "done" | "failed";
+
+export type FileTypeCount = {
+	type: string,
+	n: number,
+};
 
 export type FillSettings = {
 	blend: string,
@@ -1117,6 +1432,35 @@ export type FindFacetsArgs = {
 	remote?: SearchArgs,
 	/**  the lists to count; none means every list */
 	lists?: string[],
+};
+
+export type FocalBucketId = "uw" | "wide" | "normal" | "portrait" | "tele" | "super";
+
+export type FocalBucketRow = {
+	id: FocalBucketId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+	modalMm: number,
+};
+
+export type FocalDef = {
+	id: FocalBucketId,
+	label: string,
+	fromMm: number | null,
+	toMm: number | null,
+};
+
+export type FocalHist = {
+	bins: ([number, number, number])[],
+	modalMm: number | null,
+};
+
+export type FocalRange = {
+	minMm: number | null,
+	maxMm: number | null,
+	modalMm: number | null,
+	modalShare: number | null,
 };
 
 export type FolderConflict = {
@@ -1220,6 +1564,12 @@ export type FrameReading = {
 	look?: string,
 };
 
+export type Gear = {
+	bodies: number,
+	lenses: number,
+	makers: number,
+};
+
 export type GeneratedReply = {
 	path: string,
 	original: string,
@@ -1278,6 +1628,11 @@ export type GridFilter = {
 	maxMegapixels?: number | null,
 };
 
+export type GridIds = {
+	ids: string[],
+	complete: boolean,
+};
+
 export type HdrReply = {
 	path: string,
 	image: LibraryImage,
@@ -1296,9 +1651,22 @@ export type HistoryItem = {
 	masked?: boolean | null,
 };
 
+export type HourMonth = {
+	hour: number,
+	month: number,
+};
+
 export type HslCustomReply = {
 	colors: CustomHslColor[],
 };
+
+export type Insight = {
+	id: InsightId,
+	params: { [key in string]: ParamValue },
+	apply: StatsFilter | null,
+};
+
+export type InsightId = "keeper-body" | "keeper-lens" | "favourite-focal" | "best-aperture" | "peak-month" | "handheld-share" | "golden-hour";
 
 export type Instance = {
 	op: string,
@@ -1323,6 +1691,24 @@ export type InstanceReply = {
 	instances: Instance[],
 };
 
+export type IsoBinId = "100" | "200" | "400" | "800" | "1600" | "3200" | "6400+";
+
+export type IsoRow = {
+	id: IsoBinId,
+	n: number,
+	top: number,
+};
+
+export type KeeperRate = {
+	top: number,
+	n: number,
+};
+
+export type KeyCount = {
+	key: string,
+	n: number,
+};
+
 /**
  *  A line of text for the page to translate: `key` is a locale key and `args` fill its
  *  placeholders. Also the shape of a note, the side remarks of one edit.
@@ -1330,6 +1716,37 @@ export type InstanceReply = {
 export type Label = {
 	key: string,
 	args: { [key in string]: string },
+};
+
+export type LabelCounts = {
+	red: number,
+	yellow: number,
+	green: number,
+	blue: number,
+	purple: number,
+};
+
+export type LamaApplyReply = {
+	path: string,
+	original: string,
+	image: LibraryImage,
+	stale: boolean,
+	snapshot_hash: string,
+	current_hash: string,
+};
+
+export type LamaRemoveMask = {
+	gray: string,
+	width: number,
+	height: number,
+};
+
+export type LamaRemoveReply = {
+	rgb: string,
+	w: number,
+	h: number,
+	tiles: number,
+	infer_ms: number | null,
 };
 
 export type Lens = {
@@ -1345,6 +1762,25 @@ export type LensMenu = {
 	pick: number,
 	lenses: Lens[],
 	generic: string,
+};
+
+export type LensRow = {
+	name: string,
+	maker: string | null,
+	n: number,
+	top: number,
+	keeperRate: KeeperRate,
+	focalRange: FocalRange | null,
+	isPrime: boolean,
+	cover: PhotoRef | null,
+};
+
+export type Lenses = {
+	known: number,
+	lenses: LensRow[],
+	focal: FocalHist,
+	focalByBucket: FocalBucketRow[],
+	zoomUsage: ZoomUsage[] | null,
 };
 
 export type LibraryImage = {
@@ -1387,6 +1823,12 @@ export type LocalHit = {
 	subject: string,
 	score: number | null,
 	image: LibraryImage,
+	/**
+	 *  Known from the Library Index alone (index_query.rs): never read by
+	 *  Immage, and its drive may be away. An Immich result of the same photo is
+	 *  the one to show.
+	 */
+	index_only: boolean,
 };
 
 export type LocalPage = {
@@ -1442,6 +1884,13 @@ export type LutFiles = {
 	files: ChosenFile[],
 };
 
+export type MakerRow = {
+	maker: string,
+	n: number,
+	top: number,
+	bodies: number,
+};
+
 export type MapView = {
 	x: number,
 	y: number,
@@ -1466,7 +1915,19 @@ export type MaskInstance = {
 	params: { [key in string]: number },
 };
 
+export type Matches = {
+	n: number,
+	top: number,
+};
+
 export type MediaKind = "photo" | "video";
+
+export type MedianSetup = {
+	focalMm: number | null,
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+};
 
 export type MemoryBudget = {
 	totalMb: number,
@@ -1474,6 +1935,14 @@ export type MemoryBudget = {
 	budgetMb: number,
 	frameCacheMb: number,
 	thumbMemoryMb: number,
+};
+
+/**  How many photos of each state a catalog (or one source) holds. */
+export type MetaCoverage = {
+	done: number,
+	pending: number,
+	failed: number,
+	unparsed: number,
 };
 
 export type MetaExif = {
@@ -1518,6 +1987,29 @@ export type MetaImage = {
 	version: number,
 	copy: boolean,
 	metadata: MetaText,
+};
+
+export type MetaProgress = {
+	source_id: number,
+	job_id: number,
+	/**  `reading` while it runs, `linking` while renames are relinked, then `done`. */
+	phase: string,
+	/**  Photos to read in this job (including those already done, on a resume). */
+	total: number,
+	/**  Photos read, those whose sidecar alone was read included. */
+	done: number,
+	failed: number,
+	unparsed: number,
+	/**  Photos left alone because they are unchanged and already read. */
+	skipped: number,
+	bytes_read: number,
+	elapsed_s: number | null,
+	rate_per_s: number | null,
+	eta_s: [number, number] | null,
+	/**  Readers allowed right now (the adaptive limit). */
+	workers: number,
+	p95_ms: number | null,
+	paused: boolean,
 };
 
 export type MetaReply = {
@@ -1574,6 +2066,15 @@ export type ModuleInfo = {
 	default_enabled: boolean,
 	params: { [key in string]: number },
 	defaults: { [key in string]: number },
+	noise_profiles: NoiseProfile[] | null,
+	filmic_curve: number[] | null,
+	filmic_mapping: number[] | null,
+	filmic_saturation: number[] | null,
+	filmic_ranges: number[] | null,
+	filmic_curve_info: number[] | null,
+	agx_curve: number[] | null,
+	agx_curve_info: { [key in string]: number } | null,
+	agx_read_exposure: { [key in string]: number } | null,
 };
 
 export type ModuleSchema = {
@@ -1595,6 +2096,12 @@ export type ModuleState = {
 export type ModuleStateReply = {
 	was: ModuleState,
 	now: ModuleState,
+};
+
+export type MonochromePickReply = {
+	a: number,
+	b: number,
+	size: number,
 };
 
 export type MorfPhotoStatus = {
@@ -1648,6 +2155,11 @@ export type MoveSummary = {
 
 export type MoveTarget = { type: "set"; set: number } | { type: "single" } | { type: "newSet" };
 
+export type NameCount = {
+	name: string,
+	n: number,
+};
+
 export type Named = {
 	id: string,
 	name: string,
@@ -1663,6 +2175,19 @@ export type NativeMenu = {
 export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll" | "quit" | "closeWindow" | "cut" | "copy" | "paste" | "minimize" | "zoom" | "fullscreen";
 
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
+
+export type NoiseProfile = {
+	name: string,
+	automatic: boolean,
+	iso: number,
+	exif_iso: number,
+	shift: number,
+	coefficients: { [key in string]: number },
+};
+
+export type NotModified = {
+	notModified: boolean,
+};
 
 export type OmConnection = { kind: "wifi"; address: string; name: string; guid: string } | { kind: "usb" };
 
@@ -1740,6 +2265,26 @@ export type OrderModule = {
 export type OrderReply = {
 	instances: Instance[],
 	modules: OrderModule[],
+};
+
+export type Overview = {
+	matches: Matches,
+	photos: number,
+	folders: number,
+	firstYear: number | null,
+	lastYear: number | null,
+	perYear: YearCount[],
+	ratingDist: [number, number, number, number, number, number],
+	rejected: number,
+	labels: LabelCounts,
+	gear: Gear,
+	favouriteFocal: FavouriteFocal | null,
+	medianSetup: MedianSetup,
+	peak: Peak,
+	fileTypes: FileTypeCount[],
+	edited: number,
+	insights: Insight[],
+	aspect: AspectCount[],
 };
 
 export type PackCheck = {
@@ -1834,6 +2379,8 @@ export type PanoReply = {
 	frames: number,
 };
 
+export type ParamValue = string | number | null;
+
 export type ParityDe = {
 	mean: number,
 	p99: number,
@@ -1891,10 +2438,21 @@ export type PathMap = {
 	local?: string,
 };
 
+export type Peak = {
+	hour: number | null,
+	month: number | null,
+	monthN: number,
+};
+
 export type PendingCall = {
 	id: number,
 	name: string,
 	ms: number,
+};
+
+export type PendingRoot = {
+	folder: string,
+	pending: number,
 };
 
 /**
@@ -1928,6 +2486,25 @@ export type PhotoCraftPreflight = {
 	canEditOriginal: boolean,
 };
 
+export type PhotoRef = {
+	id: string,
+	path: string,
+	thumb: ThumbRef,
+	rating: number,
+	rejected: boolean,
+	label: ColorLabel | null,
+	body: string | null,
+	lens: string | null,
+	focalMm: number | null,
+	fNumber: number | null,
+	shutterSec: number | null,
+	iso: number | null,
+	taken: string | null,
+	place: string | null,
+	width: number | null,
+	height: number | null,
+};
+
 export type PickerStats = {
 	min: [number, number, number],
 	mean: [number, number, number],
@@ -1940,6 +2517,49 @@ export type Place = {
 	latitude: number,
 	longitude: number,
 	bounds?: [number, number, number, number] | null,
+};
+
+export type PlaceCell = {
+	key: string,
+	lat: number | null,
+	lng: number | null,
+	n: number,
+	top: number,
+	solo?: PhotoRef | null,
+	name?: string | null,
+};
+
+export type PlaceDetail = {
+	key: string,
+	name: string | null,
+	lat: number | null,
+	lng: number | null,
+	radiusKm: number | null,
+	n: number,
+	top: number,
+	firstShot: string | null,
+	lastShot: string | null,
+	topBody: KeyCount | null,
+	topLens: NameCount | null,
+	modalFocalMm: number | null,
+	months: number[],
+	photos: PhotoRef[],
+};
+
+export type Places = {
+	known: number,
+	total: number,
+	zoom: number,
+	bbox: [number | null, number | null, number | null, number | null] | null,
+	cells: PlaceCell[],
+	heat: ([number | null, number | null, number | null])[] | null,
+	top: PlaceCell[],
+};
+
+export type PlacesView = {
+	zoom: number,
+	bbox: [number | null, number | null, number | null, number | null] | null,
+	heat: boolean | null,
 };
 
 export type PlanUnit = {
@@ -2100,11 +2720,55 @@ export type ProbeReply = {
 	elapsed_ms: number | null,
 };
 
+export type ProfilegammaAutoReply = {
+	grey_point: number,
+	shadows_range: number,
+	dynamic_range: number,
+};
+
+export type Progress = {
+	source_id: number,
+	job_id: number,
+	run_id: number,
+	/**  `finding` while walking, then `done`. */
+	phase: string,
+	dirs_done: number,
+	dirs_queued: number,
+	found: number,
+	new: number,
+	changed: number,
+	unchanged: number,
+	errors: number,
+	elapsed_s: number | null,
+	rate_per_s: number | null,
+	/**
+	 *  A range (low, high) in seconds, once the rate is steady and the last
+	 *  scan's size is known; never while paused.
+	 */
+	eta_s: [number, number] | null,
+	current_dir: string | null,
+	paused: boolean,
+};
+
 export type Refine = {
 	feather: number,
 	blur: number,
 	detail: number,
 	contrast: number,
+};
+
+/**
+ *  Explicit relink: point a source at `new_path`. With `dry_run` only checks
+ *  that up to `SAMPLE` known photos exist there. `exists` is the file check.
+ */
+export type RelinkCheck = {
+	sample_matched: number,
+	of: number,
+};
+
+export type RemovePreview = {
+	photos: number,
+	dirs: number,
 };
 
 export type RenameItem = {
@@ -2126,6 +2790,14 @@ export type RenameRow = {
 export type RenderRequest = {
 	width: number,
 	height: number,
+	wavelet?: WaveletPreview | null,
+	toneMask?: ToneMaskPreview | null,
+	filmicMask?: ToneMaskPreview | null,
+	colorMask?: ColorMaskPreview | null,
+	colorBalanceMask?: ColorBalanceMaskPreview | null,
+	colorzonesMask?: ColorMaskPreview | null,
+	satcurvergbMask?: ToneMaskPreview | null,
+	contrastntextureMask?: ColorMaskPreview | null,
 	scale?: number | null,
 	x?: number | null,
 	y?: number | null,
@@ -2297,6 +2969,23 @@ export type SharedImport = {
 	failed: string[],
 };
 
+export type ShutterDef = {
+	id: ShutterRegimeId,
+	label: string,
+	from: number | null,
+	to: number | null,
+	caption: string,
+};
+
+export type ShutterRegimeId = "freeze" | "fast" | "handheld" | "slow" | "motion" | "long";
+
+export type ShutterRow = {
+	id: ShutterRegimeId,
+	n: number,
+	top: number,
+	cover: PhotoRef | null,
+};
+
 /**
  *  How look-alikes are found. `Hash` compares the picture itself and needs no
  *  capture time. `Layout` and `Clip` also use the capture time, so two different scenes of the
@@ -2316,6 +3005,58 @@ export type SlowCall = {
 	failed: boolean,
 };
 
+export type Source = {
+	id: number,
+	name: string,
+	kind: string,
+	volume_key: string,
+	fs_type: string,
+	host: string | null,
+	host_hash: string | null,
+	share: string | null,
+	mount_path: string | null,
+	rel_root: string,
+	enabled: boolean,
+	treat_as_network: boolean | null,
+	scan_policy: string,
+	include_subfolders: boolean,
+	dir_skip: boolean,
+	state: string,
+	error: string | null,
+	last_scan_start: number | null,
+	last_scan_end: number | null,
+	last_ok: number | null,
+	created_at: number,
+	photos: number,
+	missing: number,
+};
+
+export type SourceAdd = {
+	path: string,
+	name: string | null,
+	/**  "launch", "manual" or "every=6h". */
+	policy: string,
+	include_subfolders: boolean,
+	index_now: boolean,
+	allow_offline: boolean,
+	/**  Indexed folders inside this one become part of it, instead of refusing it. */
+	replace_inside: boolean,
+};
+
+export type SourcePatch = {
+	name: string | null,
+	policy: string | null,
+	enabled: boolean | null,
+	/**  "auto", "yes" or "no". */
+	treat_as_network: string | null,
+	dir_skip: boolean | null,
+};
+
+export type SourceStatus = {
+	source: Source,
+	availability: Availability,
+};
+
 export type Spot = {
 	type: "circle",
 } & {
@@ -2327,6 +3068,7 @@ export type Spot = {
 	sy?: number | null,
 	feather: number,
 	opacity: number,
+	form_id?: number | null,
 } & SpotFill | {
 	type: "brush",
 } & {
@@ -2337,6 +3079,7 @@ export type Spot = {
 	sy?: number | null,
 	feather: number,
 	opacity: number,
+	form_id?: number | null,
 } & SpotFill;
 
 export type SpotFill = {
@@ -2374,6 +3117,161 @@ export type Standing = {
 	modelRight: number,
 };
 
+export type StatsFilter = {
+	minRating?: number,
+	onlyTop?: boolean,
+	labels?: ColorLabel[] | null,
+	makers?: string[] | null,
+	bodies?: string[] | null,
+	lenses?: string[] | null,
+	years?: number[] | null,
+	months?: number[] | null,
+	hours?: number[] | null,
+	weekdays?: number[] | null,
+	weeks?: number[] | null,
+	focalBuckets?: FocalBucketId[] | null,
+	apertureGroups?: ApertureGroupId[] | null,
+	shutterRegimes?: ShutterRegimeId[] | null,
+	isoBins?: IsoBinId[] | null,
+	aspect?: AspectClassId[] | null,
+	fileTypes?: string[] | null,
+	place?: string[] | null,
+	edited?: boolean | null,
+};
+
+export type StatsMonth = {
+	year: number,
+	/**  1 to 12. */
+	month: number,
+	photos: number,
+};
+
+/**  One analysis over the present photos of the catalog. The counts add up to `total` when `known`. */
+export type StatsPipeline = {
+	/**  The analysis is switched on (metadata always is). */
+	enabled: boolean,
+	/**
+	 *  False when the live count (a service not started, a store that cannot be read) is not available:
+	 *  then only `total` is meaningful.
+	 */
+	known: boolean,
+	total: number,
+	done: number,
+	/**  Waiting or queued. */
+	pending: number,
+	/**  Nothing has looked at them and nothing is queued. */
+	not_scanned: number,
+	failed: number,
+};
+
+export type StatsPipelines = {
+	metadata: StatsPipeline,
+	search: StatsPipeline,
+};
+
+export type StatsReply = StatsResponse | NotModified;
+
+export type StatsRequest = {
+	scope: StatsScope,
+	filter: StatsFilter,
+	sections: StatsSection[],
+	yearMode: YearMode | null,
+	etag: string | null,
+	places: PlacesView | null,
+};
+
+export type StatsResponse = {
+	etag: string,
+	generatedAt: string,
+	coverage: Coverage,
+	defs: Defs,
+	overview?: Overview | null,
+	cameras?: Cameras | null,
+	lenses?: Lenses | null,
+	exposure?: Exposure | null,
+	time?: TimeStats | null,
+	places?: Places | null,
+	top?: TopImages | null,
+};
+
+export type StatsScope = { kind: "library" } | { kind: "folder"; folder: string; includeSubfolders: boolean; dates?: [string, string] | null } | { kind: "dateRange"; from: string; to: string };
+
+export type StatsSection = "overview" | "cameras" | "lenses" | "exposure" | "time" | "places" | "top";
+
+export type StatsSource = {
+	id: number,
+	name: string,
+	/**  "nas", "drive" or "local". */
+	kind: string,
+	/**  "online", "asleep" or "offline": from the mount table, not a probe. */
+	state: string,
+	/**  The scan state stored for the source (never_indexed, idle, scanning, attention, paused ...). */
+	scan_state: string,
+	enabled: boolean,
+	photos: number,
+	missing: number,
+	bytes: number,
+	raw: number,
+	jpeg: number,
+	other: number,
+	/**  Unix seconds of the last finished scan, if any. */
+	last_scan: number | null,
+	/**  Unix seconds of the last scan that ended complete. The numbers of an offline source are as of this. */
+	as_of: number | null,
+	error: string | null,
+	metadata_done: number,
+	metadata_pending: number,
+};
+
+export type StatsTime = {
+	/**  Capture time as unix seconds of the written wall-clock read as UTC, over dated present photos. */
+	oldest: number | null,
+	newest: number | null,
+	/**  Present photos with no capture time (metadata not read yet, or none in the file). */
+	undated: number,
+	/**  Present photos with a capture time before 1990 or after next year: left out of the charts. */
+	odd_dates: number,
+	/**  Photos first found in the last 7 and 30 days (by `discovered_at`). */
+	added_7d: number,
+	added_30d: number,
+	/**  Every year from the oldest to the newest, empty years as zero. */
+	years: StatsYear[],
+	/**  The last 24 months up to the current one, empty months as zero. */
+	months: StatsMonth[],
+};
+
+export type StatsTotals = {
+	/**  Present photos (photos marked missing are counted apart). */
+	photos: number,
+	missing: number,
+	bytes: number,
+	raw: number,
+	jpeg: number,
+	other: number,
+	raw_bytes: number,
+	jpeg_bytes: number,
+	other_bytes: number,
+	sources: number,
+	/**  Sources answering by the stored mount state. */
+	online: number,
+	/**  Sources away or asleep by the stored mount state (nothing is probed). */
+	offline: number,
+};
+
+export type StatsType = {
+	/**  Lower case, no dot. */
+	ext: string,
+	/**  "raw", "jpeg" or "other". */
+	class: string,
+	photos: number,
+	bytes: number,
+};
+
+export type StatsYear = {
+	year: number,
+	photos: number,
+};
+
 export type Status = {
 	queued: number,
 	active: number,
@@ -2402,6 +3300,20 @@ export type SubjectFocus =
 /**  every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows */
 "all";
 
+export type ThumbRef = { kind: "cache"; id: string } | { kind: "none" };
+
+export type TimeStats = {
+	known: number,
+	hours: Count[],
+	months: Count[],
+	years: YearCount[],
+	weekdays: Count[] | null,
+	monthByHour: number[][] | null,
+	weekdayByHour: number[][],
+	weeks: WeekCount[],
+	peak: HourMonth,
+};
+
 export type Timing = {
 	label: string,
 	kind: string,
@@ -2410,6 +3322,56 @@ export type Timing = {
 	pipe: string,
 	gpu: boolean,
 	tiled: boolean,
+};
+
+export type ToneMaskPreview = {
+	imgid: number,
+	priority: number,
+	name: string,
+};
+
+export type TopImages = {
+	total: number,
+	items: PhotoRef[],
+	page: TopPage,
+	byRating: [number, number, number, number, number, number],
+	byLabel: LabelCounts,
+};
+
+export type TopPage = {
+	next: string | null,
+};
+
+export type TopPageReply = {
+	items: PhotoRef[],
+	next: string | null,
+};
+
+/**  One directory of a source, as the page draws it. */
+export type TreeNode = {
+	/**  The directory this one is under (its rel path; "" is the source root). */
+	parent: string,
+	/**  Under the source root, '/' separated. "" is the source root itself. */
+	rel: string,
+	name: string,
+	has_children: boolean,
+	/**  Present photos directly in it. */
+	direct: number,
+	/**  Present photos in it and everything below. */
+	subtree: number,
+	/**  "ok", "stalled", "denied", "error" or "gone" (gone only while photos remain below it). */
+	status: string,
+};
+
+export type TreeReply = {
+	/**  What the page passes next time: unchanged while nothing about this source moved. */
+	generation: number,
+	/**  The page's generation is still current: `nodes` and `root` are empty and its rows stand. */
+	unchanged: boolean,
+	/**  The source root's own counts and whether it has folders under it. None when unchanged. */
+	root: TreeNode | null,
+	/**  The children of each asked folder, each in name order. */
+	nodes: TreeNode[],
 };
 
 export type UprightReply = {
@@ -2460,6 +3422,11 @@ export type Watermarks = {
 	dirs: string[],
 };
 
+export type WaveletPreview = {
+	priority: number,
+	scale: number,
+};
+
 export type WbPreset = {
 	name: string,
 	value: number,
@@ -2479,4 +3446,25 @@ export type WebviewRenderer = {
 	external: boolean,
 	mesa: boolean,
 	nvidia: boolean,
+};
+
+export type WeekCount = {
+	year: number,
+	week: number,
+	n: number,
+};
+
+export type YearCount = {
+	year: number,
+	n: number,
+	top: number,
+};
+
+export type YearMode = "that-year" | "cumulative";
+
+export type ZoomUsage = {
+	lens: string,
+	minMm: number | null,
+	maxMm: number | null,
+	bins: number[],
 };
