@@ -154,6 +154,10 @@ Bug fixes
 - **Lens Corrections:** **Other mounts** no longer lists lenses whose only
   profile was measured on a smaller sensor than the photo's. Thanks to
   @cjoliprsf (#143).
+- **Library view:** Relaunching Immage after a search now returns to the
+  last browsed folder and its scroll position instead of jumping to the top
+  of an empty **All folders** view. Your saved **Search in** scope still
+  applies when you reopen **Find**.
 - **Statistics:** The **Back to Statistics** bar has a close button that
   returns to the folder you were viewing and is cleared when you select
   **Done**.

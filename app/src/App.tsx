@@ -5278,9 +5278,10 @@ export default function App() {
       }
       setRestoringLibrary(true);
       setRestoreSavedGrid(true);
-      // The preferred scope belongs to Find. On the first showing, only
-      // resume it if the last Library view was itself a search.
-      if (!(lib.grid && lib.searching) && lib.current) findShownSinceOpen.current = true;
+      // The preferred scope belongs to Find. Always relaunch into the last
+      // browsed folder (with its saved scroll position) rather than re-running
+      // a previous search at startup.
+      findShownSinceOpen.current = true;
       void restoreLast(lib).finally(() => setRestoringLibrary(false));
     });
     return () => { void off.then((f) => f()); };
