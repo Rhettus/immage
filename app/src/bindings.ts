@@ -316,6 +316,8 @@ export const commands = {
 	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
 	rasterfileImport: (priority: number) => __TAURI_INVOKE<RasterfileInfo | null>("rasterfile_import", { priority }),
 	rasterfileClear: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_clear", { priority }),
+	liquifyGet: (priority: number) => __TAURI_INVOKE<LiquifyState>("liquify_get", { priority }),
+	liquifySet: (priority: number, paths: LiquifyNode[][], enabled: boolean | null) => __TAURI_INVOKE<LiquifyState>("liquify_set", { priority, paths, enabled }),
 	moduleSchema: (op: string) => __TAURI_INVOKE<ModuleSchema>("module_schema", { op }),
 	instances: () => __TAURI_INVOKE<Instance[]>("instances"),
 	presets: (op: string, priority: number, action: string | null, name: string | null, version: number | null, imgid: number | null) => __TAURI_INVOKE<PresetsReply>("presets", { op, priority, action, name, version, imgid }),
@@ -1819,6 +1821,29 @@ export type Licenses = {
 
 export type Limits = {
 	total: number,
+};
+
+export type LiquifyNode = {
+	type: LiquifyNodeKind,
+	node_type: number,
+	point: [number, number],
+	strength: [number, number],
+	radius: [number, number],
+	ctrl1: [number, number],
+	ctrl2: [number, number],
+	control1: number,
+	control2: number,
+	warp_type: number,
+};
+
+export type LiquifyNodeKind = "move" | "line" | "curve";
+
+export type LiquifyState = {
+	priority: number,
+	enabled: boolean,
+	max_nodes: number,
+	node_count: number,
+	paths: LiquifyNode[][],
 };
 
 export type LocalHit = {

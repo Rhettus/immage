@@ -331,6 +331,13 @@ const COMMANDS = {
   rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
   rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),
   rasterfile_clear: ({ priority }) => request({ cmd: "rasterfile_clear", priority }),
+  liquify_get: ({ priority }) => request({ cmd: "liquify_get", priority }),
+  liquify_set: ({ priority, paths, enabled }) => request({
+    cmd: "liquify_set",
+    priority,
+    paths,
+    ...(enabled !== null && enabled !== undefined ? { enabled } : {}),
+  }),
   print_profiles: async () => (await request({ cmd: "print_profiles" })).profiles,
   print_profile_add: async ({ path }) => { const { ok, ms, ...r } = await request({ cmd: "print_profile_add", path }); return r; },
   softproof: async ({ mode, profile, intent }) =>

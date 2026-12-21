@@ -2937,6 +2937,40 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .gnd-svg .gnd-hit-line { pointer-events: stroke; cursor: move; }
 .gnd-svg .gnd-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.55); pointer-events: all; cursor: grab; }
 .gnd-svg .gnd-handle.hover, .gnd-svg .gnd-handle:active { fill: var(--accent); cursor: grabbing; }
+/* Liquify on-photo overlay & card controls */
+.liquify-svg { pointer-events: none; }
+.liquify-svg.drawing { pointer-events: all; cursor: crosshair; }
+.liquify-svg .liq-line, .liquify-svg .liq-ring, .liquify-svg .liq-spoke, .liquify-svg .liq-strength, .liquify-svg .liq-tangent {
+  fill: none; stroke: rgb(var(--guide)); stroke-width: 1.4; vector-effect: non-scaling-stroke; pointer-events: none;
+}
+.liquify-svg .liq-line.under, .liquify-svg .liq-ring.under, .liquify-svg .liq-spoke.under, .liquify-svg .liq-strength.under, .liquify-svg .liq-tangent.under {
+  stroke: rgba(0, 0, 0, 0.5); stroke-width: 3;
+}
+.liquify-svg .liq-ring.hardness:not(.under), .liquify-svg .liq-ring.radial.shrink:not(.under) {
+  stroke-dasharray: 5 4; stroke-opacity: 0.85;
+}
+.liquify-svg .liq-ring.hardness.under { stroke-dasharray: 5 4; stroke-width: 2.4; }
+.liquify-svg .liq-ring.radial:not(.under) { stroke: var(--accent); }
+.liquify-svg .liq-spoke:not(.under) { stroke-opacity: 0.65; }
+.liquify-svg .liq-tangent:not(.under) { stroke: var(--accent); stroke-opacity: 0.85; }
+.liquify-svg .liq-strength:not(.under) { stroke: var(--accent); stroke-width: 1.8; }
+.liquify-svg .liq-path-hit { fill: none; stroke: transparent; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.liquify-svg .liq-node.under { fill: rgba(0, 0, 0, 0.55); stroke: none; pointer-events: none; }
+.liquify-svg .liq-node { fill: rgb(var(--guide)); stroke: none; pointer-events: all; cursor: move; }
+.liquify-svg .liq-node.selected { fill: var(--accent); }
+.liquify-svg .liq-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.65); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: grab; }
+.liquify-svg .liq-handle.strength, .liquify-svg .liq-handle.ctrl { fill: var(--accent); }
+.liquify-svg .liq-handle:active { cursor: grabbing; }
+.liquify-controls { display: flex; flex-direction: column; gap: 8px; margin-block-start: 4px; }
+.liquify-row .segmented { width: 100%; }
+.liquify-row .segmented button, .liquify-subrow .segmented button { flex: 1 0 auto; }
+.liquify-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.liquify-count { font-size: var(--fs-small); color: var(--text-2); }
+.liquify-meta-actions, .liquify-node-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.liquify-inspector { display: flex; flex-direction: column; gap: 6px; padding-block-start: 4px; border-block-start: 1px solid var(--border, #333); }
+.liquify-subrow { display: flex; flex-direction: column; gap: 4px; }
+.liquify-sublabel { font-size: var(--fs-small); color: var(--text-2); }
+.liquify-hint { margin-block-start: 2px; }
 /* Color harmonizer hue rows and swatches */
 .ch-controls, .ch-custom-list { display: flex; flex-direction: column; gap: 6px; margin-block: 4px; }
 .ch-hue-row, .ch-custom-row { display: flex; align-items: center; gap: 6px; }

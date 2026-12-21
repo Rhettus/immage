@@ -291,6 +291,19 @@ export function subscribeActiveVignette(fn: (inst: Instance | null) => void): ()
   return () => { vignetteListeners.delete(fn); };
 }
 
+let activeLiquify: Instance | null = null;
+const liquifyListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveLiquify(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeLiquify || activeLiquify.op !== onlyIf.op || activeLiquify.priority !== onlyIf.priority)) return;
+  activeLiquify = inst;
+  for (const fn of liquifyListeners) fn(inst);
+}
+export function subscribeActiveLiquify(fn: (inst: Instance | null) => void): () => void {
+  liquifyListeners.add(fn);
+  fn(activeLiquify);
+  return () => { liquifyListeners.delete(fn); };
+}
+
 export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos, onGraduatedndActive }: {
   id: string; title: string; open: boolean; onToggle: (solo: boolean) => void;
   session?: Session | null; revision?: number; record?: AdvancedEdit;
@@ -549,6 +562,17 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   onGraduatedndActive?.(isOpen ? i : null);
                 } : i.op === "vignette" ? (isOpen) => {
                   setActiveVignette(isOpen ? i : null, isOpen ? undefined : i);
+                } : i.op === "liquify" ? (isOpen) => {
+                  setActiveLiquify(isOpen ? i : null, isOpen ? undefined : i);
+                } : undefined}
+                liquifyState={i.op === "liquify" ? session!.liquify.get(i.priority) ?? null : undefined}
+                liquifyImageSize={i.op === "liquify" ? (() => {
+                  const c = session!.context;
+                  return (c.orientation & 4) ? { w: c.sensorHeight, h: c.sensorWidth } : { w: c.sensorWidth, h: c.sensorHeight };
+                })() : undefined}
+                onLiquifyChange={i.op === "liquify" ? (paths, enabled, coalesce, editId, gesture) => {
+                  record?.([`adv:${key}:${editId}`], layout.title, gesture);
+                  session!.setLiquify(i.priority, paths, enabled, coalesce);
                 } : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
                 onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {

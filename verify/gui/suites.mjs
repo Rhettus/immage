@@ -758,6 +758,13 @@ export const cases = {
     liveValidated: true,
     limitation: 'Covers empty-card UI and Mode selection only; clicking Import… opens a native file chooser outside the app-only boundary.',
   },
+  'liquify-card': {
+    verification: 'Linux ARM64 WebKitGTK 2.54.2, Wayland, empty workspace 9 maximized (viewport about 2556 wide), original workspace restored. Run 2026-12-21T20-40-52.470Z_0c7b3cc3_53bb426f (stairs-to-mountain.jpg).',
+    scope: 'Advanced Effects > Liquify: starts at 0 / 100 nodes with Edit tool and disabled Clear all; Point drag adds a Linear warp that changes the rendered frame; selected node inspector switches Linear to Grow; Line clicks add a path with Finish path ended by Escape; Delete node and Clear all drop back to 0; Ctrl+Z undo restores the warp',
+    fixture: 'any (configured JPEG stairs-to-mountain.jpg)',
+    liveValidated: true,
+    limitation: 'Exercises Point and Line tools, Warp mode, Delete node, Clear all and Undo; Curve Bezier handles, wheel radius/strength adjustments and Delete path are not driven.',
+  },
   ...generated,
 };
 export const suites = {

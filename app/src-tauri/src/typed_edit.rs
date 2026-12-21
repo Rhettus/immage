@@ -630,3 +630,35 @@ pub struct DtPreset {
     pub applicable: bool,
     pub active: bool,
 }
+
+#[derive(Serialize, Deserialize, Type, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum LiquifyNodeKind {
+    Move,
+    Line,
+    Curve,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct LiquifyNode {
+    #[serde(rename = "type")]
+    pub kind: LiquifyNodeKind,
+    pub node_type: i32,
+    pub point: (Number, Number),
+    pub strength: (Number, Number),
+    pub radius: (Number, Number),
+    pub ctrl1: (Number, Number),
+    pub ctrl2: (Number, Number),
+    pub control1: Number,
+    pub control2: Number,
+    pub warp_type: i32,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct LiquifyState {
+    pub priority: i32,
+    pub enabled: bool,
+    pub max_nodes: u32,
+    pub node_count: u32,
+    pub paths: Vec<Vec<LiquifyNode>>,
+}

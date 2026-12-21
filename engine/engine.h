@@ -505,6 +505,10 @@ gboolean cmap_read(dt_iop_module_t *mod, const char *name, const gboolean from_d
                    char **err);
 gboolean cmap_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
 gboolean cmap_acquire(JsonObject *req, JsonBuilder *b, char **err);
+
+// liquify.c: liquify paths and warps in shown-image [0..1] coordinates
+gboolean liquify_get(const int priority, JsonBuilder *b, char **err);
+gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);

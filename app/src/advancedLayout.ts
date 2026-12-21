@@ -138,6 +138,8 @@ export type ModuleLayout = {
   clusters?: true;
   // External raster masks' PNG/PFM sidecar import and clear UI (ModuleRasterFile)
   raster?: true;
+  // Liquify interactive path/warp controls (LiquifyControls + LiquifyOverlay)
+  liquify?: true;
   // the wavelet curve editor (ModuleBands) over x[c][k] and y[c][k] for
   // `channels` channels of `count` bands, drawn before the field `before`.
   // `tabs` lists the channels to edit now, `show` whether the editor is on at all
@@ -1449,6 +1451,12 @@ export const LAYOUTS: ModuleLayout[] = [
       { path: "xoffset", label: "X offset", section: "Placement", digits: 3 },
       { path: "yoffset", label: "Y offset", section: "Placement", digits: 3 },
     ],
+  },
+  {
+    // liquify.c gui_init: interactive on-canvas points, lines, and curves
+    // without introspected scalar params (`liquify_get`/`liquify_set`).
+    // Placed in Effects alongside darktable's IOP_GROUP_EFFECTS.
+    op: "liquify", group: "effects", title: "Liquify", fields: [], liquify: true,
   },
   {
     // dither.c gui_init and gui_changed: damping is added first, then the method combobox;

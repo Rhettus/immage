@@ -16,6 +16,11 @@ Improvements
   photo's `.dtdata` sidecar from the **External raster masks** card in
   **Advanced mode › Technical**, choose which RGB channels to read, and clear
   the imported mask when needed.
+- **Liquify:** Warp and reshape areas of a photo directly on the canvas in
+  **Advanced mode › Effects** using **Point**, **Line**, and **Curve** warps,
+  with **Linear**, **Grow**, and **Shrink** modes, adjustable radius, strength,
+  and hardness rings, Bezier handle editing, scroll-wheel adjustments, and full
+  undo/redo support.
 
 Bug fixes
 

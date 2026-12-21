@@ -20,7 +20,7 @@ import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
-import type { ColorBalanceMaskPreview, CustomHslColor } from "./bindings";
+import type { ColorBalanceMaskPreview, CustomHslColor, LiquifyNode, LiquifyState } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
@@ -1166,8 +1166,9 @@ export class Session {
   get idle() {
     return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
-      && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
-      && !this.modulePending.length && !this.resetModulesPending;
+      && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
+      && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
+      && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending;
   }
 
   private get customHslPending() {
@@ -1911,11 +1912,14 @@ export class Session {
   // them like `values`, and edits reach the engine through the pump
   instances: Instance[] = [];
   advanced = new Map<string, AdvancedState>();
+  liquify = new Map<number, LiquifyState>();
   private advancedFields = new Map<string, string[]>();
   private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean; fromBasic?: Set<string> }>();
+  private liquifyDirty = new Map<number, { priority: number; paths: LiquifyNode[][]; enabled: boolean | null }>();
   // cards whose instance another edit changed (a Simple slider on the same
   // module, a reset): read back once the engine has it
   private advancedStale = new Set<string>();
+  private liquifyStale = new Set<number>();
   private maskCardsStale = false;
   private maskCardRefresh = new Map<string, Set<string>>();
 
@@ -1981,7 +1985,50 @@ export class Session {
         this.openedRetouchScales.set(key, opened);
       }
     }
+    if (op === "liquify" && !this.pipeless) await this.loadLiquify(priority);
     return this.advanced.get(key);
+  }
+
+  async loadLiquify(priority: number): Promise<LiquifyState | undefined> {
+    try {
+      const state = await traced("liquify_get", () => commands.liquifyGet(priority));
+      if (!this.liquifyDirty.has(priority)) this.liquify.set(priority, state);
+      return this.liquify.get(priority);
+    } catch {
+      return this.liquify.get(priority);
+    }
+  }
+
+  setLiquify(priority: number, paths: LiquifyNode[][], enabled: boolean | null, coalesce = false) {
+    const key = `liquify#${priority}`;
+    this.cardsShown.add(key);
+    const prev = this.liquify.get(priority);
+    const nextEnabled = enabled ?? (paths.some((p) => p.length > 0) ? true : (prev?.enabled ?? false));
+    const cloned = structuredClone(paths);
+    this.liquify.set(priority, {
+      priority,
+      enabled: nextEnabled,
+      max_nodes: prev?.max_nodes ?? 100,
+      node_count: cloned.reduce((n, p) => n + p.length, 0),
+      paths: cloned,
+    });
+    const card = this.advanced.get(key);
+    if (card) this.advanced.set(key, { ...card, enabled: nextEnabled });
+    this.liquifyDirty.set(priority, { priority, paths: cloned, enabled });
+    this.needRender = true;
+    this.submitEdits(coalesce);
+  }
+
+  historyLiquify(): Map<number, LiquifyState> {
+    return new Map([...this.liquify].map(([p, s]) => [p, structuredClone(s)]));
+  }
+
+  restoreLiquify(target: Map<number, LiquifyState>) {
+    for (const [priority, want] of target) {
+      const now = this.liquify.get(priority);
+      if (now && now.enabled === want.enabled && JSON.stringify(now.paths) === JSON.stringify(want.paths)) continue;
+      this.setLiquify(priority, want.paths, want.enabled, false);
+    }
   }
 
   // a card read again from the engine once the edits sent have settled: an
@@ -2048,7 +2095,7 @@ export class Session {
   // undo: put the cards back as a snapshot had them, after any module
   // state it restores (the pump sends module_state first)
   restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
-                  customAgx: boolean, colorBalance?: HistoryColorBalance) {
+                  customAgx: boolean, colorBalance?: HistoryColorBalance, liquifyTarget?: ReadonlyMap<number, LiquifyState>) {
     const replayBalance = colorBalance && rewritten.has("colorbalancergb");
     const current = this.historyAdvanced();
     // Older snapshots can predate opening the Retouch card. Supply only the
@@ -2065,6 +2112,7 @@ export class Session {
     for (const [key, want] of target) {
       const now = current.get(key);
       if (!now || (replayBalance && key === "colorbalancergb#0")) continue;
+      if (want.op === "liquify" && liquifyTarget?.has(want.priority)) continue;
       // Mapped writes can overwrite fields that match the current card.
       const replay = customAgx && key === "agx#0" && rewritten.has("agx");
       const params = replay ? want.params
@@ -2130,6 +2178,10 @@ export class Session {
     if (readSliders) this.cardsShown.add(key);
     const card = this.advanced.get(key);
     if (card) this.advanced.set(key, { ...card, enabled, params: { ...card.params, ...params } });
+    if (op === "liquify") {
+      const liq = this.liquify.get(priority);
+      if (liq) this.liquify.set(priority, { ...liq, enabled });
+    }
     const queued = this.advancedDirty.get(key);
     const pending = { ...queued?.params, ...params };
     const fromBasic = key === "retouch#0" ? queued?.fromBasic ?? new Set<string>() : undefined;
@@ -2803,7 +2855,8 @@ export class Session {
   // the part of it that changes the image, rather than only the view
   private get imagePending() {
     return this.dirty.size > 0 || this.wantLook !== undefined || this.masksPending
-      || this.wantLookAmount !== undefined || this.spotsPending || this.reshapeDue;
+      || this.wantLookAmount !== undefined || this.spotsPending || this.reshapeDue
+      || this.liquifyDirty.size > 0;
   }
   // a pan while the copy renders: the copy is let finish and the window cut
   // from it, since a stopped copy is never done while panning goes on. the
@@ -2846,7 +2899,8 @@ export class Session {
              || this.fitView || this.wantLook !== undefined
              || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.spotsRefresh || this.customHslPending
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
-             || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
+             || this.advancedDirty.size || this.advancedStale.size || this.liquifyDirty.size || this.liquifyStale.size
+             || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
         if (this.editFrame !== null || this.dead) break;
         // before the change that ended it; a save it makes is the one due
@@ -3122,6 +3176,7 @@ export class Session {
             try { await this.reread(mapOp); } finally { perf.finish(task); }
           }
           if (this.advanced.has(key)) this.advancedStale.add(key);
+          if (op === "liquify") this.liquifyStale.add(priority);
           this.onModules?.();
           if (!this.before) this.markUnsaved();
           this.needRender = true;
@@ -3193,7 +3248,27 @@ export class Session {
           this.needRender = true;
           continue;
         }
-        if ((this.advancedStale.size || this.instancesStale || this.maskCardsStale) && !this.dirty.size && !this.advancedDirty.size) {
+        if (this.liquifyDirty.size && !this.dirty.size) {
+          const sent = [...this.liquifyDirty.values()];
+          this.liquifyDirty.clear();
+          for (const { priority, paths, enabled } of sent) {
+            this.draftKeep.add("liquify");
+            const reply = await this.pumpTyped("liquify_set", () => commands.liquifySet(priority, paths, enabled));
+            if (!this.liquifyDirty.has(priority)) {
+              this.liquify.set(priority, reply);
+              const key = `liquify#${priority}`;
+              const card = this.advanced.get(key);
+              if (card) this.advanced.set(key, { ...card, enabled: reply.enabled });
+            }
+          }
+          this.changed();
+          this.onModules?.();
+          if (!this.before) this.markUnsaved();
+          this.needRender = true;
+          continue;
+        }
+        if ((this.advancedStale.size || this.liquifyStale.size || this.instancesStale || this.maskCardsStale)
+            && !this.dirty.size && !this.advancedDirty.size && !this.liquifyDirty.size) {
           if (this.instancesStale) {
             this.instancesStale = false;
             this.instancesLoad = null;
@@ -3213,6 +3288,9 @@ export class Session {
             const card = this.advanced.get(key), fields = this.advancedFields.get(key);
             if (card && fields) await this.loadAdvanced(card.op, card.priority, fields);
           }
+          const liqPriorities = [...this.liquifyStale];
+          this.liquifyStale.clear();
+          for (const p of liqPriorities) await this.loadLiquify(p);
           this.onModules?.();
           continue;
         }
@@ -3235,7 +3313,9 @@ export class Session {
           const task = perf.begin("pump.task", { operation:"loadMasks", blockingPump:true });
           try { await this.loadMasks(); } finally { perf.finish(task); }
           this.readSpots(await this.pumpTyped("spots", () => commands.spots(null, null)));
+          for (const priority of this.liquify.keys()) await this.loadLiquify(priority);
           this.onShapes?.();
+          this.onModules?.();
           continue;
         }
         if (!this.dirty.size && !this.needRender && this.needLoupe) {
@@ -3411,7 +3491,7 @@ export class Session {
   }
 
   async saveForPreview() {
-    if (!this.unsaved && !this.dirty.size && !this.modulePending.length) return;
+    if (!this.unsaved && !this.dirty.size && !this.modulePending.length && !this.liquifyDirty.size) return;
     this.flushEdits();
     await this.settled();
     if (this.before || this.viewing) return;

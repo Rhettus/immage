@@ -11,8 +11,11 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveLiquify, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import { GraduatedNdOverlay, type GraduatedNdPoints } from "./GraduatedNdOverlay";
+import { LiquifyOverlay } from "./LiquifyOverlay";
+import { finishLiquifyPath, getLiquifyUi, resetLiquifyUi, setLiquifyTool } from "./liquify";
+import type { LiquifyState } from "./commands";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
@@ -1030,6 +1033,7 @@ export default function App() {
     refineTimer.current = window.setTimeout(() => { if (!rangeInteracting.current) setRefining(false); }, 1500);
   };
   const maskBox = useRef<HTMLDivElement>(null);
+  const liquifyBox = useRef<HTMLDivElement>(null);
   const masksMode = rightMode === "masks";
   useEffect(() => {
     rangeInteracting.current = false;
@@ -3158,6 +3162,14 @@ export default function App() {
   useEffect(() => subscribeActiveGraduatednd(setGndActive), []);
   const [vigActive, setVigActive] = useState<import("./commands").Instance | null>(null);
   useEffect(() => subscribeActiveVignette(setVigActive), []);
+  const [liqActive, setLiqActive] = useState<import("./commands").Instance | null>(null);
+  useEffect(() => subscribeActiveLiquify(setLiqActive), []);
+  useEffect(() => { resetLiquifyUi(); }, [liqActive?.op, liqActive?.priority, current]);
+  const liqState = liqActive && session.current ? session.current.liquify.get(liqActive.priority) ?? null : null;
+  const liqOverlayShown = !!(liqActive && liqState && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
+  const liqOverlayRef = useRef(false);
+  liqOverlayRef.current = liqOverlayShown;
+  const liquifyWheelRef = useRef<((e: WheelEvent) => boolean) | null>(null);
   const vigAdvState = vigActive && session.current ? session.current.advanced.get(`${vigActive.op}#${vigActive.priority}`) : undefined;
   const vigAdvancedGuides = !!(vigActive && vigAdvState?.enabled && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
   const gndState = gndActive && session.current ? session.current.advanced.get(`${gndActive.op}#${gndActive.priority}`) : undefined;
@@ -3178,7 +3190,7 @@ export default function App() {
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -3529,7 +3541,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -7061,11 +7073,11 @@ export default function App() {
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
                 // Advanced cards' instances, as their fields stood, and the
                 // user's instances (null before Advanced mode listed them)
-                advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
+                advanced: Map<string, AdvancedState>; liquify: Map<number, LiquifyState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     spotsRevision: s.spotsRevision, spotPresence: s.spotPresence, layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
-    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(),
+    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(), liquify: s.historyLiquify(),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
   const undo = useRef<{ past: Snap[]; future: Snap[]; key: string; at: number }>(
@@ -7161,7 +7173,8 @@ export default function App() {
       const h = s.history.find((x) => instanceKey(x) === key) ?? s.advanced.get(key);
       if (h) s.setModuleState(h, { restore: want ?? "opened" });
     }
-    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined);
+    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined, target.liquify);
+    s.restoreLiquify(target.liquify);
     s.deleted = new Set(target.deleted);
     if (target.spotsRevision !== s.spotsRevision) {
       s.setSpots(target.spots, { revision: target.spotsRevision, presence: target.spotPresence });
@@ -9226,6 +9239,7 @@ export default function App() {
       if ((e.target as Element).closest(".om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
+      if (liquifyWheelRef.current?.(e)) return;
       const a = anim.current;
       const from = a.raf ? a.target : viewZ.current;
       // about 4% per wheel notch; one event's delta is capped because macOS
@@ -9853,6 +9867,11 @@ export default function App() {
       // O shows or hides the pinned zones' overlay, as it does a mask's
       if (zoneBoxingRef.current && e.key === "Escape") { setZoneBoxing(false); return; }
       if (negPickRef.current && e.key === "Escape") { setNegPick(null); return; }
+      if (e.code === "Escape" && liqOverlayRef.current) {
+        const ui = getLiquifyUi();
+        if (ui.drawingPathIndex !== null) { finishLiquifyPath(); return; }
+        if (ui.tool !== "edit") { setLiquifyTool("edit"); return; }
+      }
       if (zonesModeRef.current && (e.key === "o" || e.key === "O")) {
         setZoneOverlayState((o) => { const next = { ...o, show: !o.show }; saveZoneOverlay(next); return next; });
         return;
@@ -11408,6 +11427,22 @@ export default function App() {
                     onWheelAdjust={(field, val) => {
                       record([`${gndActive.op}#${gndActive.priority}:${field}`], "Graduated density");
                       s.setFields(gndActive.op, gndActive.priority, { [field]: val }, true);
+                    }}
+                  />
+                </div>
+              );
+            })()}
+            {liqOverlayShown && liqActive && liqState && full.current && session.current && (() => {
+              const s = session.current!;
+              return (
+                <div className="mask-box" ref={liquifyBox}>
+                  <LiquifyOverlay
+                    image={full.current}
+                    state={liqState}
+                    onRegisterWheel={(fn) => { liquifyWheelRef.current = fn; }}
+                    onChange={(paths, enabled, coalesce, editId, gesture) => {
+                      record([`adv:${liqActive.op}#${liqActive.priority}:${editId}`], "Liquify", gesture);
+                      s.setLiquify(liqActive.priority, paths, enabled, coalesce);
                     }}
                   />
                 </div>

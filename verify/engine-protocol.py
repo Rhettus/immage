@@ -58,7 +58,7 @@ COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
@@ -263,6 +263,7 @@ def photo_edits(img):
         R('get', modules={'exposure@0': ['exposure']}, label='get exposure priority 0'),
         R('color_profiles'), R('dtdata_sweep'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
         R('rasterfile_info'), R('rasterfile_import', label='rasterfile_import none'), R('rasterfile_clear'),
+        R('liquify_get'), R('liquify_set', label='liquify_set none'),
         R('render', '{out}/r.ppm', width=64, height=48, out='{out}/r.ppm', label='render ppm'),
         R('render', '{out}/r.rgba', width=64, height=48, rgba='{out}/r.rgba', label='render rgba'),
         R('render', '{out}/r.ppm', width=32, height=24, scale=1.0, x=8, y=8, out='{out}/r.ppm',
@@ -1493,6 +1494,78 @@ class Run:
         assert not ask('rasterfile_import', priority=0, path=str(Path(self.tmp) / 'missing-mask.png'), label='rasterfile_import missing')['ok']
         ask('close')
 
+    def liquify_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 Liquify', R(cmd, **fields))[0]
+
+        def node(kind, point, strength, radius, *, node_type=0, warp_type=0,
+                 ctrl1=(0.0, 0.0), ctrl2=(0.0, 0.0), control1=0.5, control2=0.75):
+            return {
+                'type': kind,
+                'node_type': node_type,
+                'point': list(point),
+                'strength': list(strength),
+                'radius': list(radius),
+                'ctrl1': list(ctrl1),
+                'ctrl2': list(ctrl2),
+                'control1': control1,
+                'control2': control2,
+                'warp_type': warp_type,
+            }
+
+        photo = Path(self.tmp) / 'liquify.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        assert ask('open', path=str(photo))['ok']
+
+        empty = ask('liquify_get', priority=0, label='liquify_get empty')
+        assert empty['ok'] and empty['priority'] == 0 and not empty['enabled'], empty
+        assert empty['max_nodes'] == 100 and empty['node_count'] == 0 and empty['paths'] == [], empty
+
+        paths = [
+            [node('move', (0.25, 0.30), (0.35, 0.40), (0.25, 0.50), warp_type=0)],
+            [node('move', (0.60, 0.50), (0.70, 0.50), (0.60, 0.65), warp_type=1, control1=0.4, control2=0.8)],
+            [
+                node('move', (0.15, 0.70), (0.20, 0.75), (0.15, 0.85), node_type=1, warp_type=0),
+                node('curve', (0.45, 0.75), (0.50, 0.80), (0.45, 0.90), node_type=1, warp_type=2,
+                     ctrl1=(0.25, 0.65), ctrl2=(0.35, 0.82)),
+            ],
+        ]
+        applied = ask('liquify_set', priority=0, paths=paths, label='liquify_set paths')
+        assert applied['ok'] and applied['enabled'] and applied['node_count'] == 4, applied
+        assert len(applied['paths']) == 3, applied
+
+        read_back = ask('liquify_get', priority=0, label='liquify_get populated')
+        assert read_back['ok'] and read_back['enabled'] and read_back['node_count'] == 4, read_back
+        for p_exp, p_got in zip(paths, read_back['paths']):
+            assert len(p_exp) == len(p_got)
+            for n_exp, n_got in zip(p_exp, p_got):
+                assert n_exp['type'] == n_got['type']
+                assert n_exp['node_type'] == n_got['node_type']
+                assert n_exp['warp_type'] == n_got['warp_type']
+                for key in ('point', 'strength', 'radius', 'ctrl1', 'ctrl2'):
+                    assert all(abs(a - b) < 1e-4 for a, b in zip(n_exp[key], n_got[key])), (key, n_exp[key], n_got[key])
+
+        auto_paths = [[
+            node('move', (0.2, 0.2), (0.25, 0.25), (0.2, 0.35), node_type=3),
+            node('curve', (0.6, 0.4), (0.65, 0.45), (0.6, 0.55), node_type=3),
+        ]]
+        auto_res = ask('liquify_set', priority=0, paths=auto_paths, label='liquify_set autosmooth')
+        assert auto_res['ok'] and auto_res['node_count'] == 2, auto_res
+        c1 = auto_res['paths'][0][1]['ctrl1']
+        assert abs(c1[0] - 0.2) > 1e-3 or abs(c1[1] - 0.2) > 1e-3, auto_res
+
+        assert not ask('liquify_set', priority=0, paths=[[]], label='liquify_set empty path')['ok']
+        assert not ask('liquify_set', priority=0, paths=[[node('line', (0.5, 0.5), (0.5, 0.5), (0.5, 0.6))]],
+                       label='liquify_set line first')['ok']
+        assert not ask('liquify_set', priority=0, paths=[[node('move', (0.5, 0.5), (0.5, 0.5), (0.5, 0.6), warp_type=9)]],
+                       label='liquify_set bad warp_type')['ok']
+        assert not ask('liquify_set', priority=0, paths=[[node('move', (0.5, 0.5), (0.5, 0.5), (0.5, 0.6))] * 101],
+                       label='liquify_set too many nodes')['ok']
+
+        cleared = ask('liquify_set', priority=0, paths=[], enabled=False, label='liquify_set clear')
+        assert cleared['ok'] and not cleared['enabled'] and cleared['node_count'] == 0 and cleared['paths'] == [], cleared
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1721,6 +1794,7 @@ class Run:
         self.satcurvergb_cases()
         self.lab_pick_and_contrast_cases()
         self.rasterfile_cases()
+        self.liquify_cases()
         self.state('5 dated', [R('quit')])
 
 

@@ -166,11 +166,20 @@ Includes:
 - **Bloom:** Size, threshold, and strength.
 - **Soften:** Size, saturation, brightness, and mix.
 - **Blurs:** Radius, type, diaphragm, and motion controls.
+- **Liquify:** Interactive point, line, and curve warps directly on the photo with Linear, Grow, and Shrink modes.
 - **Censorize:** Blur and pixelization radii for masking.
 - **Framing:** Basis, border size, aspect ratio, offsets, and frame line colors.
 - **Watermark:** Marker selection, opacity, placement, scale, and alignment grid.
 - **Composite:** Place and blend another library photo over the current one with position and opacity controls.
 - **Dither or posterize:** Method and damping controls.
+
+### Warp an area with Liquify
+
+1. Open your photo, turn on **Advanced mode**, and expand **Effects**.
+2. Select **+ Add module** and choose **Liquify**.
+3. Choose **Point**, **Line**, or **Curve** in the **Liquify** card.
+4. Click or drag on the photo to place warps or draw paths. In **Line** or **Curve** mode, right-click, press **Escape**, or select **Finish path** to complete the path.
+5. Switch to **Edit** to drag node centers, radius rings, hardness handles, strength vectors, or Bezier control points. Right-click a node or path to delete it, or adjust **Warp**, **Node**, **Radius**, **Strength**, **Hardness inner**, and **Hardness outer** in the card. Use the scroll wheel over a node to resize its radius, **Shift+scroll** for strength, or **Ctrl+scroll** to rotate the warp direction.
 
 ## Technical modules
 

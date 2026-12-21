@@ -3,7 +3,7 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
-use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, RasterfileInfo, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
+use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, LiquifyNode, LiquifyState, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, RasterfileInfo, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
 use crate::typed_export::LookInfo;
 use tauri::{ipc::Response, AppHandle, State};
 use crate::AppState;
@@ -133,6 +133,27 @@ pub(crate) async fn rasterfile_import(app: AppHandle, state: State<'_, AppState>
 pub(crate) async fn rasterfile_clear(state: State<'_, AppState>, priority: i64) -> Result<RasterfileInfo, String> {
     let reply = state.request("rasterfile_clear", json!({ "cmd": "rasterfile_clear", "priority": priority }))?;
     serde_json::from_value(reply).map_err(|e| format!("rasterfile_clear: unexpected reply: {e}"))
+}
+
+// Read the liquify module's paths and warps in shown-image [0..1] coordinates
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn liquify_get(state: State<'_, AppState>, priority: i32) -> Result<LiquifyState, String> {
+    let reply = state.request("liquify_get", json!({ "cmd": "liquify_get", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("liquify_get: unexpected reply: {e}"))
+}
+
+// Replace the liquify module's paths and warps (from shown-image [0..1] coordinates)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn liquify_set(state: State<'_, AppState>, priority: i32, paths: Vec<Vec<LiquifyNode>>,
+                                enabled: Option<bool>) -> Result<LiquifyState, String> {
+    let mut req = json!({ "cmd": "liquify_set", "priority": priority, "paths": paths });
+    if let Some(e) = enabled {
+        req["enabled"] = json!(e);
+    }
+    let reply = state.request("liquify_set", req)?;
+    serde_json::from_value(reply).map_err(|e| format!("liquify_set: unexpected reply: {e}"))
 }
 
 // the Lensfun lenses Lens Corrections can use for the open photo, and the
