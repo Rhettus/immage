@@ -52,14 +52,26 @@ pub fn shared(runtime: &Path) -> Result<InstanceLock, LockError> {
 
 /// The data folder to this process alone, engine included: an Immage from
 /// before this lock, or an engine still exiting, shows in the pid darktable
-/// keeps in `data.db.lock`.
+/// keeps in `data.db.lock`. Waits out another command's hold, then gives up.
 pub fn exclusive(runtime: &Path) -> Result<InstanceLock, LockError> {
     exclusive_within(runtime, ENGINE_WAIT)
 }
 
+/// Whether something else holds the data folder now: the app, or for a moment
+/// another command. Nothing stays locked.
+pub fn in_use(runtime: &Path) -> bool {
+    matches!(take(runtime, true), Err(LockError::Busy)) || engine_pid(runtime).is_some()
+}
+
 fn exclusive_within(runtime: &Path, wait: Duration) -> Result<InstanceLock, LockError> {
-    let lock = take(runtime, true)?;
     let deadline = Instant::now() + wait;
+    // a command holds it shared for a moment, as in_use does alone
+    let lock = loop {
+        match take(runtime, true) {
+            Err(LockError::Busy) if Instant::now() < deadline => std::thread::sleep(POLL),
+            taken => break taken?,
+        }
+    };
     while engine_pid(runtime).is_some() {
         if Instant::now() >= deadline {
             return Err(LockError::Busy);
@@ -91,8 +103,9 @@ fn lock_owner(runtime: &Path) -> Option<(u32, String)> {
     system.process(Pid::from_u32(pid)).map(|p| (pid, p.name().to_string_lossy().into_owned()))
 }
 
-/// The app's hold, taken before it reads its data. It waits out a restore,
-/// then gives up. Where locks do not work the app starts without one.
+/// The app's hold, taken before it reads its data, and that of a command that
+/// reads it. It waits out a restore, then gives up. Where locks do not work
+/// there is none.
 pub fn for_app(runtime: &Path) -> Result<InstanceLock, ()> {
     for_app_within(runtime, APP_WAIT)
 }
@@ -145,9 +158,9 @@ mod tests {
         let d = dir("share");
         let app = for_app(&d).unwrap();
         let backup = shared(&d).unwrap();
-        assert_eq!(exclusive(&d).unwrap_err(), LockError::Busy);
+        assert_eq!(exclusive_within(&d, POLL).unwrap_err(), LockError::Busy);
         drop(app);
-        assert_eq!(exclusive(&d).unwrap_err(), LockError::Busy);
+        assert_eq!(exclusive_within(&d, POLL).unwrap_err(), LockError::Busy);
         drop(backup);
         let restore = exclusive(&d).unwrap();
         assert_eq!(shared(&d).unwrap_err(), LockError::Busy);
@@ -166,6 +179,19 @@ mod tests {
             drop(restore);
         });
         assert!(for_app(&d).is_ok());
+        ends.join().unwrap();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn restore_waits_out_a_commands_hold() {
+        let d = dir("brief");
+        let held = shared(&d).unwrap();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        assert!(exclusive(&d).is_ok());
         ends.join().unwrap();
         std::fs::remove_dir_all(d).unwrap();
     }

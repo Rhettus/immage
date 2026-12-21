@@ -493,8 +493,12 @@ pub(crate) async fn mask_rename(state: State<'_, AppState>, name: String, to: St
 // the darktable styles shipped as looks: "<pack> - <group>_<name>.dtstyle",
 // then the user's own, by the name the engine shows them under
 fn list_looks(state: &AppState) -> Result<Vec<LookInfo>, String> {
+    looks_in(&state.looks_dir, &state.user_looks_dir)
+}
+
+pub(crate) fn looks_in(shipped: &Path, user: &Path) -> Result<Vec<LookInfo>, String> {
     let mut looks = Vec::new();
-    let packs = std::fs::read_dir(&state.looks_dir).map_err(|e| format!("looks: {e}"))?;
+    let packs = std::fs::read_dir(shipped).map_err(|e| format!("looks: {e}"))?;
     for pack in packs.flatten() {
         let Ok(files) = std::fs::read_dir(pack.path()) else { continue };
         for file in files.flatten() {
@@ -509,7 +513,7 @@ fn list_looks(state: &AppState) -> Result<Vec<LookInfo>, String> {
         }
     }
     looks.sort_by_key(|l| (l.group.clone(), l.name.clone()));
-    let Ok(files) = std::fs::read_dir(&state.user_looks_dir) else { return Ok(looks) };
+    let Ok(files) = std::fs::read_dir(user) else { return Ok(looks) };
     for file in files.flatten() {
         let path = file.path();
         if path.extension().and_then(|e| e.to_str()) != Some("dtstyle") {

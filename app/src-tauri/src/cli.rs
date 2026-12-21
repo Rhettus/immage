@@ -8,15 +8,15 @@
 
 use crate::instance_lock::{self, LockError};
 use crate::settings::Settings;
-use crate::{backup, cull_learn_log};
+use crate::{backup, cli_process, cull_learn_log};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const FAILED: i32 = 1;
-const USAGE: i32 = 2;
-const BUSY: i32 = 3;
+pub(crate) const FAILED: i32 = 1;
+pub(crate) const USAGE: i32 = 2;
+pub(crate) const BUSY: i32 = 3;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -46,25 +46,25 @@ Exit codes: 0 done, 1 failed, 2 wrong arguments or --yes missing,
 ";
 
 #[derive(Debug)]
-struct Failure {
-    code: i32,
-    text: String,
+pub(crate) struct Failure {
+    pub code: i32,
+    pub text: String,
 }
 
-fn failed(text: impl Into<String>) -> Failure {
+pub(crate) fn failed(text: impl Into<String>) -> Failure {
     Failure { code: FAILED, text: text.into() }
 }
 
-fn usage(text: impl Into<String>) -> Failure {
+pub(crate) fn usage(text: impl Into<String>) -> Failure {
     Failure { code: USAGE, text: format!("{}\nRun immage --help for the commands.", text.into()) }
 }
 
 // what a command prints: `text` for a person, `json` for a script
 #[derive(Debug)]
-struct Output {
-    code: i32,
-    text: String,
-    json: Value,
+pub(crate) struct Output {
+    pub code: i32,
+    pub text: String,
+    pub json: Value,
 }
 
 /// Whether the arguments are for the command line, not a photo or folder to
@@ -73,13 +73,16 @@ struct Output {
 pub fn wanted(args: &[OsString]) -> bool {
     std::env::var_os("IMMAGE_CLI").is_some()
         || args.first().and_then(|a| a.to_str()).is_some_and(|a| {
-            matches!(a, "backup" | "--help" | "-h" | "--version"
+            matches!(a, "backup" | "process" | "--help" | "-h" | "--version"
                 // an option ahead of the command is an error to report, not a window to open
                 | "--json" | "--yes" | "--overwrite" | "--only") || a.starts_with("--only=")
         })
 }
 
-pub fn run(args: &[OsString], runtime: Option<PathBuf>) -> i32 {
+/// Finds the engine and looks, given the data folder; only `process` needs them.
+pub type FindPlaces<'a> = &'a dyn Fn(&Path) -> Result<crate::Places, String>;
+
+pub fn run(args: &[OsString], runtime: Option<PathBuf>, places: FindPlaces) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     // the AppImage's AppRun moves to its own folder; relative paths are the caller's
     if let Some(cwd) = std::env::var_os("IMMAGE_CWD") {
@@ -88,7 +91,7 @@ pub fn run(args: &[OsString], runtime: Option<PathBuf>) -> i32 {
             return FAILED;
         }
     }
-    let result = runtime.ok_or_else(|| failed("cannot find the app data folder")).and_then(|r| command(args, &r));
+    let result = runtime.ok_or_else(|| failed("cannot find the app data folder")).and_then(|r| command(args, &r, places));
     // a closed pipe (`| head`) is not worth a panic
     let mut out = std::io::stdout();
     match result {
@@ -115,7 +118,7 @@ struct Options {
     overwrite: bool,
 }
 
-fn command(args: &[OsString], runtime: &Path) -> Result<Output, Failure> {
+fn command(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
     let said = |name: &str| args.iter().any(|a| a == name);
     if args.is_empty() || said("--help") || said("-h") {
         return Ok(Output { code: 0, text: HELP.into(), json: json!({ "ok": true, "help": HELP }) });
@@ -123,6 +126,11 @@ fn command(args: &[OsString], runtime: &Path) -> Result<Output, Failure> {
     let text = |i: usize| args.get(i).map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
     if text(0) == "--version" {
         return Ok(Output { code: 0, text: format!("Immage {VERSION}\n"), json: json!({ "ok": true, "version": VERSION }) });
+    }
+    // not in the help or the guide until it applies new-photo defaults and
+    // presets (notes: stage 3)
+    if text(0) == "process" {
+        return cli_process::run(&args[1..], runtime, places);
     }
     if text(0) != "backup" {
         return Err(usage(format!("unknown command \"{}\"", text(0))));
@@ -177,7 +185,7 @@ fn options(verb: &str, args: &[OsString]) -> Result<Options, Failure> {
     Ok(o)
 }
 
-fn locked(e: LockError, busy: &str) -> Failure {
+pub(crate) fn locked(e: LockError, busy: &str) -> Failure {
     match e {
         LockError::Busy => Failure { code: BUSY, text: busy.into() },
         LockError::Unavailable(e) => failed(format!("cannot lock Immage's data: {e}")),
@@ -194,11 +202,10 @@ fn create(runtime: &Path, o: &Options) -> Result<Output, Failure> {
     if let Some(dir) = o.file.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
         return Err(failed(format!("there is no folder {}; create it first", dir.display())));
     }
-    let _lock = match instance_lock::shared(runtime) {
-        // no locks on this file system, so no restore is running either: it needs one
-        Err(LockError::Unavailable(_)) => None,
-        lock => Some(lock.map_err(|e| locked(e, "a restore is running; try again when it has finished"))?),
-    };
+    // waits, as `process` has the lock alone for a moment. with no locks on this
+    // file system no restore is running either: it needs one
+    let _lock = instance_lock::for_app(runtime)
+        .map_err(|()| locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
     let settings = Settings::read_only(runtime).map_err(failed)?;
     let available: Vec<String> = backup::components(runtime, &settings).into_iter().filter(|c| c.available).map(|c| c.id).collect();
     let ids = match &o.only {
@@ -314,12 +321,12 @@ mod tests {
     }
 
     fn call(r: &Path, a: &[&str]) -> Result<Output, Failure> {
-        command(&args(a), r)
+        command(&args(a), r, &|_| Err("no engine in this test".into()))
     }
 
     #[test]
     fn only_commands_are_taken_from_the_app() {
-        for a in [&["backup"][..], &["--help"], &["-h"], &["--version"], &["--json", "backup"]] {
+        for a in [&["backup"][..], &["process"], &["--help"], &["-h"], &["--version"], &["--json", "backup"]] {
             assert!(wanted(&args(a)), "{a:?}");
         }
         for a in [&[][..], &["/photos/a.orf"], &["./backup"], &["-psn_0_1"], &["a.orf", "backup"]] {
@@ -333,7 +340,7 @@ mod tests {
         for a in [&["backup"][..], &["backup", "x"], &["backup", "create"], &["backup", "create", "a", "b"],
                   &["backup", "create", "a", "--yes"], &["backup", "inspect", "a", "--only", "looks"],
                   &["backup", "restore", "a", "--overwrite"], &["backup", "create", "a", "--only"],
-                  &["backup", "create", "a", "--only", "bogus"], &["process"]] {
+                  &["backup", "create", "a", "--only", "bogus"], &["proces"]] {
             assert_eq!(call(&d, a).unwrap_err().code, USAGE, "{a:?}");
         }
         let o = options("create", &args(&["--only=looks,settings", "--only", "looks", "--", "--odd.zip"])).unwrap();

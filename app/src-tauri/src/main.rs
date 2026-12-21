@@ -93,6 +93,7 @@ mod scrub;
 mod support_bundle;
 mod backup;
 mod cli;
+mod cli_process;
 mod instance_lock;
 mod bindings;
 mod typed_app;
@@ -351,12 +352,34 @@ pub(crate) fn runtime_dir(identifier: &str) -> Option<PathBuf> {
     data.map(|d| d.join(identifier))
 }
 
+// what comes with the app: the engine, the shipped looks and, in the data
+// folder, the AI models. a dev build uses the checkout's
+pub(crate) struct Places {
+    pub engine: PathBuf,
+    pub looks: PathBuf,
+    pub models: PathBuf,
+}
+
+fn places(resources: &std::path::Path, data: &std::path::Path) -> Places {
+    let exe = format!("darktable-engine{}", std::env::consts::EXE_SUFFIX);
+    let (engine, looks, models) = if cfg!(debug_assertions) {
+        let root = repo_root();
+        (root.join("build/bin").join(exe), root.join("app/looks"), root.join("build/ai-models"))
+    } else {
+        (resources.join("darktable/bin").join(exe), resources.join("looks"), data.join("models"))
+    };
+    Places { engine: std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(engine), looks, models }
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
     // the command line ends here, with no window, webview or engine
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if cli::wanted(&args) {
-        std::process::exit(cli::run(&args, runtime_dir(&context.config().identifier)));
+        std::process::exit(cli::run(&args, runtime_dir(&context.config().identifier), &|data| {
+            tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default())
+                .map(|res| places(&res, data)).map_err(|e| e.to_string())
+        }));
     }
     // before GTK and WebKit start, and before any other thread
     #[cfg(target_os = "linux")]
@@ -424,19 +447,15 @@ fn main() {
             // a dev build runs the engine from the checkout's build/ tree; a
             // bundled app carries its own (scripts/bundle_engine.py) and keeps
             // the engine's config and cache in its data folder
-            let engine_exe = format!("darktable-engine{}", std::env::consts::EXE_SUFFIX);
+            let res = if cfg!(debug_assertions) { PathBuf::new() } else { app.path().resource_dir()? };
             // GUI benchmark reports go with the checkout's benchmarks in a dev build
-            let (default_bin, runtime, looks_dir, models_dir, perf_dir) = if cfg!(debug_assertions) {
-                let root = repo_root();
-                (root.join("build/bin").join(&engine_exe), root.join("build/app-runtime"),
-                 root.join("app/looks"), root.join("build/ai-models"), root.join("benchmarking/results/gui"))
+            let (runtime, perf_dir) = if cfg!(debug_assertions) {
+                (repo_root().join("build/app-runtime"), repo_root().join("benchmarking/results/gui"))
             } else {
-                let res = app.path().resource_dir()?;
                 let data = app.path().app_data_dir()?;
-                (res.join("darktable/bin").join(&engine_exe), data.clone(), res.join("looks"), data.join("models"),
-                 data.join("benchmarks"))
+                (data.clone(), data.join("benchmarks"))
             };
-            let bin = std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(default_bin);
+            let Places { engine: bin, looks: looks_dir, models: models_dir } = places(&res, &runtime);
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
             om_capture::trace::init(&runtime);

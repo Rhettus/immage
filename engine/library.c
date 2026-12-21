@@ -396,8 +396,11 @@ done:
 // would skip the write and still report success. a global switch flipped
 // around each job can't be used, as the thumbnail threads run beside the
 // main loop. TRUE means it failed, as darktable's
+gboolean library_no_sidecars = FALSE;
+
 static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed)
 {
+  if(library_no_sidecars) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
   char filename[PATH_MAX] = { 0 };
   gboolean from_cache = FALSE;
@@ -424,6 +427,29 @@ static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean l
 gboolean library_write_sidecar(const dt_imgid_t imgid)
 {
   return _write_sidecar_location(imgid, FALSE);
+}
+
+// another sidecar's edit, rating and metadata in place of the photo's own, in
+// the library only, as darktable-cli's xmp argument does (cli/main.c)
+gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err)
+{
+  if(!path || !dt_is_valid_imgid(imgid) || !dt_image_exists(imgid))
+  {
+    *err = g_strdup("xmp_read needs an image and a sidecar");
+    return FALSE;
+  }
+  if(!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+  {
+    *err = g_strdup_printf("there is no file '%s'", path);
+    return FALSE;
+  }
+  // its history would be written over the one read here
+  if(_s.open && _s.imgid == imgid) session_close_session();
+  dt_image_t *image = dt_image_cache_get(imgid, 'w');
+  const gboolean failed = !image || dt_exif_xmp_read(image, path, FALSE);
+  if(image) dt_image_cache_write_release(image, DT_IMAGE_CACHE_RELAXED);
+  if(failed) *err = g_strdup_printf("could not read the sidecar '%s'", path);
+  return !failed;
 }
 
 // an export's copy of a photo's edit as it was when the export was asked

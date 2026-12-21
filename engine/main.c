@@ -401,6 +401,12 @@ static gboolean _cmd_import(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_xmp_read(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return library_xmp_read(json_object_get_int_member_with_default(req, "imgid", NO_IMGID),
+                          json_object_get_string_member_with_default(req, "path", NULL), err);
+}
+
 static gboolean _cmd_analysis_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *dest = json_object_get_string_member_with_default(req, "out", NULL);
@@ -2179,6 +2185,7 @@ static const eng_cmd_t _commands[] =
   { "history", _cmd_history, 0 },
   { "folder", _cmd_folder, 0 },
   { "import", _cmd_import, 0 },
+  { "xmp_read", _cmd_xmp_read, 0 },
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
@@ -2663,6 +2670,7 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
     if(!g_strcmp0(argv[i], "--models") && i + 1 < argc) ai_models_dir = argv[++i];

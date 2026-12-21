@@ -653,6 +653,10 @@ extern gchar *library_sidecar_error;
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
+// --no-sidecars: nothing beside a photo is written (the command line's `process`).
+// set before the first request, then only read
+extern gboolean library_no_sidecars;
+gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err);
 dt_imgid_t library_import(const char *path);
 // --- generative removal Apply (design rev 4), library side ---
 // TRUE when a library row with the same film folder and filename as `path`

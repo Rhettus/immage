@@ -63,7 +63,7 @@ mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema 
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
 remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars softproof spektra_fetch
-spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
+spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
 
@@ -188,6 +188,8 @@ def anywhere(img):
         R('copy', imgid=0, label='copy unknown'),
         R('remove_copy', imgid=0, label='remove_copy unknown'),
         R('forget', imgid=0, label='forget unknown'),
+        R('xmp_read', imgid=0, path='{tmp}/no-such.xmp', label='xmp_read unknown'),
+        R('xmp_read', imgid=img, path='{tmp}/no-such.xmp', label='xmp_read no file'),
         R('sidecars', imgid=0, label='sidecars unknown'),
         R('export', imgid=0, label='export no out'),
         R('export', imgid=0, out='{out}/e.jpg', label='export invalid id'),

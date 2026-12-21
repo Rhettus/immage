@@ -532,6 +532,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [map_search.rs](../../src-tauri/src/map_search.rs) | Place search for the location editor's map, over Geoapify geocoding. `map_search` sends the query and the stored key to `api.geoapify.com` on a blocking thread (12 s timeout, at most five results, `parse_response` drops entries without finite coordinates) and returns `Place`s with optional bounds; `map_search_key_status`, `map_search_key_save` and `map_search_key_remove` keep the API key in the OS keychain (`geoapify-api-key`), and the key never reaches the page. Called from `LocationEditor.tsx`. |
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`: `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
+| [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -646,6 +647,47 @@ The command line ([cli.rs](../../src-tauri/src/cli.rs)) uses the same `create`,
   timeout and would lose a write made during one. It reads the bytes until two
   reads 100 ms apart agree and (Linux, macOS) no process holds an SQLite write lock,
   then runs `quick_check` on the copy.
+
+### Processing from the command line
+
+`immage process PHOTO|FOLDER... --out FOLDER|FILE`
+([cli_process.rs](../../src-tauri/src/cli_process.rs)) is unfinished: it is in
+neither `--help` nor the user guide, and insists on `--no-defaults`, until it
+applies new-photo defaults and presets as the page does. It takes `--look`,
+`--xmp`, `--format`, `--quality`, `--bpp`, `--color-space`, `--long-edge`,
+`--conflict unique|overwrite|skip`, `--recursive`, `--save-edits` and `--json`
+(one line a photo, then a summary).
+
+- It never uses the app's engine or config folder. `Private` copies `config/`,
+  the built OpenCL programs and the four settings `Engine` reads into
+  `<runtime>/command-line/run-<pid>-<time>`, and removes it at the end, so it
+  runs beside an open app. When a photo failed, the engine's log is kept as
+  `command-line/run-….engine.log` (the path is printed) and removed by a run a
+  week later.
+- `run-….lock` is held while its copy is in use. The next run removes copies
+  whose lock is free, under `command-line/lock`, which is also held from making
+  a copy's lock file to locking it. `instance.lock` is held shared while
+  copying. The order is `command-line/save-edits.lock` (tried, never waited
+  for), then `instance.lock`, then `command-line/lock`.
+- The engine starts with `--no-sidecars` (`library_no_sidecars`), which stops the
+  two writers beside a photo: `_write_sidecar_location` (library.c) and
+  `_compress_history` (session.c), whose sweep rewrites `.dtdata` on open too.
+  A command that writes there by another path (AI masks, denoise, merges) must
+  check it before `process` uses that command.
+- `--save-edits` starts the engine without the flag. It is refused with exit 3
+  while another `--save-edits` run holds `command-line/save-edits.lock`, or
+  while anything else holds `instance.lock` (the app, a restore, or another
+  command for longer than 5 s). It then holds `instance.lock` shared and
+  `save-edits.lock` alone to its end, which keeps out a restore and another
+  such run. The app is checked only at the start: one opened during the run is
+  not stopped, as the app also takes the lock shared. The app's library
+  takes up a saved edit when it next imports the photo (checked with two
+  engines on separate libraries sharing one photo).
+- `--xmp` is the engine's `xmp_read`: that sidecar's edit in place of the
+  photo's own, in the library only. It reads no `.dtdata` of that sidecar.
+- With the app open the engine uses the `small` resource level, as both share
+  the GPU. A photo that ends the engine fails alone; the engine starts again.
+- Virtual copies are not exported, only the photo itself.
 
 ### Tethering backend
 
@@ -1216,6 +1258,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | `scripts/check_web_sinks.sh` | CI `checks` job and locally: fails on `innerHTML`, `dangerouslySetInnerHTML`, `eval(`, `new Function` and `document.write` in `app/src` and `immporter/src`. |
 | [verify/](../../../verify/README.md) | The release checks: the app's `Session` run under Node against the engine (`harness.mjs`, with `shim.mjs` for Tauri's invoke), every slider and mask slider measured, an edit saved and opened again, old edits rendered, a check per bug fixed and per decision about Immage's behavior, and the benchmark's main timings against the last run. |
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
+| [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |

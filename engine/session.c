@@ -360,6 +360,8 @@ static gboolean _keep_dtdata(const char *data, const char *kept)
 static void _compress_history_locked(const dt_imgid_t imgid);
 static void _compress_history(const dt_imgid_t imgid)
 {
+  // the sweep rewrites the photo's .dtdata
+  if(library_no_sidecars) return;
   eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   _compress_history_locked(imgid);
   eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);

@@ -1,0 +1,639 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+//! `immage process`: renders photos to files with no window. It runs an engine
+//! of its own on a copy of darktable's data, so it works while Immage is open
+//! and keywords or presets darktable adds go with the copy. That engine writes
+//! nothing beside a photo (--no-sidecars) unless --save-edits is given.
+//!
+//! The copy is `<runtime>/command-line/run-<pid>-<time>`, with a lock file
+//! beside it held while it is in use; the next run removes what a killed one
+//! left. Lock order: command-line/save-edits.lock (tried, never waited for),
+//! then instance.lock, then command-line/lock. The first two are held for the
+//! whole of a --save-edits run, instance.lock shared; otherwise each only
+//! while the copy is made.
+
+use crate::cli::{failed, locked, usage, Failure, FindPlaces, Output, FAILED};
+use crate::engine::Engine;
+use crate::export_cmds::{export_target, extension, target_key};
+use crate::instance_lock::{self, LockError};
+use crate::library_cmds::{is_package, photo_candidate};
+use crate::{backup, edit_cmds, settings, Places};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+const FORMATS: [&str; 9] = ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"];
+const SPACES: [&str; 4] = ["srgb", "adobergb", "displayp3", "prophoto"];
+
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    inputs: Vec<PathBuf>,
+    out: PathBuf,
+    look: Option<String>,
+    xmp: Option<PathBuf>,
+    format: Option<String>,
+    quality: Option<i64>,
+    bpp: Option<i64>,
+    color_space: String,
+    long_edge: Option<i64>,
+    conflict: String,
+    recursive: bool,
+    save_edits: bool,
+    json: bool,
+}
+
+// the format a file name asks for
+fn format_of(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "jpg" | "jpeg" => "jpeg",
+        "tif" | "tiff" => "tiff",
+        "heic" | "heif" => "heif",
+        other => FORMATS.into_iter().find(|f| *f == other)?,
+    })
+}
+
+// the export dialog's rules (exportSettings.ts, bitDepths and hasQuality)
+fn depths(format: &str) -> &'static [i64] {
+    match format {
+        "tiff" | "png" => &[8, 16],
+        "jxl" => &[8, 10, 12, 16],
+        "avif" | "heif" => &[8, 10, 12],
+        "exr" => &[16, 32],
+        _ => &[],
+    }
+}
+
+fn has_quality(format: &str) -> bool {
+    matches!(format, "jpeg" | "webp" | "jxl" | "avif" | "heif")
+}
+
+fn options(args: &[OsString]) -> Result<Options, Failure> {
+    let mut o = Options { color_space: "srgb".into(), conflict: "unique".into(), ..Options::default() };
+    let (mut out, mut no_defaults, mut plain) = (None, false, false);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let text = arg.to_string_lossy();
+        if plain || !text.starts_with('-') {
+            o.inputs.push(PathBuf::from(arg));
+            continue;
+        }
+        match text.as_ref() {
+            "--" => { plain = true; continue }
+            "--json" => { o.json = true; continue }
+            "--recursive" => { o.recursive = true; continue }
+            "--save-edits" => { o.save_edits = true; continue }
+            "--no-defaults" => { no_defaults = true; continue }
+            _ => {}
+        }
+        // --name VALUE or --name=VALUE
+        let (name, inline) = match text.split_once('=') {
+            Some((n, v)) => (n.to_string(), Some(v.to_string())),
+            None => (text.into_owned(), None),
+        };
+        if !["--out", "--look", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
+            .contains(&name.as_str()) {
+            return Err(usage(format!("process has no option {name}")));
+        }
+        let value: OsString = match inline {
+            // cut from the argument itself where it can be, as a path may not be UTF-8
+            Some(v) => arg.to_str().map_or_else(|| Err(usage(format!("write {name} and its value as two words"))), |_| Ok(v.into()))?,
+            None => rest.next().cloned().unwrap_or_default(),
+        };
+        if value.is_empty() {
+            return Err(usage(format!("{name} needs a value")));
+        }
+        let word = value.to_string_lossy().into_owned();
+        let number = |low: i64, high: i64| word.parse::<i64>().ok().filter(|n| (low..=high).contains(n))
+            .ok_or_else(|| usage(format!("{name} takes a whole number from {low} to {high}")));
+        let one_of = |of: &[&str]| of.contains(&word.as_str()).then(|| word.clone())
+            .ok_or_else(|| usage(format!("{name} takes {}", of.join(", "))));
+        match name.as_str() {
+            "--out" => out = Some(PathBuf::from(&value)),
+            "--look" => o.look = Some(word),
+            "--xmp" => o.xmp = Some(PathBuf::from(&value)),
+            "--format" => o.format = Some(one_of(&FORMATS)?),
+            "--quality" => o.quality = Some(number(1, 100)?),
+            "--bpp" => o.bpp = Some(number(8, 32)?),
+            "--color-space" => o.color_space = one_of(&SPACES)?,
+            "--long-edge" => o.long_edge = Some(number(16, 100_000)?),
+            _ => o.conflict = one_of(&["unique", "overwrite", "skip"])?,
+        }
+    }
+    if o.inputs.is_empty() {
+        return Err(usage("process needs a photo or folder"));
+    }
+    o.out = out.ok_or_else(|| usage("process needs --out and a folder or file name"))?;
+    if o.save_edits && o.look.is_none() && o.xmp.is_none() {
+        return Err(usage("--save-edits needs an edit to save: --look or --xmp"));
+    }
+    // a photo new to Immage would come out unlike it does in the app
+    if !no_defaults {
+        return Err(usage("process cannot apply your new-photo defaults yet; add --no-defaults to go on without them"));
+    }
+    Ok(o)
+}
+
+// where the results go: a folder, or one named file
+#[derive(Debug, PartialEq)]
+struct Target {
+    dir: PathBuf,
+    stem: Option<String>,
+    ext: String,
+    format: String,
+}
+
+fn target(o: &Options) -> Result<Target, Failure> {
+    let trailing = o.out.to_string_lossy().ends_with(std::path::is_separator);
+    let named = format_of(&o.out).filter(|_| !trailing && !o.out.is_dir());
+    let format = match (named, &o.format) {
+        (Some(n), Some(f)) if n != f => return Err(usage(format!("{} does not fit --format {f}", o.out.display()))),
+        (Some(n), _) => n.to_string(),
+        (None, f) => f.clone().unwrap_or_else(|| "jpeg".into()),
+    };
+    if o.quality.is_some() && !has_quality(&format) {
+        return Err(usage(format!("{format} has no quality")));
+    }
+    if let Some(b) = o.bpp.filter(|b| !depths(&format).contains(b)) {
+        let offered = depths(&format).iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+        return Err(usage(if offered.is_empty() { format!("{format} has no --bpp") } else { format!("{format} takes --bpp {offered}, not {b}") }));
+    }
+    let Some(_) = named else {
+        return Ok(Target { dir: o.out.clone(), stem: None, ext: extension(&format).into(), format });
+    };
+    if o.inputs.len() != 1 || o.inputs[0].is_dir() {
+        return Err(usage("--out must be a folder for more than one photo"));
+    }
+    let part = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(Target {
+        dir: o.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf(),
+        stem: Some(part(o.out.file_stem())), ext: part(o.out.extension()), format,
+    })
+}
+
+// the photos in `dir`, by name, then each subfolder's; dot files, packages
+// and the export's own folder are left out, as are links to folders, which
+// can lead back up
+fn photos_in(dir: &Path, recursive: bool, out: &Path, photos: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with('.') { continue }
+        let (path, kind) = (entry.path(), entry.file_type()?);
+        if kind.is_dir() {
+            if recursive && !is_package(&path) && path != out { dirs.push(path); }
+        } else if photo_candidate(&path) && path.is_file() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    dirs.sort();
+    photos.append(&mut files);
+    for d in dirs {
+        photos_in(&d, recursive, out, photos)?;
+    }
+    Ok(())
+}
+
+// every photo once, by its full path. `out` is absolute
+fn photos(o: &Options, out: &Path) -> Result<Vec<PathBuf>, Failure> {
+    let mut found = Vec::new();
+    for input in &o.inputs {
+        let cannot = |e: std::io::Error| failed(format!("cannot read {}: {e}", input.display()));
+        // the engine reads a path as the app gives it, without Windows' \\?\ form
+        let full = plain_path(input.canonicalize().map_err(cannot)?);
+        if full.is_dir() {
+            if full == out {
+                return Err(usage("--out must be another folder than the photos', or the next run would process the results"));
+            }
+            photos_in(&full, o.recursive, out, &mut found).map_err(cannot)?;
+        } else if photo_candidate(&full) {
+            found.push(full);
+        } else {
+            return Err(failed(format!("{} is not a photo", input.display())));
+        }
+    }
+    let mut seen = HashSet::new();
+    found.retain(|p| seen.insert(p.clone()));
+    if found.is_empty() {
+        return Err(failed("there are no photos there"));
+    }
+    Ok(found)
+}
+
+// canonicalize() gives \\?\C:\... on Windows, which darktable cannot use
+fn plain_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        if let Some(share) = text.strip_prefix(r"\\?\UNC\") { return PathBuf::from(format!(r"\\{share}")); }
+        if let Some(plain) = text.strip_prefix(r"\\?\") { return PathBuf::from(plain); }
+    }
+    path
+}
+
+// a look by its file, its name, or "group/name" where two share one
+fn look_file(look: &str, shipped: &Path, user: &Path) -> Result<PathBuf, Failure> {
+    let file = Path::new(look);
+    if look.to_ascii_lowercase().ends_with(".dtstyle") {
+        return file.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot read {look}: {e}")));
+    }
+    let looks = edit_cmds::looks_in(shipped, user).map_err(failed)?;
+    let full = |l: &crate::typed_export::LookInfo| format!("{}/{}", l.group, l.name);
+    let fits: Vec<_> = looks.iter().filter(|l| l.name == look || full(l) == look).collect();
+    match fits.as_slice() {
+        [] => Err(failed(format!("there is no look \"{look}\""))),
+        [one] => Ok(PathBuf::from(&one.path)),
+        many => Err(failed(format!("more than one look is called \"{look}\"; use one of: {}",
+                                   many.iter().map(|l| full(l)).collect::<Vec<_>>().join(", ")))),
+    }
+}
+
+// the copy of darktable's data an engine runs on, gone when dropped
+#[derive(Debug)]
+struct Private {
+    dir: PathBuf,
+    lock_file: PathBuf,
+    lock: Option<File>,
+    // the engine's log is kept, beside the copy, when a photo failed
+    keep_log: bool,
+}
+
+impl Private {
+    fn new(runtime: &Path, small: bool) -> Result<Private, Failure> {
+        let root = runtime.join("command-line");
+        let cannot = |e: std::io::Error| failed(format!("cannot copy Immage's data to {}: {e}", root.display()));
+        make_private(&root).map_err(cannot)?;
+        let gate = File::options().create(true).truncate(false).write(true).open(root.join("lock")).map_err(cannot)?;
+        // without locks here, nothing can tell a running copy from a leftover
+        let locks = gate.lock().is_ok();
+        if locks { sweep(&root); }
+        let name = format!("run-{}-{}", std::process::id(), chrono::Local::now().format("%Y%m%d%H%M%S%f"));
+        let (dir, lock_file) = (root.join(&name), root.join(format!("{name}.lock")));
+        let lock = File::create(&lock_file).map_err(cannot)?;
+        if locks { lock.try_lock().map_err(|e| cannot(e.into()))?; }
+        // from here a failure removes what was made
+        let made = Private { dir, lock_file, lock: Some(lock), keep_log: false };
+        drop(gate);
+        made.fill(runtime, small)?;
+        Ok(made)
+    }
+
+    fn fill(&self, runtime: &Path, small: bool) -> Result<(), Failure> {
+        let cannot = |e: std::io::Error| failed(format!("cannot copy Immage's data to {}: {e}", self.dir.display()));
+        make_private(&self.dir).map_err(cannot)?;
+        for d in ["config", "cache"] { make_private(&self.dir.join(d)).map_err(cannot)?; }
+        // none before the app's first start
+        let config = runtime.join("config");
+        if config.join("data.db").exists() {
+            backup::copy_data_db(runtime, &self.dir.join("config/data.db")).map_err(failed)?;
+        }
+        if let Ok(entries) = std::fs::read_dir(&config) {
+            for e in entries.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with("data.db")) {
+                copy_all(&e.path(), &self.dir.join("config").join(e.file_name())).map_err(cannot)?;
+            }
+        }
+        // OpenCL programs already built for this GPU, which can take a minute.
+        // one the app is writing now may be cut short; darktable builds it again
+        if let Ok(entries) = std::fs::read_dir(runtime.join("cache")) {
+            for e in entries.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("cached_v")) {
+                let _ = copy_all(&e.path(), &self.dir.join("cache").join(e.file_name()));
+            }
+        }
+        // only what Engine reads at its start
+        let mut kept = Map::new();
+        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::THUMB_THREADS] {
+            if let Some(v) = settings::read_key(runtime, key) { kept.insert(key.into(), json!(v)); }
+        }
+        if small { kept.insert(settings::RESOURCES.into(), json!("small")); }
+        std::fs::write(self.dir.join("settings.json"), Value::Object(kept).to_string()).map_err(cannot)
+    }
+}
+
+impl Private {
+    fn log(&self) -> PathBuf { self.dir.with_extension("engine.log") }
+}
+
+impl Drop for Private {
+    fn drop(&mut self) {
+        if self.keep_log { let _ = std::fs::rename(self.dir.join("engine.log"), self.log()); }
+        let _ = std::fs::remove_dir_all(&self.dir);
+        // Windows does not remove an open file
+        self.lock = None;
+        let _ = std::fs::remove_file(&self.lock_file);
+    }
+}
+
+fn make_private(dir: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() { return std::fs::copy(from, to).map(|_| ()); }
+    make_private(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        copy_all(&e.path(), &to.join(e.file_name()))?;
+    }
+    Ok(())
+}
+
+// the copies of runs that were killed: their lock went with them. under the
+// gate, so none is seen between being made and being locked
+fn sweep(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for path in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "lock")) {
+        let Ok(file) = File::options().write(true).open(&path) else { continue };
+        if file.try_lock().is_err() { continue }
+        let copy = path.with_extension("");
+        if std::fs::remove_dir_all(&copy).is_err() && copy.exists() { continue }
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+    // failed runs' logs, after a week
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for e in entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".engine.log")) {
+        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > week) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+// one --save-edits run at a time: two would write the same photos' sidecars.
+// taken before instance.lock, never waited for, held to the end
+fn save_edits_lock(runtime: &Path) -> Result<Option<File>, Failure> {
+    let root = runtime.join("command-line");
+    let cannot = |e: std::io::Error| failed(format!("cannot use {}: {e}", root.display()));
+    make_private(&root).map_err(cannot)?;
+    let file = File::options().create(true).truncate(false).write(true).open(root.join("save-edits.lock")).map_err(cannot)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Err(locked(LockError::Busy, "another --save-edits run is going; try again when it has finished")),
+        // where locks do not work there is none, as with instance.lock
+        Err(std::fs::TryLockError::Error(_)) => Ok(None),
+    }
+}
+
+enum Done {
+    Saved(PathBuf),
+    Skipped(PathBuf),
+}
+
+struct Job<'a> {
+    o: &'a Options,
+    target: &'a Target,
+    dir: &'a Path,
+    look: Option<PathBuf>,
+    xmp: Option<PathBuf>,
+    originals: HashSet<String>,
+    taken: HashSet<String>,
+}
+
+impl Job<'_> {
+    fn photo(&mut self, engine: &mut Engine, photo: &Path) -> Result<Done, String> {
+        let stem = self.target.stem.clone()
+            .unwrap_or_else(|| photo.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        let first = self.dir.join(format!("{stem}.{}", self.target.ext));
+        // never over a photo that is being processed
+        let conflict = if self.originals.contains(&target_key(&first)) { "unique" } else { &self.o.conflict };
+        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
+            return Ok(Done::Skipped(first));
+        };
+        let reply = engine.request(json!({ "cmd": "import", "files": [photo] }))?;
+        let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // the photo itself, not its virtual copies
+        let imgid = images.iter().find(|i| i["copy"] != json!(true)).or(images.first())
+            .and_then(|i| i["imgid"].as_i64()).ok_or("this photo could not be read")?;
+        if let Some(xmp) = &self.xmp {
+            engine.request(json!({ "cmd": "xmp_read", "imgid": imgid, "path": xmp }))?;
+        }
+        if self.look.is_some() || self.o.save_edits {
+            engine.request(json!({ "cmd": "open", "path": photo, "imgid": imgid }))?;
+            if let Some(look) = &self.look {
+                engine.request(json!({ "cmd": "look", "path": look }))?;
+            }
+            if self.o.save_edits {
+                engine.request(json!({ "cmd": "save" }))?;
+            }
+        }
+        // the export dialog's defaults (exportSettings.ts, DEFAULTS)
+        let mut req = json!({ "cmd": "export", "imgid": imgid, "out": out, "format": self.target.format,
+                              "color_space": self.o.color_space, "serials": false });
+        if has_quality(&self.target.format) { req["quality"] = json!(self.o.quality.unwrap_or(90)); }
+        if let Some(least) = depths(&self.target.format).first() {
+            // OpenEXR's is 32 in the dialog, the others' 8
+            let usual = if self.target.format == "exr" { 32 } else { *least };
+            req["bpp"] = json!(self.o.bpp.unwrap_or(usual));
+        }
+        if let Some(l) = self.o.long_edge { req["long_edge"] = json!(l); }
+        engine.request(req)?;
+        self.taken.insert(target_key(&out));
+        Ok(Done::Saved(out))
+    }
+}
+
+pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
+    let o = options(args)?;
+    let to = target(&o)?;
+    let xmp = o.xmp.as_ref().map(|x| x.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot read {}: {e}", x.display())))).transpose()?;
+    // all that can be wrong with the request comes before anything is made
+    let known = to.dir.canonicalize().map(plain_path).unwrap_or_default();
+    let photos = photos(&o, &known)?;
+    let Places { engine: bin, looks, models } = places(runtime).map_err(failed)?;
+    let look = o.look.as_ref().map(|l| look_file(l, &looks, &runtime.join("looks"))).transpose()?;
+    // two engines on one GPU share its memory. asked before this run's own hold
+    let small = instance_lock::in_use(runtime);
+    // with --save-edits: the app would write its own edit over this one, or
+    // this one over it, and so would another such run. the app is checked at
+    // the start only; one opened during the run is not stopped (design note).
+    // the shared hold keeps a restore out until the run ends
+    let _editing = if o.save_edits {
+        // first, without waiting: a run holding it holds instance.lock shared too
+        let one = save_edits_lock(runtime)?;
+        drop(instance_lock::exclusive(runtime).map_err(|e| locked(e,
+            "Immage is open, or another command is using its data. Quit Immage before --save-edits, or leave --save-edits out."))?);
+        let held = instance_lock::for_app(runtime)
+            .map_err(|()| locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
+        Some((one, held))
+    } else { None };
+    std::fs::create_dir_all(&to.dir).map_err(|e| failed(format!("cannot make {}: {e}", to.dir.display())))?;
+    let dir = to.dir.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot use {}: {e}", to.dir.display())))?;
+
+    let mut private = {
+        // waits, as another run asking whether the app is open has it alone for a moment
+        let _lock = instance_lock::for_app(runtime)
+            .map_err(|()| locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
+        Private::new(runtime, small)?
+    };
+    let start = if o.save_edits { Engine::spawn } else { Engine::spawn_without_sidecars };
+    // declared after `private`, so it has stopped before its folder goes
+    let mut engine = start(&bin, &private.dir, &models)
+        .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
+    can_write(&mut engine, &to.format, o.bpp)?;
+
+    let mut job = Job {
+        o: &o, target: &to, dir: &dir, look, xmp,
+        originals: photos.iter().map(|p| target_key(p)).collect(), taken: HashSet::new(),
+    };
+    let (mut saved, mut skipped, mut bad) = (0, 0, 0);
+    let mut stdout = std::io::stdout();
+    for (n, photo) in photos.iter().enumerate() {
+        let shown = photo.display();
+        let _ = writeln!(std::io::stderr(), "{}/{} {shown}", n + 1, photos.len());
+        let done = job.photo(&mut engine, photo);
+        let (line, record) = match &done {
+            Ok(Done::Saved(p)) => { saved += 1; (Some(p.display().to_string()), json!({ "status": "saved", "output": p.to_string_lossy() })) }
+            Ok(Done::Skipped(p)) => { skipped += 1; (None, json!({ "status": "skipped", "output": p.to_string_lossy() })) }
+            Err(e) => {
+                bad += 1;
+                let _ = writeln!(std::io::stderr(), "immage: {shown}: {e}");
+                (None, json!({ "status": "failed", "error": e }))
+            }
+        };
+        // one at a time as they are done, for a script that follows along
+        if o.json {
+            let mut record = record;
+            record["photo"] = json!(photo.to_string_lossy());
+            let _ = writeln!(stdout, "{record}");
+        } else if let Some(line) = line {
+            let _ = writeln!(stdout, "{line}");
+        }
+        let _ = stdout.flush();
+        // a photo that ends the engine does not end the run
+        if done.is_err() && engine.request(json!({ "cmd": "version" })).is_err() {
+            engine.respawn().map_err(|e| failed(format!("the engine stopped and cannot start again: {e}")))?;
+        }
+    }
+    let _ = writeln!(std::io::stderr(), "{saved} saved, {skipped} skipped, {bad} failed");
+    if bad > 0 {
+        private.keep_log = true;
+        let _ = writeln!(std::io::stderr(), "engine log: {}", private.log().display());
+    }
+    Ok(Output {
+        code: if bad > 0 { FAILED } else { 0 },
+        text: String::new(),
+        json: json!({ "ok": bad == 0, "saved": saved, "skipped": skipped, "failed": bad }),
+    })
+}
+
+// AVIF, HEIF and OpenEXR depend on this engine's libraries (exportSettings.ts, PROBED)
+fn can_write(engine: &mut Engine, format: &str, bpp: Option<i64>) -> Result<(), Failure> {
+    if !["avif", "heif", "exr"].contains(&format) { return Ok(()); }
+    let reply = engine.request(json!({ "cmd": "export_formats" })).map_err(failed)?;
+    let offered: Vec<i64> = reply["formats"][format].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    if offered.is_empty() {
+        return Err(failed(format!("this Immage cannot write {format}")));
+    }
+    match bpp {
+        Some(b) if !offered.contains(&b) => Err(failed(format!("this Immage cannot write {format} with {b} bits"))),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::USAGE;
+
+    fn parse(a: &[&str]) -> Result<Options, Failure> {
+        options(&a.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("immage-process-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn arguments() {
+        for a in [&[][..], &["a.orf"], &["--out", "x"], &["a.orf", "--out"], &["a.orf", "--out", "x"],
+                  &["a.orf", "--out", "x", "--no-defaults", "--save-edits"],
+                  &["a.orf", "--out", "x", "--no-defaults", "--quality", "0"],
+                  &["a.orf", "--out", "x", "--no-defaults", "--format", "gif"],
+                  &["a.orf", "--out", "x", "--no-defaults", "--bogus"]] {
+            assert_eq!(parse(a).unwrap_err().code, USAGE, "{a:?}");
+        }
+        let o = parse(&["a.orf", "--out=o", "--no-defaults", "--quality=80", "--long-edge", "2048", "--", "-b.orf"]).unwrap();
+        assert_eq!((o.inputs.len(), o.quality, o.long_edge, o.conflict.as_str()), (2, Some(80), Some(2048), "unique"));
+        assert_eq!(o.inputs[1], PathBuf::from("-b.orf"));
+    }
+
+    #[test]
+    fn targets() {
+        let at = |more: &[&str]| target(&parse(&[&["a.orf", "--no-defaults"], more].concat()).unwrap());
+        let t = at(&["--out", "x/b.jpeg"]).unwrap();
+        assert_eq!((t.stem.as_deref(), t.ext.as_str(), t.format.as_str()), (Some("b"), "jpeg", "jpeg"));
+        assert_eq!(at(&["--out", "b.tif"]).unwrap().dir, PathBuf::from("."));
+        assert_eq!(at(&["--out", "x.jpg/"]).unwrap().stem, None);
+        assert_eq!(at(&["--out", "x", "--format", "heif"]).unwrap().ext, "heic");
+        for a in [&["--out", "b.jpg", "--format", "png"][..], &["--out", "x", "--format", "png", "--quality", "9"],
+                  &["--out", "x", "--format", "png", "--bpp", "10"], &["--out", "x", "--bpp", "8"], &["b.orf", "--out", "b.jpg"]] {
+            assert_eq!(at(a).unwrap_err().code, USAGE, "{a:?}");
+        }
+    }
+
+    #[test]
+    fn finds_photos_once_and_not_the_results() {
+        let d = dir("find");
+        for f in ["b.orf", "a.jpg", "notes.txt", ".hidden.jpg", "sub/c.dng", "out/a.jpg"] {
+            let p = d.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        }
+        let out = d.join("out");
+        let names = |o: Options| photos(&o, &out).unwrap().iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/")).collect::<Vec<_>>();
+        let opts = |recursive, inputs: &[PathBuf]| Options { inputs: inputs.to_vec(), recursive, ..Options::default() };
+        assert_eq!(names(opts(false, &[d.clone(), d.join("a.jpg")])), ["a.jpg", "b.orf"]);
+        assert_eq!(names(opts(true, &[d.clone()])), ["a.jpg", "b.orf", "sub/c.dng"]);
+        assert_eq!(photos(&opts(false, &[out.clone()]), &out).unwrap_err().code, USAGE);
+        assert_eq!(photos(&opts(false, &[d.join("notes.txt")]), &out).unwrap_err().code, FAILED);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_copy_is_removed_and_so_are_killed_runs_but_not_live_ones() {
+        let d = dir("private");
+        std::fs::create_dir_all(d.join("config/sub")).unwrap();
+        std::fs::write(d.join("config/sub/x"), "x").unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"immage.thumbThreads":"3","immage.other":"private"}"#).unwrap();
+        let root = d.join("command-line");
+        std::fs::create_dir_all(root.join("run-1-1/config")).unwrap();
+        std::fs::write(root.join("run-1-1.lock"), "").unwrap();
+        let one = Private::new(&d, true).unwrap();
+        assert!(!root.join("run-1-1").exists() && !root.join("run-1-1.lock").exists());
+        assert!(one.dir.join("config/sub/x").is_file());
+        let text = std::fs::read_to_string(one.dir.join("settings.json")).unwrap();
+        assert!(text.contains("small") && text.contains("thumbThreads") && !text.contains("other"));
+        let two = Private::new(&d, false).unwrap();
+        assert!(one.dir.exists() && two.dir.exists());
+        let gone = (one.dir.clone(), one.lock_file.clone());
+        drop(one);
+        assert!(!gone.0.exists() && !gone.1.exists() && two.dir.exists());
+        drop(two);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn looks_by_name_or_file() {
+        let d = dir("looks");
+        std::fs::create_dir_all(d.join("pack")).unwrap();
+        for f in ["P - Mono_Soft.dtstyle", "P - Color_Soft.dtstyle", "P - Color_Bold.dtstyle"] { std::fs::write(d.join("pack").join(f), "").unwrap(); }
+        let find = |l: &str| look_file(l, &d, &d.join("none"));
+        assert!(find("Bold").unwrap().ends_with("P - Color_Bold.dtstyle"));
+        assert!(find("Mono/Soft").unwrap().ends_with("P - Mono_Soft.dtstyle"));
+        assert!(find("Soft").unwrap_err().text.contains("Color/Soft"));
+        assert!(find("None").is_err() && find("no.dtstyle").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
