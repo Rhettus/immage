@@ -333,6 +333,18 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
   "description": "BiRefNet lite salient object segmentation, for Select Subject and Background",
   "task": "mask", "arch": "birefnet", "backend": "onnx", "version": "1.0" }"#,
 }, ExtraModel {
+    id: "lama",
+    // Big-LaMa fp32, as exported to ONNX by Carve. The code is Apache-2.0;
+    // the Places2-trained weights are for non-commercial research and
+    // educational use, so the Preferences card requires explicit consent.
+    url: "https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx",
+    sha256: "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+    size: 208044816,
+    mb: 208,
+    config: r#"{ "id": "lama", "name": "LaMa inpainting",
+  "description": "Big-LaMa fp32 ONNX for generative object removal (non-commercial research and educational weights)",
+  "task": "inpaint", "backend": "onnx" }"#,
+}, ExtraModel {
 
     id: "mask-scene-segformer-b2",
     // SegFormer B2 trained on ADE20K (NVIDIA's license, non-commercial
@@ -881,7 +893,11 @@ mod tests {
             let commit = rest.split('/').next().unwrap();
             assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()), "{}: {}", m.id, m.url);
             assert!(m.size > 0, "{}", m.id);
+            assert!(m.sha256.len() == 64 && m.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", m.id);
         }
+        let lama = EXTRA_MODELS.iter().find(|m| m.id == "lama").unwrap();
+        assert_eq!(lama.size, 208044816);
+        assert_eq!(lama.sha256, "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6");
     }
 
     #[test]
@@ -931,7 +947,7 @@ mod tests {
         for m in EXTRA_MODELS {
             install_extra(&log, &dir, m).expect(m.id);
         }
-        for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite",
+        for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite", "lama",
                    "mask-scene-segformer-b2", "mask-depth-da2-small"] {
             assert!(dir.join(id).join("config.json").exists(), "{id} has no config.json");
         }

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 // a color grading wheel: the angle is color balance rgb's hue (0 at three
-// o'clock, counter-clockwise, as Lightroom and RapidRAW draw it), the
+// o'clock, counter-clockwise, as Lightroom draws it), the
 // distance from the center its saturation. the disc is painted with the
 // display hue each angle really produces (colorgrading.ts)
 import { useEffect, useRef } from "react";

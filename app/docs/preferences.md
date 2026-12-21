@@ -129,20 +129,26 @@ analysis of network drives to the Accelerator.
 To pause local analysis, open **Performance › Local photo cache** and
 select **Pause**. See [Library](library.md) for using Find.
 
-### Set up Auto Cull models
+### Set up optional models
 
 The optional models run on this computer. Select **Download** and
-confirm before Immage downloads a pack.
+confirm before Immage downloads a model.
 
 | Model | Download size | What it does |
 | --- | --- | --- |
 | **Faces (YuNet + SFace)** | About 39 MB | Finds faces for **Subject focus** and **Closed eyes**. |
 | **Select Subject (BiRefNet lite)** | About 224 MB | Finds the main subject for masks and **Subject focus** without a face. Select Subject and Select Background can also download it on first use. |
+| **Generative removal (LaMa)** | About 208 MB | Fills selected objects and brushed areas in the **Heal** panel. Its weights are only for non-commercial research and educational use. Heal never downloads it automatically. |
 | **Eye state (OCEC)** | About 0.5 MB | Checks whether eyes are open. **Closed eyes** also needs the Faces pack. |
 
-The download dialog lists the source and license. Use **Check files**
-or **Repair** to check or repair an installed pack. Use **Show folder**
-to find the files. Removing a pack keeps existing cull results.
+The card or download dialog lists the source and license. While LaMa is
+missing, **Set up in Preferences** beside **Generative remove** in Heal opens
+this page directly at the LaMa card; the button disappears after installation.
+Read the LaMa terms and select **Agree and download** only if
+you accept them. Use
+**Check files** or **Repair** to check or repair an installed pack. Use
+**Show folder** to find the files. Removing a pack keeps existing cull
+results.
 
 ### Auto Cull learning (experimental)
 

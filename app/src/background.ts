@@ -114,6 +114,7 @@ export async function runRenderedEditIn<R>(what: string, total: number, finishin
 }
 
 let merging: Promise<unknown> | null = null;
+const mergeCreated = new Map<number, (path: string, imgid?: number, request?: number) => void>();
 
 // runs `run`, which starts a merge command (hdr_merge, pano_merge, print_sheet)
 // under the job number it is given, as job `what` of `total` photos: their
@@ -121,15 +122,27 @@ let merging: Promise<unknown> | null = null;
 // merge's own stages, which the engine names and counts (main.c,
 // _merge_report). past its last stop it can no longer be stopped
 export async function runMerge<R>(what: string, total: number, run: (job: number) => Promise<R>,
-                                  summarize: (r: R) => Outcome | null, failed: string): Promise<R | null> {
-  merging ??= listen<{ job: number; done: number; total: number; stage: string; last: boolean }>("merge-progress",
+                                  summarize: (r: R) => Outcome | null, failed: string,
+                                  created?: (path: string, imgid?: number, request?: number) => void): Promise<R | null> {
+  merging ??= listen<{ job: number; done: number; total: number; stage: string; last: boolean;
+                       path?: string; imgid?: number; request?: number }>("merge-progress",
     (e) => {
-      const { job, done, total, stage, last } = e.payload;
-      update(job, { done, total, stage: stage === "photos" ? null : stage, ...(last ? { cancel: null } : {}) });
+      const { job, done, total, stage, last, path, imgid, request } = e.payload;
+      update(job, { done, total, stage: stage === "photos" || stage === "created" ? null : stage,
+                    ...(last || stage === "created" ? { cancel: null } : {}) });
+      // A generated file becomes visible at publication, before import and
+      // history inheritance finish. The optional callback is per job: the
+      // listener itself is shared by every merge for the page's lifetime.
+      if (stage === "created" && path) mergeCreated.get(job)?.(path, imgid, request);
     });
   await merging;
   const id = start(what, total, "merge");
-  return track(id, () => run(id), summarize, failed);
+  if (created) mergeCreated.set(id, created);
+  try {
+    return await track(id, () => run(id), summarize, failed);
+  } finally {
+    mergeCreated.delete(id);
+  }
 }
 
 let moving: Promise<unknown> | null = null;

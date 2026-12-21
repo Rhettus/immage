@@ -27,6 +27,13 @@
 // (scripts/build.sh, USE_GMIC=OFF), so the LUT list has no gmz files and the
 // compressed LUT's lutname has no widget.
 
+// renameat2(RENAME_NOREPLACE) below needs the GNU declarations, which the
+// engine's -std=c99 strict ANSI mode hides (darktable's dtpthread.c defines
+// it the same way for its GNU calls)
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
+
 #include "engine.h"
 #include "common/file_location.h"
 #include "common/grealpath.h"
@@ -415,4 +422,384 @@ void files_overlay_sync(const dt_imgid_t imgid)
     if(other && dt_is_valid_imgid(*other)) dt_overlay_record(imgid, *other);
   }
   sqlite3_finalize(stmt);
+}
+
+// ------------------------------------- generative removal Apply (design rev 4)
+// The naming, reservation, publication and sweep helpers of the generative
+// removal Apply flow (notes/lama-apply-editable-design.md, "Naming, import
+// and unchanged history inheritance"). The Rust layer shares the hash and
+// the names (export_cmds.rs, remove_hash): the first 16 hexadecimal
+// characters of the SHA-256 over the absolute target path, so both sides
+// name the same hidden reservation and temp for a target. The reservation
+// carries no job id or target text: one per target, so its exclusive
+// creation itself excludes a concurrent same-target Apply, and the fixed
+// short name cannot regress NAME_MAX.
+
+#define _REMOVE_PREFIX ".immage-remove-"
+// one hour, mirroring _merge_preview_sweep (export.c)
+#define _REMOVE_SWEEP_SECONDS 3600
+#ifndef NAME_MAX
+#define NAME_MAX 255
+#endif
+
+gboolean files_remove_hash(const char *target, char hash[FILES_REMOVE_HASH_LEN + 1])
+{
+  if(!target || !*target) return FALSE;
+  gchar *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, (const guchar *)target, (gssize)strlen(target));
+  if(!sum) return FALSE;
+  memcpy(hash, sum, FILES_REMOVE_HASH_LEN);
+  hash[FILES_REMOVE_HASH_LEN] = '\0';
+  g_free(sum);
+  return TRUE;
+}
+
+// a hidden sibling of `target`, `.immage-remove-<hash><tail>`, or NULL when
+// the target has no hash or the derived name would not fit NAME_MAX
+static gchar *_remove_sibling(const char *target, const char *tail)
+{
+  char hash[FILES_REMOVE_HASH_LEN + 1];
+  if(!files_remove_hash(target, hash)) return NULL;
+  gchar *dir = g_path_get_dirname(target);
+  gchar *name = g_strdup_printf("%s%s%s", _REMOVE_PREFIX, hash, tail);
+  gchar *path = strlen(name) <= NAME_MAX ? g_build_filename(dir, name, NULL) : NULL;
+  g_free(name);
+  g_free(dir);
+  return path;
+}
+
+gchar *files_remove_reservation_path(const char *target)
+{
+  return _remove_sibling(target, ".reserve");
+}
+
+gchar *files_remove_part_path(const char *target, const char *job)
+{
+  if(!job || !*job) return NULL;
+  gchar *tail = g_strdup_printf("-%s.part", job);
+  gchar *path = _remove_sibling(target, tail);
+  g_free(tail);
+  return path;
+}
+
+gboolean files_remove_target_name_valid(const char *target, char **err)
+{
+  gboolean ok = FALSE;
+  if(!target || !*target)
+    *err = g_strdup("no removal target given");
+  else
+  {
+    gchar *base = g_path_get_basename(target);
+    const size_t n = strlen(base);
+    if(n > NAME_MAX)
+      *err = g_strdup_printf("the removal target's name is too long: %s (%d bytes, the limit is %d)",
+                             base, (int)n, NAME_MAX);
+    else if(n + strlen(".xmp") > NAME_MAX)
+      *err = g_strdup_printf("the removal target's sidecar name is too long: %s.xmp (%d bytes, the limit is %d)",
+                             base, (int)(n + strlen(".xmp")), NAME_MAX);
+    else
+      ok = TRUE;
+    g_free(base);
+  }
+  return ok;
+}
+
+// the exact sweep globs: `.immage-remove-` + 16 hex + `.reserve`, or the
+// same + `-<job>` + `.part` with a non-empty, dot-free job. Nothing else
+// matches: regular export temps are `.immage-<hash>.part` (no `remove-`),
+// and a name carrying job or target text instead of the fixed hash is left
+// alone rather than guessed at
+static gboolean _remove_sweep_name(const char *name)
+{
+  const size_t prefix = strlen(_REMOVE_PREFIX);
+  if(strncmp(name, _REMOVE_PREFIX, prefix)) return FALSE;
+  const char *p = name + prefix;
+  if(strlen(p) < FILES_REMOVE_HASH_LEN) return FALSE;
+  for(int i = 0; i < FILES_REMOVE_HASH_LEN; i++)
+    if(!g_ascii_isxdigit(p[i])) return FALSE;
+  p += FILES_REMOVE_HASH_LEN;
+  if(!strcmp(p, ".reserve")) return TRUE;
+  if(*p++ != '-') return FALSE;
+  const size_t rest = strlen(p), part = strlen(".part");
+  if(rest <= part || strcmp(p + rest - part, ".part")) return FALSE;
+  for(const char *c = p; c < p + rest - part; c++)
+    if(*c == '.' || *c == '/') return FALSE;
+  return TRUE;
+}
+
+int files_remove_sweep(const char *dir)
+{
+  GDir *listing = g_dir_open(dir, 0, NULL);
+  if(!listing) return 0;
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  int removed = 0;
+  for(const gchar *name; (name = g_dir_read_name(listing));)
+  {
+    if(!_remove_sweep_name(name)) continue;
+    gchar *path = g_build_filename(dir, name, NULL);
+    GStatBuf st;
+    // a directory of that name is never removed: g_unlink refuses it
+    if(!g_stat(path, &st) && now - (gint64)st.st_mtime > _REMOVE_SWEEP_SECONDS)
+      if(!g_unlink(path)) removed++;
+    g_free(path);
+  }
+  g_dir_close(listing);
+  return removed;
+}
+
+// how a no-replace rename came out
+typedef enum _publish_rename_t
+{
+  _RENAME_OK,           // published
+  _RENAME_EXISTS,       // the target exists; it was never replaced
+  _RENAME_UNSUPPORTED,  // the drive rejects the no-replace flags; try the copy
+  _RENAME_ERROR         // a real error, message in `err`
+} _publish_rename_t;
+
+#if !defined(_WIN32)
+static _publish_rename_t _rename_failed(const char *from, const char *to, const int error, char **err)
+{
+  *err = g_strdup_printf("cannot publish %s as %s: %s", from, to, g_strerror(error));
+  return _RENAME_ERROR;
+}
+#endif
+
+// rename `from` to `to` without replacing an existing `to`, mirroring
+// move_cmds.rs rename_no_replace: Linux renameat2(RENAME_NOREPLACE) with a
+// hard-link fallback for FUSE drives that reject the flag, macOS
+// renamex_np(RENAME_EXCL), Windows MoveFileW (which fails when `to` exists)
+static _publish_rename_t _rename_no_replace(const char *from, const char *to, char **err)
+{
+#if defined(__linux__)
+  if(renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) == 0) return _RENAME_OK;
+  const int error = errno;
+  if(error == EEXIST) return _RENAME_EXISTS;
+  if(error != EINVAL && error != ENOSYS && error != EOPNOTSUPP)
+    return _rename_failed(from, to, error, err);
+  // FUSE drives such as ntfs-3g reject the flag with EINVAL. a hard link
+  // fails with EEXIST rather than replacing, so link and unlink stands in
+  // for files; drives without links keep the original error and fall to the
+  // verified copy below, as the Rust layer does
+  GStatBuf st;
+  if(g_stat(from, &st) || !S_ISREG(st.st_mode)) return _RENAME_UNSUPPORTED;
+  if(link(from, to) != 0)
+    return errno == EEXIST ? _RENAME_EXISTS : _RENAME_UNSUPPORTED;
+  if(g_unlink(from) != 0)
+  {
+    g_unlink(to); // roll the link back; the copy fallback recreates the target
+    return _RENAME_UNSUPPORTED;
+  }
+  return _RENAME_OK;
+#elif defined(__APPLE__)
+  if(renamex_np(from, to, RENAME_EXCL) == 0) return _RENAME_OK;
+  const int error = errno;
+  if(error == EEXIST) return _RENAME_EXISTS;
+  // macOS SMB rejects RENAME_EXCL with ENOTSUP; the verified copy below
+  // still protects a destination that appeared after confirmation
+  if(error == ENOTSUP || error == EINVAL || error == ENOSYS || error == EOPNOTSUPP)
+    return _RENAME_UNSUPPORTED;
+  return _rename_failed(from, to, error, err);
+#elif defined(_WIN32)
+  gunichar2 *wfrom = g_utf8_to_utf16(from, -1, NULL, NULL, NULL);
+  gunichar2 *wto = g_utf8_to_utf16(to, -1, NULL, NULL, NULL);
+  const BOOL ok = wfrom && wto && MoveFileW((const wchar_t *)wfrom, (const wchar_t *)wto);
+  const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+  g_free(wfrom);
+  g_free(wto);
+  if(ok) return _RENAME_OK;
+  // MoveFileW refuses to replace an existing target; like the Rust layer
+  // there is no copy fallback on Windows
+  if(error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) return _RENAME_EXISTS;
+  *err = g_strdup_printf("cannot publish %s as %s: Windows error %lu", from, to, (unsigned long)error);
+  return _RENAME_ERROR;
+#else
+  // another POSIX: a hard link fails with EEXIST rather than replacing
+  if(link(from, to) != 0)
+  {
+    const int error = errno;
+    if(error == EEXIST) return _RENAME_EXISTS;
+    if(error == EPERM || error == ENOTSUP || error == EOPNOTSUPP || error == ENOSYS)
+      return _RENAME_UNSUPPORTED;
+    return _rename_failed(from, to, error, err);
+  }
+  if(g_unlink(from) != 0)
+  {
+    g_unlink(to);
+    return _RENAME_UNSUPPORTED;
+  }
+  return _RENAME_OK;
+#endif
+}
+
+// the SHA-256 of a file's bytes as hex, or NULL when it cannot be read
+static gchar *_sha256_file(const char *path)
+{
+  const int fd = g_open(path, O_RDONLY, 0);
+  if(fd < 0) return NULL;
+  GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA256);
+  guchar buf[64 * 1024];
+  gboolean ok = TRUE;
+  for(;;)
+  {
+    const gssize n = read(fd, buf, sizeof(buf));
+    if(n < 0)
+    {
+      if(errno == EINTR) continue;
+      ok = FALSE;
+      break;
+    }
+    if(n == 0) break;
+    g_checksum_update(sum, buf, (gssize)n);
+  }
+  close(fd);
+  gchar *hex = ok ? g_strdup(g_checksum_get_string(sum)) : NULL;
+  g_checksum_free(sum);
+  return hex;
+}
+
+// flush a written file, or its folder, before and after publication. Best
+// effort: filesystems that reject the sync still get atomic no-replace
+// publication, which is the guarantee that matters here
+static void _sync_best_effort(const char *path, const gboolean folder)
+{
+#if !defined(_WIN32)
+  int flags = O_RDONLY;
+#ifdef O_DIRECTORY
+  if(folder) flags |= O_DIRECTORY;
+#endif
+  const int fd = g_open(path, flags, 0);
+  if(fd < 0) return;
+  fsync(fd);
+  close(fd);
+#endif
+}
+
+static void _sync_folder_of(const char *path)
+{
+  gchar *dir = g_path_get_dirname(path);
+  _sync_best_effort(dir, TRUE);
+  g_free(dir);
+}
+
+// the fallback for shares that reject the no-replace flags (macOS SMB,
+// Linux FUSE drives without hard links): exclusive creation still protects
+// a destination that appeared after confirmation, and the copy is verified
+// by checksum before the temp is removed. an incomplete target is never
+// left behind; on failure the temp stays for the caller to remove
+static gboolean _publish_by_exclusive_copy(const char *temp, const char *target, char **err)
+{
+  gchar *msg = NULL;
+  gchar *sum = _sha256_file(temp);
+  if(!sum)
+  {
+    *err = g_strdup_printf("cannot publish %s: it cannot be read back to verify the copy", temp);
+    return FALSE;
+  }
+  const int in = g_open(temp, O_RDONLY, 0);
+  const int out = in < 0 ? -1 : g_open(target, O_WRONLY | O_CREAT | O_EXCL, 0666);
+  if(out < 0)
+  {
+    const int error = errno;
+    if(in >= 0) close(in);
+    g_free(sum);
+    if(error == EEXIST)
+      *err = g_strdup_printf("cannot publish %s: %s already exists", temp, target);
+    else
+      *err = g_strdup_printf("cannot publish %s as %s: %s", temp, target, g_strerror(error));
+    return FALSE;
+  }
+  gboolean ok = TRUE;
+  int io_error = 0;
+  guchar buf[64 * 1024];
+  for(;;)
+  {
+    const gssize n = read(in, buf, sizeof(buf));
+    if(n < 0)
+    {
+      if(errno == EINTR) continue;
+      ok = FALSE;
+      io_error = errno;
+      break;
+    }
+    if(n == 0) break;
+    gsize done = 0;
+    while(done < (gsize)n)
+    {
+      const gssize w = write(out, buf + done, (gsize)n - done);
+      if(w < 0 && errno == EINTR) continue;
+      if(w <= 0)
+      {
+        // a zero write would spin forever; it is an error like any other
+        ok = FALSE;
+        io_error = w < 0 ? errno : EIO;
+        break;
+      }
+      done += (gsize)w;
+    }
+    if(!ok) break;
+  }
+#if !defined(_WIN32)
+  fsync(out); // best effort: the re-read below verifies the content
+#endif
+  close(in);
+  if(close(out) != 0 && ok)
+  {
+    ok = FALSE;
+    io_error = errno;
+  }
+  if(ok)
+  {
+    gchar *back = _sha256_file(target);
+    ok = back && !strcmp(back, sum);
+    g_free(back);
+    if(!ok)
+      msg = g_strdup_printf("cannot publish %s as %s: checksum mismatch after copying", temp, target);
+  }
+  if(!ok && !msg)
+    msg = g_strdup_printf("cannot publish %s as %s: %s", temp, target, g_strerror(io_error));
+  g_free(sum);
+  if(!ok)
+  {
+    g_unlink(target); // never leave an incomplete target behind
+    *err = msg;
+    return FALSE;
+  }
+  g_free(msg);
+  // published and verified: the temp is consumed. if its removal fails the
+  // target stands and the hourly sweep takes the temp later
+  if(g_unlink(temp) != 0)
+    fprintf(stderr, "[engine] published %s but cannot remove the temp %s: %s\n",
+            target, temp, g_strerror(errno));
+  _sync_folder_of(target);
+  return TRUE;
+}
+
+gboolean files_publish_no_replace(const char *temp, const char *target, char **err)
+{
+  if(!temp || !*temp || !target || !*target)
+  {
+    *err = g_strdup("no temp or target given to publish");
+    return FALSE;
+  }
+  // the owner wrote and closed the temp; flush it, and its folder after
+  // publishing (best effort, see _sync_best_effort)
+  _sync_best_effort(temp, FALSE);
+  char *why = NULL;
+  const _publish_rename_t result = _rename_no_replace(temp, target, &why);
+  switch(result)
+  {
+    case _RENAME_OK:
+      _sync_folder_of(target);
+      return TRUE;
+    case _RENAME_EXISTS:
+      g_free(why);
+      *err = g_strdup_printf("cannot publish %s: %s already exists", temp, target);
+      return FALSE;
+    case _RENAME_UNSUPPORTED:
+      g_free(why);
+      return _publish_by_exclusive_copy(temp, target, err);
+    case _RENAME_ERROR:
+      *err = why;
+      return FALSE;
+  }
+  return FALSE; // unreachable
 }

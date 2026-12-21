@@ -18,6 +18,7 @@ import { parseProcessStat, sampleProcesses } from './support/process-memory.mjs'
 import { implementationFor } from './registry.mjs';
 import { benchmarkFilename, parseViewport } from './support/benchmark.mjs';
 import { Blocked } from './support/scenario.mjs';
+import { createRunAbort, failRunningCase, setUntilAbortSignal } from './support/run-lifecycle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -47,6 +48,12 @@ for (let i = 0; i < args.length; i++) {
   else throw Error(`Unknown argument: ${args[i]}`);
 }
 const selectedCases = resolveCases(selected);
+const generativeRemove = selectedCases.includes('generative-remove');
+const generativeRaw = selectedCases.includes('generative-remove-raw');
+const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
+const generativeOrt = generativeCase
+  ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
+  : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
   throw Error('--export-fallback requires --case export-dng');
 if (!['configured','landscape','portrait','endpoints','negative','fur','checker','camera-a','camera-b','camera-missing','hostile','retouch-native'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
@@ -62,7 +69,8 @@ const report = { id, runnerPid: process.pid, status: 'blocked', started: new Dat
   actions: [], cases: [], errors: [] };
 const journal = new Journal(out);
 journal.checkpoint(report);
-let monitor, monitoring = false, resourceFailure, driverStart;
+let monitor, monitoring = false, driverStart;
+const runAbort = createRunAbort();
 let driver, processDriver, lock, logHandle, acquired = false;
 // morfphoto-mirror: a scratch tree on the 9p host share, and (with
 // morfphoto-prefs) a private session bus and keychain so a saved API key never
@@ -82,7 +90,8 @@ async function cleanupMirror() {
     if (!path) continue;
     mirrorRun[key] = null;
     if (!removable(path, prefix)) { report.errors.push(`Refused to remove ${path}: not a folder this run made`); continue; }
-    await pause(1500); // the app and its engine may still be flushing
+    // Cleanup must finish after an abort; do not inherit the run's signal here.
+    await pause(1500, null); // the app and its engine may still be flushing
     try {
       await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
       report.mirrorCleanup = { ...report.mirrorCleanup, [key]: { path, removed: !(await stat(path).then(() => true, () => false)) } };
@@ -152,7 +161,12 @@ async function startPrivateKeychain(profile, out) {
       'an unencrypted default keyring written to <profile>/data/keyrings first'] };
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
-  report.status = 'failure'; report.errors.push(`Interrupted by ${signal}`);
+  const previousFailure = runAbort.error;
+  const interruption = Error(`Interrupted by ${signal}`);
+  runAbort.abort(previousFailure ?? interruption);
+  report.status = 'failure';
+  if (previousFailure) report.errors.push(previousFailure.message);
+  report.errors.push(interruption.message);
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   if (acquired) lock.stdin.end();
@@ -177,6 +191,7 @@ async function executable(path) {
 }
 async function finishReport() {
   if (monitor) clearInterval(monitor);
+  failRunningCase(report, runAbort.error ?? Error(report.errors.at(-1) ?? 'GUI run ended before the active case finished.'), journal);
   report.finished = new Date().toISOString();
   journal.checkpoint(report);
   const md = [`# GUI verification: ${report.status}`, '', `Run: ${id}`, '',
@@ -420,6 +435,54 @@ try {
     await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models',model),{recursive:true,dereference:true});
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
+  }
+  if (generativeCase) {
+    // Each case is calibrated to exact fixture bytes, never an arbitrary
+    // configured image. Only the original JPEG case needs the pristine second
+    // photo for its stale-reply switch.
+    if (generativeRaw) {
+      const calibrated = '5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d';
+      if (hash(await readFile(copiedFixture)) !== calibrated)
+        throw new Blocked('generative-remove-raw requires the calibrated PC160631.ORF configured fixture');
+      report.generativeRemoveFixture = { raw: 'PC160631.ORF', sha256: calibrated,
+        objects: [[.894, .397], [.824, .471]] };
+    } else {
+      const sample = join(root, 'app/sample/stairs-to-mountain.jpg');
+      if (hash(await readFile(copiedFixture)) !== hash(await readFile(sample)))
+        throw new Blocked('generative-remove cases require app/sample/stairs-to-mountain.jpg as the configured fixture');
+      report.generativeRemoveFixture = { sample: 'app/sample/stairs-to-mountain.jpg' };
+      if (generativeRemove) {
+        const stalePhoto = 'generative-remove-stale.jpg';
+        await copyFile(copiedFixture, join(fixtures, stalePhoto));
+        report.generativeRemoveFixture.stalePhoto = stalePhoto;
+      }
+    }
+
+    // The release app reads models from its isolated app-data models folder.
+    // Copy both pinned/local packages into that profile; never download or use
+    // the user's model directory. DT_ORT_LIBRARY defaults to this build's ORT
+    // only for this case and an explicit environment selection still wins.
+    const { cp } = await import('node:fs/promises');
+    const required = {
+      lama: ['config.json', 'model.onnx'],
+      'mask-object-sam21-small': ['config.json', 'encoder.onnx', 'decoder.onnx'],
+    };
+    const models = {};
+    for (const [model, files] of Object.entries(required)) {
+      const source = join(root, 'build/ai-models', model);
+      const destination = join(profile, 'data', 'app.immage', 'models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, destination, { recursive: true, dereference: true });
+        models[model] = { source, destination, files };
+      } catch (error) {
+        throw new Blocked(`generative-remove cases need ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`generative-remove cases need ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    report.generativeRemove = { models, onnxRuntime: generativeOrt,
+      runtimeSource: process.env.DT_ORT_LIBRARY ? 'environment' : 'worktree build default' };
   }
   if (selectedCases.includes('batch-denoise')) {
     const ext = extname(copiedFixture);
@@ -1030,6 +1093,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     XDG_CACHE_HOME: join(profile, 'cache'), XDG_STATE_HOME: join(profile, 'state'),
     ...(isolatedHome ? { HOME: isolatedHome } : {}),
     DT_ENGINE_BIN: engine, TAURI_WEBVIEW_AUTOMATION: 'true',
+    ...(generativeOrt ? { DT_ORT_LIBRARY: generativeOrt } : {}),
     ...(mirrorRun.address ? { DBUS_SESSION_BUS_ADDRESS: mirrorRun.address } : {}) };
   report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) =>
     /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k) || (k === 'HOME' && isolatedHome))) };
@@ -1049,15 +1113,22 @@ with sqlite3.connect(sys.argv[1]) as db:
       report.memory = { last: reading, peakRssSum: Math.max(report.memory?.peakRssSum ?? 0, children.rssSum) };
       journal.checkpoint(report);
       if (system.MemAvailable < 1024 ** 3 || system.swapUsedFraction > .85) {
-        resourceFailure = Error('GUI run stopped: available RAM below 1 GiB or swap usage above 85%.');
-        journal.event('resource-stop', { error: resourceFailure.message });
+        const failure = Error('GUI run stopped: available RAM below 1 GiB or swap usage above 85%.');
+        journal.event('resource-stop', { error: failure.message });
+        runAbort.abort(failure);
         try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {}
+      }
+      if (driverStart && children.identityLost) {
+        const failure = Error('GUI run stopped: tauri-driver process identity was lost; the app/driver exited or the PID was reused.');
+        journal.event('driver-identity-lost', { error: failure.message });
+        runAbort.abort(failure);
       }
     } catch (error) { journal.event('memory-error', { message: error.message }); }
     finally { monitoring = false; }
   };
+  setUntilAbortSignal(runAbort.signal);
   await sample();
-  if (resourceFailure) throw resourceFailure;
+  if (runAbort.error) throw runAbort.error;
   monitor = setInterval(sample, 2000);
   driver = new AppDriver(`http://127.0.0.1:${port}`, log);
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
@@ -1115,7 +1186,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     // otherwise race the splash/main-window transition and initial layout.
     if (name !== 'startup') await prepareViewport();
     const run = implementationFor(name);
-    if (resourceFailure) throw resourceFailure;
+    if (runAbort.error) throw runAbort.error;
     const c = { name, definition: cases[name], status: 'running', measurements: [], subchecks: [], started: new Date().toISOString() };
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
@@ -1224,8 +1295,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       journal.event('screenshot', { case: name, label });
     } };
     try {
-      await run(t);
-      if (resourceFailure) throw resourceFailure;
+      if (runAbort.error) throw runAbort.error;
+      await runAbort.race(run(t));
+      if (runAbort.error) throw runAbort.error;
+      if (c.finished) throw Error('Case was already finalized during shutdown.');
       const failed = c.subchecks.filter(check => check.status === 'failure');
       if (failed.length) {
         c.status = 'failure'; c.error = `Failed subchecks: ${failed.map(check => check.name).join(', ')}`;
@@ -1236,10 +1309,17 @@ with sqlite3.connect(sys.argv[1]) as db:
       else c.status = 'pass';
     }
     catch (e) {
-      c.status = e.name === 'Blocked' ? 'blocked' : 'failure'; c.error = e.stack;
-      try { await t.evidence('failure', undefined, true); } catch (capture) { c.captureError = capture.message; }
-      throw e;
-    } finally { c.finished = new Date().toISOString(); journal.event('case-finished', { name, status: c.status }); journal.checkpoint(report); }
+      const failure = runAbort.error ?? e;
+      if (!c.finished) {
+        c.status = failure.name === 'Blocked' ? 'blocked' : 'failure'; c.error = failure.stack;
+        try { await t.evidence('failure', undefined, true); } catch (capture) { c.captureError = capture.message; }
+      }
+      throw failure;
+    } finally {
+      if (!c.finished) {
+        c.finished = new Date().toISOString(); journal.event('case-finished', { name, status: c.status }); journal.checkpoint(report);
+      }
+    }
   }
   await prepareViewport(); // Also enforce the requirement for startup-only runs.
   // App and engine output must have landed in this run's XDG profile.
@@ -1247,14 +1327,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   await access(engineLog);
   report.isolation = { engineLog, fixtureOriginalUnchanged: hash(await readFile(fixture)) === report.fixture.sha256 };
   if (!report.isolation.fixtureOriginalUnchanged) throw Error('Original fixture changed.');
-  if (resourceFailure) throw resourceFailure;
+  if (runAbort.error) throw runAbort.error;
   const failedCases = report.cases.filter(c => c.status === 'failure');
   if (failedCases.length) {
     report.status = 'failure';
     report.errors.push(`Failed cases: ${failedCases.map(c => c.name).join(', ')}`);
   } else report.status = 'pass';
 } catch (error) {
-  if (resourceFailure) report.errors.push(resourceFailure.message);
+  if (runAbort.error) report.errors.push(runAbort.error.message);
   if (report.status === 'running') report.status = error.name === 'Blocked' ? 'blocked' : 'failure';
   report.errors.push(error.stack ?? error.message);
 } finally {

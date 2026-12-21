@@ -674,6 +674,51 @@ static gboolean _cmd_hdr_merge(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// the WP4 spike's no-op linear DNG round trip (roundtrip_test.c): tagged, the
+// reader routes it to the export thread, where a merge runs; untagged it runs
+// here, as an untagged hdr_merge does
+static gboolean _cmd_roundtrip_test(JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!roundtrip_test_run(req, b, err)) return FALSE;
+  return TRUE;
+}
+
+// the WP2->production prototype generative removal (lama_remove.c): only the
+// tagged export owner may render and run inference. Untagged requests are
+// rejected here without flushing the session or touching static model state.
+static gboolean _cmd_lama_remove(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_remove requires a tagged export request");
+  return FALSE;
+}
+
+// Headless identity probe shares the same owner; untagged calls are rejected.
+static gboolean _cmd_lama_identity_check(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_identity_check requires a tagged export request");
+  return FALSE;
+}
+
+// Apply shares the preview's single tagged export owner and hold-time
+// snapshot. Untagged requests are rejected without flushing the session or
+// touching model, library or output state.
+static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_apply requires a tagged export request");
+  return FALSE;
+}
+
+// Candidate availability reads the library on the tagged export owner too.
+static gboolean _cmd_lama_apply_check(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)req; (void)b;
+  *err = g_strdup("lama_apply_check requires a tagged export request");
+  return FALSE;
+}
+
 #ifdef HAVE_PANO
 static gboolean _cmd_pano_merge(JsonObject *req, JsonBuilder *b, char **err)
 {
@@ -2074,6 +2119,11 @@ static const eng_cmd_t _commands[] =
   { "sidecars", _cmd_sidecars, 0 },
   { "version", _cmd_version, 0 },
   { "hdr_merge", _cmd_hdr_merge, 0 },
+  { "roundtrip_test", _cmd_roundtrip_test, 0 },
+  { "lama_remove", _cmd_lama_remove, 0 },
+  { "lama_identity_check", _cmd_lama_identity_check, 0 },
+  { "lama_apply", _cmd_lama_apply, 0 },
+  { "lama_apply_check", _cmd_lama_apply_check, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2346,6 +2396,19 @@ static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
   dt_dev_pixelpipe_cache_checkmem(pipe, pressure);
 }
 
+// Return freed C-library pages without touching pixelpipes or session state.
+// The platform calls lock internally, so the export thread can use this too.
+void engine_trim_memory(void)
+{
+#if defined(__GLIBC__)
+  malloc_trim(0);
+#elif defined(__APPLE__)
+  malloc_zone_pressure_relief(NULL, 0);
+#elif defined(_WIN32)
+  _heapmin();
+#endif
+}
+
 static void _trim(const gboolean pressure)
 {
   if(_s.open && !_s.pipeless)
@@ -2356,22 +2419,17 @@ static void _trim(const gboolean pressure)
     if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure);
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
   }
-#if defined(__GLIBC__)
-  malloc_trim(0);
-#elif defined(__APPLE__)
-  malloc_zone_pressure_relief(NULL, 0);
-#elif defined(_WIN32)
-  _heapmin();
-#endif
+  engine_trim_memory();
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
 // client while it waits on a base's reply) stops that base at once, and a
 // `merge_cancel` a merge before its next photo. neither gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
-// `export`, `export_release`, `hdr_merge`, `pano_merge` or `pano_preview` to the export
-// thread (export_run), a tagged `import` to the import thread (library_import_run);
-// every other line goes to the main loop, in order. a tagged `ai_denoise`,
+// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview` or
+// `roundtrip_test` to the export thread (export_run), a tagged `import` to
+// the import thread (library_import_run); every other line goes to the main
+// loop, in order. a tagged `ai_denoise`,
 // `ai_object`, `ai_mask` or `ai_depth` is among them: the main loop
 // answers it, then hands the model's work to a thread (ai_denoise_run,
 // ai_run), which answers again with the tag
@@ -2437,11 +2495,17 @@ static gpointer _read_requests(gpointer data)
         }
         else if((!g_strcmp0(cmd, "export") || !g_strcmp0(cmd, "export_release")
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
-                 || !g_strcmp0(cmd, "pano_preview"))
+                 || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
+                 || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
+                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
-          if(export_queue(parser)) parser = NULL;
+          if(export_queue(parser))
+          {
+            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")) lama_remove_activity();
+            parser = NULL;
+          }
           taken = TRUE;
         }
         else if(!g_strcmp0(cmd, "import") && json_object_has_member(req, "tag"))
@@ -2580,6 +2644,7 @@ int main(int argc, char **argv)
   ai_denoise_pool = g_thread_pool_new(ai_denoise_run, out, 1, TRUE, NULL);
   ai_pool = g_thread_pool_new(ai_run, out, 1, FALSE, NULL);
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
+  g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));
 #endif
   clip_start(out);
   faces_start(out);

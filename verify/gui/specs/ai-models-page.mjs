@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Preferences > General > AI models (AiModelsPrefs.tsx, PackCard.tsx,
-// ModelCard.tsx, PackDialogs.tsx): the Faces, Select Subject and Eye state
-// cards each show their name and state; the Faces card's Download (or, with
+// ModelCard.tsx, PackDialogs.tsx): the Faces, Select Subject, Generative
+// removal and Eye state cards each show their name and state; the Faces card's Download (or, with
 // the pack installed, Remove) opens its dialog, keyboard focus starts on
 // Cancel and stays inside on Tab and Shift+Tab, and Escape closes the dialog and
 // puts focus back on the button, leaving Preferences open. Nothing is
 // downloaded or removed: the dialog is cancelled. Then Auto Cull's "Set up"
 // link for a missing Subject or Eye state model opens this page.
 import assert from 'node:assert/strict';
-import { click, reveal, tabTo } from '../support/controls.mjs';
+import { click, openTool, reveal, tabTo } from '../support/controls.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { openCulling } from './auto-cull.mjs';
@@ -16,7 +16,7 @@ import { openCulling } from './auto-cull.mjs';
 const ESC = String.fromCharCode(0xE00C), TAB = String.fromCharCode(0xE004), SHIFT = String.fromCharCode(0xE008), ENTER = String.fromCharCode(0xE007);
 const page = '.prefs .ai-models';
 const dialog = '.pack-dialog[role="dialog"]';
-const NAMES = { faces: 'Faces (YuNet + SFace)', subject: 'Select Subject (BiRefNet lite)', eyes: 'Eye state (OCEC)' };
+const NAMES = { faces: 'Faces (YuNet + SFace)', subject: 'Select Subject (BiRefNet lite)', lama: 'Generative removal (LaMa)', eyes: 'Eye state (OCEC)' };
 const has = (t, s) => t.driver.observe(s => !!document.querySelector(s), s);
 
 async function openPage(t) {
@@ -51,6 +51,38 @@ export async function aiModelsPage(t) {
     assert.equal(cards[id].name, name, `the ${id} card's name`);
     assert(cards[id].pill, `the ${id} card shows its state`);
     assert(cards[id].actions.length >= 1, `the ${id} card has an action`);
+  }
+  const layout = await t.driver.observe((p, names) => Object.fromEntries(Object.keys(names).map(id => {
+    const card = document.querySelector(`${p} section.pack[data-pack="${id}"]`);
+    const header = card?.querySelector('.pack-h');
+    if (!card || !header) return [id, null];
+    const box = element => {
+      const r = element.getBoundingClientRect();
+      return { text: element.textContent.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+        clipped: element.scrollWidth > element.clientWidth + 1 };
+    };
+    const head = header.getBoundingClientRect();
+    const elements = [...header.querySelectorAll('.pack-t > *'), header.querySelector('.pack-st')].filter(Boolean).map(box);
+    const overlaps = [];
+    for (let i = 0; i < elements.length; i++) for (let j = i + 1; j < elements.length; j++) {
+      const a = elements[i], b = elements[j];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+          && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+        overlaps.push([a.text, b.text]);
+    }
+    return [id, { elements, overlaps,
+      outside: elements.filter(e => e.left < head.left - 1 || e.right > head.right + 1
+        || e.top < head.top - 1 || e.bottom > head.bottom + 1).map(e => e.text),
+      clipped: elements.filter(e => e.clipped).map(e => e.text),
+      overflow: header.scrollWidth - header.clientWidth }];
+  })), page, NAMES);
+  t.measure({ name: 'card-header-layout', layout });
+  for (const [id, card] of Object.entries(layout)) {
+    assert(card, `the ${id} card header can be measured`);
+    assert.deepEqual(card.overlaps, [], `the ${id} title, chips and status do not overlap`);
+    assert.deepEqual(card.outside, [], `the ${id} header contains all of its labels`);
+    assert.deepEqual(card.clipped, [], `the ${id} header labels are not clipped`);
+    assert(card.overflow <= 1, `the ${id} header has no horizontal overflow`);
   }
   await t.evidence('ai-models-cards');
 
@@ -102,6 +134,34 @@ export async function aiModelsPage(t) {
   assert.equal(after, cards.faces.state, 'cancelling changed nothing');
   await t.evidence('ai-models-dialog-closed');
   await closePrefs(t);
+
+  // Heal offers model setup only while LaMa is missing. With an installed
+  // model the action stays hidden after the real status response.
+  await openTool(t, 'heal');
+  const installed = cards.lama.state === 'installed';
+  await until(() => t.driver.observe(expected => document.querySelector('.heal-generative')?.getAttribute('data-model-installed') === expected,
+    String(installed)), `Heal reports LaMa ${installed ? 'installed' : 'missing'}`, 10000);
+  const setup = '.heal-generative .heal-generative-head button';
+  assert.equal(await has(t, setup), !installed,
+    `Heal ${installed ? 'hides' : 'shows'} Set up in Preferences for the ${cards.lama.state} model`);
+  if (!installed) {
+    await click(t, setup);
+    const destination = await until(() => t.driver.observe(() => {
+      const card = document.querySelector('.prefs [data-pref-card="ai-models/lama"]');
+      const scroller = document.querySelector('.prefs .prefs-scroll');
+      if (!card || !scroller) return false;
+      const c = card.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+      const general = [...document.querySelectorAll('.prefs-tabs button')]
+        .find(button => button.textContent.trim() === 'General')?.classList.contains('on');
+      return general && c.bottom > s.top && c.top < s.bottom
+        ? { general, cardTop: c.top, cardBottom: c.bottom, viewportTop: s.top, viewportBottom: s.bottom,
+          label: card.querySelector('h5')?.textContent.trim() } : false;
+    }), 'Heal setup opens General at the LaMa model card', 10000);
+    assert.equal(destination.label, NAMES.lama);
+    t.measure({ name: 'heal-model-preferences', ...destination });
+    await t.evidence('heal-model-preferences', '.prefs [data-pref-card="ai-models/lama"]');
+    await closePrefs(t);
+  }
 
   // Auto Cull: a missing model's Set up link opens this page
   if (!await has(t, '.filmstrip.grid')) await t.driver.keys('g');

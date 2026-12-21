@@ -1,15 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { writeFile } from 'node:fs/promises';
+import { getUntilAbortSignal } from './run-lifecycle.mjs';
 
-export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Case/setup waits use the run's shared signal by default. Explicit null is
+// reserved for cleanup that must finish even after an abort.
+export const pause = (ms, signal = getUntilAbortSignal()) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason); return; }
+  const aborted = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted); reject(signal.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve(); }, ms);
+  signal?.addEventListener('abort', aborted, { once: true });
+});
 export async function until(fn, label, timeout = 30000) {
   const end = Date.now() + timeout;
+  const signal = getUntilAbortSignal();
   let last;
   do {
-    try { const value = await fn(); if (value) return value; } catch (error) { last = error; }
-    await pause(200);
+    if (signal?.aborted) throw signal.reason;
+    try {
+      const value = await fn();
+      if (signal?.aborted) throw signal.reason;
+      if (value) return value;
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      last = error;
+    }
+    await pause(200, signal);
   } while (Date.now() < end);
+  if (signal?.aborted) throw signal.reason;
   throw Error(`Timed out waiting for ${label}${last ? `: ${last.message}` : ''}`);
 }
 

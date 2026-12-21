@@ -134,8 +134,8 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSettings, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, flipMode, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
+import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaObjectExpansion, lamaPreviewEdge, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
+import { aiRefine, type Backdrop, channelActive, dilateGrayMask, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
@@ -200,7 +200,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -1119,6 +1119,73 @@ export default function App() {
     setShowSpotOverlayState(show);
     settings.set("immage.healShowOverlay", String(show));
   };
+  // Generative removal is a temporary preview, not a retouch edit. Separate
+  // reply and run tokens drop stale pixels without re-admitting a second
+  // inference while the first still owns the busy state.
+  const [generativeBusy, setGenerativeBusy] = useState(false);
+  const [generativePreview, setGenerativePreview] = useState<(LamaPreviewPixels & { path: string; imgid: number }) | null>(null);
+  // the exact mask, source and edit generation the shown preview was made
+  // from, retained so Apply uses that mask rather than a changed selection
+  const [generativeApply, setGenerativeApply] = useState<{ mask: LamaRemoveMask; path: string; imgid: number; request: number } | null>(null);
+  const [generativeApplying, setGenerativeApplying] = useState(false);
+  const [lamaModelInstalled, setLamaModelInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!healMode || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void commands.aiModelStatus("lama").then((m) => {
+        if (id === request) setLamaModelInstalled(m.installed);
+      }, () => {
+        if (id === request) setLamaModelInstalled(false);
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [healMode, prefsOpen]);
+  const [aiObjectArmed, setAiObjectArmed] = useState(false);
+  // Detector outlines accumulate until Remove; none is a saved retouch mask.
+  // The memo keeps the read-only overlay stable across unrelated page renders.
+  const [aiObjectMasks, setAiObjectMasks] = useState<Mask[]>([]);
+  const aiObjectMask = useMemo(() => aiObjectsToMask(aiObjectMasks), [aiObjectMasks]);
+  const generativeRequest = useRef(0);
+  const generativeRun = useRef(0);
+  const generativeActive = useRef(false);
+  // A callback ref paints both when the preview changes and when crop or
+  // compare unmounts and remounts the canvas without changing that preview.
+  const generativeCanvasRef = useCallback((c: HTMLCanvasElement | null) => {
+    const owner = currentRef.current;
+    if (!c || !generativePreview || !owner || generativePreview.imgid !== owner.imgid
+        || generativePreview.path !== owner.path) return;
+    c.width = generativePreview.width;
+    c.height = generativePreview.height;
+    c.getContext("2d")?.putImageData(new ImageData(generativePreview.pixels, generativePreview.width, generativePreview.height), 0, 0);
+  }, [generativePreview, current?.imgid, current?.path]);
+  // Virtual copies share a path, so imgid is part of the preview's identity.
+  // Reset before paint as well, preventing the previous copy's armed/busy
+  // state from flashing on the newly opened one.
+  useLayoutEffect(() => {
+    generativeRequest.current++;
+    generativeRun.current++;
+    generativeActive.current = false;
+    setGenerativeBusy(false);
+    setGenerativePreview(null);
+    setGenerativeApply(null);
+    setGenerativeApplying(false);
+    setAiObjectArmed(false);
+    setAiObjectMasks([]);
+  }, [current?.imgid, current?.path, healMode]);
+  useEffect(() => {
+    // Spot, selection and photo-edit changes make an in-flight mask stale.
+    // Keep its run ownership and busy state until the worker actually returns;
+    // only its reply is invalidated, so no second inference or ObjectBox prompt
+    // can start behind it. Pending detector outlines are stale for the same reason.
+    generativeRequest.current++;
+    setGenerativePreview(null);
+    setGenerativeApply(null);
+    setAiObjectMasks([]);
+  }, [spots, spotSelection, values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
   const syncSpots = () => {
@@ -1837,6 +1904,175 @@ export default function App() {
                     startsMask(toolTarget), (b, p) => { backdrop = b; pixels = p; }),
       (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "object", ...structuredClone(prompt), inset: toolTarget !== "subtract", backdrop: startsMask(toolTarget) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) })));
   };
+  // Generative removal shares the existing AI model path and tagged engine
+  // command. It only keeps a temporary canvas preview; it never creates a
+  // mask or writes a retouch edit.
+  const beginGenerative = () => {
+    if (generativeActive.current) return null;
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    const replyToken = ++generativeRequest.current;
+    setGenerativeBusy(true);
+    setGenerativePreview(null);
+    return { run, replyToken };
+  };
+  const endGenerative = (run: number) => {
+    if (generativeRun.current !== run) return;
+    generativeActive.current = false;
+    setGenerativeBusy(false);
+  };
+  const runGenerativeMask = async (mask: Mask, owner: Session, photo: Opened,
+                                   image: { w: number; h: number }, replyToken: number, expand = false) => {
+    try {
+      // Paint the busy state before rasterizing and waiting on the engine.
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      if (generativeRequest.current !== replyToken || session.current !== owner) return;
+      const maxEdge = lamaPreviewEdge(image, viewZ.current);
+      let raster = maskGrayBase64(mask, maxEdge, image.w, image.h);
+      // An outline can stop just inside a small object's high-contrast edge.
+      // Expand AI objects by 0.5% of the long edge so the model does not rebuild
+      // the object from its own leftover pixels. The retained raster, and thus
+      // Apply, uses this same expansion; ordinary brush spots are unchanged.
+      if (expand) raster = dilateGrayMask(raster, lamaObjectExpansion(maxEdge));
+      const reply = await track(commands.lamaRemove(nextJobId(), owner.imgid, photo.path, [], maxEdge, raster));
+      if (generativeRequest.current !== replyToken || session.current !== owner
+          || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
+      const decoded = decodeLamaRgb(reply);
+      setGenerativePreview({ path: photo.path, imgid: owner.imgid, ...decoded });
+      // retain the exact mask and edit generation the preview used, so Apply
+      // sends this mask rather than recomputing one from a changed selection
+      setGenerativeApply({ mask: raster, path: photo.path, imgid: owner.imgid, request: replyToken });
+    } catch (e) {
+      if (generativeRequest.current === replyToken && session.current === owner) {
+        const code = String(e);
+        setStatus(code.startsWith("not-answering:")
+          ? t("app.status.healNotAnswering", { dir: code.slice(14) })
+          : isLamaModelUnavailable(code)
+            ? t("app.status.healModelMissing")
+            : t("app.status.healError", { error: e }));
+      }
+    }
+  };
+  const runGenerativeBrush = async () => {
+    const owner = session.current, photo = currentRef.current, image = full.current;
+    if (!owner || !photo || !image || aiBusy || aiObjectArmed || !spotSelection.length) return;
+    const mask = spotsToMask(spotSelection.map((i) => spots[i]).filter((s): s is Spot => !!s));
+    if (!mask.shapes.length) return;
+    const token = beginGenerative();
+    if (token === null) return;
+    try {
+      await runGenerativeMask(mask, owner, photo, image, token.replyToken);
+    } finally {
+      endGenerative(token.run);
+    }
+  };
+  const runGenerativeObject = async (prompt: ObjectPrompt) => {
+    const owner = session.current, photo = currentRef.current, image = full.current;
+    if (!owner || !photo || !image || aiBusy || generativeActive.current) return;
+    const token = beginGenerative();
+    if (token === null) return;
+    try {
+      await runAi("mask-object-sam21-small", t("fields.heal.generative.finding"),
+        // Removal needs the whole object, not the inset used to keep an
+        // adjustment from spilling onto its background. Detection only adds
+        // an outline; Remove runs LaMa once for the accumulated selection.
+        () => outline(
+          (bd) => commands.aiObject(prompt.points ?? [], prompt.box ?? null, false, bd, false),
+          false, () => {},
+        ),
+        (paths) => {
+          if (generativeRequest.current !== token.replyToken || session.current !== owner
+              || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
+          const mask: Mask = { name: "", shapes: [{ type: "object", paths, feather: 0, mode: "add" }],
+                               invert: false, values: {} };
+          setAiObjectMasks((current) => [...current, mask]);
+        });
+    } finally {
+      endGenerative(token.run);
+    }
+  };
+  const runGenerativeObjects = async () => {
+    const owner = session.current, photo = currentRef.current, image = full.current;
+    const objects = aiObjectMasks;
+    if (!owner || !photo || !image || aiBusy || !aiObjectArmed || !objects.length) return;
+    const mask = aiObjectsToMask(objects);
+    if (!mask.shapes.length) return;
+    const token = beginGenerative();
+    if (token === null) return;
+    try {
+      await runGenerativeMask(mask, owner, photo, image, token.replyToken, true);
+    } finally {
+      endGenerative(token.run);
+    }
+  };
+  // Apply bakes the shown preview's removal into a new derivative beside the
+  // photo (<stem>-removed.jpg for a JPEG, <stem>-removed.dng otherwise), with
+  // the photo's complete edits kept unchanged; the source file is never
+  // modified. It runs as a merge job on the engine's export thread, so the
+  // activity line shows its progress and Stop cancels it before publication
+  // (merge_cancel). The mask is the one the preview retained, never a
+  // recomputed selection, and a photo, edit or mask change has already
+  // invalidated the retained mask and disabled the action
+  const runGenerativeApply = async () => {
+    const owner = session.current, photo = currentRef.current, retained = generativeApply;
+    if (!owner || !photo || !retained || aiBusy || generativeActive.current) return;
+    // the retained mask is the exact preview generation: a spot, selection
+    // or edit change has bumped the request counter even before the clearing
+    // effect runs, so the check here closes that race
+    if (generativeRequest.current !== retained.request) return;
+    if (retained.imgid !== owner.imgid || retained.path !== photo.path) return;
+    // Paint the busy state before waiting on the engine.
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    if (session.current !== owner || currentRef.current?.imgid !== owner.imgid
+        || currentRef.current?.path !== photo.path || generativeActive.current
+        || generativeRequest.current !== retained.request) return;
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    setGenerativeBusy(true);
+    setGenerativeApplying(true);
+    let published = false;
+    try {
+      const result = await runMerge(t("fields.heal.generative.apply"), 1,
+        (job) => commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request),
+        (r) => {
+          returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
+          if (!published && folderRef.current && !immichRef.current && parentDir(r.path) === folderRef.current)
+            void showFolder(folderRef.current, true);
+          // edited while the job ran: the derivative comes from the earlier
+          // edit, so it is labelled so and offered, never opened over a newer
+          // one; a photo no longer open is likewise never auto-opened
+          const stale = lamaApplyStale(r);
+          const auto = !stale && session.current === owner && currentRef.current?.imgid === owner.imgid
+            && currentRef.current?.path === photo.path;
+          return { text: t(stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
+                           { name: baseName(r.path) }),
+                   ok: true, action: generatedAction(r.path, r.image.imgid, auto) };
+        },
+        t("fields.heal.generative.applyFailed"),
+        (path) => {
+          // The engine publishes before import/inheritance. Refresh the open
+          // folder now so the created file is visible while those checks run;
+          // the final summary still controls whether it may be opened.
+          published = true;
+          if (folderRef.current && !immichRef.current && parentDir(path) === folderRef.current)
+            void showFolder(folderRef.current, true);
+        });
+      // the derivative is summarized by the job either way; a photo change
+      // during it has already reset the panel's generative state
+      if (result && session.current === owner && generativeRun.current === run) {
+        setGenerativePreview(null);
+        setGenerativeApply(null);
+        setAiObjectMasks([]);
+      }
+    } finally {
+      if (generativeRun.current === run) {
+        generativeActive.current = false;
+        setGenerativeBusy(false);
+        setGenerativeApplying(false);
+      }
+    }
+  };
+
   // the one-click selections: Subject, Background, which is the subject's
   // outline in a new mask, inverted, and everything but the subject added
   // to or taken from one (the engine's "background" kind), and People and
@@ -11006,12 +11242,31 @@ export default function App() {
             )}
             {healMode && current && !cropping && !preview && full.current && (
               <div className="mask-box" ref={maskBox}>
-                <SpotOverlay boxRef={maskBox} image={full.current} region={shownRegion} spots={spots} selected={spotSel} selection={spotSelection} tool={spotTool}
-                             show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
-                             picking={spotPick !== null} onPickPoint={(x, y) => void pickSpotPoint(x, y)}
-                             onSelect={setSpotSel} onCreate={(sp) => void createSpot(sp)}
-                             onChange={(next) => editSpots(next, "spot:drag")} />
-                {spotPick === "color" && <ObjectBox onPrompt={({ box, points }) => {
+                {generativePreview && generativePreview.imgid === current.imgid
+                  && generativePreview.path === current.path && (
+                  <canvas ref={generativeCanvasRef} className="mask-tint lama-remove-preview" aria-hidden="true" />
+                )}
+                {aiObjectArmed && aiObjectMasks.length > 0 && !generativePreview && (
+                  <div className="mask-box" style={{ inset: 0 }} data-generative-object-count={aiObjectMasks.length}>
+                    <MaskOverlay boxRef={maskBox} image={full.current} region={shownRegion}
+                                 mask={aiObjectMask} peek={null} ranges={null} final={null} awaitFinal={false}
+                                 shaping={false} tool={null} brush={brush} showOverlay adding={false}
+                                 newMask={false} subtract={false} selected={-1}
+                                 onSelect={() => {}} onChange={() => {}} onCreate={() => {}}
+                                 onPick={() => {}} onObject={() => {}} onPickArea={() => {}}
+                                 onHoverPick={null} color={null} overlayColor={maskOverlayRgb(overlayColor)} />
+                  </div>
+                )}
+                {!generativeBusy && (aiObjectArmed && spotPick === null ? (
+                  <ObjectBox onPrompt={(p) => void runGenerativeObject(p)} />
+                ) : (
+                  <SpotOverlay boxRef={maskBox} image={full.current} region={shownRegion} spots={spots} selected={spotSel} selection={spotSelection} tool={spotTool}
+                               show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
+                               picking={spotPick !== null} onPickPoint={(x, y) => void pickSpotPoint(x, y)}
+                               onSelect={setSpotSel} onCreate={(sp) => void createSpot(sp)}
+                               onChange={(next) => editSpots(next, "spot:drag")} />
+                ))}
+                {!generativeBusy && spotPick === "color" && <ObjectBox onPrompt={({ box, points }) => {
                   if (box && box[0] < box[2] && box[1] < box[3]) {
                     void pickSpotPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box);
                   } else {
@@ -11576,9 +11831,30 @@ export default function App() {
                         }} />
           )}
           {healMode && !cropping && (
-            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current}
+            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current || generativeBusy}
                        fill={spotFill} picking={spotPick} onFill={editFill} onPick={setSpotPick}
                        layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
+                       onGenerativeRemove={() => void runGenerativeBrush()}
+                       onGenerativeObjects={() => void runGenerativeObjects()}
+                       generativeBusy={generativeBusy} generativePreview={!!generativePreview}
+                       modelInstalled={lamaModelInstalled}
+                       aiObjectArmed={aiObjectArmed} aiObjectCount={aiObjectMasks.length} aiBusy={aiBusy}
+                       onAiObjectToggle={() => {
+                         generativeRequest.current++;
+                         if (aiObjectArmed) setAiObjectMasks([]);
+                         setAiObjectArmed(!aiObjectArmed);
+                         setGenerativePreview(null);
+                         setGenerativeApply(null);
+                       }}
+                       onDismissGenerative={() => {
+                         generativeRequest.current++;
+                         setGenerativePreview(null);
+                         setGenerativeApply(null);
+                       }}
+                       onOpenModelPreferences={() => { setPrefsCard("ai-models/lama"); setPrefsOpen("general"); }}
+                       onApply={() => void runGenerativeApply()}
+                       canApply={!!generativeApply && !!generativePreview}
+                       generativeApplying={generativeApplying}
                        onActiveLayer={(k) => { setActiveLayer(k); if (selectedLayer !== null && selectedLayer !== k) setSpotSel(null); }}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
@@ -11588,7 +11864,7 @@ export default function App() {
                        rangePreviewPinned={spotRangePinned} onRangePreviewToggle={toggleSpotRange} onRangeHover={hoverSpotRange}
                        onShowOverlay={setShowSpotOverlay} onDeselect={() => setSpotSel(null)}
                        renderSlider={(c, v, onChange) => (
-                         <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={!current}
+                         <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={!current || generativeBusy}
                                  values={values} onChange={onChange} />
                        )}
                        onTool={setSpotTool}

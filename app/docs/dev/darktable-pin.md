@@ -183,6 +183,30 @@ To undo, check out the old commit in `darktable/` and commit that.
 
 Commit each repair separately, with its reason in the message.
 
+### Immage-owned LaMa wrapper
+
+`engine/ort_lama.c` duplicates the pinned AI backend's ONNX Runtime discovery
+because darktable does not expose the session memory options this preview
+needs. It accepts ORT API 18 or newer, honors `plugins/ai/ort_library_path` and
+`DT_ORT_LIBRARY`, lazy-loads the same library instance on Linux, and uses the
+bundled link on Apple and Windows. When a pin move changes ORT headers,
+versions, library names or discovery in `src/ai/backend_onnx.c` and
+`src/ai/CMakeLists.txt`, repair both copies and `engine/CMakeLists.txt`; do not
+patch the upstream backend solely for LaMa. Keep `DisableMemPattern` and
+`DisableCpuMemArena` before `CreateSession`, and keep diagnostics on stderr so
+they cannot corrupt the stdout protocol.
+
+The LaMa export path also evicts an ephemeral snapshot's `DT_MIPMAP_FULL` and
+`DT_MIPMAP_F` float buffers after its reader is released and before snapshot
+removal. Ordinary image removal clears only 8-bit mip levels, so omitting this
+Immage-side eviction retains a float mip per request. If a pin move changes
+mipmap or snapshot ownership, revalidate this ordering rather than moving the
+workaround into the darktable patch. The diagnostics-only
+`[engine] lama snapshot float cache evicted` and
+`[engine] lama idle sentinel queued` stderr markers let the memory and shutdown
+drivers prove those paths ran; they are not rendering changes or protocol
+replies.
+
 ### Copied code
 
 `engine/upright.c` and `engine/hdrmerge.c` copy darktable code at a revision
