@@ -616,6 +616,7 @@ gboolean masks_colorzones_pick(dt_iop_module_t *target, const float area[4], Jso
 gboolean masks_colorbalance_lgg_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_colorchecker_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_satcurvergb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
+gboolean masks_satcurvergb_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err);
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err);
 gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);

@@ -67,9 +67,10 @@ or scroll to. A share that stops responding may leave placeholders until you
 reopen the folder or scroll to a photo again. Editing takes priority over
 background folder reads and thumbnails.
 
-Imported folders join the list automatically. Immage remembers the folder and
-last photo between launches. If the last folder is unavailable, it opens a
-recent folder instead. The grid remains usable if the last photo is missing.
+Imported folders join the list automatically. Immage remembers the folder,
+scroll position, and last photo between launches, even if you exited from a
+search. If the last folder is unavailable, it opens a recent folder instead.
+The grid remains usable if the last photo is missing.
 
 ![The Folders card with one folder added and Include subfolders off](images/library-folders.png)
 <!-- screenshot: Library panel, Folders card open, Include subfolders off, one folder added -->

@@ -63,7 +63,8 @@ filters. See [Library](library.md).
 - Use the **Navigator** buttons to change zoom (the Navigator shows while you
   edit a photo, not in the Library grid): **Fit**, **Fill**, **1:2**
   (50%), **1:1** (100%) and **2:1** (200%). Use **2:1** to inspect noise
-  and fine detail.
+  and fine detail. In a narrow panel or with long translated labels, the zoom
+  controls move to another row instead of clipping.
 - For other zoom levels, use the split button after **2:1**. Click its arrow
   to pick 75%, 150%, 300% or 400%. The button then shows that level, so the
   next time you can click it to zoom straight there. Immage remembers your

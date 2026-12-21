@@ -5,7 +5,7 @@
 // which are outside the app-only boundary, so they are never clicked.
 import assert from 'node:assert/strict';
 import os from 'node:os';
-import { click, reveal } from '../support/controls.mjs';
+import { click, reveal, assertSegmented } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -24,16 +24,17 @@ async function openDialog(t) {
   await click(t, '[data-menu-item="support-bundle"]');
   await until(() => isOpen(t), 'the Support Bundle dialog opens');
   // Collecting... until the engine's preview arrives
-  await until(() => t.driver.observe(() => document.querySelectorAll('.sb-tab').length > 0 && !!document.querySelector('.sb-line')), 'bundle preview shown', 60000);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.sb-tabs button').length > 0 && !!document.querySelector('.sb-line')), 'bundle preview shown', 60000);
+  await assertSegmented(t, '.sb-tabs', 'tablist');
 }
 
-const tabNames = t => t.driver.observe(() => [...document.querySelectorAll('.sb-tab')].map(b => b.textContent.replace(/ \(\d+ left out\)$/, '')));
-const activeTab = t => t.driver.observe(() => document.querySelector('.sb-tab.on')?.textContent.replace(/ \(\d+ left out\)$/, ''));
+const tabNames = t => t.driver.observe(() => [...document.querySelectorAll('.sb-tabs button')].map(b => b.textContent.replace(/ \(\d+ left out\)$/, '')));
+const activeTab = t => t.driver.observe(() => document.querySelector('.sb-tabs button.active')?.textContent.replace(/ \(\d+ left out\)$/, ''));
 async function selectTab(t, name) {
   const names = await tabNames(t);
   const k = names.indexOf(name);
   assert(k >= 0, `tab ${name} exists in ${JSON.stringify(names)}`);
-  await click(t, `.sb-tabs .sb-tab:nth-child(${k + 1})`);
+  await click(t, `.sb-tabs button:nth-child(${k + 1})`);
   await until(async () => await activeTab(t) === name, `tab ${name} active`);
   await until(() => t.driver.observe(() => !!document.querySelector('.sb-line')), `${name} lines rendered`);
 }
@@ -150,12 +151,12 @@ export async function supportBundle(t) {
   await until(async () => (await lineAt(i0))?.gone, `line ${i0} marked removed`);
   const struck = await lineAt(i0);
   assert(/line-through/.test(struck.decoration), `a removed line is struck through: ${struck.decoration}`);
-  await until(async () => /\(1 left out\)/.test(await t.driver.observe(() => document.querySelector('.sb-tab.on').textContent)), 'the tab shows 1 left out');
+  await until(async () => /\(1 left out\)/.test(await t.driver.observe(() => document.querySelector('.sb-tabs button.active').textContent)), 'the tab shows 1 left out');
   assert(/Save \(1 left out\)/.test(await t.driver.observe(() => document.querySelector('.modal-foot .btn.primary')?.textContent ?? '')), 'Save shows the removed count');
   await t.evidence('support-bundle-line-removed');
   await clickLine(i0);
   await until(async () => !(await lineAt(i0))?.gone, `line ${i0} restored`);
-  assert(!/left out/.test(await t.driver.observe(() => document.querySelector('.sb-tab.on').textContent)), 'no count once restored');
+  assert(!/left out/.test(await t.driver.observe(() => document.querySelector('.sb-tabs button.active').textContent)), 'no count once restored');
 
   // 5. shift-click a second line removes the range between
   await clickLine(i0);
@@ -167,7 +168,7 @@ export async function supportBundle(t) {
   const inside = (await rendered(t)).filter(l => l.i >= i0 && l.i <= j);
   assert.equal(inside.length, j - i0 + 1, 'every line in the range is rendered');
   assert((await rendered(t)).filter(l => l.gone).length >= j - i0 + 1, 'the range is struck through');
-  await until(async () => new RegExp(`\\(${j - i0 + 1} left out\\)`).test(await t.driver.observe(() => document.querySelector('.sb-tab.on').textContent)), 'the tab counts the range');
+  await until(async () => new RegExp(`\\(${j - i0 + 1} left out\\)`).test(await t.driver.observe(() => document.querySelector('.sb-tabs button.active').textContent)), 'the tab counts the range');
   t.measure({ name: 'bundle-lines', range: [i0, j], removed: j - i0 + 1 });
   await t.evidence('support-bundle-range-removed');
 

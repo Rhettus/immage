@@ -1981,6 +1981,18 @@ out so cleanup finishes after an abort. Driver identity loss or resource pressur
 therefore cannot leave an active case in an ordinary wait after its driver exits;
 an already executing WebDriver request remains bounded by its own timeout.
 
+`verify/gui/specs/segmented-fit.mjs` registers one solo case per shipped
+language. Each case chooses the language through Preferences, relaunches the
+isolated app, and exercises every selector converted to the shared segmented
+row, plus the Navigator zoom row's responsive wrapping. `verify/gui/specs/zoom.mjs`
+also sweeps the Navigator from 220–560 px with docked and pinned panels, uses
+the same text-level fit assertions and checks that the pin stays at the
+panel's right edge after the zoom ratios. `verify/gui/support/segmented-fit.mjs` checks the computed tray and
+active pill, catalog labels, text rectangles, scrolling overflow, button/text overlap,
+container containment and wrapping; a multi-line option is valid only when it
+occupies the full tray width. `verify/gui/support/disk.mjs` records read-only
+space counters alongside the runner's independent memory admission policy.
+
 The 0.52.0 coverage integration adds visible-app cases for the Edit In program
 overhaul, the Library Index, Find over the index, Statistics, the Import backup
 toggle and the shared UI interaction commits. The cases live in

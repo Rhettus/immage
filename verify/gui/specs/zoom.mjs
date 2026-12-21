@@ -7,6 +7,7 @@ import { until, pause } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
 import { settledPhoto, startup } from './smoke.mjs';
 import { preference } from './find.mjs';
+import { observeSegmentedFit, validateFit } from '../support/segmented-fit.mjs';
 
 // the viewer, its sharp layer and the 100% copy under it (App.tsx, onCopy)
 function viewState() {
@@ -241,7 +242,7 @@ export async function zoomBelowFit(t) {
 
 // the Navigator's title row at one left panel width: the title, the zoom
 // buttons, the split button and the pin each inside the card, none over
-// another, and the buttons on one line
+// another; whole controls may wrap, but their text may not clip or overlap
 function navRow() {
   const nav = document.querySelector('.navigator'), head = nav?.querySelector('.nav-head');
   if (!head || !nav.getClientRects().length) return null;
@@ -271,8 +272,14 @@ function rowProblems(row) {
     if (x > 0.5 && y > 0.5) out.push(`${a.name} overlaps ${b.name}`);
   }
   if (row.title.natural > row.title.box + 0.5) out.push(`the title is cut to ${row.title.box.toFixed(1)} of ${row.title.natural.toFixed(1)} px`);
-  const zooms = row.parts.filter(p => !['title', 'pin'].includes(p.name));
-  if (new Set(zooms.map(p => Math.round(p.top))).size > 1) out.push('the zoom buttons wrap onto two lines');
+  const pin = row.parts.find(p => p.name === 'pin');
+  if (pin) {
+    if (Math.abs(pin.right - row.inner.right) > 2)
+      out.push(`pin is not at the panel's right edge (${pin.right.toFixed(1)} of ${row.inner.right.toFixed(1)})`);
+    const shared = row.parts.filter(p => !['title', 'pin'].includes(p.name) && Math.abs(p.top - pin.top) <= 2);
+    if (shared.length && pin.left < Math.max(...shared.map(p => p.right)) - 2)
+      out.push('pin sits before the zoom ratios on their row');
+  }
   return out;
 }
 
@@ -284,7 +291,7 @@ async function sweepNavRow(t, label) {
   const splitter = '.left-slot + .splitter.x';
   const start = (await t.driver.observe(navRow)).width;
   const problems = [];
-  for (const target of [220, 240, 260, 280, 300, 340, 400, 560]) {
+  for (const target of [220, 240, 260, 280, 300, 340, 400, 440, 480, 560]) {
     // a drag can land a few pixels off: correct it, then judge the row at
     // the width it reached
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -298,8 +305,15 @@ async function sweepNavRow(t, label) {
     assert(Math.abs(reached - target) <= 12, `the left panel reaches about ${target} px (at ${reached})`);
     const settled = await t.driver.observe(navRow);
     const found = rowProblems(settled);
+    try {
+      const fit = await t.driver.observe(observeSegmentedFit, '.nav-zooms', '.navigator');
+      validateFit(fit, null, 'group', `Navigator zoom at ${reached}px (${label})`);
+    } catch (error) {
+      found.push(error.message);
+    }
     t.measure({ name: 'navigator-row', label, width: settled.width, title: settled.title, problems: found, parts: settled.parts.map(p => [p.name, Math.round(p.left), Math.round(p.right), Math.round(p.top)]) });
-    if (found.length) { problems.push(`${target} px: ${found.join('; ')}`); await t.evidence(`navigator-row-${label}-${target}`); }
+    if (found.length) problems.push(`${target} px: ${found.join('; ')}`);
+    await t.evidence(`navigator-row-${label}-${target}`);
   }
   await t.evidence(`navigator-row-${label}-wide`);
   const h = await reveal(t, splitter);

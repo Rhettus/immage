@@ -31,10 +31,11 @@ export function CurveMarkView({ mark: { x, y }, W, H }: { mark: CurveMark; W: nu
   );
 }
 
-export function PointCurve({ points, disabled, histogram, channel = null, draw = monotone, mark = null, pickedRange = null,
+export function PointCurve({ points, disabled, histogram, histogramBins = null, channel = null, draw = monotone, mark = null, pickedRange = null,
                              areaEdit = null, guide = "identity", label, edit = "pinned", minNodes = 2, keepEnds = false, gap = GAP,
                              onChange }: {
   points: Point[]; disabled: boolean; histogram: Histogram | null;
+  histogramBins?: number[] | null;                // raw module histogram bins, log1p-compressed
   mark?: CurveMark | null;                        // the photo under the pointer, on the curve
   pickedRange?: [number, number, number] | null;  // sampled [mean, min, max] on x (0..1)
   areaEdit?: CurveAreaEdit | null;                // edit-by-area brush (colorzones.c)
@@ -53,7 +54,14 @@ export function PointCurve({ points, disabled, histogram, channel = null, draw =
   minNodes?: number; keepEnds?: boolean; gap?: number;
   onChange: (p: Point[]) => void;
 }) {
-  const hist = histogramPath(histogram, W, H, channel);
+  const hist = histogramBins && histogramBins.length >= 2
+    ? (() => {
+        const logs = histogramBins.map((b) => Math.log1p(Math.max(0, b)));
+        const peak = Math.max(...logs, 1e-6);
+        const pts = logs.map((v, i) => `L${((i / (logs.length - 1)) * W).toFixed(1)},${(H * (1 - v / peak)).toFixed(1)}`);
+        return `M0,${H} ${pts.join(" ")} L${W},${H} Z`;
+      })()
+    : histogramPath(histogram, W, H, channel);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<number | null>(null);
   const areaDrag = useRef(false);

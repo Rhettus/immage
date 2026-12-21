@@ -146,8 +146,11 @@ import { libraryIndex } from './specs/library-index.mjs';
 import { localSearchIndex } from './specs/local-search.mjs';
 import { segmentedAria, focusRings, hitTargets, keyboardReadout, curveKeyboard,
   modalFocusTrap, tooltipEscape, thumbnailBackgrounds, presetErrorCopy, jobNotices } from './specs/ui-interactions.mjs';
+import { segmentedFitDe, segmentedFitEn, segmentedFitEs, segmentedFitFr, segmentedFitIt, segmentedFitJa, segmentedFitPt } from './specs/segmented-fit.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, 'editing-presets': editingPresets, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+  'segmented-fit-de': segmentedFitDe, 'segmented-fit-en': segmentedFitEn, 'segmented-fit-es': segmentedFitEs,
+  'segmented-fit-fr': segmentedFitFr, 'segmented-fit-it': segmentedFitIt, 'segmented-fit-ja': segmentedFitJa, 'segmented-fit-pt': segmentedFitPt,
   'batch-denoise': batchDenoise,
   'edit-in-choice': editInChoice,
   'edit-in-refresh': editInRefresh,

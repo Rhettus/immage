@@ -46,6 +46,7 @@ export function Navigator({ thumb, zoom, placement: p, disabled, tools, onZoom, 
             inline
             role="group"
             size="small"
+            wrap
             className="nav-zooms"
             value={zoom}
             onChange={(v) => onZoom(v as Zoom)}

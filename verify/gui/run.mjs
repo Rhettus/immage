@@ -13,6 +13,7 @@ import { AppDriver, until, pause } from './support/webdriver.mjs';
 import { resolveCases, suites, cases } from './suites.mjs';
 import { pathFree, visiblePath } from './support/privacy.mjs';
 import { availableMemory } from './support/memory.mjs';
+import { diskSnapshot } from './support/disk.mjs';
 import { Journal } from './support/journal.mjs';
 import { parseProcessStat, sampleProcesses } from './support/process-memory.mjs';
 import { implementationFor } from './registry.mjs';
@@ -183,6 +184,11 @@ async function memoryPreflight(stage) {
   journal.checkpoint(report);
   if (!snapshot.allowed) throw Error(`GUI launch blocked by memory preflight: ${snapshot.reasons.join('; ')}. No app was launched; do not stop unrelated processes automatically.`);
 }
+async function diskPreflight(stage) {
+  const snapshot = await diskSnapshot('/');
+  (report.diskPreflight ??= []).push({ stage, ...snapshot });
+  journal.checkpoint(report);
+}
 async function executable(path) {
   const full = await realpath(resolve(root, path));
   await access(full, constants.X_OK);
@@ -192,10 +198,13 @@ async function executable(path) {
 async function finishReport() {
   if (monitor) clearInterval(monitor);
   failRunningCase(report, runAbort.error ?? Error(report.errors.at(-1) ?? 'GUI run ended before the active case finished.'), journal);
+  report.diskFinal = await diskSnapshot('/');
   report.finished = new Date().toISOString();
   journal.checkpoint(report);
   const md = [`# GUI verification: ${report.status}`, '', `Run: ${id}`, '',
-    `Checkout: ${report.commit}${report.dirty ? ' (dirty)' : ''}`, '', report.coverage, '',
+    `Checkout: ${report.commit}${report.dirty ? ' (dirty)' : ''}`,
+    `Disk available at finish: ${report.diskFinal.availableBytes} bytes on ${report.diskFinal.path}`, '',
+    report.coverage, '',
     ...report.cases.flatMap(c => [
       `- ${c.name}: ${c.status}${c.error ? ` — ${c.error}` : ''}`,
       ...c.subchecks.filter(check => check.status === 'failure').map(check => `  - failed subcheck ${check.name}: expected ${check.expected ?? 'pass'}; observed ${check.observed ?? 'failure'}`),
@@ -209,6 +218,7 @@ try {
   if (gitError) throw Error(`Git metadata is unavailable: ${gitError.message}`);
   if (process.platform !== 'linux') throw Error('This initial runner supports Linux only.');
   await memoryPreflight('before-setup');
+  await diskPreflight('before-setup');
   if (!process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) throw Error('A visible desktop is required.');
   const config = JSON.parse(await readFile(resolve(root, configFile), 'utf8'));
   const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision', 'negativeRoll'];
@@ -669,7 +679,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
       || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
-      || selectedCases.includes('auto-cull-leave')) {
+      || selectedCases.includes('auto-cull-leave') || selectedCases.some(name => /^segmented-fit-(de|en|es|fr|it|ja|pt)$/.test(name))) {
     const { SHARP, WIDE, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     const sharp = selectedCases.includes('auto-cull') ? [...SHARP, ...WIDE] : SHARP;
@@ -1098,6 +1108,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) =>
     /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k) || (k === 'HOME' && isolatedHome))) };
   await memoryPreflight('before-launch');
+  await diskPreflight('before-launch');
   const { open } = await import('node:fs/promises'); logHandle = await open(join(out, 'driver-app.log'), 'w');
   processDriver = spawn(tauriDriver, ['--port', String(port), '--native-port', String(nativePort), '--native-driver', nativeDriver],
     { cwd: root, env, detached: true, stdio: ['ignore', logHandle.fd, logHandle.fd] });
@@ -1212,6 +1223,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');
+        await diskPreflight('before-restart-launch');
         await driver.open(binary, restoreLibrary ? undefined : copiedFixture);
         await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
         await until(async () => {

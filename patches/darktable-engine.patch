@@ -2585,7 +2585,7 @@ index a932d590ba..5dc8b24cc4 100644
    {
      dt_iop_gui_enter_critical_section(self);
      mask_display = g->mask_display;
-@@ -1379,6 +1380,61 @@ static void build_gamut_lut(dt_iop_satcurve_data_t *d,
+@@ -1379,6 +1380,113 @@ static void build_gamut_lut(dt_iop_satcurve_data_t *d,
    }
  }
  
@@ -2599,6 +2599,13 @@ index a932d590ba..5dc8b24cc4 100644
 +                                 const float min_rgb[4],
 +                                 const float max_rgb[4],
 +                                 float out_s[3]);
++gboolean immage_satcurvergb_histogram(const dt_iop_module_t *self,
++                                      const dt_dev_pixelpipe_iop_t *piece,
++                                      const dt_iop_order_iccprofile_info_t *work_profile,
++                                      const float *const restrict in,
++                                      const dt_iop_roi_t *roi,
++                                      int *bins,
++                                      size_t nbins);
 +#pragma GCC visibility pop
 +
 +void immage_satcurvergb_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display)
@@ -2641,6 +2648,51 @@ index a932d590ba..5dc8b24cc4 100644
 +  out_s[0] = pixel_s_in_norm(formula, mean_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
 +  out_s[1] = pixel_s_in_norm(formula, min_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
 +  out_s[2] = pixel_s_in_norm(formula, max_rgb, inputmatrix_trans, gamut_lut, L_white, NULL);
++  return TRUE;
++}
++
++gboolean immage_satcurvergb_histogram(const dt_iop_module_t *self,
++                                      const dt_dev_pixelpipe_iop_t *piece,
++                                      const dt_iop_order_iccprofile_info_t *work_profile,
++                                      const float *const restrict in,
++                                      const dt_iop_roi_t *roi,
++                                      int *bins,
++                                      size_t nbins)
++{
++  if(!self || !work_profile || !in || !roi || !bins || nbins < 2 || roi->width <= 0 || roi->height <= 0)
++    return FALSE;
++
++  const dt_iop_satcurve_formula_t formula = ((const dt_iop_satcurve_params_t *)self->params)->formula;
++  dt_colormatrix_t inputmatrix = {{0.0f}};
++  dt_colormatrix_t inputmatrix_trans;
++  dt_colormatrix_mul(inputmatrix, XYZ_D50_to_D65_CAT16, work_profile->matrix_in);
++  dt_colormatrix_transpose(inputmatrix_trans, inputmatrix);
++
++  float temp_lut[LUT_ELEM];
++  const float *gamut_lut = NULL;
++  if(piece && piece->data)
++  {
++    const dt_iop_satcurve_data_t *d = piece->data;
++    if(d->lut_inited && d->gamut_lut && d->formula == formula && d->work_profile == work_profile)
++      gamut_lut = d->gamut_lut;
++  }
++  if(!gamut_lut)
++  {
++    dt_iop_satcurve_data_t tmp = { .formula = formula, .gamut_lut = temp_lut };
++    build_gamut_lut(&tmp, work_profile);
++    gamut_lut = temp_lut;
++  }
++
++  memset(bins, 0, nbins * sizeof(int));
++  const size_t npixels = (size_t)roi->width * (size_t)roi->height;
++  const float L_white = Y_to_dt_UCS_L_star(1.f);
++  const int max_bin = (int)nbins - 1;
++  for(size_t k = 0; k < npixels; k++)
++  {
++    const float s_in_norm = pixel_s_in_norm(formula, in + 4 * k, inputmatrix_trans, gamut_lut, L_white, NULL);
++    const int bin = CLAMP((int)(s_in_norm * max_bin), 0, max_bin);
++    bins[bin]++;
++  }
 +  return TRUE;
 +}
 +

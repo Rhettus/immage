@@ -86,10 +86,10 @@ export async function spacePanTools(t) {
 const selected = () => !!document.querySelector('svg.spot-svg .spot-sel');
 async function showMode(t, label) {
   await textButton(t, '.heal-show', label);
-  await until(() => t.driver.observe((l) => [...document.querySelectorAll('.heal-show button')].some(b => b.textContent.trim() === l && b.classList.contains('on')), label), `Show spots ${label}`);
+  await until(() => t.driver.observe((l) => [...document.querySelectorAll('.heal-show button')].some(b => b.textContent.trim() === l && b.getAttribute('aria-checked') === 'true'), label), `Show spots ${label}`);
 }
 async function showing(t, mode) {
-  await until(() => t.driver.observe((m) => [...document.querySelectorAll('.heal-show button.on')].map(b => b.textContent.trim()).join() === m, mode), `Show spots is ${mode}`);
+  await until(() => t.driver.observe((m) => [...document.querySelectorAll('.heal-show button[aria-checked="true"]')].map(b => b.textContent.trim()).join() === m, mode), `Show spots is ${mode}`);
 }
 
 export async function healShowSpots(t) {

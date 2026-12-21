@@ -6,7 +6,7 @@
 // settings, and the Before view takes both away. Selectors and labels come from fields.heal.* in en.json;
 // the case runs in English, which the isolated profile defaults to.
 import assert from 'node:assert/strict';
-import { click, inspect, openTool, reveal } from '../support/controls.mjs';
+import { click, inspect, openTool, reveal, assertSegmented } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
@@ -17,7 +17,8 @@ const spotCount = () => {
   const m = /\((\d+)\)/.exec(document.querySelector('.heal-actions button:nth-child(2)')?.textContent ?? '');
   return m ? +m[1] : 0;
 };
-const on = (sel, label) => [...document.querySelectorAll(`${sel} button`)].some(b => b.textContent.trim() === label && b.classList.contains('on'));
+const on = (sel, label) => [...document.querySelectorAll(`${sel} button`)].some(b => b.textContent.trim() === label
+  && (b.getAttribute('aria-checked') === 'true' || b.getAttribute('aria-pressed') === 'true'));
 const layerRows = () => [...document.querySelectorAll('.heal-layer > button[role="radio"]')]
   .map(b => ({ name: b.querySelector('.heal-layer-name')?.textContent.trim(), on: b.getAttribute('aria-checked') === 'true' }));
 const hasText = (sel, label) => [...document.querySelectorAll(sel)].some(e => e.textContent.trim() === label);
@@ -52,6 +53,7 @@ export async function healFill(t) {
   await textButton(t, '.crop-buttons', 'Done');
   await changed(t, uncropped, 'the offset crop changes the frame');
   await openTool(t, 'heal');
+  await assertSegmented(t, '.heal-mode.segmented');
   if (await t.driver.observe(spotCount)) { await click(t, CLEAR); await until(async () => !await t.driver.observe(spotCount), 'spots cleared'); }
   const start = (await settledPhoto(t)).hash;
   const canvas = await overlay(t);

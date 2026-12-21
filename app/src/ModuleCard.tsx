@@ -692,7 +692,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, readSatHistogram, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -760,6 +760,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   colorBalanceRevision?: number;
   readColorzonesMask?: (mode: number) => Promise<ArrayBuffer | null>;
   readSatcurvergbMask?: () => Promise<ArrayBuffer | null>;
+  readSatHistogram?: () => Promise<number[] | null>;
   // band: 0 coarse, 1 medium, 2 fine details, 3 the base detail level's low pass
   readContrastMask?: (band: number) => Promise<ArrayBuffer | null>;
   onColorcheckerPick?: (apply: (lab: [number, number, number] | null) => void) => void;
@@ -870,6 +871,15 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   const [pickedHue, setPickedHue] = useState<{ photo: typeof photo; range: [number, number, number] } | null>(null);
   const [pickedCurve, setPickedCurve] = useState<(PickedCurveSample & { photo: typeof photo }) | null>(null);
   const [pickedSat, setPickedSat] = useState<(PickedSatSample & { photo: typeof photo }) | null>(null);
+  const [satHistogram, setSatHistogram] = useState<{ photo: typeof photo; bins: number[] } | null>(null);
+  useEffect(() => {
+    if (!readSatHistogram || !open) return;
+    let live = true;
+    readSatHistogram().then((bins) => {
+      if (live && Array.isArray(bins) && bins.length >= 2) setSatHistogram({ photo, bins });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [readSatHistogram, open, photo, toneequalRevision, state.params.formula]);
   const colorbalance = useColorBalanceTools({ state, photo, open, onFields, onPick: onColorbalancePick });
   // contrastntexture.c show_details_callback: one band's preview at a time,
   // never a saved parameter. it ends with the card's close (gui_focus), the
@@ -1020,6 +1030,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                 disabled={fixed && !state.enabled}
                 picked={layout.op === "colorzones" && state.enabled && pickedCurve?.photo === photo ? pickedCurve : null}
                 pickedSat={layout.op === "satcurvergb" && state.enabled && pickedSat?.photo === photo ? pickedSat : null}
+                satHistogram={layout.op === "satcurvergb" && satHistogram && satHistogram.photo === photo ? satHistogram.bins : null}
                 onPick={layout.op === "colorzones" && onColorzonesPick
                   ? () => { setPickedCurve(null); onColorzonesPick((res) => setPickedCurve(res ? { photo, ...res } : null)); }
                   : layout.op === "satcurvergb" && onSatcurvergbPick
@@ -1270,6 +1281,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                             min: 0,
                             max: 0.5,
                             step: 0.001,
+                            typed: { factor: 100 },
                             format: (v: number) => `${(v * 100).toFixed(1)}%`,
                             note: tr("darktable.center.of.the.saturation.range.protected.from.the.guided.filter.cbe29fa1a4"),
                           }}
@@ -1287,6 +1299,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                             min: 0,
                             max: Math.min(0.5, Math.max(0.3, width)),
                             step: 0.001,
+                            typed: { factor: 100 },
                             format: (v: number) => `${(v * 100).toFixed(0)}%`,
                             note: tr("darktable.width.of.the.smooth.transition.around.the.protected.center.wider..dac1fadd0a"),
                           }}

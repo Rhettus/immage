@@ -7,11 +7,12 @@
 // two (open, below) where it starts to rise; a channel's polarity turns
 // that round. the pickers show what the photo holds under the pointer as a
 // band on the slider, or set the markers to a box dragged on it
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { channelActive, defaultBoost, neutralChannel, type BlendifChannel, type ChannelRange,
          type ParametricRange, type Rgb } from "./masks";
 import type { Control } from "./manifest";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export type Picked = Partial<Record<BlendifChannel, { min: number; mean: number; max: number }>>;
 
@@ -98,6 +99,7 @@ export function ParametricEditor({ range, picked, showing, setting, disabled, re
   onTab: (channel: BlendifChannel | null) => void;   // the channel shown, for the overlay's color; null when gone
   pickers?: boolean;                           // the two pickers are offered (a panel without them leaves them out)
 }) {
+  const id = useId();
   const [tab, setTab] = useState<BlendifChannel>("g");
   useEffect(() => { onTab(tab); }, [tab]);
   useEffect(() => () => onTab(null), []);
@@ -169,13 +171,23 @@ export function ParametricEditor({ range, picked, showing, setting, disabled, re
   return (
     <div className="parametric">
       <div className="pm-head">
-        <div className="pm-tabs">
-          {CHANNELS.map((c) => (
-            <button key={c.id} title={t("fields.parametric.slidersFor", { channel: t(`fields.parametric.channel.${c.id}`) })}
-                    className={`${c.id === tab ? "on" : ""}${channelActive(range.channels[c.id]) ? " changed" : ""}`}
-                    onClick={() => { setTab(c.id); if (setting) onSet(c.id); }}>{t(`fields.parametric.channel.${c.id}`)}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          role="tablist"
+          size="small"
+          wrap
+          className="pm-tabs"
+          label={t("fields.scope.channels")}
+          value={tab}
+          onChange={(c) => { setTab(c); if (setting) onSet(c); }}
+          options={CHANNELS.map((c) => ({
+            value: c.id,
+            id: `parametric-${id}-${c.id}-tab`,
+            ariaControls: `parametric-${id}-${c.id}-panel`,
+            label: t(`fields.parametric.channel.${c.id}`),
+            title: t("fields.parametric.slidersFor", { channel: t(`fields.parametric.channel.${c.id}`) }),
+            className: channelActive(range.channels[c.id]) ? "changed" : undefined,
+          }))}
+        />
         {pickers && (
           <>
             <button className={`pm-tool${showing ? " on" : ""}`} disabled={disabled}
@@ -187,61 +199,63 @@ export function ParametricEditor({ range, picked, showing, setting, disabled, re
           </>
         )}
       </div>
-      <div className="pm-row">
-        <button className="pm-polarity" disabled={disabled}
-                title={t("fields.parametric.polarity")}
-                onClick={() => set(tab, { ...cur, invert: !cur.invert })}>{cur.invert ? "−" : "+"}</button>
-        <div className="pm-slider">
-          <div className="pm-values top">{label(0)}{label(2)}</div>
-          <svg ref={box} height={HEIGHT} tabIndex={0}
-               onPointerDown={grab}
-               onPointerMove={(e) => {
-                 if (dragging.current < 0) return;
-                 set(tab, { ...cur, p: move(cur.p, dragging.current, valueAt(e)) });
-               }}
-               onPointerUp={() => { dragging.current = -1; }}
-               onDoubleClick={() => !disabled && set(tab, neutralChannel(tab))}
-               onWheel={(e) => { if (!disabled) { e.preventDefault(); nudge(e.deltaY < 0 ? 1 : -1); } }}
-               onKeyDown={(e) => {
-                 if (disabled) return;
-                 const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
-                 if (d) { e.preventDefault(); nudge(d * (e.shiftKey ? 10 : 1)); }
-               }}>
-            <defs>
-              <linearGradient id={`pm-${tab}`} x1="0" x2="1" y1="0" y2="0">
-                {ch.stops.map(([at, v]) => <stop key={at} offset={at} stopColor={css(v)} />)}
-              </linearGradient>
-            </defs>
-            <rect className="pm-track" x={PAD} y={TRACK_TOP} width={span} height={TRACK_H} rx={2}
-                  fill={`url(#pm-${tab})`} />
-            {/* the picker's band, least to most, and a line at the mean */}
-            {showing && pick && (() => {
-              const a = toSlider(pick.min), b = toSlider(pick.max), m = toSlider(pick.mean);
-              return (
-                <g>
-                  {a <= b ? band(a, b) : <>{band(0, b)}{band(a, 1)}</>}
-                  <line className="pm-mean" x1={xOf(m)} x2={xOf(m)} y1={TRACK_TOP} y2={TRACK_TOP + TRACK_H} />
-                </g>
-              );
-            })()}
-            {[0, 1, 2, 3].map(tri)}
-          </svg>
-          <div className="pm-values">{label(1)}{label(3)}
-            {showing && pick && <span className="pm-picked">({print(tab, toSlider(pick.mean), cur.boost)})</span>}</div>
+      <div id={`parametric-${id}-${tab}-panel`} role="tabpanel" aria-labelledby={`parametric-${id}-${tab}-tab`}>
+        <div className="pm-row">
+          <button className="pm-polarity" disabled={disabled}
+                  title={t("fields.parametric.polarity")}
+                  onClick={() => set(tab, { ...cur, invert: !cur.invert })}>{cur.invert ? "−" : "+"}</button>
+          <div className="pm-slider">
+            <div className="pm-values top">{label(0)}{label(2)}</div>
+            <svg ref={box} height={HEIGHT} tabIndex={0}
+                 onPointerDown={grab}
+                 onPointerMove={(e) => {
+                   if (dragging.current < 0) return;
+                   set(tab, { ...cur, p: move(cur.p, dragging.current, valueAt(e)) });
+                 }}
+                 onPointerUp={() => { dragging.current = -1; }}
+                 onDoubleClick={() => !disabled && set(tab, neutralChannel(tab))}
+                 onWheel={(e) => { if (!disabled) { e.preventDefault(); nudge(e.deltaY < 0 ? 1 : -1); } }}
+                 onKeyDown={(e) => {
+                   if (disabled) return;
+                   const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+                   if (d) { e.preventDefault(); nudge(d * (e.shiftKey ? 10 : 1)); }
+                 }}>
+              <defs>
+                <linearGradient id={`pm-${tab}`} x1="0" x2="1" y1="0" y2="0">
+                  {ch.stops.map(([at, v]) => <stop key={at} offset={at} stopColor={css(v)} />)}
+                </linearGradient>
+              </defs>
+              <rect className="pm-track" x={PAD} y={TRACK_TOP} width={span} height={TRACK_H} rx={2}
+                    fill={`url(#pm-${tab})`} />
+              {/* the picker's band, least to most, and a line at the mean */}
+              {showing && pick && (() => {
+                const a = toSlider(pick.min), b = toSlider(pick.max), m = toSlider(pick.mean);
+                return (
+                  <g>
+                    {a <= b ? band(a, b) : <>{band(0, b)}{band(a, 1)}</>}
+                    <line className="pm-mean" x1={xOf(m)} x2={xOf(m)} y1={TRACK_TOP} y2={TRACK_TOP + TRACK_H} />
+                  </g>
+                );
+              })()}
+              {[0, 1, 2, 3].map(tri)}
+            </svg>
+            <div className="pm-values">{label(1)}{label(3)}
+              {showing && pick && <span className="pm-picked">({print(tab, toSlider(pick.mean), cur.boost)})</span>}</div>
+          </div>
         </div>
-      </div>
-      <div className="pm-foot">
-        {/* darktable's boost lifts a channel's scale past 1, shown from its
-            starting point; hue has none */}
-        {tab !== "hz" && renderSlider(
-          { id: `pm_boost_${tab}`, label: t("fields.parametric.boost"), min: 0, max: 18, step: 0.1, neutral: 0,
-            format: (v) => v.toFixed(1) },
-          Math.round((cur.boost - defaultBoost(tab)) * 10) / 10,
-          (v) => set(tab, { ...cur, boost: v + defaultBoost(tab) }))}
-        <button className="pm-invert-all" disabled={disabled}
-                title={t("fields.parametric.invertAllHint")}
-                onClick={() => onChange(Object.fromEntries(Object.entries(range.channels)
-                  .map(([c, r]) => [c, { ...r, invert: !r.invert }])))}>{t("fields.parametric.invertAll")}</button>
+        <div className="pm-foot">
+          {/* darktable's boost lifts a channel's scale past 1, shown from its
+              starting point; hue has none */}
+          {tab !== "hz" && renderSlider(
+            { id: `pm_boost_${tab}`, label: t("fields.parametric.boost"), min: 0, max: 18, step: 0.1, neutral: 0,
+              format: (v) => v.toFixed(1) },
+            Math.round((cur.boost - defaultBoost(tab)) * 10) / 10,
+            (v) => set(tab, { ...cur, boost: v + defaultBoost(tab) }))}
+          <button className="pm-invert-all" disabled={disabled}
+                  title={t("fields.parametric.invertAllHint")}
+                  onClick={() => onChange(Object.fromEntries(Object.entries(range.channels)
+                    .map(([c, r]) => [c, { ...r, invert: !r.invert }])))}>{t("fields.parametric.invertAll")}</button>
+        </div>
       </div>
     </div>
   );

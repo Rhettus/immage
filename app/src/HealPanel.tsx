@@ -16,6 +16,7 @@ import type { ShowSpots, SpotTool } from "./SpotOverlay";
 import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
 import { PanelHead } from "./PanelCard";
+import { SegmentedControl } from "./SegmentedControl";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
 
@@ -152,13 +153,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
     <div className="panel">
       <PanelHead title={t("fields.heal.title")} />
       <section>
-        <div className="seg heal-mode">
-          {MODES.map((m) => (
-            <button key={m} className={`btn small${mode === m ? " on" : ""}`} disabled={disabled}
-                    title={t(`fields.heal.mode.${m}.hint`)}
-                    onClick={() => setMode(m)}>{t(`fields.heal.mode.${m}`)}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="heal-mode"
+          label={t("fields.heal.title")}
+          disabled={disabled}
+          value={mode}
+          onChange={setMode}
+          options={MODES.map((m) => ({
+            value: m,
+            label: t(`fields.heal.mode.${m}`),
+            title: t(`fields.heal.mode.${m}.hint`),
+          }))}
+        />
         {listed.length > 0 && (
           <fieldset className="heal-selection" disabled={disabled}>
             <legend>{t("fields.heal.selection")}</legend>
@@ -184,13 +190,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <>
             <div className="heal-row">
               <span>{t("fields.heal.fill.with")}</span>
-              <div className="seg heal-mode">
-                {([1, 0] as const).map((v) => (
-                  <button key={v} className={`btn small${fillMode === v ? " on" : ""}`} disabled={disabled}
-                          title={v === 1 ? t("fields.heal.fill.color.hint") : t("fields.heal.fill.erase.hint")}
-                          onClick={() => set({ fill_mode: v }, isFill)}>{v === 1 ? t("fields.heal.fill.color") : t("fields.heal.fill.erase")}</button>
-                ))}
-              </div>
+              <SegmentedControl
+                className="heal-mode"
+                label={t("fields.heal.fill.with")}
+                disabled={disabled}
+                value={fillMode}
+                onChange={(v) => set({ fill_mode: v }, isFill)}
+                options={([1, 0] as const).map((v) => ({
+                  value: v,
+                  label: v === 1 ? t("fields.heal.fill.color") : t("fields.heal.fill.erase"),
+                  title: v === 1 ? t("fields.heal.fill.color.hint") : t("fields.heal.fill.erase.hint"),
+                }))}
+              />
             </div>
             {fillMode === 1 && (
               <div className="heal-row">
@@ -220,13 +231,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           <>
             <div className="heal-row">
               <span>{t("fields.heal.blur.type")}</span>
-              <div className="seg heal-mode">
-                {([0, 1] as const).map((v) => (
-                  <button key={v} className={`btn small${blurType === v ? " on" : ""}`} disabled={disabled}
-                          title={v === 0 ? t("fields.heal.blur.gaussian.hint") : t("fields.heal.blur.bilateral.hint")}
-                          onClick={() => set({ blur_type: v }, isBlur)}>{v === 0 ? t("fields.heal.blur.gaussian") : t("fields.heal.blur.bilateral")}</button>
-                ))}
-              </div>
+              <SegmentedControl
+                className="heal-mode"
+                label={t("fields.heal.blur.type")}
+                disabled={disabled}
+                value={blurType}
+                onChange={(v) => set({ blur_type: v }, isBlur)}
+                options={([0, 1] as const).map((v) => ({
+                  value: v,
+                  label: v === 0 ? t("fields.heal.blur.gaussian") : t("fields.heal.blur.bilateral"),
+                  title: v === 0 ? t("fields.heal.blur.gaussian.hint") : t("fields.heal.blur.bilateral.hint"),
+                }))}
+              />
             </div>
             {renderSlider({ id: "spot_blur_radius", label: t("fields.heal.blur.radius"), min: 0.1, max: 200, step: 0.1, neutral: 10,
                             format: (v) => v.toFixed(1) }, radius, (v) => set({ blur_radius: v }, isBlur))}
@@ -329,13 +345,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
       <section>
         <div className="heal-show">
           <span title={t("fields.heal.show.hint")}>{t("fields.heal.show")}</span>
-          <div className="seg heal-mode">
-            {(["always", "selected", "never"] as const).map((v) => (
-              <button key={v} className={`btn small${show === v ? " on" : ""}`} disabled={disabled}
-                      title={v === "always" ? t("fields.heal.show.always.hint") : v === "selected" ? t("fields.heal.show.selected.hint") : t("fields.heal.show.never.hint")}
-                      onClick={() => onShow(v)}>{v === "always" ? t("fields.heal.show.always") : v === "selected" ? t("fields.heal.show.selected") : t("fields.heal.show.never")}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            className="heal-mode"
+            label={t("fields.heal.show")}
+            disabled={disabled}
+            value={show}
+            onChange={onShow}
+            options={(["always", "selected", "never"] as const).map((v) => ({
+              value: v,
+              label: t(`fields.heal.show.${v}`),
+              title: t(`fields.heal.show.${v}.hint`),
+            }))}
+          />
         </div>
         <label className="toggle">
           <span>{t("fields.heal.showOverlay")}</span>

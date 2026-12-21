@@ -40,27 +40,12 @@
 #define LB_BAND_ROWS 256
 #define LB_BAND_OVERLAP 32
 
-// D65 XYZ <-> linear RGB matrices (row-major 3x3), from
+// D65 sRGB -> XYZ matrix (row-major 3x3), from
 // darktable/src/common/colorspaces_inline_conversions.h.
-static const float _xyz_to_srgb_d65[9] = {
-   3.2404542f, -1.5371385f, -0.4985314f,
-  -0.9692660f,  1.8760108f,  0.0415560f,
-   0.0556434f, -0.2040259f,  1.0572252f,
-};
 static const float _srgb_to_xyz_d65[9] = {
   0.4124564f, 0.3575761f, 0.1804375f,
   0.2126729f, 0.7151522f, 0.0721750f,
   0.0193339f, 0.1191920f, 0.9503041f,
-};
-static const float _xyz_to_rec2020_d65[9] = {
-   1.7166511880f, -0.3556707838f, -0.2533662814f,
-  -0.6666843518f,  1.6164812366f,  0.0157685458f,
-   0.0176398574f, -0.0427706133f,  0.9421031212f,
-};
-static const float _rec2020_to_xyz_d65[9] = {
-  0.6369580483f, 0.1446169036f, 0.1688809752f,
-  0.2627002120f, 0.6779980715f, 0.0593017165f,
-  0.0000000000f, 0.0280726930f, 1.0609850577f,
 };
 
 // sRGB colorant primaries in XYZ, D50 Bradford-adapted as stored in ICC
@@ -169,11 +154,63 @@ static gboolean _mat3_invert(const float in[9], float out[9])
   return TRUE;
 }
 
+static void _mat3_mul(const float a[9], const float b[9], float out[9])
+{
+  for(int r = 0; r < 3; r++)
+    for(int c = 0; c < 3; c++)
+    {
+      float s = 0.0f;
+      for(int k = 0; k < 3; k++)
+        s += a[r * 3 + k] * b[k * 3 + c];
+      out[r * 3 + c] = s;
+    }
+}
+
+static void _mat3_identity(float out[9])
+{
+  out[0] = out[4] = out[8] = 1.0f;
+  out[1] = out[2] = out[3] = out[5] = out[6] = out[7] = 0.0f;
+}
+
 static void _xyz_to_cam_3x3(const float xyz_to_cam[4][3], float out[9])
 {
   for(int r = 0; r < 3; r++)
     for(int c = 0; c < 3; c++)
       out[r * 3 + c] = xyz_to_cam[r][c];
+}
+
+// Match dt_colorspaces_conversion_matrices_rgb(): normalize each row of
+// XYZ_to_CAM * sRGB_to_XYZ_D65 by its row sum so WB'd neutral (1,1,1) maps
+// to linear sRGB (1,1,1) instead of applying white balance twice.
+static void _build_proxy_matrices(const float xyz_to_cam[4][3],
+                                  float srgb_to_cam[9],
+                                  float cam_to_srgb[9])
+{
+  float x2c[9];
+  _xyz_to_cam_3x3(xyz_to_cam, x2c);
+  _mat3_mul(x2c, _srgb_to_xyz_d65, srgb_to_cam);
+
+  for(int r = 0; r < 3; r++)
+  {
+    const float sum = srgb_to_cam[r * 3 + 0]
+                    + srgb_to_cam[r * 3 + 1]
+                    + srgb_to_cam[r * 3 + 2];
+    if(fabsf(sum) < 1e-6f)
+    {
+      _mat3_identity(srgb_to_cam);
+      _mat3_identity(cam_to_srgb);
+      return;
+    }
+    const float inv_sum = 1.0f / sum;
+    for(int c = 0; c < 3; c++)
+      srgb_to_cam[r * 3 + c] *= inv_sum;
+  }
+
+  if(!_mat3_invert(srgb_to_cam, cam_to_srgb))
+  {
+    _mat3_identity(srgb_to_cam);
+    _mat3_identity(cam_to_srgb);
+  }
 }
 
 // ---------------------------------------------------------------- sRGB gamma
@@ -207,20 +244,11 @@ void lama_baseline_proxy_forward(const float cam_rgb[3],
   for(int c = 0; c < 3; c++)
     wb_exp[c] = cam_rgb[c] * wb[c] * exposure;
 
-  float x2c[9], c2x[9];
-  _xyz_to_cam_3x3(xyz_to_cam, x2c);
-  if(!_mat3_invert(x2c, c2x))
-  {
-    c2x[0] = c2x[4] = c2x[8] = 1.0f;
-    c2x[1] = c2x[2] = c2x[3] = c2x[5] = c2x[6] = c2x[7] = 0.0f;
-  }
-  float xyz[3];
-  _mat3_apply(c2x, wb_exp, xyz);
+  float srgb_to_cam[9], cam_to_srgb[9];
+  _build_proxy_matrices(xyz_to_cam, srgb_to_cam, cam_to_srgb);
 
-  float rec2020[3], xyz2[3], lin_srgb[3];
-  _mat3_apply(_xyz_to_rec2020_d65, xyz, rec2020);
-  _mat3_apply(_rec2020_to_xyz_d65, rec2020, xyz2);
-  _mat3_apply(_xyz_to_srgb_d65, xyz2, lin_srgb);
+  float lin_srgb[3];
+  _mat3_apply(cam_to_srgb, wb_exp, lin_srgb);
 
   for(int c = 0; c < 3; c++)
   {
@@ -266,15 +294,11 @@ void lama_baseline_proxy_inverse(const float srgb[3],
   for(int c = 0; c < 3; c++)
     lin[c] = _srgb_inverse_gamma(s[c]);
 
-  float xyz[3], rec2020[3], xyz2[3];
-  _mat3_apply(_srgb_to_xyz_d65, lin, xyz);
-  _mat3_apply(_xyz_to_rec2020_d65, xyz, rec2020);
-  _mat3_apply(_rec2020_to_xyz_d65, rec2020, xyz2);
+  float srgb_to_cam[9], cam_to_srgb[9];
+  _build_proxy_matrices(xyz_to_cam, srgb_to_cam, cam_to_srgb);
 
-  float x2c[9];
-  _xyz_to_cam_3x3(xyz_to_cam, x2c);
   float wb_exp[3];
-  _mat3_apply(x2c, xyz2, wb_exp);
+  _mat3_apply(srgb_to_cam, lin, wb_exp);
 
   const float inv_exp = exposure > 1e-12f ? 1.0f / exposure : 1.0f;
   for(int c = 0; c < 3; c++)
@@ -1370,6 +1394,7 @@ static int _count_intersecting_tiles(const uint8_t *native_mask,
 // fallback. The returned value is used symmetrically for forward and inverse.
 static float _tile_surround_exposure(const lama_baseline_t *b,
                                      const uint8_t *native_mask,
+                                     const float wb[3],
                                      int tx, int ty, int tw, int th,
                                      float scale, float fallback)
 {
@@ -1386,8 +1411,9 @@ static float _tile_surround_exposure(const lama_baseline_t *b,
       int wx = 0, wy = 0;
       if(!_native_to_working(b, nx, ny, &wx, &wy)) continue;
       const size_t src = ((size_t)wy * ww + wx) * 3;
-      sum += b->working_rgb[src + 0] + b->working_rgb[src + 1]
-           + b->working_rgb[src + 2];
+      sum += b->working_rgb[src + 0] * wb[0]
+           + b->working_rgb[src + 1] * wb[1]
+           + b->working_rgb[src + 2] * wb[2];
       samples++;
     }
   return lama_baseline_surround_exposure(sum, samples, fallback);
@@ -1616,15 +1642,10 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
   double sum = 0.0;
   const size_t wnpix = (size_t)ww * wh;
   for(size_t k = 0; k < wnpix; k++)
-    sum += b->working_rgb[k * 3 + 0] + b->working_rgb[k * 3 + 1]
-         + b->working_rgb[k * 3 + 2];
-  const double mean = wnpix > 0 ? sum / (3.0 * (double)wnpix) : 0.0;
-  float exposure = 1.0f;
-  if(mean > 1e-6)
-  {
-    exposure = (float)(0.18 / mean);
-    exposure = CLAMPF(exposure, 1.0f, 100.0f);
-  }
+    sum += b->working_rgb[k * 3 + 0] * wb[0]
+         + b->working_rgb[k * 3 + 1] * wb[1]
+         + b->working_rgb[k * 3 + 2] * wb[2];
+  const float exposure = lama_baseline_surround_exposure(sum, wnpix, 1.0f);
   b->exposure = exposure;
 
   uint16_t *patched = (uint16_t *)b->patched_pixels;
@@ -1692,8 +1713,9 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
         const int wx = CLAMP(nx - b->work_crop_x, 0, ww - 1);
         const int wy = CLAMP(ny - b->work_crop_y, 0, wh - 1);
         const size_t src = ((size_t)wy * ww + wx) * 3;
-        crop_sum += b->working_rgb[src + 0] + b->working_rgb[src + 1]
-                  + b->working_rgb[src + 2];
+        crop_sum += b->working_rgb[src + 0] * wb[0]
+                  + b->working_rgb[src + 1] * wb[1]
+                  + b->working_rgb[src + 2] * wb[2];
         crop_samples++;
       }
     const float crop_exposure =
@@ -1820,7 +1842,7 @@ crop_cleanup:
         }
 
         const float tile_exposure =
-          _tile_surround_exposure(b, native_mask, tx, ty, tw, th, scale, exposure);
+          _tile_surround_exposure(b, native_mask, wb, tx, ty, tw, th, scale, exposure);
 
         // Build source-resolution tile from working image (bilinear sample).
         // First fill tile_src at tw x th from the working image, then
@@ -1996,7 +2018,7 @@ crop_cleanup:
         }
 
         const float tile_exposure =
-          _tile_surround_exposure(b, native_mask, tx, ty, tw, th, scale, exposure);
+          _tile_surround_exposure(b, native_mask, wb, tx, ty, tw, th, scale, exposure);
 
         // Build source-resolution tile, bilinear resize to 512x512.
         for(int y = 0; y < th; y++)

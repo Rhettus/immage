@@ -5764,6 +5764,36 @@ gboolean masks_satcurvergb_pick(dt_iop_module_t *target, const float area[4], Js
   return TRUE;
 }
 
+gboolean masks_satcurvergb_histogram(dt_iop_module_t *target, JsonBuilder *b, char **err)
+{
+  gboolean (*read_bins)(const dt_iop_module_t *, const dt_dev_pixelpipe_iop_t *,
+                        const dt_iop_order_iccprofile_info_t *,
+                        const float *, const dt_iop_roi_t *, int *, size_t) = NULL;
+  if(!target->so->module
+     || !g_module_symbol(target->so->module, "immage_satcurvergb_histogram", (gpointer *)&read_bins)
+     || !read_bins)
+  {
+    *err = g_strdup("saturation curve histogram is unavailable");
+    return FALSE;
+  }
+  _working_t w;
+  if(!_working_at_module(&w, _STAGE_RGB_INPUT, target, err)) return FALSE;
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_current_profile_info(target, &_s.ppipe);
+  if(!work_profile) work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, target);
+  int bins[256];
+  if(!read_bins(target, piece, work_profile, w.data, &w.roi, bins, G_N_ELEMENTS(bins)))
+  {
+    *err = g_strdup("saturation curve could not calculate the histogram");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "bins");
+  json_builder_begin_array(b);
+  for(size_t i = 0; i < G_N_ELEMENTS(bins); i++) json_builder_add_int_value(b, bins[i]);
+  json_builder_end_array(b);
+  return TRUE;
+}
+
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err)
 {

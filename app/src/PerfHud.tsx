@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { perf, percentiles, STAGES, type Sample, type Stage, type Timing } from "./perf";
 import { settings } from "./settings";
+import { SegmentedControl } from "./SegmentedControl";
 
 // by kind of work, as the benchmark dashboard shows them: waiting, set_params,
 // darktable's pipeline, moving the frame, the page's own work, the histogram
@@ -183,13 +184,25 @@ export function PerfHud({ onClose }: { onClose: () => void }) {
     // the viewer's pointerdown zooms; the tabs, close and lists are not the photo
     <div className="perf-hud" onPointerDown={(e) => e.stopPropagation()}>
       <div className="perf-head">
-        <nav className="perf-tabs">
-          <button className={tab === "now" ? "on" : ""} onClick={() => pick("now")}>{tr("interface.perf.now")}</button>
-          <button className={tab === "session" ? "on" : ""} onClick={() => pick("session")}>{tr("interface.perf.session")}</button>
-        </nav>
+        <SegmentedControl
+          role="tablist"
+          size="small"
+          className="perf-tabs"
+          label={tr("prefs.tab.performance")}
+          value={tab}
+          onChange={pick}
+          options={(["now", "session"] as const).map((value) => ({
+            value,
+            id: `perf-${value}-tab`,
+            ariaControls: `perf-${value}-panel`,
+            label: tr(`interface.perf.${value}`),
+          }))}
+        />
         <button className="perf-close" title={tr("interface.perf.closeShortcut")} aria-label={tr("interface.perf.close")} onClick={onClose}><X size={13} /></button>
       </div>
-      {tab === "now" ? <Now /> : <SessionTab />}
+      <div id={`perf-${tab}-panel`} className="perf-panel" role="tabpanel" aria-labelledby={`perf-${tab}-tab`}>
+        {tab === "now" ? <Now /> : <SessionTab />}
+      </div>
     </div>
   );
 }

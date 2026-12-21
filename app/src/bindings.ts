@@ -160,6 +160,7 @@ export const commands = {
 	colorcheckerPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorchecker_pick", { imgid, priority, name, area, epoch }),
 	colorbalanceLggPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("colorbalance_lgg_pick", { imgid, priority, name, area, epoch }),
 	satcurvergbPick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("satcurvergb_pick", { imgid, priority, name, area, epoch }),
+	satcurvergbHistogram: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<number[]>("satcurvergb_histogram", { imgid, priority, name, epoch }),
 	tonecurvePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("tonecurve_pick", { imgid, priority, name, area, epoch }),
 	rgbcurvePick: (imgid: number, priority: number, name: string, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("rgbcurve_pick", { imgid, priority, name, area, epoch }),
 	rgbcurveSetValues: (imgid: number, priority: number, name: string, channel: number, mode: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<Value>("rgbcurve_set_values", { imgid, priority, name, channel, mode, area, epoch }),

@@ -12,9 +12,10 @@ import { t } from "./i18n";
 
 export type PickedSatSample = { mean: number; min: number; max: number };
 
-export function SaturationCurve({ values, disabled, enabled = true, picked = null, onPick, onChange, module, heading = true }: {
+export function SaturationCurve({ values, disabled, enabled = true, picked = null, histogramBins = null, onPick, onChange, module, heading = true }: {
   values: Values; disabled: boolean; enabled?: boolean;
   picked?: PickedSatSample | null;
+  histogramBins?: number[] | null;
   onPick?: () => void;
   onChange: (entries: [string, number][]) => void;
   heading?: boolean;          // false on an Advanced card, whose header has the name and reset
@@ -47,6 +48,7 @@ export function SaturationCurve({ values, disabled, enabled = true, picked = nul
       </div>
     ) : tabs}
     <PointCurve key={channel} points={satPointsOf(values, channel)} disabled={disabled} histogram={null}
+                histogramBins={histogramBins}
                 pickedRange={pickedRange}
                 guide="flat" label={t("fields.saturationCurve.graph", { channel: SAT_CHANNELS[channel] })}
                 onChange={(pts) => onChange(Object.entries(satPointValues(pts, channel)))} />

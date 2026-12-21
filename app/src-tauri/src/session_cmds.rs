@@ -427,6 +427,15 @@ pub(crate) async fn satcurvergb_pick(state: State<'_, AppState>, imgid: i64, pri
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn satcurvergb_histogram(state: State<'_, AppState>, imgid: i64, priority: i32,
+                                          name: String, epoch: u64) -> Result<Vec<u32>, String> {
+    let req = json!({ "cmd": "satcurvergb_histogram", "imgid": imgid, "priority": priority, "name": name });
+    state.request_in_epoch("satcurvergb_histogram", req, Some(epoch), |mut reply|
+        serde_json::from_value(reply["bins"].take()).map_err(|e| format!("satcurvergb_histogram: unexpected reply: {e}")))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn tonecurve_pick(state: State<'_, AppState>, imgid: i64, priority: i32,
                                    name: String, area: [serde_json::Number; 4], epoch: u64) -> Result<Value, String> {
     let req = json!({ "cmd": "tonecurve_pick", "imgid": imgid, "priority": priority, "name": name, "box": area });

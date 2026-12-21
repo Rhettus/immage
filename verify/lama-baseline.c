@@ -273,6 +273,72 @@ static int test_color_exposure_scaling(void)
   return 0;
 }
 
+static int test_proxy_neutral_white_balance(void)
+{
+  const float d65[3] = { 0.95047f, 1.0f, 1.08883f };
+  const float cameras[][4][3] = {
+    {
+      {  0.6722f, -0.0635f, -0.0963f },
+      { -0.4287f,  1.2460f,  0.2028f },
+      { -0.0908f,  0.2162f,  0.5668f },
+      {  0.0f,     0.0f,     0.0f    },
+    },
+    {
+      {  0.9163f, -0.3514f, -0.0672f },
+      { -0.4408f,  1.2279f,  0.2389f },
+      { -0.0568f,  0.1489f,  0.7289f },
+      {  0.0f,     0.0f,     0.0f    },
+    },
+    {
+      {  0.6512f, -0.1726f, -0.0663f },
+      { -0.4784f,  1.2817f,  0.2179f },
+      { -0.0983f,  0.2111f,  0.6295f },
+      {  0.0f,     0.0f,     0.0f    },
+    },
+  };
+  const int ncameras = (int)(sizeof(cameras) / sizeof(cameras[0]));
+
+  for(int i = 0; i < ncameras; i++)
+  {
+    float cam_d65[3];
+    for(int r = 0; r < 3; r++)
+      cam_d65[r] = cameras[i][r][0] * d65[0]
+                 + cameras[i][r][1] * d65[1]
+                 + cameras[i][r][2] * d65[2];
+    const float wb[3] = {
+      cam_d65[1] / cam_d65[0],
+      1.0f,
+      cam_d65[1] / cam_d65[2],
+    };
+
+    const float levels[2] = { 0.18f, 0.35f };
+    const float expected_srgb[2] = { 0.461356f, 0.626210f };
+    for(int l = 0; l < 2; l++)
+    {
+      const float gray[3] = {
+        levels[l] / wb[0],
+        levels[l] / wb[1],
+        levels[l] / wb[2],
+      };
+      float srgb[3], recovered[3];
+      gboolean clamp_neg = FALSE, clamp_white = FALSE, inv_clamped = FALSE;
+      lama_baseline_proxy_forward(gray, wb, cameras[i], 1.0f,
+                                  srgb, &clamp_neg, &clamp_white);
+      REQUIRE(!clamp_neg);
+      REQUIRE(!clamp_white);
+      for(int c = 0; c < 3; c++)
+        REQUIRE_FEQ(srgb[c], expected_srgb[l], 0.002f);
+
+      lama_baseline_proxy_inverse(srgb, wb, cameras[i], 1.0f,
+                                  recovered, &inv_clamped);
+      REQUIRE(!inv_clamped);
+      for(int c = 0; c < 3; c++)
+        REQUIRE_FEQ(recovered[c], gray[c], 0.002f);
+    }
+  }
+  return 0;
+}
+
 static int test_surround_exposure(void)
 {
   const float fallback = 2.5f;
@@ -1607,6 +1673,7 @@ int main(void)
   RUN(test_saturated_proxy_roundtrip);
   RUN(test_color_roundtrip_clamp_reporting);
   RUN(test_color_exposure_scaling);
+  RUN(test_proxy_neutral_white_balance);
   RUN(test_surround_exposure);
   RUN(test_mask_sample_integer_coords);
   RUN(test_mask_sample_half_pixel);
