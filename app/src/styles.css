@@ -3615,6 +3615,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-file { flex-wrap: wrap; }
 .module-file select { flex: 1; min-width: 0; }
 .module-file-note { flex-basis: 100%; margin: 0; }
+.module-rasterfile { display: flex; flex-direction: column; gap: 6px; margin-block-start: 6px; }
+.module-rasterfile-status { font-size: var(--fs-small); color: var(--text-2); overflow-wrap: anywhere; }
+.module-rasterfile-status.warn { color: var(--warn); }
+.module-rasterfile-actions { display: flex; gap: 6px; }
 
 /* Preferences > Modules > Advanced modules (ModulePrefs.tsx) */
 .module-prefs-tools { display: flex; gap: 8px; margin: 0 0 12px; }

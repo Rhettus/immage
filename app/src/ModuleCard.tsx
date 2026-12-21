@@ -40,6 +40,7 @@ import type { PickedSatSample } from "./SaturationCurve";
 import { ModuleFile } from "./ModuleFile";
 import { ModuleAlign } from "./ModuleAlign";
 import { ModulePhoto } from "./ModulePhoto";
+import { ModuleRasterFile } from "./ModuleRasterFile";
 import type { ImageEntry } from "./library";
 import { graphFields } from "./graphMaps";
 import { LensPicker } from "./LensPicker";
@@ -1691,6 +1692,10 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
           {open && !maskOwned && !simple && layout.op === "channelmixerrgb" && layout.group === "basic" && settle && (
             <ModuleChecker key={instance.priority} priority={instance.priority} state={state}
                            settle={settle} onFields={onFields} />
+          )}
+          {open && layout.raster && (
+            <ModuleRasterFile priority={instance.priority} photo={photo ?? null} revision={toneequalRevision}
+                              state={state} disabled={fixed && !state.enabled} settle={settle} onSettled={onSettled} />
           )}
         </div>
       </Collapse>

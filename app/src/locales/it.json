@@ -7837,5 +7837,21 @@
   "app.rawOverexposed.color.blue": "Blu",
   "app.rawOverexposed.color.black": "Nero",
   "app.rawOverexposed.threshold": "Soglia",
-  "app.status.rawOverexposedError": "Errore dell’indicatore di sovraesposizione RAW: {error}"
+  "app.status.rawOverexposedError": "Errore dell’indicatore di sovraesposizione RAW: {error}",
+  "fields.rasterfile.import": "Importa…",
+  "fields.rasterfile.importHint": "Importa un file PNG o PFM nel file collaterale .dtdata della foto",
+  "fields.rasterfile.clear": "Cancella",
+  "fields.rasterfile.clearHint": "Rimuovi la maschera raster da questa istanza",
+  "fields.rasterfile.none": "Nessuna maschera importata",
+  "fields.rasterfile.entry": "{hash} · {width} × {height} · {bpc} bit",
+  "fields.rasterfile.entrySimple": "{hash}",
+  "fields.rasterfile.missing": "{mask} (mancante nel file collaterale)",
+  "fields.rasterfile.folder": "Cartella: {file}",
+  "fields.text.all.rgb.channels": "Tutti i canali RGB",
+  "fields.text.only.red": "Solo rosso",
+  "fields.text.only.green": "Solo verde",
+  "fields.text.only.blue": "Solo blu",
+  "fields.text.red.and.green": "Rosso e verde",
+  "fields.text.red.and.blue": "Rosso e blu",
+  "fields.text.green.and.blue": "Verde e blu"
 }

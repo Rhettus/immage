@@ -7837,5 +7837,21 @@
   "app.rawOverexposed.color.blue": "Blau",
   "app.rawOverexposed.color.black": "Schwarz",
   "app.rawOverexposed.threshold": "Schwellenwert",
-  "app.status.rawOverexposedError": "RAW-Überbelichtungsanzeige fehlgeschlagen: {error}"
+  "app.status.rawOverexposedError": "RAW-Überbelichtungsanzeige fehlgeschlagen: {error}",
+  "fields.rasterfile.import": "Importieren…",
+  "fields.rasterfile.importHint": "PNG- oder PFM-Datei in das .dtdata-Sidecar des Fotos importieren",
+  "fields.rasterfile.clear": "Löschen",
+  "fields.rasterfile.clearHint": "Die Rastermaske aus dieser Instanz entfernen",
+  "fields.rasterfile.none": "Keine Maske importiert",
+  "fields.rasterfile.entry": "{hash} · {width} × {height} · {bpc}-Bit",
+  "fields.rasterfile.entrySimple": "{hash}",
+  "fields.rasterfile.missing": "{mask} (fehlt im Sidecar)",
+  "fields.rasterfile.folder": "Ordner: {file}",
+  "fields.text.all.rgb.channels": "Alle RGB-Kanäle",
+  "fields.text.only.red": "Nur Rot",
+  "fields.text.only.green": "Nur Grün",
+  "fields.text.only.blue": "Nur Blau",
+  "fields.text.red.and.green": "Rot und Grün",
+  "fields.text.red.and.blue": "Rot und Blau",
+  "fields.text.green.and.blue": "Grün und Blau"
 }

@@ -2411,10 +2411,12 @@ void session_instances(JsonBuilder *b)
     engine_add_bool(b, "changed", m->enabled != m->default_enabled
                     || (m->params_size && memcmp(m->params, m->default_params, m->params_size)));
     // A Copy Settings clip can be pasted onto arbitrary targets. Leave out
-    // modules whose raw parameters require a destination sensor check.
+    // modules whose raw parameters require a destination sensor check, and
+    // rasterfile whose .dtdata entry belongs to the source photo's sidecar.
     const int flags = m->flags();
     engine_add_bool(b, "copyable", !dt_history_module_skip_copy(flags)
-                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY));
+                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY)
+                                   && g_strcmp0(m->op, "rasterfile") != 0);
     // a drawn mask's shapes belong to this photo
     engine_add_bool(b, "masked", m->blend_params && m->blend_params->mask_id > 0);
     // darktable hides the switch of a module that cannot apply to this

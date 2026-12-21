@@ -12,6 +12,10 @@ Improvements
   or **Shift+O**. Right-click the toolbar button to switch between **CFA
   color**, **Solid color** (Red, Green, Blue, Black), and **False color**
   modes and adjust the clipping **Threshold**.
+- **External raster masks:** Import PNG or PFM mask files directly into the
+  photo's `.dtdata` sidecar from the **External raster masks** card in
+  **Advanced mode › Technical**, choose which RGB channels to read, and clear
+  the imported mask when needed.
 
 Bug fixes
 

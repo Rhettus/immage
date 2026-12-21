@@ -7837,5 +7837,21 @@
   "app.rawOverexposed.color.blue": "青",
   "app.rawOverexposed.color.black": "黒",
   "app.rawOverexposed.threshold": "しきい値",
-  "app.status.rawOverexposedError": "RAW 露出オーバー表示に失敗しました: {error}"
+  "app.status.rawOverexposedError": "RAW 露出オーバー表示に失敗しました: {error}",
+  "fields.rasterfile.import": "読み込み…",
+  "fields.rasterfile.importHint": "PNG または PFM ファイルを写真の .dtdata サイドカーに読み込みます",
+  "fields.rasterfile.clear": "消去",
+  "fields.rasterfile.clearHint": "このインスタンスからラスターマスクを消去します",
+  "fields.rasterfile.none": "マスクは読み込まれていません",
+  "fields.rasterfile.entry": "{hash} · {width} × {height} · {bpc} ビット",
+  "fields.rasterfile.entrySimple": "{hash}",
+  "fields.rasterfile.missing": "{mask} (サイドカーに見つかりません)",
+  "fields.rasterfile.folder": "フォルダー: {file}",
+  "fields.text.all.rgb.channels": "すべての RGB チャンネル",
+  "fields.text.only.red": "赤のみ",
+  "fields.text.only.green": "緑のみ",
+  "fields.text.only.blue": "青のみ",
+  "fields.text.red.and.green": "赤と緑",
+  "fields.text.red.and.blue": "赤と青",
+  "fields.text.green.and.blue": "緑と青"
 }

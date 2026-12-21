@@ -361,6 +361,21 @@ pub struct Watermarks {
     pub dirs: Vec<String>,
 }
 
+// `rasterfile_info` / `rasterfile_import` / `rasterfile_clear`: the raster
+// mask source attached to an External raster masks instance
+#[derive(Serialize, Deserialize, Type)]
+pub struct RasterfileInfo {
+    pub has_source: bool,
+    pub kind: String,
+    pub entry: String,
+    pub width: i64,
+    pub height: i64,
+    pub bpc: i64,
+    pub producer: String,
+    pub present: bool,
+    pub folder_file: String,
+}
+
 // `look`'s reply: the look in use, by name
 #[derive(Deserialize)]
 pub struct LookReply {

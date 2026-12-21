@@ -1987,11 +1987,21 @@ export class Session {
   // a card read again from the engine once the edits sent have settled: an
   // edit the engine refuses (Composite's photo that composites this one) leaves
   // the card's state as the engine has it
-  async reloadAdvanced(op: string, priority: number) {
+  async reloadAdvanced(op: string, priority: number, refreshRender = false) {
     try {
       await this.settled();
       const fields = this.advancedFields.get(`${op}#${priority}`);
-      if (fields) { await this.loadAdvanced(op, priority, fields); this.onModules?.(); }
+      if (fields) {
+        await this.loadAdvanced(op, priority, fields);
+        if (refreshRender) {
+          this.cardsShown.add(`${op}#${priority}`);
+          this.needRender = true;
+          if (!this.before) this.markUnsaved();
+          this.changed();
+          void this.pump();
+        }
+        this.onModules?.();
+      }
     } catch { /* the error was reported when the edit failed */ }
   }
 

@@ -886,6 +886,22 @@ static gboolean _cmd_watermarks(JsonObject *req, JsonBuilder *b, char **err)
   return files_watermarks(b, err);
 }
 
+static gboolean _cmd_rasterfile_info(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_info((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_rasterfile_import(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_import((int)json_object_get_int_member_with_default(req, "priority", 0),
+                                 json_object_get_string_member_with_default(req, "path", NULL), b, err);
+}
+
+static gboolean _cmd_rasterfile_clear(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_clear((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
 static gboolean _cmd_lenses(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!session_lens_menu(b, err)) return FALSE;
@@ -2207,6 +2223,9 @@ static const eng_cmd_t _commands[] =
   { "lut_folder", _cmd_lut_folder, 0 },
   { "thumb_threads", _cmd_thumb_threads, 0 },
   { "watermarks", _cmd_watermarks, 0 },
+  { "rasterfile_info", _cmd_rasterfile_info, _CMD_NEEDS_OPEN },
+  { "rasterfile_import", _cmd_rasterfile_import, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "rasterfile_clear", _cmd_rasterfile_clear, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "lenses", _cmd_lenses, _CMD_NEEDS_OPEN },
   { "module_state", _cmd_module_state, _CMD_NEEDS_OPEN },
   { "presets", _cmd_presets, 0 },
@@ -2295,7 +2314,10 @@ static gboolean _pipeless_serves(const eng_cmd_t *entry)
   static const char *const edits[] = { "set", "get", "save", "baseline_end", "look", "look_amount",
                                        "module_state", "close" };
   if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")
-     || !g_strcmp0(entry->name, "rawoverexposed")) return FALSE;
+     || !g_strcmp0(entry->name, "rawoverexposed")
+     || !g_strcmp0(entry->name, "rasterfile_info")
+     || !g_strcmp0(entry->name, "rasterfile_import")
+     || !g_strcmp0(entry->name, "rasterfile_clear")) return FALSE;
   if(!(entry->flags & _CMD_NEEDS_OPEN)) return TRUE;
   for(size_t k = 0; k < G_N_ELEMENTS(edits); k++)
     if(!g_strcmp0(entry->name, edits[k])) return TRUE;

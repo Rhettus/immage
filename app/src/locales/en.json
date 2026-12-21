@@ -7837,5 +7837,21 @@
   "app.rawOverexposed.color.blue": "Blue",
   "app.rawOverexposed.color.black": "Black",
   "app.rawOverexposed.threshold": "Threshold",
-  "app.status.rawOverexposedError": "Raw overexposed indicator failed: {error}"
+  "app.status.rawOverexposedError": "Raw overexposed indicator failed: {error}",
+  "fields.rasterfile.import": "Import…",
+  "fields.rasterfile.importHint": "Import a PNG or PFM file into the photo's .dtdata sidecar",
+  "fields.rasterfile.clear": "Clear",
+  "fields.rasterfile.clearHint": "Clear the raster mask from this instance",
+  "fields.rasterfile.none": "No mask imported",
+  "fields.rasterfile.entry": "{hash} · {width} × {height} · {bpc}-bit",
+  "fields.rasterfile.entrySimple": "{hash}",
+  "fields.rasterfile.missing": "{mask} (missing from sidecar)",
+  "fields.rasterfile.folder": "Folder: {file}",
+  "fields.text.all.rgb.channels": "All RGB channels",
+  "fields.text.only.red": "Only red",
+  "fields.text.only.green": "Only green",
+  "fields.text.only.blue": "Only blue",
+  "fields.text.red.and.green": "Red and green",
+  "fields.text.red.and.blue": "Red and blue",
+  "fields.text.green.and.blue": "Green and blue"
 }

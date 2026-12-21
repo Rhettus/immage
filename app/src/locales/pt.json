@@ -7837,5 +7837,21 @@
   "app.rawOverexposed.color.blue": "Azul",
   "app.rawOverexposed.color.black": "Preto",
   "app.rawOverexposed.threshold": "Limiar",
-  "app.status.rawOverexposedError": "Falha no indicador de superexposição RAW: {error}"
+  "app.status.rawOverexposedError": "Falha no indicador de superexposição RAW: {error}",
+  "fields.rasterfile.import": "Importar…",
+  "fields.rasterfile.importHint": "Importar um arquivo PNG ou PFM para o arquivo auxiliar .dtdata da foto",
+  "fields.rasterfile.clear": "Limpar",
+  "fields.rasterfile.clearHint": "Remover a máscara raster desta instância",
+  "fields.rasterfile.none": "Nenhuma máscara importada",
+  "fields.rasterfile.entry": "{hash} · {width} × {height} · {bpc} bits",
+  "fields.rasterfile.entrySimple": "{hash}",
+  "fields.rasterfile.missing": "{mask} (ausente no arquivo auxiliar)",
+  "fields.rasterfile.folder": "Pasta: {file}",
+  "fields.text.all.rgb.channels": "Todos os canais RGB",
+  "fields.text.only.red": "Apenas vermelho",
+  "fields.text.only.green": "Apenas verde",
+  "fields.text.only.blue": "Apenas azul",
+  "fields.text.red.and.green": "Vermelho e verde",
+  "fields.text.red.and.blue": "Vermelho e azul",
+  "fields.text.green.and.blue": "Verde e azul"
 }

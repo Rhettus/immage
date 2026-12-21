@@ -178,6 +178,18 @@ Available only in Advanced mode:
 - **Raw black/white point:** Black levels, white point, and flat field correction.
 - **Color reconstruction:** Threshold, spatial extent, range extent, and precedence.
 - **Input color profile:** Input profile, working profile, and gamut clipping.
+- **Unbreak input profile:** Gamma/logarithmic mapping and automatic optimization.
+- **External raster masks:** Select which RGB channels to read, import a PNG or
+  PFM mask into the photo's `.dtdata` sidecar, view its status, or clear it.
+
+### Import an external raster mask
+
+1. Open your photo, turn on **Advanced mode**, and expand **Technical**.
+2. Select **+ Add module** and choose **External raster masks**.
+3. Choose **Mode** if you want specific RGB channels instead of all channels.
+4. Select **Import…** and choose a PNG or PFM file. The mask is stored in the
+   photo's `.dtdata` sidecar and the module enables automatically.
+5. Select **Clear** to remove the mask reference from the module.
 - **Output color profile:** Export profile settings.
 - **Unbreak input profile:** Logarithmic or gamma settings and optimization factors.
 

@@ -328,6 +328,9 @@ const COMMANDS = {
   pano_can_merge: async () => (await request({ cmd: "version" })).pano ?? false,
   meta_set: ({ imgid, fields }) => request({ cmd: "meta_set", imgid, ...fields }),
   // the Print panel, as main.rs sends it (engine/print.c)
+  rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
+  rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),
+  rasterfile_clear: ({ priority }) => request({ cmd: "rasterfile_clear", priority }),
   print_profiles: async () => (await request({ cmd: "print_profiles" })).profiles,
   print_profile_add: async ({ path }) => { const { ok, ms, ...r } = await request({ cmd: "print_profile_add", path }); return r; },
   softproof: async ({ mode, profile, intent }) =>

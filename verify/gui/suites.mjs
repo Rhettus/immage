@@ -751,6 +751,13 @@ export const cases = {
     liveValidated: true,
     limitation: 'Requires a RAW fixture with overexposed highlights. Also checks the popover size and position and the selected choice fill. Right-click leaves WebKitWebDriver prone to dropping later left drags, so run alone or after drag cases.',
   },
+  'rasterfile-card': {
+    verification: 'Linux ARM64 WebKitGTK 2.54.2, Wayland, empty workspace 9 maximized (viewport about 2556 wide), original workspace restored. Run 2026-12-21T20-40-52.470Z_0c7b3cc3_53bb426f (stairs-to-mountain.jpg).',
+    scope: 'Advanced Technical > External raster masks (rasterfile): empty status reads No mask imported, Import… button is present and enabled, Clear button is absent/disabled, and Mode <select> updates cleanly to only red and only green',
+    fixture: 'any (configured JPEG stairs-to-mountain.jpg)',
+    liveValidated: true,
+    limitation: 'Covers empty-card UI and Mode selection only; clicking Import… opens a native file chooser outside the app-only boundary.',
+  },
   ...generated,
 };
 export const suites = {

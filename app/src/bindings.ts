@@ -313,6 +313,9 @@ export const commands = {
 	lutFolder: (folder: string) => __TAURI_INVOKE<null>("lut_folder", { folder }),
 	pickFolder: (start: string) => __TAURI_INVOKE<string | null>("pick_folder", { start }),
 	watermarks: () => __TAURI_INVOKE<Watermarks>("watermarks"),
+	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
+	rasterfileImport: (priority: number) => __TAURI_INVOKE<RasterfileInfo | null>("rasterfile_import", { priority }),
+	rasterfileClear: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_clear", { priority }),
 	moduleSchema: (op: string) => __TAURI_INVOKE<ModuleSchema>("module_schema", { op }),
 	instances: () => __TAURI_INVOKE<Instance[]>("instances"),
 	presets: (op: string, priority: number, action: string | null, name: string | null, version: number | null, imgid: number | null) => __TAURI_INVOKE<PresetsReply>("presets", { op, priority, action, name, version, imgid }),
@@ -2749,6 +2752,18 @@ export type Progress = {
 	eta_s: [number, number] | null,
 	current_dir: string | null,
 	paused: boolean,
+};
+
+export type RasterfileInfo = {
+	has_source: boolean,
+	kind: string,
+	entry: string,
+	width: number,
+	height: number,
+	bpc: number,
+	producer: string,
+	present: boolean,
+	folder_file: string,
 };
 
 export type RawOverexposedReply = {

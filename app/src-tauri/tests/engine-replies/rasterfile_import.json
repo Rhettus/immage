@@ -1,0 +1,18 @@
+[
+ {
+  "label": "12 External raster masks / rasterfile_import png",
+  "reply": {
+   "bpc": 8,
+   "entry": "mask-ac4a2859c87b4dba98463ba2457039d67c8fc4ad.png",
+   "folder_file": "",
+   "has_source": true,
+   "height": 4,
+   "kind": "entry",
+   "ms": 0.0,
+   "ok": true,
+   "present": true,
+   "producer": "rasterfile import",
+   "width": 4
+  }
+ }
+]

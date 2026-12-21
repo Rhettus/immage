@@ -42,10 +42,12 @@ from pathlib import Path
 import re
 import selectors
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 background = __import__('background-priority')
@@ -59,7 +61,7 @@ checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire com
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_maprawoverexposed
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
 remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars softproof spektra_fetch
 spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
@@ -260,6 +262,7 @@ def photo_edits(img):
         R('get', modules={'exposure@7': ['exposure']}, label='get exposure priority unknown'),
         R('get', modules={'exposure@0': ['exposure']}, label='get exposure priority 0'),
         R('color_profiles'), R('dtdata_sweep'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
+        R('rasterfile_info'), R('rasterfile_import', label='rasterfile_import none'), R('rasterfile_clear'),
         R('render', '{out}/r.ppm', width=64, height=48, out='{out}/r.ppm', label='render ppm'),
         R('render', '{out}/r.rgba', width=64, height=48, rgba='{out}/r.rgba', label='render rgba'),
         R('render', '{out}/r.ppm', width=32, height=24, scale=1.0, x=8, y=8, out='{out}/r.ppm',
@@ -1460,6 +1463,36 @@ class Run:
         assert not ask('render', contrastntexture_mask=target, label='disabled mask')['ok']
         ask('close')
 
+    def rasterfile_cases(self):
+        def ask(cmd, **fields):
+            return self.run_one('12 External raster masks', R(cmd, **fields))[0]
+
+        def png_rgb8(width, height, r=128, g=200, b=64):
+            def chunk(tag, data):
+                return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+            ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+            row = b'\x00' + bytes([r, g, b]) * width
+            idat = zlib.compress(row * height)
+            return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', idat) + chunk(b'IEND', b'')
+
+        photo = Path(self.tmp) / 'raster-photo.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        mask_png = Path(self.tmp) / 'raster-mask.png'
+        mask_png.write_bytes(png_rgb8(4, 4))
+        assert ask('open', path=str(photo))['ok']
+        empty = ask('rasterfile_info', priority=0, label='rasterfile_info empty')
+        assert empty['ok'] and not empty['has_source'] and empty['kind'] == 'none' and not empty['present'], empty
+        imported = ask('rasterfile_import', priority=0, path=str(mask_png), label='rasterfile_import png')
+        assert imported['ok'] and imported['has_source'] and imported['kind'] == 'entry', imported
+        assert imported['present'] and imported['width'] == 4 and imported['height'] == 4 and imported['bpc'] == 8, imported
+        assert imported['producer'] == 'rasterfile import' and imported['entry'].startswith('mask-'), imported
+        checked = ask('rasterfile_info', priority=0, label='rasterfile_info imported')
+        assert checked['ok'] and checked['has_source'] and checked['present'] and checked['entry'] == imported['entry'], checked
+        cleared = ask('rasterfile_clear', priority=0, label='rasterfile_clear mask')
+        assert cleared['ok'] and not cleared['has_source'] and cleared['kind'] == 'none' and not cleared['present'], cleared
+        assert not ask('rasterfile_import', priority=0, path=str(Path(self.tmp) / 'missing-mask.png'), label='rasterfile_import missing')['ok']
+        ask('close')
+
     def monochrome_pick_cases(self):
         def ask(cmd, **fields):
             return self.run_one('11 Monochrome pick', R(cmd, **fields))[0]
@@ -1687,6 +1720,7 @@ class Run:
         self.colorzones_cases()
         self.satcurvergb_cases()
         self.lab_pick_and_contrast_cases()
+        self.rasterfile_cases()
         self.state('5 dated', [R('quit')])
 
 

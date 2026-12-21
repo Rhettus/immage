@@ -3,7 +3,7 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
-use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
+use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, RasterfileInfo, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
 use crate::typed_export::LookInfo;
 use tauri::{ipc::Response, AppHandle, State};
 use crate::AppState;
@@ -90,6 +90,49 @@ pub(crate) async fn lut_folder(state: State<'_, AppState>, folder: String) -> Re
 pub(crate) async fn watermarks(state: State<'_, AppState>) -> Result<Watermarks, String> {
     let reply = state.request("watermarks", json!({ "cmd": "watermarks" }))?;
     serde_json::from_value(reply).map_err(|e| format!("watermarks: unexpected reply: {e}"))
+}
+
+// External raster masks (`rasterfile`): status of the instance's imported
+// sidecar mask or legacy folder file
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_info(state: State<'_, AppState>, priority: i64) -> Result<RasterfileInfo, String> {
+    let reply = state.request("rasterfile_info", json!({ "cmd": "rasterfile_info", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("rasterfile_info: unexpected reply: {e}"))
+}
+
+// Pick a PNG or PFM file in a blocking native dialog, verify its drive answers,
+// and import it into the open photo's .dtdata sidecar for this rasterfile
+// instance (returns None if cancelled)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_import(app: AppHandle, state: State<'_, AppState>, priority: i64)
+    -> Result<Option<RasterfileInfo>, String> {
+    let picked = pick_files(&app, "Select raster mask file", &["png", "pfm", "PNG", "PFM"], false).await?;
+    let Some(path) = picked.into_iter().next() else {
+        return Ok(None);
+    };
+    let check = path.clone();
+    let answering = tauri::async_runtime::spawn_blocking(move || crate::volumes::answering(&check))
+        .await
+        .map_err(|e| e.to_string())?;
+    if !answering {
+        return Err(format!("the folder for {} is not answering", path.display()));
+    }
+    let reply = state.request("rasterfile_import", json!({
+        "cmd": "rasterfile_import",
+        "priority": priority,
+        "path": path.to_string_lossy(),
+    }))?;
+    serde_json::from_value(reply).map(Some).map_err(|e| format!("rasterfile_import: unexpected reply: {e}"))
+}
+
+// Clear the raster mask reference from this rasterfile instance
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_clear(state: State<'_, AppState>, priority: i64) -> Result<RasterfileInfo, String> {
+    let reply = state.request("rasterfile_clear", json!({ "cmd": "rasterfile_clear", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("rasterfile_clear: unexpected reply: {e}"))
 }
 
 // the Lensfun lenses Lens Corrections can use for the open photo, and the

@@ -453,6 +453,9 @@ gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, c
 void files_set_lut_folder(const char *folder);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
+gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
+gboolean files_rasterfile_import(const int priority, const char *path, JsonBuilder *b, char **err);
+gboolean files_rasterfile_clear(const int priority, JsonBuilder *b, char **err);
 
 // --- generative removal Apply (notes/lama-apply-editable-design.md rev 4) ---
 // the fixed-length hidden names beside a target: `.immage-remove-<hash>.reserve`
