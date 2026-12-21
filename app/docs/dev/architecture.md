@@ -531,6 +531,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [settings.rs](../../src-tauri/src/settings.rs) | The settings store: `settings.json` in the runtime folder, written atomically; `settings_all` and `settings_set` for the page; `native.*` keys (`native.darktable-resources`, `native.gpu-edits`, `native.webview-renderer`) written only here. On first start it moves the old `darktable-resources`, `gpu-edits` and `webview-renderer` files into those keys and deletes them. `read_key` lets renderer::init read `native.webview-renderer` before Tauri starts. A damaged file is moved aside as `settings.json.corrupt-<time>` and defaults are used. |
 | [map_search.rs](../../src-tauri/src/map_search.rs) | Place search for the location editor's map, over Geoapify geocoding. `map_search` sends the query and the stored key to `api.geoapify.com` on a blocking thread (12 s timeout, at most five results, `parse_response` drops entries without finite coordinates) and returns `Place`s with optional bounds; `map_search_key_status`, `map_search_key_save` and `map_search_key_remove` keep the API key in the OS keychain (`geoapify-api-key`), and the key never reaches the page. Called from `LocationEditor.tsx`. |
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
+| [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`: `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
+| [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
+| [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
 | [move_cmds/folder.rs](../../src-tauri/src/move_cmds/folder.rs) | Moving or copying a whole folder (the Folders tree's drag and drop, confirmed in `FolderMoveDialog.tsx`), as a child of move_cmds.rs that reuses its checksummed copy (`transfer_batch`, `sums`, `Ctx`, `DestinationReservation`, `WorkerPermit`). `folder_move_plan` walks the source (`walk`: rejects drive roots, mount points, a destination inside the source, links are counted and skipped) and returns `FolderMovePlan` (files, photos, subfolders, bytes, free space, whether it is instant or on a network, the files that already exist identical or in conflict by SHA-256). `folder_move` then renames the folder when `Tree::can_rename` (same drive, no merge, no links; `rename_no_replace`) and otherwise creates the directories (`CreatedDirectories` removes them on failure) and runs one `Unit` per file through `transfer_batch`, with the user's overwrite choices; a move deletes the source once everything verified. Both run through `bounded`: a worker thread under a `WorkerPermit`, the job's cancel flag in `AppState.move_cancels` (ended by `move_cancel`), and a stall limit of `STALL` without any file activity. A finished transfer carries over the thumbnails, makes the engine `forget_folder` the old path and moves the search cache's rows (`rebase_index`); progress is the `move-progress` event with `phase` (`copying`, `removing`). |
 | [camera/mod.rs](../../src-tauri/src/camera/mod.rs), [camera/types.rs](../../src-tauri/src/camera/types.rs) | The generic tethering commands and shared camera types. `CameraRef` selects native OM or libgphoto2. The frontend uses typed settings, capability flags, and readback confirmation. OM settings carry numeric codes and libgphoto2 settings carry camera choice strings. |
@@ -580,7 +583,7 @@ emits its own (`import-done`, `volumes-changed`, ...).
 folder: `settings/settings.json`, `presets/presets.json`,
 `export_presets/export-presets.json`, `looks/<name>`, `plugins/plugins.json`,
 `darktable/data.db` and `cull_learning/examples.json`. The learning component
-contains active learned examples only; its setting remains in `settings/settings.json`. The archive is written as `<name>.part` and renamed
+contains active learned examples only; its setting remains in `settings/settings.json`. The archive is written as `<name>.<pid>.part` and renamed
 when complete. API keys are never in it.
 
 Reading checks every entry before anything else: a name must be
@@ -613,11 +616,36 @@ component rewritten before it is put in place: each plugin keeps the program fro
 the current `plugins.json` with the same id, and any other gets an empty
 program. A program path is never taken from a zip.
 
-Create asks the engine for `data_backup`, which runs `VACUUM data INTO` the
+In the app, create asks the engine for `data_backup`, which runs `VACUUM data INTO` the
 given path (`library_data_backup` in library.c). That makes a consistent copy
 while the engine holds data.db open, where copying the file could miss what is
 in its write-ahead log. The copy goes to `backups/snapshot-<pid>/` and is
 removed afterwards.
+
+The command line ([cli.rs](../../src-tauri/src/cli.rs)) uses the same `create`,
+`inspect` and `restore`, without an engine:
+
+- `instance.lock` ([instance_lock.rs](../../src-tauri/src/instance_lock.rs)) is an OS
+  file lock. The app takes it shared in `setup`, before `Settings::load`, and
+  holds it until the process ends. A command-line backup takes it shared, a
+  restore exclusive, so a restore is refused while the app runs and an app
+  started during one waits 5 s, then says so and quits. It comes before the engine
+  and store locks. The app's own restore already runs under the app's hold.
+- An app from before the lock, or an engine still exiting, shows as a live darktable
+  process in `config/data.db.lock`; a restore waits 5 s for it.
+- A restore first removes `staging-*` and `snapshot-*` folders left by killed runs, and
+  keeps a damaged `settings.json` as `settings.json.corrupt-<stamp>`.
+- Where the file system has no locks, the app starts, a backup is made, and a
+  restore is refused.
+- The AppImage launcher passes the caller's folder on in `IMMAGE_CWD`, as `AppRun`
+  changes it.
+- Create reads `settings.json` with `Settings::read_only`, which moves and writes
+  nothing, and the learning database directly: opening `CullStore` deletes part
+  files the app may be writing.
+- `copy_data_db` copies data.db without an SQLite lock, since darktable sets no busy
+  timeout and would lose a write made during one. It reads the bytes until two
+  reads 100 ms apart agree and (Linux, macOS) no process holds an SQLite write lock,
+  then runs `quick_check` on the copy.
 
 ### Tethering backend
 
@@ -1148,6 +1176,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | Edit In results | `plugin-returns.json` in the runtime folder | permanent | no |
 | Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` under the app cache directory | Seven days minimum. The startup worker cleans up after draining Macro Studio receipts. The handoff worker also cleans up before staging new TIFFs. | no |
 | Backups in progress and restore copies | `backups/` in the runtime folder: `pre-restore-<time>/` copies of what a restore replaced (the three newest kept), plus staging and snapshot folders while a backup or restore runs | the pre-restore copies until removed by hand or by the next three restores; the rest only during the operation | no |
+| Who is using the runtime folder | `instance.lock` in the runtime folder, an empty file held with an OS lock | permanent; never deleted | no |
 | Macro Studio jobs | `plugin-jobs/` in the runtime folder: each job's manifest and receipt, and `pending.json` | until every stack is saved or closed, or 30 days | no |
 | Engine config, cache, log | `config/`, `cache/`, `engine.log` in the runtime folder (`build/app-runtime` in dev, the app data folder in a release) | permanent; the log restarts past 5 MB | `config/data.db` only: Keywords & darktable data |
 | Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start | no |

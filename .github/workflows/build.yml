@@ -404,6 +404,13 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - name: the command line answers through its console program
+        run: |
+          $said = & app\src-tauri\target\release\immage-cli.exe --version
+          if ($LASTEXITCODE -ne 0 -or "$said" -notmatch '^Immage \d') { throw "immage-cli --version: $LASTEXITCODE $said" }
+          & app\src-tauri\target\release\immage-cli.exe backup bogus
+          if ($LASTEXITCODE -ne 2) { throw "immage-cli gave $LASTEXITCODE, not 2" }
+          exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: immage-windows-x64

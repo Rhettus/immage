@@ -3,6 +3,21 @@ name = "immage"
 version = "0.52.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
+default-run = "immage"
+
+[[bin]]
+name = "immage"
+path = "src/main.rs"
+
+# Windows only: the app there has no console, so this small program runs its
+# command line in one (tauri.windows.conf.json turns the feature on)
+[[bin]]
+name = "immage-cli"
+path = "src/bin/immage-cli.rs"
+required-features = ["console-cli"]
+
+[features]
+console-cli = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

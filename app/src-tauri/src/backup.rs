@@ -135,7 +135,7 @@ pub fn components(runtime: &Path, settings: &Settings) -> Vec<ComponentInfo> {
         .collect()
 }
 
-fn known(id: &str) -> Result<(), String> {
+pub fn known(id: &str) -> Result<(), String> {
     if COMPONENTS.iter().any(|c| c.0 == id) { Ok(()) } else { Err(format!("unknown backup component \"{id}\"")) }
 }
 
@@ -227,7 +227,10 @@ fn add_bytes(zip: &mut zip::ZipWriter<std::fs::File>, name: &str, bytes: &[u8]) 
 
 /// Writes the chosen components to `dest`, atomically. `snapshot` makes a
 /// consistent copy of data.db at the path it is given (the engine has the file
-/// open); it is not called when darktable is not chosen.
+/// open); it is not called when darktable is not chosen. `learning` reads the
+/// Auto Cull examples of the folder it is given: through the open store in the
+/// app, from the database alone in the command line, as opening the store
+/// clears the part files a running app may be writing.
 pub fn create(
     runtime: &Path,
     settings: &Settings,
@@ -236,6 +239,7 @@ pub fn create(
     version: &str,
     created: &str,
     snapshot: &dyn Fn(&Path) -> Result<(), String>,
+    learning: &dyn Fn(&Path) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), String> {
     for id in ids {
         known(id)?;
@@ -244,11 +248,11 @@ pub fn create(
         return Err("choose something to back up".into());
     }
     let mut part = dest.as_os_str().to_owned();
-    part.push(".part");
+    part.push(format!(".{}.part", std::process::id()));
     let part = PathBuf::from(part);
     let scratch = runtime.join("backups").join(format!("snapshot-{}", std::process::id()));
     let result = (|| -> Result<(), String> {
-        let file = std::fs::File::create(&part).map_err(|e| io(&part, e))?;
+        let file = std::fs::File::create_new(&part).map_err(|e| io(&part, e))?;
         let mut zip = zip::ZipWriter::new(file);
         let mut manifest = serde_json::Map::new();
         let mut seen = HashSet::new();
@@ -276,7 +280,7 @@ pub fn create(
                     files.push("data.db".into());
                 }
                 CULL_LEARNING => {
-                    let Some(data) = CullStore::open(&runtime.join("cull"))?.backup_learning()? else { continue };
+                    let Some(data) = learning(&runtime.join("cull"))? else { continue };
                     add_bytes(&mut zip, &format!("{CULL_LEARNING}/{CULL_EXAMPLES}"), &data)?;
                     files.push(CULL_EXAMPLES.into());
                     bytes = data.len() as u64;
@@ -314,6 +318,73 @@ pub fn create(
         let _ = std::fs::remove_file(&part);
     }
     result
+}
+
+/// Copies data.db without the engine, which may be using it. An SQLite read
+/// would lock it for a moment, and darktable, which sets no busy timeout,
+/// would lose a write made then. So the file is read as bytes until two reads
+/// in a row agree with no write lock held, and the copy is then checked. The
+/// lock test matters for a large transaction that has spilled into the file
+/// and paused; on Windows it is not made. The engine's journal is in memory
+/// (database.c, journal_mode), so the file is all there is; one left in WAL
+/// mode is copied by SQLite, whose readers do not block a writer there.
+pub fn copy_data_db(runtime: &Path, to: &Path) -> Result<(), String> {
+    copy_data_db_with(runtime, to, &|| std::thread::sleep(std::time::Duration::from_millis(100)))
+}
+
+// whether another process holds one of SQLite's write locks (PENDING_BYTE and
+// the 511 after it, os.h). it only asks: nothing is locked
+#[cfg(unix)]
+fn being_written(path: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_RDLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    lock.l_start = 0x4000_0000;
+    lock.l_len = 512;
+    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0 && lock.l_type as i32 != libc::F_UNLCK as i32 }
+}
+
+#[cfg(not(unix))]
+fn being_written(_path: &Path) -> bool {
+    false
+}
+
+fn copy_data_db_with(runtime: &Path, to: &Path, pause: &dyn Fn()) -> Result<(), String> {
+    use rusqlite::{Connection, OpenFlags};
+    let source = data_db(runtime);
+    let read = || std::fs::read(&source).map_err(|e| io(&source, e));
+    let mut last = read()?;
+    if last.len() < 100 || &last[..16] != SQLITE_HEADER {
+        return Err(format!("{} is not a SQLite database", source.display()));
+    }
+    if last[18] == 2 || last[19] == 2 {
+        let db = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+        db.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(|e| format!("could not copy the darktable data: {e}"))?;
+    } else {
+        let mut settled = false;
+        let mut writing = being_written(&source);
+        for _ in 0..50 {
+            pause();
+            let next = read()?;
+            let still = being_written(&source);
+            settled = next == last && !writing && !still;
+            (last, writing) = (next, still);
+            if settled { break }
+        }
+        if !settled {
+            return Err("the darktable data keeps changing; try again in a moment".into());
+        }
+        std::fs::write(to, &last).map_err(|e| io(to, e))?;
+    }
+    let check: String = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|db| db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0)))
+        .map_err(|e| format!("the copy of the darktable data cannot be read: {e}"))?;
+    if check != "ok" {
+        return Err(format!("the darktable data is damaged: {check}"));
+    }
+    Ok(())
 }
 
 // ---- read ----
@@ -637,6 +708,17 @@ fn prune(backups: &Path) {
     }
 }
 
+/// Removes what interrupted backups and restores left behind. Only for a
+/// caller that has the runtime folder to itself.
+pub fn sweep(runtime: &Path) {
+    for e in std::fs::read_dir(runtime.join("backups")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if (name.starts_with("staging-") || name.starts_with("snapshot-")) && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// Replaces the chosen components with the backup's. `stopped` runs the
 /// replacement; for darktable's data it is given a closure to run with the
 /// engine stopped (the real one stops it, holds its lock, and lets the
@@ -761,7 +843,8 @@ pub async fn backup_create(app: AppHandle, path: String, components: Vec<String>
                        Some(e) => Err(e.to_string()),
                        None => Ok(()),
                    }
-               })
+               },
+               &|dir| CullStore::open(dir)?.backup_learning())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -836,7 +919,7 @@ mod tests {
         let db = std::fs::read(r.join("config/data.db")).ok();
         create(r, s, ids, zip, "0.44.1", "2026-11-11T00:00:00Z", &|to| {
             std::fs::write(to, db.clone().ok_or("no db")?).map_err(|e| e.to_string())
-        })
+        }, &cull_learn_log::backup)
         .unwrap();
     }
 
@@ -878,6 +961,50 @@ mod tests {
         walk(r, r, &mut out);
         out.sort();
         out
+    }
+
+    fn real_db(r: &Path) -> rusqlite::Connection {
+        std::fs::create_dir_all(r.join("config")).unwrap();
+        let db = rusqlite::Connection::open(data_db(r)).unwrap();
+        db.execute_batch("CREATE TABLE tags (name TEXT); INSERT INTO tags VALUES ('one');").unwrap();
+        db
+    }
+
+    fn tags(path: &Path) -> i64 {
+        rusqlite::Connection::open(path).unwrap().query_row("SELECT count(*) FROM tags", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn data_db_copy_waits_for_a_writer_to_finish() {
+        let r = dir("copy-db");
+        let db = real_db(&r);
+        let left = Cell::new(3);
+        copy_data_db_with(&r, &r.join("copy.db"), &|| {
+            if left.get() > 0 {
+                left.set(left.get() - 1);
+                // fails if the copy holds a lock: there is no busy timeout here
+                db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                db.execute("INSERT INTO tags VALUES ('more')", []).unwrap();
+            }
+        }).unwrap();
+        assert_eq!(tags(&r.join("copy.db")), 4);
+        let err = copy_data_db_with(&r, &r.join("copy2.db"), &|| { db.execute("INSERT INTO tags VALUES ('x')", []).unwrap(); });
+        assert!(err.unwrap_err().contains("keeps changing"));
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn data_db_copy_reads_wal_and_refuses_damage() {
+        let r = dir("copy-wal");
+        let db = real_db(&r);
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        db.execute("INSERT INTO tags VALUES ('in the log')", []).unwrap();
+        copy_data_db_with(&r, &r.join("copy.db"), &|| ()).unwrap();
+        assert_eq!(tags(&r.join("copy.db")), 2);
+        drop(db);
+        std::fs::write(data_db(&r), fake_db("not really")).unwrap();
+        assert!(copy_data_db_with(&r, &r.join("bad.db"), &|| ()).is_err());
+        std::fs::remove_dir_all(r).unwrap();
     }
 
     #[test]
@@ -1232,7 +1359,7 @@ mod tests {
     fn newer_backup_is_flagged() {
         let (r, s) = runtime("newer", "one");
         let zip = r.join("out.zip");
-        create(&r, &s, &["presets".into()], &zip, "9.0.0", "now", &|_| Ok(())).unwrap();
+        create(&r, &s, &["presets".into()], &zip, "9.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).unwrap();
         assert!(inspect(&zip, "0.44.1").unwrap().newer);
         assert!(!r.join("out.zip.part").exists());
         std::fs::remove_dir_all(r).unwrap();
@@ -1242,12 +1369,12 @@ mod tests {
     fn failed_create_leaves_no_file() {
         let (r, s) = runtime("failcreate", "one");
         let zip = r.join("out.zip");
-        let err = create(&r, &s, &["darktable".into()], &zip, "1.0.0", "now", &|_| Err("engine gone".into()));
+        let err = create(&r, &s, &["darktable".into()], &zip, "1.0.0", "now", &|_| Err("engine gone".into()), &cull_learn_log::backup);
         assert_eq!(err.unwrap_err(), "engine gone");
         assert!(!zip.exists() && !r.join("out.zip.part").exists());
         assert!(!r.join("backups").join(format!("snapshot-{}", std::process::id())).exists());
-        assert!(create(&r, &s, &["bogus".into()], &zip, "1.0.0", "now", &|_| Ok(())).is_err());
-        assert!(create(&r, &s, &[], &zip, "1.0.0", "now", &|_| Ok(())).is_err());
+        assert!(create(&r, &s, &["bogus".into()], &zip, "1.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).is_err());
+        assert!(create(&r, &s, &[], &zip, "1.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).is_err());
         std::fs::remove_dir_all(r).unwrap();
     }
 }

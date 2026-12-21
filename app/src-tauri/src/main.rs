@@ -92,6 +92,8 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod cli;
+mod instance_lock;
 mod bindings;
 mod typed_app;
 mod typed_edit;
@@ -141,6 +143,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 #[cfg(target_os = "linux")]
 use crate::session_cmds::shm_frame;
 use crate::library_cmds::launch_path;
@@ -331,8 +334,30 @@ fn defer_window_creation(context: &mut tauri::Context<tauri::Wry>) {
     }
 }
 
+// where a release keeps its data, as Tauri's app_data_dir gives it, for the
+// code that runs before Tauri or without it. a dev build keeps it in build/
+pub(crate) fn runtime_dir(identifier: &str) -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Some(repo_root().join("build/app-runtime"));
+    }
+    let var = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    let data = if cfg!(target_os = "windows") {
+        var("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    data.map(|d| d.join(identifier))
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
+    // the command line ends here, with no window, webview or engine
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if cli::wanted(&args) {
+        std::process::exit(cli::run(&args, runtime_dir(&context.config().identifier)));
+    }
     // before GTK and WebKit start, and before any other thread
     #[cfg(target_os = "linux")]
     renderer::init(&context.config().identifier).expect("cannot select the webview renderer");
@@ -415,6 +440,17 @@ fn main() {
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
             om_capture::trace::init(&runtime);
+            // before anything is read from the folder, and until the process
+            // ends: a restore from the command line needs it to itself
+            match instance_lock::for_app(&runtime) {
+                Ok(lock) => { app.manage(lock); }
+                // no window exists yet whose closing would end the app
+                Err(()) => {
+                    app.dialog().message(instance_lock::busy_message(settings::read_key(&runtime, "immage.language")))
+                        .title("Immage").kind(MessageDialogKind::Warning).show(|_| std::process::exit(1));
+                    return Ok(());
+                }
+            }
             let settings = settings::Settings::load(&runtime);
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
@@ -626,13 +662,18 @@ fn main() {
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();
             om_capture::release_parked();
-            _app.state::<AppState>().search_analysis.stop();
-            _app.state::<AppState>().mirror.stop();
-            _app.state::<AppState>().local_search_requests.cancel_all();
-            _app.state::<AppState>().analysis_queue.pause(true);
-            _app.state::<AppState>().analysis_queue.cancel();
-            _app.state::<AppState>().clip_models.cancel();
-            _app.state::<pack_cmds::AiState>().packs.cancel_all();
+            // unmanaged when setup stopped at a restore (instance_lock.rs)
+            if let Some(state) = _app.try_state::<AppState>() {
+                state.search_analysis.stop();
+                state.mirror.stop();
+                state.local_search_requests.cancel_all();
+                state.analysis_queue.pause(true);
+                state.analysis_queue.cancel();
+                state.clip_models.cancel();
+            }
+            if let Some(ai) = _app.try_state::<pack_cmds::AiState>() {
+                ai.packs.cancel_all();
+            }
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &_event {

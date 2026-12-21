@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+//! `instance.lock` in the runtime folder: who is using the app's data. The app
+//! holds it shared from start to exit, as it keeps the settings in memory and
+//! writes them back whole; a backup from the command line holds it shared
+//! while it reads; a restore from the command line holds it alone. It is an
+//! OS file lock, so it goes with the process, however that ends. The file
+//! stays: removing it would let two processes lock two different files.
+//!
+//! Lock order: this one first, then the engine's, then a store's. Nothing takes
+//! it while holding another.
+
+use std::fs::{File, TryLockError};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub const FILE: &str = "instance.lock";
+// a restore is seconds at most
+const APP_WAIT: Duration = Duration::from_secs(5);
+// the engine outlives the app by a moment (engine.rs, QUIT_WAIT)
+const ENGINE_WAIT: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(100);
+
+/// Held until dropped.
+#[derive(Debug)]
+pub struct InstanceLock(#[allow(dead_code)] Option<File>);
+
+#[derive(Debug, PartialEq)]
+pub enum LockError {
+    /// Another process holds it in a way that excludes this one.
+    Busy,
+    /// The file cannot be made or locked, as on some network file systems.
+    Unavailable(String),
+}
+
+fn take(runtime: &Path, alone: bool) -> Result<InstanceLock, LockError> {
+    let path = runtime.join(FILE);
+    let unavailable = |e: std::io::Error| LockError::Unavailable(format!("{}: {e}", path.display()));
+    std::fs::create_dir_all(runtime).map_err(unavailable)?;
+    let file = File::options().create(true).truncate(false).read(true).write(true).open(&path).map_err(unavailable)?;
+    match if alone { file.try_lock() } else { file.try_lock_shared() } {
+        Ok(()) => Ok(InstanceLock(Some(file))),
+        Err(TryLockError::WouldBlock) => Err(LockError::Busy),
+        Err(TryLockError::Error(e)) => Err(unavailable(e)),
+    }
+}
+
+pub fn shared(runtime: &Path) -> Result<InstanceLock, LockError> {
+    take(runtime, false)
+}
+
+/// The data folder to this process alone, engine included: an Immage from
+/// before this lock, or an engine still exiting, shows in the pid darktable
+/// keeps in `data.db.lock`.
+pub fn exclusive(runtime: &Path) -> Result<InstanceLock, LockError> {
+    exclusive_within(runtime, ENGINE_WAIT)
+}
+
+fn exclusive_within(runtime: &Path, wait: Duration) -> Result<InstanceLock, LockError> {
+    let lock = take(runtime, true)?;
+    let deadline = Instant::now() + wait;
+    while engine_pid(runtime).is_some() {
+        if Instant::now() >= deadline {
+            return Err(LockError::Busy);
+        }
+        std::thread::sleep(POLL);
+    }
+    Ok(lock)
+}
+
+// the live engine named in data.db.lock. a killed one leaves the file behind,
+// and its pid may since have gone to another program, so the name must fit
+// too, as in darktable's own check (database.c, pid_is_alive)
+fn engine_pid(runtime: &Path) -> Option<u32> {
+    let (pid, name) = lock_owner(runtime)?;
+    is_engine(&name).then_some(pid)
+}
+
+// Linux cuts a process name to 15 characters
+fn is_engine(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with("darktable")
+}
+
+fn lock_owner(runtime: &Path) -> Option<(u32, String)> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let text = std::fs::read(runtime.join("config").join("data.db.lock")).ok()?;
+    let pid: u32 = String::from_utf8_lossy(&text).trim_matches(|c: char| c == '\0' || c.is_whitespace()).parse().ok()?;
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, ProcessRefreshKind::nothing());
+    system.process(Pid::from_u32(pid)).map(|p| (pid, p.name().to_string_lossy().into_owned()))
+}
+
+/// The app's hold, taken before it reads its data. It waits out a restore,
+/// then gives up. Where locks do not work the app starts without one.
+pub fn for_app(runtime: &Path) -> Result<InstanceLock, ()> {
+    for_app_within(runtime, APP_WAIT)
+}
+
+fn for_app_within(runtime: &Path, wait: Duration) -> Result<InstanceLock, ()> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match shared(runtime) {
+            Ok(lock) => return Ok(lock),
+            Err(LockError::Unavailable(e)) => {
+                eprintln!("instance lock: {e}");
+                return Ok(InstanceLock(None));
+            }
+            Err(LockError::Busy) if Instant::now() >= deadline => return Err(()),
+            Err(LockError::Busy) => std::thread::sleep(POLL),
+        }
+    }
+}
+
+/// What the app says when it cannot start during a restore. The page, and its
+/// catalogs, are not there yet; `language` is Preferences' choice, none for
+/// the system's.
+pub fn busy_message(language: Option<String>) -> &'static str {
+    let language = language.or_else(|| std::env::var("LANG").ok()).unwrap_or_default();
+    match language.get(..2).unwrap_or_default() {
+        "de" => "Eine Sicherung wird gerade wiederhergestellt. Öffnen Sie Immage, wenn der Vorgang abgeschlossen ist.",
+        "es" => "Se está restaurando una copia de seguridad. Abra Immage cuando termine.",
+        "fr" => "Une sauvegarde est en cours de restauration. Ouvrez Immage une fois l’opération terminée.",
+        "it" => "È in corso il ripristino di un backup. Apri Immage al termine.",
+        "ja" => "バックアップを復元しています。完了してから Immage を開いてください。",
+        "pt" => "Um backup está sendo restaurado. Abra o Immage quando terminar.",
+        _ => "A backup is being restored. Open Immage when it has finished.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("immage-instance-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("config")).unwrap();
+        d
+    }
+
+    #[test]
+    fn app_and_backup_share_and_restore_is_alone() {
+        let d = dir("share");
+        let app = for_app(&d).unwrap();
+        let backup = shared(&d).unwrap();
+        assert_eq!(exclusive(&d).unwrap_err(), LockError::Busy);
+        drop(app);
+        assert_eq!(exclusive(&d).unwrap_err(), LockError::Busy);
+        drop(backup);
+        let restore = exclusive(&d).unwrap();
+        assert_eq!(shared(&d).unwrap_err(), LockError::Busy);
+        assert!(for_app_within(&d, Duration::from_millis(150)).is_err());
+        drop(restore);
+        assert!(shared(&d).is_ok());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn app_waits_out_a_restore() {
+        let d = dir("wait");
+        let restore = exclusive(&d).unwrap();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(restore);
+        });
+        assert!(for_app(&d).is_ok());
+        ends.join().unwrap();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn only_a_live_engine_blocks_a_restore() {
+        let d = dir("engine");
+        let lock = d.join("config/data.db.lock");
+        for name in ["darktable-engine", "darktable-engin", "darktable-engine.exe"] {
+            assert!(is_engine(name));
+        }
+        // this test is alive, and not an engine: a reused pid
+        std::fs::write(&lock, format!("{}\0", std::process::id())).unwrap();
+        assert_eq!(lock_owner(&d).unwrap().0, std::process::id());
+        for stale in [format!("{}\0", std::process::id()), "4294967294\0".into(), String::new(), "not a pid".into()] {
+            std::fs::write(&lock, &stale).unwrap();
+            assert!(exclusive_within(&d, Duration::ZERO).is_ok(), "{stale:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_running_engine_is_waited_for() {
+        let d = dir("running");
+        let engine = d.join("darktable-engine");
+        std::fs::copy("/bin/sleep", &engine).unwrap();
+        let mut child = std::process::Command::new(&engine).arg("30").spawn().unwrap();
+        std::fs::write(d.join("config/data.db.lock"), format!("{}\0", child.id())).unwrap();
+        assert_eq!(exclusive_within(&d, Duration::from_millis(150)).unwrap_err(), LockError::Busy);
+        // the failed try let go of the lock
+        assert!(shared(&d).is_ok());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(exclusive_within(&d, Duration::ZERO).is_ok());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

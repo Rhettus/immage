@@ -51,12 +51,15 @@ const TAURI_ENV = {
   TAURI_CLI_VERBOSITY: "0",
   ...(conf.plugins?.updater ? { TAURI_UPDATER_PLUGIN_CONFIG: JSON.stringify(conf.plugins.updater) } : {}),
 };
+// tauri adds the platform config's features to the release and dev builds
+const platformConf = join(crate, `tauri.${{ win32: "windows", darwin: "macos" }[process.platform] ?? "linux"}.conf.json`);
+const FEATURES = (existsSync(platformConf) && JSON.parse(readFileSync(platformConf, "utf8")).build?.features) || [];
 const MIN_MACOS = process.platform === "darwin" ? conf.bundle?.macOS?.minimumSystemVersion : undefined;
 const PROFILES = {
-  debug: { args: ["build", "--bins", "--no-default-features"], env: TAURI_ENV },
+  debug: { args: ["build", "--bins", "--no-default-features", ...(FEATURES.length ? ["--features", FEATURES.join(",")] : [])], env: TAURI_ENV },
   // only tauri build sets the macOS deployment target, which objc2 and
   // everything after it rebuild for
-  release: { args: ["build", "--bins", "--features", "tauri/custom-protocol", "--release"],
+  release: { args: ["build", "--bins", "--features", ["tauri/custom-protocol", ...FEATURES].join(","), "--release"],
              env: { ...TAURI_ENV, ...(MIN_MACOS ? { MACOSX_DEPLOYMENT_TARGET: MIN_MACOS } : {}) } },
 };
 
