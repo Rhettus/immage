@@ -2,6 +2,8 @@
 
 Advanced mode lets you work directly with darktable's underlying modules. 
 
+<a href="images/advanced-mode.webp"><img src="images/advanced-mode.webp" width="960" alt="Immage in Advanced mode showing the stacked-cards toggle button, module search box, and darktable module groups"></a>
+
 - Turn it on with the **Advanced mode** button (stacked cards) at the top of any right-hand rail panel or via [Preferences](preferences.md#general) > General > **Editing mode**.
 - Command-click (macOS) or Ctrl-click (Windows/Linux) any slider to instantly open and highlight its module card.
 - A green dot on the stacked-cards button indicates active Advanced edits that Simple cannot show. Click **N advanced edits here keep rendering** at the end of a group to open editing mode preferences.
