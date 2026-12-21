@@ -25,13 +25,16 @@ Usage:
   immage [FILE | FOLDER]                 open Immage
   immage process PHOTO|FOLDER... --out FOLDER|FILE [options]
                                          export photos, with a preset or look
-  immage presets list                    show the editing presets
+  immage presets list [--export]         show the editing (or export) presets
   immage backup create FILE.zip          save settings, presets and data
   immage backup inspect FILE.zip         show what a backup holds
   immage backup restore FILE.zip --yes   replace them with a backup's
 
 process options:
   --preset NAME     an editing preset: its name, Group/Name or id
+  --export-preset NAME
+                    an export preset: its name or id. The options below
+                    replace its settings; --out replaces its folder
   --look NAME       a look: its name, Group/Name or a .dtstyle file
   --xmp FILE        this sidecar's edit in place of each photo's own
   --no-defaults     leave out the new-photo settings for unedited photos
@@ -312,19 +315,23 @@ fn restore(runtime: &Path, o: &Options) -> Result<Output, Failure> {
 }
 
 // `presets list`: Editing Presets' presets, built-in and the user's, by the
-// names and ids `process --preset` takes
+// names and ids `process --preset` takes; with --export, the export dialog's
+// presets, for --export-preset
 fn presets(args: &[OsString], runtime: &Path) -> Result<Output, Failure> {
-    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).filter(|a| a != "--json").collect();
+    let mut words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).filter(|a| a != "--json").collect();
+    let export = words.iter().any(|w| w == "--export");
+    words.retain(|w| w != "--export");
     if words != ["list"] {
-        return Err(usage("presets takes one command: presets list"));
+        return Err(usage("presets takes one command: presets list [--export]"));
     }
     let script = crate::cli_js::Script::new(runtime).map_err(failed)?;
-    let list = script.call("presets", &Value::Null).map_err(failed)?;
+    let list = script.call(if export { "exportPresets" } else { "presets" }, &Value::Null).map_err(failed)?;
     let rows = list.as_array().cloned().unwrap_or_default();
     let mut text = String::new();
     for p in &rows {
         let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
-        text.push_str(&format!("{}/{}\t{}\n", s("group"), s("name"), s("id")));
+        let name = if export { s("name") } else { format!("{}/{}", s("group"), s("name")) };
+        text.push_str(&format!("{name}\t{}\n", s("id")));
     }
     Ok(Output { code: 0, text, json: json!({ "ok": true, "presets": rows }) })
 }

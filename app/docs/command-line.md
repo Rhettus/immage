@@ -50,6 +50,38 @@ For example, `--format tiff --bpp 16` saves 16-bit TIFF files, and
 file name of your own, give the name with `--out`, such as
 `--out ~/Exports/cover.jpg`.
 
+## Export with an export preset
+
+Use the format, size, frame and file names of a preset from the **Export**
+dialog.
+
+1. Find the name of the export preset:
+
+   ```sh
+   immage presets list --export
+   ```
+
+   Each line shows a preset's name, then its ID.
+2. Run `immage process` with `--export-preset`:
+
+   ```sh
+   immage process ~/Pictures/Trip --out ~/Exports/Trip --export-preset "Web 2048"
+   ```
+
+The files get the preset's format, quality, bit depth, color space, size,
+borders, lines and text, file names and metadata choices. The options you type
+replace the preset's settings. For example, `--long-edge 1024` makes smaller
+files than the preset. `--out` always decides where the files go, so the
+preset's folder and Immich album are not used. A file name given with `--out`
+replaces the preset's file names.
+
+The command line does not upscale photos. A preset that upscales exports the
+photos at their own size, and Immage shows a warning. Keywords in the preset
+are added to the exported files only, not to your original photos.
+
+You can use `--preset` and `--export-preset` together: one sets the edit, the
+other sets the exported file.
+
 You can export while Immage is open. The export is then slower, because Immage
 and the export share the computer's graphics memory.
 
@@ -134,6 +166,7 @@ Run the script from `cron` or another scheduler.
 | --- | --- |
 | `process PHOTO-OR-FOLDER... --out FOLDER-OR-FILE` | Exports photos. |
 | `presets list` | Shows your editing presets and the built-in ones. |
+| `presets list --export` | Shows your export presets and the built-in ones. |
 | `backup create FILE.zip` | Saves a backup. |
 | `backup inspect FILE.zip` | Shows the parts in a backup. |
 | `backup restore FILE.zip` | Shows what a restore would replace. |
@@ -147,6 +180,7 @@ Run the script from `cron` or another scheduler.
 | --- | --- |
 | `--out FOLDER` or `--out FILE` | Where the exported files go. A file name works for one photo. |
 | `--preset NAME` | Apply an editing preset: its name, `Group/Name`, or its ID. |
+| `--export-preset NAME` | Use an export preset: its name or its ID. The options you type replace its settings. |
 | `--look NAME` | Apply a look: its name, `Group/Name`, or a `.dtstyle` file. |
 | `--xmp FILE` | Use the edit in this XMP file instead of each photo's own. |
 | `--no-defaults` | Do not give unedited photos the new-photo settings. |

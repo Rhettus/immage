@@ -89,6 +89,52 @@ def presets_check(immage, work, raw, photos, before, env, args):
     print('ok  your own presets')
 
 
+def size(path):
+    w, h = subprocess.run(['identify', '-format', '%w %h', path], stdout=-1, check=True, text=True).stdout.split()
+    return int(w), int(h)
+
+
+# export presets: the dialog's own code for the frame and the file name,
+# under the options typed; the app's export-presets.json is put back after
+def export_presets_check(immage, work, raw, photos, before, env, args):
+    kept = RUNTIME / 'export-presets.json'
+    old = kept.read_bytes() if kept.exists() else None
+    border = {'id': 'b', 'identical': True, 'top': 10, 'left': 10, 'right': 10, 'bottom': 10, 'unit': 'short', 'color': '#ff0000'}
+    try:
+        kept.write_text(json.dumps({'version': 1, 'presets': [
+            {'id': 'e1', 'name': 'Red Frame', 'settings': {'format': 'png', 'bpp': 8, 'resize': True, 'longEdge': 300,
+                                                           'naming': 'custom', 'customName': 'Run', 'borders': [border]}},
+            {'id': 'e2', 'name': 'Twin', 'settings': {}}, {'id': 'e3', 'name': 'twin', 'settings': {}}]}))
+        listed = subprocess.run([args.immage, 'presets', 'list', '--export', '--json'], env=env, cwd=work, stdout=-1, stderr=-1, text=True)
+        assert listed.returncode == 0, listed.stderr
+        ids = [p['id'] for p in json.loads(listed.stdout)['presets']]
+        assert 'builtin:web' in ids and 'e1' in ids, ids
+        print('ok  presets list --export')
+
+        immage(raw, '--out', 'framed', '--export-preset', 'red frame', '--no-defaults')
+        out = work / 'framed/Run-001.png'
+        assert max(size(out)) == 300, size(out)
+        corner = subprocess.run(['convert', out, '-format', '%[pixel:p{1,1}]', 'info:'], stdout=-1, check=True, text=True).stdout
+        assert corner in ('srgb(255,0,0)', 'red'), corner
+        print('ok  --export-preset: format, size, frame and name')
+
+        # the options typed win over the preset's, and a file name over its naming
+        immage(raw, '--out', 'framed/mine.jpg', '--export-preset', 'e1', '--long-edge', 200, '--no-defaults')
+        assert max(size(work / 'framed/mine.jpg')) == 200
+        r = immage(raw, '--out', 'framed', '--export-preset', 'Twin', '--no-defaults', code=1)
+        assert 'e2, e3' in r.stderr, r.stderr
+        immage(raw, '--out', 'framed', '--export-preset', 'No Such', '--no-defaults', code=1)
+        # a built-in with texts filled in from the photo
+        immage(raw, '--out', 'framed', '--export-preset', 'Frame with EXIF', '--no-defaults')
+        w, h = size(work / f'framed/{raw.stem}.jpg')
+        assert max(w, h) == 2048, (w, h)
+        assert snapshot(photos) == before, 'an export preset changed the photos folder'
+        print('ok  --export-preset under typed options, built-ins')
+    finally:
+        if old is None: kept.unlink(missing_ok=True)
+        else: kept.write_bytes(old)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('photo', type=Path)
@@ -247,6 +293,7 @@ def main():
         print('ok  wrong arguments')
 
         presets_check(immage, work, raw, photos, before, env, args)
+        export_presets_check(immage, work, raw, photos, before, env, args)
         print('ALL OK')
     finally:
         shutil.rmtree(work)

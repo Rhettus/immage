@@ -10,6 +10,7 @@
 //   __read(name)    "preview" or "range": the file the engine just wrote there
 //   __settings()    the app's settings.json, as JSON text
 //   __presets()     the app's presets.json as text, "" when there is none
+//   __exportPresets()  its export-presets.json the same way
 //   __files         { preview, range }: the paths the engine writes them to
 // The script has no other way to files, the network or the app's state. A
 // command missing here fails the photo: runPaste lets some failures pass
@@ -47,6 +48,7 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
   // the app's settings are never changed from here
   settings_set: () => null,
   presets_load: () => { const text = host.__presets(); return text ? JSON.parse(text) : []; },
+  export_presets_load: () => { const text = host.__exportPresets(); return text ? JSON.parse(text) : null; },
   meta: ({ imgid }) => engine({ cmd: "meta", imgid }),
   paste_batch: (a) => engine({ cmd: "paste_batch", ...a }),
   history_discard: ({ imgid }) => engine({ cmd: "history_discard", imgid }),

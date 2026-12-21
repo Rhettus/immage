@@ -8,7 +8,7 @@
 //!
 //! The script reaches nothing but what is given to it here (cli/host.ts): one
 //! engine request at a time, the two files that engine writes its previews to,
-//! and the app's settings and presets as read at the start. It cannot write a
+//! and the app's settings, presets and export presets as read at the start. It cannot write a
 //! setting. Its timers run on a clock of its own (cli/prelude.ts): when no
 //! other job is left the next one runs at once.
 
@@ -52,6 +52,11 @@ impl Script {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(format!("presets: {e}")),
         };
+        let export_presets = match std::fs::read_to_string(runtime.join("export-presets.json")) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("export presets: {e}")),
+        };
         let engine: Rc<RefCell<Option<Weak<RefCell<Engine>>>>> = Rc::default();
         let dir: Rc<RefCell<Option<PathBuf>>> = Rc::default();
         let rt = Runtime::new().map_err(|e| e.to_string())?;
@@ -71,6 +76,7 @@ impl Script {
             }).map_err(fail)?).map_err(fail)?;
             g.set("__settings", Function::new(ctx.clone(), move || settings.clone()).map_err(fail)?).map_err(fail)?;
             g.set("__presets", Function::new(ctx.clone(), move || presets.clone()).map_err(fail)?).map_err(fail)?;
+            g.set("__exportPresets", Function::new(ctx.clone(), move || export_presets.clone()).map_err(fail)?).map_err(fail)?;
             ctx.eval::<(), _>(source).catch(&ctx).map_err(|e| format!("the command line's script: {e}"))
         })?;
         let script = Script { runtime: rt, context, engine, dir };

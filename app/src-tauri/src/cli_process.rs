@@ -38,15 +38,16 @@ struct Options {
     out: PathBuf,
     look: Option<String>,
     preset: Option<String>,
+    export_preset: Option<String>,
     xmp: Option<PathBuf>,
     // the new-photo defaults on a photo never edited
     defaults: bool,
     format: Option<String>,
     quality: Option<i64>,
     bpp: Option<i64>,
-    color_space: String,
+    color_space: Option<String>,
     long_edge: Option<i64>,
-    conflict: String,
+    conflict: Option<String>,
     recursive: bool,
     save_edits: bool,
     json: bool,
@@ -79,7 +80,7 @@ fn has_quality(format: &str) -> bool {
 }
 
 fn options(args: &[OsString]) -> Result<Options, Failure> {
-    let mut o = Options { color_space: "srgb".into(), conflict: "unique".into(), defaults: true, ..Options::default() };
+    let mut o = Options { defaults: true, ..Options::default() };
     let (mut out, mut plain) = (None, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -101,7 +102,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             Some((n, v)) => (n.to_string(), Some(v.to_string())),
             None => (text.into_owned(), None),
         };
-        if !["--out", "--look", "--preset", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
+        if !["--out", "--look", "--preset", "--export-preset", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
             .contains(&name.as_str()) {
             return Err(usage(format!("process has no option {name}")));
         }
@@ -122,13 +123,14 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             "--out" => out = Some(PathBuf::from(&value)),
             "--look" => o.look = Some(word),
             "--preset" => o.preset = Some(word),
+            "--export-preset" => o.export_preset = Some(word),
             "--xmp" => o.xmp = Some(PathBuf::from(&value)),
             "--format" => o.format = Some(one_of(&FORMATS)?),
             "--quality" => o.quality = Some(number(1, 100)?),
             "--bpp" => o.bpp = Some(number(8, 32)?),
-            "--color-space" => o.color_space = one_of(&SPACES)?,
+            "--color-space" => o.color_space = Some(one_of(&SPACES)?),
             "--long-edge" => o.long_edge = Some(number(16, 100_000)?),
-            _ => o.conflict = one_of(&["unique", "overwrite", "skip"])?,
+            _ => o.conflict = Some(one_of(&["unique", "overwrite", "skip"])?),
         }
     }
     if o.inputs.is_empty() {
@@ -150,13 +152,15 @@ struct Target {
     format: String,
 }
 
-fn target(o: &Options) -> Result<Target, Failure> {
+// `preset`: the export preset's format, under --format and the file name
+fn target(o: &Options, preset: Option<&str>) -> Result<Target, Failure> {
     let trailing = o.out.to_string_lossy().ends_with(std::path::is_separator);
     let named = format_of(&o.out).filter(|_| !trailing && !o.out.is_dir());
     let format = match (named, &o.format) {
         (Some(n), Some(f)) if n != f => return Err(usage(format!("{} does not fit --format {f}", o.out.display()))),
         (Some(n), _) => n.to_string(),
-        (None, f) => f.clone().unwrap_or_else(|| "jpeg".into()),
+        (None, f) => f.clone().or_else(|| preset.filter(|p| FORMATS.contains(p)).map(str::to_string))
+            .unwrap_or_else(|| "jpeg".into()),
     };
     if o.quality.is_some() && !has_quality(&format) {
         return Err(usage(format!("{format} has no quality")));
@@ -390,8 +394,63 @@ enum Done {
     Skipped(PathBuf),
 }
 
+// how each photo is written: the options typed, then the export preset's
+// settings (cli/main.ts, exportFind), then the export dialog's defaults
+// (exportSettings.ts, DEFAULTS)
+#[derive(Debug, PartialEq)]
+struct Chosen {
+    quality: Option<i64>,
+    bpp: Option<i64>,
+    color_space: String,
+    long_edge: Option<i64>,
+    conflict: String,
+    // the dialog's Metadata section and keywords, sent as they are
+    extra: serde_json::Map<String, Value>,
+    // the preset's id, for each photo's frame and name (exportPlan)
+    preset: Option<String>,
+}
+
+fn chosen(o: &Options, to: &Target, preset: Option<&Value>) -> Chosen {
+    let p = |k: &str| preset.map(|p| &p[k]).filter(|v| !v.is_null());
+    let format = to.format.as_str();
+    let quality = has_quality(format).then(|| o.quality.or_else(|| p("quality").and_then(Value::as_i64)).unwrap_or(90));
+    let bpp = depths(format).first().map(|least| {
+        // OpenEXR's is 32 in the dialog, the others' 8
+        let usual = if format == "exr" { 32 } else { *least };
+        o.bpp.or_else(|| p("bpp").and_then(Value::as_i64).filter(|b| depths(format).contains(b))).unwrap_or(usual)
+    });
+    let text = |given: &Option<String>, key: &str, of: &[&str], usual: &str| given.clone()
+        .or_else(|| p(key).and_then(Value::as_str).filter(|v| of.contains(v)).map(str::to_string))
+        .unwrap_or_else(|| usual.into());
+    let mut extra = serde_json::Map::new();
+    extra.insert("serials".into(), json!(false));
+    for key in ["location", "camera", "serials", "description", "tags", "history"] {
+        if let Some(v) = p(key).filter(|v| v.is_boolean()) { extra.insert(key.into(), v.clone()); }
+    }
+    if let Some(k) = p("keywords").filter(|k| k.as_array().is_some_and(|a| !a.is_empty())) {
+        extra.insert("keywords".into(), k.clone());
+    }
+    Chosen {
+        quality, bpp,
+        color_space: text(&o.color_space, "colorSpace", &SPACES, "srgb"),
+        long_edge: o.long_edge.or_else(|| p("longEdge").and_then(Value::as_i64)),
+        conflict: text(&o.conflict, "conflict", &["unique", "overwrite", "skip"], "unique"),
+        extra,
+        preset: p("id").and_then(Value::as_str).map(str::to_string),
+    }
+}
+
+// a name from a preset's pattern, as one file name
+fn plain_stem(stem: &str) -> String {
+    stem.chars().map(|c| if std::path::is_separator(c) || c == ':' { '_' } else { c }).collect::<String>().trim().to_string()
+}
+
 struct Job<'a> {
     o: &'a Options,
+    c: &'a Chosen,
+    // the photo's place in the run, for a preset's numbered names
+    seq: usize,
+    total: usize,
     target: &'a Target,
     dir: &'a Path,
     look: Option<PathBuf>,
@@ -404,14 +463,6 @@ impl Job<'_> {
     fn photo(&mut self, engine: &RefCell<Engine>, script: Option<&Script>, photo: &Path) -> Result<Done, String> {
         // one request at a time: the script sends its own in between
         let send = |req: Value| engine.borrow_mut().request(req);
-        let stem = self.target.stem.clone()
-            .unwrap_or_else(|| photo.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-        let first = self.dir.join(format!("{stem}.{}", self.target.ext));
-        // never over a photo that is being processed
-        let conflict = if self.originals.contains(&target_key(&first)) { "unique" } else { &self.o.conflict };
-        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
-            return Ok(Done::Skipped(first));
-        };
         let reply = send(json!({ "cmd": "import", "files": [photo] }))?;
         let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
         // the photo itself, not its virtual copies
@@ -421,7 +472,7 @@ impl Job<'_> {
             send(json!({ "cmd": "xmp_read", "imgid": imgid, "path": xmp }))?;
         }
         // as the app would start it, then the preset, as Editing Presets applies one
-        if let Some(script) = script {
+        if let Some(script) = script.filter(|_| self.o.defaults || self.o.preset.is_some()) {
             let r = script.call("edit", &json!({ "path": photo, "imgid": imgid, "preset": self.o.preset, "defaults": self.o.defaults }))?;
             if r["skipped"] == json!("raw-only") {
                 eprintln!("immage: {}: the preset is for RAW photos only; saved without it", photo.display());
@@ -436,16 +487,28 @@ impl Job<'_> {
                 send(json!({ "cmd": "save" }))?;
             }
         }
-        // the export dialog's defaults (exportSettings.ts, DEFAULTS)
+        // the export preset's frame and file name for this photo
+        let plan = match (script, &self.c.preset) {
+            (Some(script), Some(id)) => script.call("exportPlan",
+                &json!({ "preset": id, "imgid": imgid, "seq": self.seq, "total": self.total }))?,
+            _ => Value::Null,
+        };
+        let stem = self.target.stem.clone()
+            .or_else(|| plan["stem"].as_str().map(plain_stem).filter(|s| !s.is_empty()))
+            .unwrap_or_else(|| photo.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        let first = self.dir.join(format!("{stem}.{}", self.target.ext));
+        // never over a photo that is being processed
+        let conflict = if self.originals.contains(&target_key(&first)) { "unique" } else { &self.c.conflict };
+        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
+            return Ok(Done::Skipped(first));
+        };
         let mut req = json!({ "cmd": "export", "imgid": imgid, "out": out, "format": self.target.format,
-                              "color_space": self.o.color_space, "serials": false });
-        if has_quality(&self.target.format) { req["quality"] = json!(self.o.quality.unwrap_or(90)); }
-        if let Some(least) = depths(&self.target.format).first() {
-            // OpenEXR's is 32 in the dialog, the others' 8
-            let usual = if self.target.format == "exr" { 32 } else { *least };
-            req["bpp"] = json!(self.o.bpp.unwrap_or(usual));
-        }
-        if let Some(l) = self.o.long_edge { req["long_edge"] = json!(l); }
+                              "color_space": self.c.color_space });
+        for (k, v) in &self.c.extra { req[k] = v.clone(); }
+        if let Some(q) = self.c.quality { req["quality"] = json!(q); }
+        if let Some(b) = self.c.bpp { req["bpp"] = json!(b); }
+        if let Some(l) = self.c.long_edge { req["long_edge"] = json!(l); }
+        if !plan["frame"].is_null() { req["frame"] = plan["frame"].clone(); }
         send(req)?;
         self.taken.insert(target_key(&out));
         Ok(Done::Saved(out))
@@ -454,19 +517,32 @@ impl Job<'_> {
 
 pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
     let o = options(args)?;
-    let to = target(&o)?;
+    // the page's code for the defaults and the presets; a wrong name fails here
+    let script = if o.defaults || o.preset.is_some() || o.export_preset.is_some() {
+        let script = Script::new(runtime).map_err(failed)?;
+        if let Some(p) = &o.preset { script.call("find", &json!(p)).map_err(failed)?; }
+        Some(script)
+    } else { None };
+    let preset = match (&script, &o.export_preset) {
+        (Some(script), Some(p)) => Some(script.call("exportFind", &json!(p)).map_err(failed)?),
+        _ => None,
+    };
+    let to = target(&o, preset.as_ref().and_then(|p| p["format"].as_str()))?;
+    let c = chosen(&o, &to, preset.as_ref());
+    if let Some(p) = &preset {
+        if p["upscale"].as_i64().unwrap_or(0) > 0 {
+            eprintln!("immage: the command line does not upscale; the photos are exported at their own size");
+        }
+        if p["keywordsOnOriginal"] == json!(true) {
+            eprintln!("immage: the export preset's keywords go into the exported files only, not the originals");
+        }
+    }
     let xmp = o.xmp.as_ref().map(|x| x.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot read {}: {e}", x.display())))).transpose()?;
     // all that can be wrong with the request comes before anything is made
     let known = to.dir.canonicalize().map(plain_path).unwrap_or_default();
     let photos = photos(&o, &known)?;
     let Places { engine: bin, looks, models } = places(runtime).map_err(failed)?;
     let look = o.look.as_ref().map(|l| look_file(l, &looks, &runtime.join("looks"))).transpose()?;
-    // the page's code for the defaults and the preset; a wrong name fails here
-    let script = if o.defaults || o.preset.is_some() {
-        let script = Script::new(runtime).map_err(failed)?;
-        if let Some(p) = &o.preset { script.call("find", &json!(p)).map_err(failed)?; }
-        Some(script)
-    } else { None };
     // two engines on one GPU share its memory. asked before this run's own hold
     let small = instance_lock::in_use(runtime);
     // with --save-edits: the app would write its own edit over this one, or
@@ -501,7 +577,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     if let Some(script) = &script { script.attach(&engine, &private.dir).map_err(failed)?; }
 
     let mut job = Job {
-        o: &o, target: &to, dir: &dir, look, xmp,
+        o: &o, c: &c, seq: 0, total: photos.len(), target: &to, dir: &dir, look, xmp,
         originals: photos.iter().map(|p| target_key(p)).collect(), taken: HashSet::new(),
     };
     let (mut saved, mut skipped, mut bad) = (0, 0, 0);
@@ -509,6 +585,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     for (n, photo) in photos.iter().enumerate() {
         let shown = photo.display();
         let _ = writeln!(std::io::stderr(), "{}/{} {shown}", n + 1, photos.len());
+        job.seq = n + 1;
         let done = job.photo(&engine, script.as_ref(), photo);
         let (line, record) = match &done {
             Ok(Done::Saved(p)) => { saved += 1; (Some(p.display().to_string()), json!({ "status": "saved", "output": p.to_string_lossy() })) }
@@ -577,6 +654,32 @@ mod tests {
     }
 
     #[test]
+    fn export_preset_under_typed_options() {
+        let preset = json!({ "id": "e1", "format": "png", "quality": 70, "bpp": 16, "colorSpace": "adobergb",
+                             "longEdge": 300, "conflict": "skip", "camera": false, "keywords": ["a"] });
+        // the preset's format, its depth where the format has it, its metadata choices
+        let o = parse(&["a.orf", "--out", "x", "--export-preset", "e1"]).unwrap();
+        let to = target(&o, Some("png")).unwrap();
+        let c = chosen(&o, &to, Some(&preset));
+        assert_eq!((to.format.as_str(), c.quality, c.bpp, c.color_space.as_str(), c.long_edge, c.conflict.as_str()),
+                   ("png", None, Some(16), "adobergb", Some(300), "skip"));
+        assert_eq!((c.extra["camera"].clone(), c.extra["keywords"].clone(), c.preset.as_deref()), (json!(false), json!(["a"]), Some("e1")));
+        // typed options and a file name win
+        let o = parse(&["a.orf", "--out", "x.jpg", "--export-preset", "e1", "--quality", "95",
+                        "--color-space", "srgb", "--long-edge", "100", "--conflict", "overwrite"]).unwrap();
+        let to = target(&o, Some("png")).unwrap();
+        let c = chosen(&o, &to, Some(&preset));
+        assert_eq!((to.format.as_str(), c.quality, c.bpp, c.color_space.as_str(), c.long_edge, c.conflict.as_str()),
+                   ("jpeg", Some(95), None, "srgb", Some(100), "overwrite"));
+        // without a preset, the dialog's defaults
+        let o = parse(&["a.orf", "--out", "x"]).unwrap();
+        let c = chosen(&o, &target(&o, None).unwrap(), None);
+        assert_eq!((c.quality, c.bpp, c.color_space.as_str(), c.long_edge, c.conflict.as_str(), c.extra.len()),
+                   (Some(90), None, "srgb", None, "unique", 1));
+        assert_eq!(plain_stem(" a/b:c "), "a_b_c");
+    }
+
+    #[test]
     fn arguments() {
         for a in [&[][..], &["a.orf"], &["--out", "x"], &["a.orf", "--out"], &["a.orf", "--out", "x", "--preset"],
                   &["a.orf", "--out", "x", "--no-defaults", "--save-edits"],
@@ -586,7 +689,7 @@ mod tests {
             assert_eq!(parse(a).unwrap_err().code, USAGE, "{a:?}");
         }
         let o = parse(&["a.orf", "--out=o", "--no-defaults", "--quality=80", "--long-edge", "2048", "--", "-b.orf"]).unwrap();
-        assert_eq!((o.inputs.len(), o.quality, o.long_edge, o.conflict.as_str()), (2, Some(80), Some(2048), "unique"));
+        assert_eq!((o.inputs.len(), o.quality, o.long_edge, o.conflict.as_deref()), (2, Some(80), Some(2048), None));
         assert_eq!(o.inputs[1], PathBuf::from("-b.orf"));
         assert!(!o.defaults && o.preset.is_none());
         // the new-photo defaults unless told otherwise, and they are an edit to save
@@ -598,7 +701,7 @@ mod tests {
 
     #[test]
     fn targets() {
-        let at = |more: &[&str]| target(&parse(&[&["a.orf", "--no-defaults"], more].concat()).unwrap());
+        let at = |more: &[&str]| target(&parse(&[&["a.orf", "--no-defaults"], more].concat()).unwrap(), None);
         let t = at(&["--out", "x/b.jpeg"]).unwrap();
         assert_eq!((t.stem.as_deref(), t.ext.as_str(), t.format.as_str()), (Some("b"), "jpeg", "jpeg"));
         assert_eq!(at(&["--out", "b.tif"]).unwrap().dir, PathBuf::from("."));

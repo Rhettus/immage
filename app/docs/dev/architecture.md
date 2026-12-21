@@ -533,7 +533,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
-| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). Used by `process` and `presets list`. |
+| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). Used by `process` and `presets list`. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -653,13 +653,13 @@ The command line ([cli.rs](../../src-tauri/src/cli.rs)) uses the same `create`,
 
 `immage process PHOTO|FOLDER... --out FOLDER|FILE`
 ([cli_process.rs](../../src-tauri/src/cli_process.rs)) takes `--preset`,
-`--look`, `--xmp`, `--no-defaults`, `--format`, `--quality`, `--bpp`,
+`--export-preset`, `--look`, `--xmp`, `--no-defaults`, `--format`, `--quality`, `--bpp`,
 `--color-space`, `--long-edge`, `--conflict unique|overwrite|skip`,
 `--recursive`, `--save-edits` and `--json` (one line a photo, then a summary).
 Each photo: `import`, `xmp_read` for `--xmp`, the script's `edit` (new-photo
 defaults on a photo never edited, then the preset), the look (`open`, `look`,
 `save` with `--save-edits`), `export`. `immage presets list` prints the
-built-in and user presets.
+built-in and user presets; `presets list --export` the export presets.
 
 - It never uses the app's engine or config folder. `Private` copies `config/`,
   the built OpenCL programs and the four settings `Engine` reads into
@@ -721,6 +721,18 @@ built-in and user presets.
   (`find`), and is given the engine (`attach`) once it runs; the engine is an
   `Rc<RefCell<Engine>>` shared by the photo loop and the script, one request at
   a time. CI runs `presets list` on all three systems' release builds.
+- **Export presets.** `--export-preset` is resolved before the target
+  (`exportFind`: the preset over the dialog's `DEFAULTS`, its long edge as the
+  dialog's, the canvas's longer side with a canvas), so its format can choose
+  the extension. `chosen` lays the typed options over it, then the dialog's
+  defaults; a file name in `--out` wins over the format. Each photo's frame
+  (`frameFor`) and file name (custom or template naming, `expand`) come from
+  `exportPlan`, after the edit, from the engine's `meta` of that photo, as
+  ExportDialog's `stemFor` makes them; a name is cut to one path part
+  (`plain_stem`). The metadata switches and the preset's keywords go into the
+  export request as `export_images` sends them. Not taken: the folder,
+  subfolder, source-folder and Immich target (`--out` decides), `reveal`,
+  upscaling and keywords on the originals (both warn).
 - A preset is applied as Editing Presets applies it to grid photos
   (`applyEditingPreset`): values, custom HSL and module presets, without its
   lens or metadata (the dialog's boxes default off). Built-ins match by their
