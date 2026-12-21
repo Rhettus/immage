@@ -7,167 +7,96 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Darktable 5.8 release candidate:** Immage now renders with darktable's
-  5.8 release candidate code. Film simulations through the arctic and
-  athanor reflectance tables expose about 0.8 EV brighter, matching
-  darktable's corrected midgray, and OpenCL rendering is more precise.
-  Photos edited in this release need Immage 0.52 or later.
-- **Generative removal (experimental):** Remove one or more AI-selected
-  objects or brushed spots in **Heal**, preview the fill, and apply it to one
-  new DNG or JPEG while keeping the original and its edits unchanged. The
-  optional LaMa model requires license confirmation in Preferences.
-- **Library Index:** Hover a folder in the **Folders** card and click its
-  folder icon (with a **+**) — or right-click and choose **Add to Library
-  Index…** — to index it. Immage reads it once and keeps its folders, photo
-  counts and camera details, so you can browse while its drive or NAS is
-  away. Monochrome folder icons show indexing status. Your photos are only
-  read. Thanks to @ssarangi (#145) and the reporter in #143.
-- **Statistics:** See which cameras, lenses, settings, hours and places you
-  shoot with, and which frames you keep. It opens in the grid's place: click
-  a folder to see only its photos, click any chart to filter, and open the
-  matches in the grid. Open it from the chart button in the right-hand
-  Library panel, the **View** menu or a folder's menu. The idea for its two
-  week charts comes from [Immich Insights](https://github.com/laurinml/Immich-Insights).
+- **Darktable 5.8 release candidate:** Updated rendering engine. Some film
+  simulations are about 0.8 EV brighter, and GPU rendering is more accurate.
+  Edits saved in 0.52 need Immage 0.52 or later.
+- **Generative removal:** Remove AI-selected objects or brushed spots in
+  **Heal**, preview the fill, and save the result to a new DNG or JPEG
+  without changing the original. Download the optional LaMa model in
+  **Preferences › General › AI Models**.
+- **Library Index:** Right-click a folder and choose **Add to Library
+  Index…** to browse its folders, counts, and camera details even when its
+  drive or NAS is disconnected. Thanks to @ssarangi (#145) and the reporter
+  in #143.
+- **Statistics:** See your cameras, lenses, settings, shooting hours,
+  locations, and keeper rates, and click any chart to filter. Open it from
+  the chart button in the Library panel, the **View** menu, or a folder's
+  menu. Inspired by [Immich Insights](https://github.com/laurinml/Immich-Insights).
   Thanks to @ssarangi (#147).
-- **Advanced module controls:** Many Advanced modules now let you pick
-  colors, levels and points directly from the photo, drag curve points and
-  handles on the graph or photo, and run automatic adjustments. This covers
-  **Base curve**, **RGB levels**, **Color harmonizer**, **Graduated
-  density**, **Color calibration**, **Color correction**, **Lowlight
-  vision**, **Vignetting**, **Split-toning**, **Colorize**, **Framing**,
-  **Tone curve**, **RGB curve**, **Watermark**, **Color zones**, **Saturation
-  curve**, **Color look up table**, **Contrast & texture**, **Color
-  balance**, **Tone equalizer**, **Exposure**, **Filmic rgb**, **Denoise
-  (profiled)**, **Monochrome**, **Color equalizer**, **Color balance rgb**,
-  **AgX**, **Retouch** and **Unbreak input profile**.
-- **Advanced module cards:** Pick-from-image and automatic actions are now
-  icon buttons with tooltips instead of text buttons. A pipette picks from
-  the photo, a wand runs an automatic adjustment, and a spinner shows while
-  one runs. The black, gray and white point pickers carry a dot of their
-  tone on the pipette.
-- **Metadata:** With several photos selected in the Library, the **Metadata**
-  card edits all of them. Title, Caption, Copyright, Creator and Lens apply
-  to every selected photo after a confirmation dialog with a **Don't ask
-  again** option. **Apply to N photos** and **Remove location** set or clear
-  the location of all of them, and star rating and color labels apply to all.
-  A field whose value differs shows **Mixed** and stays untouched unless you
-  type in it. Thanks to @cjoliprsf (#144).
-- **Auto Cull:** The culling lightbox's **Single / Compare** switch is now a
-  **Splits** slider from **1** to **6** panes side by side. In look-alike
-  sets, the **Best** frame stays anchored in the first pane while remaining
-  frames page beside it. Use the **Full screen** button to fill the screen.
-- **Culling:** A new **Auto advance** button moves to the next photo after a
-  rating, color label, pick or reject key. A new **RAW / JPEG** switch
-  (**Pair format**) lets you choose which file of a RAW+JPEG pair shows
-  first; Immage remembers your choice across sessions.
-- **Export:** **Format** now also offers **AVIF**, **HEIF** and **OpenEXR**.
-  The dialog lists only the formats and bit depths your copy of Immage can
-  write.
-- **Import:** A new **Also copy to a backup folder** option under
-  **Destination** copies each imported photo to a second folder, such as
-  another drive, and checks that copy like the main one.
-- **Find:** **All folders** also searches the Library Index, so Find lists
-  photos in folders you have never opened, and while their drive is away.
-  Thanks to @ssarangi (#149).
-- **Editing Presets:** Point at a preset in the **Editing Presets** list to
-  preview it on the open photo. Moving away restores your edit.
-- **Export presets:** Drag the presets under **My Presets** in the Export
-  dialog to reorder them, or select one and press **Alt+Up** or **Alt+Down**.
-  Thanks to @cjoliprsf (#151).
-- **Compare:** Dragging with the middle mouse button now pans only the photo
-  under the pointer without holding Shift, while left-dragging continues to
-  pan all panes in sync.
-- **Transform:** A new **Shear** slider in **Manual** slants the photo
-  sideways, to fix a skewed scan or a facade that still leans after keystone
-  correction. Thanks to @cjoliprsf (#144).
-- **Tethering:** USB is now the default connection for OM SYSTEM cameras. On
-  Windows, **Preferences › Tethering** shows how to set up the WinUSB driver
-  with a link to download Zadig.
-- **White Balance:** The eyedropper stays active for repeated picks, shows an
-  approximate temperature beside the pointer, and uses a pipette pointer.
-  Thanks to @cjoliprsf (#152).
-- **Interface:** The window title names the open folder or photo. Multi-option
-  selectors, including **Treatment**, **Heal**, **Show spots** and
-  **Navigator zoom**, use the same segmented row with a raised selected button.
-  Localized labels wrap instead of clipping. Thanks to @cjoliprsf (#157).
-  Themes have improved
-  contrast for hint text, slider tracks, off switches, and error, warning,
-  and success states, with consistent keyboard focus rings and larger click
-  targets. Sliders can be reset with Backspace or Delete and edited by typing
-  with Enter; curve points can be focused with Tab, moved with arrow keys,
-  and removed with Backspace or Delete. Finished exports and other background
-  jobs show a short notice that fades away.
-- **Straighten:** Drag with the right mouse button on the photo to draw a
-  straighten line, as holding ⇧ and dragging does.
+- **Advanced module controls:** Pick colors, levels, and points directly on
+  the photo, drag curve handles, and run auto adjustments using new pipette
+  and wand icon buttons.
+- **Metadata:** Edit Title, Caption, Copyright, Creator, Lens, location,
+  ratings, and color labels for multiple selected photos at once. Thanks to
+  @cjoliprsf (#144).
+- **Export:** Added **AVIF**, **HEIF**, and **OpenEXR** formats where
+  supported.
+- **Import:** New **Also copy to a backup folder** option copies and
+  verifies imports to a second drive.
+- **Auto Cull:** View 1 to 6 photos side by side with the new **Splits**
+  slider, keep the **Best** frame pinned, and use **Full screen**.
+- **Culling:** New **Auto advance** button moves to the next photo after
+  rating or flagging, and **Pair format** lets you choose **RAW** or **JPEG**
+  first for pairs.
+- **Find:** **All folders** now searches the Library Index, including
+  disconnected drives. Thanks to @ssarangi (#149).
+- **Editing Presets:** Hover over a preset to preview it on the open photo.
+- **Export presets:** Drag **My Presets** to reorder them, or use **Alt+Up**
+  and **Alt+Down**. Thanks to @cjoliprsf (#151).
+- **Transform:** New **Shear** slider slants photos sideways to fix skewed
+  scans or leaning lines. Thanks to @cjoliprsf (#144).
+- **White Balance:** The eyedropper stays active for repeated picks and shows
+  an approximate temperature by the pointer. Thanks to @cjoliprsf (#152).
+- **Compare:** Middle-drag pans only the photo under the pointer; left-drag
+  pans all panes together.
+- **Straighten:** Right-drag on the photo to draw a straighten line.
+- **Tethering:** USB is now the default for OM SYSTEM cameras. Windows adds a
+  WinUSB setup guide in **Preferences › Tethering**.
+- **Interface:** Clearer window titles, unified segmented buttons, better
+  theme contrast and focus rings, keyboard slider/curve editing, wrapping
+  translated labels, and brief notices when background jobs finish. Thanks
+  to @cjoliprsf (#157).
 
 Performance
 
-- Statistics opens photos from an Immage Accelerator folder using the
-  Accelerator's thumbnails instead of rendering new ones from the share.
-- Library Index folder and Accelerator lookups are constant-time on cache
-  hits, and local folders are read without a thread per read.
-- Statistics draws thumbnails on demand instead of up front.
+- **Statistics:** Reuses Accelerator thumbnails and loads them on demand.
+- **Library Index:** Faster cached folder and Accelerator lookups, and
+  lighter local folder browsing.
 
 Bug fixes
 
-- **Generative removal:** Fixed a cyan color cast and darkened patch when
-  removing objects from RAW photos by normalizing the camera-to-sRGB proxy
-  and weighting exposure normalization with the photo's white balance.
-  Reported by @cjoliprsf (#153).
-- **Find:** Rating, capture date, and RAW filters restored from the saved
-  search now also apply to local folders after restarting Immage. **Show in
-  Library** clears them. Thanks to @jmalm (#154).
-- **Reset Photo** and **Start over** no longer leave an XMP sidecar behind
-  when it held only the edit. Reported by @cjoliprsf (#143).
-- **Compare:** Zooming and panning are more reliable: the right-hand photo
-  matches the open photo's zoom, photos of different sizes scale together
-  from Fit, panning keeps the left photo inside its frame, and unedited RAWs
-  show at full resolution at 100%. Thanks to @J-GMann and @cjoliprsf (#143).
-- **AI Denoise:** The denoised DNG now carries over all edits from the RAW,
-  including lens corrections, orientation flips, drawn masks, and recent
-  adjustments. It also keeps the lens correction recorded in Olympus, OM
-  System and Fujifilm RAWs and DNGs.
-- **Culling:** Holding down **X** or a color label key no longer toggles the
-  reject flag or label repeatedly. Exiting a review with **Done** or
-  **Discard review** expands the **Culling** card, and opening **Find**
-  during a review keeps the open folder and scroll position.
-- **Crop & Geometry and Library view:** Selecting **Crop & Geometry** or
-  pressing **R** works from Library view by opening the selected photo
-  directly. Clicking **Library view** or pressing **G** while cropping
-  discards the unapplied crop. The **Info Overlay** (**I**) stays visible
-  while cropping, and multi-selected thumbnails keep a clear highlight across
-  all themes. Thanks to @cjoliprsf (#143, #144).
-- **Advanced mode:** Typing a slider value uses the same units as the number
-  shown, and you can type values past the slider's ends up to the module's
-  limit. Long tab labels wrap onto another row instead of overlapping.
-- **Masks:** You can grab shape handles that extend past the photo border.
-  The mask overlay for AI selections and **Fit to Background** masks now
-  shows the actual mask, including soft edges, before you move a slider.
-- **Retouch, Heal and Clone:** Undoing a spot deletion restores the spot on
-  its previous wavelet layer. Heal and Clone keep the original shape of
-  imported spots when you edit another spot or change only opacity.
-- **Color checker:** The reported delta-E values now match darktable.
-- **Color calibration, Lowlight vision and White Balance:** Typing a custom
-  illuminant **Chroma** value reaches darktable's maximum. The Lowlight
-  vision initial pull radius matches darktable. The White Balance picker no
-  longer leaves temporary traces over the photo. Thanks to @cjoliprsf (#152).
-- **Lens Corrections:** **Other mounts** no longer lists lenses whose only
-  profile was measured on a smaller sensor than the photo's. Thanks to
-  @cjoliprsf (#143).
-- **Library view:** Relaunching Immage after a search now returns to the
-  last browsed folder and its scroll position instead of jumping to the top
-  of an empty **All folders** view. Your saved **Search in** scope still
-  applies when you reopen **Find**.
-- **Statistics:** The **Back to Statistics** bar has a close button that
-  returns to the folder you were viewing and is cleared when you select
-  **Done**.
-- After opening a photo from the Library grid, the Left and Right arrow keys
-  step from the photo you opened. The editor's 0–5 keys rate the open photo,
-  including while cropping.
-- **Preferences:** The clickable area around each **?** help button extends
-  evenly on every side.
-- On Windows, the Tethering panel no longer flickers when Immage cannot open
-  the camera's USB connection.
+- **Find:** Saved rating, date, and RAW filters now apply to local folders
+  after restart. Thanks to @jmalm (#154).
+- **Reset Photo** and **Start over** now remove empty edit-only XMP
+  sidecars. Reported by @cjoliprsf (#143).
+- **Compare:** More consistent zoom, Fit scaling, panning limits, and 100%
+  RAW sharpness. Thanks to @J-GMann and @cjoliprsf (#143).
+- **AI Denoise:** Denoised DNGs now keep all edits, masks, and camera lens
+  corrections (including Olympus, OM System, and Fujifilm).
+- **Culling:** Holding **X** or a color label key no longer toggles
+  repeatedly, and exiting review keeps your place.
+- **Crop & Geometry and Library view:** Press **R** in Library view to open
+  and crop directly; **G** discards unapplied crops. Keeps **Info Overlay**
+  visible and improves multi-select highlights. Thanks to @cjoliprsf
+  (#143, #144).
+- **Advanced mode:** Typed slider values match shown units and allow full
+  module range; long tabs wrap cleanly.
+- **Masks:** Easier to grab handles outside the photo edge, and AI/Fit to
+  Background overlays show soft edges immediately.
+- **Retouch, Heal and Clone:** Undo restores spots to their previous layer,
+  and imported spots keep their shape.
+- **Color checker:** Delta-E values now match darktable.
+- **Color calibration, Lowlight vision, and White Balance:** Custom **Chroma**
+  reaches full range, Lowlight vision matches darktable, and the WB picker no
+  longer leaves traces. Thanks to @cjoliprsf (#152).
+- **Lens Corrections:** **Other mounts** hides profiles made only for
+  smaller sensors. Thanks to @cjoliprsf (#143).
+- **Library view:** Reopening after a search returns to your last folder and
+  scroll position.
+- **Navigation and rating:** Arrow keys step from the opened photo, and 0–5
+  keys rate photos while cropping.
+- **Preferences:** Larger, more even click area on **?** help buttons.
+- **Tethering:** Fixed flickering on Windows when a camera cannot connect.
 
 ## 0.51.0
 
