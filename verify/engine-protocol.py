@@ -60,7 +60,7 @@ hdr_merge history history_discard hsl_custom import instance instances keywords 
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_pick save set sidecars softproof spektra_fetch
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars softproof spektra_fetch
 spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
 '''.split())
@@ -1392,6 +1392,8 @@ class Run:
         assert picked['ok'] and 0 <= picked['min'] <= picked['max'] <= 1 and 0 <= picked['mean'] <= 1, picked
         point = ask('satcurvergb_pick', **target, box=[0.25, 0.25, 0.25, 0.25], label='pick point')
         assert point['ok'] and 0 <= point['mean'] <= 1, point
+        hist = ask('satcurvergb_histogram', **target)
+        assert hist['ok'] and isinstance(hist['bins'], list), hist
 
         def render(draft=True, **options):
             reply = ask('render', width=64, height=48, draft=draft, rgba=str(frame), **options)
