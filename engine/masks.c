@@ -4870,7 +4870,8 @@ gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, con
   const float safety = 1.f + (float)security / 100.f;
   const float black = max3f(pick[DT_PICK_MIN]);
   const float white = max3f(pick[DT_PICK_MAX]);
-  double shadows = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  const float black_ev = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  double shadows = black_ev;
   if(!pick_black && !session_read_field(target, "shadows_range", FALSE, &shadows, err)) return FALSE;
   const float dynamic_range = Log2Thres(white / ((float)gray / 100.f), noise) * safety - (float)shadows;
   if(!isfinite(shadows) || (pick_black && !isfinite(black))

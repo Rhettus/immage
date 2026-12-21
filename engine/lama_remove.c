@@ -1256,8 +1256,7 @@ gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err)
   // report so _lama_report ignores any cancellation from this point on.
   // Import/inherit always finish; the target is never deleted.
   progress.published = TRUE;
-  if(reservation && *reservation)
-    g_unlink(reservation);
+  g_unlink(reservation);
 
   // Emit `created` immediately after publication, before import/indexing.
   // It is not terminal: import and inheritance progress follow. The client
@@ -1393,8 +1392,8 @@ done:
   // name it. progress.published mirrors the local published state.
   if(!progress.published)
   {
-    if(temp && *temp) g_unlink(temp);
-    if(reservation && *reservation) g_unlink(reservation);
+    g_unlink(temp);
+    g_unlink(reservation);
   }
 
   return ok;

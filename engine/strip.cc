@@ -662,7 +662,8 @@ int _fuji_knots(const dt_image_correction_data_t *cd, double kn[12], double dist
   }
   for(int i = 0; i < f.nc && i < 11; i++, n++)
   {
-    kn[n] = f.cropf * f.knots[i];
+    const float knot = f.cropf * f.knots[i]; // a float product, as in lens.cc
+    kn[n] = knot;
     dist[n] = f.distortion[i] / 100.0 + 1;
     car[n] = f.ca_r[i];
     cab[n] = f.ca_b[i];
