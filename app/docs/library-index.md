@@ -1,154 +1,97 @@
 # Library Index
 
-The **Library Index** keeps what Immage reads from a folder once: its folders,
-how many photos are in them and each photo's camera details. An indexed folder
-stays browsable in the **Folders** card while the drive or NAS it is on is away.
+The **Library Index** stores folder lists, photo counts, and camera details read once by Immage. Indexed folders remain browsable in the **Folders** card when their drive or NAS is offline.
 
-It is optional, and chosen folder by folder. Folders you only look at for a
-moment, such as a memory card or a download, work as before and leave nothing
-behind in the index.
+Indexing is optional per folder. Temporary folders like memory cards or downloads work as before without leaving index entries.
 
-Immage only reads. Indexing reads file headers and sidecars. It never changes,
-moves or deletes your photos or their sidecars, and it writes nothing next to
-them.
+Immage only reads headers and sidecars. It never modifies, moves, or deletes your photos, sidecars, or adjacent files.
 
-## One list, with an icon
+## Folder icons and badges
 
-Every folder is in the **Folders** card. Indexed folders show a database or
-lightning badge on their folder icon; rest the pointer on it for the same in
-words:
+Indexed folders show database or lightning badges in the **Folders** card. Hover for details:
 
 | Icon | Meaning |
 |---|---|
-| Folder with solid database | In the Library Index, read by Immage |
-| Folder with half-filled database | Partly indexed: some folders inside it are in the Library Index |
-| Folder with lightning bolt | In the Library Index through [Immage Accelerator](immage-accelerator.md); half filled when only a folder inside is |
-| Ring around the folder icon | Being indexed; the ring fills as photos are read. Dimmed: paused |
-| Yellow folder with database | Needs attention; rest the pointer on it for the reason |
-| Dimmed folder with database and a line through it | The drive or share is not connected |
-| Dimmed folder with outlined database | Added, but not indexed yet |
-| Standard folder | You are only browsing this folder |
+| Folder with solid database | Fully indexed and read by Immage |
+| Folder with half-filled database | Partly indexed (some subfolders included) |
+| Folder with lightning bolt | Indexed via [Immage Accelerator](immage-accelerator.md) |
+| Ring around folder icon | Indexing in progress (dimmed when paused) |
+| Yellow folder with database | Needs attention (hover for reason) |
+| Dimmed folder with strike-through | Drive or share disconnected |
+| Dimmed folder with outlined database | Added, pending index |
+| Standard folder | Browsed only, not indexed |
 
-Subfolders inside an indexed folder inherit its icon. Indexed folders also show
-how many photos they hold, everything inside them included. Above 99,999 the
-number is shortened (136.7K); rest the pointer on it for the whole one.
+Subfolders inherit parent icons. Total photo counts include subfolders; counts over 99,999 use abbreviations (e.g., 136.7K; hover for full number).
 
-Above the list is the number of folders and photos in the index. **Index only**
-lists just the indexed folders, and **All folders** goes back to the whole list.
+The header displays total indexed folders and photos. Toggle between **Index only** and **All folders** views.
 
 ## Add a folder
 
-Rest the pointer on an unindexed folder and click its folder icon (with a **+**)
-to add it. You can also right-click the folder and choose **Add to Library
-Index…**. Indexing starts at once, and a small window shows its progress.
+1. Hover over an unindexed folder and click the **+** folder icon, or right-click and choose **Add to Library Index…**.
+2. Indexing starts immediately with progress shown in a small window.
 
-A folder inside an indexed one is already covered.
+Subfolders inside an indexed folder are covered automatically.
 
 ## Partly indexed folders
 
-A folder with some indexed folders inside, such as **Pictures** with only
-**Birds** added, has a half-filled icon, so you can tell while it is folded. A
-ring around it means one of them is being indexed, and a yellow dot that one
-needs attention. It shows no photo count, as only part of it has been read.
-
-Click the icon for the list of those folders, and click one to open it. **Index
-all of Pictures** indexes the whole folder instead: the folders inside become
-part of it, and their photos are read again. This is not offered for a folder
-that holds the Immage Accelerator's.
+Folders with selected indexed subfolders show a half-filled icon and no photo count. 
+- Click the icon to view subfolders.
+- Choose **Index all of [Folder]** to index the entire parent folder. (Unavailable for folders containing the Immage Accelerator).
 
 ## What indexing does
 
-1. **Finding photos** lists the folders. The count rises until the whole folder
-   has been seen.
-2. **Reading metadata** reads camera, lens, exposure, time, size, location,
-   rating, labels and keywords from each file's header and sidecar.
+1. **Finding photos:** Lists folders and counts photos as discovery completes.
+2. **Reading metadata:** Extracts camera, lens, exposure, timestamps, size, location, rating, labels, and keywords.
 
-Hidden folders (names starting with a dot) and a drive's own system folders
-(`lost+found`, `System Volume Information`, `$RECYCLE.BIN`) are skipped.
+Hidden folders (starting with `.`) and system directories (`lost+found`, `System Volume Information`, `$RECYCLE.BIN`) are skipped.
 
-You can keep using Immage while it runs. Click the folder's icon at any time to
-see how far it is, the time left once the speed is steady, and:
+You can continue using Immage during indexing. Click a folder icon to view speed, time remaining, and controls:
+- **Pause** / **Resume**: Pause or continue indexing.
+- **Stop**: Cancel the task.
+- **Check for changes**: Manually scan for new, modified, or deleted files. Immage does not auto-check.
 
-- **Pause**, which keeps everything done, and **Resume**.
-- **Stop**, which ends it. **Check for changes** starts again later.
-- **Check for changes** on an indexed folder, which picks up new, changed and
-  deleted photos. Immage does not check by itself.
+Errors appear in plain text without marking files missing. Click **Try again** to retry.
 
-If something goes wrong, the window says so in plain words and nothing is
-marked missing. **Try again** starts it again.
+Progress also appears in the **Folders** card title when collapsed.
 
-With the **Folders** card folded, its title still shows the progress.
+## Offline drives
 
-## When a drive is away
+Offline folders appear dimmed under their drive name with preserved counts and subfolders. Click for last-checked timestamps, or click **Check again** to reconnect. Photos cannot be opened or viewed in the grid until the drive reconnects.
 
-The folder is dimmed under its drive's name, with its count and its folders
-still there to look through. Clicking it says when it was last checked;
-**Check again** looks for the drive. Its photos cannot be opened or shown in the
-grid until the drive is back.
+## Remove a folder
 
-## Take a folder out
+- Click the icon or right-click the folder and choose **Remove from Library Index…** to keep the folder in your **Folders** list.
+- Choose **Remove from List** to remove it from both the list and the index. 
 
-Click the icon, or right-click the folder, and choose **Remove from Library
-Index…**. The folder stays in your **Folders** list. **Remove from List** takes
-an indexed folder off the list and out of the index together, after asking.
-Your files, sidecars and edits are not touched either way.
+Files, sidecars, and edits are unaffected.
 
 ## Immage Accelerator and Immich
 
-With Immage Accelerator on, its folder is in the Library Index by itself. Its
-folders and counts come from the Accelerator's index, which Immage keeps on this
-computer, so Immage does not read that folder again. It leaves the index when
-you turn the Accelerator off. A folder inside the Accelerator's folder, or one
-that holds it, cannot be added as well. Other folders, on the same NAS or
-elsewhere, can.
-
-[Immich](immich.md) is not part of the Library Index. Its photos are found
-through Find with **Search in** set to **Immich** or **Both**.
+- **Immage Accelerator:** When active, its folder is indexed automatically using the local Accelerator index. It is removed when the Accelerator is disabled. Nested or parent folders cannot be added separately, but other folders can.
+- **Immich:** Not part of the Library Index. Search via [Find](library.md) with **Search in** set to **Immich** or **Both**.
 
 ## Preferences
 
-**Preferences › General › Library Index** shows how many folders and photos are
-indexed, the disk space used, and **Rebuild the Library Index…**, which reads
-every indexed photo's file information again after asking. It is refused while
-indexing is running.
-
-The **Local photo cache** under **Preferences › Performance**, which Find also
-reads, is separate from the Library Index.
+- **Preferences › General › Library Index:** View index stats, disk usage, and **Rebuild the Library Index…** (re-reads all indexed file info after confirmation; disabled while indexing runs).
+- **Preferences › Performance › Local photo cache:** Separate cache used by Find.
 
 ## Find
 
-With **Search in** set to **All folders**, [Find](library.md) also searches the
-Library Index, so it finds photos in folders you have never opened, and while
-their drive is away. File names work, and so do the filters for rating, labels,
-keywords, file type, camera, lens, exposure, size, date and GPS. The lists in
-Find count these photos too. An indexed folder is searched even when it is not
-in your **Folders** list.
+With **Search in** set to **All folders**, [Find](library.md) searches the Library Index across unopened and offline folders. 
 
-- A photo you have opened in Immage is found by what Immage knows of it, so a
-  new rating or edit counts at once, before the next **Check for changes**.
-- A photo whose file information is not read yet is found by its name and type.
-- The index does not hold titles and captions. The filters for them match only
-  photos whose folder you have opened.
-- A file whose header Immage cannot read is found by its name, its type and what
-  its sidecar says. It is not listed under filters for something missing, such
-  as **Unrated** or **No keywords**.
-- With **Search in** set to **Both**, a photo that [Immich](immich.md) has too
-  is listed once, as Immich's result: it shows Immich's thumbnail, and opens
-  while the drive is away. This needs Immich's folder mapping.
-- **Smart** search does not use the index: it searches the folders of your
-  **Folders** list, as before.
-- A result on a drive that is away is listed, but cannot be opened until the
-  drive is back.
+- Matches file names and filters for rating, labels, keywords, type, camera, lens, exposure, size, date, and GPS.
+- Opened photos reflect immediate edits/ratings before the next check.
+- Unread file headers match by name and type.
+- Titles, captions, and missing-attribute filters (e.g., **Unrated**) require opening the folder.
+- **Search in › Both** combines [Immich](immich.md) results, showing Immich thumbnails that open offline (requires folder mapping).
+- **Smart** search queries active **Folders** list folders only, excluding the index.
 
 ## Statistics
 
-[Statistics](statistics.md) counts the photos of the Library Index from what it
-already read, so it works while a drive is away. Its **Library Index** tab shows
-what the index holds and how much of it is read.
+[Statistics](statistics.md) reads counts directly from the Library Index, supporting offline drives. View the **Library Index** tab for index status and scan coverage.
 
 ## Not in this version
 
-- **Smart** search of photos that Immage has not analyzed: the index holds file
-  information, not what is in the picture.
-- Showing the photos of a folder whose drive is away in the grid.
-- Checking for changes automatically.
+- **Smart** search for unanalyzed photos (index contains file info, not visual content).
+- Grid display of photos from offline folders.
+- Automatic background change checking.

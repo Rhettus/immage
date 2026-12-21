@@ -337,6 +337,7 @@ export async function statistics(t) {
   // --- results-bar close button dismisses and restores the folder ---
   // Reopen Statistics, open in grid again, then use the bar's own close button.
   await openStatistics(t);
+  await t.evidence('statistics-open');
   const openBtn2 = await reveal(t, openGridButton);
   await t.driver.point(openBtn2.x, openBtn2.y);
   await until(() => present(t, resultBar), 'results bar appears again');

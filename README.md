@@ -55,19 +55,12 @@ and Linux. **All builds are alpha; bugs are expected.**
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. For a full comparison of what each app offers, see
 [Immage and darktable: feature differences](app/docs/immage-vs-darktable.md).
-show how scene exposure maps to display levels, sample scene levels and
-preview the highlight reconstruction mask. Exposure can measure or match the
-lightness of a selected photo area. In Technical, Unbreak input profile can
-set logarithmic levels from areas of the photo. In Detail, you can adjust and
-preview wavelet scales, move existing Retouch shapes between layers, and
-select camera noise profiles in Denoise (profiled).
-Photographers who need every pipeline
-control can continue editing in a compatible version of darktable.
 
-**Using darktable already?** Try Immage on copies first. Immage 0.50.1 uses
-darktable development revision `b06f8befde`, and stable releases may not read its newer
-module or mask formats. See [darktable compatibility](app/docs/darktable.md).
-Immage-specific sidecar conventions are documented in the
+**Using darktable already?** As of 0.52.0, Immage follows the latest stable
+darktable release (currently **darktable 5.8**) and shares its modules. Try
+Immage on copies first if you use AI masks, and see
+[darktable compatibility](app/docs/darktable.md). Immage-specific sidecar
+conventions are documented in the
 [developer XMP inventory](app/docs/dev/xmp-conventions.md).
 
 ## Download and install
