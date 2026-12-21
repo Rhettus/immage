@@ -107,6 +107,10 @@ Performance
 
 Bug fixes
 
+- **Generative removal:** Fixed a cyan color cast and darkened patch when
+  removing objects from RAW photos by normalizing the camera-to-sRGB proxy
+  and weighting exposure normalization with the photo's white balance.
+  Reported by @cjoliprsf (#153).
 - **Find:** Rating, capture date, and RAW filters restored from the saved
   search now also apply to local folders after restarting Immage. **Show in
   Library** clears them. Thanks to @jmalm (#154).
