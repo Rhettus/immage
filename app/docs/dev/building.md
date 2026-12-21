@@ -22,10 +22,14 @@ The same steps build on Apple silicon and on an Intel Mac, for the Mac they
 run on: the disk image is `build/dmg/Immage_<version>_aarch64.dmg` or
 `_x64.dmg`. On Intel, `scripts/build.sh` configures darktable with
 `-DBINARY_PACKAGE_BUILD=ON`, so the engine is built for any x86-64 Mac rather
-than the build machine's CPU. Homebrew no longer publishes prebuilt packages
-for Intel Macs, so the first `brew bundle install` there compiles GTK and the
-other dependencies from source, which takes a few hours; later builds reuse
-them. Releases are built for Apple silicon only.
+than the build machine's CPU.
+
+Homebrew stopped publishing Intel packages in September 2026, so on an Intel
+Mac `brew bundle install` compiles GTK, LLVM and the other dependencies from
+source, which takes hours. CI avoids that by using Homebrew's recipes of
+2026-08-30, the last with Intel packages (the pin step in
+[build.yml](../../../.github/workflows/build.yml)). The libraries in the Intel
+app stay at those versions until the pin is replaced.
 
 ```sh
 git clone https://github.com/Rhettus/immage.git && cd immage
