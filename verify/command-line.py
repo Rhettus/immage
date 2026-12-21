@@ -34,6 +34,61 @@ def difference(a, b):
     return float(r.stderr.split()[0])
 
 
+def mean(path, channel):
+    return float(subprocess.run(['magick', path, '-colorspace', 'HSL', '-format', f'%[fx:mean.{channel}]', 'info:'],
+                                stdout=-1, text=True, check=True).stdout)
+
+
+# presets and the new-photo defaults, through the page's code in QuickJS:
+# the same pixels as that code under Node (command-line-parity.mjs)
+def presets_check(immage, work, raw, photos, before, env, args):
+    listed = subprocess.run([args.immage, 'presets', 'list', '--json'], env=env, cwd=work, stdout=-1, stderr=-1, text=True)
+    assert listed.returncode == 0, listed.stderr
+    ids = [p['id'] for p in json.loads(listed.stdout)['presets']]
+    assert 'builtin:Default' in ids and 'builtin:B&W Contrast' in ids, ids
+    print('ok  presets list')
+
+    small = ['--format', 'png', '--long-edge', 600]
+    immage(raw, '--out', 'preset.png', '--preset', 'b&w contrast', '--no-defaults', *small)
+    immage(raw, '--out', 'defaults.png', *small)
+    immage(raw, '--out', 'both.png', '--preset', 'builtin:B&W Contrast', *small)
+    immage(raw, '--out', 'bare.png', '--no-defaults', *small)
+    assert mean(work / 'preset.png', 'g') < 1e-4, 'B&W Contrast left colour'
+    assert difference(work / 'defaults.png', work / 'bare.png') > 1000, 'the new-photo defaults changed nothing'
+    assert snapshot(photos) == before, 'a preset changed the photos folder'
+    node = work / 'node'
+    node.mkdir()
+    r = subprocess.run(['node', ROOT / 'verify/command-line-parity.mjs', raw, node], stdout=-1, stderr=-1, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr
+    for name in ('preset', 'defaults', 'both'):
+        assert difference(work / f'{name}.png', node / f'{name}.png') == 0, f'{name}: not as the app makes it'
+    print('ok  --preset and the new-photo defaults, as the app applies them')
+
+    # the user's own presets, by name and Group/Name; a name in two groups is asked for by id
+    kept = RUNTIME / 'presets.json'
+    old = kept.read_bytes() if kept.exists() else None
+    try:
+        kept.write_text(json.dumps({'version': 3, 'presets': [
+            {'id': 'u1', 'name': 'Mono', 'group': 'Mine', 'values': {'bw_mode': 1}},
+            {'id': 'u2', 'name': 'Twin', 'group': 'A', 'values': {'exposure': 1}},
+            {'id': 'u3', 'name': 'Twin', 'group': 'B', 'values': {'exposure': -1}},
+            {'id': 'u4', 'name': 'Raw mono', 'group': 'Mine', 'values': {'bw_mode': 1}, 'rawOnly': True}]}))
+        immage(raw, '--out', 'mine.png', '--preset', 'Mine/Mono', '--no-defaults', *small)
+        assert mean(work / 'mine.png', 'g') < 1e-4
+        r = immage(raw, '--out', 'twin.png', '--preset', 'Twin', '--no-defaults', *small, code=1)
+        assert 'u2, u3' in r.stderr, r.stderr
+        immage(raw, '--out', 'twin.png', '--preset', 'u3', '--no-defaults', *small)
+        assert mean(work / 'twin.png', 'b') < mean(work / 'bare.png', 'b')
+        # a RAW-only preset leaves a photo that is not RAW as it is, and says so
+        r = immage(work / 'bare.png', '--out', 'notraw.png', '--preset', 'u4', '--no-defaults', *small)
+        assert 'for RAW photos only' in r.stderr, r.stderr
+        assert mean(work / 'notraw.png', 'g') > 1e-3
+    finally:
+        if old is None: kept.unlink(missing_ok=True)
+        else: kept.write_bytes(old)
+    print('ok  your own presets')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('photo', type=Path)
@@ -181,13 +236,18 @@ def main():
         assert left() == [], left()
         print('ok  a killed run')
 
-        for a in (['--out', 'x'], [raw, '--out', 'x'], [raw, '--out', 'x', '--no-defaults', '--format', 'gif'],
+        for a in (['--out', 'x'], [raw, '--out', 'x', '--preset'], [raw, '--out', 'x', '--no-defaults', '--format', 'gif'],
                   [photos, '--out', photos, '--no-defaults'], [photos, '--out', 'x.jpg', '--no-defaults']):
             immage(*a, code=2)
         immage(work / 'none.orf', '--out', 'x', '--no-defaults', code=1)
         immage(raw, '--out', 'x', '--no-defaults', '--look', 'No Such Look', code=1)
         assert not (work / 'x').exists()
-        print('ok  wrong arguments\nALL OK')
+        immage(raw, '--out', 'x', '--preset', 'No Such Preset', code=1)
+        assert not (work / 'x').exists()
+        print('ok  wrong arguments')
+
+        presets_check(immage, work, raw, photos, before, env, args)
+        print('ALL OK')
     finally:
         shutil.rmtree(work)
 

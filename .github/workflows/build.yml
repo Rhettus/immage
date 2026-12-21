@@ -318,6 +318,11 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - name: the command line runs its presets script
+        run: |
+          # embedded by the build (cli_js.rs) and run in QuickJS
+          list=$(app/src-tauri/target/release/immage presets list)
+          echo "$list" | grep -q 'builtin:Default' || { echo "presets list: $list"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: immage-macos-arm64
@@ -410,6 +415,9 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$said" -notmatch '^Immage \d') { throw "immage-cli --version: $LASTEXITCODE $said" }
           & app\src-tauri\target\release\immage-cli.exe backup bogus
           if ($LASTEXITCODE -ne 2) { throw "immage-cli gave $LASTEXITCODE, not 2" }
+          # the presets script runs (QuickJS, cli_js.rs) and was embedded
+          $list = & app\src-tauri\target\release\immage-cli.exe presets list
+          if ($LASTEXITCODE -ne 0 -or "$list" -notmatch 'builtin:Default') { throw "immage-cli presets list: $LASTEXITCODE $list" }
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -513,6 +521,11 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - name: the command line runs its presets script
+        run: |
+          # embedded by the build (cli_js.rs) and run in QuickJS, with no display
+          list=$(env -u DISPLAY -u WAYLAND_DISPLAY app/src-tauri/target/release/immage presets list)
+          echo "$list" | grep -q 'builtin:Default' || { echo "presets list: $list"; exit 1; }
       - name: test WebKit packaging checks
         run: |
           python3 -I scripts/test_webkit_bundle.py

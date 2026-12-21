@@ -8,7 +8,7 @@
 // extra module instances, one look at a time. both can be shared as files
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, FileDown, Plus, Save, Share, Trash } from "lucide-react";
-import { blacksFromLinear, controlById, panels, SF_CHOICES, type Values } from "./manifest";
+import { blacksFromLinear, controlById, isModuleSetting, panels, SF_CHOICES, type Values } from "./manifest";
 import { commands, type Value } from "./commands";
 import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
@@ -107,6 +107,14 @@ export const savePresets = (presets: Preset[]) =>
 // the modules the film keeps, as turning it on in its panel does (App.tsx,
 // sfTurnOn): the tone mapper they would otherwise drive is off
 export const filmChoices = (v: Values): Values => (v.sf_on === 1 ? { ...SF_CHOICES } : {});
+// a preset's values but the photo's modules: the tone mapper, which presets
+// made when it was a slider may hold. a film simulation's tools go on the
+// modules it keeps (filmChoices)
+export const presetValues = (p: Preset): Values => ({
+  ...Object.fromEntries(Object.entries(p.values).filter(([id]) => !isModuleSetting(id))),
+  ...filmChoices(p.values),
+  ...(p.values.sf_on === 1 && p.values.neg_on === 1 ? { neg_on: 0 } : {}),
+});
 export const loadLooks = (): Promise<Look[]> => commands.looksList() as Promise<Look[]>;
 
 // presets as a file to give someone, as the Export dialog's are

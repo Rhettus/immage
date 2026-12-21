@@ -23,16 +23,35 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HELP: &str = "\
 Usage:
   immage [FILE | FOLDER]                 open Immage
+  immage process PHOTO|FOLDER... --out FOLDER|FILE [options]
+                                         export photos, with a preset or look
+  immage presets list                    show the editing presets
   immage backup create FILE.zip          save settings, presets and data
   immage backup inspect FILE.zip         show what a backup holds
   immage backup restore FILE.zip --yes   replace them with a backup's
 
-Options:
+process options:
+  --preset NAME     an editing preset: its name, Group/Name or id
+  --look NAME       a look: its name, Group/Name or a .dtstyle file
+  --xmp FILE        this sidecar's edit in place of each photo's own
+  --no-defaults     leave out the new-photo settings for unedited photos
+  --save-edits      save the edit beside the photos (quit Immage first)
+  --format F        jpeg (default), tiff, png, webp, jxl, avif, heif, exr, dng
+  --quality N       1 to 100, default 90
+  --bpp N           bits per channel, as the export dialog offers
+  --color-space S   srgb (default), adobergb, displayp3, prophoto
+  --long-edge N     the long edge in pixels
+  --conflict M      unique (default), overwrite or skip an existing file
+  --recursive       include subfolders
+  Photos and their edits are left as they are unless --save-edits is given.
+
+backup options:
   --only PART,...   only these parts
   --overwrite       create: replace FILE.zip if it exists
   --yes             restore: replace the current data; without it, only show
                     what would be replaced
-  --json            print the result as JSON
+
+  --json            print the result as JSON (process: a line a photo)
   -h, --help        show this help
   --version         show the version
 
@@ -41,8 +60,8 @@ Parts:
 
 Quit Immage before a restore. A backup never holds API keys.
 
-Exit codes: 0 done, 1 failed, 2 wrong arguments or --yes missing,
-3 Immage is open or its data is in use.
+Exit codes: 0 done, 1 failed (process: a photo failed), 2 wrong arguments
+or --yes missing, 3 Immage is open or its data is in use.
 ";
 
 #[derive(Debug)]
@@ -73,7 +92,7 @@ pub(crate) struct Output {
 pub fn wanted(args: &[OsString]) -> bool {
     std::env::var_os("IMMAGE_CLI").is_some()
         || args.first().and_then(|a| a.to_str()).is_some_and(|a| {
-            matches!(a, "backup" | "process" | "--help" | "-h" | "--version"
+            matches!(a, "backup" | "process" | "presets" | "--help" | "-h" | "--version"
                 // an option ahead of the command is an error to report, not a window to open
                 | "--json" | "--yes" | "--overwrite" | "--only") || a.starts_with("--only=")
         })
@@ -127,10 +146,11 @@ fn command(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Outp
     if text(0) == "--version" {
         return Ok(Output { code: 0, text: format!("Immage {VERSION}\n"), json: json!({ "ok": true, "version": VERSION }) });
     }
-    // not in the help or the guide until it applies new-photo defaults and
-    // presets (notes: stage 3)
     if text(0) == "process" {
         return cli_process::run(&args[1..], runtime, places);
+    }
+    if text(0) == "presets" {
+        return presets(&args[1..], runtime);
     }
     if text(0) != "backup" {
         return Err(usage(format!("unknown command \"{}\"", text(0))));
@@ -289,6 +309,24 @@ fn restore(runtime: &Path, o: &Options) -> Result<Output, Failure> {
         json: json!({ "ok": true, "components": done.components, "savedTo": done.saved_to,
                       "damagedSettings": aside.map(|p| p.to_string_lossy().into_owned()) }),
     })
+}
+
+// `presets list`: Editing Presets' presets, built-in and the user's, by the
+// names and ids `process --preset` takes
+fn presets(args: &[OsString], runtime: &Path) -> Result<Output, Failure> {
+    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).filter(|a| a != "--json").collect();
+    if words != ["list"] {
+        return Err(usage("presets takes one command: presets list"));
+    }
+    let script = crate::cli_js::Script::new(runtime).map_err(failed)?;
+    let list = script.call("presets", &Value::Null).map_err(failed)?;
+    let rows = list.as_array().cloned().unwrap_or_default();
+    let mut text = String::new();
+    for p in &rows {
+        let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
+        text.push_str(&format!("{}/{}\t{}\n", s("group"), s("name"), s("id")));
+    }
+    Ok(Output { code: 0, text, json: json!({ "ok": true, "presets": rows }) })
 }
 
 #[cfg(test)]

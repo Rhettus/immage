@@ -21,8 +21,11 @@ Improvements
   with **Linear**, **Grow**, and **Shrink** modes, adjustable radius, strength,
   and hardness rings, Bezier handle editing, scroll-wheel adjustments, and full
   undo/redo support.
-- **Back up from a script:** Save, inspect, and restore Immage backups from
-  the command line, without opening a window. See the new
+- **Command line:** Export photos from a script with your editing presets and
+  looks, without opening a window. Unedited photos get your new-photo settings,
+  as in the app, and your photos and their edits stay as they are unless you
+  ask to save the edit. You can also save, inspect, and restore Immage backups.
+  See the new
   [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
 
 Bug fixes

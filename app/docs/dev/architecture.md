@@ -236,7 +236,7 @@ and one undo after Done.
 | [batchPaste.ts](../../src/batchPaste.ts) | Exact selection targets; shared single/batch clip application; sequential background Sessions, native snapshot commit and rollback. Editing recipes can apply simple values, one darktable preset per module and optional Lens metadata in the same transaction. Each target resolves module preset references against its own camera, module and version before applying. Grid transactions retain an undo token for one batch step. Lens metadata fills only empty usable names unless replacement is selected. |
 | [aiModel.ts](../../src/aiModel.ts) | `withModel(id, run)`: runs an AI command with its model installed, downloading it on first use (`ai_model_ensure`). A model whose unpack was cut short passes that check but never loads; the engine's "cannot load the '<id>' model" error then downloads it again once and the command runs again. Used by App.tsx (`runAi`, `runDenoise`) and batchPaste.ts. |
 | [fitPreview.ts](../../src/fitPreview.ts) | `settledFitView(viewport, profile, screenScale, settled)`: the size of the settled Fit frame. A settled frame outside the Performance profile is a 3072 pixel square (times the screen scale), which keeps fine detail before the viewer scales it down; the engine keeps the aspect ratio and never enlarges past native pixels. While not settled, or in Performance, it is the viewport at the screen's scale. Used by App.tsx (`viewAt`). |
-| [pasteDefaults.ts](../../src/pasteDefaults.ts) | New-photo defaults applied to a photo a batch or a paste opens (`PasteDefaults`: profile, exposure compensation, auto, lens method, preset). `filterValuesForPhoto` strips tone-mapper-only controls and AgX profiles when the target is a display-referred (LDR) photo and falls back from embedded lens data to Lensfun when there is none; `newPhotoPresetValues`, `newPhotoLensMethod`, `preparePastePhoto` apply them to a `Session`. Used by batchPaste.ts and App.tsx. |
+| [pasteDefaults.ts](../../src/pasteDefaults.ts) | New-photo defaults applied to a photo a batch or a paste opens (`PasteDefaults`: profile, exposure compensation, auto, lens method, preset; `newPhotoDefaults` builds them from Preferences for App.tsx and the command line). `filterValuesForPhoto` strips tone-mapper-only controls and AgX profiles when the target is a display-referred (LDR) photo and falls back from embedded lens data to Lensfun when there is none; `newPhotoPresetValues`, `newPhotoLensMethod`, `preparePastePhoto` apply them to a `Session`. Used by batchPaste.ts and App.tsx. |
 | [renderDimensions.ts](../../src/renderDimensions.ts) | `renderDimensions(width, height, max)` and `normalizeRenderArgs`: the `render` command takes positive integer pixels, so non-finite sizes become 1 and the rest are rounded and clamped to 1..max. Used by sharedFrames.ts and App.tsx. |
 | [uiUpdates.ts](../../src/uiUpdates.ts) | Keeps high-rate input separate from immediate control feedback. `FrameUpdates<T>` queues functional updates (`enqueue`) and publishes them once per animation frame; `Snapshot<T>` is a small external store (`get`, `subscribe`, `set`, ignoring an equal value) read with `useSyncExternalStore`. Used by App.tsx for histograms and progress, and by HistogramView.tsx, ActivityBar.tsx and PanelView.tsx. |
 
@@ -309,7 +309,7 @@ and one undo after Done.
 | [EditingPresets.tsx](../../src/EditingPresets.tsx) | Compact left-card list in Edit and Library: a `PanelHead` with New preset and Manage as `PanelAction`s (disabled in the grid), an always-shown search, user, Immage and darktable groups under `GroupHeading`s (darktable folded; a search opens all), rows marked for a Lens name or metadata (`data-preset` holds the name for the GUI specs), then the chosen recipe's details, its Lens and metadata in a `meta-grid`, Amount in a fixed place (dimmed until that preset is applied) and the review dialog. App.tsx supplies adjustment presets and installed module-catalog entries, explicit local targets, and application. `batchPaste.ts` checks camera and format filters on each target and rolls back an incompatible batch. The dialog requests separate opt-in for a saved Lens name and for replacing an existing name. |
 | [presetMetadata.ts](../../src/presetMetadata.ts) | Optional per-field metadata recipe shared by the save dialog and batch apply. The engine captures before and after metadata in the existing paste transaction and restores the changed fields. |
 | [presetName.ts](../../src/presetName.ts) | `presetLabel(raw)`: a darktable preset's name as menus show it. The `_builtin_` prefix darktable keeps on shipped presets is dropped and `|` in a name (a submenu in darktable) is shown as "a › b". The raw name is what the engine applies. Used by PresetMenu.tsx and AdvancedPanel.tsx. |
-| [profileDefault.ts](../../src/profileDefault.ts) | The new-photo defaults in Preferences: the input profile for new raw photos (`loadNewPhotosProfile`, `storeNewPhotosProfile`, `immage.newPhotosProfile`, falling back to `AGX_PROFILE_DEFAULT`, refusing a value not in `PROFILE_OPTIONS`) and the lens correction method (`loadNewPhotosLensMethod`, `storeNewPhotosLensMethod`; `LENS_METHOD_LENSFUN` or `LENS_METHOD_EMBEDDED`), and the camera JPEG crop (`loadNewPhotosJpegCrop`, `storeNewPhotosJpegCrop`, `immage.newPhotosJpegCrop`, on unless `"0"`). `jpegCrop` is pure: from the raw's `p_width`/`p_height` (the open reply's `sensor_width`/`sensor_height`, after rawprepare's crop) and the paired JPEG's stored pixel size (`exif.file_width`/`file_height`, exiv2's, unoriented like the raw's), it returns a centered `crop_l..crop_b` in the shown orientation (transposed when the flip has bit 4) and a reduced `ratio_d:ratio_n`, long side first, capped at 10000; null within 1% of the raw's own aspect. App applies it to a fresh local raw with a same-name JPEG, whatever the stacking preference, and adds a History base entry. The size comes from the folder listing (`pairKey`, not a virtual copy) when the raw is in it; a raw opened before the listing arrives (a file argument, an early click) asks `paired_jpeg_size` in library_cmds.rs, which looks for `<stem>.jpg`/`.jpeg` beside the raw on a blocking thread, behind `volumes::answering`, and reads the header with the `image` crate. Tested by `verify/jpeg-crop.test.mjs`. Read by App's new-photo defaults, Preferences.tsx and agxProfiles.ts. |
+| [profileDefault.ts](../../src/profileDefault.ts) | The new-photo defaults in Preferences: the input profile for new raw photos (`loadNewPhotosProfile`, `storeNewPhotosProfile`, `immage.newPhotosProfile`, falling back to `AGX_PROFILE_DEFAULT`, refusing a value not in `PROFILE_OPTIONS`) and the lens correction method (`loadNewPhotosLensMethod`, `storeNewPhotosLensMethod`; `LENS_METHOD_LENSFUN` or `LENS_METHOD_EMBEDDED`), the exposure compensation, Auto and non-raw switches (`loadExposureCompNew`, `loadAutoToneNew`, `loadNewPhotosNonRaw`, kept here so the command line's script does not need Preferences.tsx's view code), and the camera JPEG crop (`loadNewPhotosJpegCrop`, `storeNewPhotosJpegCrop`, `immage.newPhotosJpegCrop`, on unless `"0"`). `jpegCrop` is pure: from the raw's `p_width`/`p_height` (the open reply's `sensor_width`/`sensor_height`, after rawprepare's crop) and the paired JPEG's stored pixel size (`exif.file_width`/`file_height`, exiv2's, unoriented like the raw's), it returns a centered `crop_l..crop_b` in the shown orientation (transposed when the flip has bit 4) and a reduced `ratio_d:ratio_n`, long side first, capped at 10000; null within 1% of the raw's own aspect. App applies it to a fresh local raw with a same-name JPEG, whatever the stacking preference, and adds a History base entry. The size comes from the folder listing (`pairKey`, not a virtual copy) when the raw is in it; a raw opened before the listing arrives (a file argument, an early click) asks `paired_jpeg_size` in library_cmds.rs, which looks for `<stem>.jpg`/`.jpeg` beside the raw on a blocking thread, behind `volumes::answering`, and reads the header with the `image` crate. Tested by `verify/jpeg-crop.test.mjs`. Read by App's new-photo defaults, Preferences.tsx and agxProfiles.ts. |
 
 ### Library and filmstrip
 
@@ -531,8 +531,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [settings.rs](../../src-tauri/src/settings.rs) | The settings store: `settings.json` in the runtime folder, written atomically; `settings_all` and `settings_set` for the page; `native.*` keys (`native.darktable-resources`, `native.gpu-edits`, `native.webview-renderer`) written only here. On first start it moves the old `darktable-resources`, `gpu-edits` and `webview-renderer` files into those keys and deletes them. `read_key` lets renderer::init read `native.webview-renderer` before Tauri starts. A damaged file is moved aside as `settings.json.corrupt-<time>` and defaults are used. |
 | [map_search.rs](../../src-tauri/src/map_search.rs) | Place search for the location editor's map, over Geoapify geocoding. `map_search` sends the query and the stored key to `api.geoapify.com` on a blocking thread (12 s timeout, at most five results, `parse_response` drops entries without finite coordinates) and returns `Place`s with optional bounds; `map_search_key_status`, `map_search_key_save` and `map_search_key_remove` keep the API key in the OS keychain (`geoapify-api-key`), and the key never reaches the page. Called from `LocationEditor.tsx`. |
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
-| [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`: `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
+| [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
+| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). Used by `process` and `presets list`. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -651,12 +652,14 @@ The command line ([cli.rs](../../src-tauri/src/cli.rs)) uses the same `create`,
 ### Processing from the command line
 
 `immage process PHOTO|FOLDER... --out FOLDER|FILE`
-([cli_process.rs](../../src-tauri/src/cli_process.rs)) is unfinished: it is in
-neither `--help` nor the user guide, and insists on `--no-defaults`, until it
-applies new-photo defaults and presets as the page does. It takes `--look`,
-`--xmp`, `--format`, `--quality`, `--bpp`, `--color-space`, `--long-edge`,
-`--conflict unique|overwrite|skip`, `--recursive`, `--save-edits` and `--json`
-(one line a photo, then a summary).
+([cli_process.rs](../../src-tauri/src/cli_process.rs)) takes `--preset`,
+`--look`, `--xmp`, `--no-defaults`, `--format`, `--quality`, `--bpp`,
+`--color-space`, `--long-edge`, `--conflict unique|overwrite|skip`,
+`--recursive`, `--save-edits` and `--json` (one line a photo, then a summary).
+Each photo: `import`, `xmp_read` for `--xmp`, the script's `edit` (new-photo
+defaults on a photo never edited, then the preset), the look (`open`, `look`,
+`save` with `--save-edits`), `export`. `immage presets list` prints the
+built-in and user presets.
 
 - It never uses the app's engine or config folder. `Private` copies `config/`,
   the built OpenCL programs and the four settings `Engine` reads into
@@ -674,6 +677,14 @@ applies new-photo defaults and presets as the page does. It takes `--look`,
   `_compress_history` (session.c), whose sweep rewrites `.dtdata` on open too.
   A command that writes there by another path (AI masks, denoise, merges) must
   check it before `process` uses that command.
+  `paste_batch` takes no undo snapshots there (`_paste_undoable`, session.c):
+  a snapshot's raster data would go beside the photo under its version
+  (`dt_dtdata_path`), and a damaged `.dtdata` would fail the paste. `undo` and
+  `redo` are refused; `abort` only ends the batch. With `--save-edits` the engine runs with sidecars, so
+  the snapshots, and their `.dtdata` beside the photo, are taken as in the app.
+  The script holds the engine weakly: the run owns it, and it stops before the
+  private folder is removed. A call's leftover timers are cleared when it ends,
+  and a call that runs a million timers fails.
 - `--save-edits` starts the engine without the flag. It is refused with exit 3
   while another `--save-edits` run holds `command-line/save-edits.lock`, or
   while anything else holds `instance.lock` (the app, a restore, or another
@@ -688,6 +699,32 @@ applies new-photo defaults and presets as the page does. It takes `--look`,
 - With the app open the engine uses the `small` resource level, as both share
   the GPU. A photo that ends the engine fails alone; the engine starts again.
 - Virtual copies are not exported, only the photo itself.
+- **Presets run the page's code.** Defaults and presets are TypeScript
+  (`runPaste`, `preparePastePhoto`, `newPhotoDefaults`, `presetValues`), so
+  [cli_js.rs](../../src-tauri/src/cli_js.rs) runs them in QuickJS (`rquickjs`)
+  rather than a Rust copy that would drift. `app/src/cli/main.ts` is bundled by
+  `app/cli.rolldown.config.mjs` (`npm run build`, so `tauri build` has it) to
+  `app/dist-cli/immage-cli.js`; `build.rs` sets `cfg(cli_script)` and embeds it
+  when present. Without it (a bare `cargo build`) presets and defaults fail
+  with a message; `--no-defaults` without `--preset` needs no script.
+  `cli/host.ts` stands in for `@tauri-apps/*` and `@immporter/*`: `invoke` maps
+  each command to its engine request as the Rust command would (as
+  `verify/shim.mjs` does under Node), through the host's `__engine`; `__read`
+  gives the preview and zone files the engine writes in the private folder;
+  `__settings` and `__presets` are the app's `settings.json` and
+  `presets.json`, read once; `settings_set` does nothing. A command missing
+  from the table fails the photo, as `runPaste` can let a failure pass with no
+  error. `cli/prelude.ts` supplies what QuickJS lacks: English-only `Intl`,
+  `TextEncoder`/`TextDecoder`, `crypto`, `localStorage`, and timers on a clock
+  of their own that `Script::call` advances when no job is pending. The script
+  is created before any folder is made, so a wrong `--preset` fails first
+  (`find`), and is given the engine (`attach`) once it runs; the engine is an
+  `Rc<RefCell<Engine>>` shared by the photo loop and the script, one request at
+  a time. CI runs `presets list` on all three systems' release builds.
+- A preset is applied as Editing Presets applies it to grid photos
+  (`applyEditingPreset`): values, custom HSL and module presets, without its
+  lens or metadata (the dialog's boxes default off). Built-ins match by their
+  English names.
 
 ### Tethering backend
 
@@ -1258,7 +1295,8 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | `scripts/check_web_sinks.sh` | CI `checks` job and locally: fails on `innerHTML`, `dangerouslySetInnerHTML`, `eval(`, `new Function` and `document.write` in `app/src` and `immporter/src`. |
 | [verify/](../../../verify/README.md) | The release checks: the app's `Session` run under Node against the engine (`harness.mjs`, with `shim.mjs` for Tauri's invoke), every slider and mask slider measured, an edit saved and opened again, old edits rendered, a check per bug fixed and per decision about Immage's behavior, and the benchmark's main timings against the last run. |
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
-| [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill. |
+| [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
+| [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |

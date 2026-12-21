@@ -25,6 +25,8 @@ pub struct Engine {
     cache_trace: bool,
     // last request rid sent (not "id", which render uses for base cancel); ids are never reused
     last_id: u64,
+    // the startup probe given up on (started), whose late answer is expected
+    probe_id: u64,
     // set once the engine has echoed a rid; old engines never do
     echoes_ids: bool,
     // the arguments to start the engine again with
@@ -997,6 +999,8 @@ impl Engine {
             writeln!(stdin, "{req}").and_then(|_| stdin.flush()).is_ok()
         };
         if sent && self.replies.recv_timeout(limit).is_ok() { return true }
+        // its answer may still come: request() drops it without a word
+        self.probe_id = self.last_id;
         // a closed pipe comes before the exit is reaped; wait out the limit
         // for the status, as a failed start is told by it
         while Instant::now() < deadline {
@@ -1119,7 +1123,7 @@ impl Engine {
         let (reading, shared) = (conn.clone(), link.clone());
         std::thread::spawn(move || read_stdout(stdout, tx, reading, shared));
         Ok(Self {
-            conn, link, replies, perf, cache_trace: false, last_id: 0, echoes_ids: false,
+            conn, link, replies, perf, cache_trace: false, last_id: 0, probe_id: 0, echoes_ids: false,
             bin: bin.to_path_buf(), runtime: runtime.to_path_buf(), models: models.to_path_buf(),
             sidecars,
             operation: "",
@@ -1271,7 +1275,9 @@ impl Engine {
                 }
                 Some(got) => {
                     self.echoes_ids = true;
-                    eprintln!("engine: dropped reply with stale rid {got} (waiting for {id})");
+                    if got != self.probe_id {
+                        eprintln!("engine: dropped reply with stale rid {got} (waiting for {id})");
+                    }
                     continue;
                 }
                 // an engine that has echoed ids and now does not is out of step

@@ -27,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -7300,11 +7300,8 @@ export default function App() {
     session.current = null;
   };
   // what Preferences gives a new photo, for a photo set up without the viewer
-  const newPhotoDefaults = () => {
-    const preset = [...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current);
-    return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
-      preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
-  };
+  const newPhotoDefaults = () =>
+    newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
   const pasteSettings = async (previousClip?: Clip, editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {

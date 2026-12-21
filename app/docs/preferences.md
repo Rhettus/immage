@@ -112,7 +112,7 @@ Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (kee
 
 To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
 
-To save or restore backups in a script, see [Back up and restore from the command line](command-line.md).
+To save or restore backups in a script, see [Use Immage from the command line](command-line.md#save-a-backup).
 
 ## Performance
 

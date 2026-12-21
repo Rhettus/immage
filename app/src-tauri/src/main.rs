@@ -93,6 +93,7 @@ mod scrub;
 mod support_bundle;
 mod backup;
 mod cli;
+mod cli_js;
 mod cli_process;
 mod instance_lock;
 mod bindings;

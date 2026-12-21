@@ -3678,6 +3678,14 @@ static void _paste_free(gpointer data)
   g_free(batch);
 }
 
+// --no-sidecars (the command line's engine) keeps no undo for a paste: a
+// snapshot's raster data goes beside the photo (dtdata.c, dt_dtdata_path),
+// and that engine's library is thrown away after the run
+static gboolean _paste_undoable(void)
+{
+  return !library_no_sidecars;
+}
+
 static dt_imgid_t _paste_snapshot(const dt_imgid_t imgid)
 {
   const dt_imgid_t snap = library_snapshot(imgid);
@@ -3767,10 +3775,10 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       if(!metadata_only)
       {
         dt_history_hash_read(i.imgid, &i.before_hash);
-        i.before = _paste_snapshot(i.imgid);
+        if(_paste_undoable()) i.before = _paste_snapshot(i.imgid);
       }
       g_array_append_val(batch->images, i);
-      if(!metadata_only && !dt_is_valid_imgid(i.before))
+      if(!metadata_only && _paste_undoable() && !dt_is_valid_imgid(i.before))
       { _paste_free(batch); *err = g_strdup("could not snapshot paste targets"); return FALSE; }
     }
     const guint made = ++_paste_serial;
@@ -3796,9 +3804,10 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       }
       if(!batch->metadata_only)
       {
-        i->after = _paste_snapshot(i->imgid);
+        if(_paste_undoable()) i->after = _paste_snapshot(i->imgid);
         dt_history_hash_read(i->imgid, &i->after_hash);
-        if(!dt_is_valid_imgid(i->after)) { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
+        if(_paste_undoable() && !dt_is_valid_imgid(i->after))
+        { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
       }
     }
     batch->committed = TRUE;
@@ -3818,6 +3827,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
         if(g_array_index(batch->images, paste_image_t, k).imgid == id) i = &g_array_index(batch->images, paste_image_t, k);
       if(!i) { *err = g_strdup_printf("photo %d is not in the paste", id); return FALSE; }
       if(_s.open && _s.imgid == id && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+      if(!_paste_undoable()) continue;
       const dt_imgid_t snap = _paste_snapshot(id);
       if(!dt_is_valid_imgid(snap)) { *err = g_strdup("could not snapshot paste targets"); return FALSE; }
       library_snapshot_remove(i->before);
@@ -3831,6 +3841,13 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   const gboolean back = !g_strcmp0(action, "undo") || !g_strcmp0(action, "abort");
   const gboolean aborting = !g_strcmp0(action, "abort");
   if(!back && g_strcmp0(action, "redo")) { *err = g_strdup("unknown paste action"); return FALSE; }
+  // nothing to go back to; an abort leaves the photo as the failed paste did
+  if(!_paste_undoable())
+  {
+    if(aborting) { g_hash_table_remove(session_paste_batches, GUINT_TO_POINTER(token)); return TRUE; }
+    *err = g_strdup("paste undo is off in this engine");
+    return FALSE;
+  }
   if(!aborting && !batch->committed) { *err = g_strdup("paste is not committed"); return FALSE; }
   // Refuse stale undo/redo before changing any photo. Retrying a failed sidecar
   // write is allowed when the database already holds the requested state.

@@ -38,7 +38,8 @@ test('the detector sees an import, a call and ignores comments', () => {
 // plugin APIs (@tauri-apps/plugin-*) and the window and event APIs are not commands of ours
 test('no page file calls a command by name', () => {
   const offenders = walk('app/src/', '.ts').concat(walk('app/src/', '.tsx'))
-    .filter((f) => f !== 'app/src/bindings.ts')
+    // cli/host.ts is @tauri-apps/api/core itself in the command line's script
+    .filter((f) => f !== 'app/src/bindings.ts' && f !== 'app/src/cli/host.ts')
     .map((f) => [f, rawInvoke(read(f))]).filter(([, found]) => found.length)
     .map(([f, found]) => `${f}: ${found.join(', ')}`);
   assert.deepEqual(offenders, [], 'call commands.x(...) from app/src/commands.ts instead');

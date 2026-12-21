@@ -14,17 +14,20 @@
 //! while the copy is made.
 
 use crate::cli::{failed, locked, usage, Failure, FindPlaces, Output, FAILED};
+use crate::cli_js::Script;
 use crate::engine::Engine;
 use crate::export_cmds::{export_target, extension, target_key};
 use crate::instance_lock::{self, LockError};
 use crate::library_cmds::{is_package, photo_candidate};
 use crate::{backup, edit_cmds, settings, Places};
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 const FORMATS: [&str; 9] = ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"];
 const SPACES: [&str; 4] = ["srgb", "adobergb", "displayp3", "prophoto"];
@@ -34,7 +37,10 @@ struct Options {
     inputs: Vec<PathBuf>,
     out: PathBuf,
     look: Option<String>,
+    preset: Option<String>,
     xmp: Option<PathBuf>,
+    // the new-photo defaults on a photo never edited
+    defaults: bool,
     format: Option<String>,
     quality: Option<i64>,
     bpp: Option<i64>,
@@ -73,8 +79,8 @@ fn has_quality(format: &str) -> bool {
 }
 
 fn options(args: &[OsString]) -> Result<Options, Failure> {
-    let mut o = Options { color_space: "srgb".into(), conflict: "unique".into(), ..Options::default() };
-    let (mut out, mut no_defaults, mut plain) = (None, false, false);
+    let mut o = Options { color_space: "srgb".into(), conflict: "unique".into(), defaults: true, ..Options::default() };
+    let (mut out, mut plain) = (None, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let text = arg.to_string_lossy();
@@ -87,7 +93,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             "--json" => { o.json = true; continue }
             "--recursive" => { o.recursive = true; continue }
             "--save-edits" => { o.save_edits = true; continue }
-            "--no-defaults" => { no_defaults = true; continue }
+            "--no-defaults" => { o.defaults = false; continue }
             _ => {}
         }
         // --name VALUE or --name=VALUE
@@ -95,7 +101,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             Some((n, v)) => (n.to_string(), Some(v.to_string())),
             None => (text.into_owned(), None),
         };
-        if !["--out", "--look", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
+        if !["--out", "--look", "--preset", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
             .contains(&name.as_str()) {
             return Err(usage(format!("process has no option {name}")));
         }
@@ -115,6 +121,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
         match name.as_str() {
             "--out" => out = Some(PathBuf::from(&value)),
             "--look" => o.look = Some(word),
+            "--preset" => o.preset = Some(word),
             "--xmp" => o.xmp = Some(PathBuf::from(&value)),
             "--format" => o.format = Some(one_of(&FORMATS)?),
             "--quality" => o.quality = Some(number(1, 100)?),
@@ -128,12 +135,8 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
         return Err(usage("process needs a photo or folder"));
     }
     o.out = out.ok_or_else(|| usage("process needs --out and a folder or file name"))?;
-    if o.save_edits && o.look.is_none() && o.xmp.is_none() {
-        return Err(usage("--save-edits needs an edit to save: --look or --xmp"));
-    }
-    // a photo new to Immage would come out unlike it does in the app
-    if !no_defaults {
-        return Err(usage("process cannot apply your new-photo defaults yet; add --no-defaults to go on without them"));
+    if o.save_edits && !o.defaults && o.look.is_none() && o.preset.is_none() && o.xmp.is_none() {
+        return Err(usage("--save-edits needs an edit to save: --preset, --look, --xmp, or the new-photo defaults"));
     }
     Ok(o)
 }
@@ -398,7 +401,9 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    fn photo(&mut self, engine: &mut Engine, photo: &Path) -> Result<Done, String> {
+    fn photo(&mut self, engine: &RefCell<Engine>, script: Option<&Script>, photo: &Path) -> Result<Done, String> {
+        // one request at a time: the script sends its own in between
+        let send = |req: Value| engine.borrow_mut().request(req);
         let stem = self.target.stem.clone()
             .unwrap_or_else(|| photo.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
         let first = self.dir.join(format!("{stem}.{}", self.target.ext));
@@ -407,21 +412,28 @@ impl Job<'_> {
         let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
             return Ok(Done::Skipped(first));
         };
-        let reply = engine.request(json!({ "cmd": "import", "files": [photo] }))?;
+        let reply = send(json!({ "cmd": "import", "files": [photo] }))?;
         let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
         // the photo itself, not its virtual copies
         let imgid = images.iter().find(|i| i["copy"] != json!(true)).or(images.first())
             .and_then(|i| i["imgid"].as_i64()).ok_or("this photo could not be read")?;
         if let Some(xmp) = &self.xmp {
-            engine.request(json!({ "cmd": "xmp_read", "imgid": imgid, "path": xmp }))?;
+            send(json!({ "cmd": "xmp_read", "imgid": imgid, "path": xmp }))?;
+        }
+        // as the app would start it, then the preset, as Editing Presets applies one
+        if let Some(script) = script {
+            let r = script.call("edit", &json!({ "path": photo, "imgid": imgid, "preset": self.o.preset, "defaults": self.o.defaults }))?;
+            if r["skipped"] == json!("raw-only") {
+                eprintln!("immage: {}: the preset is for RAW photos only; saved without it", photo.display());
+            }
         }
         if self.look.is_some() || self.o.save_edits {
-            engine.request(json!({ "cmd": "open", "path": photo, "imgid": imgid }))?;
+            send(json!({ "cmd": "open", "path": photo, "imgid": imgid }))?;
             if let Some(look) = &self.look {
-                engine.request(json!({ "cmd": "look", "path": look }))?;
+                send(json!({ "cmd": "look", "path": look }))?;
             }
             if self.o.save_edits {
-                engine.request(json!({ "cmd": "save" }))?;
+                send(json!({ "cmd": "save" }))?;
             }
         }
         // the export dialog's defaults (exportSettings.ts, DEFAULTS)
@@ -434,7 +446,7 @@ impl Job<'_> {
             req["bpp"] = json!(self.o.bpp.unwrap_or(usual));
         }
         if let Some(l) = self.o.long_edge { req["long_edge"] = json!(l); }
-        engine.request(req)?;
+        send(req)?;
         self.taken.insert(target_key(&out));
         Ok(Done::Saved(out))
     }
@@ -449,6 +461,12 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     let photos = photos(&o, &known)?;
     let Places { engine: bin, looks, models } = places(runtime).map_err(failed)?;
     let look = o.look.as_ref().map(|l| look_file(l, &looks, &runtime.join("looks"))).transpose()?;
+    // the page's code for the defaults and the preset; a wrong name fails here
+    let script = if o.defaults || o.preset.is_some() {
+        let script = Script::new(runtime).map_err(failed)?;
+        if let Some(p) = &o.preset { script.call("find", &json!(p)).map_err(failed)?; }
+        Some(script)
+    } else { None };
     // two engines on one GPU share its memory. asked before this run's own hold
     let small = instance_lock::in_use(runtime);
     // with --save-edits: the app would write its own edit over this one, or
@@ -478,6 +496,9 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     let mut engine = start(&bin, &private.dir, &models)
         .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
     can_write(&mut engine, &to.format, o.bpp)?;
+    // shared with the script, which sends its own requests between this loop's
+    let engine = Rc::new(RefCell::new(engine));
+    if let Some(script) = &script { script.attach(&engine, &private.dir).map_err(failed)?; }
 
     let mut job = Job {
         o: &o, target: &to, dir: &dir, look, xmp,
@@ -488,7 +509,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     for (n, photo) in photos.iter().enumerate() {
         let shown = photo.display();
         let _ = writeln!(std::io::stderr(), "{}/{} {shown}", n + 1, photos.len());
-        let done = job.photo(&mut engine, photo);
+        let done = job.photo(&engine, script.as_ref(), photo);
         let (line, record) = match &done {
             Ok(Done::Saved(p)) => { saved += 1; (Some(p.display().to_string()), json!({ "status": "saved", "output": p.to_string_lossy() })) }
             Ok(Done::Skipped(p)) => { skipped += 1; (None, json!({ "status": "skipped", "output": p.to_string_lossy() })) }
@@ -508,6 +529,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         }
         let _ = stdout.flush();
         // a photo that ends the engine does not end the run
+        let mut engine = engine.borrow_mut();
         if done.is_err() && engine.request(json!({ "cmd": "version" })).is_err() {
             engine.respawn().map_err(|e| failed(format!("the engine stopped and cannot start again: {e}")))?;
         }
@@ -556,7 +578,7 @@ mod tests {
 
     #[test]
     fn arguments() {
-        for a in [&[][..], &["a.orf"], &["--out", "x"], &["a.orf", "--out"], &["a.orf", "--out", "x"],
+        for a in [&[][..], &["a.orf"], &["--out", "x"], &["a.orf", "--out"], &["a.orf", "--out", "x", "--preset"],
                   &["a.orf", "--out", "x", "--no-defaults", "--save-edits"],
                   &["a.orf", "--out", "x", "--no-defaults", "--quality", "0"],
                   &["a.orf", "--out", "x", "--no-defaults", "--format", "gif"],
@@ -566,6 +588,12 @@ mod tests {
         let o = parse(&["a.orf", "--out=o", "--no-defaults", "--quality=80", "--long-edge", "2048", "--", "-b.orf"]).unwrap();
         assert_eq!((o.inputs.len(), o.quality, o.long_edge, o.conflict.as_str()), (2, Some(80), Some(2048), "unique"));
         assert_eq!(o.inputs[1], PathBuf::from("-b.orf"));
+        assert!(!o.defaults && o.preset.is_none());
+        // the new-photo defaults unless told otherwise, and they are an edit to save
+        let o = parse(&["a.orf", "--out", "x", "--preset=B&W Contrast", "--save-edits"]).unwrap();
+        assert!(o.defaults && o.save_edits);
+        assert_eq!(o.preset.as_deref(), Some("B&W Contrast"));
+        assert!(parse(&["a.orf", "--out", "x", "--save-edits"]).is_ok());
     }
 
     #[test]
