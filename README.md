@@ -30,94 +30,31 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 ## What you can do
 
-- **Edit** with familiar tone, color, detail and lens tools, or switch to
+- **Edit** with familiar tone, color, detail, and lens tools, or switch to
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
-  Check black and white points with [RGB or luminance clipping warnings](app/docs/workspace.md#histogram-and-scopes).
-- **Make local adjustments** with brushes, gradients, range masks and
-  [AI selections](app/docs/masks.md), and [heal, clone and fill](app/docs/heal.md).
-- **Go further** with [film simulation](app/docs/film-simulation.md) and its
-  downloadable film and paper data packs, negative
-  conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
-- **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
-  label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search. Rotate or flip selected
-  photos from the [grid's photo menu](app/docs/library.md). Immage remembers
-  the last folder and grid position between launches. Import supports
-  autocomplete for folder and file name templates and manual marks for photos
-  you already imported, and can copy each photo to a second backup folder
-  while importing. Manual marks reuse current file hashes when available. On Linux,
-  supported USB cameras appear automatically as import sources through GVfs. The
-  [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
-  you edit photo details, including the lens name written to JPEG exports.
-  JPEG exports can also include the subject distance recorded by your camera.
-- **See how you shoot** in [Statistics](app/docs/statistics.md): your cameras,
-  lenses, settings, hours and places, and your top images, over your folders
-  and the Library Index, all read on your computer. Open Statistics from the
-  chart button in the right-hand Library panel. Add folders to the Library
-  Index from the **Folders** card.
-- **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
-  photos in the grid, groups look-alikes, and proposes keepers and rejects to
-  review, change by hand (mark sets reviewed, move frames, merge or split sets,
-  with undo and redo), and apply or undo. It can judge focus on a photo's
-  faces or subject, so a sharp bird against a smooth sky is kept, and reject
-  closed eyes. Set up beside an unavailable option opens its model settings in
-  Preferences. Choose General, Portrait, Wildlife or Landscape to recall the
-  detection settings for that shoot type.
-  With CLIP installed, look-alike matching starts at Very accurate unless you saved a tier.
-  Quick cull is the initial preset, shown above the shoot types. Click Run
-  Auto Cull to check whole-photo sharpness and group look-alikes with Accurate.
-  You can also opt in to experimental learning from reviewed sets under
-  Preferences > General > Auto Cull.
-  Browse compact set cards and open Compare in Culling Preview to see each
-  filename above its photo, switch between RAW, JPEG and AI Denoise files in a
-  stack, and zoom into detail. A star on any file keeps the whole stack.
-  See each photo's current
-  decision in green for **Keep**, red for **Reject**, or yellow for **Make best**.
-  Use **Previous** in Compare to go back a set. Use **Reviewed →** or
-  **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
-- **Work with your NAS and Immich**: browse Immich albums and search results.
-  [Mount your Immich external library](app/docs/immich.md#recommended-workflow)
-  to save editable adjustments beside your originals, or
-  [save a local RAW with its edits](app/docs/immich.md#save-an-immich-raw-with-its-edits)
-  from a downloaded Immich photo. Use
-  [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
-- **Edit metadata together**: [apply a caption or lens name](app/docs/library.md#read-and-change-metadata) to selected local photos in the Library grid.
-- **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
-  with soft proofing, or hand photos to other editors and focus stackers
-  with [Edit In](app/docs/edit-in.md). Preview the chooser on any program card
-  in Preferences › Plugins.
-  [Add a preset or set up a custom editor, RAW preprocessor, or focus stacker](app/docs/edit-in.md#add-a-program) in Preferences › Plugins.
-  [Set a default, hide chooser options, or reset a preset](app/docs/edit-in.md#customize-a-preset).
-  Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
-  TIFF and DNG results stay beside their original in the default local folder order.
-  Immage picks up saved TIFF changes and new photos from the handoff.
-  With **Results folder** empty, custom RAW preprocessors can return DNGs
-  beside the RAW or in its **DxO** subfolder.
-  Choose how to open a RAW, TIFF, or selection in PhotoCraft. Immage asks before
-  sending a large render as a .psb, even when you have a default action.
-  Edit a TIFF in place when Immage can confirm it is writable and unshared.
-  The chooser rechecks sharing and folder writability before launch and
-  explains permission changes in place.
-- **Reuse your edits** with **Editing Presets** in the left panel. Combine
-  adjustments, optional photo metadata, and darktable module presets, or apply
-  [film looks](app/docs/presets-and-looks.md) from the right rail.
-  Apply a preset to selected photos in the grid, then undo the batch as one
-  action.
-- **Make it yours** with eight themes, seven languages (English, French,
-  German, Italian, Japanese, Portuguese and Spanish) and one-file backup of your settings.
+- **Adjust locally** with brushes, gradients, range masks,
+  [AI selections](app/docs/masks.md), and [Heal & generative removal](app/docs/heal.md).
+- **Go further** with [film simulation](app/docs/film-simulation.md),
+  [film looks and presets](app/docs/presets-and-looks.md), negative conversion,
+  HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
+- **Organize in folders**: browse, [import](app/docs/import.md), rate, tag,
+  rename, move, and [find](app/docs/library.md#find) photos and videos, with
+  optional Smart search, [Library Index](app/docs/library-index.md), and
+  [Statistics](app/docs/statistics.md).
+- **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull) to detect
+  sharpness, group bursts, and review side by side.
+- **Work with your NAS and Immich** using
+  [Immage Accelerator](app/docs/immage-accelerator.md) and
+  [Immich integration](app/docs/immich.md).
+- **Share your work**: [export](app/docs/export.md), [print](app/docs/print.md)
+  with soft proofing, or open photos in other editors with
+  [Edit In](app/docs/edit-in.md).
+- **Make it yours** with built-in themes, seven languages, and one-file settings
+  backup.
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
-beside your photos. Simple mode offers a selected set of darktable’s tools in a
-fixed workflow. Advanced mode adds darktable’s own modules, including a Tone
-equalizer curve with an exposure histogram and mask preview, and Color
-equalizer curves for hue,
-saturation and brightness. Sample the photo to set the white level or
-locate a hue range on the graph. Preview guided-filter adjustments and
-saturation weighting beside the photo. Color balance rgb can sample grading colors
-and tonal references from the photo, graph the luminance ranges and preview
-shadows, midtones and highlights masks beside the photo. AgX can set exposure
-levels and the curve pivot from areas of the photo, display the tone mapping
-curve and reset its color primaries. Base curve includes an editable point curve. RGB levels offers photo point pickers and automatic levels. Filmic rgb can graph its tone curve,
+beside your photos. For a full comparison of what each app offers, see
+[Immage and darktable: feature differences](app/docs/immage-vs-darktable.md).
 show how scene exposure maps to display levels, sample scene levels and
 preview the highlight reconstruction mask. Exposure can measure or match the
 lightness of a selected photo area. In Technical, Unbreak input profile can

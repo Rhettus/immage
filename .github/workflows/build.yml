@@ -294,7 +294,7 @@ jobs:
         run: brew bundle install --file .github/Brewfile
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
-          save: ${{ github.event_name != 'pull_request' }}
+          save: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: macos-arm64
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -305,7 +305,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
       - run: npm ci
         working-directory: app
       - run: sh scripts/build.sh
@@ -378,7 +378,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
       # the engine, in MSYS2's shell, which does not see Windows' Node: the
       # node packages are installed from PowerShell below
       - run: sh scripts/build.sh
@@ -389,7 +389,7 @@ jobs:
         if: always()
         shell: msys2 {0}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ always() && github.event_name != 'pull_request' }}
+        if: ${{ always() && github.event_name != 'pull_request' && !inputs.release }}
         with:
           path: .ccache
           key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
@@ -484,7 +484,7 @@ jobs:
           key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
-          save: ${{ github.event_name != 'pull_request' }}
+          save: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -495,7 +495,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
       - run: npm ci
         working-directory: app
