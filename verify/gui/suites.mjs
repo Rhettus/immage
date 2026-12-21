@@ -1,6 +1,16 @@
 import { generated, generatedNames } from './generated.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These are coverage claims for cases, not proof they have passed on a platform.
+const SEGMENTED_FIT_RUNS = {
+  de: '2026-12-21T02-33-52.445Z_57ebc9cf_2373cc1a',
+  en: '2026-12-21T02-38-19.416Z_57ebc9cf_2058c425',
+  es: '2026-12-21T02-42-44.842Z_57ebc9cf_5d2be288',
+  fr: '2026-12-21T02-29-28.726Z_57ebc9cf_4dffc838',
+  it: '2026-12-21T02-47-13.058Z_57ebc9cf_714230b1',
+  ja: '2026-12-21T02-51-17.253Z_57ebc9cf_0c1c5037',
+  pt: '2026-12-21T02-55-52.156Z_57ebc9cf_55317bd6',
+};
+
 export const cases = {
   'edit-in-choice': {
     scope: 'PhotoCraft Edit In context menu, labelled radios, keyboard navigation, Escape/Cancel and copy/original launch; inline refusal reasons and warning chips; saved defaults and Alt override; shared, read-only, symlinked and hardlinked TIFF refusals; read-only destination and launch-time recheck',
@@ -55,6 +65,12 @@ export const cases = {
     limitation: 'Local index only; the Immich merge half of fe8202b0 is excluded. Runs alone because it changes the isolated catalog and Find scope.',
   },
   'segmented-aria': { scope: 'Shared SegmentedControl tablist/radiogroup roles, selected/checked states, aria-controls, roving tabindex and real arrow-key navigation in Tone Curve and Preferences', commits: ['a8156d6f'], fixture: 'any', liveValidated: false, limitation: 'Linux WebKitGTK only; conditional controls record an explicit skip rather than passing vacuously.' },
+  ...Object.fromEntries(['de', 'en', 'es', 'fr', 'it', 'ja', 'pt'].map(code => [`segmented-fit-${code}`, {
+    scope: `${code}: real Preferences language selection and isolated relaunch; every converted Basic/inline Choice, Heal/Fill/Blur/Show, color-range and parametric channel, Navigator zoom, compact Auto Cull Quality/Time, Support Bundle file tab and Perf HUD tab is clicked through all options; computed tray style, catalog labels, text rectangles, scroll/client overflow, button/text overlap, tray/container containment, wrapping and active tab/tabpanel ARIA are checked`,
+    fixture: 'synthetic negative plus staged Auto Cull copies; solo launch with --fixture negative', liveValidated: true,
+    verification: `Linux ARM64 system WebKitGTK 2.54.2, isolated workspace 9; app 41d739dc7ead142dbcbe0da6e40b7eb033e3253d6287f0cc775f0b3c0c2c6be1, deployed engine 573acb0f96734666873de8ec346bd5bc9d849b822cfa60e68d760fa8a50dd281. Run ${SEGMENTED_FIT_RUNS[code]} passed all 18 groups with no blocked coverage, errors or CSP violations.`,
+    limitation: 'Linux system WebKit at the authorized workspace viewport. Conditional prerequisites are recorded per selector as blocked; no native cursor or other-platform coverage.',
+  }])),
   'focus-rings': { scope: 'Unified :focus-visible keyboard focus ring, computed 2px outline and theme focus color inside the Preferences focus trap', commits: ['8c812b9c'], fixture: 'any', liveValidated: false, limitation: 'Computed webview style only; native focus rendering and other platforms are not covered.' },
   'hit-targets': {
     scope: 'The small icons targeted by 8c812b9c (histogram clipping, module switches, Preferences help and Advanced card reset/menu) have at least 24px computed hit areas and hit-test throughout their computed shapes; visible text-node rectangles do not overlap, with clipped text recorded separately',
@@ -336,8 +352,9 @@ export const cases = {
   'zoom-ready': {scope:'fitted, the 100% copy renders in the background and the first click zoom shows its frame within 1.5 s; zoomed in after an Exposure edit, the fitted view renders ahead and the zoom out does too',liveValidated:true,
     verification:'Linux ARM64 VM without GPU, system WebKitGTK 2.54.2, Wayland, DPR 2, viewport 1706x915, fixture 2EM10375.ORF; zoom in 521 ms, zoom out 1395 ms, neither rendered on the main pipe (engine.log); run 2026-11-05T01-06-33.818Z_a8204e5_40ae4cc9.',
     limitation:'Times through WebDriver polling, not compositor presentation; reads readiness from the copy layer, not from engine traces.'},
-  'navigator-zoom': {scope:'Navigator title row fits the card at left panel widths 220-560 px (no button leaves the card, overlaps or wraps); 2:1 zooms to 200%; the split button face zooms to its level and is lit there; the arrow list picks another level, which the face then shows and zooms to from Fit; the width sweep is repeated with auto-hide on and the left panel pinned, so the pin is in the row',liveValidated:true,
-    verification:'Linux ARM64 VM, system WebKitGTK 2.54.2, empty workspace 9 maximized, sample JPEG: passed in run 2026-12-15T16-58-26.363Z_698c2106_3da0a72b. Run 1 found the split arrow 13 px past the card at 220 px; the zoom buttons now use 4 px padding. Right-to-left and other languages not checked.'},
+  'navigator-zoom': {scope:'Navigator title row fits the card at left panel widths 220-560 px (no button leaves the card, text clips or controls overlap; whole controls wrap at narrow widths); 2:1 zooms to 200%; the split button face zooms to its level and is lit there; the arrow list picks another level, which the face then shows and zooms to from Fit; the width sweep is repeated with auto-hide on and the left panel pinned, so the pin stays at the panel right edge after the zoom ratios',liveValidated:true,
+    verification:'Linux ARM64 system WebKitGTK 2.54.2, isolated workspace 9; app 41d739dc7ead142dbcbe0da6e40b7eb033e3253d6287f0cc775f0b3c0c2c6be1. Run 2026-12-21T02-23-31.569Z_57ebc9cf_b4ff97f2 passed docked and pinned widths 220, 240, 260, 280, 300, 340, 400, 440, 480 and 560, including text-level fit and pin right-edge/order assertions.',
+    limitation:'English width sweep; seven-language Navigator labels are covered by the segmented-fit cases. Native cursor and other platforms are not covered.'},
   'zoom-below-fit': {scope:'wheel out from fit stops at half of fit, centered, unpannable, no Navigator rectangle; the wheel pauses at fit coming back in; Ctrl/Cmd+- reaches the same floor; Navigator 1:2 is exactly half of 1:1 and reads 50%, centered only when below the photo\'s fit; a click returns to fit',liveValidated:false,
     limitation:'Not yet run. Which 1:2 branch runs (below or above fit) depends on the fixture size and display scale. The 50% wheel detent is not asserted separately.'},
   'native-reset': {scope:'native Contrast edit, Reset All and undo with sidecar evidence',commits:['b1d7c4c'],liveValidated:false,limitation:'Does not seed hidden nondefault native parameters; original trigger remains incompletely covered.'},
@@ -753,7 +770,8 @@ export function resolveCases(name) {
   const aloneCases = new Set(['capture-folder-watch', 'edit-in-refresh', 'edit-in-plugin-prefs', 'edit-in-plugin-add',
     'edit-in-program-choosers', 'library-index', 'local-search-index', 'thumbnail-backgrounds', 'preset-error-copy', 'job-notices', 'heal-native-forms', 'generative-remove', 'generative-remove-raw', 'generative-remove-virtual-copy', 'export-dng',
     'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions',
-    'slider-right-click', 'slider-right-drag', 'straighten-drag', 'straighten-right-click', 'compare-zoom', 'compare-zoom-sizes']);
+    'slider-right-click', 'slider-right-drag', 'straighten-drag', 'straighten-right-click', 'compare-zoom', 'compare-zoom-sizes',
+    ...['de', 'en', 'es', 'fr', 'it', 'ja', 'pt'].map(code => `segmented-fit-${code}`)]);
   // a comma list runs several cases in one launch: startup,masks,heal
   if (name.includes(',')) {
     const names = name.split(',').map(s => s.trim()).filter(Boolean);

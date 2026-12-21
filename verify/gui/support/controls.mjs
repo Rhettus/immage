@@ -48,6 +48,29 @@ export function inspect(selector, text) {
     options: e.options && [...e.options].map(o => ({ value: o.value, label: o.label, disabled: o.disabled })),
   };
 }
+// The shared selector's visual contract: a recessed tray and a raised active pill.
+export async function assertSegmented(t, selector, role = 'radiogroup') {
+  const style = await t.driver.observe((sel, expectedRole) => {
+    const tray = document.querySelector(sel);
+    const active = tray?.querySelector('button.active');
+    if (!tray || !active) return null;
+    const trayStyle = getComputedStyle(tray), activeStyle = getComputedStyle(active);
+    return {
+      segmented: tray.classList.contains('segmented'), role: tray.getAttribute('role'),
+      border: trayStyle.borderTopWidth, trayShadow: trayStyle.boxShadow,
+      activeShadow: activeStyle.boxShadow, trayBackground: trayStyle.backgroundColor,
+      activeBackground: activeStyle.backgroundColor, expectedRole,
+    };
+  }, selector, role);
+  assert(style?.segmented, `${selector} uses the shared segmented control`);
+  assert.equal(style.role, role, `${selector} has ${role} semantics`);
+  assert.equal(style.border, '1px', `${selector} has the shared tray border`);
+  assert.notEqual(style.trayShadow, 'none', `${selector} has the recessed tray shadow`);
+  assert.notEqual(style.activeShadow, 'none', `${selector} has the raised active-pill shadow`);
+  assert.notEqual(style.activeBackground, style.trayBackground, `${selector} paints the active pill`);
+  return style;
+}
+
 export async function reveal(t, selector, text) {
   // WebKitGTK can ignore a wheel over a visible scrollbar: when the list
   // did not move after the last wheel, aim at its left edge instead.

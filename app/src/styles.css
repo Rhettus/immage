@@ -200,18 +200,19 @@ button { font: inherit; color: inherit; }
 /* navigator */
 .navigator { margin: 12px 12px 0; padding: 10px; container-type: inline-size; background: var(--card); border-radius: var(--radius-card); }
 .nav-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin-bottom: 8px;
   color: var(--text-2);
   font-size: var(--fs-small);
 }
-.nav-zoomset { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
+.nav-head > span:first-child { flex: 1 1 auto; min-inline-size: 0; overflow-wrap: break-word; }
+.nav-zoomset { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-inline-size: 0; max-inline-size: 100%; }
 /* a split button: the face zooms to the last level picked, the arrow lists the levels */
 .nav-split {
-  position: relative; display: inline-flex; align-items: stretch;
+  position: relative; display: inline-flex; flex: none; align-items: stretch;
   background: var(--hover); border-radius: 7px; color: var(--text);
 }
 .nav-split.active { background: var(--accent); color: var(--on-accent, #111); }
@@ -227,20 +228,13 @@ button { font: inherit; color: inherit; }
 .nav-split svg { position: absolute; inset-inline-end: 2px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
 .nav-pick:hover:not(:disabled), .nav-more:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .nav-pick:disabled, .nav-split:has(:disabled) { color: var(--text-3); cursor: default; }
-.nav-head .head-tools { grid-column: 3; grid-row: 1; justify-self: end; gap: 4px; }
-/* narrower than other segmented buttons, so the title, five buttons and the
-   split button share one row when there is room */
-.nav-head .nav-zooms.segmented button { padding-inline: 4px; }
-/* the zoom row moves under the title once they no longer fit side by side;
-   sooner as top-right tools sit in the row */
-@container (max-width: 236px) {
-  .nav-head .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-}
-@container (max-width: 268px) {
-  .nav-head:has(> .head-tools) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-}
-@container (max-width: 300px) {
-  .nav-head:has(> .head-tools > .pin) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+.nav-head .head-tools { margin-inline-start: auto; gap: 4px; }
+/* Whole zoom options and the split button move to another row before their
+   labels clip; one overlong word wraps only when it fills the available row. */
+.nav-head .nav-zooms.segmented { min-inline-size: 0; max-inline-size: 100%; }
+.nav-head .nav-zooms.segmented button {
+  flex: 1 0 auto; max-width: 100%; padding-inline: 4px;
+  white-space: normal; overflow-wrap: break-word;
 }
 /* a fixed 3:2 box, the thumbnail fitted inside it, so a portrait photo
    doesn't stretch the navigator down the panel */
@@ -1496,19 +1490,13 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .modal-body .color-pick, .module-card-body .color-pick { width: 34px; height: 24px; padding: 0; background: none; border: none; cursor: pointer; }
 
 /* named choices and preset buttons inside panels */
-.segmented.choice { margin: 2px 0 6px; }
-/* a choice beside its label (Treatment): outlined pills */
+.segmented.choice { flex-wrap: wrap; margin: 2px 0 6px; }
+.segmented.choice button { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 6px; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+/* a choice beside its label (Treatment): wrap the whole control before splitting a word */
 .choice-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 4px; }
+.choice-row:has(> .segmented.choice) { flex-wrap: wrap; }
 .choice-row > span { color: var(--text-2); }
-.pills { display: flex; gap: 6px; }
-.pills button {
-  display: flex; align-items: center; gap: 6px;
-  padding: 4px 12px; background: transparent; border: 1px solid var(--track); border-radius: 999px;
-  color: var(--text-2); cursor: pointer;
-}
-.pills button:hover:not(.active):not(:disabled) { background: var(--hover); color: var(--text); }
-.pills button.active { background: var(--inset); border-color: var(--ui-border-8a8a8a, #8a8a8a); color: var(--text); }
-.pills button:disabled { color: var(--text-3); cursor: default; }
+.choice-row > .segmented.choice { flex: 1 0 auto; min-width: 0; margin: 0; }
 .presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 14px 4px; }
 .presets .btn.small { margin-right: 4px; }
 .swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ui-foreground, #ffffff) 25%, transparent); cursor: pointer; transition: transform .1s; }
@@ -1968,13 +1956,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* the Parametric component: darktable's channel tabs and gradient slider */
 .parametric { margin: 4px 0 6px; }
 .pm-head { display: flex; align-items: flex-start; gap: 4px; margin-block-end: 4px; }
-.pm-tabs { display: flex; flex: 1; flex-wrap: wrap; gap: 2px; min-width: 0; }
-.pm-tabs button {
-  flex: 1 0 auto; min-width: 0; padding: 3px 6px; border: none; border-radius: 5px; background: none;
-  color: var(--text-2); font: inherit; font-size: var(--fs-small); white-space: nowrap; cursor: pointer;
-}
-.pm-tabs button:hover { background: var(--hover); }
-.pm-tabs button.on { background: var(--inset); color: var(--text); }
+.pm-tabs { flex: 1; min-width: 0; }
+.segmented.pm-tabs button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 /* a channel that narrows the mask, as darktable marks its tab */
 .pm-tabs button.changed { text-decoration: underline; text-underline-offset: 3px; }
 .pm-tool {
@@ -2251,8 +2234,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .spot-svg .spot-source { stroke-dasharray: 5 4; }
 .spot-svg .spot-pin.source { fill: none; stroke: var(--accent, #fff); }
 .spot-svg .spot-link { stroke: var(--accent, #fff); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-.heal-mode { display: flex; gap: 6px; margin-bottom: 8px; }
-.heal-mode .btn { flex: 1; }
+.segmented.heal-mode { flex-wrap: wrap; margin-bottom: 8px; }
+.segmented.heal-mode button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+.heal-row > .heal-mode { flex: 1; min-width: 0; }
 .heal-show { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
 .heal-show > span { color: var(--text-2); }
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
@@ -3186,13 +3170,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .perf-modules { display: flex; flex-direction: column; min-height: 0; margin-top: 6px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--ui-foreground, #ffffff) 10%, transparent); }
 .perf-sub { display: block; color: var(--text-3, var(--text-2)); }
 .perf-head { display: flex; align-items: center; margin-bottom: 4px; pointer-events: auto; }
-.perf-tabs { display: flex; gap: 2px; flex: 1; }
-.perf-tabs button, .perf-close, .perf-reset {
+.segmented.perf-tabs { flex: 1; flex-wrap: wrap; }
+.segmented.perf-tabs button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+.perf-panel { display: flex; flex-direction: column; min-height: 0; }
+.perf-close, .perf-reset {
   border: 0; border-radius: 4px; background: none; color: var(--text-2); font-size: 11px; padding: 2px 7px; cursor: pointer;
 }
-.perf-tabs button.on { background: color-mix(in srgb, var(--ui-foreground, #ffffff) 12%, transparent); color: var(--text); }
 .perf-close { display: flex; padding: 3px; }
-.perf-close:hover, .perf-reset:hover, .perf-tabs button:hover { color: var(--text); }
+.perf-close:hover, .perf-reset:hover { color: var(--text); }
 .perf-reset { pointer-events: auto; padding: 0 4px; }
 .perf-scroll { overflow-y: auto; min-height: 0; max-height: 40vh; pointer-events: auto; }
 .perf-row i { font-style: normal; width: 34px; text-align: right; }
@@ -3490,12 +3475,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* Create Support Bundle: the scrubbed text, one row per line, only the visible rows drawn */
 .modal.support-bundle { width: min(860px, calc(100vw - 32px)); }
-.sb-tabs { display: flex; gap: 4px; margin: 8px 0 6px; flex-wrap: wrap; }
-.sb-tab {
-  padding: 3px 10px; background: none; border: 1px solid var(--inset, #262626); border-radius: 6px;
-  color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer;
-}
-.sb-tab.on { background: var(--hover); color: var(--text); }
+.sb-tabs { margin: 8px 0 6px; }
+.segmented.sb-tabs button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .sb-lines {
   overflow: auto; background: var(--inset, #1a1a1a); border-radius: 6px; margin-bottom: 8px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-small);
@@ -4637,10 +4618,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-card-foot > .cg-tag { flex: none; }
 .cg-drawer-head { position: relative; padding-inline-start: 2px; border-radius: 8px 8px 0 0; background: var(--card, #1f1f1f); }
 .cg-drawer-head .cg-right { gap: 5px; }
-.cg-sort { display: inline-flex; flex: none; padding: 2px; border-radius: 7px; background: var(--inset); }
-.cg-sort button { padding: 3px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer; }
-.cg-sort button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
-.cg-sort button:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); }
+.cg-sort { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 2px; }
+.segmented.cg-sort button { flex: 1 0 auto; max-width: 100%; padding: 2px 8px; font-size: var(--fs-small); white-space: normal; overflow-wrap: break-word; }
 .cg-drawer-head + .cg-label { background: var(--card, #1f1f1f); }
 @media (forced-colors: active) { .cg-card { border-color: CanvasText; } .cg-card-best { color: Highlight; } }
 

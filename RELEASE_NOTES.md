@@ -87,7 +87,10 @@ Improvements
   approximate temperature beside the pointer, and uses a pipette pointer.
   Thanks to @cjoliprsf (#152).
 - **Interface:** The window title names the open folder or photo. Multi-option
-  selectors use a consistent row of segmented buttons. Themes have improved
+  selectors, including **Treatment**, **Heal**, **Show spots** and
+  **Navigator zoom**, use the same segmented row with a raised selected button.
+  Localized labels wrap instead of clipping. Thanks to @cjoliprsf (#157).
+  Themes have improved
   contrast for hint text, slider tracks, off switches, and error, warning,
   and success states, with consistent keyboard focus rings and larger click
   targets. Sliders can be reset with Backspace or Delete and edited by typing

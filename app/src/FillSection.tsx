@@ -11,6 +11,7 @@ import type { Control } from "./manifest";
 import type { Range } from "./masks";
 import type { FillSettings } from "./spots";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export function FillSection({ fill, disabled, picking, renderSlider, onFill, onPick, previewPinned, onPreviewToggle, onRangeHover, effectHidden, canCompare, onEffectHidden }: {
   fill: FillSettings;
@@ -35,14 +36,18 @@ export function FillSection({ fill, disabled, picking, renderSlider, onFill, onP
       <div className="heal-sub">{t("fields.heal.fillblur.title")}</div>
       <div className="heal-row">
         <span>{t("fields.heal.fillblur.affects")}</span>
-        <div className="seg heal-mode">
-          {(["chromaticity", "normal"] as const).map((b) => (
-            <button key={b} className={`btn small${fill.blend === b ? " on" : ""}`} disabled={disabled}
-                    title={b === "chromaticity" ? t("fields.heal.fillblur.colorOnly.hint") : t("fields.heal.fillblur.colorTone.hint")}
-                    onClick={() => set({ blend: b })}>
-              {b === "chromaticity" ? t("fields.heal.fillblur.colorOnly") : t("fields.heal.fillblur.colorTone")}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="heal-mode"
+          label={t("fields.heal.fillblur.affects")}
+          disabled={disabled}
+          value={fill.blend}
+          onChange={(b) => set({ blend: b })}
+          options={(["chromaticity", "normal"] as const).map((b) => ({
+            value: b,
+            label: b === "chromaticity" ? t("fields.heal.fillblur.colorOnly") : t("fields.heal.fillblur.colorTone"),
+            title: b === "chromaticity" ? t("fields.heal.fillblur.colorOnly.hint") : t("fields.heal.fillblur.colorTone.hint"),
+          }))}
+        />
       </div>
       <div className="heal-row heal-strength">
         {renderSlider({ id: "fill_strength", label: t("fields.heal.fillblur.strength"), min: 0, max: 100, step: 1, neutral: 100, format: pct },

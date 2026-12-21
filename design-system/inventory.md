@@ -16,7 +16,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
 | Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
-| Segmented control | Atom | SegmentedControl.tsx (canonical; Preferences.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx, CullOptions.tsx, editing panels, tethering) | 489-537, 1471-1474 | Seen (Advanced module tabs use content-sized `flex: 1 0 auto` buttons so long labels wrap instead of overlapping) |
+| Segmented control | Atom | SegmentedControl.tsx (canonical; Controls.tsx, Preferences.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx, CullOptions.tsx, HealPanel.tsx, FillSection.tsx, ColorRangeSection.tsx, ParametricEditor.tsx, CullGroups.tsx, Navigator.tsx, PerfHud.tsx, SupportBundleDialog.tsx, editing panels, tethering) | 489-537, 1471-1474 | Seen (Basic Treatment, Heal and Show spots, inline choices, parametric channels, Navigator zoom, compact cull sorting, Support Bundle files and the performance overlay use the same tray and raised active pill; localized options stay content-sized and wrap onto another row before label text splits; Advanced module tabs and compact cull sorting use content-sized `flex: 1 0 auto` buttons so long labels wrap instead of overlapping) |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
 | Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts set progress and active filename in the header beside the 1–6 Splits slider and Full screen toggle, per-pane stack selector, crispness, and decision controls, active pane highlight, and centered zoom) | Seen |
@@ -47,7 +47,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Color equalizer guided-filter previews | Molecule | ModuleCard.tsx | Standard toggles in Options select one preview at a time. The preview follows the selected color tab and opens below Options. | Source |
 | Color equalizer photo pickers | Molecule | ModuleCard.tsx, ColorEqualizerCurve.tsx | Existing buttons below Node placement and White level. The sampled hue range and center line use the primary text token. | Source |
 | Color wheel | Molecule | ColorWheel.tsx | — | Inferred |
-| Navigator | Molecule | Navigator.tsx | 151-185 | Seen |
+| Navigator | Molecule | Navigator.tsx, SegmentedControl.tsx | styles.css:200-262 | Seen (localized zoom options and the split button wrap as whole controls at narrow widths while pin/tools stay at the panel's right edge after the zoom ratios; content-sized buttons prevent text clipping, with last-resort word wrapping only at full row width) |
 | Filmstrip thumbnail | Molecule | Filmstrip.tsx, useJustifiedFilmstrip.ts | 590-750 | Seen |
 | Preset / film tiles | Molecule | Presets.tsx, FilmPanel.tsx | 1620-1628, 1956-1971 | Inferred |
 | Status pill / activity | Molecule | ActivityBar.tsx, App.tsx | 220, 2144-2165, 3090 | Finished notices fade automatically and show a button when a follow-up action is available. |

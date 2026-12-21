@@ -9,6 +9,7 @@ import type { Control } from "./manifest";
 import { channelActive, rangeChannels, type ColorRange, type ParametricRange, type Range } from "./masks";
 import { DROPPER, ParametricEditor } from "./ParametricEditor";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 type Limit = "off" | "color" | "custom";
 
@@ -99,12 +100,14 @@ export function ColorRangeSection({
           </button>
         )}
       </div>
-      <div className="seg heal-mode">
-        {modes.map((l) => (
-          <button key={l} type="button" className={`btn small${limit === l ? " on" : ""}`} disabled={disabled}
-                  title={modeHint(l)} onClick={() => choose(l)}>{modeLabel(l)}</button>
-        ))}
-      </div>
+      <SegmentedControl
+        className="heal-mode"
+        label={title ?? t("fields.heal.fillblur.limit")}
+        disabled={disabled}
+        value={limit}
+        onChange={choose}
+        options={modes.map((l) => ({ value: l, label: modeLabel(l), title: modeHint(l) }))}
+      />
       {!allowOff && dropperRow}
       {limit === "color" && activeColor && (
         <>

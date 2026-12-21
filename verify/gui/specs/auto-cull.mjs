@@ -11,7 +11,7 @@
 // the original three-copy SHARP fixture; they import SHARP/SOFT from here.
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, inspect, reveal, tabTo } from '../support/controls.mjs';
+import { click, inspect, reveal, tabTo, assertSegmented } from '../support/controls.mjs';
 import { revealCulling } from './culling-panel.mjs';
 
 export const SHARP = [1, 2, 3].map(n => `cull-sharp-0${n}`);
@@ -736,6 +736,7 @@ export async function autoCull(t) {
   await until(() => t.driver.observe(s => !!document.querySelector(s), drawer), 'the set opens its inline drawer');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-drawer-head').length), 1, 'only one drawer is open');
   const sort = `${drawer} .cg-sort`;
+  await assertSegmented(t, sort, 'group');
   await click(t, `${sort} button:last-child`);
   assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-pressed'), `${sort} button:last-child`), 'true', 'Time sort is active');
   await click(t, `${sort} button:first-child`);
