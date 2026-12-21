@@ -693,7 +693,7 @@
   "library.search.immichLibrary": "quais fotos do Immich pesquisar",
   "library.search.externalLibraries": "Bibliotecas externas",
   "library.search.allPhotos": "Todas as fotos",
-  "library.search.example": "pôr do sol na praia",
+  "library.search.example": "p. ex., pôr do sol na praia",
   "library.search.filenameExample": "nome de arquivo, como IMG_2041",
   "library.find.clearAll": "Limpar pesquisa e filtros",
   "library.find.clipTip": "As fotos podem ser pesquisadas pelo conteúdo assim que o modelo CLIP for baixado para este computador.",

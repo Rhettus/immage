@@ -2408,15 +2408,16 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .find-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px; border-bottom: 1px solid var(--inset, #262626); }
 .find-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .find-row .find-text { flex: 1 1 auto; width: auto; }
-/* one line at every width: the segmented control and the label keep their size, the select truncates */
-.find-modewhere { flex-wrap: nowrap; justify-content: space-between; }
-.find-modewhere .segmented { flex: none; }
-.find-modewhere .segmented button { padding: 4px 10px; font-size: var(--fs-small); white-space: nowrap; }
+/* one line when the words fit (the select truncates first); longer translations move Search in to its own line */
+.find-modewhere { flex-wrap: wrap; justify-content: space-between; }
+.find-modewhere .segmented { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.find-modewhere .segmented button { flex: 1 0 auto; max-width: 100%; padding: 4px 10px; font-size: var(--fs-small); white-space: normal; overflow-wrap: break-word; }
 .find-modewhere .segmented button[aria-disabled="true"] { color: var(--text-3); cursor: default; }
 .find-modewhere .segmented button[aria-disabled="true"]:hover { background: none; }
 .find-modewhere .find-where { flex: 1 1 auto; justify-content: flex-end; }
 .find-modewhere .find-where-label { flex: none; white-space: nowrap; }
-.find-modewhere .find-where .field { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
+/* the small width is what decides the wrap; the select then grows to its text */
+.find-modewhere .find-where .field { flex: 1 1 auto; width: 64px; min-width: 0; max-width: max-content; text-overflow: ellipsis; }
 .find-where { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
 .find-where .field { flex: 0 1 auto; width: auto; max-width: 160px; }
 .find-pop :is(button, input, select, summary):focus-visible { outline: 2px solid var(--focus, #f5f5f5); outline-offset: -2px; }

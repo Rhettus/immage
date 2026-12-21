@@ -966,7 +966,7 @@
   "library.search.immichLibrary": "検索するImmichの写真",
   "library.search.externalLibraries": "外部ライブラリ",
   "library.search.allPhotos": "すべての写真",
-  "library.search.example": "砂浜の夕日",
+  "library.search.example": "例: 砂浜の夕日",
   "library.search.filenameExample": "ファイル名（例: IMG_2041）",
   "library.find.clearAll": "検索とフィルターをクリア",
   "library.find.clipTip": "CLIPモデルがこのコンピュータにダウンロードされると、写真の内容で検索できるようになります。",

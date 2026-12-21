@@ -726,7 +726,7 @@ export async function findNoClip(t) {
   const indicator = await t.driver.observe(() => { const e = document.querySelector('.find-pop .analysis-status'); return e && { off: e.dataset.state === 'off', disabled: e.getAttribute('aria-disabled') === 'true', label: e.getAttribute('aria-label') }; });
   assert(indicator && indicator.off && indicator.disabled && /CLIP/.test(indicator.label), `the analysis indicator is dimmed and says the model is missing (${JSON.stringify(indicator)})`);
   const placeholder = await t.driver.observe(s => document.querySelector(s)?.placeholder, `${pop} .find-text`);
-  assert(placeholder && placeholder !== 'sunset on a beach' && /file name/i.test(placeholder), `the box says it searches file names (${placeholder})`);
+  assert(placeholder && placeholder !== 'e.g. sunset on a beach' && /file name/i.test(placeholder), `the box says it searches file names (${placeholder})`);
 
   // the tip appears once the status is known, with its two buttons
   await until(() => present(t, `${pop} .find-tip`), 'the CLIP tip', 30000);

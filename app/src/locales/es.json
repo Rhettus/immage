@@ -808,7 +808,7 @@
   "library.search.immichLibrary": "qué fotos de Immich buscar",
   "library.search.externalLibraries": "Bibliotecas externas",
   "library.search.allPhotos": "Todas las fotos",
-  "library.search.example": "puesta de sol en una playa",
+  "library.search.example": "p. ej., puesta de sol en una playa",
   "library.search.filenameExample": "nombre de archivo, como IMG_2041",
   "library.find.clearAll": "Borrar búsqueda y filtros",
   "library.find.clipTip": "Se pueden buscar fotos por su contenido una vez descargado el modelo CLIP en este equipo.",

@@ -808,7 +808,7 @@
   "library.search.immichLibrary": "which of Immich's photos to search",
   "library.search.externalLibraries": "External libraries",
   "library.search.allPhotos": "All photos",
-  "library.search.example": "sunset on a beach",
+  "library.search.example": "e.g. sunset on a beach",
   "library.search.filenameExample": "file name, such as IMG_2041",
   "library.find.clearAll": "Clear search and filters",
   "library.find.clipTip": "Photos can be searched by what is in them once the CLIP model is downloaded to this computer.",

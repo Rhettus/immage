@@ -808,7 +808,7 @@
   "library.search.immichLibrary": "welche Fotos von Immich durchsucht werden",
   "library.search.externalLibraries": "Externe Bibliotheken",
   "library.search.allPhotos": "Alle Fotos",
-  "library.search.example": "Sonnenuntergang am Strand",
+  "library.search.example": "z. B. Sonnenuntergang am Strand",
   "library.search.filenameExample": "Dateiname, etwa IMG_2041",
   "library.find.clearAll": "Suche und Filter zurücksetzen",
   "library.find.clipTip": "Fotos lassen sich danach durchsuchen, was auf ihnen zu sehen ist, sobald das CLIP-Modell auf diesen Computer geladen ist.",

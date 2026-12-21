@@ -3,6 +3,15 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.53.0
+
+Bug fixes
+
+- **Find:** The **Smart** and **Filename** buttons no longer overlap
+  **Search in** in French and other languages with longer words, and
+  the sample text in the search box is now marked as an example. Reported by
+  @cjoliprsf (#157).
+
 ## 0.52.0
 
 Improvements
