@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 the Immage authors
 
-"""release downloads and updater feeds must keep each platform's architectures separate"""
+"""release downloads and updater feeds must keep Linux architectures separate"""
 
 import json
 import subprocess
@@ -23,20 +23,15 @@ class ReleaseAssets(unittest.TestCase):
         self.artifacts = self.root / "artifacts"
         self.out = self.root / "release" / "assets"
         self.files = {}
-        # the macOS artifacts as download-artifact lays them out: one folder
-        # per artifact, with the build's own paths inside
-        dmg, bundle = "build/dmg", "app/src-tauri/target/release/bundle/macos"
-        for platform, folder, name, signed in [
-            ("mac-arm64", f"immage-macos-arm64/{dmg}", f"Immage_{VERSION}_aarch64.dmg", False),
-            ("mac-arm64-update", f"immage-macos-arm64/{bundle}", "Immage.app.tar.gz", True),
-            ("mac-x64", f"immage-macos-x64/{dmg}", f"Immage_{VERSION}_x64.dmg", False),
-            ("mac-x64-update", f"immage-macos-x64/{bundle}", "Immage.app.tar.gz", True),
-            ("nsis", "nsis", f"Immage_{VERSION}_x64-setup.exe", True),
-            ("x64", "x64", f"Immage_{VERSION}_amd64.AppImage", True),
-            ("arm64", "arm64", f"Immage_{VERSION}_aarch64.AppImage", True),
-            ("source", "source", f"immage-{VERSION}-source.tar.gz", False),
+        for platform, name, signed in [
+            ("macos", f"Immage_{VERSION}_aarch64.dmg", False),
+            ("macos-update", "Immage.app.tar.gz", True),
+            ("nsis", f"Immage_{VERSION}_x64-setup.exe", True),
+            ("x64", f"Immage_{VERSION}_amd64.AppImage", True),
+            ("arm64", f"Immage_{VERSION}_aarch64.AppImage", True),
+            ("source", f"immage-{VERSION}-source.tar.gz", False),
         ]:
-            path = self.artifacts / folder / name
+            path = self.artifacts / platform / name
             path.parent.mkdir(parents=True)
             path.write_text(platform)
             if signed:
@@ -72,29 +67,6 @@ class ReleaseAssets(unittest.TestCase):
         self.assertNotIn(".msi", body)
         self.assertFalse(list(self.out.glob("*.msi")))
         self.assertFalse(list(self.out.glob("*.sig")))
-
-    def test_both_mac_downloads_and_updaters(self):
-        result = self.assemble()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        platforms = json.loads((self.out / "latest.json").read_text())["platforms"]
-        body = (self.out.parent / "body.md").read_text()
-        for key, arch in [("darwin-aarch64", "arm64"), ("darwin-x86_64", "x64")]:
-            update = f"Immage-{VERSION}-macOS-{arch}-update.app.tar.gz"
-            entry = platforms[key]
-            self.assertEqual(entry, platforms[f"{key}-app"])
-            self.assertEqual(entry["signature"], f"signature-mac-{arch}-update")
-            self.assertTrue(entry["url"].endswith("/" + update))
-            self.assertEqual((self.out / update).read_text(), f"mac-{arch}-update")
-            dmg = f"Immage-{VERSION}-macOS-{arch}.dmg"
-            self.assertEqual((self.out / dmg).read_text(), f"mac-{arch}")
-            self.assertIn(dmg, body)
-        self.assertIn("(Intel)", body)
-
-    def test_missing_intel_mac_build_fails(self):
-        self.files["mac-x64"].unlink()
-        result = self.assemble()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("expected one *_x64.dmg", result.stderr)
 
     def test_missing_windows_exe_fails(self):
         self.files["nsis"].unlink()

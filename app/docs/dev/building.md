@@ -22,7 +22,10 @@ The same steps build on Apple silicon and on an Intel Mac, for the Mac they
 run on: the disk image is `build/dmg/Immage_<version>_aarch64.dmg` or
 `_x64.dmg`. On Intel, `scripts/build.sh` configures darktable with
 `-DBINARY_PACKAGE_BUILD=ON`, so the engine is built for any x86-64 Mac rather
-than the build machine's CPU.
+than the build machine's CPU. Homebrew no longer publishes prebuilt packages
+for Intel Macs, so the first `brew bundle install` there compiles GTK and the
+other dependencies from source, which takes a few hours; later builds reuse
+them. Releases are built for Apple silicon only.
 
 ```sh
 git clone https://github.com/Rhettus/immage.git && cd immage

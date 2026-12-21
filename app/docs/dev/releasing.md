@@ -2,7 +2,7 @@
 
 A release is a tag. Pushing `v<version>` runs
 [release.yml](../../../.github/workflows/release.yml), which builds
-macOS (Apple silicon and Intel), Windows and Linux (x86-64 and ARM64), reuses dependency caches, signs the
+macOS, Windows and Linux (x86-64 and ARM64), reuses dependency caches, signs the
 updater's bundles, makes the source archive, and leaves a **draft** release
 with all of it attached. Nothing
 reaches users until you publish that draft.
@@ -114,7 +114,7 @@ uninstaller. Verify that transition separately from updates between new builds.
    30 minutes). The release run fails early when the tag and a version
    disagree or the notes section is missing, and at the end when a
    platform's bundle has no signature.
-7. **Try the draft.** Download both macOS `.dmg` files, the Windows installer and
+7. **Try the draft.** Download the macOS `.dmg`, the Windows installer and
    both Linux AppImages from the draft release, and open each one. Check
    the release text, and edit it on GitHub if it needs it (that edit does not
    reach the banner, which reads `latest.json`; fix RELEASE_NOTES.md too).

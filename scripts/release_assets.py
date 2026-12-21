@@ -56,7 +56,6 @@ DOWNLOADS = """\
 | | |
 |---|---|
 | **macOS** (Apple Silicon) | [{dmg}]({url}/{dmg}) |
-| **macOS** (Intel) | [{dmg_intel}]({url}/{dmg_intel}) |
 | **Windows** (x64) | [{nsis}]({url}/{nsis}) |
 | **Linux** (x86-64) | [{appimage}]({url}/{appimage}) |
 | **Linux** (ARM64) | [{appimage_arm64}]({url}/{appimage_arm64}) |
@@ -70,8 +69,7 @@ These builds are not signed with a developer certificate, so each system
 warns when Immage is opened for the first time. Updates after that install
 from inside Immage, without the warning.
 
-- **macOS** (macOS 15 or newer): open `{dmg}` on Apple Silicon, or
-  `{dmg_intel}` on an Intel Mac, and drag
+- **macOS** (Apple Silicon, macOS 15 or newer): open `{dmg}` and drag
   Immage to Applications. Open it once; when macOS says it cannot check it,
   go to System Settings › Privacy & Security and click **Open Anyway**.
   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Immage.app`
@@ -116,15 +114,10 @@ def main():
     # GitHub lists a release's files in one list sorted by name, so the
     # platform comes first in each name to keep each platform's files together
     p = f"Immage-{version}"
-    # both Macs' updater bundles are named Immage.app.tar.gz, so each is
-    # found in its own build's artifact (build.yml, immage-macos-<arch>)
     files = [
-        (one(artifacts, "*_aarch64.dmg"), f"{p}-macOS-arm64.dmg", []),
-        (one(artifacts / "immage-macos-arm64", "*.app.tar.gz"), f"{p}-macOS-arm64-update.app.tar.gz",
+        (one(artifacts, "*.dmg"), f"{p}-macOS-arm64.dmg", []),
+        (one(artifacts, "*.app.tar.gz"), f"{p}-macOS-arm64-update.app.tar.gz",
          ["darwin-aarch64", "darwin-aarch64-app"]),
-        (one(artifacts, "*_x64.dmg"), f"{p}-macOS-x64.dmg", []),
-        (one(artifacts / "immage-macos-x64", "*.app.tar.gz"), f"{p}-macOS-x64-update.app.tar.gz",
-         ["darwin-x86_64", "darwin-x86_64-app"]),
         # The generic key also serves copies installed with an older MSI:
         # Tauri falls back to it when the installer-specific key is absent.
         (one(artifacts, "*-setup.exe"), f"{p}-Windows-x64-setup.exe",
@@ -166,9 +159,9 @@ def main():
     }
     (out / "latest.json").write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
 
-    dmg, _, dmg_intel, _, nsis, appimage, appimage_arm64, source = names
-    fields = dict(dmg=dmg, dmg_intel=dmg_intel, nsis=nsis, appimage=appimage, appimage_arm64=appimage_arm64,
-                  source=source, repo=REPO, url=f"{REPO}/releases/download/v{version}")
+    dmg, _, nsis, appimage, appimage_arm64, source = names
+    fields = dict(dmg=dmg, nsis=nsis, appimage=appimage, appimage_arm64=appimage_arm64, source=source, repo=REPO,
+                  url=f"{REPO}/releases/download/v{version}")
     body = DOWNLOADS.format(**fields) + "\n" + text + "\n\n" + unwrap(INSTALL).format(**fields)
     (out.parent / "body.md").write_text(body, encoding="utf-8")
 

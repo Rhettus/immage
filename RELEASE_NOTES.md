@@ -7,9 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer. Each
-  release has a second macOS disk image, `macOS-x64.dmg`, beside the Apple
-  silicon one, and Intel copies update themselves like the others.
+- **Intel Macs:** Immage can now be built from source on an Intel Mac with
+  macOS 15 or newer, with the same steps as on Apple silicon. Releases still
+  ship for Apple silicon only.
 - **Darktable 5.8 release candidate:** Immage now renders with darktable's
   code from master d4a74f5c73, the 5.8 release candidate. Film simulations
   through the arctic and athanor reflectance tables expose about 0.8 EV
