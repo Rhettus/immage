@@ -584,6 +584,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 colorBalanceRevision={revision}
                 readColorzonesMask={i.op === "colorzones" ? (mode) => session!.colorzonesMask(i, mode) : undefined}
                 readSatcurvergbMask={i.op === "satcurvergb" ? () => session!.satcurvergbMask(i) : undefined}
+                readSatHistogram={i.op === "satcurvergb" ? () => session!.satcurvergbHistogram(i) : undefined}
                 readContrastMask={i.op === "contrastntexture" ? (band) => session!.contrastntextureMask(i, band) : undefined}
                 onColorcheckerPick={i.op === "colorchecker" ? (apply) => session!.colorcheckerPick(i, apply) : undefined}
                 onColorbalancePick={i.op === "colorbalance" ? (apply) => session!.colorbalanceLggPick(i, apply) : undefined}
@@ -781,6 +782,7 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
         colorBalanceRevision={revision}
         readColorzonesMask={i.op === "colorzones" ? (mode) => s.colorzonesMask(i, mode) : undefined}
         readSatcurvergbMask={i.op === "satcurvergb" ? () => s.satcurvergbMask(i) : undefined}
+        readSatHistogram={i.op === "satcurvergb" ? () => s.satcurvergbHistogram(i) : undefined}
         readContrastMask={i.op === "contrastntexture" ? (band) => s.contrastntextureMask(i, band) : undefined}
         onColorcheckerPick={i.op === "colorchecker" ? (apply) => s.colorcheckerPick(i, apply) : undefined}
         onColorbalancePick={i.op === "colorbalance" ? (apply) => s.colorbalanceLggPick(i, apply) : undefined}

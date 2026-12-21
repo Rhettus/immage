@@ -1767,6 +1767,12 @@ static gboolean _cmd_satcurvergb_pick(JsonObject *req, JsonBuilder *b, char **er
   return target && _read_picker_box(req, area, TRUE, err) && masks_satcurvergb_pick(target, area, b, err);
 }
 
+static gboolean _cmd_satcurvergb_histogram(JsonObject *req, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *target = _auto_target(req, "satcurvergb", err);
+  return target && masks_satcurvergb_histogram(target, b, err);
+}
+
 static gboolean _cmd_tonecurve_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   dt_iop_module_t *target = _auto_target(req, "tonecurve", err);
@@ -2174,6 +2180,7 @@ static const eng_cmd_t _commands[] =
   { "colorchecker_pick", _cmd_colorchecker_pick, _CMD_NEEDS_OPEN },
   { "colorbalance_lgg_pick", _cmd_colorbalance_lgg_pick, _CMD_NEEDS_OPEN },
   { "satcurvergb_pick", _cmd_satcurvergb_pick, _CMD_NEEDS_OPEN },
+  { "satcurvergb_histogram", _cmd_satcurvergb_histogram, _CMD_NEEDS_OPEN },
   { "tonecurve_pick", _cmd_tonecurve_pick, _CMD_NEEDS_OPEN },
   { "rgbcurve_pick", _cmd_rgbcurve_pick, _CMD_NEEDS_OPEN },
   { "rgbcurve_set_values", _cmd_rgbcurve_set_values, _CMD_NEEDS_OPEN },

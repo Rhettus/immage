@@ -18,10 +18,11 @@ import type { AdvancedState } from "./session";
 // these maps ignore the image, so a card with no photo's context reads and writes the same
 const NO_IMAGE: ImageContext = { sensorWidth: 1, sensorHeight: 1, orientation: 0, camera: 0 };
 
-export function ModuleGraph({ kind, state, disabled, picked = null, pickedSat = null, onPick, renderColorzonesMask, onFields }: {
+export function ModuleGraph({ kind, state, disabled, picked = null, pickedSat = null, satHistogram = null, onPick, renderColorzonesMask, onFields }: {
   kind: keyof typeof GRAPHS; state: AdvancedState; disabled: boolean;
   picked?: PickedCurveSample | null;
   pickedSat?: PickedSatSample | null;
+  satHistogram?: number[] | null;
   onPick?: () => void;
   renderColorzonesMask?: (page: CzPage) => ReactNode;
   onFields: (edit: Record<string, number>, coalesce: boolean, id: string) => void;
@@ -44,6 +45,7 @@ export function ModuleGraph({ kind, state, disabled, picked = null, pickedSat = 
           ? <ColorZonesCurve values={values} disabled={disabled} enabled={state.enabled} picked={picked}
                              onPick={onPick} renderMask={renderColorzonesMask} onChange={onChange} />
           : <SaturationCurve values={values} disabled={disabled} enabled={state.enabled} picked={pickedSat}
+                             histogramBins={satHistogram}
                              onPick={onPick} onChange={onChange} heading={false} />}
     </div>
   );

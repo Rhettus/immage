@@ -1021,6 +1021,19 @@ export async function satcurvergbControls(t) {
     await turnOn(t, card.sel);
     const plain = await settledPhoto(t);
 
+    // 0. Darktable saturation histogram renders behind the curve
+    const hist = await until(() => t.driver.observe((s) => {
+      const p = document.querySelector(`${s} .saturation-curve svg.point-curve path.hist`);
+      if (!p) return null;
+      const d = p.getAttribute('d') || '';
+      const ys = [...d.matchAll(/L[\d.]+,([\d.]+)/g)].map((m) => Number(m[1]));
+      if (ys.length < 10) return null;
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      return minY < maxY - 10 ? { points: ys.length, minY, maxY } : null;
+    }, card.sel), 'Saturation curve histogram renders with non-flat bins');
+    t.measure({ name: 'satcurvergb-histogram', ...hist });
+    await t.evidence('satcurvergb-histogram');
+
     // 1. Enable guided filter and adjust Protection center & Protection width sliders
     const gfToggle = `${card.sel} [data-control-id="adv:use_guided_filter"] input`;
     const centerSel = `${card.sel} [data-control-id="adv:gf_protect_center"]`;

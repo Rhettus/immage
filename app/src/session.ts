@@ -811,6 +811,10 @@ export class Session {
     return this.readModule((epoch) => commands.toneequalHistogram(this.imgid, instance.priority, instance.name, epoch), false);
   }
 
+  satcurvergbHistogram(instance: Pick<Instance, "priority" | "name">) {
+    return this.readModule((epoch) => commands.satcurvergbHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+  }
+
   toneequalMask(instance: Pick<Instance, "priority" | "name">) {
     return this.readModule(() => renderFrame({
       width: 960, height: 960, toneMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
