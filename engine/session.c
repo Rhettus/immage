@@ -520,6 +520,19 @@ static gboolean _open_edit_only(const dt_imgid_t imgid, const gboolean fresh,
   return TRUE;
 }
 
+static struct
+{
+  gboolean enabled;
+  dt_dev_rawoverexposed_mode_t mode;
+  dt_dev_rawoverexposed_colorscheme_t colorscheme;
+  float threshold;
+} _rawoverexposed = {
+  .enabled = FALSE,
+  .mode = DT_DEV_RAWOVEREXPOSED_MODE_MARK_CFA,
+  .colorscheme = DT_DEV_RAWOVEREXPOSED_RED,
+  .threshold = 1.0f,
+};
+
 // `version` picks one of the file's versions by imgid, and any other value
 // its lowest. `pipe_kind` "none" opens an edited photo for its edit alone
 // (_open_edit_only), and any other photo as "full"
@@ -555,6 +568,10 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   const gboolean fresh = !_has_history(imgid);
 
   dt_dev_init(&_s.dev, FALSE);
+  _s.dev.rawoverexposed.enabled = _rawoverexposed.enabled;
+  _s.dev.rawoverexposed.mode = _rawoverexposed.mode;
+  _s.dev.rawoverexposed.colorscheme = _rawoverexposed.colorscheme;
+  _s.dev.rawoverexposed.threshold = _rawoverexposed.threshold;
   const gboolean pipeless = !g_strcmp0(pipe_kind, "none") && _open_edit_only(imgid, fresh, needs_decoded);
   if(!pipeless) dt_dev_load_image(&_s.dev, imgid);
   masks_repair_brushes();
@@ -1761,13 +1778,88 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof is in no params either (print_proof_hash)
+// the soft proof and raw overexposure indicator are in no params either
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
   dt_hash_t hash = print_proof_hash(pipe_hash);
+  if(_s.dev.rawoverexposed.enabled)
+  {
+    const int vals[3] = {
+      1,
+      (int)_s.dev.rawoverexposed.mode,
+      (int)_s.dev.rawoverexposed.colorscheme,
+    };
+    const float thr = _s.dev.rawoverexposed.threshold;
+    hash = dt_hash(hash, vals, sizeof(vals));
+    hash = dt_hash(hash, &thr, sizeof(thr));
+  }
   for(GList *l = _s.dev.forms; l; l = g_list_next(l))
     hash = dt_masks_group_hash_ext(hash, l->data, _s.dev.forms);
   return hash;
+}
+
+gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
+                                const gboolean has_mode, const gint64 mode,
+                                const gboolean has_colorscheme, const gint64 colorscheme,
+                                const gboolean has_threshold, const double threshold,
+                                JsonBuilder *b, char **err)
+{
+  if(has_mode && (mode < DT_DEV_RAWOVEREXPOSED_MODE_MARK_CFA || mode > DT_DEV_RAWOVEREXPOSED_MODE_FALSECOLOR))
+  {
+    *err = g_strdup_printf("invalid rawoverexposed mode %" G_GINT64_FORMAT, mode);
+    return FALSE;
+  }
+  if(has_colorscheme && (colorscheme < DT_DEV_RAWOVEREXPOSED_RED || colorscheme > DT_DEV_RAWOVEREXPOSED_BLACK))
+  {
+    *err = g_strdup_printf("invalid rawoverexposed colorscheme %" G_GINT64_FORMAT, colorscheme);
+    return FALSE;
+  }
+  if(has_threshold && !isfinite(threshold))
+  {
+    *err = g_strdup("invalid rawoverexposed threshold");
+    return FALSE;
+  }
+
+  const gboolean prev_enabled = _rawoverexposed.enabled;
+  const dt_dev_rawoverexposed_mode_t prev_mode = _rawoverexposed.mode;
+  const dt_dev_rawoverexposed_colorscheme_t prev_colorscheme = _rawoverexposed.colorscheme;
+  const float prev_threshold = _rawoverexposed.threshold;
+
+  if(has_enabled) _rawoverexposed.enabled = enabled;
+  if(has_mode) _rawoverexposed.mode = (dt_dev_rawoverexposed_mode_t)mode;
+  if(has_colorscheme) _rawoverexposed.colorscheme = (dt_dev_rawoverexposed_colorscheme_t)colorscheme;
+  if(has_threshold) _rawoverexposed.threshold = CLAMP((float)threshold, 0.0f, 2.0f);
+
+  const gboolean changed = (_rawoverexposed.enabled != prev_enabled)
+    || (_rawoverexposed.enabled && (_rawoverexposed.mode != prev_mode
+                                    || _rawoverexposed.colorscheme != prev_colorscheme
+                                    || _rawoverexposed.threshold != prev_threshold));
+
+  if(_s.open)
+  {
+    _s.dev.rawoverexposed.enabled = _rawoverexposed.enabled;
+    _s.dev.rawoverexposed.mode = _rawoverexposed.mode;
+    _s.dev.rawoverexposed.colorscheme = _rawoverexposed.colorscheme;
+    _s.dev.rawoverexposed.threshold = _rawoverexposed.threshold;
+    if(changed)
+    {
+      char *ignored = NULL;
+      const dt_iop_module_t *ro = session_module("rawoverexposed", &ignored);
+      g_free(ignored);
+      if(ro)
+      {
+        masks_invalidate_from(ro->iop_order, "rawoverexposed ");
+        session_changed(DT_DEV_PIPE_SYNCH);
+      }
+    }
+  }
+
+  engine_add_bool(b, "enabled", _rawoverexposed.enabled);
+  engine_add_int(b, "mode", _rawoverexposed.mode);
+  engine_add_int(b, "colorscheme", _rawoverexposed.colorscheme);
+  engine_add_double(b, "threshold", _rawoverexposed.threshold);
+  engine_add_bool(b, "changed", changed);
+  return TRUE;
 }
 
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h);
@@ -3257,6 +3349,14 @@ gboolean session_ppipe_ready(char **err)
     _s.ppipe_gen = _s.iop_gen;
   }
   dt_dev_pixelpipe_synch_all(&_s.ppipe, &_s.dev);
+  // keep raw overexposure indicator off the preview/analysis pipe (preset previews, AI, pickers)
+  dt_iop_module_t *ro = dt_iop_get_module_by_op_priority(_s.dev.iop, "rawoverexposed", 0);
+  dt_dev_pixelpipe_iop_t *ro_piece = ro ? session_piece(&_s.ppipe, ro) : NULL;
+  if(ro_piece)
+  {
+    ro_piece->enabled = FALSE;
+    ro_piece->hash = DT_INVALID_HASH;
+  }
   return TRUE;
 }
 

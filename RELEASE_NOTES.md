@@ -5,6 +5,14 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.53.0
 
+Improvements
+
+- **Raw Overexposed indicator:** Highlight clipped raw sensor channels
+  directly on RAW photos using the toolbar button, **View › Raw Overexposed**,
+  or **Shift+O**. Right-click the toolbar button to switch between **CFA
+  color**, **Solid color** (Red, Green, Blue, Black), and **False color**
+  modes and adjust the clipping **Threshold**.
+
 Bug fixes
 
 - **Find:** The **Smart** and **Filename** buttons no longer overlap

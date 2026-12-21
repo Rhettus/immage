@@ -7820,5 +7820,22 @@
   "fields.colorcorrection.shadows": "シャドウの色",
   "fields.colorcorrection.highlights": "ハイライトの色",
   "fields.lowlight.graph": "暗所視の遷移カーブ",
-  "fields.lowlight.node": "暗所視の遷移ノード {index}"
+  "fields.lowlight.node": "暗所視の遷移ノード {index}",
+  "menu.raw-overexposed": "RAW 露出オーバー表示",
+  "dialogs.shortcuts.view.rawOverexposed": "RAW 露出オーバー表示を切り替え",
+  "app.rawOverexposed.tooltip": "RAW 露出オーバー表示を切り替え (⇧O)。右クリックでオプション。",
+  "app.rawOverexposed.tooltipDisabled": "RAW 露出オーバー表示は RAW 写真でのみ利用できます",
+  "app.rawOverexposed.label": "RAW 露出オーバー表示",
+  "app.rawOverexposed.options": "RAW 露出オーバーのオプション",
+  "app.rawOverexposed.mode": "モード",
+  "app.rawOverexposed.mode.cfa": "CFA カラー",
+  "app.rawOverexposed.mode.solid": "単色",
+  "app.rawOverexposed.mode.falseColor": "フォルスカラー",
+  "app.rawOverexposed.color": "色",
+  "app.rawOverexposed.color.red": "赤",
+  "app.rawOverexposed.color.green": "緑",
+  "app.rawOverexposed.color.blue": "青",
+  "app.rawOverexposed.color.black": "黒",
+  "app.rawOverexposed.threshold": "しきい値",
+  "app.status.rawOverexposedError": "RAW 露出オーバー表示に失敗しました: {error}"
 }

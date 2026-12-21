@@ -59,7 +59,7 @@ checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire com
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
-colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map
+colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_maprawoverexposed
 remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars softproof spektra_fetch
 spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets
 unpack upright version zones
@@ -149,6 +149,11 @@ def anywhere(img):
         R('softproof', label='softproof default'),
         R('softproof', mode='bogus', label='softproof bogus'),
         R('softproof', mode='off', label='softproof off'),
+        R('rawoverexposed', label='rawoverexposed default'),
+        R('rawoverexposed', mode=99, label='rawoverexposed bogus mode'),
+        R('rawoverexposed', colorscheme=99, label='rawoverexposed bogus colorscheme'),
+        R('rawoverexposed', enabled=True, mode=1, colorscheme=2, threshold=1.25, label='rawoverexposed on'),
+        R('rawoverexposed', enabled=False, mode=0, colorscheme=0, threshold=1.0, label='rawoverexposed off'),
         R('style_forget', label='style_forget none'),
         R('style_forget', name='immage-no-such-look', label='style_forget unknown'),
         R('history_discard', label='history_discard none'),

@@ -169,6 +169,7 @@ export const commands = {
 	save: () => __TAURI_INVOKE<SaveReply>("save"),
 	baselineEnd: () => __TAURI_INVOKE<null>("baseline_end"),
 	beforeView: (on: boolean) => __TAURI_INVOKE<null>("before_view", { on }),
+	rawoverexposed: (enabled: boolean | null, mode: number | null, colorscheme: number | null, threshold: number | null) => __TAURI_INVOKE<RawOverexposedReply>("rawoverexposed", { enabled, mode, colorscheme, threshold }),
 	preview: (size: number, edits: ModuleEdit[], withLook: boolean, look: string | null) => __TAURI_INVOKE<ArrayBuffer>("preview", { size, edits, withLook, look }),
 	pasteBatch: (action: string, token: number | null, imgids: number[] | null) => __TAURI_INVOKE<PasteBatchReply>("paste_batch", { action, token, imgids }),
 	historyDiscard: (imgid: number) => __TAURI_INVOKE<SaveReply>("history_discard", { imgid }),
@@ -2748,6 +2749,14 @@ export type Progress = {
 	eta_s: [number, number] | null,
 	current_dir: string | null,
 	paused: boolean,
+};
+
+export type RawOverexposedReply = {
+	enabled: boolean,
+	mode: number,
+	colorscheme: number,
+	threshold: number | null,
+	changed: boolean,
 };
 
 export type Refine = {

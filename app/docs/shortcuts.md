@@ -53,6 +53,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | C | Compare with another photo (← → step it, Esc leaves) |
 | Middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
 | J | Show or hide shadow and highlight clipping |
+| ⇧O | Show or hide raw overexposure indicator |
 | H | Next scope: histogram, waveform, RGB parade, vectorscope, waveform + vectorscope (⇧H back) |
 | I | Cycle the info over the photo: file and capture, exposure and lens, none |
 

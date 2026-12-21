@@ -7820,5 +7820,22 @@
   "fields.colorcorrection.shadows": "Tiefenfarbe",
   "fields.colorcorrection.highlights": "Lichterfarbe",
   "fields.lowlight.graph": "Übergangskurve für Nachtsicht",
-  "fields.lowlight.node": "Nachtsicht-Übergangspunkt {index}"
+  "fields.lowlight.node": "Nachtsicht-Übergangspunkt {index}",
+  "menu.raw-overexposed": "RAW-Überbelichtung",
+  "dialogs.shortcuts.view.rawOverexposed": "RAW-Überbelichtungsanzeige ein- oder ausblenden",
+  "app.rawOverexposed.tooltip": "RAW-Überbelichtungsanzeige ein- oder ausblenden (⇧O). Rechtsklick für Optionen.",
+  "app.rawOverexposed.tooltipDisabled": "Die RAW-Überbelichtungsanzeige ist nur für RAW-Fotos verfügbar",
+  "app.rawOverexposed.label": "RAW-Überbelichtungsanzeige",
+  "app.rawOverexposed.options": "Optionen für RAW-Überbelichtung",
+  "app.rawOverexposed.mode": "Modus",
+  "app.rawOverexposed.mode.cfa": "CFA-Farbe",
+  "app.rawOverexposed.mode.solid": "Volltonfarbe",
+  "app.rawOverexposed.mode.falseColor": "Falschfarben",
+  "app.rawOverexposed.color": "Farbe",
+  "app.rawOverexposed.color.red": "Rot",
+  "app.rawOverexposed.color.green": "Grün",
+  "app.rawOverexposed.color.blue": "Blau",
+  "app.rawOverexposed.color.black": "Schwarz",
+  "app.rawOverexposed.threshold": "Schwellenwert",
+  "app.status.rawOverexposedError": "RAW-Überbelichtungsanzeige fehlgeschlagen: {error}"
 }

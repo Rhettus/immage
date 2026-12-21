@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -830,6 +830,34 @@ pub(crate) async fn baseline_end(state: State<'_, AppState>) -> Result<(), Strin
 #[specta::specta]
 pub(crate) async fn before_view(state: State<'_, AppState>, on: bool) -> Result<(), String> {
     state.request("before_view", json!({ "cmd": "before", "on": on })).map(|_| ())
+}
+
+// raw overexposure indicator: toggles display-only clipping overlay for RAWs
+// without modifying XMP or history
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rawoverexposed(
+    state: State<'_, AppState>,
+    enabled: Option<bool>,
+    mode: Option<i64>,
+    colorscheme: Option<i64>,
+    threshold: Option<f64>,
+) -> Result<RawOverexposedReply, String> {
+    let mut req = json!({ "cmd": "rawoverexposed" });
+    if let Some(v) = enabled {
+        req["enabled"] = json!(v);
+    }
+    if let Some(v) = mode {
+        req["mode"] = json!(v);
+    }
+    if let Some(v) = colorscheme {
+        req["colorscheme"] = json!(v);
+    }
+    if let Some(v) = threshold {
+        req["threshold"] = json!(v);
+    }
+    let reply = state.request("rawoverexposed", req)?;
+    serde_json::from_value(reply).map_err(|e| format!("rawoverexposed: unexpected reply: {e}"))
 }
 
 // a small render of the open image with edits and, if `with_look`, `look`

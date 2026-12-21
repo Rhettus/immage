@@ -431,3 +431,13 @@ pub struct RenderRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic_request: Option<u64>,
 }
+
+// `rawoverexposed`'s reply
+#[derive(Serialize, Deserialize, Type)]
+pub struct RawOverexposedReply {
+    pub enabled: bool,
+    pub mode: i64,
+    pub colorscheme: i64,
+    pub threshold: f64,
+    pub changed: bool,
+}

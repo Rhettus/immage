@@ -744,6 +744,13 @@ export const cases = {
     limitation: 'Uses copies of one photo: it checks that the filters partition the folder, not specific GPS or portrait photos. Local index only; the Immich merge half of fe8202b0 is excluded. No metadata text and capture-time ranges are covered by verify/find-model.test.mjs.' },
   'hsl-custom': { liveValidated: true, verification: 'Linux ARM64 system WebKitGTK 2.54.2, Wayland DPR 2, empty workspace 9 maximized, original workspace 1 restored. Run 2026-12-07T14-50-52.155Z_0f66a104_87d7a4fb (JPEG fixture stairs-to-mountain.jpg; layout checks in both scopes, hidden mask MAE 0 against the unmasked photo, shown again MAE 0, reset MAE 0).', scope: 'HSL / Color Custom tab (Issue #103): pick a color on the photo (+ Pick color), verify chip and Hue/Saturation/Lightness/Uniformity and Color range controls render, adjust all four sliders and toggle the Range overlay eye button (yellow non-transparent overlay pixels), add and remove a second picked color, create a mask and pick a color in Masks > HSL > Custom, hide and show the mask with its eye (Issue #114: the photo matches it without the mask, then with it), check every Custom tab slider is label-over-track inside its section padding in both scopes (Issue #113), and verify cleanup/reset back to the baseline photo', fixture: 'any',
     limitation: 'Runs in English. Re-pick dropper, chip Hide/Show eye, Custom parametric range mode, presets, and Copy/Paste Settings are covered by verify/custom-hsl.test.mjs and verify/hsl-custom.py rather than this GUI case.' },
+  'raw-overexposed': {
+    verification: 'Linux ARM64 WebKitGTK 2.54.2, Wayland, empty workspace 9 maximized (viewport about 2556 wide), original workspace restored. Run 2026-12-21T20-48-34.685Z_0c7b3cc3_eb78f293 (hlrecovery.arw; popover 210 px wide, 4 px from its button; selected color keeps its fill under the pointer; off restores the photo hash).',
+    scope: 'Toolbar Raw overexposed indicator on a RAW photo: starts off, right-click popover shows default Mode (CFA color), disabled Color (Red) and Threshold (1.00), Escape dismisses and returns focus leaving it off; click enables CFA color and changes the rendered photo; Solid color enables Color choices and switches to Green; False color disables Color choices; Shift+O toggles off back to baseline; immage.rawOverexposed persists',
+    fixture: 'RAW fixture (e.g. darktable/src/tests/integration/images/hlrecovery.arw)',
+    liveValidated: true,
+    limitation: 'Requires a RAW fixture with overexposed highlights. Also checks the popover size and position and the selected choice fill. Right-click leaves WebKitWebDriver prone to dropping later left drags, so run alone or after drag cases.',
+  },
   ...generated,
 };
 export const suites = {

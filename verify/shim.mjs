@@ -332,6 +332,16 @@ const COMMANDS = {
   print_profile_add: async ({ path }) => { const { ok, ms, ...r } = await request({ cmd: "print_profile_add", path }); return r; },
   softproof: async ({ mode, profile, intent }) =>
     (await request({ cmd: "softproof", mode, profile: profile ?? "", intent: intent ?? 0 })).changed,
+  rawoverexposed: async ({ enabled, mode, colorscheme, threshold }) => {
+    const { ok, ms, ...r } = await request({
+      cmd: "rawoverexposed",
+      ...(enabled !== null && enabled !== undefined ? { enabled } : {}),
+      ...(mode !== null && mode !== undefined ? { mode } : {}),
+      ...(colorscheme !== null && colorscheme !== undefined ? { colorscheme } : {}),
+      ...(threshold !== null && threshold !== undefined ? { threshold } : {}),
+    });
+    return r;
+  },
   printers: async () => { const { ok, ms, ...r } = await request({ cmd: "printers" }); return r; },
   printer_info: async ({ name }) => { const { ok, ms, ...r } = await request({ cmd: "printer", name }); return r; },
   print_photo: async ({ imgid, request: req, pdfName }) => {

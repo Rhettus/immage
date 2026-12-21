@@ -146,6 +146,7 @@ import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPreset
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
+import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
@@ -2868,6 +2869,7 @@ export default function App() {
     histograms.set(null);
   }, [current]);
   const updateHistogram = (f: Frame) => {
+    if (rawOverexposedRef.current.enabled && session.current?.raw) return;
     const generation = frameGenerations.histogram.next();
     histogramUpdates.submit({ frame: f, owner: session.current, generation }, dragging.current);
   };
@@ -5128,7 +5130,7 @@ export default function App() {
   useEffect(() => { if (engineNotice?.kind !== "failed") setFailedHidden(false); }, [engineNotice?.kind]);
   // what the page had open when the engine went down, until a restore is done
   const lost = useRef<{ path: string | null; copy: number | null; before: boolean; proof: Proof;
-                        folder: string | null; search: ImmichSearch | null } | null>(null);
+                        rawOverexposed: RawOverexposedState; folder: string | null; search: ImmichSearch | null } | null>(null);
   const restoreGen = useRef(0);
   const engineEventRef = useRef<(e: EngineEvent) => void>(() => {});
   engineEventRef.current = (e) => {
@@ -5139,7 +5141,8 @@ export default function App() {
       lost.current ??= {
         path: cur?.path ?? null,
         copy: cur && imagesRef.current.find((i) => isOpen(i, cur))?.copy ? imagesRef.current.find((i) => isOpen(i, cur))?.version ?? null : null,
-        before: beforeRef.current, proof: proofRef.current, folder: folderRef.current, search: immichRef.current?.search ?? null,
+        before: beforeRef.current, proof: proofRef.current, rawOverexposed: rawOverexposedRef.current,
+        folder: folderRef.current, search: immichRef.current?.search ?? null,
       };
       // nothing more goes to an engine that is gone
       session.current?.abandon();
@@ -5176,6 +5179,10 @@ export default function App() {
         await applyProof(l.proof);
         if (stale()) return;
         setProofApplied(`${l.proof.mode}|${l.proof.profile}|${l.proof.intent}`);
+      }
+      if (l.rawOverexposed.enabled) {
+        await commands.rawoverexposed(true, l.rawOverexposed.mode, l.rawOverexposed.colorscheme, l.rawOverexposed.threshold);
+        if (stale()) return;
       }
       const plan = reopenPlan(engine.current, l.path);
       let reopened = false;
@@ -8301,6 +8308,48 @@ export default function App() {
       if (baModeRef.current !== "off") captureBefore();
     }).catch((e) => setStatus(t("app.status.softProofError", { error: e })));
   };
+  const [rawOverexposed, setRawOverexposed] = useState<RawOverexposedState>(loadRawOverexposedSettings);
+  const rawOverexposedRef = useRef(rawOverexposed);
+  rawOverexposedRef.current = rawOverexposed;
+  const rawOverexposedInFlight = useRef(false);
+  const rawOverexposedPending = useRef(false);
+  const syncRawOverexposed = (next: RawOverexposedState) => {
+    rawOverexposedRef.current = next;
+    setRawOverexposed(next);
+    saveRawOverexposedSettings(next);
+    if (rawOverexposedInFlight.current) {
+      rawOverexposedPending.current = true;
+      return;
+    }
+    const send = async () => {
+      rawOverexposedInFlight.current = true;
+      try {
+        do {
+          rawOverexposedPending.current = false;
+          const target = rawOverexposedRef.current;
+          const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
+          if (r.changed && session.current) {
+            session.current.redraw();
+            if (baModeRef.current !== "off") captureBefore();
+          }
+        } while (rawOverexposedPending.current);
+      } catch (e) {
+        setStatus(t("app.status.rawOverexposedError", { error: String(e) }));
+      } finally {
+        rawOverexposedInFlight.current = false;
+      }
+    };
+    void send();
+  };
+  const toggleRawOverexposedRef = useRef(() => {});
+  toggleRawOverexposedRef.current = () => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, enabled: !rawOverexposedRef.current.enabled });
+  };
+  const changeRawOverexposed = (patch: Partial<Omit<RawOverexposedState, "enabled">>) => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, ...patch, enabled: true });
+  };
   const toggleProofRef = useRef(() => {});
   toggleProofRef.current = () => {
     if (proof.mode !== "off") { changeProof({ ...proof, mode: "off" }); return; }
@@ -9645,6 +9694,7 @@ export default function App() {
         setScope((s) => ({ mode: SCOPE_MODES[(SCOPE_MODES.findIndex(([m]) => m === s.mode) + 1) % n][0] }));
       },
       "soft-proof": () => { if (session.current) toggleProofRef.current(); },
+      "raw-overexposed": () => { toggleRawOverexposedRef.current(); },
       "clipping": () => {
         setClipOn((o) => (o.low && o.high ? { low: false, high: false } : { low: true, high: true }));
       },
@@ -9810,7 +9860,11 @@ export default function App() {
       if (masksModeRef.current) {
         if (e.key === "Escape") { setMaskTool(null); return; }
         if (e.code === "KeyO") {
-          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            if (hslRangeKeyRef.current(!e.repeat)) return;
+            if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+            return;
+          }
           if (!e.repeat) maskToggleRef.current();
           return;
         }
@@ -9819,7 +9873,11 @@ export default function App() {
           return;
         }
       }
-      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (hslRangeKeyRef.current(!e.repeat)) return;
+        if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+        return;
+      }
       if (e.shiftKey && (e.key === "j" || e.key === "J")) { pickToolRef.current("color"); return; }
       // H steps the scope as its corner menu lists them, ⇧H back
       if ((e.key === "h" || e.key === "H") && !cmd(e) && !e.altKey && session.current) {
@@ -10408,11 +10466,12 @@ export default function App() {
   };
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   const hasPhoto = current !== null;
+  const isRaw = !!current && (session.current?.raw ?? false);
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
     () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
-      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop),
-    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop],
+      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop, isRaw),
+    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -11614,6 +11673,9 @@ export default function App() {
                    <button className={`tool view${compare !== null ? " on" : ""}`} disabled={(!current && !grid) || cropping}
                            title={t("app.compare.hint")}
                            onClick={toggleCompare}><CompareIcon /></button>
+                   <RawOverexposedButton state={rawOverexposed} disabled={!current || grid || cropping || !isRaw}
+                                         onToggle={() => toggleRawOverexposedRef.current()}
+                                         onChange={changeRawOverexposed} />
                  </>}
                  grid={grid}
                  // in the grid the zoom bar sizes the thumbnails; the photo's

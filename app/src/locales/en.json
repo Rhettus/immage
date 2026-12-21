@@ -7820,5 +7820,22 @@
   "fields.colorcorrection.shadows": "Shadows color",
   "fields.colorcorrection.highlights": "Highlights color",
   "fields.lowlight.graph": "Lowlight vision transition curve",
-  "fields.lowlight.node": "Lowlight transition node {index}"
+  "fields.lowlight.node": "Lowlight transition node {index}",
+  "menu.raw-overexposed": "Raw Overexposed",
+  "dialogs.shortcuts.view.rawOverexposed": "Show or hide raw overexposure indicator",
+  "app.rawOverexposed.tooltip": "Show or hide raw overexposure indicator (⇧O). Right-click for options.",
+  "app.rawOverexposed.tooltipDisabled": "Raw overexposure indicator is only available for RAW photos",
+  "app.rawOverexposed.label": "Raw overexposed indicator",
+  "app.rawOverexposed.options": "Raw overexposed options",
+  "app.rawOverexposed.mode": "Mode",
+  "app.rawOverexposed.mode.cfa": "CFA color",
+  "app.rawOverexposed.mode.solid": "Solid color",
+  "app.rawOverexposed.mode.falseColor": "False color",
+  "app.rawOverexposed.color": "Color",
+  "app.rawOverexposed.color.red": "Red",
+  "app.rawOverexposed.color.green": "Green",
+  "app.rawOverexposed.color.blue": "Blue",
+  "app.rawOverexposed.color.black": "Black",
+  "app.rawOverexposed.threshold": "Threshold",
+  "app.status.rawOverexposedError": "Raw overexposed indicator failed: {error}"
 }

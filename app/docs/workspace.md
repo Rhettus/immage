@@ -96,6 +96,13 @@ a region to reset. Hover over warning triangles for clipping; click to keep
 visible, or press J to toggle. Right-click to choose **RGB channels** or
 **Luminance only**. Use the scope button for waveform, parade, or vectorscope.
 
+For RAW photos, select the **Raw overexposed indicator** button in the bottom
+toolbar (or press Shift+O) to highlight clipped sensor pixels before
+demosaicing. Right-click the button to choose **CFA color**, **Solid color**,
+or **False color** mode, pick a solid color, or adjust the **Threshold**
+slider (double-click to reset to 1.00). While the raw overexposed overlay is
+active, the histogram keeps its previous reading.
+
 ![Vectorscope with the Complementary color harmony guides](images/scopes-vectorscope.png)
 
 ## The color under the pointer

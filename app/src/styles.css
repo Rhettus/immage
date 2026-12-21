@@ -1829,6 +1829,15 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .info-overlay .info-name { font-size: 20px; font-weight: 500; line-height: 1.3; }
 /* before/after and compare, on: a view the photo is shown in */
 .view-tools .tool.view.on { background: var(--inset); color: var(--accent); }
+.raw-overexposed-menu { z-index: 60; right: auto; width: max-content; max-width: min(320px, calc(100vw - 16px)); min-width: 220px; gap: 4px; padding: 6px 8px 8px; }
+.raw-overexposed-menu .tool-kind { padding: 4px 2px 1px; }
+.raw-overexposed-menu .segmented button { padding: 3px 6px; text-align: center; }
+/* .tile-menu's button hover would otherwise grey out the selected choice under the pointer */
+.raw-overexposed-menu .segmented button.active { background: var(--accent); }
+.raw-overexposed-threshold { display: flex; flex-direction: column; gap: 4px; padding: 2px; }
+.raw-overexposed-threshold-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.raw-overexposed-threshold-head output { color: var(--text); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.raw-overexposed-threshold input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 
 /* preset and look tiles */
 .look-chip { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-2); font-size: var(--fs-small); }

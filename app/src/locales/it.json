@@ -7820,5 +7820,22 @@
   "fields.colorcorrection.shadows": "Colore delle ombre",
   "fields.colorcorrection.highlights": "Colore delle alte luci",
   "fields.lowlight.graph": "Curva di transizione della visione notturna",
-  "fields.lowlight.node": "Nodo di transizione notturna {index}"
+  "fields.lowlight.node": "Nodo di transizione notturna {index}",
+  "menu.raw-overexposed": "Sovraesposizione RAW",
+  "dialogs.shortcuts.view.rawOverexposed": "Mostra o nascondi l’indicatore di sovraesposizione RAW",
+  "app.rawOverexposed.tooltip": "Mostra o nascondi l’indicatore di sovraesposizione RAW (⇧O). Clic destro per le opzioni.",
+  "app.rawOverexposed.tooltipDisabled": "L’indicatore di sovraesposizione RAW è disponibile solo per le foto RAW",
+  "app.rawOverexposed.label": "Indicatore di sovraesposizione RAW",
+  "app.rawOverexposed.options": "Opzioni di sovraesposizione RAW",
+  "app.rawOverexposed.mode": "Modalità",
+  "app.rawOverexposed.mode.cfa": "Colore CFA",
+  "app.rawOverexposed.mode.solid": "Colore pieno",
+  "app.rawOverexposed.mode.falseColor": "Falsi colori",
+  "app.rawOverexposed.color": "Colore",
+  "app.rawOverexposed.color.red": "Rosso",
+  "app.rawOverexposed.color.green": "Verde",
+  "app.rawOverexposed.color.blue": "Blu",
+  "app.rawOverexposed.color.black": "Nero",
+  "app.rawOverexposed.threshold": "Soglia",
+  "app.status.rawOverexposedError": "Errore dell’indicatore di sovraesposizione RAW: {error}"
 }

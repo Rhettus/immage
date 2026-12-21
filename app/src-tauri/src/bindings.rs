@@ -119,6 +119,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::save,
         crate::session_cmds::baseline_end,
         crate::session_cmds::before_view,
+        crate::session_cmds::rawoverexposed,
         crate::session_cmds::preview,
         crate::session_cmds::paste_batch,
         crate::session_cmds::history_discard,
@@ -625,6 +626,7 @@ mod tests {
         ("print_profiles", reads::<PrintProfilesReply>),
         ("printers", reads::<PrintersReply>),
         ("print", reads::<PrintReply>),
+        ("rawoverexposed", reads::<RawOverexposedReply>),
     ];
 
     #[test]

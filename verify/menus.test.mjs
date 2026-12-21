@@ -114,7 +114,7 @@ test('forPlatform leaves clean separators', () => {
 test('View menu availability follows the grid, editor, and crop states', () => {
   const grid = M.disabledViewActions(true, true, true, false, false);
   for (const id of ['culling-preview', 'compare', 'zoom-in', 'zoom-out', 'crop']) assert.ok(!grid.has(id), id);
-  for (const id of ['fullscreen-preview', 'zoom-toggle', 'before-after', 'clipping', 'next-scope', 'info-overlay', 'canvas', 'soft-proof']) {
+  for (const id of ['fullscreen-preview', 'zoom-toggle', 'before-after', 'clipping', 'raw-overexposed', 'next-scope', 'info-overlay', 'canvas', 'soft-proof']) {
     assert.ok(grid.has(id), id);
   }
   assert.ok(M.disabledViewActions(true, true, false, false, false).has('culling-preview'));
@@ -126,6 +126,8 @@ test('View menu availability follows the grid, editor, and crop states', () => {
 
   const editor = M.disabledViewActions(false, true, false, false, false);
   assert.ok(!editor.has('crop'));
+  assert.ok(!editor.has('raw-overexposed'));
+  assert.ok(M.disabledViewActions(false, true, false, false, false, { photos: false, running: false }, true, false).has('raw-overexposed'));
   const items = M.nativeSpec(M.MENUS, editor).flatMap(m => m.items);
   assert.equal(items.find(i => i.id === 'culling-preview').disabled, true);
   assert.equal(items.find(i => i.id === 'fullscreen-preview').disabled, false);

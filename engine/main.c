@@ -585,6 +585,63 @@ static gboolean _cmd_softproof(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_rawoverexposed(JsonObject *req, JsonBuilder *b, char **err)
+{
+  gboolean has_enabled = FALSE, enabled = FALSE;
+  gboolean has_mode = FALSE, has_colorscheme = FALSE, has_threshold = FALSE;
+  gint64 mode = 0, colorscheme = 0;
+  double threshold = 1.0;
+
+  if(json_object_has_member(req, "enabled") && !json_object_get_null_member(req, "enabled"))
+  {
+    JsonNode *n = json_object_get_member(req, "enabled");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_BOOLEAN)
+    {
+      *err = g_strdup("invalid rawoverexposed enabled");
+      return FALSE;
+    }
+    has_enabled = TRUE;
+    enabled = json_node_get_boolean(n);
+  }
+  if(json_object_has_member(req, "mode") && !json_object_get_null_member(req, "mode"))
+  {
+    JsonNode *n = json_object_get_member(req, "mode");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed mode");
+      return FALSE;
+    }
+    has_mode = TRUE;
+    mode = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "colorscheme") && !json_object_get_null_member(req, "colorscheme"))
+  {
+    JsonNode *n = json_object_get_member(req, "colorscheme");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed colorscheme");
+      return FALSE;
+    }
+    has_colorscheme = TRUE;
+    colorscheme = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "threshold") && !json_object_get_null_member(req, "threshold"))
+  {
+    JsonNode *n = json_object_get_member(req, "threshold");
+    const GType t = JSON_NODE_HOLDS_VALUE(n) ? json_node_get_value_type(n) : G_TYPE_INVALID;
+    if(t != G_TYPE_DOUBLE && t != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed threshold");
+      return FALSE;
+    }
+    has_threshold = TRUE;
+    threshold = json_node_get_double(n);
+  }
+
+  return session_rawoverexposed(has_enabled, enabled, has_mode, mode,
+                                has_colorscheme, colorscheme, has_threshold, threshold, b, err);
+}
+
 // the photos a background export (tagged `export`s of this `job`) is to
 // render, each as its edit is now
 static gboolean _cmd_export_hold(JsonObject *req, JsonBuilder *b, char **err)
@@ -2115,6 +2172,7 @@ static const eng_cmd_t _commands[] =
   { "printers", _cmd_printers, 0 },
   { "printer", _cmd_printer, 0 },
   { "softproof", _cmd_softproof, 0 },
+  { "rawoverexposed", _cmd_rawoverexposed, 0 },
   { "export_hold", _cmd_export_hold, 0 },
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
@@ -2236,7 +2294,8 @@ static gboolean _pipeless_serves(const eng_cmd_t *entry)
   // (Session.disableOtherToneMappers); close ends the last target's session
   static const char *const edits[] = { "set", "get", "save", "baseline_end", "look", "look_amount",
                                        "module_state", "close" };
-  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")) return FALSE;
+  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")
+     || !g_strcmp0(entry->name, "rawoverexposed")) return FALSE;
   if(!(entry->flags & _CMD_NEEDS_OPEN)) return TRUE;
   for(size_t k = 0; k < G_N_ELEMENTS(edits); k++)
     if(!g_strcmp0(entry->name, edits[k])) return TRUE;
