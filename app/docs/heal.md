@@ -46,53 +46,36 @@ linked to the spot.
 - Drag the spot to move it.
 - Drag the source to move just the source.
 
-## Preview generative removal (experimental)
+## Generative removal
 
-Preview an AI fill for one or more objects or a brushed area without changing
-the photo's saved edit. Install the optional **Generative removal (LaMa)** model
-first. When the model is missing, choose **Set up in Preferences** beside
-**Generative remove** to open **Preferences › General › AI models** at the LaMa
-card. The button disappears once the model is installed. Read its license and
-select **Agree and download** only if you accept the non-commercial research
-and educational terms. Heal never downloads this model automatically. The first AI
-object removal may also download the object-detection model. If the removal
-model is unavailable, Immage reports that nothing was removed. The existing
-object-selection and brush icons appear beside **AI object** and **Remove
-selected spots**. Hover over either button to see how that option works. Each
-AI object click adds an outline to a counted selection. **Remove selected
-objects** combines those outlines, expands them slightly to cover each whole
-object's edge and uses the surrounding area to match the fill's color. Brushed
-removal keeps the spots' painted shapes.
+Fill AI-selected objects or brushed areas using the optional
+**Generative removal (LaMa)** model. When missing, click **Set up in Preferences**
+beside **Generative remove** to open **Preferences › General › AI models**.
+Accept the non-commercial research/educational license before downloading;
+Immage never downloads it automatically.
+
+- **AI object:** combines clicked/boxed object outlines, slightly expanded to
+  cover edges, and matches surrounding color.
+- **Remove selected spots:** keeps the painted brush shapes and feather.
 
 ### Remove one or more objects with AI
 
-1. Open **Heal** and find **Generative remove** in the panel.
-2. Choose **AI object**.
-3. Click each object, or drag a box around it. Immage adds each outline to the
-   selection and updates the count on **Remove selected objects**. Detection
-   does not remove anything yet.
-4. Choose **Remove selected object** or **Remove selected objects** to preview
-   the whole selection together.
-5. Choose **Hide preview** to return to the unmodified photo while keeping the
-   selection, so you can add another object. Choose **Cancel AI object** to
-   clear the selection and return to the normal Heal brush.
+1. Open **Heal** and choose **AI object**.
+2. Click each object or drag a box around it. Immage adds each outline to the
+   selection count.
+3. Choose **Remove selected object(s)** to preview the fill.
+4. Click **Apply removal** to save a full-resolution result to a new DNG or
+   JPEG, **Hide preview** to keep adding objects, or **Cancel AI object** to
+   clear the selection.
 
 ### Remove a brushed area
 
-1. Paint one or more spots with the normal Heal brush and select them under
-   **Select spots**.
-2. Choose **Remove selected spots** in **Generative remove**.
-3. Inspect the preview, then choose **Hide preview** when you are done.
+1. Paint spots with the Heal brush and select them under **Select spots**.
+2. Click **Remove selected spots** to preview.
+3. Click **Apply removal** to save, or **Hide preview** to cancel.
 
-The preview does not change the photo, its spots, its sidecar, or a later
-export. It follows the viewer's resolution, up to 2048 pixels on the long edge,
-instead of enlarging a fixed small render. **Apply removal** uses the photo's
-full resolution; small RAW objects use the same object-centered crop as the
-preview. The filled area can look smoother than the surrounding texture.
-Brushed removal uses the spots' shapes and feather at full strength;
-their **Opacity** setting applies to normal Heal, not to this preview. Changing
-the spots, their selection, the pending AI objects, or the photo's edit clears
-the preview.
+Previews run up to 2048 px on the long edge and never modify your saved edit,
+sidecar, or original. Changing the selection or edit clears the preview.
 
 The model works in a limited color range. Saturated out-of-gamut colors and
 very bright specular highlights can be clamped, shifting hue or brightness in

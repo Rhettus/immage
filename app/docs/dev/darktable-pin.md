@@ -81,10 +81,8 @@ check the result.
 
 ## Which commits to pin
 
-- Today Immage follows darktable **master**, to be on the 5.8 line when
-  it is released.
-- When **darktable 5.8.0** is released, pin to its tag, `release-5.8.0`.
-  From then on, move only to 5.8.x release tags (bug fixes), until Immage
+- Today Immage is pinned to **`release-5.8.0`**.
+- From here, move only to 5.8.x release tags (bug fixes), until Immage
   moves to the next feature release on purpose.
 - Odd minor versions (5.7, 5.9) are darktable's development cycles: never
   pin a release to a development tag once a stable one exists.
@@ -317,3 +315,4 @@ These break silently, and are the reason this page has a checklist:
 | --- | --- | --- | --- | --- |
 | 2026-11-03 | master 2747ed2a0d → 879067695e | classic mask groups converted to flexi on load lost subtracted shapes on reopening: the engine builds and reads flexi groups; Windows lock check accepts `darktable-engine.exe` | | CPU renders byte-exact against unpatched target for previews, exports, masks, object masks and all 53 looks; [review](darktable-update-review.md) |
 | 2026-12-18 | master b06f8befde → d4a74f5c73 (5.8 RC) | `engine/checker.c` carries upstream's CIEDE2000 delta-E fix (hue wrap, `H_avg_prime`, `R_T`); `verify/look-compat.c` passes `needs_decoded` (pre-existing drift from a3c55eaa); the working tree had drifted from the committed patch (spektrafilm `G_MODULE_EXPORT` variant), re-synced to the patch's pragma form | | patch applies cleanly; `_mask_input_fits` retained (the cache-hit stale-roi premise still holds at d4a74f5c73); sliders smoke test passed and look-compat byte-exact on all scenarios incl. legacy AgX/sigmoid; integration suite: patched and unpatched builds at d4a74f5c73 fail the same 104/193 against the stored references (fixture/flag mismatch, not pin- or patch-caused) with identical per-test diff counts — the patch changes no rendering; `doc/man` po4a targets failed on this machine's missing perl `Pod::Parser` during the move (pre-existing environment gap, newly triggered by upstream's manpage edit; resolved by installing `perl-pod-parser`, full build now clean) |
+| 2026-12-21 | master d4a74f5c73 (5.8 RC) → release-5.8.0 (f3d053079a) | none (26 commits: translations, release prep, raw-space mask visualize disable, IOP_CS_RAW blend guard, X-Trans clip&zoom division guard, active-pipe preset visibility) | | patch applies cleanly with no conflicts; `check_upstream_copies.py` OK on all 3 copies; full build clean (580/580) and `look-compat.py` byte-exact on all scenarios; `darktable-org/darktable-ai` lists `5.8.0` → `release-5.8.0` in `releases-index.json` but has not yet published the `release-5.8.0` release assets (404), so `MODEL_RELEASES` pins `5.8.0` to `nightly-5.7.0` until `release-5.8.0` is published upstream |

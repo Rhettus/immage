@@ -813,3 +813,13 @@ gboolean looks_look(const char *path, char **err);
 void film_spektra_stocks(JsonBuilder *b);
 void film_spektra_stamp(dt_iop_module_t *mod);
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err);
+
+// darktable's version string without the "+dirty" suffix that
+// patches/darktable-engine.patch triggers in get_git_version_string.sh
+static inline gchar *engine_darktable_version(void)
+{
+  const size_t len = strlen(darktable_package_version);
+  if(len > 6 && strcmp(darktable_package_version + len - 6, "+dirty") == 0)
+    return g_strndup(darktable_package_version, len - 6);
+  return g_strdup(darktable_package_version);
+}

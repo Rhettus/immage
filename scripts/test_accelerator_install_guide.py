@@ -72,7 +72,7 @@ esac
     def test_invalid_release_does_not_download_files(self):
         result = self.install("https://github.com/Rhettus/immage-accelerator/releases")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Could not resolve the latest Immage Accelerator release", result.stderr)
+        self.assertIn("Could not resolve release", result.stderr)
         self.assertEqual(list(self.deploy.iterdir()), [])
 
     def test_failed_download_stops_before_creating_env(self):

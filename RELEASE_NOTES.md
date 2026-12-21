@@ -3,14 +3,19 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.53.0
+
+Improvements
+
+- **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
+  Download `macOS-x64.dmg`; later updates install from inside Immage.
+
 ## 0.52.0
 
 Improvements
 
-- **Intel Macs:** Build Immage from source on an Intel Mac with macOS 15 or
-  newer, with the same steps as on Apple silicon. Releases remain Apple
-  silicon only.
-- **Darktable 5.8 release candidate:** Updated rendering engine. Some film
+- **Darktable 5.8 stable:** Updated rendering engine. Immage now pins to
+  darktable's stable release instead of development snapshots. Some film
   simulations are about 0.8 EV brighter, and GPU rendering is more accurate.
   Edits saved in 0.52 need Immage 0.52 or later.
 - **Generative removal:** Remove AI-selected objects or brushed spots in

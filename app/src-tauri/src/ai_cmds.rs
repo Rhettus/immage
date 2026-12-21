@@ -196,7 +196,7 @@ struct ModelRelease {
 
 // BEGIN scripts/pin_models.py
 const MODEL_RELEASES: &[ModelRelease] = &[ModelRelease {
-    darktable: "5.7.0",
+    darktable: "5.8.0",
     tag: "nightly-5.7.0",
     models: &[
         ModelPin { id: "denoise-nafnet", sha256: "a21b7ae98a71d0faa7b033414f242fe4fcff1c831ddc2bc7d5624ba10ebc17a6", size: 108413592 },

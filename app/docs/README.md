@@ -51,6 +51,7 @@ add to it, so they can be browsed while their drive is away.
 
 **Reference**
 
+- [Immage and darktable: feature differences](immage-vs-darktable.md)
 - [Compatibility with darktable](darktable.md)
 - [Credits and licenses](credits.md)
 - [Preferences](preferences.md)
