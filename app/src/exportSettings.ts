@@ -49,6 +49,27 @@ const JXL_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
 const AV_DEPTHS: readonly BitDepth[] = [8, 10, 12];
 const EXR_DEPTHS: readonly BitDepth[] = [16, 32];
 
+// the color spaces of an export: four SDR ones, then darktable's HDR output
+// profiles, PQ and HLG, in Rec. 2020 or Display P3 primaries
+export type ColorSpace = "srgb" | "adobergb" | "displayp3" | "prophoto"
+  | "pq_rec2020" | "hlg_rec2020" | "pq_p3" | "hlg_p3";
+export const SDR_SPACES: readonly ColorSpace[] = ["srgb", "adobergb", "displayp3", "prophoto"];
+const HDR_SPACES: readonly ColorSpace[] = ["pq_rec2020", "hlg_rec2020", "pq_p3", "hlg_p3"];
+// the formats whose files darktable marks as HDR (light levels, CICP)
+const HDR_FORMATS: readonly ExportFormat[] = ["avif", "heif", "jxl", "png"];
+export type HdrMode = "off" | "pq" | "hlg";
+export const hdrMode = (cs: ColorSpace): HdrMode => cs.startsWith("pq_") ? "pq" : cs.startsWith("hlg_") ? "hlg" : "off";
+export const isHdr = (cs: ColorSpace) => hdrMode(cs) !== "off";
+// PQ's brightest highlight, in nits: darktable's export setting and its limits
+export const PQ_PEAK_MIN = 203, PQ_PEAK_MAX = 10000, PQ_PEAK_DEFAULT = 1000;
+// the HDR space for this mode, keeping Display P3 primaries when the space
+// had them; off gives the SDR space with the same primaries where there is one
+export const withHdrMode = (cs: ColorSpace, mode: HdrMode): ColorSpace => {
+  const p3 = cs === "displayp3" || cs.endsWith("_p3");
+  if (mode === "off") return isHdr(cs) ? (p3 ? "displayp3" : "srgb") : cs;
+  return `${mode}_${p3 ? "p3" : "rec2020"}` as ColorSpace;
+};
+
 export type Settings = {
   dir: string;
   sourceFolder: boolean;
@@ -60,7 +81,8 @@ export type Settings = {
   format: ExportFormat;
   quality: number;
   bpp: BitDepth;
-  colorSpace: "srgb" | "adobergb" | "displayp3" | "prophoto";
+  colorSpace: ColorSpace;
+  pqPeak: number;       // nits, for the PQ color spaces
   resize: boolean;
   longEdge: number;
   upscale: 0 | 2 | 4;   // AI upscaling: 2 or 4 times the width and height
@@ -98,7 +120,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   dir: "", sourceFolder: false, useSubfolder: false, subfolder: "Export", naming: "original", customName: "",
   template: "{caption}-{datecaptured}",
-  format: "jpeg", quality: 90, bpp: 8, colorSpace: "srgb", resize: false, longEdge: 2048, upscale: 0,
+  format: "jpeg", quality: 90, bpp: 8, colorSpace: "srgb", pqPeak: PQ_PEAK_DEFAULT, resize: false, longEdge: 2048, upscale: 0,
   canvas: false, canvasW: 1638, canvasH: 2048, canvasColor: "#ffffff", canvasFlip: false,
   borders: [], inner: [], texts: [], includeCamera: true, includeSerials: false, removeLocation: false,
   includeDescription: true, includeKeywords: true, includeHistory: false, keywords: [], keywordsOnOriginal: false,
@@ -154,21 +176,33 @@ export type FormatSupport = Partial<Record<ExportFormat, readonly number[]>> | n
 const PROBED: readonly ExportFormat[] = ["avif", "heif", "exr"];
 
 // the bit depths a format offers; none for JPEG and WebP. With the engine's
-// answer, only the depths it can write
-export const bitDepths = (format: ExportFormat, support: FormatSupport = null): readonly BitDepth[] => {
+// answer, only the depths it can write. HDR needs 10 bits or more: 8 bands
+export const bitDepths = (format: ExportFormat, support: FormatSupport = null, hdr = false): readonly BitDepth[] => {
   const all: readonly BitDepth[] = format === "jxl" ? JXL_DEPTHS : format === "avif" || format === "heif" ? AV_DEPTHS
     : format === "exr" ? EXR_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
-  return support && PROBED.includes(format) ? all.filter((b) => support[format]?.includes(b)) : all;
+  const written = support && PROBED.includes(format) ? all.filter((b) => support[format]?.includes(b)) : all;
+  return hdr ? written.filter((b) => b > 8) : written;
 };
+
+// whether an export of this format can be HDR: one darktable marks as HDR,
+// at a bit depth this engine writes, and not AI upscaled (the model renders
+// SDR light)
+export const canHdr = (format: ExportFormat, support: FormatSupport = null, upscale = 0) =>
+  !upscale && HDR_FORMATS.includes(format) && bitDepths(format, support, true).length > 0;
+
+// the color spaces offered for this format: the HDR ones only where it can be HDR
+export const colorSpaces = (format: ExportFormat, support: FormatSupport = null, upscale = 0): readonly ColorSpace[] =>
+  canHdr(format, support, upscale) ? [...SDR_SPACES, ...HDR_SPACES] : SDR_SPACES;
 
 // the formats the dialog offers, in its order
 export const availableFormats = (support: FormatSupport): readonly ExportFormat[] =>
   EXPORT_FORMATS.filter((f) => !support || !PROBED.includes(f) || bitDepths(f, support).length > 0);
 
 // the bit depth an export of this format is written at: TIFF and PNG take
-// only 8 or 16, so a 10 or 12 chosen for JPEG XL writes 16
-export const depthOf = (format: ExportFormat, bpp: number, support: FormatSupport = null): BitDepth => {
-  const offered = bitDepths(format, support);
+// only 8 or 16, so a 10 or 12 chosen for JPEG XL writes 16. HDR's 8 writes 10,
+// or PNG's 16
+export const depthOf = (format: ExportFormat, bpp: number, support: FormatSupport = null, hdr = false): BitDepth => {
+  const offered = bitDepths(format, support, hdr);
   const wanted: BitDepth = format === "jxl" || format === "avif" || format === "heif"
     ? (bitDepths(format).includes(bpp as BitDepth) ? bpp as BitDepth : 8)
     : format === "exr" ? (bpp === 16 ? 16 : 32)
@@ -177,29 +211,48 @@ export const depthOf = (format: ExportFormat, bpp: number, support: FormatSuppor
 };
 
 // the settings an export of these would use on this engine: a format it
-// cannot write becomes JPEG, a bit depth it cannot write the nearest it can.
-// Saved settings are not changed by this
-export const withSupport = <T extends Pick<Settings, "format" | "bpp">>(s: T, support: FormatSupport): T => {
-  if (!support) return s;
-  const format = availableFormats(support).includes(s.format) ? s.format : "jpeg";
-  const bpp = bitDepths(format, support).length ? depthOf(format, s.bpp, support) : s.bpp;
-  return format === s.format && bpp === s.bpp ? s : { ...s, format, bpp };
+// cannot write becomes JPEG, a bit depth it cannot write the nearest it can,
+// and an HDR color space on a format that cannot be HDR the SDR one with its
+// primaries. Saved settings are not changed by this
+type Fitted = Pick<Settings, "format" | "bpp"> & Partial<Pick<Settings, "colorSpace" | "upscale">>;
+export const withSupport = <T extends Fitted>(s: T, support: FormatSupport): T => {
+  const format = !support || availableFormats(support).includes(s.format) ? s.format : "jpeg";
+  const colorSpace = s.colorSpace && isHdr(s.colorSpace) && !canHdr(format, support, s.upscale)
+    ? withHdrMode(s.colorSpace, "off") : s.colorSpace;
+  const hdr = !!colorSpace && isHdr(colorSpace);
+  const bpp = bitDepths(format, support).length && (support || hdr) ? depthOf(format, s.bpp, support, hdr) : s.bpp;
+  return format === s.format && bpp === s.bpp && colorSpace === s.colorSpace ? s : { ...s, format, bpp, colorSpace };
 };
 
-// the quality and bit depth an export request sends for these settings
-export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp">, support: FormatSupport = null) => {
+// the quality and bit depth an export request sends for these settings; an
+// HDR color space raises an 8-bit depth (depthOf)
+export const exportOptionsFor = (s: Pick<Settings, "format" | "quality" | "bpp"> & Partial<Pick<Settings, "colorSpace" | "upscale">>,
+                                 support: FormatSupport = null) => {
   const e = withSupport(s, support);
   return {
     quality: hasQuality(e.format) ? s.quality : null,
-    bpp: bitDepths(e.format, support).length ? depthOf(e.format, e.bpp, support) : null,
+    bpp: bitDepths(e.format, support).length ? depthOf(e.format, e.bpp, support, !!e.colorSpace && isHdr(e.colorSpace)) : null,
   };
 };
+
+// the color space and PQ peak an export request sends: an HDR space only
+// where the format can be HDR, the peak only with PQ
+export const colorOptionsFor = (s: Pick<Settings, "format" | "bpp" | "colorSpace" | "pqPeak" | "upscale">,
+                                support: FormatSupport = null) => {
+  const e = withSupport(s, support);
+  return { colorSpace: e.colorSpace, pqPeak: hdrMode(e.colorSpace) === "pq" ? clampPeak(e.pqPeak) : null };
+};
+
+export const clampPeak = (nits: number) =>
+  Number.isFinite(nits) ? Math.min(PQ_PEAK_MAX, Math.max(PQ_PEAK_MIN, Math.round(nits))) : PQ_PEAK_DEFAULT;
 
 // a saved value that no longer means anything falls back to the default
 const sane = (s: Settings): Settings => ({
   ...s,
   format: EXPORT_FORMATS.includes(s.format) ? s.format : DEFAULTS.format,
   bpp: BIT_DEPTHS.includes(s.bpp) ? s.bpp : DEFAULTS.bpp,
+  colorSpace: [...SDR_SPACES, ...HDR_SPACES].includes(s.colorSpace) ? s.colorSpace : DEFAULTS.colorSpace,
+  pqPeak: clampPeak(s.pqPeak),
 });
 
 export const loadSettings = (): Settings => {
@@ -225,7 +278,7 @@ export const PRESET_KEYS = (Object.keys(DEFAULTS) as (keyof Settings)[]).filter(
 // how a photo leaves Immage, without where it goes: the builtins carry
 // these, so choosing one keeps the folder or album already chosen
 const OUTPUT: Partial<Settings> = {
-  naming: "original", format: "jpeg", quality: 90, bpp: 8, colorSpace: "srgb", resize: false, longEdge: 2048,
+  naming: "original", format: "jpeg", quality: 90, bpp: 8, colorSpace: "srgb", pqPeak: PQ_PEAK_DEFAULT, resize: false, longEdge: 2048,
   upscale: 0, canvas: false, canvasW: 1638, canvasH: 2048, canvasColor: "#ffffff", canvasFlip: false,
   borders: [], inner: [], texts: [], includeCamera: true, includeSerials: false, removeLocation: false,
   includeDescription: true, includeKeywords: true, includeHistory: false, keywords: [], keywordsOnOriginal: false,

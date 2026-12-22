@@ -30,7 +30,19 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 const FORMATS: [&str; 9] = ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"];
-const SPACES: [&str; 4] = ["srgb", "adobergb", "displayp3", "prophoto"];
+const SPACES: [&str; 8] = ["srgb", "adobergb", "displayp3", "prophoto", "pq_rec2020", "hlg_rec2020", "pq_p3", "hlg_p3"];
+// the formats an HDR color space is written in (exportSettings.ts, canHdr)
+const HDR_FORMATS: [&str; 4] = ["avif", "heif", "jxl", "png"];
+
+fn is_hdr(space: &str) -> bool {
+    space.starts_with("pq_") || space.starts_with("hlg_")
+}
+
+// an HDR space's SDR one with the same primaries, where there is one
+// (exportSettings.ts, withHdrMode)
+fn sdr_of(space: &str) -> &str {
+    if !is_hdr(space) { space } else if space.ends_with("_p3") { "displayp3" } else { "srgb" }
+}
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
@@ -46,6 +58,7 @@ struct Options {
     quality: Option<i64>,
     bpp: Option<i64>,
     color_space: Option<String>,
+    pq_peak: Option<i64>,
     long_edge: Option<i64>,
     conflict: Option<String>,
     recursive: bool,
@@ -102,7 +115,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             Some((n, v)) => (n.to_string(), Some(v.to_string())),
             None => (text.into_owned(), None),
         };
-        if !["--out", "--look", "--preset", "--export-preset", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--long-edge", "--conflict"]
+        if !["--out", "--look", "--preset", "--export-preset", "--xmp", "--format", "--quality", "--bpp", "--color-space", "--pq-peak", "--long-edge", "--conflict"]
             .contains(&name.as_str()) {
             return Err(usage(format!("process has no option {name}")));
         }
@@ -129,6 +142,7 @@ fn options(args: &[OsString]) -> Result<Options, Failure> {
             "--quality" => o.quality = Some(number(1, 100)?),
             "--bpp" => o.bpp = Some(number(8, 32)?),
             "--color-space" => o.color_space = Some(one_of(&SPACES)?),
+            "--pq-peak" => o.pq_peak = Some(number(203, 10_000)?),
             "--long-edge" => o.long_edge = Some(number(16, 100_000)?),
             _ => o.conflict = Some(one_of(&["unique", "overwrite", "skip"])?),
         }
@@ -402,6 +416,8 @@ struct Chosen {
     quality: Option<i64>,
     bpp: Option<i64>,
     color_space: String,
+    // nits, with a PQ color space only
+    pq_peak: Option<i64>,
     long_edge: Option<i64>,
     conflict: String,
     // the dialog's Metadata section and keywords, sent as they are
@@ -414,14 +430,23 @@ fn chosen(o: &Options, to: &Target, preset: Option<&Value>) -> Chosen {
     let p = |k: &str| preset.map(|p| &p[k]).filter(|v| !v.is_null());
     let format = to.format.as_str();
     let quality = has_quality(format).then(|| o.quality.or_else(|| p("quality").and_then(Value::as_i64)).unwrap_or(90));
-    let bpp = depths(format).first().map(|least| {
-        // OpenEXR's is 32 in the dialog, the others' 8
-        let usual = if format == "exr" { 32 } else { *least };
-        o.bpp.or_else(|| p("bpp").and_then(Value::as_i64).filter(|b| depths(format).contains(b))).unwrap_or(usual)
-    });
     let text = |given: &Option<String>, key: &str, of: &[&str], usual: &str| given.clone()
         .or_else(|| p(key).and_then(Value::as_str).filter(|v| of.contains(v)).map(str::to_string))
         .unwrap_or_else(|| usual.into());
+    // a preset's HDR space on a format that cannot be HDR: the SDR one
+    // (a typed one is refused before, in run)
+    let mut color_space = text(&o.color_space, "colorSpace", &SPACES, "srgb");
+    if !HDR_FORMATS.contains(&format) { color_space = sdr_of(&color_space).to_string(); }
+    let hdr = is_hdr(&color_space);
+    let bpp = depths(format).first().map(|least| {
+        // OpenEXR's is 32 in the dialog, the others' 8
+        let usual = if format == "exr" { 32 } else { *least };
+        let b = o.bpp.or_else(|| p("bpp").and_then(Value::as_i64).filter(|b| depths(format).contains(b))).unwrap_or(usual);
+        // HDR at 8 bits bands: 10, or PNG's 16 (exportSettings.ts, depthOf)
+        if hdr && b == 8 { if format == "png" { 16 } else { 10 } } else { b }
+    });
+    let pq_peak = color_space.starts_with("pq_").then(|| o.pq_peak
+        .or_else(|| p("pqPeak").and_then(Value::as_i64).filter(|n| (203..=10_000).contains(n))).unwrap_or(1000));
     let mut extra = serde_json::Map::new();
     extra.insert("serials".into(), json!(false));
     for key in ["location", "camera", "serials", "description", "tags", "history"] {
@@ -431,8 +456,7 @@ fn chosen(o: &Options, to: &Target, preset: Option<&Value>) -> Chosen {
         extra.insert("keywords".into(), k.clone());
     }
     Chosen {
-        quality, bpp,
-        color_space: text(&o.color_space, "colorSpace", &SPACES, "srgb"),
+        quality, bpp, color_space, pq_peak,
         long_edge: o.long_edge.or_else(|| p("longEdge").and_then(Value::as_i64)),
         conflict: text(&o.conflict, "conflict", &["unique", "overwrite", "skip"], "unique"),
         extra,
@@ -507,6 +531,7 @@ impl Job<'_> {
         for (k, v) in &self.c.extra { req[k] = v.clone(); }
         if let Some(q) = self.c.quality { req["quality"] = json!(q); }
         if let Some(b) = self.c.bpp { req["bpp"] = json!(b); }
+        if let Some(n) = self.c.pq_peak { req["pq_peak"] = json!(n); }
         if let Some(l) = self.c.long_edge { req["long_edge"] = json!(l); }
         if !plan["frame"].is_null() { req["frame"] = plan["frame"].clone(); }
         send(req)?;
@@ -528,6 +553,9 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         _ => None,
     };
     let to = target(&o, preset.as_ref().and_then(|p| p["format"].as_str()))?;
+    if o.color_space.as_deref().is_some_and(is_hdr) && !HDR_FORMATS.contains(&to.format.as_str()) {
+        return Err(usage(format!("{} is HDR: use --format avif, heif, jxl or png", o.color_space.as_deref().unwrap_or_default())));
+    }
     let c = chosen(&o, &to, preset.as_ref());
     if let Some(p) = &preset {
         if p["upscale"].as_i64().unwrap_or(0) > 0 {
@@ -575,7 +603,8 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     // declared after `private`, so it has stopped before its folder goes
     let mut engine = start(&bin, &private.dir, &models)
         .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
-    can_write(&mut engine, &to.format, o.bpp)?;
+    // an HDR export's depth may be raised from the one typed (chosen)
+    can_write(&mut engine, &to.format, if is_hdr(&c.color_space) { c.bpp } else { o.bpp })?;
     // shared with the script, which sends its own requests between this loop's
     let engine = Rc::new(RefCell::new(engine));
     if let Some(script) = &script { script.attach(&engine, &private.dir).map_err(failed)?; }
@@ -681,6 +710,32 @@ mod tests {
         assert_eq!((c.quality, c.bpp, c.color_space.as_str(), c.long_edge, c.conflict.as_str(), c.extra.len()),
                    (Some(90), None, "srgb", None, "unique", 1));
         assert_eq!(plain_stem(" a/b:c "), "a_b_c");
+    }
+
+    #[test]
+    fn hdr_color_spaces() {
+        // a typed PQ space: at least 10 bits, the peak typed or 1000 nits
+        let o = parse(&["a.orf", "--out", "x.avif", "--color-space", "pq_rec2020", "--pq-peak", "2000"]).unwrap();
+        let c = chosen(&o, &target(&o, None).unwrap(), None);
+        assert_eq!((c.color_space.as_str(), c.bpp, c.pq_peak), ("pq_rec2020", Some(10), Some(2000)));
+        let o = parse(&["a.orf", "--out", "x.png", "--color-space", "pq_p3"]).unwrap();
+        let c = chosen(&o, &target(&o, None).unwrap(), None);
+        assert_eq!((c.bpp, c.pq_peak), (Some(16), Some(1000)));
+        // HLG has no peak to set
+        let o = parse(&["a.orf", "--out", "x.jxl", "--color-space", "hlg_rec2020", "--bpp", "12"]).unwrap();
+        let c = chosen(&o, &target(&o, None).unwrap(), None);
+        assert_eq!((c.bpp, c.pq_peak), (Some(12), None));
+        // a preset's HDR space on a JPEG: the SDR one with its primaries
+        let preset = json!({ "id": "e1", "format": "avif", "colorSpace": "pq_p3", "pqPeak": 4000 });
+        let o = parse(&["a.orf", "--out", "x.jpg", "--export-preset", "e1"]).unwrap();
+        let c = chosen(&o, &target(&o, Some("avif")).unwrap(), Some(&preset));
+        assert_eq!((c.color_space.as_str(), c.pq_peak), ("displayp3", None));
+        let o = parse(&["a.orf", "--out", "x", "--export-preset", "e1"]).unwrap();
+        let c = chosen(&o, &target(&o, Some("avif")).unwrap(), Some(&preset));
+        assert_eq!((c.color_space.as_str(), c.bpp, c.pq_peak), ("pq_p3", Some(10), Some(4000)));
+        for a in [&["a.orf", "--out", "x", "--pq-peak", "100"][..], &["a.orf", "--out", "x", "--color-space", "pq"]] {
+            assert_eq!(parse(a).unwrap_err().code, USAGE, "{a:?}");
+        }
     }
 
     #[test]

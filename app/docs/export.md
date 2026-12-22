@@ -75,13 +75,41 @@ Dates take formats like `{datecaptured:YYYY.MM}`. Unsupported characters become 
 - **Quality**: 10-100 (lossless at 100 for JPEG XL).
 - **Bit depth**: 8 to 32 bit depending on format. Unavailable options or missing encoders fall back to JPEG.
 - **Size**: **Original size**, **Fit long edge to…**, **Fixed canvas…**, or **AI upscale 2×** / **4×**.
+- **HDR**: **Off**, **PQ**, or **HLG**. Shown for AVIF, HEIF, JPEG XL, and PNG.
+  See [Export an HDR photo](#export-an-hdr-photo).
 - **Color space**: **sRGB**, **Adobe RGB (1998)**, **Display P3**, or **ProPhoto RGB**.
+  With HDR on: **Rec. 2020** or **Display P3**.
   DNG writes a linear floating-point file with edits baked in.
 
 **Fixed canvas** centers photos on exact dimensions with a canvas color and optional
 landscape rotation. Long-edge and canvas fields accept 16 to 30,000 pixels.
 
 AI upscale requires a supported GPU, takes a few minutes per photo, and downloads a 55 MB model once.
+
+### Export an HDR photo
+
+Save a file with brighter highlights for HDR screens, such as recent phones,
+tablets, and HDR monitors.
+
+1. In **Format & Size**, set **Format** to **AVIF**, **HEIF**, **JPEG XL**, or **PNG**.
+2. Set **HDR** to **PQ** or **HLG**. **Color space** now offers **Rec. 2020**
+   and **Display P3**.
+3. For **PQ**, set **Peak brightness** in nits. The default is 1000 nits.
+   Choose a value close to the brightest screen that will show the photo.
+4. Select **Export**.
+
+Choose **PQ** for most HDR photos. **HLG** always peaks at 1000 nits and
+shows more naturally on SDR screens that do not read HDR.
+
+The highlights gain range only when the photo's tone mapper uses it. In
+Advanced mode, **AgX** and **sigmoid** use the extra range when **Follow
+output peak** is on. It is on when the tone mapper was added in Immage 0.52
+or later. For an older edit, open the tone mapper's card in Advanced mode and
+turn on **Follow output peak**. The switch is shown only while it is off.
+
+HDR needs 10 bits or more: **8 bit** is not offered while HDR is on. HDR is
+not offered with **AI upscale**. A screen without HDR shows the file with its
+highlights compressed.
 
 ## Frame & Captions
 

@@ -97,7 +97,7 @@ async function exportPresets(): Promise<string> {
 async function exportFind(query: string): Promise<string> {
   const p = findExport(await allExport(), JSON.parse(query) as string), s = settingsOf(p);
   return JSON.stringify({
-    id: p.id, name: p.name, format: s.format, quality: s.quality, bpp: s.bpp, colorSpace: s.colorSpace,
+    id: p.id, name: p.name, format: s.format, quality: s.quality, bpp: s.bpp, colorSpace: s.colorSpace, pqPeak: s.pqPeak,
     longEdge: s.canvas ? Math.max(s.canvasW, s.canvasH) : s.resize ? s.longEdge : null,
     conflict: s.conflict === "ask" ? null : s.conflict, upscale: s.upscale,
     keywordsOnOriginal: s.keywordsOnOriginal && s.keywords.length > 0,

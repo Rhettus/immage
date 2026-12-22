@@ -188,7 +188,8 @@ Run the script from `cron` or another scheduler.
 | `--format FORMAT` | `jpeg` (default), `tiff`, `png`, `webp`, `jxl`, `avif`, `heif`, `exr` or `dng`. |
 | `--quality N` | Quality from 1 to 100 for JPEG, WebP, JPEG XL, AVIF and HEIF. The default is 90. |
 | `--bpp N` | Bits per channel, as the **Export** dialog offers for the format. |
-| `--color-space SPACE` | `srgb` (default), `adobergb`, `displayp3` or `prophoto`. |
+| `--color-space SPACE` | `srgb` (default), `adobergb`, `displayp3` or `prophoto`. For HDR with `avif`, `heif`, `jxl` or `png`: `pq_rec2020`, `hlg_rec2020`, `pq_p3` or `hlg_p3`. HDR files have at least 10 bits, or 16 for PNG. |
+| `--pq-peak NITS` | The brightest highlight of a PQ color space, from 203 to 10000 nits. The default is 1000. |
 | `--long-edge N` | Make the long edge N pixels. |
 | `--conflict MODE` | When a file exists: `unique` (default) adds a number, `overwrite` replaces it, `skip` leaves it. |
 | `--recursive` | Include the photos in subfolders. |

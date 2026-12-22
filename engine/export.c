@@ -126,6 +126,10 @@ static const struct { const char *name; dt_colorspaces_color_profile_type_t type
   { "adobergb", DT_COLORSPACE_ADOBERGB },
   { "displayp3", DT_COLORSPACE_DISPLAY_P3 },
   { "prophoto", DT_COLORSPACE_PROPHOTO_RGB },
+  { "pq_rec2020", DT_COLORSPACE_PQ_REC2020 },
+  { "hlg_rec2020", DT_COLORSPACE_HLG_REC2020 },
+  { "pq_p3", DT_COLORSPACE_PQ_P3 },
+  { "hlg_p3", DT_COLORSPACE_HLG_P3 },
 };
 
 // a frame for an export, as LRMogrify draws one: `borders` are darktable's
@@ -1333,6 +1337,23 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   for(size_t k = 0; k < G_N_ELEMENTS(_spaces); k++)
     if(!g_strcmp0(space, _spaces[k].name)) icc = _spaces[k].type;
 
+  // HDR: the AI upscaler renders SDR light, so the pipe would tone map for
+  // SDR and the file only carry it in a PQ or HLG container
+  const gboolean hdr = dt_colorspaces_hdr_transfer(icc) != DT_HDR_NONE;
+  if(hdr && (upscale > 1 || dng || positive || transient))
+  {
+    *err = g_strdup("an HDR color space cannot be used for this export");
+    if(framed) _frame_done(frame_id, frame_svg);
+    fmt->free_params(fmt, fdata);
+    return FALSE;
+  }
+  // the PQ peak this export's tone mappers and colorout map white to. per
+  // thread (iop_profile.c), so a concurrent export keeps its own; 0 is
+  // darktable's export setting, 1000 nits by default
+  const int pq_peak = (int)CLAMP(json_object_get_int_member_with_default(req, "pq_peak", 0), 0, 10000);
+  dt_ioppr_set_thread_pq_peak_nits(pq_peak && pq_peak < DT_HDR_REFERENCE_WHITE_NITS
+                                   ? (int)DT_HDR_REFERENCE_WHITE_NITS : pq_peak);
+
   dt_imageio_module_format_t proxy = *fmt;
   _flags_of = fmt;
   proxy.flags = _no_tmpfile_flags;
@@ -1464,6 +1485,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
       !transient /*copy_metadata*/, FALSE /*export_masks*/,
       render_icc, NULL, DT_INTENT_PERCEPTUAL, NULL, NULL, 1, 1, &metadata,
       transient && json_object_get_boolean_member_with_default(req, "analysis_original", FALSE) ? 0 : -1);
+  dt_ioppr_set_thread_pq_peak_nits(0);
   for(GList *t = added; t; t = g_list_next(t))
     dt_tag_detach(GPOINTER_TO_UINT(t->data), imgid, FALSE, FALSE);
   g_list_free(added);

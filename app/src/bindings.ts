@@ -1297,6 +1297,7 @@ export type ExportOptions = {
 	quality?: number | null,
 	bpp?: number | null,
 	colorSpace: string,
+	pqPeak?: number | null,
 	longEdge?: number | null,
 	conflict: string,
 	immichAlbum?: string | null,

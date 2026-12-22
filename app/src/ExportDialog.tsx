@@ -27,7 +27,8 @@ import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, t
 import { runExport } from "./background";
 import { engineText } from "./engineState";
 import {
-  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
+  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, colorOptionsFor,
+  canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
   movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
 import { commands, type Album, type ExportReply, type Value } from "./commands";
@@ -145,7 +146,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   // saved format it cannot write shows as JPEG, and the saved settings keep
   // it until the user changes something
   const support = useExportFormats();
-  const s = useMemo(() => withSupport(saved, support), [saved, support]);
+  // an upscale this engine cannot run is not one: it would hide HDR
+  const s = useMemo(() => withSupport(canUpscale ? saved : { ...saved, upscale: 0 as const }, support),
+                    [saved, support, canUpscale]);
   // the export runs in the background once the dialog has asked what it
   // needs (exports.ts); until then, it is preparing
   const [preparing, setPreparing] = useState(false);
@@ -642,7 +645,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
           subfolder: null,
           format: s.format,
           ...exportOptionsFor(s, support),
-          colorSpace: s.colorSpace,
+          ...colorOptionsFor(s, support),
           longEdge,
           upscale: upscale || null,
           aiProvider: upscale ? loadAccel().provider : null,
@@ -675,7 +678,10 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
   const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", avif: "AVIF", heif: "HEIF", exr: "OpenEXR", dng: "DNG" };
-  const spaceNames = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3", prophoto: "ProPhoto RGB" };
+  const spaceNames: Record<ColorSpace, string> = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3",
+    prophoto: "ProPhoto RGB", pq_rec2020: "Rec. 2020", hlg_rec2020: "Rec. 2020", pq_p3: "Display P3", hlg_p3: "Display P3" };
+  const hdr = isHdr(s.colorSpace);
+  const hdrNames: Record<HdrMode, string> = { off: t("dialogs.export.hdrOff"), pq: "PQ", hlg: "HLG" };
 
   // the landing line: before the row now at the slot, or after the last row
   const others = drag ? presets.filter((q) => q.id !== drag.id) : [];
@@ -962,9 +968,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                     size="small"
                     label={t("dialogs.export.bitDepth")}
                     data={{ "data-export-field": "bpp" }}
-                    value={depthOf(s.format, s.bpp, support)}
+                    value={depthOf(s.format, s.bpp, support, hdr)}
                     onChange={(v) => set("bpp", v)}
-                    options={bitDepths(s.format, support).map((b) => ({
+                    options={bitDepths(s.format, support, hdr).map((b) => ({
                       value: b,
                       label: t("dialogs.export.bitDepthValue", { count: b }),
                     }))}
@@ -1025,6 +1031,19 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   {t("dialogs.export.upscaleHint", { output: upscale === 2 ? 80 : 320, minutes: upscale === 2 ? 3 : 4 })}
                 </div>
               )}
+              {canHdr(s.format, support, upscale) && (
+                <div className="row">
+                  <span className="k">{t("dialogs.export.hdr")}</span>
+                  <SegmentedControl
+                    size="small"
+                    label={t("dialogs.export.hdr")}
+                    data={{ "data-export-field": "hdr" }}
+                    value={hdrMode(s.colorSpace)}
+                    onChange={(v) => set("colorSpace", withHdrMode(s.colorSpace, v))}
+                    options={(["off", "pq", "hlg"] as HdrMode[]).map((value) => ({ value, label: hdrNames[value] }))}
+                  />
+                </div>
+              )}
               {s.format !== "dng" && (
                 <div className="row">
                   <span className="k">{t("dialogs.export.colorSpace")}</span>
@@ -1035,13 +1054,21 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                     data={{ "data-export-field": "colorSpace" }}
                     value={s.colorSpace}
                     onChange={(v) => set("colorSpace", v)}
-                    options={(Object.entries(spaceNames) as [Settings["colorSpace"], string][]).map(([value, label]) => ({
-                      value,
-                      label,
-                    }))}
+                    options={colorSpaces(s.format, support, upscale)
+                      .filter((cs) => hdrMode(cs) === hdrMode(s.colorSpace))
+                      .map((value) => ({ value, label: spaceNames[value] }))}
                   />
                 </div>
               )}
+              {hdrMode(s.colorSpace) === "pq" && (
+                <div className="row">
+                  <span className="k">{t("dialogs.export.pqPeak")}</span>
+                  <NumberField className="field num-field" integer min={PQ_PEAK_MIN} max={PQ_PEAK_MAX} value={s.pqPeak}
+                               data-export-field="pqPeak" onChange={(v) => set("pqPeak", clampPeak(v))} />
+                  {t("dialogs.export.nits")}
+                </div>
+              )}
+              {hdr && <div className="hint">{t("dialogs.export.hdrHint")}</div>}
             </Section>
 
             <Section id="frame" title={t("dialogs.export.frameCaptions")} open={openSections.frame} onToggle={(alt) => toggle("frame", alt)}

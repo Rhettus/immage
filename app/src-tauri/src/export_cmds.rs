@@ -762,6 +762,7 @@ pub(crate) async fn export_images(
                 });
                 if let Some(q) = options.quality { req["quality"] = json!(q); }
                 if let Some(b) = options.bpp { req["bpp"] = json!(b); }
+                if let Some(p) = options.pq_peak { req["pq_peak"] = json!(p); }
                 if let Some(l) = options.long_edge { req["long_edge"] = json!(l); }
                 if let Some(f) = &item.frame { req["frame"] = f.clone(); }
                 for (key, v) in [("location", options.location), ("camera", options.camera), ("serials", options.serials),

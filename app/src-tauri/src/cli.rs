@@ -42,7 +42,9 @@ process options:
   --format F        jpeg (default), tiff, png, webp, jxl, avif, heif, exr, dng
   --quality N       1 to 100, default 90
   --bpp N           bits per channel, as the export dialog offers
-  --color-space S   srgb (default), adobergb, displayp3, prophoto
+  --color-space S   srgb (default), adobergb, displayp3, prophoto; HDR in AVIF,
+                    HEIF, JPEG XL or PNG: pq_rec2020, hlg_rec2020, pq_p3, hlg_p3
+  --pq-peak NITS    brightest highlight of a PQ color space, 203 to 10000 (1000)
   --long-edge N     the long edge in pixels
   --conflict M      unique (default), overwrite or skip an existing file
   --recursive       include subfolders

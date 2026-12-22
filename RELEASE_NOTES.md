@@ -32,6 +32,11 @@ Improvements
   ask to save the edit. You can also save, inspect, and restore Immage backups.
   See the new
   [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
+- **HDR export:** Save AVIF, HEIF, JPEG XL, and PNG files with brighter
+  highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export
+  dialog, choose **Rec. 2020** or **Display P3**, and set the **Peak
+  brightness** for PQ. The command line takes the same choices with
+  `--color-space` and `--pq-peak`.
 - **AI models in one folder:** All downloaded AI models are now kept in
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads

@@ -58,6 +58,9 @@ pub struct ExportOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bpp: Option<i64>,
     pub color_space: String,
+    // the brightest highlight of a PQ (HDR) color space, in nits
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_peak: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_edge: Option<i64>,
     // "unique" adds -1, -2...; "overwrite"; "skip"
