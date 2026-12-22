@@ -62,3 +62,46 @@ export function jpegCrop(rawW: number, rawH: number, jpegW: number, jpegH: numbe
   const g = gcd(long, short);
   return { l: (1 - sw) / 2, t: (1 - sh) / 2, r: (1 + sw) / 2, b: (1 + sh) / 2, rd: long / g, rn: short / g };
 }
+
+// EV a new raw's exposure gets on an instance of its own (manifest.ts,
+// exp_comp), so Exposure still starts at 0; off unless set. the amount is
+// kept apart from the switch, so switching it off and on keeps it
+const EXP_COMP_KEY = "immage.exposureCompNew";
+const EXP_COMP_EV_KEY = "immage.exposureCompNewEv";
+export const EXP_COMP_LIMIT = 3;
+export function loadExposureCompEv(): number {
+  try {
+    const v = Number(settings.get(EXP_COMP_EV_KEY) ?? 1);
+    return Number.isFinite(v) ? Math.max(-EXP_COMP_LIMIT, Math.min(EXP_COMP_LIMIT, v)) : 1;
+  } catch { return 1; }
+}
+export function loadExposureCompOn(): boolean {
+  try { return settings.get(EXP_COMP_KEY) === "1"; } catch { return false; }
+}
+// the EV a new raw gets, 0 when off
+export function loadExposureCompNew(): number {
+  return loadExposureCompOn() ? loadExposureCompEv() : 0;
+}
+export function storeExposureComp(on: boolean, ev: number) {
+  try {
+    settings.set(EXP_COMP_KEY, on ? "1" : "0");
+    settings.set(EXP_COMP_EV_KEY, String(ev));
+  } catch { /* not kept */ }
+}
+
+// Basic's Auto on a new raw, as Lightroom's "apply auto tone"; off unless set
+const AUTO_TONE_KEY = "immage.autoToneNew";
+export function loadAutoToneNew(): boolean {
+  try { return settings.get(AUTO_TONE_KEY) === "1"; } catch { return false; }
+}
+// the new-photos preset on JPEGs and other non-raw photos too; off by default
+const PRESET_NON_RAW_KEY = "immage.newPhotosNonRaw";
+export function loadNewPhotosNonRaw(): boolean {
+  try { return settings.get(PRESET_NON_RAW_KEY) === "1"; } catch { return false; }
+}
+export function storeNewPhotosNonRaw(on: boolean) {
+  try { settings.set(PRESET_NON_RAW_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
+export function storeAutoToneNew(on: boolean) {
+  try { settings.set(AUTO_TONE_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}

@@ -9,6 +9,33 @@ Improvements
 
 - **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
   Download `macOS-x64.dmg`; later updates install from inside Immage.
+- **Raw Overexposed indicator:** Highlight clipped raw sensor channels
+  directly on RAW photos using the toolbar button, **View › Raw Overexposed**,
+  or **Shift+O**. Right-click the toolbar button to switch between **CFA
+  color**, **Solid color** (Red, Green, Blue, Black), and **False color**
+  modes and adjust the clipping **Threshold**.
+- **External raster masks:** Import PNG or PFM mask files directly into the
+  photo's `.dtdata` sidecar from the **External raster masks** card in
+  **Advanced mode › Technical**, choose which RGB channels to read, and clear
+  the imported mask when needed.
+- **Liquify:** Warp and reshape areas of a photo directly on the canvas in
+  **Advanced mode › Effects** using **Point**, **Line**, and **Curve** warps,
+  with **Linear**, **Grow**, and **Shrink** modes, adjustable radius, strength,
+  and hardness rings, Bezier handle editing, scroll-wheel adjustments, and full
+  undo/redo support.
+- **Command line:** Export photos from a script with your editing presets,
+  export presets and looks, without opening a window. Unedited photos get your new-photo settings,
+  as in the app, and your photos and their edits stay as they are unless you
+  ask to save the edit. You can also save, inspect, and restore Immage backups.
+  See the new
+  [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
+
+Bug fixes
+
+- **Find:** The **Smart** and **Filename** buttons no longer overlap
+  **Search in** in French and other languages with longer words, and
+  the sample text in the search box is now marked as an example. Reported by
+  @cjoliprsf (#157).
 
 ## 0.52.0
 

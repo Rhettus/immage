@@ -30,7 +30,7 @@ For sidecar compatibility and the tool-to-module mapping, see
 | **Immich integration** | ✅ | ❌ | Browse Immich libraries/albums and export directly to albums. |
 | **Auto advance & pair format** | ✅ | ❌ | Advance after rating/flagging; choose RAW or JPEG first for pairs. |
 | **Pipeline & module order** | ✅ | ✅ | Shown by default in darktable; available in **Advanced mode** in Immage. |
-| **Raster masks** | ✅ | ✅ | Immage preserves and displays darktable raster masks, but does not copy them in presets/sync. |
+| **Raster masks** | ✅ | ✅ | Immage imports PNG/PFM raster masks in **Advanced mode**, preserves and displays darktable raster masks, and excludes them from presets/sync. |
 | **Snapshots** | ❌ | ✅ | Save and compare named snapshots of an edit. |
 | **Lua scripting** | ❌ | ✅ | User scripts, custom workflows, and community plugins. |
 | **Map & slideshow views** | ❌ | ✅ | Built-in map and slideshow views. |

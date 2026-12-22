@@ -3,7 +3,7 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
-use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
+use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, LiquifyNode, LiquifyState, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, RasterfileInfo, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
 use crate::typed_export::LookInfo;
 use tauri::{ipc::Response, AppHandle, State};
 use crate::AppState;
@@ -90,6 +90,70 @@ pub(crate) async fn lut_folder(state: State<'_, AppState>, folder: String) -> Re
 pub(crate) async fn watermarks(state: State<'_, AppState>) -> Result<Watermarks, String> {
     let reply = state.request("watermarks", json!({ "cmd": "watermarks" }))?;
     serde_json::from_value(reply).map_err(|e| format!("watermarks: unexpected reply: {e}"))
+}
+
+// External raster masks (`rasterfile`): status of the instance's imported
+// sidecar mask or legacy folder file
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_info(state: State<'_, AppState>, priority: i64) -> Result<RasterfileInfo, String> {
+    let reply = state.request("rasterfile_info", json!({ "cmd": "rasterfile_info", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("rasterfile_info: unexpected reply: {e}"))
+}
+
+// Pick a PNG or PFM file in a blocking native dialog, verify its drive answers,
+// and import it into the open photo's .dtdata sidecar for this rasterfile
+// instance (returns None if cancelled)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_import(app: AppHandle, state: State<'_, AppState>, priority: i64)
+    -> Result<Option<RasterfileInfo>, String> {
+    let picked = pick_files(&app, "Select raster mask file", &["png", "pfm", "PNG", "PFM"], false).await?;
+    let Some(path) = picked.into_iter().next() else {
+        return Ok(None);
+    };
+    let check = path.clone();
+    let answering = tauri::async_runtime::spawn_blocking(move || crate::volumes::answering(&check))
+        .await
+        .map_err(|e| e.to_string())?;
+    if !answering {
+        return Err(format!("the folder for {} is not answering", path.display()));
+    }
+    let reply = state.request("rasterfile_import", json!({
+        "cmd": "rasterfile_import",
+        "priority": priority,
+        "path": path.to_string_lossy(),
+    }))?;
+    serde_json::from_value(reply).map(Some).map_err(|e| format!("rasterfile_import: unexpected reply: {e}"))
+}
+
+// Clear the raster mask reference from this rasterfile instance
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rasterfile_clear(state: State<'_, AppState>, priority: i64) -> Result<RasterfileInfo, String> {
+    let reply = state.request("rasterfile_clear", json!({ "cmd": "rasterfile_clear", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("rasterfile_clear: unexpected reply: {e}"))
+}
+
+// Read the liquify module's paths and warps in shown-image [0..1] coordinates
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn liquify_get(state: State<'_, AppState>, priority: i32) -> Result<LiquifyState, String> {
+    let reply = state.request("liquify_get", json!({ "cmd": "liquify_get", "priority": priority }))?;
+    serde_json::from_value(reply).map_err(|e| format!("liquify_get: unexpected reply: {e}"))
+}
+
+// Replace the liquify module's paths and warps (from shown-image [0..1] coordinates)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn liquify_set(state: State<'_, AppState>, priority: i32, paths: Vec<Vec<LiquifyNode>>,
+                                enabled: Option<bool>) -> Result<LiquifyState, String> {
+    let mut req = json!({ "cmd": "liquify_set", "priority": priority, "paths": paths });
+    if let Some(e) = enabled {
+        req["enabled"] = json!(e);
+    }
+    let reply = state.request("liquify_set", req)?;
+    serde_json::from_value(reply).map_err(|e| format!("liquify_set: unexpected reply: {e}"))
 }
 
 // the Lensfun lenses Lens Corrections can use for the open photo, and the
@@ -429,8 +493,12 @@ pub(crate) async fn mask_rename(state: State<'_, AppState>, name: String, to: St
 // the darktable styles shipped as looks: "<pack> - <group>_<name>.dtstyle",
 // then the user's own, by the name the engine shows them under
 fn list_looks(state: &AppState) -> Result<Vec<LookInfo>, String> {
+    looks_in(&state.looks_dir, &state.user_looks_dir)
+}
+
+pub(crate) fn looks_in(shipped: &Path, user: &Path) -> Result<Vec<LookInfo>, String> {
     let mut looks = Vec::new();
-    let packs = std::fs::read_dir(&state.looks_dir).map_err(|e| format!("looks: {e}"))?;
+    let packs = std::fs::read_dir(shipped).map_err(|e| format!("looks: {e}"))?;
     for pack in packs.flatten() {
         let Ok(files) = std::fs::read_dir(pack.path()) else { continue };
         for file in files.flatten() {
@@ -445,7 +513,7 @@ fn list_looks(state: &AppState) -> Result<Vec<LookInfo>, String> {
         }
     }
     looks.sort_by_key(|l| (l.group.clone(), l.name.clone()));
-    let Ok(files) = std::fs::read_dir(&state.user_looks_dir) else { return Ok(looks) };
+    let Ok(files) = std::fs::read_dir(user) else { return Ok(looks) };
     for file in files.flatten() {
         let path = file.path();
         if path.extension().and_then(|e| e.to_str()) != Some("dtstyle") {

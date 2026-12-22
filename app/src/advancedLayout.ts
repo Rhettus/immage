@@ -136,6 +136,10 @@ export type ModuleLayout = {
   // color mapping's source and target cluster previews and acquire buttons
   // (ModuleClusters), over the engine's fields cm_source and cm_target
   clusters?: true;
+  // External raster masks' PNG/PFM sidecar import and clear UI (ModuleRasterFile)
+  raster?: true;
+  // Liquify interactive path/warp controls (LiquifyControls + LiquifyOverlay)
+  liquify?: true;
   // the wavelet curve editor (ModuleBands) over x[c][k] and y[c][k] for
   // `channels` channels of `count` bands, drawn before the field `before`.
   // `tabs` lists the channels to edit now, `show` whether the editor is on at all
@@ -1449,6 +1453,12 @@ export const LAYOUTS: ModuleLayout[] = [
     ],
   },
   {
+    // liquify.c gui_init: interactive on-canvas points, lines, and curves
+    // without introspected scalar params (`liquify_get`/`liquify_set`).
+    // Placed in Effects alongside darktable's IOP_GROUP_EFFECTS.
+    op: "liquify", group: "effects", title: "Liquify", fields: [], liquify: true,
+  },
+  {
     // dither.c gui_init and gui_changed: damping is added first, then the method combobox;
     // damping is only visible for the random method (value 0)
     // omitted: palette, random.radius, random.range[4] (their widgets are under #if 0)
@@ -1555,6 +1565,14 @@ export const LAYOUTS: ModuleLayout[] = [
       const lo = p.shadows_range * (1 + ratio), hi = (p.dynamic_range + p.shadows_range) * (1 + ratio);
       return { dynamic_range: hi - lo, shadows_range: lo };
     },
+  },
+  {
+    // rasterfile.c gui_init: mode combobox, import file button, status label
+    // for the .dtdata sidecar entry or legacy folder file, and clear action
+    // (ModuleRasterFile)
+    op: "rasterfile", group: "technical", title: "External raster masks",
+    fields: [{ path: "mode", label: "Mode" }],
+    raster: true,
   },
 ];
 

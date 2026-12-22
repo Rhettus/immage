@@ -328,10 +328,30 @@ const COMMANDS = {
   pano_can_merge: async () => (await request({ cmd: "version" })).pano ?? false,
   meta_set: ({ imgid, fields }) => request({ cmd: "meta_set", imgid, ...fields }),
   // the Print panel, as main.rs sends it (engine/print.c)
+  rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
+  rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),
+  rasterfile_clear: ({ priority }) => request({ cmd: "rasterfile_clear", priority }),
+  liquify_get: ({ priority }) => request({ cmd: "liquify_get", priority }),
+  liquify_set: ({ priority, paths, enabled }) => request({
+    cmd: "liquify_set",
+    priority,
+    paths,
+    ...(enabled !== null && enabled !== undefined ? { enabled } : {}),
+  }),
   print_profiles: async () => (await request({ cmd: "print_profiles" })).profiles,
   print_profile_add: async ({ path }) => { const { ok, ms, ...r } = await request({ cmd: "print_profile_add", path }); return r; },
   softproof: async ({ mode, profile, intent }) =>
     (await request({ cmd: "softproof", mode, profile: profile ?? "", intent: intent ?? 0 })).changed,
+  rawoverexposed: async ({ enabled, mode, colorscheme, threshold }) => {
+    const { ok, ms, ...r } = await request({
+      cmd: "rawoverexposed",
+      ...(enabled !== null && enabled !== undefined ? { enabled } : {}),
+      ...(mode !== null && mode !== undefined ? { mode } : {}),
+      ...(colorscheme !== null && colorscheme !== undefined ? { colorscheme } : {}),
+      ...(threshold !== null && threshold !== undefined ? { threshold } : {}),
+    });
+    return r;
+  },
   printers: async () => { const { ok, ms, ...r } = await request({ cmd: "printers" }); return r; },
   printer_info: async ({ name }) => { const { ok, ms, ...r } = await request({ cmd: "printer", name }); return r; },
   print_photo: async ({ imgid, request: req, pdfName }) => {

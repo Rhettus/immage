@@ -38,6 +38,8 @@
 #include "common/file_location.h"
 #include "common/grealpath.h"
 #include "common/overlay.h"
+#include "common/pfm.h"
+#include "imageio/imageio_png.h"
 #include <dirent.h>
 
 #define LUT_DEF_PATH "plugins/darkroom/lut3d/def_path"
@@ -422,6 +424,312 @@ void files_overlay_sync(const dt_imgid_t imgid)
     if(other && dt_is_valid_imgid(*other)) dt_overlay_record(imgid, *other);
   }
   sqlite3_finalize(stmt);
+}
+
+// ------------------------------------------------ external raster masks (rasterfile.c)
+// Immage runs with write_sidecar_files="never" (main.c), so dt_dtdata_enabled()
+// is FALSE and dt_dtdata_write_gray() refuses. Resolve the sidecar path and
+// write via dt_dtdata_file_write_gray() under session_dtdata_lock (matching
+// ai.c:_pixels_json).
+
+#define _RASTERFILE_MAXFILE 2048
+#define _RASTERFILE_MAX_PIXELS ((size_t)256 << 20)
+
+typedef enum _rasterfile_mode_t
+{
+  _RASTERFILE_MODE_RED = 1,
+  _RASTERFILE_MODE_GREEN = 2,
+  _RASTERFILE_MODE_BLUE = 4,
+  _RASTERFILE_MODE_ALL = 7,
+} _rasterfile_mode_t;
+
+typedef struct _rasterfile_params_t
+{
+  _rasterfile_mode_t mode;
+  char path[_RASTERFILE_MAXFILE];
+  char file[_RASTERFILE_MAXFILE];
+  char entry[DT_DTDATA_ENTRY_LEN];
+  int entry_kind;
+  int entry_origin;
+  int entry_width;
+  int entry_height;
+  int entry_bpc;
+  char entry_producer[DT_DTDATA_PRODUCER_LEN];
+} _rasterfile_params_t;
+
+static dt_iop_module_t *_rasterfile_mod(const int priority, char **err)
+{
+  dt_iop_module_t *mod = session_module_at("rasterfile", priority, err);
+  if(!mod) return NULL;
+  if(!mod->params || mod->params_size != sizeof(_rasterfile_params_t))
+  {
+    *err = g_strdup("unexpected rasterfile parameter layout");
+    return NULL;
+  }
+  return mod;
+}
+
+static void _rasterfile_info_json(const dt_iop_module_t *mod, JsonBuilder *b)
+{
+  const _rasterfile_params_t *p = (const _rasterfile_params_t *)mod->params;
+  gchar *entry = g_strndup(p->entry, strnlen(p->entry, sizeof(p->entry)));
+  gchar *path = g_strndup(p->path, strnlen(p->path, sizeof(p->path)));
+  gchar *file = g_strndup(p->file, strnlen(p->file, sizeof(p->file)));
+  gchar *producer = g_strndup(p->entry_producer, strnlen(p->entry_producer, sizeof(p->entry_producer)));
+  const gboolean has_entry = entry[0] != '\0';
+  const gboolean has_folder = !has_entry && path[0] != '\0' && file[0] != '\0';
+  const gboolean has_source = has_entry || has_folder;
+  const char *kind = has_entry ? "entry" : has_folder ? "folder" : "none";
+  gboolean present = FALSE;
+  if(has_entry)
+  {
+    char image_path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(_s.imgid, image_path, sizeof(image_path), &from_cache);
+    if(image_path[0] && !drives_path_held(image_path))
+    {
+      char sidecar[PATH_MAX] = { 0 };
+      dt_dtdata_path(_s.imgid, sidecar, sizeof(sidecar));
+      if(sidecar[0] && !drives_path_held(sidecar))
+      {
+        GList *entries = dt_dtdata_file_list_entries(sidecar);
+        present = g_list_find_custom(entries, entry, (GCompareFunc)g_strcmp0) != NULL;
+        g_list_free_full(entries, g_free);
+      }
+    }
+  }
+  engine_add_bool(b, "has_source", has_source);
+  engine_add_string(b, "kind", kind);
+  engine_add_string(b, "entry", has_entry ? entry : "");
+  engine_add_int(b, "width", has_entry ? p->entry_width : 0);
+  engine_add_int(b, "height", has_entry ? p->entry_height : 0);
+  engine_add_int(b, "bpc", has_entry ? p->entry_bpc : 0);
+  engine_add_string(b, "producer", has_entry ? producer : "");
+  engine_add_bool(b, "present", present);
+  engine_add_string(b, "folder_file", has_folder ? file : "");
+  g_free(entry);
+  g_free(path);
+  g_free(file);
+  g_free(producer);
+}
+
+static float *_read_rasterfile_plane(const char *filename, const _rasterfile_mode_t mode,
+                                     int *swidth, int *sheight, int *sbpc, char **err)
+{
+  *swidth = 0;
+  *sheight = 0;
+  *sbpc = 8;
+  if(!filename || !filename[0])
+  {
+    *err = g_strdup("no raster mask file given");
+    return NULL;
+  }
+
+  const char *extension = g_strrstr(filename, ".");
+  const gboolean is_png = extension && !g_ascii_strcasecmp(extension, ".png");
+  if(is_png)
+  {
+    dt_imageio_png_t png;
+    if(!dt_imageio_png_read_header(filename, &png))
+    {
+      *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+      return NULL;
+    }
+    const size_t rowbytes = png_get_rowbytes(png.png_ptr, png.info_ptr);
+    const size_t expected_row = (size_t)png.width * (png.bit_depth < 16 ? 3 : 6);
+    if(png.width <= 0 || png.height <= 0
+       || (size_t)png.width * (size_t)png.height > _RASTERFILE_MAX_PIXELS
+       || rowbytes < expected_row)
+    {
+      fclose(png.f);
+      png_destroy_read_struct(&png.png_ptr, &png.info_ptr, NULL);
+      *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+      return NULL;
+    }
+    uint8_t *buf = dt_alloc_aligned((size_t)png.height * rowbytes);
+    if(!buf)
+    {
+      fclose(png.f);
+      png_destroy_read_struct(&png.png_ptr, &png.info_ptr, NULL);
+      *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+      return NULL;
+    }
+    if(!dt_imageio_png_read_image(&png, buf))
+    {
+      dt_free_align(buf);
+      *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+      return NULL;
+    }
+    const int width = png.width;
+    const int height = png.height;
+    float *mask = dt_iop_image_alloc(width, height, 1);
+    if(!mask)
+    {
+      dt_free_align(buf);
+      *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+      return NULL;
+    }
+    if(png.bit_depth < 16)
+    {
+      const float normalizer = 1.0f / 255.0f;
+      DT_OMP_FOR()
+      for(size_t k = 0; k < (size_t)width * height; k++)
+      {
+        const size_t base = 3 * k;
+        float val = 0.0f;
+        if(mode & _RASTERFILE_MODE_RED) val = MAX(val, buf[base] * normalizer);
+        if(mode & _RASTERFILE_MODE_GREEN) val = MAX(val, buf[base + 1] * normalizer);
+        if(mode & _RASTERFILE_MODE_BLUE) val = MAX(val, buf[base + 2] * normalizer);
+        mask[k] = CLIP(val);
+      }
+    }
+    else
+    {
+      const float normalizer = 1.0f / 65535.0f;
+      DT_OMP_FOR()
+      for(size_t k = 0; k < (size_t)width * height; k++)
+      {
+        const size_t base = 6 * k;
+        const float red = (buf[base] * 256.0f + buf[base + 1]) * normalizer;
+        const float green = (buf[base + 2] * 256.0f + buf[base + 3]) * normalizer;
+        const float blue = (buf[base + 4] * 256.0f + buf[base + 5]) * normalizer;
+        float val = 0.0f;
+        if(mode & _RASTERFILE_MODE_RED) val = MAX(val, red);
+        if(mode & _RASTERFILE_MODE_GREEN) val = MAX(val, green);
+        if(mode & _RASTERFILE_MODE_BLUE) val = MAX(val, blue);
+        mask[k] = CLIP(val);
+      }
+    }
+    dt_free_align(buf);
+    *swidth = width;
+    *sheight = height;
+    *sbpc = png.bit_depth == 16 ? 16 : 8;
+    return mask;
+  }
+
+  int width = 0, height = 0, channels = 0, error = 0;
+  float *image = dt_read_pfm(filename, &error, &width, &height, &channels, 3);
+  if(!image || error || width <= 0 || height <= 0
+     || (size_t)width * (size_t)height > _RASTERFILE_MAX_PIXELS)
+  {
+    dt_free_align(image);
+    *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+    return NULL;
+  }
+  float *mask = dt_iop_image_alloc(width, height, 1);
+  if(!mask)
+  {
+    dt_free_align(image);
+    *err = g_strdup_printf("can't read raster mask file '%s'", filename);
+    return NULL;
+  }
+  DT_OMP_FOR()
+  for(size_t k = 0; k < (size_t)width * height; k++)
+  {
+    float val = 0.0f;
+    if(mode & _RASTERFILE_MODE_RED) val = MAX(val, image[k * 3]);
+    if(mode & _RASTERFILE_MODE_GREEN) val = MAX(val, image[k * 3 + 1]);
+    if(mode & _RASTERFILE_MODE_BLUE) val = MAX(val, image[k * 3 + 2]);
+    mask[k] = CLIP(val);
+  }
+  *swidth = width;
+  *sheight = height;
+  *sbpc = 16;
+  dt_free_align(image);
+  return mask;
+}
+
+gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *mod = _rasterfile_mod(priority, err);
+  if(!mod) return FALSE;
+  _rasterfile_info_json(mod, b);
+  return TRUE;
+}
+
+gboolean files_rasterfile_import(const int priority, const char *path, JsonBuilder *b, char **err)
+{
+  if(!path || !*path)
+  {
+    *err = g_strdup("no raster mask file given");
+    return FALSE;
+  }
+  dt_iop_module_t *mod = _rasterfile_mod(priority, err);
+  if(!mod) return FALSE;
+  if(drives_path_held(path))
+  {
+    *err = g_strdup("the raster mask file's drive is not answering");
+    return FALSE;
+  }
+  char image_path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(_s.imgid, image_path, sizeof(image_path), &from_cache);
+  if(image_path[0] && drives_path_held(image_path))
+  {
+    *err = g_strdup("the photo's drive is not answering");
+    return FALSE;
+  }
+  _rasterfile_params_t *p = (_rasterfile_params_t *)mod->params;
+  int width = 0, height = 0, bpc = 8;
+  float *mask = _read_rasterfile_plane(path, p->mode, &width, &height, &bpc, err);
+  if(!mask) return FALSE;
+  dt_dtdata_ref_t ref = { { 0 } };
+  char sidecar[PATH_MAX] = { 0 };
+  dt_dtdata_path(_s.imgid, sidecar, sizeof(sidecar));
+  if(!sidecar[0] || drives_path_held(sidecar))
+  {
+    dt_free_align(mask);
+    *err = g_strdup("cannot write the raster mask sidecar for this image");
+    return FALSE;
+  }
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  const gboolean ok = dt_dtdata_file_write_gray(sidecar, DT_DTDATA_KIND_MASK, DT_DTDATA_ORIGIN_AUTHORITATIVE,
+                                                 "rasterfile import", mask, width, height, bpc, &ref);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  dt_free_align(mask);
+  if(!ok)
+  {
+    *err = g_strdup("cannot write the raster mask sidecar for this image");
+    return FALSE;
+  }
+  memset(p->entry, 0, sizeof(p->entry));
+  g_strlcpy(p->entry, ref.entry, sizeof(p->entry));
+  p->entry_kind = ref.kind;
+  p->entry_origin = ref.origin;
+  p->entry_width = ref.width;
+  p->entry_height = ref.height;
+  p->entry_bpc = ref.bpc;
+  memset(p->entry_producer, 0, sizeof(p->entry_producer));
+  g_strlcpy(p->entry_producer, ref.producer, sizeof(p->entry_producer));
+  memset(p->path, 0, sizeof(p->path));
+  memset(p->file, 0, sizeof(p->file));
+  mod->enabled = TRUE;
+  dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
+  _s.dev.history_last_module = mod;
+  session_changed(DT_DEV_PIPE_TOP_CHANGED);
+  _rasterfile_info_json(mod, b);
+  return TRUE;
+}
+
+gboolean files_rasterfile_clear(const int priority, JsonBuilder *b, char **err)
+{
+  dt_iop_module_t *mod = _rasterfile_mod(priority, err);
+  if(!mod) return FALSE;
+  _rasterfile_params_t *p = (_rasterfile_params_t *)mod->params;
+  memset(p->path, 0, sizeof(p->path));
+  memset(p->file, 0, sizeof(p->file));
+  memset(p->entry, 0, sizeof(p->entry));
+  p->entry_kind = 0;
+  p->entry_origin = 0;
+  p->entry_width = 0;
+  p->entry_height = 0;
+  p->entry_bpc = 0;
+  memset(p->entry_producer, 0, sizeof(p->entry_producer));
+  dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
+  if(mod->enabled) _s.dev.history_last_module = mod;
+  session_changed(DT_DEV_PIPE_TOP_CHANGED);
+  _rasterfile_info_json(mod, b);
+  return TRUE;
 }
 
 // ------------------------------------- generative removal Apply (design rev 4)

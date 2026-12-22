@@ -132,3 +132,11 @@ export const LockIcon = () => icon(<><rect x="5" y="11" width="14" height="9" rx
 export const GripIcon = () => icon(<><circle cx="9" cy="6" r="1" fill="currentColor" /><circle cx="15" cy="6" r="1" fill="currentColor" />
   <circle cx="9" cy="12" r="1" fill="currentColor" /><circle cx="15" cy="12" r="1" fill="currentColor" />
   <circle cx="9" cy="18" r="1" fill="currentColor" /><circle cx="15" cy="18" r="1" fill="currentColor" /></>);
+// a 2x2 Bayer grid inside a frame, for the raw overexposed indicator
+export const RawOverexposedIcon = () => icon(<>
+  <rect x="4" y="4" width="8" height="8" fill="currentColor" stroke="none" opacity="0.45" />
+  <rect x="12" y="4" width="8" height="8" fill="currentColor" stroke="none" opacity="0.75" />
+  <rect x="4" y="12" width="8" height="8" fill="currentColor" stroke="none" opacity="0.75" />
+  <rect x="12" y="12" width="8" height="8" fill="currentColor" stroke="none" opacity="0.2" />
+  <rect x="4" y="4" width="16" height="16" rx="2.5" />
+</>);

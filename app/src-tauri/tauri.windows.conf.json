@@ -1,4 +1,7 @@
 {
+  "build": {
+    "features": ["console-cli"]
+  },
   "bundle": {
     "targets": ["nsis"],
     "windows": {

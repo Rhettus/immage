@@ -401,6 +401,12 @@ static gboolean _cmd_import(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_xmp_read(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return library_xmp_read(json_object_get_int_member_with_default(req, "imgid", NO_IMGID),
+                          json_object_get_string_member_with_default(req, "path", NULL), err);
+}
+
 static gboolean _cmd_analysis_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *dest = json_object_get_string_member_with_default(req, "out", NULL);
@@ -583,6 +589,63 @@ static gboolean _cmd_softproof(JsonObject *req, JsonBuilder *b, char **err)
   json_builder_set_member_name(b, "changed");
   json_builder_add_boolean_value(b, changed);
   return TRUE;
+}
+
+static gboolean _cmd_rawoverexposed(JsonObject *req, JsonBuilder *b, char **err)
+{
+  gboolean has_enabled = FALSE, enabled = FALSE;
+  gboolean has_mode = FALSE, has_colorscheme = FALSE, has_threshold = FALSE;
+  gint64 mode = 0, colorscheme = 0;
+  double threshold = 1.0;
+
+  if(json_object_has_member(req, "enabled") && !json_object_get_null_member(req, "enabled"))
+  {
+    JsonNode *n = json_object_get_member(req, "enabled");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_BOOLEAN)
+    {
+      *err = g_strdup("invalid rawoverexposed enabled");
+      return FALSE;
+    }
+    has_enabled = TRUE;
+    enabled = json_node_get_boolean(n);
+  }
+  if(json_object_has_member(req, "mode") && !json_object_get_null_member(req, "mode"))
+  {
+    JsonNode *n = json_object_get_member(req, "mode");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed mode");
+      return FALSE;
+    }
+    has_mode = TRUE;
+    mode = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "colorscheme") && !json_object_get_null_member(req, "colorscheme"))
+  {
+    JsonNode *n = json_object_get_member(req, "colorscheme");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed colorscheme");
+      return FALSE;
+    }
+    has_colorscheme = TRUE;
+    colorscheme = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "threshold") && !json_object_get_null_member(req, "threshold"))
+  {
+    JsonNode *n = json_object_get_member(req, "threshold");
+    const GType t = JSON_NODE_HOLDS_VALUE(n) ? json_node_get_value_type(n) : G_TYPE_INVALID;
+    if(t != G_TYPE_DOUBLE && t != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed threshold");
+      return FALSE;
+    }
+    has_threshold = TRUE;
+    threshold = json_node_get_double(n);
+  }
+
+  return session_rawoverexposed(has_enabled, enabled, has_mode, mode,
+                                has_colorscheme, colorscheme, has_threshold, threshold, b, err);
 }
 
 // the photos a background export (tagged `export`s of this `job`) is to
@@ -827,6 +890,32 @@ static gboolean _cmd_thumb_threads(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_watermarks(JsonObject *req, JsonBuilder *b, char **err)
 {
   return files_watermarks(b, err);
+}
+
+static gboolean _cmd_rasterfile_info(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_info((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_rasterfile_import(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_import((int)json_object_get_int_member_with_default(req, "priority", 0),
+                                 json_object_get_string_member_with_default(req, "path", NULL), b, err);
+}
+
+static gboolean _cmd_rasterfile_clear(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_clear((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_liquify_get(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return liquify_get((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_liquify_set(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return liquify_set(req, b, err);
 }
 
 static gboolean _cmd_lenses(JsonObject *req, JsonBuilder *b, char **err)
@@ -2096,6 +2185,7 @@ static const eng_cmd_t _commands[] =
   { "history", _cmd_history, 0 },
   { "folder", _cmd_folder, 0 },
   { "import", _cmd_import, 0 },
+  { "xmp_read", _cmd_xmp_read, 0 },
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
@@ -2115,6 +2205,7 @@ static const eng_cmd_t _commands[] =
   { "printers", _cmd_printers, 0 },
   { "printer", _cmd_printer, 0 },
   { "softproof", _cmd_softproof, 0 },
+  { "rawoverexposed", _cmd_rawoverexposed, 0 },
   { "export_hold", _cmd_export_hold, 0 },
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
@@ -2149,6 +2240,11 @@ static const eng_cmd_t _commands[] =
   { "lut_folder", _cmd_lut_folder, 0 },
   { "thumb_threads", _cmd_thumb_threads, 0 },
   { "watermarks", _cmd_watermarks, 0 },
+  { "rasterfile_info", _cmd_rasterfile_info, _CMD_NEEDS_OPEN },
+  { "rasterfile_import", _cmd_rasterfile_import, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "rasterfile_clear", _cmd_rasterfile_clear, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "liquify_get", _cmd_liquify_get, _CMD_NEEDS_OPEN },
+  { "liquify_set", _cmd_liquify_set, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "lenses", _cmd_lenses, _CMD_NEEDS_OPEN },
   { "module_state", _cmd_module_state, _CMD_NEEDS_OPEN },
   { "presets", _cmd_presets, 0 },
@@ -2236,7 +2332,13 @@ static gboolean _pipeless_serves(const eng_cmd_t *entry)
   // (Session.disableOtherToneMappers); close ends the last target's session
   static const char *const edits[] = { "set", "get", "save", "baseline_end", "look", "look_amount",
                                        "module_state", "close" };
-  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")) return FALSE;
+  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")
+     || !g_strcmp0(entry->name, "rawoverexposed")
+     || !g_strcmp0(entry->name, "rasterfile_info")
+     || !g_strcmp0(entry->name, "rasterfile_import")
+     || !g_strcmp0(entry->name, "rasterfile_clear")
+     || !g_strcmp0(entry->name, "liquify_get")
+     || !g_strcmp0(entry->name, "liquify_set")) return FALSE;
   if(!(entry->flags & _CMD_NEEDS_OPEN)) return TRUE;
   for(size_t k = 0; k < G_N_ELEMENTS(edits); k++)
     if(!g_strcmp0(entry->name, edits[k])) return TRUE;
@@ -2568,6 +2670,7 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
     if(!g_strcmp0(argv[i], "--models") && i + 1 < argc) ai_models_dir = argv[++i];

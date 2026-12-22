@@ -51,7 +51,7 @@ test('Find with Immich unavailable works without server calls and carries exact 
  const tree=FindPanel({state:{...NO_FIND,search:{...NO_FIND.search,source:'immich'}},onChange(){},images:[],immichAvailable:false,smart:true,count:0,busy:false,notes:[],
   onShow(){},onClose(){},anchor:()=>undefined,bounds:()=>({left:0,right:1200,top:0,bottom:700})});
  for(const effect of effects)effect();assert.deepEqual(calls.filter(k=>/^immich/.test(k)),[]);
- assert.ok(nodes(tree).some(n=>n.type==='input'&&String(n.props.className).includes('find-text')&&n.props.placeholder==='sunset on a beach'));
+ assert.ok(nodes(tree).some(n=>n.type==='input'&&String(n.props.className).includes('find-text')&&n.props.placeholder==='e.g. sunset on a beach'));
 });
 test('Find without the CLIP model or Immich offers file names only',()=>{
  const effects=[];globalThis.__searchUI={commands:new Proxy({}, {get:()=>()=>Promise.resolve([])}),effects};
@@ -66,7 +66,7 @@ test('Find without the CLIP model or Immich offers file names only',()=>{
  const filenameButton=all.find(n=>n.type==='button'&&n.props.className==='active'&&n.props['aria-checked']===true);
  assert.ok(filenameButton,'Filename shows as active');
  const box=all.find(n=>n.type==='input'&&String(n.props.className).includes('find-text'));
- assert.ok(box&&box.props.placeholder!=='sunset on a beach','the box says it searches file names');
+ assert.ok(box&&box.props.placeholder!=='e.g. sunset on a beach','the box says it searches file names');
 });
 test('local adapter carries filters, scope and cache identities',async()=>{
  const calls=[];globalThis.__searchUI={commands:{async localSearch(...args){calls.push(args);return{items:[{asset_id:'12',variant_id:'23',subject:'original',image:{imgid:42,path:'/photos/a.jpg'}},{asset_id:null,variant_id:null,subject:'original',image:{imgid:43,path:'/photos/b.jpg'}}],next:'more'};}}};

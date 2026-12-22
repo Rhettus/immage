@@ -554,7 +554,7 @@ pub(crate) async fn pano_can_merge(state: State<'_, AppState>) -> Result<bool, S
     Ok(reply["pano"].as_bool().unwrap_or(false))
 }
 
-fn extension(format: &str) -> &str {
+pub(crate) fn extension(format: &str) -> &str {
     match format {
         "jpeg" => "jpg",
         "tiff" => "tif",
@@ -620,7 +620,7 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
 }
 
 // a target's key among this export's, without case: macOS and Windows names ignore it
-fn target_key(p: &Path) -> String {
+pub(crate) fn target_key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
@@ -630,7 +630,7 @@ fn target_key(p: &Path) -> String {
 // name (a raw and its JPEG, a virtual copy) gets a number instead of
 // replacing the first or being dropped. `asked` is a choice the dialog asked
 // the user for that photo, which stands
-fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
+pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
                  taken: &std::collections::HashSet<String>) -> Option<PathBuf> {
     let first = dir.join(format!("{stem}.{ext}"));
     let repeat = !asked && taken.contains(&target_key(&first));

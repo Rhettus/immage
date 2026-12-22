@@ -158,6 +158,7 @@ identifiers.
 | [CandPane.tsx](../../src/CandPane.tsx) | The editor Compare's right-hand photo: loaded by `usePane`, placed every frame from the editor's zoom and centre plus the pane offset (compareAlign.ts), so it follows the left photo's zoom and pans with it; middle-drag pans it alone. |
 | [icons.tsx](../../src/icons.tsx) | `icon()` and every outline icon component (`FolderIcon`, `SlidersIcon`, `PanelIcon`, ...). |
 | [Toolbar.tsx](../../src/Toolbar.tsx) | The bar under the filmstrip (`Toolbar`), `ZoomBar`, `ResetAll` and the panel `Splitter`. |
+| [RawOverexposedButton.tsx](../../src/RawOverexposedButton.tsx) | Toolbar toggle and right-click `.tile-menu` popover for darktable's `rawoverexposed` indicator (mode, solid color, threshold), persisted in `immage.rawOverexposed`. |
 | [Filmstrip.tsx](../../src/Filmstrip.tsx) | The filmstrip and grid (`Filmstrip`, `FilmCell`, `KnownCell`, `GhostCell`), the thumbnail canvases (`ThumbCanvas`, `CellCanvas`), `ThumbProgress`, `InfoOverlay` and `pairedRaws`. The grid saves its vertical scroll position by view while sharing the scrolling element with the editor filmstrip. On return, it restores that position after the vertical window is ready. On a normal launch, it waits for the folder listing and restores the saved photo anchor and row offset for that folder and layout. It falls back to the saved pixel position if the photo is gone. Explicit thumbnail jumps take precedence. During launch, the temporary grid cannot replace the saved anchor while the folder or editor is restoring. App startup resumes the saved folder before restoring Find. It reapplies the preferred Find scope on first display only for a saved search grid or when no folder was saved. A fallback folder shown when the saved folder is unavailable does not replace the saved destination or anchor. |
 | [filmWindow.ts](../../src/filmWindow.ts) | Which of the filmstrip's and grid's cells are drawn: only those in view and a few lines either side, with spacers for the rest, and the scroll that reveals a cell (`filmWindow`, `revealAt`). The cells are all one size, so positions are arithmetic. |
 | [ActivityBar.tsx](../../src/ActivityBar.tsx) | The activity line's progress bar and a background job's row (`ActivityBar`, `JobActivity`). |
@@ -235,7 +236,7 @@ and one undo after Done.
 | [batchPaste.ts](../../src/batchPaste.ts) | Exact selection targets; shared single/batch clip application; sequential background Sessions, native snapshot commit and rollback. Editing recipes can apply simple values, one darktable preset per module and optional Lens metadata in the same transaction. Each target resolves module preset references against its own camera, module and version before applying. Grid transactions retain an undo token for one batch step. Lens metadata fills only empty usable names unless replacement is selected. |
 | [aiModel.ts](../../src/aiModel.ts) | `withModel(id, run)`: runs an AI command with its model installed, downloading it on first use (`ai_model_ensure`). A model whose unpack was cut short passes that check but never loads; the engine's "cannot load the '<id>' model" error then downloads it again once and the command runs again. Used by App.tsx (`runAi`, `runDenoise`) and batchPaste.ts. |
 | [fitPreview.ts](../../src/fitPreview.ts) | `settledFitView(viewport, profile, screenScale, settled)`: the size of the settled Fit frame. A settled frame outside the Performance profile is a 3072 pixel square (times the screen scale), which keeps fine detail before the viewer scales it down; the engine keeps the aspect ratio and never enlarges past native pixels. While not settled, or in Performance, it is the viewport at the screen's scale. Used by App.tsx (`viewAt`). |
-| [pasteDefaults.ts](../../src/pasteDefaults.ts) | New-photo defaults applied to a photo a batch or a paste opens (`PasteDefaults`: profile, exposure compensation, auto, lens method, preset). `filterValuesForPhoto` strips tone-mapper-only controls and AgX profiles when the target is a display-referred (LDR) photo and falls back from embedded lens data to Lensfun when there is none; `newPhotoPresetValues`, `newPhotoLensMethod`, `preparePastePhoto` apply them to a `Session`. Used by batchPaste.ts and App.tsx. |
+| [pasteDefaults.ts](../../src/pasteDefaults.ts) | New-photo defaults applied to a photo a batch or a paste opens (`PasteDefaults`: profile, exposure compensation, auto, lens method, preset; `newPhotoDefaults` builds them from Preferences for App.tsx and the command line). `filterValuesForPhoto` strips tone-mapper-only controls and AgX profiles when the target is a display-referred (LDR) photo and falls back from embedded lens data to Lensfun when there is none; `newPhotoPresetValues`, `newPhotoLensMethod`, `preparePastePhoto` apply them to a `Session`. Used by batchPaste.ts and App.tsx. |
 | [renderDimensions.ts](../../src/renderDimensions.ts) | `renderDimensions(width, height, max)` and `normalizeRenderArgs`: the `render` command takes positive integer pixels, so non-finite sizes become 1 and the rest are rounded and clamped to 1..max. Used by sharedFrames.ts and App.tsx. |
 | [uiUpdates.ts](../../src/uiUpdates.ts) | Keeps high-rate input separate from immediate control feedback. `FrameUpdates<T>` queues functional updates (`enqueue`) and publishes them once per animation frame; `Snapshot<T>` is a small external store (`get`, `subscribe`, `set`, ignoring an equal value) read with `useSyncExternalStore`. Used by App.tsx for histograms and progress, and by HistogramView.tsx, ActivityBar.tsx and PanelView.tsx. |
 
@@ -257,7 +258,7 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
-| [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay. |
+| [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
 | [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx) | The confirmation before applying or clearing a text or lens field across several selected photos (`BatchMetadataDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation` (`immage.skipBatchMetadataConfirmation`). Mounted by MetadataPanel.tsx from `pendingBatch`. |
@@ -308,7 +309,7 @@ and one undo after Done.
 | [EditingPresets.tsx](../../src/EditingPresets.tsx) | Compact left-card list in Edit and Library: a `PanelHead` with New preset and Manage as `PanelAction`s (disabled in the grid), an always-shown search, user, Immage and darktable groups under `GroupHeading`s (darktable folded; a search opens all), rows marked for a Lens name or metadata (`data-preset` holds the name for the GUI specs), then the chosen recipe's details, its Lens and metadata in a `meta-grid`, Amount in a fixed place (dimmed until that preset is applied) and the review dialog. App.tsx supplies adjustment presets and installed module-catalog entries, explicit local targets, and application. `batchPaste.ts` checks camera and format filters on each target and rolls back an incompatible batch. The dialog requests separate opt-in for a saved Lens name and for replacing an existing name. |
 | [presetMetadata.ts](../../src/presetMetadata.ts) | Optional per-field metadata recipe shared by the save dialog and batch apply. The engine captures before and after metadata in the existing paste transaction and restores the changed fields. |
 | [presetName.ts](../../src/presetName.ts) | `presetLabel(raw)`: a darktable preset's name as menus show it. The `_builtin_` prefix darktable keeps on shipped presets is dropped and `|` in a name (a submenu in darktable) is shown as "a › b". The raw name is what the engine applies. Used by PresetMenu.tsx and AdvancedPanel.tsx. |
-| [profileDefault.ts](../../src/profileDefault.ts) | The new-photo defaults in Preferences: the input profile for new raw photos (`loadNewPhotosProfile`, `storeNewPhotosProfile`, `immage.newPhotosProfile`, falling back to `AGX_PROFILE_DEFAULT`, refusing a value not in `PROFILE_OPTIONS`) and the lens correction method (`loadNewPhotosLensMethod`, `storeNewPhotosLensMethod`; `LENS_METHOD_LENSFUN` or `LENS_METHOD_EMBEDDED`), and the camera JPEG crop (`loadNewPhotosJpegCrop`, `storeNewPhotosJpegCrop`, `immage.newPhotosJpegCrop`, on unless `"0"`). `jpegCrop` is pure: from the raw's `p_width`/`p_height` (the open reply's `sensor_width`/`sensor_height`, after rawprepare's crop) and the paired JPEG's stored pixel size (`exif.file_width`/`file_height`, exiv2's, unoriented like the raw's), it returns a centered `crop_l..crop_b` in the shown orientation (transposed when the flip has bit 4) and a reduced `ratio_d:ratio_n`, long side first, capped at 10000; null within 1% of the raw's own aspect. App applies it to a fresh local raw with a same-name JPEG, whatever the stacking preference, and adds a History base entry. The size comes from the folder listing (`pairKey`, not a virtual copy) when the raw is in it; a raw opened before the listing arrives (a file argument, an early click) asks `paired_jpeg_size` in library_cmds.rs, which looks for `<stem>.jpg`/`.jpeg` beside the raw on a blocking thread, behind `volumes::answering`, and reads the header with the `image` crate. Tested by `verify/jpeg-crop.test.mjs`. Read by App's new-photo defaults, Preferences.tsx and agxProfiles.ts. |
+| [profileDefault.ts](../../src/profileDefault.ts) | The new-photo defaults in Preferences: the input profile for new raw photos (`loadNewPhotosProfile`, `storeNewPhotosProfile`, `immage.newPhotosProfile`, falling back to `AGX_PROFILE_DEFAULT`, refusing a value not in `PROFILE_OPTIONS`) and the lens correction method (`loadNewPhotosLensMethod`, `storeNewPhotosLensMethod`; `LENS_METHOD_LENSFUN` or `LENS_METHOD_EMBEDDED`), the exposure compensation, Auto and non-raw switches (`loadExposureCompNew`, `loadAutoToneNew`, `loadNewPhotosNonRaw`, kept here so the command line's script does not need Preferences.tsx's view code), and the camera JPEG crop (`loadNewPhotosJpegCrop`, `storeNewPhotosJpegCrop`, `immage.newPhotosJpegCrop`, on unless `"0"`). `jpegCrop` is pure: from the raw's `p_width`/`p_height` (the open reply's `sensor_width`/`sensor_height`, after rawprepare's crop) and the paired JPEG's stored pixel size (`exif.file_width`/`file_height`, exiv2's, unoriented like the raw's), it returns a centered `crop_l..crop_b` in the shown orientation (transposed when the flip has bit 4) and a reduced `ratio_d:ratio_n`, long side first, capped at 10000; null within 1% of the raw's own aspect. App applies it to a fresh local raw with a same-name JPEG, whatever the stacking preference, and adds a History base entry. The size comes from the folder listing (`pairKey`, not a virtual copy) when the raw is in it; a raw opened before the listing arrives (a file argument, an early click) asks `paired_jpeg_size` in library_cmds.rs, which looks for `<stem>.jpg`/`.jpeg` beside the raw on a blocking thread, behind `volumes::answering`, and reads the header with the `image` crate. Tested by `verify/jpeg-crop.test.mjs`. Read by App's new-photo defaults, Preferences.tsx and agxProfiles.ts. |
 
 ### Library and filmstrip
 
@@ -509,12 +510,12 @@ identity before drawing, so replacement frames cancel obsolete work.
 |---|---|
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
 | [frame_output.rs](../../src-tauri/src/frame_output.rs) | Where the engine writes pixel output (`frame.rgba`, `preview.rgba`, `range.bin`, `denoise-preview.f32`, thumbnails), kept apart from the runtime folder's persistent data. `FrameOutput::new` makes the store (`AppState._frame_output`), `path(name)` names an output for the engine, `read` / `append` read it back, `remove` drops it. Linux: a private 0700 folder in `/dev/shm` (`immage-engine-XXXXXX`, an `owner.lock` held while the app runs, and `sweep` removing folders no running app holds after a 60 s grace), falling back to the runtime folder. macOS and Windows: named shared-memory objects (`shm:` paths, `shm_open` on macOS), read through `shared_read`. Callers: session_cmds.rs, export_cmds.rs, edit_cmds.rs, ai_cmds.rs, library_cmds.rs, cull_cmds.rs. |
-| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `history_discard`, `baseline_end`, `before_view` and `preview`. |
+| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
 | [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches, `meta` and `meta_set`, keywords, `capture_times`, trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
 | [print_cmds.rs](../../src-tauri/src/print_cmds.rs) | Print profiles, `softproof`, printers, `print_photo` and `print_sheet`, `fonts` and the PDF picker. |
-| [edit_cmds.rs](../../src-tauri/src/edit_cmds.rs) | Masks, ranges, zones, spots, `upright`, `lenses`, `colormapping_acquire`, looks (`looks_list`, `look_*`, `import_look`), AgX presets and profiles, and the film simulation stocks. |
+| [edit_cmds.rs](../../src-tauri/src/edit_cmds.rs) | Masks, ranges, zones, spots, `upright`, `lenses`, `colormapping_acquire`, `rasterfile_*`, looks (`looks_list`, `look_*`, `import_look`), AgX presets and profiles, and the film simulation stocks. |
 | [ai_cmds.rs](../../src-tauri/src/ai_cmds.rs) | The AI selections and depth, `ai_denoise` and its preview, `ai_accel`, and AI model download (`install_model`, `install_extra`, through reqwest; darktable's archives checked against the sha256 pinned per darktable version in `MODEL_RELEASES`, written by `scripts/pin_models.py`, or against the release's published versions.json for an unpinned version, then unpacked by the engine's `unpack`; downloads are cut off past the expected size, and extra models are fetched from a fixed Hugging Face commit). |
 | [app_cmds.rs](../../src-tauri/src/app_cmds.rs) | Preferences' darktable resources, GPU edits and window renderer, the performance overlay and reports (`perf_*`, `machine_block`), the GPU check (`gpu_check_parity`), `build`, `about`, `licenses`, `engine_quit`, `engine_restart` with the `supervise` thread, the macOS native menu (`menu_set`), Full Screen Preview and the CSP violation log. |
 | [engine.rs](../../src-tauri/src/engine.rs) | The engine child and its protocol (above); `perf_mark` and the `-d perf` parser. |
@@ -530,6 +531,11 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [settings.rs](../../src-tauri/src/settings.rs) | The settings store: `settings.json` in the runtime folder, written atomically; `settings_all` and `settings_set` for the page; `native.*` keys (`native.darktable-resources`, `native.gpu-edits`, `native.webview-renderer`) written only here. On first start it moves the old `darktable-resources`, `gpu-edits` and `webview-renderer` files into those keys and deletes them. `read_key` lets renderer::init read `native.webview-renderer` before Tauri starts. A damaged file is moved aside as `settings.json.corrupt-<time>` and defaults are used. |
 | [map_search.rs](../../src-tauri/src/map_search.rs) | Place search for the location editor's map, over Geoapify geocoding. `map_search` sends the query and the stored key to `api.geoapify.com` on a blocking thread (12 s timeout, at most five results, `parse_response` drops entries without finite coordinates) and returns `Place`s with optional bounds; `map_search_key_status`, `map_search_key_save` and `map_search_key_remove` keep the API key in the OS keychain (`geoapify-api-key`), and the key never reaches the page. Called from `LocationEditor.tsx`. |
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
+| [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
+| [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
+| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). Used by `process` and `presets list`. |
+| [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
+| [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
 | [move_cmds/folder.rs](../../src-tauri/src/move_cmds/folder.rs) | Moving or copying a whole folder (the Folders tree's drag and drop, confirmed in `FolderMoveDialog.tsx`), as a child of move_cmds.rs that reuses its checksummed copy (`transfer_batch`, `sums`, `Ctx`, `DestinationReservation`, `WorkerPermit`). `folder_move_plan` walks the source (`walk`: rejects drive roots, mount points, a destination inside the source, links are counted and skipped) and returns `FolderMovePlan` (files, photos, subfolders, bytes, free space, whether it is instant or on a network, the files that already exist identical or in conflict by SHA-256). `folder_move` then renames the folder when `Tree::can_rename` (same drive, no merge, no links; `rename_no_replace`) and otherwise creates the directories (`CreatedDirectories` removes them on failure) and runs one `Unit` per file through `transfer_batch`, with the user's overwrite choices; a move deletes the source once everything verified. Both run through `bounded`: a worker thread under a `WorkerPermit`, the job's cancel flag in `AppState.move_cancels` (ended by `move_cancel`), and a stall limit of `STALL` without any file activity. A finished transfer carries over the thumbnails, makes the engine `forget_folder` the old path and moves the search cache's rows (`rebase_index`); progress is the `move-progress` event with `phase` (`copying`, `removing`). |
 | [camera/mod.rs](../../src-tauri/src/camera/mod.rs), [camera/types.rs](../../src-tauri/src/camera/types.rs) | The generic tethering commands and shared camera types. `CameraRef` selects native OM or libgphoto2. The frontend uses typed settings, capability flags, and readback confirmation. OM settings carry numeric codes and libgphoto2 settings carry camera choice strings. |
@@ -554,7 +560,7 @@ Commands by what they reach:
 
 | Reaches | Commands |
 |---|---|
-| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
+| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `rawoverexposed`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
 | The library, through the engine | `open_folder` (engine `import` in batches), `thumb`, `thumb_cached`, `thumb_known`, `prefetch`, `meta`, `meta_set`, `capture_times`, `keywords`, `keywords_set`, `create_virtual_copy`, `remove_virtual_copy`, `hdr_merge`, `hdr_can_align`, `pano_merge`, `pano_can_merge`, `trash_files`, `export_images`, `export_cancel`, `export_preview`, `export_formats`, `fonts`, `print_photo`, `print_profiles`, `printers`, `printer_info`, `softproof`, `spektra_stocks`, `spektra_fetch`, `ai_accel`, `about` |
 | Files only | `list_subfolders`, `create_folder`, `folder_volumes`, `path_exists`, `path_kind`, `export_existing`, `presets_load`, `presets_save`, `export_presets_load`, `export_presets_save`, `looks_list`, `sample_folder`, `launch_file` |
 | Files the user picks (the dialog opens in Rust, so the page never names the path; each returns null or false on cancel) | `export_presets_export`, `export_presets_import`, `shared_import` (presets and looks), `look_export`, `print_profile_add`, `agx_presets_pick`, and the PDF of `print_photo` and `print_sheet` (the page sends only a suggested `pdf_name`, any `pdf` in the request is dropped by `without_pdf`, and the reply carries the chosen path as `pdf`; the capability grants `dialog:allow-open` and `allow-message` but not `allow-save`) (and `agx_presets` for darktable's own data.db). `look_apply`, `look_export` and `look_delete` accept only a path inside the looks folders (`path_inside`) |
@@ -579,7 +585,7 @@ emits its own (`import-done`, `volumes-changed`, ...).
 folder: `settings/settings.json`, `presets/presets.json`,
 `export_presets/export-presets.json`, `looks/<name>`, `plugins/plugins.json`,
 `darktable/data.db` and `cull_learning/examples.json`. The learning component
-contains active learned examples only; its setting remains in `settings/settings.json`. The archive is written as `<name>.part` and renamed
+contains active learned examples only; its setting remains in `settings/settings.json`. The archive is written as `<name>.<pid>.part` and renamed
 when complete. API keys are never in it.
 
 Reading checks every entry before anything else: a name must be
@@ -612,11 +618,125 @@ component rewritten before it is put in place: each plugin keeps the program fro
 the current `plugins.json` with the same id, and any other gets an empty
 program. A program path is never taken from a zip.
 
-Create asks the engine for `data_backup`, which runs `VACUUM data INTO` the
+In the app, create asks the engine for `data_backup`, which runs `VACUUM data INTO` the
 given path (`library_data_backup` in library.c). That makes a consistent copy
 while the engine holds data.db open, where copying the file could miss what is
 in its write-ahead log. The copy goes to `backups/snapshot-<pid>/` and is
 removed afterwards.
+
+The command line ([cli.rs](../../src-tauri/src/cli.rs)) uses the same `create`,
+`inspect` and `restore`, without an engine:
+
+- `instance.lock` ([instance_lock.rs](../../src-tauri/src/instance_lock.rs)) is an OS
+  file lock. The app takes it shared in `setup`, before `Settings::load`, and
+  holds it until the process ends. A command-line backup takes it shared, a
+  restore exclusive, so a restore is refused while the app runs and an app
+  started during one waits 5 s, then says so and quits. It comes before the engine
+  and store locks. The app's own restore already runs under the app's hold.
+- An app from before the lock, or an engine still exiting, shows as a live darktable
+  process in `config/data.db.lock`; a restore waits 5 s for it.
+- A restore first removes `staging-*` and `snapshot-*` folders left by killed runs, and
+  keeps a damaged `settings.json` as `settings.json.corrupt-<stamp>`.
+- Where the file system has no locks, the app starts, a backup is made, and a
+  restore is refused.
+- The AppImage launcher passes the caller's folder on in `IMMAGE_CWD`, as `AppRun`
+  changes it.
+- Create reads `settings.json` with `Settings::read_only`, which moves and writes
+  nothing, and the learning database directly: opening `CullStore` deletes part
+  files the app may be writing.
+- `copy_data_db` copies data.db without an SQLite lock, since darktable sets no busy
+  timeout and would lose a write made during one. It reads the bytes until two
+  reads 100 ms apart agree and (Linux, macOS) no process holds an SQLite write lock,
+  then runs `quick_check` on the copy.
+
+### Processing from the command line
+
+`immage process PHOTO|FOLDER... --out FOLDER|FILE`
+([cli_process.rs](../../src-tauri/src/cli_process.rs)) takes `--preset`,
+`--export-preset`, `--look`, `--xmp`, `--no-defaults`, `--format`, `--quality`, `--bpp`,
+`--color-space`, `--long-edge`, `--conflict unique|overwrite|skip`,
+`--recursive`, `--save-edits` and `--json` (one line a photo, then a summary).
+Each photo: `import`, `xmp_read` for `--xmp`, the script's `edit` (new-photo
+defaults on a photo never edited, then the preset), the look (`open`, `look`,
+`save` with `--save-edits`), `export`. `immage presets list` prints the
+built-in and user presets; `presets list --export` the export presets.
+
+- It never uses the app's engine or config folder. `Private` copies `config/`,
+  the built OpenCL programs and the four settings `Engine` reads into
+  `<runtime>/command-line/run-<pid>-<time>`, and removes it at the end, so it
+  runs beside an open app. When a photo failed, the engine's log is kept as
+  `command-line/run-….engine.log` (the path is printed) and removed by a run a
+  week later.
+- `run-….lock` is held while its copy is in use. The next run removes copies
+  whose lock is free, under `command-line/lock`, which is also held from making
+  a copy's lock file to locking it. `instance.lock` is held shared while
+  copying. The order is `command-line/save-edits.lock` (tried, never waited
+  for), then `instance.lock`, then `command-line/lock`.
+- The engine starts with `--no-sidecars` (`library_no_sidecars`), which stops the
+  two writers beside a photo: `_write_sidecar_location` (library.c) and
+  `_compress_history` (session.c), whose sweep rewrites `.dtdata` on open too.
+  A command that writes there by another path (AI masks, denoise, merges) must
+  check it before `process` uses that command.
+  `paste_batch` takes no undo snapshots there (`_paste_undoable`, session.c):
+  a snapshot's raster data would go beside the photo under its version
+  (`dt_dtdata_path`), and a damaged `.dtdata` would fail the paste. `undo` and
+  `redo` are refused; `abort` only ends the batch. With `--save-edits` the engine runs with sidecars, so
+  the snapshots, and their `.dtdata` beside the photo, are taken as in the app.
+  The script holds the engine weakly: the run owns it, and it stops before the
+  private folder is removed. A call's leftover timers are cleared when it ends,
+  and a call that runs a million timers fails.
+- `--save-edits` starts the engine without the flag. It is refused with exit 3
+  while another `--save-edits` run holds `command-line/save-edits.lock`, or
+  while anything else holds `instance.lock` (the app, a restore, or another
+  command for longer than 5 s). It then holds `instance.lock` shared and
+  `save-edits.lock` alone to its end, which keeps out a restore and another
+  such run. The app is checked only at the start: one opened during the run is
+  not stopped, as the app also takes the lock shared. The app's library
+  takes up a saved edit when it next imports the photo (checked with two
+  engines on separate libraries sharing one photo).
+- `--xmp` is the engine's `xmp_read`: that sidecar's edit in place of the
+  photo's own, in the library only. It reads no `.dtdata` of that sidecar.
+- With the app open the engine uses the `small` resource level, as both share
+  the GPU. A photo that ends the engine fails alone; the engine starts again.
+- Virtual copies are not exported, only the photo itself.
+- **Presets run the page's code.** Defaults and presets are TypeScript
+  (`runPaste`, `preparePastePhoto`, `newPhotoDefaults`, `presetValues`), so
+  [cli_js.rs](../../src-tauri/src/cli_js.rs) runs them in QuickJS (`rquickjs`)
+  rather than a Rust copy that would drift. `app/src/cli/main.ts` is bundled by
+  `app/cli.rolldown.config.mjs` (`npm run build`, so `tauri build` has it) to
+  `app/dist-cli/immage-cli.js`; `build.rs` sets `cfg(cli_script)` and embeds it
+  when present. Without it (a bare `cargo build`) presets and defaults fail
+  with a message; `--no-defaults` without `--preset` needs no script.
+  `cli/host.ts` stands in for `@tauri-apps/*` and `@immporter/*`: `invoke` maps
+  each command to its engine request as the Rust command would (as
+  `verify/shim.mjs` does under Node), through the host's `__engine`; `__read`
+  gives the preview and zone files the engine writes in the private folder;
+  `__settings` and `__presets` are the app's `settings.json` and
+  `presets.json`, read once; `settings_set` does nothing. A command missing
+  from the table fails the photo, as `runPaste` can let a failure pass with no
+  error. `cli/prelude.ts` supplies what QuickJS lacks: English-only `Intl`,
+  `TextEncoder`/`TextDecoder`, `crypto`, `localStorage`, and timers on a clock
+  of their own that `Script::call` advances when no job is pending. The script
+  is created before any folder is made, so a wrong `--preset` fails first
+  (`find`), and is given the engine (`attach`) once it runs; the engine is an
+  `Rc<RefCell<Engine>>` shared by the photo loop and the script, one request at
+  a time. CI runs `presets list` on all three systems' release builds.
+- **Export presets.** `--export-preset` is resolved before the target
+  (`exportFind`: the preset over the dialog's `DEFAULTS`, its long edge as the
+  dialog's, the canvas's longer side with a canvas), so its format can choose
+  the extension. `chosen` lays the typed options over it, then the dialog's
+  defaults; a file name in `--out` wins over the format. Each photo's frame
+  (`frameFor`) and file name (custom or template naming, `expand`) come from
+  `exportPlan`, after the edit, from the engine's `meta` of that photo, as
+  ExportDialog's `stemFor` makes them; a name is cut to one path part
+  (`plain_stem`). The metadata switches and the preset's keywords go into the
+  export request as `export_images` sends them. Not taken: the folder,
+  subfolder, source-folder and Immich target (`--out` decides), `reveal`,
+  upscaling and keywords on the originals (both warn).
+- A preset is applied as Editing Presets applies it to grid photos
+  (`applyEditingPreset`): values, custom HSL and module presets, without its
+  lens or metadata (the dialog's boxes default off). Built-ins match by their
+  English names.
 
 ### Tethering backend
 
@@ -732,12 +852,13 @@ feature area, with `main.c` serving the requests:
 | [engine/drives.c](../../../engine/drives.c) | `drives_` | Drives held while a read on them is stuck: the mount of a path from the mount table (never the system disk or a memory file system), the count of reads given up on, the running imports, and the `IMMAGE_TEST_STALL_DIR` hook for `verify/stuck-drive.py`. |
 | [engine/export.c](../../../engine/export.c) | `export_` | The frame style, fonts, export, positives, upscale, the HDR and Panorama Merge glue, the export pool. `export_formats` (command `export_formats`) writes a 16x16 file through the AVIF, HEIF and OpenEXR plugins at each bit depth on its first call (setting the plugin's depth key under `_format_conf_lock` and restoring it), deletes it, and keeps the result for the engine's lifetime: a build without the HEVC encoder, or with an 8-bit one, lists fewer. The Rust command is async and `request()` blocks off the window's loop. |
 | [engine/masks.c](../../../engine/masks.c) | `masks_` | Masks, shapes, combined masks, spots, ranges, zones, sampling, the working space, Upright. |
+| [engine/liquify.c](../../../engine/liquify.c) | `liquify_` | Liquify module paths and warps (`liquify_get`, `liquify_set`): converts between shown-image `[0..1]` and darktable RAW sensor coordinates around `mod->iop_order`, runs autosmooth tangent solving (`_smooth_paths_linsys`), and updates `dt_iop_liquify_params_t` and pipe history. |
 | [engine/checker.c](../../../engine/checker.c) | `checker_` | Color calibration's color checker detection (the `checker_analyze` command, needs an open photo). Copies darktable's channelmixerrgb.c calibration math and chart homography (src/chart/common.c): takes the sampled pipe image, finds the chart (`_extract_color_checker`, optionally inside a `box` the page drew), checks the fit (`_validate_color_checker`, `_convex_box`), and returns patch centers, the delta E before and after, the fitted illuminant (`x`, `y`, temperature, adaptation) and the 3x3 mix as module fields, or `normalization_unavailable` when an upstream exposure or a bad fit rules out normalizing. With `layout` it returns the chart's patch centers only. The page side is `ModuleChecker.tsx` through `commands.checkerAnalyze`. |
 | [engine/ai.c](../../../engine/ai.c) | `ai_` | AI masks, objects, depth and denoise; built only with `HAVE_AI`. |
 | [engine/device.c](../../../engine/device.c) | `device_` | OpenCL, AI acceleration, the ONNX Runtime exports, the GPU check's parity run. |
 | [engine/looks.c](../../../engine/looks.c) | `looks_` | Looks and the AgX presets. |
 | [engine/film.c](../../../engine/film.c) | `film_` | Film Simulation: spektrafilm's stocks and pack fetch. |
-| [engine/files.c](../../../engine/files.c) | `files_` | The file choosers of two module cards: the 3D LUT file of lut3d and the Watermark marker, plus Composite's photo. darktable fills these in its GUI and stores the choice as a name in a char array; the engine's fields are numbers, so a choice is edited as the hash of its name (`_hash`) and found again from it on a write (`files_is_field`, `files_read`, `files_write`). `files_lut` and `files_watermarks` list the choices, `files_set_lut_folder` takes the LUT folder at engine start, `files_overlay_write` and `files_overlay_sync` handle Composite's `imgid`. Lists and stored names match darktable's; the engine is built without gmic, so no gmz LUTs. The page side is `ModuleFile.tsx` and `ModulePhoto.tsx`. |
+| [engine/files.c](../../../engine/files.c) | `files_` | The file choosers of two module cards: the 3D LUT file of lut3d and the Watermark marker, plus Composite's photo and External raster masks (`rasterfile`). darktable fills LUT/marker lists in its GUI and stores the choice as a name in a char array; the engine's fields are numbers, so a choice is edited as the hash of its name (`_hash`) and found again from it on a write (`files_is_field`, `files_read`, `files_write`). `files_lut` and `files_watermarks` list the choices, `files_set_lut_folder` takes the LUT folder at engine start, `files_overlay_write` and `files_overlay_sync` handle Composite's `imgid`. `files_rasterfile_info`, `files_rasterfile_import`, and `files_rasterfile_clear` read PNG/PFM files into `.dtdata` via `dt_dtdata_file_write_gray` under `session_dtdata_lock` and manage `rasterfile` params. Lists and stored names match darktable's; the engine is built without gmic, so no gmz LUTs. The page side is `ModuleFile.tsx`, `ModulePhoto.tsx`, and `ModuleRasterFile.tsx`. |
 | [engine/engine.h](../../../engine/engine.h) | | The shared internal header: the session types, `_s`, and the prototypes and externs the files share. It documents the lock order, and debug builds check it. |
 
 A function used by another file carries its file's prefix, as print.c's
@@ -1016,7 +1137,7 @@ The commands in the `_commands[]` table, each a `_cmd_<name>` handler in main.c 
 | Edit | `set`, `get`, `render`, `preview`, `look`, `look_amount` |
 | Advanced mode (session.c) | `module_schema {op}` (`session_module_schema`): darktable's introspection of a module in the open photo's pipe, so a client draws its parameters without a map: `op`, `name`, `version` (params version), `params_size`, `groups` (default groups), `flags` (`one_instance`, `deprecated`, `hidden`, `supports_blending`, `no_masks`, `no_history`, `no_switch`) and `fields`, the params' leaves in struct order, each with the `path` `set` and `get` take (`exposure`, `look.slope`, `tonecurve_nodes[0]`), `type` (float, int, uint, bool, enum, string, array, ...), `min` and `max` (null: unbounded), `default` (from default_params), `description` (darktable's $DESCRIPTION) and, for an enum, `values` (`name`, `value`, `description`). An array is one entry with `dims`, `element` and, up to 64 numbers, `defaults`; one of structs adds `members` with paths relative to an element (`x` of `curve[1][3].x`) and, up to 64 elements, `member_defaults`: one object per element in row-major order, keyed by those paths (`[{"x":0,"y":0}, ...]`; array and string members are left out). It needs an open photo (`no image open` otherwise) and the module in its pipe (any instance). `instances` (`session_instances`): the open photo's modules in pipe order, each `{ op, priority (multi_priority), name (the user's label, "" for none), hand_edited, enabled, default_enabled, iop_order, owner }`; `owner` is `mask`, `shared` or `look` for the instances Immage's tools manage (`masks_instance_owner`: a mask's own, `immage local: ` shared, `look: `), null for the user's, so a client hides the others. `set` takes `priority` to name an existing instance (0 or absent: the first, as before; an unknown one is an error, as is one with `instance`), and `get` the key `op@N` beside `op#name`. `presets {op, priority}` (`session_presets`): the presets darktable's module preset menu lists for that instance, `{ presets: [{ name, description, builtin, applicable, active }] }` (the library's `data.presets` filtered by this photo's camera, lens and exposure, built-ins last unless `modules/default_presets_first`; `name` keeps darktable's `\|` levels; `applicable` is false for another module version). `module_state` takes `preset` (a name from `presets`) beside `enabled`, `reset` and `restore` (`_apply_preset`: as `dt_gui_presets_apply_preset`, on the session's instance; a preset with a drawn or raster mask is refused). In Rust: `module_schema`, `instances` and `presets` in edit_cmds.rs, `priority` in `ModuleEdit` |
 | Module order (session.c) | `order_info` (`_cmd_order_info`): the open photo's enabled modules in pipe order, and for each the ranges it may move within; `order` (`_cmd_order`) takes the new order for this photo, or reset to darktable's default, and is one edit step. Locked modules (masks, looks, pipe-fixed) stay put. In Rust: `order_info` and `order_set` in edit_cmds.rs, the dialog in [ModuleOrderDialog.tsx](../../src/ModuleOrderDialog.tsx) |
-| Masks and spots | `mask`, `combine`, `masks`, `mask_rename`, `mask_delete`, `mask_map`, `range_map`, `sample`, `spots`, `spots_enable`, `spot_source` |
+| Masks and spots | `mask`, `combine`, `masks`, `mask_rename`, `mask_delete`, `mask_map`, `range_map`, `sample`, `spots`, `spots_enable`, `spot_source`, `liquify_get`, `liquify_set` |
 | Tone | `tone_key`, `agx_auto`, `zones` |
 | Lens Corrections | `lenses` (`session_lens_menu` in session.c: the matched lens and the camera's Lensfun lenses with `other` false, then every other lens with `other` true that has a profile Lensfun will use on the generic camera (`_covers`: Lensfun 0.3.x `MatchScore` drops a profile whose crop factor is above the camera's / 0.96; names are deduplicated, Lensfun picks among same-named profiles by crop factor), and `generic`, the Generic camera model they use; from [lenses.cc](../../../engine/lenses.cc), which loads its own lfDatabase the way lens.cc's `init_global()` does); the virtual field `lens_pick` of the `lens` module (`_write_lens_pick` and `session_read_field` in session.c): 0 is the EXIF match (default params), else `lenses_hash()` of the chosen lens, written as the params' `lens` name and `target_geom`, with `method` set to Lensfun (a raw with embedded correction defaults to the embedded method, which ignores the database); 0 restores the default params' lens, camera, crop, geometry and method, unless the lens and camera are already the defaults (Simple writes its whole lens map each edit, and `lens_method`, the module's `method`, must survive that); Simple's Correction method (`lens_method`, the `method` field) shows when the photo's default `method` is embedded (`Session.lensEmbedded`). Other mounts: Lensfun lists some lenses only for other mounts, and the lens module looks lenses up by the camera's mount (`FindLenses`), so they never apply. `lenses_generic` picks the Lensfun "Generic" camera (its mount takes any lens) nearest the photo's crop factor (the database camera's, else `exif_crop`), within 6%, as darktable's own lens menu stores one (params `camera` and `crop`). Picking a lens that `lenses_fits` rejects writes that camera and crop; a lens that fits, or Auto, restores the defaults'. `lens_pick` reads as a pick when the lens or the camera differs from the defaults. With no generic camera, nothing is `other`. No darktable change. The read-only virtual field `lens_lensfun` (`lenses_has_profile` in lenses.cc: the camera is known and a lens of the default params' name fits it) lets the map's `read` prefer Lensfun for a module never set (`has_been_set` 0, read from the defaults), so the first Simple write carries it; nothing is written at open. Shown by [LensPicker.tsx](../../src/LensPicker.tsx) (`matchLenses` filters by words), which refetches when the photo or the pick changes |
 | AI | `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
@@ -1146,6 +1267,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | Edit In results | `plugin-returns.json` in the runtime folder | permanent | no |
 | Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` under the app cache directory | Seven days minimum. The startup worker cleans up after draining Macro Studio receipts. The handoff worker also cleans up before staging new TIFFs. | no |
 | Backups in progress and restore copies | `backups/` in the runtime folder: `pre-restore-<time>/` copies of what a restore replaced (the three newest kept), plus staging and snapshot folders while a backup or restore runs | the pre-restore copies until removed by hand or by the next three restores; the rest only during the operation | no |
+| Who is using the runtime folder | `instance.lock` in the runtime folder, an empty file held with an OS lock | permanent; never deleted | no |
 | Macro Studio jobs | `plugin-jobs/` in the runtime folder: each job's manifest and receipt, and `pending.json` | until every stack is saved or closed, or 30 days | no |
 | Engine config, cache, log | `config/`, `cache/`, `engine.log` in the runtime folder (`build/app-runtime` in dev, the app data folder in a release) | permanent; the log restarts past 5 MB | `config/data.db` only: Keywords & darktable data |
 | Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start | no |
@@ -1185,6 +1307,8 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | `scripts/check_web_sinks.sh` | CI `checks` job and locally: fails on `innerHTML`, `dangerouslySetInnerHTML`, `eval(`, `new Function` and `document.write` in `app/src` and `immporter/src`. |
 | [verify/](../../../verify/README.md) | The release checks: the app's `Session` run under Node against the engine (`harness.mjs`, with `shim.mjs` for Tauri's invoke), every slider and mask slider measured, an edit saved and opened again, old edits rendered, a check per bug fixed and per decision about Immage's behavior, and the benchmark's main timings against the last run. |
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
+| [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
+| [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |
@@ -1366,6 +1490,8 @@ point. The writer skips submitted forms on a nonzero scale.
 | [ModuleClusters.tsx](../../src/ModuleClusters.tsx) | `clusters`: Color mapping's source and target cluster previews and the two acquire buttons; a press analyzes the photo at the module's input and stores the clusters in the module (swatch math colormapping.ts; the engine side is cmapping.c). |
 | [ModuleFile.tsx](../../src/ModuleFile.tsx) | `file`: LUT 3D's file chooser (a button over the 3D LUT folder, a menu of neighboring files) and Watermark's marker menu; the module keeps the name, the engine's `lut_files` and `watermarks` (files.c) list the choices; the folder setting is lutFolder.ts. |
 | [ModulePhoto.tsx](../../src/ModulePhoto.tsx) | `photo`: Composite's photo choice, a thumbnail with Choose photo (lists the open folder's photos, passed as `photos`) and Clear; the write is `files_overlay_write`. |
+| [ModuleRasterFile.tsx](../../src/ModuleRasterFile.tsx) | `raster`: External raster masks (`rasterfile`) card UI showing `.dtdata` sidecar entry status (`W × H · bpc-bit` or missing warning), legacy folder file, or none, with **Import…** (`rasterfile_import`) and **Clear** (`rasterfile_clear`). |
+| [LiquifyControls.tsx](../../src/LiquifyControls.tsx) | `liquify`: Advanced Liquify card UI for switching between **Edit**, **Point**, **Line**, and **Curve** tools, viewing node counts, finishing active paths, editing selected node warp/node types and radius/strength/hardness sliders, and deleting nodes/paths/clearing all via `Session.setLiquify`. |
 
 [adjustMode.ts](../../src/adjustMode.ts) holds the adjust mode's pure helpers:
 `ADJUST_KEYS` (letter to slider id and its keyboard step), `adjustIdForCode`,
@@ -1546,7 +1672,7 @@ pipe (`session.c`, `_open_edit_only`; about 9 ms against 170 ms for a 20 MP
 CR2), and replies `pipeless`. Such a session serves only `set`, `get`, `save`,
 `baseline_end`, `look`, `look_amount`, `module_state` (a pasted tone mapper
 switches the others off), `close` and the requests that need no open photo,
-besides `parity` and `softproof` (`main.c`, `_pipeless_serves`);
+besides `parity`, `softproof` and `rawoverexposed` (`main.c`, `_pipeless_serves`);
 Session reads no masks or spots and skips the shape reload after a framing
 edit. The record a decode leaves in the image cache (a loader set) makes the
 modules' defaults what a full open gives them, so `"decoded"` (needs_decoded)

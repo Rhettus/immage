@@ -169,6 +169,7 @@ export const commands = {
 	save: () => __TAURI_INVOKE<SaveReply>("save"),
 	baselineEnd: () => __TAURI_INVOKE<null>("baseline_end"),
 	beforeView: (on: boolean) => __TAURI_INVOKE<null>("before_view", { on }),
+	rawoverexposed: (enabled: boolean | null, mode: number | null, colorscheme: number | null, threshold: number | null) => __TAURI_INVOKE<RawOverexposedReply>("rawoverexposed", { enabled, mode, colorscheme, threshold }),
 	preview: (size: number, edits: ModuleEdit[], withLook: boolean, look: string | null) => __TAURI_INVOKE<ArrayBuffer>("preview", { size, edits, withLook, look }),
 	pasteBatch: (action: string, token: number | null, imgids: number[] | null) => __TAURI_INVOKE<PasteBatchReply>("paste_batch", { action, token, imgids }),
 	historyDiscard: (imgid: number) => __TAURI_INVOKE<SaveReply>("history_discard", { imgid }),
@@ -312,6 +313,11 @@ export const commands = {
 	lutFolder: (folder: string) => __TAURI_INVOKE<null>("lut_folder", { folder }),
 	pickFolder: (start: string) => __TAURI_INVOKE<string | null>("pick_folder", { start }),
 	watermarks: () => __TAURI_INVOKE<Watermarks>("watermarks"),
+	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
+	rasterfileImport: (priority: number) => __TAURI_INVOKE<RasterfileInfo | null>("rasterfile_import", { priority }),
+	rasterfileClear: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_clear", { priority }),
+	liquifyGet: (priority: number) => __TAURI_INVOKE<LiquifyState>("liquify_get", { priority }),
+	liquifySet: (priority: number, paths: LiquifyNode[][], enabled: boolean | null) => __TAURI_INVOKE<LiquifyState>("liquify_set", { priority, paths, enabled }),
 	moduleSchema: (op: string) => __TAURI_INVOKE<ModuleSchema>("module_schema", { op }),
 	instances: () => __TAURI_INVOKE<Instance[]>("instances"),
 	presets: (op: string, priority: number, action: string | null, name: string | null, version: number | null, imgid: number | null) => __TAURI_INVOKE<PresetsReply>("presets", { op, priority, action, name, version, imgid }),
@@ -1817,6 +1823,29 @@ export type Limits = {
 	total: number,
 };
 
+export type LiquifyNode = {
+	type: LiquifyNodeKind,
+	node_type: number,
+	point: [number, number],
+	strength: [number, number],
+	radius: [number, number],
+	ctrl1: [number, number],
+	ctrl2: [number, number],
+	control1: number,
+	control2: number,
+	warp_type: number,
+};
+
+export type LiquifyNodeKind = "move" | "line" | "curve";
+
+export type LiquifyState = {
+	priority: number,
+	enabled: boolean,
+	max_nodes: number,
+	node_count: number,
+	paths: LiquifyNode[][],
+};
+
 export type LocalHit = {
 	asset_id: string | null,
 	variant_id: string | null,
@@ -2748,6 +2777,26 @@ export type Progress = {
 	eta_s: [number, number] | null,
 	current_dir: string | null,
 	paused: boolean,
+};
+
+export type RasterfileInfo = {
+	has_source: boolean,
+	kind: string,
+	entry: string,
+	width: number,
+	height: number,
+	bpc: number,
+	producer: string,
+	present: boolean,
+	folder_file: string,
+};
+
+export type RawOverexposedReply = {
+	enabled: boolean,
+	mode: number,
+	colorscheme: number,
+	threshold: number | null,
+	changed: boolean,
 };
 
 export type Refine = {

@@ -11,8 +11,11 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveLiquify, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import { GraduatedNdOverlay, type GraduatedNdPoints } from "./GraduatedNdOverlay";
+import { LiquifyOverlay } from "./LiquifyOverlay";
+import { finishLiquifyPath, getLiquifyUi, resetLiquifyUi, setLiquifyTool } from "./liquify";
+import type { LiquifyState } from "./commands";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
@@ -24,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -146,6 +149,7 @@ import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPreset
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
+import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
@@ -1029,6 +1033,7 @@ export default function App() {
     refineTimer.current = window.setTimeout(() => { if (!rangeInteracting.current) setRefining(false); }, 1500);
   };
   const maskBox = useRef<HTMLDivElement>(null);
+  const liquifyBox = useRef<HTMLDivElement>(null);
   const masksMode = rightMode === "masks";
   useEffect(() => {
     rangeInteracting.current = false;
@@ -2868,6 +2873,7 @@ export default function App() {
     histograms.set(null);
   }, [current]);
   const updateHistogram = (f: Frame) => {
+    if (rawOverexposedRef.current.enabled && session.current?.raw) return;
     const generation = frameGenerations.histogram.next();
     histogramUpdates.submit({ frame: f, owner: session.current, generation }, dragging.current);
   };
@@ -3156,6 +3162,14 @@ export default function App() {
   useEffect(() => subscribeActiveGraduatednd(setGndActive), []);
   const [vigActive, setVigActive] = useState<import("./commands").Instance | null>(null);
   useEffect(() => subscribeActiveVignette(setVigActive), []);
+  const [liqActive, setLiqActive] = useState<import("./commands").Instance | null>(null);
+  useEffect(() => subscribeActiveLiquify(setLiqActive), []);
+  useEffect(() => { resetLiquifyUi(); }, [liqActive?.op, liqActive?.priority, current]);
+  const liqState = liqActive && session.current ? session.current.liquify.get(liqActive.priority) ?? null : null;
+  const liqOverlayShown = !!(liqActive && liqState && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
+  const liqOverlayRef = useRef(false);
+  liqOverlayRef.current = liqOverlayShown;
+  const liquifyWheelRef = useRef<((e: WheelEvent) => boolean) | null>(null);
   const vigAdvState = vigActive && session.current ? session.current.advanced.get(`${vigActive.op}#${vigActive.priority}`) : undefined;
   const vigAdvancedGuides = !!(vigActive && vigAdvState?.enabled && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
   const gndState = gndActive && session.current ? session.current.advanced.get(`${gndActive.op}#${gndActive.priority}`) : undefined;
@@ -3176,7 +3190,7 @@ export default function App() {
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -3527,7 +3541,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -5128,7 +5142,7 @@ export default function App() {
   useEffect(() => { if (engineNotice?.kind !== "failed") setFailedHidden(false); }, [engineNotice?.kind]);
   // what the page had open when the engine went down, until a restore is done
   const lost = useRef<{ path: string | null; copy: number | null; before: boolean; proof: Proof;
-                        folder: string | null; search: ImmichSearch | null } | null>(null);
+                        rawOverexposed: RawOverexposedState; folder: string | null; search: ImmichSearch | null } | null>(null);
   const restoreGen = useRef(0);
   const engineEventRef = useRef<(e: EngineEvent) => void>(() => {});
   engineEventRef.current = (e) => {
@@ -5139,7 +5153,8 @@ export default function App() {
       lost.current ??= {
         path: cur?.path ?? null,
         copy: cur && imagesRef.current.find((i) => isOpen(i, cur))?.copy ? imagesRef.current.find((i) => isOpen(i, cur))?.version ?? null : null,
-        before: beforeRef.current, proof: proofRef.current, folder: folderRef.current, search: immichRef.current?.search ?? null,
+        before: beforeRef.current, proof: proofRef.current, rawOverexposed: rawOverexposedRef.current,
+        folder: folderRef.current, search: immichRef.current?.search ?? null,
       };
       // nothing more goes to an engine that is gone
       session.current?.abandon();
@@ -5176,6 +5191,10 @@ export default function App() {
         await applyProof(l.proof);
         if (stale()) return;
         setProofApplied(`${l.proof.mode}|${l.proof.profile}|${l.proof.intent}`);
+      }
+      if (l.rawOverexposed.enabled) {
+        await commands.rawoverexposed(true, l.rawOverexposed.mode, l.rawOverexposed.colorscheme, l.rawOverexposed.threshold);
+        if (stale()) return;
       }
       const plan = reopenPlan(engine.current, l.path);
       let reopened = false;
@@ -7054,11 +7073,11 @@ export default function App() {
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
                 // Advanced cards' instances, as their fields stood, and the
                 // user's instances (null before Advanced mode listed them)
-                advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
+                advanced: Map<string, AdvancedState>; liquify: Map<number, LiquifyState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     spotsRevision: s.spotsRevision, spotPresence: s.spotPresence, layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
-    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(),
+    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(), liquify: s.historyLiquify(),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
   const undo = useRef<{ past: Snap[]; future: Snap[]; key: string; at: number }>(
@@ -7154,7 +7173,8 @@ export default function App() {
       const h = s.history.find((x) => instanceKey(x) === key) ?? s.advanced.get(key);
       if (h) s.setModuleState(h, { restore: want ?? "opened" });
     }
-    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined);
+    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined, target.liquify);
+    s.restoreLiquify(target.liquify);
     s.deleted = new Set(target.deleted);
     if (target.spotsRevision !== s.spotsRevision) {
       s.setSpots(target.spots, { revision: target.spotsRevision, presence: target.spotPresence });
@@ -7280,11 +7300,8 @@ export default function App() {
     session.current = null;
   };
   // what Preferences gives a new photo, for a photo set up without the viewer
-  const newPhotoDefaults = () => {
-    const preset = [...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current);
-    return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
-      preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
-  };
+  const newPhotoDefaults = () =>
+    newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
   const pasteSettings = async (previousClip?: Clip, editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
@@ -8301,6 +8318,48 @@ export default function App() {
       if (baModeRef.current !== "off") captureBefore();
     }).catch((e) => setStatus(t("app.status.softProofError", { error: e })));
   };
+  const [rawOverexposed, setRawOverexposed] = useState<RawOverexposedState>(loadRawOverexposedSettings);
+  const rawOverexposedRef = useRef(rawOverexposed);
+  rawOverexposedRef.current = rawOverexposed;
+  const rawOverexposedInFlight = useRef(false);
+  const rawOverexposedPending = useRef(false);
+  const syncRawOverexposed = (next: RawOverexposedState) => {
+    rawOverexposedRef.current = next;
+    setRawOverexposed(next);
+    saveRawOverexposedSettings(next);
+    if (rawOverexposedInFlight.current) {
+      rawOverexposedPending.current = true;
+      return;
+    }
+    const send = async () => {
+      rawOverexposedInFlight.current = true;
+      try {
+        do {
+          rawOverexposedPending.current = false;
+          const target = rawOverexposedRef.current;
+          const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
+          if (r.changed && session.current) {
+            session.current.redraw();
+            if (baModeRef.current !== "off") captureBefore();
+          }
+        } while (rawOverexposedPending.current);
+      } catch (e) {
+        setStatus(t("app.status.rawOverexposedError", { error: String(e) }));
+      } finally {
+        rawOverexposedInFlight.current = false;
+      }
+    };
+    void send();
+  };
+  const toggleRawOverexposedRef = useRef(() => {});
+  toggleRawOverexposedRef.current = () => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, enabled: !rawOverexposedRef.current.enabled });
+  };
+  const changeRawOverexposed = (patch: Partial<Omit<RawOverexposedState, "enabled">>) => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, ...patch, enabled: true });
+  };
   const toggleProofRef = useRef(() => {});
   toggleProofRef.current = () => {
     if (proof.mode !== "off") { changeProof({ ...proof, mode: "off" }); return; }
@@ -9177,6 +9236,7 @@ export default function App() {
       if ((e.target as Element).closest(".om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
+      if (liquifyWheelRef.current?.(e)) return;
       const a = anim.current;
       const from = a.raf ? a.target : viewZ.current;
       // about 4% per wheel notch; one event's delta is capped because macOS
@@ -9645,6 +9705,7 @@ export default function App() {
         setScope((s) => ({ mode: SCOPE_MODES[(SCOPE_MODES.findIndex(([m]) => m === s.mode) + 1) % n][0] }));
       },
       "soft-proof": () => { if (session.current) toggleProofRef.current(); },
+      "raw-overexposed": () => { toggleRawOverexposedRef.current(); },
       "clipping": () => {
         setClipOn((o) => (o.low && o.high ? { low: false, high: false } : { low: true, high: true }));
       },
@@ -9803,6 +9864,11 @@ export default function App() {
       // O shows or hides the pinned zones' overlay, as it does a mask's
       if (zoneBoxingRef.current && e.key === "Escape") { setZoneBoxing(false); return; }
       if (negPickRef.current && e.key === "Escape") { setNegPick(null); return; }
+      if (e.code === "Escape" && liqOverlayRef.current) {
+        const ui = getLiquifyUi();
+        if (ui.drawingPathIndex !== null) { finishLiquifyPath(); return; }
+        if (ui.tool !== "edit") { setLiquifyTool("edit"); return; }
+      }
       if (zonesModeRef.current && (e.key === "o" || e.key === "O")) {
         setZoneOverlayState((o) => { const next = { ...o, show: !o.show }; saveZoneOverlay(next); return next; });
         return;
@@ -9810,7 +9876,11 @@ export default function App() {
       if (masksModeRef.current) {
         if (e.key === "Escape") { setMaskTool(null); return; }
         if (e.code === "KeyO") {
-          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            if (hslRangeKeyRef.current(!e.repeat)) return;
+            if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+            return;
+          }
           if (!e.repeat) maskToggleRef.current();
           return;
         }
@@ -9819,7 +9889,11 @@ export default function App() {
           return;
         }
       }
-      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (hslRangeKeyRef.current(!e.repeat)) return;
+        if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+        return;
+      }
       if (e.shiftKey && (e.key === "j" || e.key === "J")) { pickToolRef.current("color"); return; }
       // H steps the scope as its corner menu lists them, ⇧H back
       if ((e.key === "h" || e.key === "H") && !cmd(e) && !e.altKey && session.current) {
@@ -10408,11 +10482,12 @@ export default function App() {
   };
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   const hasPhoto = current !== null;
+  const isRaw = !!current && (session.current?.raw ?? false);
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
     () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
-      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop),
-    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop],
+      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop, isRaw),
+    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -11354,6 +11429,22 @@ export default function App() {
                 </div>
               );
             })()}
+            {liqOverlayShown && liqActive && liqState && full.current && session.current && (() => {
+              const s = session.current!;
+              return (
+                <div className="mask-box" ref={liquifyBox}>
+                  <LiquifyOverlay
+                    image={full.current}
+                    state={liqState}
+                    onRegisterWheel={(fn) => { liquifyWheelRef.current = fn; }}
+                    onChange={(paths, enabled, coalesce, editId, gesture) => {
+                      record([`adv:${liqActive.op}#${liqActive.priority}:${editId}`], "Liquify", gesture);
+                      s.setLiquify(liqActive.priority, paths, enabled, coalesce);
+                    }}
+                  />
+                </div>
+              );
+            })()}
           </div>
           {sheet?.fits && (
             <div className="print-align" style={sheet.area}>
@@ -11614,6 +11705,9 @@ export default function App() {
                    <button className={`tool view${compare !== null ? " on" : ""}`} disabled={(!current && !grid) || cropping}
                            title={t("app.compare.hint")}
                            onClick={toggleCompare}><CompareIcon /></button>
+                   <RawOverexposedButton state={rawOverexposed} disabled={!current || grid || cropping || !isRaw}
+                                         onToggle={() => toggleRawOverexposedRef.current()}
+                                         onChange={changeRawOverexposed} />
                  </>}
                  grid={grid}
                  // in the grid the zoom bar sizes the thumbnails; the photo's

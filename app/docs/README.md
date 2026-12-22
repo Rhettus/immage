@@ -55,6 +55,7 @@ add to it, so they can be browsed while their drive is away.
 - [Compatibility with darktable](darktable.md)
 - [Credits and licenses](credits.md)
 - [Preferences](preferences.md)
+- [Use Immage from the command line](command-line.md)
 - [Keyboard shortcuts](shortcuts.md)
 - [Troubleshooting and reporting issues](troubleshooting.md)
 

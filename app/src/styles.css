@@ -1829,6 +1829,15 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .info-overlay .info-name { font-size: 20px; font-weight: 500; line-height: 1.3; }
 /* before/after and compare, on: a view the photo is shown in */
 .view-tools .tool.view.on { background: var(--inset); color: var(--accent); }
+.raw-overexposed-menu { z-index: 60; right: auto; width: max-content; max-width: min(320px, calc(100vw - 16px)); min-width: 220px; gap: 4px; padding: 6px 8px 8px; }
+.raw-overexposed-menu .tool-kind { padding: 4px 2px 1px; }
+.raw-overexposed-menu .segmented button { padding: 3px 6px; text-align: center; }
+/* .tile-menu's button hover would otherwise grey out the selected choice under the pointer */
+.raw-overexposed-menu .segmented button.active { background: var(--accent); }
+.raw-overexposed-threshold { display: flex; flex-direction: column; gap: 4px; padding: 2px; }
+.raw-overexposed-threshold-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.raw-overexposed-threshold-head output { color: var(--text); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.raw-overexposed-threshold input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 
 /* preset and look tiles */
 .look-chip { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-2); font-size: var(--fs-small); }
@@ -2408,15 +2417,16 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .find-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px; border-bottom: 1px solid var(--inset, #262626); }
 .find-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .find-row .find-text { flex: 1 1 auto; width: auto; }
-/* one line at every width: the segmented control and the label keep their size, the select truncates */
-.find-modewhere { flex-wrap: nowrap; justify-content: space-between; }
-.find-modewhere .segmented { flex: none; }
-.find-modewhere .segmented button { padding: 4px 10px; font-size: var(--fs-small); white-space: nowrap; }
+/* one line when the words fit (the select truncates first); longer translations move Search in to its own line */
+.find-modewhere { flex-wrap: wrap; justify-content: space-between; }
+.find-modewhere .segmented { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.find-modewhere .segmented button { flex: 1 0 auto; max-width: 100%; padding: 4px 10px; font-size: var(--fs-small); white-space: normal; overflow-wrap: break-word; }
 .find-modewhere .segmented button[aria-disabled="true"] { color: var(--text-3); cursor: default; }
 .find-modewhere .segmented button[aria-disabled="true"]:hover { background: none; }
 .find-modewhere .find-where { flex: 1 1 auto; justify-content: flex-end; }
 .find-modewhere .find-where-label { flex: none; white-space: nowrap; }
-.find-modewhere .find-where .field { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
+/* the small width is what decides the wrap; the select then grows to its text */
+.find-modewhere .find-where .field { flex: 1 1 auto; width: 64px; min-width: 0; max-width: max-content; text-overflow: ellipsis; }
 .find-where { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
 .find-where .field { flex: 0 1 auto; width: auto; max-width: 160px; }
 .find-pop :is(button, input, select, summary):focus-visible { outline: 2px solid var(--focus, #f5f5f5); outline-offset: -2px; }
@@ -2927,6 +2937,40 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .gnd-svg .gnd-hit-line { pointer-events: stroke; cursor: move; }
 .gnd-svg .gnd-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.55); pointer-events: all; cursor: grab; }
 .gnd-svg .gnd-handle.hover, .gnd-svg .gnd-handle:active { fill: var(--accent); cursor: grabbing; }
+/* Liquify on-photo overlay & card controls */
+.liquify-svg { pointer-events: none; }
+.liquify-svg.drawing { pointer-events: all; cursor: crosshair; }
+.liquify-svg .liq-line, .liquify-svg .liq-ring, .liquify-svg .liq-spoke, .liquify-svg .liq-strength, .liquify-svg .liq-tangent {
+  fill: none; stroke: rgb(var(--guide)); stroke-width: 1.4; vector-effect: non-scaling-stroke; pointer-events: none;
+}
+.liquify-svg .liq-line.under, .liquify-svg .liq-ring.under, .liquify-svg .liq-spoke.under, .liquify-svg .liq-strength.under, .liquify-svg .liq-tangent.under {
+  stroke: rgba(0, 0, 0, 0.5); stroke-width: 3;
+}
+.liquify-svg .liq-ring.hardness:not(.under), .liquify-svg .liq-ring.radial.shrink:not(.under) {
+  stroke-dasharray: 5 4; stroke-opacity: 0.85;
+}
+.liquify-svg .liq-ring.hardness.under { stroke-dasharray: 5 4; stroke-width: 2.4; }
+.liquify-svg .liq-ring.radial:not(.under) { stroke: var(--accent); }
+.liquify-svg .liq-spoke:not(.under) { stroke-opacity: 0.65; }
+.liquify-svg .liq-tangent:not(.under) { stroke: var(--accent); stroke-opacity: 0.85; }
+.liquify-svg .liq-strength:not(.under) { stroke: var(--accent); stroke-width: 1.8; }
+.liquify-svg .liq-path-hit { fill: none; stroke: transparent; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.liquify-svg .liq-node.under { fill: rgba(0, 0, 0, 0.55); stroke: none; pointer-events: none; }
+.liquify-svg .liq-node { fill: rgb(var(--guide)); stroke: none; pointer-events: all; cursor: move; }
+.liquify-svg .liq-node.selected { fill: var(--accent); }
+.liquify-svg .liq-handle { fill: rgb(var(--guide)); stroke: rgba(0, 0, 0, 0.65); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: grab; }
+.liquify-svg .liq-handle.strength, .liquify-svg .liq-handle.ctrl { fill: var(--accent); }
+.liquify-svg .liq-handle:active { cursor: grabbing; }
+.liquify-controls { display: flex; flex-direction: column; gap: 8px; margin-block-start: 4px; }
+.liquify-row .segmented { width: 100%; }
+.liquify-row .segmented button, .liquify-subrow .segmented button { flex: 1 0 auto; }
+.liquify-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.liquify-count { font-size: var(--fs-small); color: var(--text-2); }
+.liquify-meta-actions, .liquify-node-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.liquify-inspector { display: flex; flex-direction: column; gap: 6px; padding-block-start: 4px; border-block-start: 1px solid var(--border, #333); }
+.liquify-subrow { display: flex; flex-direction: column; gap: 4px; }
+.liquify-sublabel { font-size: var(--fs-small); color: var(--text-2); }
+.liquify-hint { margin-block-start: 2px; }
 /* Color harmonizer hue rows and swatches */
 .ch-controls, .ch-custom-list { display: flex; flex-direction: column; gap: 6px; margin-block: 4px; }
 .ch-hue-row, .ch-custom-row { display: flex; align-items: center; gap: 6px; }
@@ -3605,6 +3649,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-file { flex-wrap: wrap; }
 .module-file select { flex: 1; min-width: 0; }
 .module-file-note { flex-basis: 100%; margin: 0; }
+.module-rasterfile { display: flex; flex-direction: column; gap: 6px; margin-block-start: 6px; }
+.module-rasterfile-status { font-size: var(--fs-small); color: var(--text-2); overflow-wrap: anywhere; }
+.module-rasterfile-status.warn { color: var(--warn); }
+.module-rasterfile-actions { display: flex; gap: 6px; }
 
 /* Preferences > Modules > Advanced modules (ModulePrefs.tsx) */
 .module-prefs-tools { display: flex; gap: 8px; margin: 0 0 12px; }

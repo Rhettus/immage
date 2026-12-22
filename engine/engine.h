@@ -453,6 +453,9 @@ gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, c
 void files_set_lut_folder(const char *folder);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
+gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
+gboolean files_rasterfile_import(const int priority, const char *path, JsonBuilder *b, char **err);
+gboolean files_rasterfile_clear(const int priority, JsonBuilder *b, char **err);
 
 // --- generative removal Apply (notes/lama-apply-editable-design.md rev 4) ---
 // the fixed-length hidden names beside a target: `.immage-remove-<hash>.reserve`
@@ -502,6 +505,10 @@ gboolean cmap_read(dt_iop_module_t *mod, const char *name, const gboolean from_d
                    char **err);
 gboolean cmap_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
 gboolean cmap_acquire(JsonObject *req, JsonBuilder *b, char **err);
+
+// liquify.c: liquify paths and warps in shown-image [0..1] coordinates
+gboolean liquify_get(const int priority, JsonBuilder *b, char **err);
+gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);
@@ -549,6 +556,11 @@ extern GHashTable *session_paste_batches;
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err);
 gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **err);
 void session_save_pending(void);
+gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
+                                const gboolean has_mode, const gint64 mode,
+                                const gboolean has_colorscheme, const gint64 colorscheme,
+                                const gboolean has_threshold, const double threshold,
+                                JsonBuilder *b, char **err);
 
 // masks.c
 const char *masks_mask_name(const char *full);
@@ -641,6 +653,10 @@ extern gchar *library_sidecar_error;
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
+// --no-sidecars: nothing beside a photo is written (the command line's `process`).
+// set before the first request, then only read
+extern gboolean library_no_sidecars;
+gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err);
 dt_imgid_t library_import(const char *path);
 // --- generative removal Apply (design rev 4), library side ---
 // TRUE when a library row with the same film folder and filename as `path`

@@ -360,6 +360,8 @@ static gboolean _keep_dtdata(const char *data, const char *kept)
 static void _compress_history_locked(const dt_imgid_t imgid);
 static void _compress_history(const dt_imgid_t imgid)
 {
+  // the sweep rewrites the photo's .dtdata
+  if(library_no_sidecars) return;
   eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   _compress_history_locked(imgid);
   eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
@@ -520,6 +522,19 @@ static gboolean _open_edit_only(const dt_imgid_t imgid, const gboolean fresh,
   return TRUE;
 }
 
+static struct
+{
+  gboolean enabled;
+  dt_dev_rawoverexposed_mode_t mode;
+  dt_dev_rawoverexposed_colorscheme_t colorscheme;
+  float threshold;
+} _rawoverexposed = {
+  .enabled = FALSE,
+  .mode = DT_DEV_RAWOVEREXPOSED_MODE_MARK_CFA,
+  .colorscheme = DT_DEV_RAWOVEREXPOSED_RED,
+  .threshold = 1.0f,
+};
+
 // `version` picks one of the file's versions by imgid, and any other value
 // its lowest. `pipe_kind` "none" opens an edited photo for its edit alone
 // (_open_edit_only), and any other photo as "full"
@@ -555,6 +570,10 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   const gboolean fresh = !_has_history(imgid);
 
   dt_dev_init(&_s.dev, FALSE);
+  _s.dev.rawoverexposed.enabled = _rawoverexposed.enabled;
+  _s.dev.rawoverexposed.mode = _rawoverexposed.mode;
+  _s.dev.rawoverexposed.colorscheme = _rawoverexposed.colorscheme;
+  _s.dev.rawoverexposed.threshold = _rawoverexposed.threshold;
   const gboolean pipeless = !g_strcmp0(pipe_kind, "none") && _open_edit_only(imgid, fresh, needs_decoded);
   if(!pipeless) dt_dev_load_image(&_s.dev, imgid);
   masks_repair_brushes();
@@ -1761,13 +1780,88 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof is in no params either (print_proof_hash)
+// the soft proof and raw overexposure indicator are in no params either
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
   dt_hash_t hash = print_proof_hash(pipe_hash);
+  if(_s.dev.rawoverexposed.enabled)
+  {
+    const int vals[3] = {
+      1,
+      (int)_s.dev.rawoverexposed.mode,
+      (int)_s.dev.rawoverexposed.colorscheme,
+    };
+    const float thr = _s.dev.rawoverexposed.threshold;
+    hash = dt_hash(hash, vals, sizeof(vals));
+    hash = dt_hash(hash, &thr, sizeof(thr));
+  }
   for(GList *l = _s.dev.forms; l; l = g_list_next(l))
     hash = dt_masks_group_hash_ext(hash, l->data, _s.dev.forms);
   return hash;
+}
+
+gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
+                                const gboolean has_mode, const gint64 mode,
+                                const gboolean has_colorscheme, const gint64 colorscheme,
+                                const gboolean has_threshold, const double threshold,
+                                JsonBuilder *b, char **err)
+{
+  if(has_mode && (mode < DT_DEV_RAWOVEREXPOSED_MODE_MARK_CFA || mode > DT_DEV_RAWOVEREXPOSED_MODE_FALSECOLOR))
+  {
+    *err = g_strdup_printf("invalid rawoverexposed mode %" G_GINT64_FORMAT, mode);
+    return FALSE;
+  }
+  if(has_colorscheme && (colorscheme < DT_DEV_RAWOVEREXPOSED_RED || colorscheme > DT_DEV_RAWOVEREXPOSED_BLACK))
+  {
+    *err = g_strdup_printf("invalid rawoverexposed colorscheme %" G_GINT64_FORMAT, colorscheme);
+    return FALSE;
+  }
+  if(has_threshold && !isfinite(threshold))
+  {
+    *err = g_strdup("invalid rawoverexposed threshold");
+    return FALSE;
+  }
+
+  const gboolean prev_enabled = _rawoverexposed.enabled;
+  const dt_dev_rawoverexposed_mode_t prev_mode = _rawoverexposed.mode;
+  const dt_dev_rawoverexposed_colorscheme_t prev_colorscheme = _rawoverexposed.colorscheme;
+  const float prev_threshold = _rawoverexposed.threshold;
+
+  if(has_enabled) _rawoverexposed.enabled = enabled;
+  if(has_mode) _rawoverexposed.mode = (dt_dev_rawoverexposed_mode_t)mode;
+  if(has_colorscheme) _rawoverexposed.colorscheme = (dt_dev_rawoverexposed_colorscheme_t)colorscheme;
+  if(has_threshold) _rawoverexposed.threshold = CLAMP((float)threshold, 0.0f, 2.0f);
+
+  const gboolean changed = (_rawoverexposed.enabled != prev_enabled)
+    || (_rawoverexposed.enabled && (_rawoverexposed.mode != prev_mode
+                                    || _rawoverexposed.colorscheme != prev_colorscheme
+                                    || _rawoverexposed.threshold != prev_threshold));
+
+  if(_s.open)
+  {
+    _s.dev.rawoverexposed.enabled = _rawoverexposed.enabled;
+    _s.dev.rawoverexposed.mode = _rawoverexposed.mode;
+    _s.dev.rawoverexposed.colorscheme = _rawoverexposed.colorscheme;
+    _s.dev.rawoverexposed.threshold = _rawoverexposed.threshold;
+    if(changed)
+    {
+      char *ignored = NULL;
+      const dt_iop_module_t *ro = session_module("rawoverexposed", &ignored);
+      g_free(ignored);
+      if(ro)
+      {
+        masks_invalidate_from(ro->iop_order, "rawoverexposed ");
+        session_changed(DT_DEV_PIPE_SYNCH);
+      }
+    }
+  }
+
+  engine_add_bool(b, "enabled", _rawoverexposed.enabled);
+  engine_add_int(b, "mode", _rawoverexposed.mode);
+  engine_add_int(b, "colorscheme", _rawoverexposed.colorscheme);
+  engine_add_double(b, "threshold", _rawoverexposed.threshold);
+  engine_add_bool(b, "changed", changed);
+  return TRUE;
 }
 
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h);
@@ -2319,10 +2413,12 @@ void session_instances(JsonBuilder *b)
     engine_add_bool(b, "changed", m->enabled != m->default_enabled
                     || (m->params_size && memcmp(m->params, m->default_params, m->params_size)));
     // A Copy Settings clip can be pasted onto arbitrary targets. Leave out
-    // modules whose raw parameters require a destination sensor check.
+    // modules whose raw parameters require a destination sensor check, and
+    // rasterfile whose .dtdata entry belongs to the source photo's sidecar.
     const int flags = m->flags();
     engine_add_bool(b, "copyable", !dt_history_module_skip_copy(flags)
-                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY));
+                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY)
+                                   && g_strcmp0(m->op, "rasterfile") != 0);
     // a drawn mask's shapes belong to this photo
     engine_add_bool(b, "masked", m->blend_params && m->blend_params->mask_id > 0);
     // darktable hides the switch of a module that cannot apply to this
@@ -3257,6 +3353,14 @@ gboolean session_ppipe_ready(char **err)
     _s.ppipe_gen = _s.iop_gen;
   }
   dt_dev_pixelpipe_synch_all(&_s.ppipe, &_s.dev);
+  // keep raw overexposure indicator off the preview/analysis pipe (preset previews, AI, pickers)
+  dt_iop_module_t *ro = dt_iop_get_module_by_op_priority(_s.dev.iop, "rawoverexposed", 0);
+  dt_dev_pixelpipe_iop_t *ro_piece = ro ? session_piece(&_s.ppipe, ro) : NULL;
+  if(ro_piece)
+  {
+    ro_piece->enabled = FALSE;
+    ro_piece->hash = DT_INVALID_HASH;
+  }
   return TRUE;
 }
 
@@ -3574,6 +3678,14 @@ static void _paste_free(gpointer data)
   g_free(batch);
 }
 
+// --no-sidecars (the command line's engine) keeps no undo for a paste: a
+// snapshot's raster data goes beside the photo (dtdata.c, dt_dtdata_path),
+// and that engine's library is thrown away after the run
+static gboolean _paste_undoable(void)
+{
+  return !library_no_sidecars;
+}
+
 static dt_imgid_t _paste_snapshot(const dt_imgid_t imgid)
 {
   const dt_imgid_t snap = library_snapshot(imgid);
@@ -3663,10 +3775,10 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       if(!metadata_only)
       {
         dt_history_hash_read(i.imgid, &i.before_hash);
-        i.before = _paste_snapshot(i.imgid);
+        if(_paste_undoable()) i.before = _paste_snapshot(i.imgid);
       }
       g_array_append_val(batch->images, i);
-      if(!metadata_only && !dt_is_valid_imgid(i.before))
+      if(!metadata_only && _paste_undoable() && !dt_is_valid_imgid(i.before))
       { _paste_free(batch); *err = g_strdup("could not snapshot paste targets"); return FALSE; }
     }
     const guint made = ++_paste_serial;
@@ -3692,9 +3804,10 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       }
       if(!batch->metadata_only)
       {
-        i->after = _paste_snapshot(i->imgid);
+        if(_paste_undoable()) i->after = _paste_snapshot(i->imgid);
         dt_history_hash_read(i->imgid, &i->after_hash);
-        if(!dt_is_valid_imgid(i->after)) { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
+        if(_paste_undoable() && !dt_is_valid_imgid(i->after))
+        { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
       }
     }
     batch->committed = TRUE;
@@ -3714,6 +3827,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
         if(g_array_index(batch->images, paste_image_t, k).imgid == id) i = &g_array_index(batch->images, paste_image_t, k);
       if(!i) { *err = g_strdup_printf("photo %d is not in the paste", id); return FALSE; }
       if(_s.open && _s.imgid == id && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+      if(!_paste_undoable()) continue;
       const dt_imgid_t snap = _paste_snapshot(id);
       if(!dt_is_valid_imgid(snap)) { *err = g_strdup("could not snapshot paste targets"); return FALSE; }
       library_snapshot_remove(i->before);
@@ -3727,6 +3841,13 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   const gboolean back = !g_strcmp0(action, "undo") || !g_strcmp0(action, "abort");
   const gboolean aborting = !g_strcmp0(action, "abort");
   if(!back && g_strcmp0(action, "redo")) { *err = g_strdup("unknown paste action"); return FALSE; }
+  // nothing to go back to; an abort leaves the photo as the failed paste did
+  if(!_paste_undoable())
+  {
+    if(aborting) { g_hash_table_remove(session_paste_batches, GUINT_TO_POINTER(token)); return TRUE; }
+    *err = g_strdup("paste undo is off in this engine");
+    return FALSE;
+  }
   if(!aborting && !batch->committed) { *err = g_strdup("paste is not committed"); return FALSE; }
   // Refuse stale undo/redo before changing any photo. Retrying a failed sidecar
   // write is allowed when the database already holds the requested state.
