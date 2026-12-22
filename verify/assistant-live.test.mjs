@@ -71,7 +71,7 @@ function fakeSession(values = { exposure: 0, contrast: 0.2, highlights: -0.1, sh
 // stack is the real undoStack.ts one
 function fakeApp(s = fakeSession()) {
   const app = {
-    s, grid: false, epochNow: 1, edits: 0, reasons: new Set(), syncs: [], released: [],
+    s, grid: false, epochNow: 1, edits: 0, reasons: new Set(), syncs: [], released: [], outcomes: [],
     u: { past: [], future: [], key: 'k', at: 0 },
     snapshot: (label = '') => ({ values: { ...app.s.values }, label }),
     // the user's own step, as record makes one
@@ -92,12 +92,15 @@ function fakeApp(s = fakeSession()) {
       pushStep: (label) => {
         const { step, dropped } = pushAside(app.u, app.snapshot(label));
         app.released.push(...dropped);
-        app.s.endBaseline();
         return Object.assign(step, { s: app.s });
       },
       finishStep: (step, label, touched) => {
-        const changed = touched || app.s !== step.s || JSON.stringify(step.snap.values) !== JSON.stringify(app.s.values);
-        app.released.push(...finishAside(app.u, step, changed, label));
+        const lost = app.s !== step.s;
+        const changed = touched || lost || JSON.stringify(step.snap.values) !== JSON.stringify(app.s.values);
+        const { released, outcome } = finishAside(app.u, step, changed, label);
+        app.released.push(...released);
+        app.outcomes.push(lost ? 'photo' : outcome);
+        return lost ? 'photo' : outcome;
       },
       sync: (sess, ids) => { app.syncs.push(ids); },
     },
@@ -119,7 +122,8 @@ const json = (r) => JSON.parse(textOf(r));
 const setAdjustments = async (ctx, req) => {
   await ctx.step();
   const before = { ...ctx.s.values };
-  ctx.mutate(() => { ctx.s.endBaseline(); ctx.s.setMany(Object.entries(req.values)); });
+  // as tools.ts: the first real change ends the baseline
+  ctx.mutate(() => { if (Object.entries(req.values).some(([id, v]) => before[id] !== v)) ctx.s.endBaseline(); ctx.s.setMany(Object.entries(req.values)); });
   await ctx.step();
   if (Object.keys(req.values).some((id) => before[id] !== ctx.s.values[id])) ctx.touched();
   return { values_after: req.values, path_seen: 'path' in req };
@@ -139,7 +143,7 @@ test('pushAside sets the redo list aside, and finishAside closes the step in its
   let u = { past: [mk('a')], future: [mk('r1')], key: 'x', at: 0 };
   let { step } = pushAside(u, mk('Assistant'));
   assert.deepEqual([u.future, u.key, u.past.length], [[], '', 2]);
-  assert.deepEqual(finishAside(u, step, true, null).map((x) => x.label), ['r1']);
+  assert.deepEqual(finishAside(u, step, true, null), { released: [{ label: 'r1' }], outcome: 'kept' });
   assert.equal(u.past.at(-1).label, 'Assistant');
 
   // changed and stopped: relabelled in place
@@ -152,20 +156,20 @@ test('pushAside sets the redo list aside, and finishAside closes the step in its
   u = { past: [], future: [mk('r1')], key: '', at: 0 };
   ({ step } = pushAside(u, mk('S')));
   u.past.pop(); u.future.push(mk('S'));
-  assert.deepEqual(finishAside(u, step, true, 'stopped').map((x) => x.label), ['r1']);
+  assert.deepEqual(finishAside(u, step, true, 'stopped'), { released: [{ label: 'r1' }], outcome: 'undone' });
   assert.deepEqual(u.future.map((x) => x.label), ['S']);
 
   // nothing changed, on top: popped by identity, the future comes back
   u = { past: [mk('a')], future: [mk('r1'), mk('r2')], key: 'x', at: 0 };
   ({ step } = pushAside(u, mk('S')));
-  assert.deepEqual(finishAside(u, step, false, null), []);
+  assert.deepEqual(finishAside(u, step, false, null), { released: [], outcome: 'removed' });
   assert.deepEqual([u.past.map((x) => x.label), u.future.map((x) => x.label), u.key], [['a'], ['r1', 'r2'], '']);
 
   // nothing changed, a user step after it: removed by identity, the future released
   u = { past: [mk('a')], future: [mk('r1')], key: '', at: 0 };
   ({ step } = pushAside(u, mk('S')));
   u.past.push(mk('user'));
-  assert.deepEqual(finishAside(u, step, false, null).map((x) => x.label), ['r1']);
+  assert.deepEqual(finishAside(u, step, false, null), { released: [{ label: 'r1' }], outcome: 'removed' });
   assert.deepEqual(u.past.map((x) => x.label), ['a', 'user']);
 });
 
@@ -176,7 +180,7 @@ test('the 200-step limit: the oldest step is dropped, and a dropped assistant st
   assert.equal(u.past.length, UNDO_LIMIT);
   // the user's steps push the assistant's off the bottom
   for (let i = 0; i < UNDO_LIMIT; i++) { u.past.push({ label: `u${i}` }); u.past.splice(0, u.past.length - UNDO_LIMIT); }
-  assert.deepEqual(finishAside(u, step, false, null).map((x) => x.label), ['r']);
+  assert.deepEqual(finishAside(u, step, false, null), { released: [{ label: 'r' }], outcome: 'undone' });
   assert.ok(!u.past.includes(step.snap));
 });
 
@@ -236,7 +240,9 @@ test('a user edit during a call stops it at its next change; what it applied is 
   const r = await done;
   assert.equal(r.isError, true);
   assert.match(textOf(r), /^Stopped: the user changed the photo in Immage\./);
-  assert.match(textOf(r), /values_after: \{"exposure":0\.5\}/);
+  assert.match(textOf(r), /stays as one step in the window's History\. values_after: \{"exposure":0\.5\}/);
+  assert.match(textOf(r), /\nCall get_adjustments to see the photo now\.$/);
+  assert.deepEqual(app.outcomes, ['kept']);
   assert.deepEqual(app.u.past.map((x) => x.label), ['fields.history.assistantStopped:exposure', 'Contrast']);
   assert.equal(app.s.values.contrast, 0.4, 'the user wins');
   assert.equal(app.syncs.at(-1), null, 'the panels follow in full after a stop');
@@ -273,6 +279,9 @@ test('the step undone by the user mid-call: the call stops, and its step is left
   assert.equal(r.isError, true);
   assert.deepEqual(app.u.past, []);
   assert.deepEqual(app.u.future.map((x) => x.label), ['fields.history.assistant:'], 'the redo entry keeps the plain label');
+  assert.match(textOf(r), /The user undid this call's step in Immage/);
+  assert.doesNotMatch(textOf(r), /stays as one step/);
+  assert.match(textOf(r), /Call get_adjustments to see the photo now\.$/);
   assert.deepEqual(app.released, [old], 'only the set-aside future is released');
   assert.equal(app.s.values.exposure, 0);
 });
@@ -409,7 +418,7 @@ test('auto tone stopped after zeroing says which sliders it set to 0', async () 
   app.edits++;
   g.open();
   const t = textOf(await done);
-  assert.match(t, /contrast, highlights, shadows, whites, blacks were set to 0 before the measurement and were not set again/);
+  assert.match(t, /contrast, highlights, shadows, whites, blacks are at 0: the call set them to 0 before the measurement and may not have set them again/);
   assert.match(t, /"contrast":0.2/);
   assert.equal(app.u.past[0].label, 'fields.history.assistantStopped:fields.history.assistantAutoTone');
 });
@@ -501,6 +510,76 @@ test('a page that goes away (reload) stops the call it was running', async () =>
   assert.equal(app.s.values.exposure, 1);
 });
 
+test('a stopped reply says what became of the step: kept, undone, removed, or gone with the photo', async () => {
+  const run = async (change, firstChange = true) => {
+    const g = gate();
+    tools({ setAdjustments: async (ctx) => {
+      if (firstChange) ctx.mutate(() => ctx.s.setMany([['exposure', 1]]));
+      await g.p;
+      await ctx.step();
+      ctx.mutate(() => ctx.s.setMany([['exposure', 2]]));
+      return {};
+    } });
+    const app = fakeApp();
+    const { h, call } = host(app);
+    const done = call(1, 'set_adjustments', { values: {} });
+    await sleep(2);
+    change(app, h);
+    g.open();
+    return { app, text: textOf(await done) };
+  };
+  // another photo: the step went with it
+  let r = await run((app) => { app.s = fakeSession(); });
+  assert.match(r.text, /^Stopped: the photo open in Immage changed or was closed\.\nThe photo it was editing was closed or opened again/);
+  assert.deepEqual(r.app.outcomes, ['photo']);
+  // stopped before any change: no step, nothing changed
+  r = await run((_app, h) => h.cancel(1), false);
+  assert.equal(r.text, 'Stopped: cancelled.\nNothing was changed.\nCall get_adjustments to see the photo now.');
+  assert.deepEqual(r.app.outcomes, []);
+  // a change that the user put back by hand before the stop: the step is removed
+  r = await run((app) => { app.s.values.exposure = 0; app.edits++; });
+  assert.match(r.text, /\nNothing was changed\.\n/);
+  assert.deepEqual(r.app.outcomes, ['removed']);
+  for (const t of [r.text]) assert.match(t, /Call get_adjustments to see the photo now\.$/);
+});
+
+test('a call waiting its turn is answered at once when cancelled', async () => {
+  const g = gate();
+  tools({ getAdjustments: async () => { await g.p; return {}; } });
+  const app = fakeApp();
+  const { h, replies, call } = host(app, { waitMs: 10000 });
+  const first = call(1, 'get_adjustments', {});
+  const second = call(2, 'list_controls', {});
+  await sleep(5);
+  h.cancel(2);
+  await sleep(5);
+  assert.deepEqual(replies.map((r) => [r.id, textOf(r)]), [[2, 'cancelled']], 'answered while the first still runs');
+  g.open();
+  await Promise.all([first, second]);
+  assert.equal(replies.length, 2);
+});
+
+test('a call that changes nothing leaves a new photo\'s baseline in place', async () => {
+  tools();
+  const app = fakeApp();
+  const { call } = host(app);
+  assert.equal((await call(1, 'set_adjustments', { values: { exposure: 0 } })).isError, false);
+  assert.equal(app.s.baseline, 0, 'the photo stays unedited');
+  assert.deepEqual(app.u.past, []);
+  await call(2, 'set_adjustments', { values: { exposure: 0.3 } });
+  assert.equal(app.s.baseline, 1, 'a real change ends it');
+});
+
+test('photo_info runs whenever there is a photo and an engine', async () => {
+  tools();
+  for (const reason of ['userAuto', 'userDrag', 'paste', 'ai', 'crop', 'dialog']) {
+    const app = fakeApp(); app.reasons.add(reason);
+    assert.deepEqual(json(await host(app).call(1, 'photo_info', {})), { open: true, imgid: 7 }, reason);
+  }
+  const app = fakeApp(); app.reasons.add('restarting');
+  assert.equal(textOf(await host(app).call(1, 'photo_info', {})), refusal('restarting'));
+});
+
 // ------------------------------------------------------------------ App.tsx
 
 // the source with comments, strings, template text and regular expressions
@@ -575,17 +654,30 @@ test('App.tsx busy() names every reason the design lists', () => {
   const at = app.indexOf('busy: (ignore) =>');
   const body = app.slice(at, app.indexOf('pushStep:', at));
   for (const flag of ['s.closed', 'lost.current', 'holdRecord.current', 'tonePending.current', 'autoPending.current', 'wbTarget.current',
-    'dragging.current', 'pastingRef.current', 'aiBusy', 'croppingRef.current', '.modal-backdrop'])
+    'dragging.current', 'pastingRef.current', 'aiBusyRef.current', 'croppingRef.current', 'MODAL_OPEN'])
     assert.ok(body.includes(flag), `busy() checks ${flag}`);
   const order = ['"noPhoto"', '"restarting"', '"userAuto"', '"userDrag"', '"paste"', '"ai"', '"crop"', '"dialog"'].map((r) => body.indexOf(r));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in the design\'s order');
-  // the step is the bridge's own push, not record
+  assert.match(app, /const MODAL_OPEN = "\.modal-backdrop, /);
+  assert.equal(app.match(/document\.querySelector\(MODAL_OPEN\)/g)?.length, 2, 'the menus and busy() share the selector');
+  // the step is the bridge's own push, not record, and leaves the baseline to the tool
   const push = app.slice(app.indexOf('pushStep: (label) =>'), app.indexOf('finishStep:', app.indexOf('pushStep: (label) =>')));
-  assert.ok(/pushAside\(undo\.current/.test(push) && !/\brecord\(/.test(push));
+  assert.ok(/pushAside\(undo\.current/.test(push) && !/\brecord\(/.test(push) && !/endBaseline\(/.test(push));
 });
 
-// Session mutators a handler may call without record first, each reviewed
-const MUTATOR = /(?:\bs|session\.current|\bsess)\s*\??!?\s*\.\s*(setMany|set|setFields|setShapes|setLiquify|setSpots|setLayers|setCustomHsl|setAdvancedEnabled|setLook|setLookAmount)\s*\(/g;
+// Session's mutating methods (session.ts): every change to the photo's edit,
+// its masks, spots, layers, modules, look and view. Only App.tsx is scanned:
+// other components reach the Session through App's handlers, and a mutator
+// called elsewhere is not checked here
+const MUTATORS = ['set', 'setMany', 'setFields', 'setShapes', 'setLiquify', 'setSpots', 'setLayers', 'setCustomHsl',
+  'setAdvancedEnabled', 'setLook', 'setLookAmount', 'setFill', 'setHidden', 'setInvert', 'setLocal', 'setLocalMany',
+  'setMaskModuleFlags', 'setMaskStates', 'setModuleOrder', 'setModuleState', 'setOpacity', 'setRefine', 'addLayer',
+  'addMask', 'addMaskModule', 'addModule', 'addNamedModule', 'removeLayer', 'removeMaskModule', 'renameMask',
+  'deleteMask', 'duplicateMask', 'resetAdvanced', 'resetMaskAdjustments', 'resetModules', 'restoreAdvanced',
+  'restoreInstances', 'restoreLiquify', 'rgbcurveSetValues', 'switchModule', 'pasteAdvanced', 'importModulePreset',
+  'instanceAction', 'applyPreset', 'disableOtherToneMappers', 'compressHistory', 'bypass', 'inheritUndo'];
+// (turned and turnedTo only compute the entries changeMany then records)
+const MUTATOR = new RegExp(`(?:\\bs|session\\.current|\\bsess)\\s*\\??!?\\s*\\.\\s*(${MUTATORS.join('|')})\\s*\\(`, 'g');
 const REVIEWED = {
   // a new photo's defaults as it opens (openFile): a call on the previous photo stops on the session change
   'openFileNow:setMany': 'new-photo defaults', 'openFileNow:setCustomHsl': 'new-photo defaults',
@@ -594,7 +686,16 @@ const REVIEWED = {
   // follows a recorded drag (onDragParams records)
   'onCommitParams:setFields': 'after a recorded drag',
   // zoneEdit records before it calls back
-  'onTransition:setShapes': 'zoneEdit records',
+  'onTransition:setShapes': 'zoneEdit records', 'onLocal:setLocal': 'zoneEdit records',
+  'onOpacity:setOpacity': 'zoneEdit records', 'onEdge:setRefine': 'zoneEdit records',
+  // createShape records the AI selection's step just before
+  'selectAi:setInvert': 'createShape records', 'selectAi:setRefine': 'createShape records',
+  // a helper: its callers (negative conversion, film simulation, preset apply) record first
+  'offUnmapped:setModuleState': 'callers record first',
+  // a paste's reopened photo takes the undo stack over (paste: busy)
+  'openFileNow:inheritUndo': 'paste reopen',
+  // a module switched off for the moment (crop shown whole, Auto's overview): the view, not the edit
+  '*:bypass': 'view only',
 };
 // how a handler's block is introduced: `const name = (...) =>`, a JSX prop
 // `onName={`, a method `name: (...) =>`, `s.onName = (...) =>`, `function name`
@@ -630,7 +731,7 @@ export function unrecorded(src) {
     // the component itself is no handler: a record far above does not count
     if (name !== 'App' && /\brecord\s*\(|userEdits\.current\+\+/.test(code.slice(from, m.index))) continue;
     const key = `${name}:${m[1]}`;
-    if (!REVIEWED[key]) out.push(`${line}: ${key}`);
+    if (!REVIEWED[key] && !REVIEWED[`*:${m[1]}`]) out.push(`${line}: ${key}`);
   }
   return out;
 }

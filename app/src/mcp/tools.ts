@@ -183,7 +183,7 @@ export async function moduleSchemaTool(ctx: Ctx, request: Request) {
 }
 export async function getModuleTool(ctx: Ctx, request: Request) {
   await ctx.step();
-  return getModule(ctx.s, request);
+  return getModule(ctx, request);
 }
 export async function setModuleTool(ctx: Ctx, request: Request) {
   await ctx.step();

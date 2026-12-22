@@ -231,6 +231,8 @@ const placed = (f: Frame): Placed => ({ x: f.x, y: f.y, view: f.view, fullWidth:
 
 // the before/after views, in the order the button and Y step through them
 type BaMode = "off" | "side" | "vsplit" | "hsplit" | "overlay";
+// a modal is open: the menus' actions wait, and the window's assistant edits nothing
+const MODAL_OPEN = ".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
 const BA_MODES: BaMode[] = ["off", "side", "vsplit", "hsplit", "overlay"];
 const BA_NAMES: Record<BaMode, string> = {
   off: t("app.beforeAfter.off"), side: t("app.beforeAfter.side"), vsplit: t("app.beforeAfter.vertical"),
@@ -1380,6 +1382,9 @@ export default function App() {
         // a layer of its own mode; a new one when the active layer holds the
         // other mode
         let layer = layerFor(s.spots, s.layers.length, activeLayer, spot.mode);
+        // a new layer is a change before this step records (after the sample
+        // below): an assistant call running now stops at its next change
+        if (layer === null && s.layers.length < FILL_LAYERS) userEdits.current++;
         if (layer === null) layer = s.layers.length < FILL_LAYERS ? s.addLayer() : activeLayer;
         setActiveLayer(layer);
         // no source: a fill takes the color the photo has where it is made,
@@ -1685,6 +1690,9 @@ export default function App() {
   // the AI object tool: the engine segments the photo (a few seconds the
   // first time, while it reads the photo) and replies with an outline
   const [aiBusy, setAiBusy] = useState(false);
+  // for the window's assistant, which reads it between renders
+  const aiBusyRef = useRef(false);
+  aiBusyRef.current = aiBusy;
   // an AI selection: its model installed first (downloaded on first use,
   // with the Rust side reporting progress), then run, then the outline
   // added as an object shape. the engine runs the model beside editing,
@@ -5180,7 +5188,7 @@ export default function App() {
         return;
       }
     }
-    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
+    if (document.querySelector(MODAL_OPEN) && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
     if (statsOpenRef.current && !STATS_ACTIONS.has(id)) return;
     const last = lastKeyActionRef.current;
@@ -8781,10 +8789,10 @@ export default function App() {
         ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
         ["userDrag", () => dragging.current],
         ["paste", () => pastingRef.current],
-        ["ai", () => aiBusy],
+        ["ai", () => aiBusyRef.current],
         ["crop", () => croppingRef.current],
         // the menus' own test for a modal (runMenuAction), Preferences included
-        ["dialog", () => !!document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]")],
+        ["dialog", () => !!document.querySelector(MODAL_OPEN)],
       ];
       return reasons.find(([r, holds]) => !ignore?.has(r) && holds())?.[0] ?? null;
     },
@@ -8795,7 +8803,8 @@ export default function App() {
       setBaMode("off");
       const { step, dropped } = pushAside(undo.current, snapshot(s, label));
       discardPastes(dropped);
-      s.endBaseline();
+      // the baseline is left to the tool's first real change: a call that
+      // changes nothing leaves a new photo unedited
       const own = Object.assign(step, { s });
       assistantStep.current = own;
       setHistoryRev((n) => n + 1);
@@ -8803,7 +8812,9 @@ export default function App() {
     },
     finishStep: (step, label, touched) => {
       const s = session.current;
-      let changed = touched || s !== step.s;
+      // another photo (or the same one opened again): the step went with the old stack
+      const lost = s !== step.s;
+      let changed = touched || lost;
       if (!changed && s) {
         const a = step.snap, b = snapshot(s);
         const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
@@ -8815,9 +8826,11 @@ export default function App() {
             return !now || now.enabled !== card.enabled || !same(now.params, card.params);
           });
       }
-      discardPastes(finishAside(undo.current, step, changed, label));
+      const { released, outcome } = finishAside(undo.current, step, changed, label);
+      discardPastes(released);
       if (assistantStep.current === step) assistantStep.current = null;
       setHistoryRev((n) => n + 1);
+      return lost ? "photo" : outcome;
     },
     // what changeMany does around setMany, from the ids that changed
     sync: (s, ids) => {

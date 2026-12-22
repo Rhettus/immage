@@ -109,8 +109,10 @@ export async function moduleSchema(request: { op?: unknown }) {
            ...(skipped.length ? { not_editable: skipped } : {}) };
 }
 
-async function read(s: Session, inst: Instance, leaves: Leaf[], reload: boolean) {
-  await s.settled();
+// after the host's step (the edits are in the engine; the window's also stops on a cancel)
+async function read(ctx: Ctx, inst: Instance, leaves: Leaf[], reload: boolean) {
+  const { s } = ctx;
+  await ctx.step();
   if (reload) await s.reloadAdvanced(inst.op, inst.priority);
   else await s.loadAdvanced(inst.op, inst.priority, leaves.map((l) => l.path));
   const card = s.advanced.get(keyOf(inst));
@@ -118,10 +120,10 @@ async function read(s: Session, inst: Instance, leaves: Leaf[], reload: boolean)
   return card;
 }
 
-export async function getModule(s: Session, request: { op?: unknown; instance?: unknown; all?: boolean }) {
+export async function getModule(ctx: Ctx, request: { op?: unknown; instance?: unknown; all?: boolean }) {
   const { schema, inst } = await target(request.op, request.instance);
   const { leaves, skipped } = leavesOf(schema);
-  const card = await read(s, inst, leaves, false);
+  const card = await read(ctx, inst, leaves, false);
   const params: Record<string, number> = {}, changed: Record<string, { value: number; default: number | null }> = {};
   for (const l of leaves) {
     const value = card.params[l.path];
@@ -179,7 +181,7 @@ export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: un
   }
   if (rejected.length) throw new Error(`nothing was changed; rejected: ${rejected.join("; ")}`);
 
-  const before = { ...s.values }, card = await read(s, inst, leaves, false);
+  const before = { ...s.values }, card = await read(ctx, inst, leaves, false);
   const was = { enabled: card.enabled, params: JSON.stringify(card.params) };
   const layout = LAYOUTS.find((l) => l.op === inst.op && shows(l, inst));
   const c = s.context, size = { width: c.sensorWidth, height: c.sensorHeight };
@@ -189,7 +191,7 @@ export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: un
     if (Object.keys(full).length) s.setFields(inst.op, inst.priority, full);
     if (enable !== undefined && (enable === false || !Object.keys(full).length)) s.setAdvancedEnabled(inst.op, inst.priority, enable);
   });
-  const after = await read(s, inst, leaves, true);
+  const after = await read(ctx, inst, leaves, true);
   const applied: Record<string, number> = {}, also: Record<string, number> = {};
   for (const [path, v] of Object.entries(full)) (path in edit ? applied : also)[path] = after.params[path] ?? v;
   const simple: Record<string, { before: number; after: number }> = {};

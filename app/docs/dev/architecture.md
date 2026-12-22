@@ -1086,9 +1086,13 @@ render). Design: `notes/design-mcp-live.md` §3.
   `assistant_ready(false)` and stops the running call.
 - **One call at a time.** A call that comes while the previous one still runs
   (after a cancel or Rust's 120 s timeout) waits up to 5 s, else is answered
-  "the previous call is still finishing". A cancel marks the call; it stops at
-  its next wait or change.
-- **What runs where.** Read-only tools (`photo_info`, `list_controls`,
+  "the previous call is still finishing". A cancel answers a call still
+  waiting its turn at once; a running call stops at its next wait
+  (`ctx.step`) or change. A tool's own engine requests (`commands.zones`,
+  `commands.agxAuto`, `Session.preview`, `commands.toneequalAuto`) cannot be
+  interrupted: a cancel that comes during one is seen when it returns.
+- **What runs where.** `photo_info`, like `settle`, is refused only without a
+  photo or engine. The other read-only tools (`list_controls`,
   `get_adjustments`, `list_modules`, `module_schema`, `get_module`,
   `list_presets`) run while a dialog is open, the crop tool is up or the user
   holds a control. Editing tools (`set_adjustments`, `auto`, `set_module`,
@@ -1117,26 +1121,35 @@ render). Design: `notes/design-mcp-live.md` §3.
   for Session mutators a handler calls with neither `record` nor a bump before
   them, against a reviewed list.
 - **History step.** The first `ctx.mutate` of a call pushes its step
-  (`pushStep`: `pushAside` with the label "Assistant: <step>", ends the
-  photo's baseline, leaves the Before view): a read-only or refused call never
-  touches the stack. The redo list is held aside, not released (a redo step
+  (`pushStep`: `pushAside` with the label "Assistant: <step>", leaves the
+  Before view): a read-only or refused call never touches the stack. The
+  baseline is left to the tool's first real change (`endBaseline` in its
+  `mutate`), so a call that changes nothing leaves a new photo unedited. The redo list is held aside, not released (a redo step
   may hold a batch snapshot). `finishStep` then, in this order: the step is
   no longer in `past` (undone, or dropped by the 200-step limit): release the
   held redo list only; the call changed something (the tool's `touched`, or
   values, look, custom HSL, module states or a listed Advanced card differ):
   keep the step, relabelled "Assistant: <step> (stopped)" when it was stopped,
   and release the held list; nothing changed: remove the step by identity, and
-  give the redo list back if it was on top. Truncating the history during a
-  call releases the held list too.
+  give the redo list back if it was on top. `finishStep` returns what became
+  of the step (`kept`, `undone`, `removed`, or `photo` when the session
+  changed). Truncating the history during a call releases the held list too.
 - **Panels.** `sync` runs after each change (with the Simple controls that
   moved) and in full when a call that changed something ends, stopped or not:
   what `changeMany` does around `setMany` (Before view off, `baseStale`,
   Editing Preset amount, grain/vignette/transform indicators), then values,
   look, custom HSL and `historyRev`. The module schemas are read again when
   the session changes (`forgetSchemas`).
-- **Stopped replies** are errors that say why, the Simple controls the call
-  had set (`values_after`), and for `auto tone` the sliders it set to 0 before
-  measuring and did not set again, with their values before.
+- **Stopped replies** are written after the step is closed. They are errors
+  that say why, and what became of the step: kept (with the Simple controls
+  the call had set, `values_after`, and for `auto tone` the sliders now at 0
+  that it set to 0 before measuring, with their values before), undone by the
+  user, nothing changed, or gone with a photo that was closed or opened
+  again. Each ends "Call get_adjustments to see the photo now."
+- **The App.tsx scan** covers Session's mutators (the list in the test) in
+  App.tsx only; other files are not scanned. `createSpot` bumps the counter
+  before it adds a fill layer, which comes before its `record` (after the
+  color sample).
 
 ### Tethering backend
 

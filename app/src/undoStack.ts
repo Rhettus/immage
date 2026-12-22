@@ -49,25 +49,29 @@ export function pushAside<T>(u: UndoStack<T>, snap: T): { step: AsideStep<T>; dr
   return { step, dropped: u.past.length > UNDO_LIMIT ? u.past.splice(0, 1) : [] };
 }
 
+// How an assistant step ended: kept (the call changed the photo), undone by
+// the user (or dropped by the limit), or removed because nothing changed
+export type AsideOutcome = "kept" | "undone" | "removed";
+
 // The step's end, checked in this order: undone by the user (or dropped by the
-// limit), changed, or not. Returns the steps the caller releases. The step is
-// found by identity: the user's own steps may have followed it.
+// limit), changed, or not. Returns the steps the caller releases, and the
+// outcome. The step is found by identity: the user's own steps may have followed it.
 export function finishAside<T extends { label: string }>(u: UndoStack<T>, step: AsideStep<T>, changed: boolean,
-                                                         label: string | null): T[] {
+                                                         label: string | null): { released: T[]; outcome: AsideOutcome } {
   const at = u.past.indexOf(step.snap);
   const aside = step.future;
   step.future = [];
-  if (at < 0) return aside;
+  if (at < 0) return { released: aside, outcome: "undone" };
   if (changed) {
     if (label !== null && label !== step.snap.label) step.snap.label = label;
-    return aside;
+    return { released: aside, outcome: "kept" };
   }
   u.past.splice(at, 1);
   // on top, and nothing undone since: the redo list is as the user left it
   if (at === u.past.length && !u.future.length) {
     u.future = aside;
     u.key = "";
-    return [];
+    return { released: [], outcome: "removed" };
   }
-  return aside;
+  return { released: aside, outcome: "removed" };
 }

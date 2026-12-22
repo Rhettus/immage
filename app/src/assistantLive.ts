@@ -47,12 +47,16 @@ export type Bridge<Step = unknown> = {
   // a History step for this call: the state before its first change
   pushStep(label: string): Step;
   // the call is over: `label` replaces the step's own (a stopped call), and
-  // `touched` says the tool reported a change
-  finishStep(step: Step, label: string | null, touched: boolean): void;
+  // `touched` says the tool reported a change. Says what became of the step:
+  // kept, undone by the user, removed (nothing changed), or gone with the
+  // photo (closed, another opened, or opened again after an engine restart)
+  finishStep(step: Step, label: string | null, touched: boolean): StepOutcome;
   // the panels follow the session: after each change (ids that changed), and
   // in full (null) when the call ends
   sync(s: Session, ids: string[] | null): void;
 };
+
+export type StepOutcome = "kept" | "undone" | "removed" | "photo";
 
 export type Reply = Record<string, unknown>;
 export type Io = { reply(id: number, reply: Reply): void };
@@ -60,8 +64,9 @@ export type Io = { reply(id: number, reply: Reply): void };
 // the read-only tools run while a dialog is open, the crop tool is up or the
 // user holds a control; edits refuse on any reason
 const READ_IGNORES: ReadonlySet<BusyReason> = new Set(["dialog", "crop", "userDrag"]);
-const SETTLE_REFUSES: ReadonlySet<BusyReason> = new Set(["noPhoto", "restarting"]);
 const ALL_REASONS: BusyReason[] = ["noPhoto", "restarting", "userAuto", "userDrag", "paste", "ai", "crop", "dialog"];
+// settle, save_edits and photo_info only need a photo and its engine
+const ONLY_PHOTO: ReadonlySet<BusyReason> = new Set(ALL_REASONS.filter((r) => r !== "noPhoto" && r !== "restarting"));
 // a new call waits this long for the previous run to finish (after a cancel or timeout)
 export const WAIT_PREVIOUS_MS = 5000;
 // step() gives up after this: WebKit stretches timers in a hidden window
@@ -181,7 +186,8 @@ function validate(tool: string, raw: unknown): Args | string {
   return args;
 }
 
-type Run = { id: number; cancelled: boolean };
+// `wake` ends a wait for the previous run when the call is cancelled
+type Run = { id: number; cancelled: boolean; wake: () => void; woken: Promise<void> };
 
 // `tools`, `waitMs` and `stepMs` are for verify/assistant-live.test.mjs
 export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
@@ -193,7 +199,9 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   let seen: Session | null = null;
 
   async function call(id: number, tool: string, args: unknown) {
-    const run: Run = { id, cancelled: false };
+    let wake!: () => void;
+    const woken = new Promise<void>((r) => { wake = r; });
+    const run: Run = { id, cancelled: false, wake, woken };
     runs.set(id, run);
     try {
       // one run at a time; a cancelled or timed-out run may still be finishing
@@ -201,7 +209,9 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       while (active) {
         const left = until - Date.now();
         if (left <= 0) { io.reply(id, fail("the previous call is still finishing; try again")); return; }
-        await Promise.race([active, sleep(left)]);
+        await Promise.race([active, sleep(left), run.woken]);
+        // cancelled while it waited its turn: answered at once
+        if (run.cancelled) { io.reply(id, fail(STOPS.cancelled)); return; }
       }
       let done!: () => void;
       active = new Promise<void>((r) => { done = r; });
@@ -234,7 +244,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     const args = validate(tool, raw);
     if (typeof args === "string") return fail(args);
     const spec = tools[tool];
-    const reason = b.busy(spec?.edit ? undefined : READ_IGNORES);
+    const reason = b.busy(tool === "photo_info" ? ONLY_PHOTO : spec.edit ? undefined : READ_IGNORES);
     if (tool === "photo_info" && reason === "noPhoto") return ok({ open: false });
     if (reason) {
       console.warn(`assistant: ${tool} refused: ${reason}`);
@@ -293,7 +303,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   // Rust's render and image_stats: the edits are in the engine, and which
   // photo and engine epoch it renders for (null epoch: restarting)
   async function settle(run: Run, b: Bridge<Step>, s: Session | null): Promise<Reply> {
-    const reason = b.busy(new Set(ALL_REASONS.filter((r) => !SETTLE_REFUSES.has(r))));
+    const reason = b.busy(ONLY_PHOTO);
     if (reason || !s) return fail(REFUSALS[reason ?? "noPhoto"]);
     const check = guard(run, s, b.epoch(), b.userEdits());
     try {
@@ -307,7 +317,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   // edits in the window are saved as the user's are: this only lets what is
   // queued reach the engine, and never refuses (the client says "automatic")
   async function saveEdits(run: Run, b: Bridge<Step>, s: Session | null): Promise<Reply> {
-    if (s && !b.busy(new Set(ALL_REASONS.filter((r) => !SETTLE_REFUSES.has(r))))) {
+    if (s && !b.busy(ONLY_PHOTO)) {
       try { await stepper(s, guard(run, s, b.epoch(), b.userEdits()))(); } catch { /* saved as usual all the same */ }
     }
     return ok({ saved: "automatic" });
@@ -321,7 +331,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     // what this call's own changes left each Simple control at, and in how
     // many of its changes each moved
     const applied = new Map<string, number>(), moves = new Map<string, number>();
-    let step: Step | null = null, touched = false, changes = 0;
+    let step: Step | null = null, touched = false;
     const ctx: Ctx = {
       s,
       step: stepper(s, check),
@@ -332,7 +342,6 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
         try {
           return f();
         } finally {
-          changes++;
           const ids = changedIds(before, s.values);
           for (const id of ids) { applied.set(id, s.values[id]); moves.set(id, (moves.get(id) ?? 0) + 1); }
           bridge().sync(s, ids);
@@ -340,26 +349,31 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       },
       touched: () => { touched = true; },
     };
-    let reply: Reply, stopped = false;
+    let result: unknown, failure: unknown = null, stop: Stopped | null = null;
     try {
       check(false);
-      reply = ok(await spec.run(ctx, args));
+      result = await spec.run(ctx, args);
     } catch (e) {
       if (e instanceof Stopped) {
-        stopped = true;
+        stop = e;
         console.warn(`assistant: ${tool} stopped: ${e.reason}`);
-        reply = fail(stoppedText(e, tool, args, start, applied, moves, changes));
       } else {
-        reply = fail(message(e));
-      }
-    } finally {
-      if (step !== null) {
-        const b2 = bridge();
-        b2.sync(s, null);
-        b2.finishStep(step, stopped ? t("fields.history.assistantStopped", { step: name }) : null, touched);
+        failure = e;
       }
     }
-    return reply;
+    // the step is closed before the reply is written, which says what became of it
+    let outcome: StepOutcome = "removed";
+    if (step !== null) {
+      const b2 = bridge();
+      try {
+        b2.sync(s, null);
+      } finally {
+        outcome = b2.finishStep(step, stop ? t("fields.history.assistantStopped", { step: name }) : null, touched);
+      }
+    }
+    if (stop) return fail(stoppedText(stop, tool, args, start, applied, moves, step === null ? "removed" : outcome));
+    if (failure !== null) return fail(message(failure));
+    return ok(result);
   }
 
   return {
@@ -367,35 +381,36 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     // a cancel for a call still waiting its turn, or running: it stops at its next wait or change
     cancel(id: number) {
       const run = runs.get(id);
-      if (run) run.cancelled = true;
+      if (run) { run.cancelled = true; run.wake(); }
     },
     // the page is going: every call stops
     dispose() {
-      for (const run of runs.values()) run.cancelled = true;
+      for (const run of runs.values()) { run.cancelled = true; run.wake(); }
     },
     get busy() { return active !== null; },
   };
 }
 
-// a stopped call's reply: why, what it applied, and for Auto tone the sliders
-// it set to 0 before measuring and did not set again
+// a stopped call's reply: why, what became of its step, what it had applied,
+// and for Auto tone the sliders it set to 0 before measuring
 function stoppedText(e: Stopped, tool: string, args: Args, start: Record<string, number>,
-                     applied: Map<string, number>, moves: Map<string, number>, changes: number): string {
+                     applied: Map<string, number>, moves: Map<string, number>, outcome: StepOutcome): string {
   const lines = [`Stopped: ${e.message}.`];
-  const values = Object.fromEntries([...applied].filter(([id, v]) => Math.abs((start[id] ?? NaN) - v) > 1e-9 || start[id] === undefined));
-  if (Object.keys(values).length) {
-    lines.push(`What it applied before that stays as one step in the window's History. values_after: ${JSON.stringify(values)}`);
-  } else if (changes) {
-    lines.push("What it applied before that stays as one step in the window's History.");
-  } else {
-    lines.push("Nothing was changed.");
+  const values = Object.fromEntries([...applied].filter(([id, v]) => start[id] === undefined || Math.abs(start[id] - v) > 1e-9));
+  if (outcome === "removed") lines.push("Nothing was changed.");
+  else if (outcome === "undone") lines.push("The user undid this call's step in Immage, so what it had applied was taken back.");
+  else if (outcome === "photo") lines.push("The photo it was editing was closed or opened again in Immage; what it had applied stays with that photo, but is no longer a step in the window's History.");
+  else {
+    lines.push(`What it had applied stays as one step in the window's History${Object.keys(values).length ? `. values_after: ${JSON.stringify(values)}` : "."}`);
+    if (tool === "auto" && args.tool === "tone") {
+      // moved once, by the zeroing, and 0 now; a measurement that also gave
+      // exactly 0 cannot be told apart, so the sentence allows for it
+      const zeroed = AUTO_TONE_IDS.filter((id) => applied.get(id) === 0 && moves.get(id) === 1 && start[id] !== 0);
+      if (zeroed.length)
+        lines.push(`${zeroed.join(", ")} ${zeroed.length === 1 ? "is" : "are"} at 0: the call set ${zeroed.length === 1 ? "it" : "them"} to 0 before the measurement and may not have set ${zeroed.length === 1 ? "it" : "them"} again (values before: ${JSON.stringify(Object.fromEntries(zeroed.map((id) => [id, start[id]])))}).`);
+    }
   }
-  if (tool === "auto" && args.tool === "tone") {
-    // moved once, by the first change (the zeroing), and still 0
-    const zeroed = AUTO_TONE_IDS.filter((id) => applied.get(id) === 0 && moves.get(id) === 1 && start[id] !== 0);
-    if (zeroed.length)
-      lines.push(`${zeroed.join(", ")} ${zeroed.length === 1 ? "was" : "were"} set to 0 before the measurement and ${zeroed.length === 1 ? "was" : "were"} not set again; set_adjustments can put ${zeroed.length === 1 ? "it" : "them"} back (values before: ${JSON.stringify(Object.fromEntries(zeroed.map((id) => [id, start[id]])))}).`);
-  }
+  lines.push("Call get_adjustments to see the photo now.");
   return lines.join("\n");
 }
 
