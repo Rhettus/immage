@@ -4,7 +4,7 @@ import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
 import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
-import { withModel } from "./aiModel";
+import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type Value } from "./commands";
 import { t } from "./i18n";
@@ -142,13 +142,18 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
     const recipe = shape.ai;
     const kind = shape.depth ? "depth" : recipe!.kind;
     const model = kind === "depth" ? "mask-depth-da2-small" : kind === "object" ? "mask-object-sam21-small"
+      : kind === "face" ? FACE_MODEL
       : kind === "subject" || kind === "background" ? "mask-subject-birefnet-lite" : "mask-scene-segformer-b2";
     try {
+      // a face mask takes the same parts of every face of this photo: the
+      // faces its source picked are not this photo's
       const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null, null)
         : kind === "object"
           ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop, true)
+          : kind === "face" ? commands.aiFace(recipe!.parts ?? [], null, recipe!.inset, true)
           : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop, true);
-      const reply = await withModel(model, select) as ObjectShape["paths"]
+      // its model downloads only from Preferences
+      const reply = await (kind === "face" ? withInstalledModel(model, FACE_MODEL_MISSING, select) : withModel(model, select)) as ObjectShape["paths"]
         | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
       if (!paths.length) throw Error("nothing found");
@@ -156,6 +161,7 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       // photo's own (its `.dtdata`, written while the target is open), with
       // the backdrop it found there, if any
       const { backdrop: oldBackdrop, pixels: _pixels, missing: _missing, ...rest } = shape;
+      if (kind === "face" && rest.ai) rest.ai = { ...rest.ai, points: undefined };
       const backdrop = Array.isArray(reply) ? null : reply.backdrop;
       const pixels = Array.isArray(reply) ? null : reply.pixels;
       if (_pixels !== undefined || pixels) delete rest.feather;
@@ -163,7 +169,12 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       // source's is a path border, which a pixel mask does not take
       m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }),
         ...(pixels && { pixels, feather: _pixels !== undefined ? shape.feather ?? 0 : 0 }) };
-    } catch (e) { throw Error(`AI mask "${m.name}": ${e}`); }
+    } catch (e) {
+      const face = kind === "face" ? String(e) : "";
+      const said = face.includes(FACE_MODEL_MISSING) ? t("app.status.faceModelMissing")
+        : face.includes("face-too-small") ? t("app.status.faceTooSmall") : face.includes("no-face") ? t("app.status.noFace") : e;
+      throw Error(`AI mask "${m.name}": ${said}`);
+    }
   }
   return result;
 }

@@ -456,6 +456,13 @@ normalized object prompts, and the outline/backdrop options. Depth components
 already carry their near/far range. The engine converts object prompts to input
 coordinates when storing recipes and back to shown coordinates when reading them.
 
+A face mask's recipe has kind `face`, its `parts`, and the `points` of the
+faces **Pick faces** clicked (none for all faces). Those points are shown-image
+coordinates converted like an object's, but they are not darktable object
+prompts. On paste the points are dropped and the parts are applied to every
+face of the destination; its model is never downloaded there
+(`withInstalledModel`).
+
 Recipes live in disabled, marker-only mask groups named `immage-ai-v1:`, with
 base64 JSON split into bounded name chunks by component and chunk number. These
 groups have no rendered shapes; ordinary darktable mask history and XMP preserve

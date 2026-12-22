@@ -4851,3 +4851,6 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 @container (max-width: 60px) {
 .section-status .ss-short { display: none; }
 }
+/* Face's parts in the mask menu: a check column before each name */
+.shape-menu-list .face-part { padding-inline-start: 13px; }  /* with the tick and gap, its name lines up with the other items' */
+.shape-menu-list .face-part .tick { width: 13px; flex: none; color: var(--accent); text-align: center; }

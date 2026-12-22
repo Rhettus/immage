@@ -96,6 +96,7 @@ Download optional models as needed:
 | **Faces (YuNet + SFace)** | ~39 MB | Finds faces for **Subject focus** and **Closed eyes**. |
 | **Select Subject (BiRefNet lite)** | ~224 MB | Finds main subject for masks and **Subject focus**. |
 | **Generative removal (LaMa)** | ~208 MB | Fills objects/brushes in **Heal** (non-commercial/educational use only). |
+| **Face masks (face parsing)** | ~56 MB | Selects faces and face parts for **Face** masks (non-commercial use only). |
 | **Eye state (OCEC)** | ~0.5 MB | Checks eye state for **Closed eyes** (requires Faces pack). |
 
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.

@@ -798,6 +798,27 @@ extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
 gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+
+// facemask.c: face masks' detection and parsing, run by ai.c on its thread
+#define FACEMASK_SIZE 512
+#define FACEMASK_CLASSES 19
+// a face on the AI guide, in its pixels: the box, and YuNet's five points as
+// x, y pairs (the image-left eye, the image-right eye, the nose tip, the
+// image-left and image-right mouth corners)
+typedef struct facemask_face_t
+{
+  float x, y, w, h, score;
+  float lm[10];
+} facemask_face_t;
+int facemask_detect(dt_ai_context_t *ctx, const uint8_t *rgb, const int W, const int H, facemask_face_t *out,
+                    const int max, char **err);
+void facemask_crop(const facemask_face_t *f, float c[2], float x[2], float y[2]);
+uint8_t *facemask_parse(dt_ai_context_t *ctx, const uint8_t *rgb, const int W, const int H,
+                        const facemask_face_t *f, char **err);
+uint32_t facemask_classes(const char *part);
+void facemask_paint(float *p, const int w, const int h, const uint8_t *probs, const facemask_face_t *f,
+                    const uint32_t classes);
+int facemask_pick(const facemask_face_t *faces, const int n, const float px, const float py);
 #endif
 
 // device.c

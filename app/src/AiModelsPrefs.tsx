@@ -13,7 +13,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { commands } from "./commands";
 import type { PackId, PackInfo } from "./bindings";
 import { PackCard } from "./PackCard";
-import { EyesModel, LamaModel, SubjectModel } from "./ModelCard";
+import { EyesModel, FaceModel, LamaModel, SubjectModel } from "./ModelCard";
 import { PackConsentDialog, PackRemoveDialog } from "./PackDialogs";
 import { packView, summaryOf, uiFmt, usePacks, sizeLabel, type ActionId } from "./aiPacks";
 import { t } from "./i18n";
@@ -121,5 +121,5 @@ export function AiModelsPrefs() {
     onRemove={(id) => { setDialog(null); void guard(async () => { await commands.packRemove(id, false); }); }}
     onClose={() => setDialog(null)}
     license={(id) => commands.packLicense(id)}
-    extra={<><SubjectModel /><LamaModel /><EyesModel /></>} />;
+    extra={<><SubjectModel /><LamaModel /><FaceModel /><EyesModel /></>} />;
 }

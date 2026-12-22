@@ -105,7 +105,8 @@ typedef struct _ai_job_t
   gboolean sweep;    // not a selection: dt_dtdata_sweep(imgid), queued by ai_sweep() on the page's dtdata_sweep
   gboolean tag_req;  // the request has a tag: the AI thread runs it
   JsonObject *req;
-  int kind;          // in _mask_kinds, or -1 for an object
+  int kind;          // in _mask_kinds, or -1 for an object or a face
+  gboolean face;     // a face mask (_ai_face): kind is -1
   gboolean map;      // ai_depth: the depth map itself
   dt_imgid_t imgid;
   int pw, ph;        // the image's size, which the model's result holds for
@@ -865,6 +866,142 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
   return mk;
 }
 
+// face masks (facemask.c): YuNet and the face-parsing model, one folder,
+// fetched together (ai_cmds.rs, EXTRA_MODELS). the faces found on the guide,
+// and each face's parsing once it is needed, are kept for the image at its
+// size as the other models' results are: a click on another face, or other
+// parts, asks no model again. the AI thread alone reads the faces and
+// probabilities; the main loop looks at the key, under _ai_cache_lock
+#define _FACE_MODEL "mask-face-parsing"
+#define _FACE_MAX 32
+// a face whose box is smaller on the guide has too few pixels for its parts
+#define _FACE_MIN_PX 24.0f
+#define _FACE_SNAP 2.0f
+static struct
+{
+  facemask_face_t faces[_FACE_MAX];
+  uint8_t *probs[_FACE_MAX];  // FACEMASK_CLASSES planes of FACEMASK_SIZE^2, once parsed
+  int n, pw, ph, gw, gh;
+  dt_imgid_t imgid;
+} _face_cache = { .imgid = NO_IMGID };
+
+static dt_ai_context_t *_face_load(const char *file, char **err)
+{
+  if(!_ai_env) _ai_env = _ai_env_new();
+  dt_ai_context_t *ctx = NULL;
+  if(_ai_env)
+  {
+    eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+    dt_ai_env_refresh(_ai_env);
+    ctx = dt_ai_load_model(_ai_env, _FACE_MODEL, file, DT_AI_PROVIDER_CPU);
+    eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  }
+  if(!ctx) *err = g_strdup_printf("cannot load the '%s' model from %s", _FACE_MODEL, ai_models_dir);
+  return ctx;
+}
+
+// as _mask_run's models: let go as soon as they have run
+static void _face_unload(dt_ai_context_t *ctx)
+{
+  if(!ctx) return;
+  eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  dt_ai_unload_model(ctx);
+  eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+}
+
+// `parts` (facemask_classes' names) of every face big enough, or of the
+// faces `points` [[x, y, ...], ...] (shown-image units) were clicked on,
+// as one mask. the errors the page translates: "no-face" when the photo
+// has none, "face-too-small" when those it has are too small, and
+// "no-face-here" when no click was on one
+static gboolean _ai_face(const _ai_job_t *job, JsonBuilder *b, char **err)
+{
+  JsonArray *parts = json_object_has_member(job->req, "parts") ? json_object_get_array_member(job->req, "parts") : NULL;
+  uint32_t classes = 0;
+  for(guint k = 0; parts && k < json_array_get_length(parts); k++)
+    classes |= facemask_classes(json_array_get_string_element(parts, k));
+  if(!classes)
+  {
+    *err = g_strdup("no face parts given");
+    return FALSE;
+  }
+  const uint8_t *guide = g_bytes_get_data(job->guide, NULL);
+  const int gw = job->gw, gh = job->gh;
+  eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  const gboolean held = _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
+                        && _face_cache.gw == gw && _face_cache.gh == gh;
+  eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  if(!held)
+  {
+    dt_ai_context_t *det = _face_load("yunet.onnx", err);
+    if(!det) return FALSE;
+    facemask_face_t faces[_FACE_MAX];
+    const int n = facemask_detect(det, guide, gw, gh, faces, _FACE_MAX, err);
+    _face_unload(det);
+    if(n < 0) return FALSE;
+    eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+    for(int k = 0; k < _FACE_MAX; k++) g_clear_pointer(&_face_cache.probs[k], g_free);
+    memcpy(_face_cache.faces, faces, n * sizeof(facemask_face_t));
+    _face_cache.n = n;
+    _face_cache.pw = job->pw;
+    _face_cache.ph = job->ph;
+    _face_cache.gw = gw;
+    _face_cache.gh = gh;
+    _face_cache.imgid = job->imgid;
+    eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  }
+  const int n = _face_cache.n;
+  const facemask_face_t *faces = _face_cache.faces;
+  gboolean want[_FACE_MAX] = { FALSE };
+  int wanted = 0, small = 0;
+  JsonArray *pts = json_object_has_member(job->req, "points") ? json_object_get_array_member(job->req, "points") : NULL;
+  const guint np = pts ? json_array_get_length(pts) : 0;
+  for(guint q = 0; q < np; q++)
+  {
+    JsonArray *pt = json_array_get_array_element(pts, q);
+    if(!pt || json_array_get_length(pt) < 2) continue;
+    const int k = facemask_pick(faces, n, json_array_get_double_element(pt, 0) * gw,
+                                json_array_get_double_element(pt, 1) * gh);
+    if(k < 0) continue;
+    if(faces[k].w < _FACE_MIN_PX) small++;
+    else want[k] = TRUE;
+  }
+  for(int k = 0; k < n && !np; k++)
+  {
+    if(faces[k].w < _FACE_MIN_PX) small++;
+    else want[k] = TRUE;
+  }
+  for(int k = 0; k < n; k++) wanted += want[k];
+  if(!wanted)
+  {
+    *err = g_strdup(small ? "face-too-small" : np && n ? "no-face-here" : "no-face");
+    return FALSE;
+  }
+  dt_ai_context_t *parser = NULL;
+  for(int k = 0; k < n; k++)
+  {
+    if(!want[k] || _face_cache.probs[k]) continue;
+    if(!parser && !(parser = _face_load("model.onnx", err))) return FALSE;
+    if(!(_face_cache.probs[k] = facemask_parse(parser, guide, gw, gh, faces + k, err)))
+    {
+      _face_unload(parser);
+      return FALSE;
+    }
+  }
+  _face_unload(parser);
+  float *p = g_try_malloc0((size_t)gw * gh * sizeof(float));
+  if(!p)
+  {
+    *err = g_strdup("not enough memory for the face mask");
+    return FALSE;
+  }
+  for(int k = 0; k < n; k++)
+    if(want[k]) facemask_paint(p, gw, gh, _face_cache.probs[k], faces + k, classes);
+  const gboolean ok = _trace_json(job, b, p, _FACE_SNAP, TRUE, _FACE_MODEL, err);
+  g_free(p);
+  return ok;
+}
+
 // `range` [near, far] picks a band of a depth kind, 0-1 from the nearest
 static gboolean _ai_mask(const _ai_job_t *job, JsonBuilder *b, char **err)
 {
@@ -934,7 +1071,9 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
 {
   const char *cmd = json_object_get_string_member_with_default(req, "cmd", "");
   int kind = -1;
-  if(g_strcmp0(cmd, "ai_object"))
+  const gboolean face = !g_strcmp0(cmd, "ai_mask")
+                        && !g_strcmp0(json_object_get_string_member_with_default(req, "kind", NULL), "face");
+  if(g_strcmp0(cmd, "ai_object") && !face)
   {
     const char *name = !g_strcmp0(cmd, "ai_depth") ? "depth" : json_object_get_string_member_with_default(req, "kind", NULL);
     for(int i = 0; i < (int)G_N_ELEMENTS(_mask_kinds); i++)
@@ -954,6 +1093,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   _ai_job_t *job = g_new0(_ai_job_t, 1);
   job->req = json_object_ref(req);
   job->kind = kind;
+  job->face = face;
   job->map = !g_strcmp0(cmd, "ai_depth");
   job->tag_req = json_object_get_int_member_with_default(req, "tag", 0) != 0;
   job->imgid = _s.imgid;
@@ -961,7 +1101,10 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   const int model = kind < 0 ? -1 : _mask_kinds[kind].model;
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   _ai_used = g_get_monotonic_time();
-  const gboolean held = model < 0
+  // a face needs the guide only: it is detected on it and cropped from it
+  const gboolean held = face
+    ? _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
+    : model < 0
     ? _seg_imgid == job->imgid && _seg_pw == job->pw && _seg_ph == job->ph
     : _mask_cache[model].p && _mask_cache[model].imgid == job->imgid
       && _mask_cache[model].pw == job->pw && _mask_cache[model].ph == job->ph;
@@ -1011,7 +1154,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   if(json_object_get_boolean_member_with_default(req, "pixels", FALSE) && job->tag_req && !job->map
      && (kind < 0 || !_mask_models[model].depth))
     _pixel_map(job);
-  if(!held)
+  if(!held && !face)
     job->rgb = _shrink_rgb(g_bytes_get_data(job->guide, NULL), job->gw, job->gh,
                            model < 0 ? _SEG_SIZE : _mask_models[model].size, &job->w, &job->h);
   return job;
@@ -1019,6 +1162,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
 
 static gboolean _ai_do(const _ai_job_t *job, JsonBuilder *b, char **err)
 {
+  if(job->face) return _ai_face(job, b, err);
   return job->kind < 0 ? _ai_object(job, b, err) : job->map ? _ai_depth(job, b, err) : _ai_mask(job, b, err);
 }
 
@@ -1050,9 +1194,13 @@ static void _ai_release(void)
   {
     _ai_released = _ai_used;
     _seg_imgid = NO_IMGID;
+    _face_cache.imgid = NO_IMGID;
   }
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(!idle) return;
+  // the faces' parsings, up to _FACE_MAX of them, go too: only this thread
+  // reads them, and the key above no longer names them
+  for(int k = 0; k < _FACE_MAX; k++) g_clear_pointer(&_face_cache.probs[k], g_free);
   eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   if(_seg) dt_seg_free(_seg);
   _seg = NULL;
@@ -1219,6 +1367,7 @@ void ai_forget_image(const dt_imgid_t imgid)
   for(size_t k = 0; k < G_N_ELEMENTS(_mask_cache); k++)
     if(_mask_cache[k].imgid == imgid) _mask_cache[k].imgid = NO_IMGID;
   if(_guide.imgid == imgid) _guide.imgid = NO_IMGID;
+  if(_face_cache.imgid == imgid) _face_cache.imgid = NO_IMGID;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
 }
 

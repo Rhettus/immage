@@ -48,8 +48,10 @@ export type Range = LuminanceRange | ColorRange | ParametricRange;
 export type ObjectPath = { hole: boolean; points: number[][] };
 export type Backdrop = { range: [number, number, number, number]; paths: ObjectPath[]; plain?: ObjectPath[];
                          off?: boolean };
+// a face mask's recipe (kind "face") names its `parts`; its `points` are the
+// clicks that picked its faces, none for all of them
 export type AiRecipe = { kind: string; points?: [number, number, number][];
-                         box?: [number, number, number, number]; inset: boolean; backdrop: boolean };
+                         box?: [number, number, number, number]; inset: boolean; backdrop: boolean; parts?: string[] };
 // a mask stored in the photo's .dtdata sidecar as a darktable pixel form, which
 // the engine writes when the model runs (ai.c, _pixels_json): its soft edge
 // (hair, fur) is kept where traced paths would round it. `paths` is then only

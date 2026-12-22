@@ -101,7 +101,7 @@ import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
 import { ReviewOverlays } from "./CullTray";
 import type { Arranged } from "./CullGroups";
-import { withModel } from "./aiModel";
+import { FACE_MODEL, FACE_MODEL_MISSING as FACE_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
 import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
 import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTemperature, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
@@ -128,7 +128,7 @@ import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START,
 import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
 import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt } from "./MaskOverlay";
-import { MasksPanel, type AiKind, type ToolTarget } from "./MasksPanel";
+import { FACE_PARTS, MasksPanel, type AiKind, type FacePart, type ToolTarget } from "./MasksPanel";
 
 import { HealPanel } from "./HealPanel";
 import { LOCAL_TRANSITION, ObjectBox, ZoneAdjust, ZoneSystem, type ZoneMaskInfo } from "./ZoneSystem";
@@ -255,6 +255,8 @@ type MoveAsk = { all: ImageEntry[]; companions: ImageEntry[]; withCompanions: bo
                  pattern: string | null; map: MoveRequest["map"]; denoiseSource?: Session };
 // the confirmation's subfolder choice, kept for the next one
 const MOVE_SUBFOLDERS = "immage.moveSubfolders", MOVE_PATTERN = "immage.movePattern";
+// the face parts last chosen for a face mask, comma separated
+const FACE_PARTS_KEY = "immage.faceParts";
 const loadMovePattern = () => {
   try { return settings.get(MOVE_PATTERN) || FOLDER_PATTERN; } catch { return FOLDER_PATTERN; }
 };
@@ -1561,6 +1563,7 @@ export default function App() {
   const pickRange = async (x: number, y: number) => {
     const s = session.current, tool = maskTool;
     if (tool === "depth") { pickDepth(x, y); return; }
+    if (tool === "face") { void selectFace([[x, y]], toolTarget); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
@@ -1681,8 +1684,11 @@ export default function App() {
   // added as an object shape. the engine runs the model beside editing,
   // so the photo may have been left by the time it answers: the outline
   // is then dropped
+  // `consent`: a model that downloads only from Preferences (Face masks), whose
+  // errors `describe` may say in the page's words
   const runAi = async (model: string, working: string, run: () => Promise<ObjectShape["paths"]>,
-                       done: (paths: ObjectShape["paths"]) => void) => {
+                       done: (paths: ObjectShape["paths"]) => void,
+                       consent?: { missing: string; describe: (e: unknown) => string | null }) => {
     const s = session.current;
     if (!s || aiBusy) return;
     setAiBusy(true);
@@ -1692,12 +1698,13 @@ export default function App() {
               : p.stage === "installing" ? t("app.status.modelInstall") : working);
     });
     try {
-      const paths = await withModel(model, () => { setStatus(working); return run(); });
+      const paths = consent ? await withInstalledModel(model, consent.missing, () => { setStatus(working); return run(); })
+        : await withModel(model, () => { setStatus(working); return run(); });
       if (session.current !== s) setStatus("");
       else if (!paths.length) setStatus(t("app.status.nothingFound"));
       else { done(paths); setStatus(""); }
     } catch (e) {
-      setStatus(session.current === s ? t("app.status.aiMaskError", { error: e }) : "");
+      setStatus(session.current === s ? consent?.describe(e) ?? t("app.status.aiMaskError", { error: e }) : "");
     } finally {
       stop();
       setAiBusy(false);
@@ -2116,6 +2123,57 @@ export default function App() {
         syncMasks();
         aiShown(name);
       });
+  };
+  // Face: the chosen parts of every face, or of the face a Pick Faces click
+  // is on (engine/facemask.c), as one pixel mask. its model downloads only
+  // from Preferences, after the user agrees to its terms
+  const [faceParts, setFaceParts] = useState<FacePart[]>(() => {
+    const saved = (settings.get(FACE_PARTS_KEY) ?? "face").split(",");
+    return FACE_PARTS.filter((p) => saved.includes(p));
+  });
+  const chooseFaceParts = (parts: FacePart[]) => {
+    setFaceParts(parts);
+    settings.set(FACE_PARTS_KEY, parts.join(","));
+  };
+  const [faceModelInstalled, setFaceModelInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (rightMode !== "masks" || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void commands.aiModelStatus(FACE_MODEL).then((m) => {
+        if (id === request) setFaceModelInstalled(m.installed);
+      }, () => {
+        if (id === request) setFaceModelInstalled(false);
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [rightMode, prefsOpen]);
+  const faceError = (e: unknown) => {
+    const s = String(e);
+    return s.includes("no-face-here") ? t("app.status.noFaceHere")
+      : s.includes("face-too-small") ? t("app.status.faceTooSmall")
+      : s.includes("no-face") ? t("app.status.noFace")
+      : s.includes(FACE_MISSING) ? t("app.status.faceModelMissing") : null;
+  };
+  const selectFace = (points: [number, number][] | null, target: ToolTarget) => {
+    const parts = faceParts;
+    if (!parts.length) return;
+    const inset = target !== "subtract";
+    let pixels: PixelRef | undefined;
+    return runAi(FACE_MODEL, t("app.status.findingFaces"),
+      () => outline(() => commands.aiFace(parts, points, inset, true), false, (_b, p) => { pixels = p; }),
+      (paths) => {
+        const name = createShape({ type: "object", paths, ai: { kind: "face", parts: [...parts], inset, backdrop: false,
+                                                                 ...(points && { points: points.map(([x, y]) => [x, y, 1] as [number, number, number]) }) },
+                                   ...(pixels && { pixels, feather: 0 }) }, target, t("fields.masks.face"));
+        // Pick Faces stays on, so each click adds the next face
+        if (points) setMaskTool("face");
+        aiShown(name);
+      },
+      { missing: FACE_MISSING, describe: faceError });
   };
   // Depth Range: the depth where the image was clicked, give or take, as a
   // shape traced by the engine around that band of its depth map
@@ -11844,6 +11902,9 @@ export default function App() {
                           setMaskTool(t); setToolTarget(target);
                         }}
                         onAi={(kind, target) => void selectAi(kind, target)}
+                        face={{ parts: faceParts, installed: faceModelInstalled, onParts: chooseFaceParts,
+                                onAll: (target) => void selectFace(null, target),
+                                onSetUp: () => { setPrefsCard("ai-models/face"); setPrefsOpen("general"); } }}
                         aiBusy={aiBusy} focusMode={focusMode} presenceLoupe={renderLoupe("mask-presence")}
                         onSelect={(name) => { setMaskSel(name); setShapeSel(0); }}
                         onShape={setShapeSel}

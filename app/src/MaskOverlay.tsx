@@ -9,8 +9,9 @@ import { flipMode, isRange, mapPixels, overlayPixels, type Rgb, type Brush, type
          isPixel, type Region, type Shape } from "./masks";
 
 // parametric is made from the menu at once; picker is its set range picker
+// face picks a face for a face mask by a click on it
 export type MaskTool = "ellipse" | "gradient" | "brush" | "color" | "luminance" | "parametric" | "object" | "depth"
-  | "picker";
+  | "picker" | "face";
 // what the AI object tool asks for: a click, or a box dragged around it
 export type ObjectPrompt = { points?: [number, number, number][]; box?: [number, number, number, number] };
 export type BrushSettings = { size: number; hardness: number; density: number; erase: boolean };
@@ -269,7 +270,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   const painting = tool === "brush";
   const boxing = tool === "object" || tool === "picker";
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
-  const picking = tool === "color" || tool === "luminance" || tool === "depth";
+  const picking = tool === "color" || tool === "luminance" || tool === "depth" || tool === "face";
   return (
     <>
       <canvas ref={overlay} className="mask-tint" />
