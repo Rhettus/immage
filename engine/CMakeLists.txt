@@ -57,7 +57,9 @@ if(TARGET opencv_stitching)
   target_sources(darktable-engine PRIVATE pano.cc)
   target_compile_definitions(darktable-engine PRIVATE HAVE_PANO)
   target_link_libraries(darktable-engine opencv_stitching)
-  if(MINGW)
+  # LLVM's linker (CLANGARM64) has no --exclude-libs, and needs none: OpenCV
+  # is built with hidden visibility, which Clang's objects pass on to it.
+  if(MINGW AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # MinGW auto-exports symbols from static archives in libdarktable.dll.
     # The engine also links OpenCV for stitching; importing those symbols
     # from darktable first causes duplicate definitions when core is linked.
