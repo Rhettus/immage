@@ -225,12 +225,16 @@ fn add_bytes(zip: &mut zip::ZipWriter<std::fs::File>, name: &str, bytes: &[u8]) 
     zip.write_all(bytes).map_err(|e| e.to_string())
 }
 
+/// Reads the Auto Cull examples of a folder; None when it has none.
+type ReadLearning<'a> = &'a dyn Fn(&Path) -> Result<Option<Vec<u8>>, String>;
+
 /// Writes the chosen components to `dest`, atomically. `snapshot` makes a
 /// consistent copy of data.db at the path it is given (the engine has the file
 /// open); it is not called when darktable is not chosen. `learning` reads the
 /// Auto Cull examples of the folder it is given: through the open store in the
 /// app, from the database alone in the command line, as opening the store
 /// clears the part files a running app may be writing.
+#[allow(clippy::too_many_arguments)]
 pub fn create(
     runtime: &Path,
     settings: &Settings,
@@ -239,7 +243,7 @@ pub fn create(
     version: &str,
     created: &str,
     snapshot: &dyn Fn(&Path) -> Result<(), String>,
-    learning: &dyn Fn(&Path) -> Result<Option<Vec<u8>>, String>,
+    learning: ReadLearning,
 ) -> Result<(), String> {
     for id in ids {
         known(id)?;
@@ -343,7 +347,8 @@ fn being_written(path: &Path) -> bool {
     lock.l_whence = libc::SEEK_SET as _;
     lock.l_start = 0x4000_0000;
     lock.l_len = 512;
-    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0 && lock.l_type as i32 != libc::F_UNLCK as i32 }
+    let unlocked: libc::c_short = libc::F_UNLCK as _;
+    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0 && lock.l_type != unlocked }
 }
 
 #[cfg(not(unix))]
