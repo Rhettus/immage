@@ -883,6 +883,9 @@ static struct
   uint8_t *probs[_FACE_MAX];  // FACEMASK_CLASSES planes of FACEMASK_SIZE^2, once parsed
   int n, pw, ph, gw, gh;
   dt_imgid_t imgid;
+  // the guide the faces were found on: another kind's miss renders a new one
+  // at the same size after a flip or any other same-size geometry edit
+  GBytes *guide;
 } _face_cache = { .imgid = NO_IMGID };
 
 static dt_ai_context_t *_face_load(const char *file, char **err)
@@ -929,7 +932,7 @@ static gboolean _ai_face(const _ai_job_t *job, JsonBuilder *b, char **err)
   const int gw = job->gw, gh = job->gh;
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   const gboolean held = _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
-                        && _face_cache.gw == gw && _face_cache.gh == gh;
+                        && _face_cache.gw == gw && _face_cache.gh == gh && _face_cache.guide == job->guide;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(!held)
   {
@@ -948,6 +951,8 @@ static gboolean _ai_face(const _ai_job_t *job, JsonBuilder *b, char **err)
     _face_cache.gw = gw;
     _face_cache.gh = gh;
     _face_cache.imgid = job->imgid;
+    if(_face_cache.guide) g_bytes_unref(_face_cache.guide);
+    _face_cache.guide = g_bytes_ref(job->guide);
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   }
   const int n = _face_cache.n;
@@ -1104,6 +1109,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   // a face needs the guide only: it is detected on it and cropped from it
   const gboolean held = face
     ? _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
+      && _face_cache.guide && _face_cache.guide == _guide.rgb
     : model < 0
     ? _seg_imgid == job->imgid && _seg_pw == job->pw && _seg_ph == job->ph
     : _mask_cache[model].p && _mask_cache[model].imgid == job->imgid
@@ -1195,6 +1201,7 @@ static void _ai_release(void)
     _ai_released = _ai_used;
     _seg_imgid = NO_IMGID;
     _face_cache.imgid = NO_IMGID;
+    g_clear_pointer(&_face_cache.guide, g_bytes_unref);
   }
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(!idle) return;
