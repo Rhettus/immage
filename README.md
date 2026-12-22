@@ -49,7 +49,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Share your work**: [export](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or open photos in other editors with
   [Edit In](app/docs/edit-in.md). Export with your presets from a script with
-  the [command line](app/docs/command-line.md).
+  the [command line](app/docs/command-line.md), or
+  [edit photos with an AI assistant](app/docs/ai-assistant.md).
 - **Make it yours** with built-in themes, seven languages, and one-file settings
   backup, also from the [command line](app/docs/command-line.md).
 

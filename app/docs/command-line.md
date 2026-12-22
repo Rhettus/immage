@@ -2,7 +2,8 @@
 
 Export photos with your presets, and save and restore the same backups as
 **Preferences › General › Backup**, from a terminal or a script. No Immage
-window opens.
+window opens. The same command also connects an
+[AI assistant](ai-assistant.md) that edits photos for you.
 
 ## Start the command
 
@@ -171,6 +172,8 @@ Run the script from `cron` or another scheduler.
 | `backup inspect FILE.zip` | Shows the parts in a backup. |
 | `backup restore FILE.zip` | Shows what a restore would replace. |
 | `backup restore FILE.zip --yes` | Restores the backup. |
+| `mcp` | Serves an [AI assistant](ai-assistant.md) that opens, edits and exports photos. |
+| `mcp --allow-save` | The same, and the assistant can save its edit to the photo's XMP file. Quit Immage before the assistant saves. |
 | `--help` | Shows all commands and options. |
 | `--version` | Shows the Immage version. |
 

@@ -29,6 +29,9 @@ Usage:
   immage backup create FILE.zip          save settings, presets and data
   immage backup inspect FILE.zip         show what a backup holds
   immage backup restore FILE.zip --yes   replace them with a backup's
+  immage mcp [--allow-save]              serve an AI assistant that edits photos
+                                         (the Model Context Protocol, on stdin
+                                         and stdout)
 
 process options:
   --preset NAME     an editing preset: its name, Group/Name or id
@@ -49,6 +52,11 @@ process options:
   --conflict M      unique (default), overwrite or skip an existing file
   --recursive       include subfolders
   Photos and their edits are left as they are unless --save-edits is given.
+
+mcp options:
+  --allow-save      let the assistant save its edit to the open photo's XMP
+                    file (quit Immage first). Without it nothing is written
+                    beside a photo.
 
 backup options:
   --only PART,...   only these parts

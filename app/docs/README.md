@@ -42,6 +42,7 @@ add to it, so they can be browsed while their drive is away.
 - [Place black-and-white tones with the Zone System](zone-system.md)
 - [Save and apply editing presets or film looks](presets-and-looks.md)
 - [Review, undo, or copy edits](history-and-sync.md)
+- [Edit photos with an AI assistant](ai-assistant.md)
 
 **Sharing**
 
