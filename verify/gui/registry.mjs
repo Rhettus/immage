@@ -8,6 +8,7 @@ import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mj
 import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
+import { exportHdr } from './specs/export-hdr.mjs';
 import { exportCaptionFit } from './specs/export-caption-fit.mjs';
 import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
@@ -164,6 +165,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'japanese-screens': japaneseScreens,
   'portuguese-screens': portugueseScreens,
   'export-dng': exportDng,
+  'export-hdr': exportHdr,
   'export-caption-fit': exportCaptionFit,
   'preset-tile-menu': presetTileMenu,
   'ai-models-page': aiModelsPage,

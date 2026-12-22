@@ -873,6 +873,16 @@ with sqlite3.connect(sys.argv[1]) as db:
       'immage.export': JSON.stringify({ dir: dest, conflict: 'unique', askMigrated: true }) }, null, 2));
     report.exportSubfolderFixtures = { dest, dated: ['dated-a.jpg', 'dated-b.jpg'] };
   }
+  // export-hdr: an empty export destination seeded in the saved export settings (no native chooser)
+  if (selectedCases.includes('export-hdr')) {
+    const { exportHdrFixtures } = await import('./specs/export-hdr.mjs');
+    const dest = await exportHdrFixtures(fixtures);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.export': JSON.stringify({ dir: dest, conflict: 'unique', askMigrated: true }) }, null, 2));
+    report.exportHdrFixtures = { dest };
+  }
   let crossFolderTarget = null;
   if (selectedCases.includes('move-folders')) {
     const { folderMoveFixtures } = await import('./specs/move-folders.mjs');

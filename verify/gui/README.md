@@ -279,13 +279,19 @@ language into the isolated profile's settings, so run one language per launch.
 
 ## Export format, caption fit, preset menus and AI models
 
-Four cases cover 0.51.0 interface changes. None needs a native chooser, and
-none has been run live yet (`liveValidated: false`).
+Four cases cover 0.51.0 interface changes and `export-hdr` covers 0.53.0. None
+needs a native chooser. `export-hdr` has passed live; the other four have not (`liveValidated: false`).
 
 - `export-dng`: in the Export dialog, Format and size lists DNG, and choosing
   it hides Quality, Bit depth and Color space and puts `.dng` on the file name
   example. The other formats show their own options and JPEG gets its own back.
   Nothing is exported, because a destination needs a native folder chooser.
+- `export-hdr` (5a249973, passed live in run 2026-12-22T05-28-08.177Z_4ce5f458_8b958637; runs alone): in Export > Format and
+  size, PNG shows an HDR row (Off, PQ, HLG) that JPEG lacks. PQ offers only
+  Rec. 2020 and Display P3, a peak field (typed 2000 is kept) and no 8-bit depth;
+  HLG hides the peak; JPEG restores the four SDR color spaces. It exports one PQ
+  Rec. 2020 PNG into a destination seeded by the runner and parses the file
+  in Node for 16 bits and a cICP chunk of primaries 9, transfer 16.
 - `export-caption-fit`: adds a caption in Frame & Captions and checks that
   every control stays inside the caption card with More open and with a long
   caption typed. It removes the caption afterwards.
@@ -1239,7 +1245,7 @@ another case in the same launch is an ordering effect, so rerun it alone:
 - 0.52.0 cases that must run alone (after startup): `edit-in-refresh`,
   `edit-in-plugin-prefs`, `edit-in-plugin-add`, `edit-in-program-choosers`,
   `library-index`, `local-search-index`, `thumbnail-backgrounds`,
-  `preset-error-copy`, `job-notices`, `heal-native-forms` and `export-dng` —
+  `preset-error-copy`, `job-notices`, `heal-native-forms`, `export-dng` and `export-hdr` —
   each seeds profile state, its own fixtures or time-dependent notices that
   other cases would disturb.
 - Each launch writes about 8 MB per case; after confirming no test process is
