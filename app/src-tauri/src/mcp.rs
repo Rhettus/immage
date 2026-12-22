@@ -40,7 +40,7 @@ const RENDER_SIZE: i64 = 1024;
 const STATS_SIZE: i64 = 512;
 const MAX_SIZE: i64 = 4096;
 const MIN_SIZE: i64 = 16;
-const JPEG_QUALITY: u8 = 90;
+pub(crate) const JPEG_QUALITY: u8 = 90;
 // a message longer than this is not read
 const MAX_MESSAGE: usize = 64 << 20;
 
@@ -131,6 +131,11 @@ fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
         other => return rpc_error(id, -32601, &format!("unknown method {other}")),
     };
     Reply { body: Some(json!({ "jsonrpc": "2.0", "id": id, "result": result })), stop }
+}
+
+/// The names `tools/list` gives: what the window's assistant link accepts.
+pub(crate) fn tool_names() -> Vec<String> {
+    tool_list().as_array().map(|l| l.iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
 fn tool_list() -> Value {
@@ -270,7 +275,7 @@ fn tool_list() -> Value {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
@@ -282,7 +287,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The engine's RGBA (`_write_rgba` in session.c) as RGB.
-fn rgb_of(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn rgb_of(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 || rgba.len() != width * height * 4 {
         return Err("the engine's frame is not the size it reported".into());
     }
@@ -291,7 +296,7 @@ fn rgb_of(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
     Ok(rgb)
 }
 
-fn jpeg(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+pub(crate) fn jpeg(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
         .encode(rgb, width, height, image::ExtendedColorType::Rgb8)
@@ -316,7 +321,7 @@ fn channel_stats(hist: &[u64; 256]) -> Value {
     })
 }
 
-fn stats(rgb: &[u8], width: usize, height: usize) -> Value {
+pub(crate) fn stats(rgb: &[u8], width: usize, height: usize) -> Value {
     let mut h = [[0u64; 256]; 4];
     for o in (0..rgb.len() / 3 * 3).step_by(3) {
         let p = &rgb[o..o + 3];
@@ -375,11 +380,36 @@ const OTHER_TOOLS: [&str; 10] = ["open_photo", "photo_info", "close_photo", "ren
 // the tools whose success is an edit of the open photo
 const EDITING: [&str; 5] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look"];
 
+/// The Looks as (name, group, path): the shipped ones and the user's own.
+pub(crate) fn looks_list(looks: &Path, user_looks: &Path) -> Result<Vec<(String, String, String)>, String> {
+    let list = crate::edit_cmds::looks_in(looks, user_looks)?;
+    Ok(list.into_iter().map(|l| (l.name, l.group, l.path)).collect())
+}
+
+/// A Look by its name, or Group/Name, in any case: (name, path).
+pub(crate) fn find_look_in(looks: Vec<(String, String, String)>, query: &str) -> Result<(String, String), String> {
+    let q = query.to_lowercase();
+    let hits: Vec<_> = looks.into_iter()
+        .filter(|(n, g, _)| n.to_lowercase() == q || format!("{g}/{n}").to_lowercase() == q).collect();
+    match hits.as_slice() {
+        [(name, _, path)] => Ok((name.clone(), path.clone())),
+        [] => Err(format!("no look is called {query}; list_looks shows them")),
+        many => Err(format!("more than one look is called {query}; give Group/Name: {}",
+                            many.iter().map(|(n, g, _)| format!("{g}/{n}")).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 fn size_arg(args: &Value, default: i64) -> Result<i64, String> {
+    size_arg_max(args, default, MAX_SIZE)
+}
+
+/// `size`, a whole number from 16 to `max`; above it is refused, never made
+/// smaller (the window's assistant link allows 2048).
+pub(crate) fn size_arg_max(args: &Value, default: i64, max: i64) -> Result<i64, String> {
     match args.get("size") {
         None | Some(Value::Null) => Ok(default),
-        Some(v) => v.as_i64().filter(|n| (MIN_SIZE..=MAX_SIZE).contains(n))
-            .ok_or_else(|| format!("size is a whole number from {MIN_SIZE} to {MAX_SIZE}")),
+        Some(v) => v.as_i64().filter(|n| (MIN_SIZE..=max).contains(n))
+            .ok_or_else(|| format!("size is a whole number from {MIN_SIZE} to {max}")),
     }
 }
 
@@ -460,21 +490,11 @@ impl Live<'_> {
     }
 
     fn looks(&self) -> Result<Vec<(String, String, String)>, String> {
-        let list = crate::edit_cmds::looks_in(&self.looks, &self.user_looks)?;
-        Ok(list.into_iter().map(|l| (l.name, l.group, l.path)).collect())
+        looks_list(&self.looks, &self.user_looks)
     }
 
-    // a Look by its name, or Group/Name, in any case
     fn find_look(&self, query: &str) -> Result<(String, String), String> {
-        let q = query.to_lowercase();
-        let hits: Vec<_> = self.looks()?.into_iter()
-            .filter(|(n, g, _)| n.to_lowercase() == q || format!("{g}/{n}").to_lowercase() == q).collect();
-        match hits.as_slice() {
-            [(name, _, path)] => Ok((name.clone(), path.clone())),
-            [] => Err(format!("no look is called {query}; list_looks shows them")),
-            many => Err(format!("more than one look is called {query}; give Group/Name: {}",
-                                many.iter().map(|(n, g, _)| format!("{g}/{n}")).collect::<Vec<_>>().join(", "))),
-        }
+        find_look_in(self.looks()?, query)
     }
 
     // the photo as open_photo opened it: what the engine kept of this run's

@@ -874,3 +874,11 @@ mod windows {
         p.finish();
     }
 }
+
+#[test]
+fn a_clients_name_has_no_control_or_format_characters() {
+    // a right-to-left override, a zero-width space, a tag, a newline and a bell
+    let v = json!("Cl\u{202E}au\u{200B}de\u{E0041}\n\u{7} 1");
+    assert_eq!(plain(Some(&v)), "Claude 1");
+    assert_eq!(plain(Some(&json!("Cl\u{e9}o \u{1F600}"))), "Cl\u{e9}o \u{1F600}");
+}

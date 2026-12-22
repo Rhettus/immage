@@ -543,9 +543,10 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
-| [assistant_link.rs](../../src-tauri/src/assistant_link.rs) | The local link between the open window and `immage mcp`: the ownership lock (`assistant/window.lock`), `window.json` discovery with a random token, the hello, newline-delimited JSON framing with its caps and deadlines, and the listener, connection and client API. No thread of its own; nothing uses it yet (the supervisor and the client come with `assistant_window.rs` and `mcp.rs`). See [Assistant link](#assistant-link-local-transport). |
+| [assistant_link.rs](../../src-tauri/src/assistant_link.rs) | The local link between the open window and `immage mcp`: the ownership lock (`assistant/window.lock`), `window.json` discovery with a random token, the hello, newline-delimited JSON framing with its caps and deadlines, and the listener, connection and client API. No thread of its own: `assistant_window.rs` serves it; the client side waits for `mcp.rs`. See [Assistant link](#assistant-link-local-transport). |
 | [assistant_link/unix.rs](../../src-tauri/src/assistant_link/unix.rs) | Its endpoint on Linux and macOS: a `0600` Unix socket in the `0700` `assistant/` folder (or a checked fallback folder when the path is over 100 bytes), the peer-uid check (`SO_PEERCRED`, `getpeereid`), and a self-pipe that wakes a pending accept. |
 | [assistant_link/windows.rs](../../src-tauri/src/assistant_link/windows.rs) | Its endpoint on Windows: an overlapped named pipe with a random name, a current-user-only security descriptor (plus a High no-write-up integrity label when the app runs elevated), no remote clients, two instances, and reader and writer halves (`Rd`, `Wr`, run by `transfer`, each with its own `OVERLAPPED` and event) so a reply is written while a read is pending. |
+| [assistant_window.rs](../../src-tauri/src/assistant_window.rs) | The open window serves the assistant link: the supervisor thread (owns `window.lock`, the listener, the connection and `window.json`), the listener, the single-writer connection thread with its reader, the page's events and replies, and the render and image-stats path (the page settles, the engine's preview runs in the page's epoch, the photo must match). Its tests are in `assistant_window/tests.rs`. The Preferences switch is `native.assistant-window` (`settings.rs`), written only by `assistant_window_set`. See [Assistant window](#assistant-window-serving-the-link). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
 | [move_cmds/folder.rs](../../src-tauri/src/move_cmds/folder.rs) | Moving or copying a whole folder (the Folders tree's drag and drop, confirmed in `FolderMoveDialog.tsx`), as a child of move_cmds.rs that reuses its checksummed copy (`transfer_batch`, `sums`, `Ctx`, `DestinationReservation`, `WorkerPermit`). `folder_move_plan` walks the source (`walk`: rejects drive roots, mount points, a destination inside the source, links are counted and skipped) and returns `FolderMovePlan` (files, photos, subfolders, bytes, free space, whether it is instant or on a network, the files that already exist identical or in conflict by SHA-256). `folder_move` then renames the folder when `Tree::can_rename` (same drive, no merge, no links; `rename_no_replace`) and otherwise creates the directories (`CreatedDirectories` removes them on failure) and runs one `Unit` per file through `transfer_batch`, with the user's overwrite choices; a move deletes the source once everything verified. Both run through `bounded`: a worker thread under a `WorkerPermit`, the job's cancel flag in `AppState.move_cancels` (ended by `move_cancel`), and a stall limit of `STALL` without any file activity. A finished transfer carries over the thumbnails, makes the engine `forget_folder` the old path and moves the search cache's rows (`rebase_index`); progress is the `move-progress` event with `phase` (`copying`, `removing`). |
 | [camera/mod.rs](../../src-tauri/src/camera/mod.rs), [camera/types.rs](../../src-tauri/src/camera/types.rs) | The generic tethering commands and shared camera types. `CameraRef` selects native OM or libgphoto2. The frontend uses typed settings, capability flags, and readback confirmation. OM settings carry numeric codes and libgphoto2 settings carry camera choice strings. |
@@ -891,9 +892,9 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
 
 [assistant_link.rs](../../src-tauri/src/assistant_link.rs) is the transport for
 letting `immage mcp` edit the photo in the open window. It is a library only:
-no thread starts here, and until `assistant_window.rs` (the app's supervisor)
-and `mcp.rs` (the client) use it, nothing reaches it (its items carry a
-module-wide `#![allow(dead_code)]` for that reason). Design: `notes/design-mcp-live.md`.
+no thread starts here. `assistant_window.rs` (the app's supervisor) serves it;
+`mcp.rs` (the client) will use the rest, so the client-side items still carry
+the module-wide `#![allow(dead_code)]`. Design: `notes/design-mcp-live.md`.
 
 - **Ownership.** `Owner::take(runtime)` try-locks `<runtime>/assistant/window.lock`
   (never waits). Held elsewhere is `OwnerError::Held`; a free lock means anything
@@ -934,6 +935,86 @@ module-wide `#![allow(dead_code)]` for that reason). Design: `notes/design-mcp-l
 - **Tests.** `assistant_link/tests.rs`, platform-independent where it can be;
   the `windows` module there runs in the Windows x64 CI job (`cargo test
   --release --locked assistant_link`, after the build).
+
+### Assistant window (serving the link)
+
+[assistant_window.rs](../../src-tauri/src/assistant_window.rs) lets the open
+window serve [the link](#assistant-link-local-transport) to one `immage mcp`
+and pass its tool calls to the page. The switch is the typed command
+`assistant_window_set(on)`; nothing in the page calls it yet. Design:
+`notes/design-mcp-live.md` (sections 1, 3 and 4).
+
+- **Threads.** One *supervisor* (`assistant-link`, started at setup, idle on
+  its command channel) owns `window.lock`, the `Listener`, the connection
+  and `window.json`. Commands: `Start`, `Stop(Off|Quit)`, `Retry` (the
+  supervisor's own 60 s `recv_timeout` while the switch is on and another
+  window owns the lock), and `Accepted(conn)` from the *listener*
+  (`assistant-listen`, which only accepts). The *connection* thread
+  (`assistant-conn`, one at a time) is the only writer of its stream: replies,
+  `bye`, and the error written for a call that is stopped. Its *reader*
+  (`assistant-read`) reads the hello, then lines, into the connection's
+  channel (`ConnMsg`: `Hello`, `Line`, `ReaderEnd`, `Reply`, `Reloaded`,
+  `Stop`). A second client is answered `busy` by a short `assistant-refuse`
+  thread; at most four run at once, further clients are closed unanswered.
+- **Lock order** (the only nesting; everything else is held alone):
+  supervisor command (a channel) -> `window.lock` (try only, supervisor only)
+  -> `Settings.map` (the supervisor writes `native.assistant-window` itself,
+  after a `Start` or `Stop(Off)` that came from `set` and before it acks, so
+  one thread orders the live state and the file; startup and Quit write
+  nothing) -> `Shared.emit` (held across one
+  `assistant-state` emit so events keep their order) -> `Shared.state` (leaf:
+  `on`, status, client name, running call, `page_ready`, the pending map; never
+  held across I/O, an emit, a channel wait, the engine lock or the settings
+  lock). The engine mutex is taken by the connection thread only through
+  `AppState::request_in_epoch`, with `Shared.state` released. `window.lock` is
+  never waited for. `Shared.emit` and `Shared.state` are taken after
+  `Settings.map` is released, never inside it.
+- **Stop sequence** (supervisor, `Off` and `Quit`): remove `window.json`; stop
+  and join the listener (before the lock goes, so a `Start` right after is not
+  `Held`); send `Stop(reason)` to the connection, which emits `assistant-cancel`
+  for a running call, writes that call's error reply, then `{"bye":"off"|"quit"}`,
+  closes the stream, joins its reader and ends (all parts of the connection are
+  dropped; nothing keeps a `Closer` in the shared state); drop the lock; status
+  `off`. A `window.json` left by a quit that was cut short, or by an Off after
+  which the process died, is cleaned by the next start under the lock. A client
+  that connects while the previous connection is still ending, or has just
+  left unnoticed, makes the supervisor wait up to 150 ms for it (200 ms more to
+  join it) instead of being told `busy`; one that arrives from a stopped
+  link (each link has a generation) is closed. A stop during the hello also
+  sends `bye`. Quit: writes wait 200 ms, joins at most 250 ms each, and
+  `Assistant::quit` (called first in `RunEvent::Exit`) waits 500 ms for the
+  ack; process exit closes what is left.
+- **Page protocol.** Rust emits `assistant-call` `{id, tool, args}` and
+  `assistant-cancel` `{id}` to the `main` window, and `assistant-state`
+  `{on, status, error, client, running}` (status `off|serving|otherWindow|error`)
+  on every change. The page answers with `assistant_reply(id, reply)`, where
+  `reply` is `{content: [...], isError}`; for the internal call `settle` it is
+  `{imgid, epoch}` (or an `isError` refusal). `assistant_ready(true)` after its
+  `listen` promises resolve (a load or reload) fails every waiting call at
+  once with "window reloaded"; until then a client's hello is answered
+  `starting`. A call waits 120 s for the page.
+- **Rust-side tools.** `list_looks`, `render` and `image_stats` never reach the
+  page except for `settle`: the page settles its edits and reports
+  `{imgid, epoch}`; Rust then runs the engine's `preview` through
+  `request_in_epoch` with that epoch (a restarted engine says "engine
+  restarted; try again"), compares the reply's `imgid` (the engine's `preview`
+  reply carries the open photo's id) and encodes with the helpers shared with
+  `mcp.rs` (`rgb_of`, `jpeg`, `stats`, `base64`). A size over 2048 is refused,
+  never reduced. Only the tools `immage mcp` lists (`mcp::tool_names`) are
+  accepted; any other name, and `settle`, is refused in Rust, so the page never
+  sees an unknown one. A cancel for a queued call removes it, and one that comes
+  during the engine's preview is honoured when it returns. `apply_look` resolves the name with `mcp::find_look_in`, then
+  passes `{name, path, amount}` to the page. Every other tool goes to the page
+  unchanged.
+- **Commands** (`bindings.rs`): `assistant_window()` (non-async, reads state),
+  `assistant_window_set(on)` (async; the supervisor's ack, after it has also
+  written `native.assistant-window`, on a blocking thread), `assistant_ready(ready)` and
+  `assistant_reply(id, reply)` (non-async: a leaf lock and a channel send).
+  The setting is read from memory at setup; `settings_set` refuses `native.` keys.
+- **Tests.** `assistant_window/tests.rs`: the supervisor and the real link on a
+  fake page (`Host` trait): start/stop/start, quick toggles from several
+  threads, retry, one client at a time, one writer through a stop, reload,
+  timeout, cancel, quit against a client that never reads, imgid mismatch.
 
 ### Tethering backend
 

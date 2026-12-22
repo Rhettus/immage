@@ -340,6 +340,8 @@ pub struct OutputMs {
 pub struct PreviewReply {
     pub width: u64,
     pub height: u64,
+    // the open photo's id, which the assistant link checks (assistant_window.rs)
+    pub imgid: i64,
 }
 
 #[derive(Serialize, Deserialize, Type)]

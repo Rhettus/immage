@@ -99,6 +99,7 @@ mod cli_process;
 mod mcp;
 mod instance_lock;
 mod assistant_link;
+mod assistant_window;
 mod bindings;
 mod typed_app;
 mod typed_edit;
@@ -589,6 +590,10 @@ fn main() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || supervise(handle));
+            // the assistant link: its supervisor thread binds and serves, so
+            // nothing here waits; the setting is read from memory
+            let assistant_on = app.state::<settings::Settings>().get(settings::ASSISTANT_WINDOW).as_deref() == Some("on");
+            app.manage(assistant_window::Assistant::start(app.handle(), runtime.clone(), assistant_on));
             app.manage(plugins::Plugins::new(runtime.join("plugin-returns.json")));
             // the share roots, for telling an unmounted share from an empty
             // folder; reads the importer's SQLite, so off the event loop
@@ -685,6 +690,11 @@ fn main() {
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
+            // first: window.json goes before anything slow, and an assistant
+            // is told the window is closing (bounded, 500 ms)
+            if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
+                assistant.quit();
+            }
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();
             om_capture::release_parked();

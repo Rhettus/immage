@@ -2127,6 +2127,10 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");
   json_builder_add_int_value(b, h);
+  // the photo this frame is of: the assistant link checks it against the
+  // photo the page reported, so a window that changed photos is noticed
+  json_builder_set_member_name(b, "imgid");
+  json_builder_add_int_value(b, _s.imgid);
   return TRUE;
 }
 

@@ -19,6 +19,10 @@ const NATIVE: &str = "native.";
 pub const RESOURCES: &str = "native.darktable-resources";
 pub const GPU_EDITS: &str = "native.gpu-edits";
 pub const RENDERER: &str = "native.webview-renderer";
+// Preferences > General > AI assistant: "on" lets an assistant edit the open
+// photo through assistant_window.rs; only assistant_window_set writes it, and
+// setup reads it from memory
+pub const ASSISTANT_WINDOW: &str = "native.assistant-window";
 // Preferences > Modules > 3D LUT folder, written by the page; the engine takes
 // it as darktable's plugins/darkroom/lut3d/def_path
 pub const LUT_FOLDER: &str = "immage.lutFolder";

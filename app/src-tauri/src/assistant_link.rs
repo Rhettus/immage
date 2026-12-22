@@ -4,8 +4,7 @@
 //! The local link between the open Immage window and `immage mcp`: how the
 //! window says it accepts an assistant, how the command finds it, and the
 //! lines they exchange. Nothing here knows the tools; the threads that serve
-//! and call (assistant_window.rs, mcp.rs) come in later changes, and nothing
-//! uses this module yet.
+//! (assistant_window.rs) and call (mcp.rs, a later change) use it.
 //!
 //! - Ownership: `<runtime>/assistant/window.lock`, an OS file lock tried and
 //!   never waited for, held by the [`Owner`] for as long as the instance
@@ -30,8 +29,9 @@
 //! the closer wakes a pending read from another thread. No function here holds
 //! a lock across file or socket work; the only lock is the file lock above.
 //!
-//! Nothing calls it before assistant_window.rs and `immage mcp` do, so its
-//! items would warn as unused.
+//! The window's side is used by assistant_window.rs; the client's (`discover`,
+//! `connect`, `client_hello`, `Role::Client`) waits for `immage mcp`, so those
+//! items would warn as unused until then.
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
@@ -487,7 +487,15 @@ impl HelloError {
 // names are shown in the window: no control characters, a sane length
 fn plain(v: Option<&Value>) -> String {
     let s = v.and_then(Value::as_str).unwrap_or_default();
-    s.chars().filter(|c| !c.is_control()).take(100).collect()
+    s.chars().filter(|c| !c.is_control() && !is_format(*c)).take(100).collect()
+}
+
+// Unicode category Cf: bidi controls (U+202E can make a name read backwards),
+// zero-width characters, the soft hyphen, tags and the like
+fn is_format(c: char) -> bool {
+    matches!(c as u32,
+        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0001 | 0xE0020..=0xE007F)
 }
 
 /// The first line of a connection, which must come within `HELLO_DEADLINE` of

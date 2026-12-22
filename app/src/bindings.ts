@@ -115,6 +115,21 @@ export const commands = {
 	/**  Cheap and polled while indexing: library-wide counts without building the index. */
 	statsCoverage: () => __TAURI_INVOKE<Coverage>("stats_coverage"),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
+	/**  The state of the link. Reads memory only. */
+	assistantWindow: () => __TAURI_INVOKE<AssistantInfo>("assistant_window"),
+	/**
+	 *  Turns assistant control on or off: the supervisor acts, writes the
+	 *  setting (an fsync) and acks, all off the event loop. The switch stays on
+	 *  when another window owns the link; the link retries once a minute.
+	 */
+	assistantWindowSet: (on: boolean) => __TAURI_INVOKE<AssistantInfo>("assistant_window_set", { on }),
+	/**  The page's listeners are in place (`true`), or it is leaving. */
+	assistantReady: (ready: boolean) => __TAURI_INVOKE<void>("assistant_ready", { ready }),
+	/**
+	 *  The page's answer to an `assistant-call`: `{ content: [...], isError }`,
+	 *  or for `settle` `{ imgid, epoch }`.
+	 */
+	assistantReply: (id: number, reply: Value) => __TAURI_INVOKE<void>("assistant_reply", { id, reply }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
@@ -629,6 +644,16 @@ export type AssetExif = {
 	exposure: string | null,
 	focal: number | null,
 	datetime: string | null,
+};
+
+/**  What the page shows of the link, and the payload of `assistant-state`. */
+export type AssistantInfo = {
+	on: boolean,
+	status: LinkStatus,
+	error: string | null,
+	/**  The connected assistant's own name for itself: show it as plain text. */
+	client: string | null,
+	running: boolean,
 };
 
 export type Availability = 
@@ -1824,6 +1849,10 @@ export type Licenses = {
 export type Limits = {
 	total: number,
 };
+
+export type LinkStatus = "off" | "serving" | 
+/**  Another Immage window owns the link; this one retries once a minute. */
+"otherWindow" | "error";
 
 export type LiquifyNode = {
 	type: LiquifyNodeKind,

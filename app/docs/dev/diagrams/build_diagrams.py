@@ -74,6 +74,7 @@ def dataflow():
         ("extapps", 0, r2b, "External editors · stackers\nRAW preprocessors", EXT),
         ("morfsrv", 1, r2b, "morfPhoto server", EXT),
         ("mirror", 2, r2b, "morf_mirror.rs\ncatalog mirror (sqlite)", RUST),
+        ("assistant", 4, r2, "assistant_window.rs\nlocal link to immage mcp", RUST),
         ("searchrs", 4, r2b, "search · CLIP · cull\nlocal_search · cull_*", RUST),
         ("sdcards", 5, r2b, "SD cards", EXT),
         ("immichsrv", 6, r2b, "Immich server", EXT),
@@ -135,9 +136,12 @@ def dataflow():
         ("aibackend", "models", "load · cache", {}),
         ("plugins", "extapps", "launch", {}),
         ("immporter", "sdcards", "copy", {}),
-        ("findui", "searchrs", "search_* · cull_*", {}),
+        ("findui", "searchrs", "search_* · cull_*", {"fa": (1, 1), "fb": (1, 0.5), "label_at": 1,
+                                                    "via": [(col(4) + 228, 245), (col(4) + 258, 245), (col(4) + 258, r2b + 42)]}),
         ("morfsrv", "mirror", "HTTP · changes", {}),
         ("camui", "camera", "camera_*", {}),
+        ("assistant", "app", "assistant-call · assistant_reply", {"both": True, "fa": (0.5, 0), "fb": (0.85, 1),
+                                                                  "via": [(col(4) + 114, 222), (col(0) + 194, 222)]}),
         ("camera", "camdev", "USB · Wi-Fi", {"both": True}),
         ("immich", "immichsrv", "HTTP", {}),
         ("pipe", "frameout", "frame", {"dashed": True, "fa": (1, 0.8), "fb": (1, 0.5),
@@ -154,6 +158,8 @@ def dataflow():
         "The page calls only the typed commands.x(...) (commands.ts, generated bindings.ts); a command that uses the "
         "engine goes through AppState. Search, Auto Cull and the morfPhoto mirror run in Rust and keep their state in "
         "the runtime folder (search-cache.sqlite, cull/, morfphoto-mirror.sqlite); clip_embed is the engine's CPU CLIP.",
+        "The open window can serve one assistant (immage mcp) over a local socket or pipe that only this user reaches: "
+        "Rust passes each tool call to the page as an event and renders through the engine's preview in the page's epoch.",
         "Tethering captures over USB or Wi-Fi in Rust (om_capture, one driver behind camera/), saves the file into the "
         "chosen folder and the page imports it as any photo.",
     ]
