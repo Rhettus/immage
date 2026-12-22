@@ -11,6 +11,7 @@ import { LAYOUTS, editOf, shows } from "../advancedLayout";
 import { TONE_MAPPER_OPS } from "../manifest";
 import { commands, type Instance, type ModuleSchema, type SchemaField } from "../commands";
 import type { Session } from "../session";
+import type { Ctx } from "./tools";
 
 // the cards that edit more than numbers in a module's fields: spots and warps
 // are shapes, and a raster file is one the photo's own sidecar holds
@@ -150,7 +151,8 @@ function field(l: Leaf, v: unknown): number | string {
   return n;
 }
 
-export async function setModule(s: Session, request: { op?: unknown; instance?: unknown; params?: unknown; enabled?: unknown }) {
+export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: unknown; params?: unknown; enabled?: unknown }) {
+  const { s } = ctx;
   const { schema, inst } = await target(request.op, request.instance);
   const { leaves } = leavesOf(schema);
   const asked = request.params, enable = request.enabled;
@@ -182,9 +184,11 @@ export async function setModule(s: Session, request: { op?: unknown; instance?: 
   const layout = LAYOUTS.find((l) => l.op === inst.op && shows(l, inst));
   const c = s.context, size = { width: c.sensorWidth, height: c.sensorHeight };
   const full = layout ? Object.entries(edit).reduce((acc, [path, v]) => ({ ...acc, ...editOf(layout, path, v, { ...card.params, ...acc }, size) }), {} as Record<string, number>) : edit;
-  s.endBaseline();
-  if (Object.keys(full).length) s.setFields(inst.op, inst.priority, full);
-  if (enable !== undefined && (enable === false || !Object.keys(full).length)) s.setAdvancedEnabled(inst.op, inst.priority, enable);
+  ctx.mutate(() => {
+    s.endBaseline();
+    if (Object.keys(full).length) s.setFields(inst.op, inst.priority, full);
+    if (enable !== undefined && (enable === false || !Object.keys(full).length)) s.setAdvancedEnabled(inst.op, inst.priority, enable);
+  });
   const after = await read(s, inst, leaves, true);
   const applied: Record<string, number> = {}, also: Record<string, number> = {};
   for (const [path, v] of Object.entries(full)) (path in edit ? applied : also)[path] = after.params[path] ?? v;

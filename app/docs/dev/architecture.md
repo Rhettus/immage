@@ -536,7 +536,8 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
 | [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (guide: [ai-assistant.md](../ai-assistant.md)). See [MCP server](#mcp-server-immage-mcp). |
-| [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`, and the develop tools): the server's one photo as a background `Session`, in the command line's bundle. |
+| [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp`, the headless host (`open`, `info`, `settle`, `changed`, `close`, `reset`): the server's one photo as a background `Session`, in the command line's bundle. It gives the develop tools their `Ctx` (`step` = its settle, `mutate = f => f()`) and keeps the `changed` flag. |
+| [mcp/tools.ts](../../src/mcp/tools.ts) | The develop tools (`listControls` … `look`, `describe`, `runAutoTone`, `runToneequal`), shared by the headless host and the window host. They take `Ctx = { s, step, mutate, touched }` and return the reply as an object; every `Session` change goes through `ctx.mutate`, which `verify/mcp-host-allowlist.test.mjs` checks by scanning `app/src/mcp/*.ts`. `ctx.touched()` sets `Opened.changed`. |
 | [mcp/controls.ts](../../src/mcp/controls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
 | [mcp/modules.ts](../../src/mcp/modules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
@@ -815,7 +816,7 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
   and `toneequal_auto`; `verify/mcp-host-allowlist.test.mjs` also checks that
   the MCP page files never call a writing command, change a module preset or
   an instance, or reorder the pipe.
-- **Develop tools** (all in the one background `Session`; each entry waits for
+- **Develop tools** (`mcp/tools.ts`, taking a `Ctx`; all in the one background `Session`; each entry waits for
   `settled()` and then reports the first failure the session raised).
   - `list_controls`, `get_adjustments`, `set_adjustments`
     (`mcp/controls.ts`). `listed()` applies PanelView.tsx's rules to

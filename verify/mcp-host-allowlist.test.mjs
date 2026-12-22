@@ -72,3 +72,67 @@ test('the MCP page code never asks for a command that writes', () => {
     assert.ok(!/importModulePreset|setModuleOrder|instanceAction/.test(src), `${file} changes the instances or their order`);
   }
 });
+
+// Session's mutating methods, and the batchPaste function that calls several of them.
+// Every call in app/src/mcp/*.ts is inside `ctx.mutate(...)`, so a host can wrap an edit
+const MUTATORS = ['set', 'setMany', 'setFields', 'setAdvancedEnabled', 'applyPreset', 'setLook', 'setLookAmount',
+  'disableOtherToneMappers', 'endBaseline', 'commitBaseline', 'flushEdits', 'turned', 'turnedTo', 'inheritUndo',
+  'setSpots', 'setFill', 'setLayers', 'addLayer', 'removeLayer', 'addMask', 'setShapes', 'setLocal', 'setLocalMany',
+  'setInvert', 'setOpacity', 'setHidden', 'addMaskModule', 'removeMaskModule', 'setRefine', 'duplicateMask',
+  'resetMaskAdjustments', 'setMaskStates', 'setMaskModuleFlags', 'renameMask', 'deleteMask', 'setCustomHsl',
+  'resetModules', 'setModuleState', 'setLiquify', 'restoreLiquify', 'restoreAdvanced', 'addModule', 'addNamedModule',
+  'switchModule', 'resetAdvanced', 'importModulePreset', 'instanceAction', 'restoreInstances', 'setModuleOrder',
+  'pasteAdvanced', 'rgbcurveSetValues', 'bypass', 'compressHistory', 'abandon', 'close'];
+
+// the source with comments and string contents blanked, same length, so offsets
+// and parentheses are the code's own
+export function blank(src) {
+  let out = '', i = 0;
+  while (i < src.length) {
+    const c = src[i], n = src[i + 1];
+    if (c === '/' && n === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++; } }
+    else if (c === '/' && n === '*') {
+      const end = src.indexOf('*/', i + 2), stop = end < 0 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' '); i = stop;
+    } else if (c === '"' || c === "'" || c === '`') {
+      out += c; i++;
+      while (i < src.length && src[i] !== c) { if (src[i] === '\\') { out += ' '; i++; } out += src[i] === '\n' ? '\n' : ' '; i++; }
+      out += c; i++;
+    } else { out += c; i++; }
+  }
+  return out;
+}
+
+// the [start, end) spans of the arguments of every `mutate(` call
+export function mutateSpans(code) {
+  const spans = [];
+  for (const m of code.matchAll(/\bmutate\s*\(/g)) {
+    let depth = 1, i = m.index + m[0].length;
+    const start = i;
+    while (i < code.length && depth > 0) { if (code[i] === '(') depth++; else if (code[i] === ')') depth--; i++; }
+    spans.push([start, i]);
+  }
+  return spans;
+}
+
+export function unguarded(src) {
+  const code = blank(src), spans = mutateSpans(code);
+  const names = MUTATORS.join('|');
+  const calls = [...code.matchAll(new RegExp(`\\b(?:ctx\\s*\\.\\s*)?s\\s*\\.\\s*(${names})\\s*\\(|\\bapplyClip\\s*\\(`, 'g'))];
+  return calls.filter((m) => !spans.some(([a, b]) => m.index >= a && m.index < b))
+    .map((m) => code.slice(0, m.index).split('\n').length + ': ' + m[0].trim());
+}
+
+test('the mutate scan reads formatting and comments', () => {
+  assert.deepEqual(unguarded('ctx.mutate(() => s.setMany([["a", 1]]));'), []);
+  assert.deepEqual(unguarded('ctx.mutate(() => {\n s.endBaseline();\n  ctx\n .s\n.setFields(a, (b), c);\n});'), []);
+  assert.deepEqual(unguarded('s.setMany(x);'), ['1: s.setMany(']);
+  assert.deepEqual(unguarded('ctx.s\n  .setLook(a, b);'), ['1: ctx.s\n  .setLook(']);
+  assert.deepEqual(unguarded('applyClip(s, c);'), ['1: applyClip(']);
+  assert.deepEqual(unguarded('// s.setMany(1)\nconst t = "s.setMany(";\nschemas.set(a, b);'), []);
+  assert.deepEqual(unguarded('ctx.mutate(() => 1);\ns.setMany(x);'), ['2: s.setMany(']);
+});
+
+test('no Session mutator is called outside ctx.mutate in app/src/mcp', () => {
+  for (const file of mcpDir) assert.deepEqual(unguarded(read(file)), [], `${file} changes the Session outside ctx.mutate`);
+});
