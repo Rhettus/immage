@@ -390,7 +390,7 @@ fn sweep(root: &Path) {
 
 // one --save-edits run at a time: two would write the same photos' sidecars.
 // taken before instance.lock, never waited for, held to the end
-fn save_edits_lock(runtime: &Path) -> Result<Option<File>, Failure> {
+pub(crate) fn save_edits_lock(runtime: &Path) -> Result<Option<File>, Failure> {
     let root = runtime.join("command-line");
     let cannot = |e: std::io::Error| failed(format!("cannot use {}: {e}", root.display()));
     make_private(&root).map_err(cannot)?;
@@ -480,6 +480,9 @@ struct Job<'a> {
     look: Option<PathBuf>,
     xmp: Option<PathBuf>,
     originals: HashSet<String>,
+    // MCP export: overwrite never replaces a photo it did not write itself (the
+    // agent cannot see what the folder holds), so it holds what this run exported
+    own_exports: Option<&'a HashSet<String>>,
     taken: HashSet<String>,
 }
 
@@ -511,6 +514,14 @@ impl Job<'_> {
                 send(json!({ "cmd": "save" }))?;
             }
         }
+        self.write(engine, script, photo, imgid)
+    }
+
+    // the photo's file, from what the engine holds of it now: the open
+    // session's edit, which an export without a job tag writes to the library
+    // itself (engine/main.c, _cmd_export), or the stored one
+    fn write(&mut self, engine: &RefCell<Engine>, script: Option<&Script>, photo: &Path, imgid: i64) -> Result<Done, String> {
+        let send = |req: Value| engine.borrow_mut().request(req);
         // the export preset's frame and file name for this photo
         let plan = match (script, &self.c.preset) {
             (Some(script), Some(id)) => script.call("exportPlan",
@@ -523,6 +534,10 @@ impl Job<'_> {
         let first = self.dir.join(format!("{stem}.{}", self.target.ext));
         // never over a photo that is being processed
         let conflict = if self.originals.contains(&target_key(&first)) { "unique" } else { &self.c.conflict };
+        if self.own_exports.is_some_and(|own| !own.contains(&target_key(&first)))
+            && self.c.conflict == "overwrite" && first.is_file() && photo_candidate(&first) {
+            return Err(format!("export will not replace {}, which is a photo; give another name or folder", first.display()));
+        }
         let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
             return Ok(Done::Skipped(first));
         };
@@ -611,7 +626,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
 
     let mut job = Job {
         o: &o, c: &c, seq: 0, total: photos.len(), target: &to, dir: &dir, look, xmp,
-        originals: photos.iter().map(|p| target_key(p)).collect(), taken: HashSet::new(),
+        originals: photos.iter().map(|p| target_key(p)).collect(), taken: HashSet::new(), own_exports: None,
     };
     let (mut saved, mut skipped, mut bad) = (0, 0, 0);
     let mut stdout = std::io::stdout();
@@ -654,6 +669,98 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         text: String::new(),
         json: json!({ "ok": bad == 0, "saved": saved, "skipped": skipped, "failed": bad }),
     })
+}
+
+// the MCP server's export tool's arguments as the command line's own, so one
+// parser checks them: --out is required, the rest are the options of the same name
+fn export_args(args: &Value, photo: &Path) -> Result<Vec<OsString>, String> {
+    let mut list: Vec<OsString> = vec!["--no-defaults".into()];
+    for (key, option) in [("out", "--out"), ("format", "--format"), ("quality", "--quality"), ("bpp", "--bpp"),
+                          ("color_space", "--color-space"), ("long_edge", "--long-edge"),
+                          ("export_preset", "--export-preset"), ("conflict", "--conflict")] {
+        let word = match args.get(key) {
+            None | Some(Value::Null) => continue,
+            Some(Value::String(t)) if !["quality", "bpp", "long_edge"].contains(&key) => t.clone(),
+            Some(v) if v.is_i64() && ["quality", "bpp", "long_edge"].contains(&key) => v.to_string(),
+            Some(_) => return Err(format!("{key} is {}", if ["quality", "bpp", "long_edge"].contains(&key) { "a whole number" } else { "text" })),
+        };
+        list.push(option.into());
+        list.push(word.into());
+    }
+    if args.get("out").is_none_or(Value::is_null) { return Err("export needs out, a file or folder path".into()); }
+    list.push("--".into());
+    list.push(photo.into());
+    Ok(list)
+}
+
+// the command line's wording for an option, as the tool's argument
+fn argument_words(text: &str) -> String {
+    let text = text.split("\nRun immage").next().unwrap_or(text);
+    ["color-space", "long-edge", "export-preset"].iter().fold(text.to_string(), |t, k| t.replace(&format!("--{k}"), &k.replace('-', "_")))
+        .replace("--", "")
+}
+
+/// A path an agent gave: `~` or `~/` is the home folder, and anything else
+/// must already be a full path, as the server's own folder is not the
+/// agent's.
+pub(crate) fn tool_path(text: &str, what: &str) -> Result<PathBuf, String> {
+    let rest = text.strip_prefix('~').filter(|r| r.is_empty() || r.starts_with(['/', std::path::MAIN_SEPARATOR]));
+    let path = match rest {
+        Some(rest) => {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty())
+                .ok_or_else(|| format!("{what} starts with ~, and the home folder is not known; give a full path"))?;
+            PathBuf::from(home).join(rest.trim_start_matches(['/', std::path::MAIN_SEPARATOR]))
+        }
+        None => PathBuf::from(text),
+    };
+    if !path.is_absolute() { return Err(format!("{what} needs a full path (for example ~/Exports/photo.jpg), not {text}")); }
+    Ok(path)
+}
+
+/// Writes the photo the engine has open, as it looks now, for the MCP server's
+/// export tool. `args` are the tool's: out, and format, quality, bpp,
+/// color_space, long_edge, export_preset, conflict as `process` has them. The
+/// settled session is the caller's to wait for. Where the file went, or None
+/// when the conflict choice left an existing file alone.
+pub(crate) fn export_open(engine: &Rc<RefCell<Engine>>, script: &Script, photo: &Path, imgid: i64, args: &Value, own: &mut HashSet<String>) -> Result<(PathBuf, bool), String> {
+    // a path the agent gives is a full one, and a share that stalls is found
+    // out before anything else touches it
+    let mut args = args.clone();
+    if let Some(text) = args.get("out").and_then(Value::as_str) {
+        let out = tool_path(text, "out")?;
+        if !crate::volumes::answering(&out) { return Err(format!("{} does not answer", out.display())); }
+        args["out"] = json!(out.to_string_lossy());
+    }
+    let o = options(&export_args(&args, photo)?).map_err(|f| argument_words(&f.text))?;
+    let preset = match &o.export_preset {
+        Some(p) => Some(script.call("exportFind", &json!(p))?),
+        None => None,
+    };
+    let to = target(&o, preset.as_ref().and_then(|p| p["format"].as_str())).map_err(|f| argument_words(&f.text))?;
+    let c = chosen(&o, &to, preset.as_ref());
+    if o.out.canonicalize().map(plain_path).is_ok_and(|p| target_key(&p) == target_key(photo)) {
+        return Err("out is the photo itself; export never replaces a photo".into());
+    }
+    // a stalled share must not hold the engine's request, or the agent's
+    if !crate::volumes::answering(&to.dir) { return Err(format!("{} does not answer", to.dir.display())); }
+    std::fs::create_dir_all(&to.dir).map_err(|e| format!("cannot make {}: {e}", to.dir.display()))?;
+    let dir = to.dir.canonicalize().map(plain_path).map_err(|e| format!("cannot use {}: {e}", to.dir.display()))?;
+    // a name that is the photo's own is a mistake to report, not one to go round
+    if let Some(stem) = &to.stem {
+        if target_key(&dir.join(format!("{stem}.{}", to.ext))) == target_key(photo) {
+            return Err("out is the photo itself; export never replaces a photo".into());
+        }
+    }
+    can_write(&mut engine.borrow_mut(), &to.format, o.bpp).map_err(|f| f.text)?;
+    let mut job = Job {
+        o: &o, c: &c, seq: 1, total: 1, target: &to, dir: &dir, look: None, xmp: None,
+        originals: HashSet::from([target_key(photo)]), taken: HashSet::new(), own_exports: Some(own),
+    };
+    let done = job.write(engine, Some(script), photo, imgid)?;
+    match done {
+        Done::Saved(p) => { own.insert(target_key(&p)); Ok((p, true)) }
+        Done::Skipped(p) => Ok((p, false)),
+    }
 }
 
 // AVIF, HEIF and OpenEXR depend on this engine's libraries (exportSettings.ts, PROBED)
@@ -739,6 +846,19 @@ mod tests {
     }
 
     #[test]
+    fn tool_paths_are_full_or_start_at_home() {
+        let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap());
+        assert_eq!(tool_path("~", "out").unwrap(), home);
+        assert_eq!(tool_path("~/Exports/a.jpg", "out").unwrap(), home.join("Exports/a.jpg"));
+        let full = std::env::temp_dir().join("a.jpg");
+        assert_eq!(tool_path(&full.to_string_lossy(), "out").unwrap(), full);
+        for bad in ["a.jpg", "exports/a.jpg", "../a.jpg", "~user/a.jpg", "~a", ""] {
+            let e = tool_path(bad, "out").unwrap_err();
+            assert!(e.contains("full path") && e.starts_with("out"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
     fn arguments() {
         for a in [&[][..], &["a.orf"], &["--out", "x"], &["a.orf", "--out"], &["a.orf", "--out", "x", "--preset"],
                   &["a.orf", "--out", "x", "--no-defaults", "--save-edits"],
@@ -756,6 +876,34 @@ mod tests {
         assert!(o.defaults && o.save_edits);
         assert_eq!(o.preset.as_deref(), Some("B&W Contrast"));
         assert!(parse(&["a.orf", "--out", "x", "--save-edits"]).is_ok());
+    }
+
+    #[test]
+    fn the_mcp_export_tool_is_checked_by_the_same_parser() {
+        let photo = Path::new("/p/a.orf");
+        let parse = |a: Value| options(&export_args(&a, photo)?).map_err(|f| argument_words(&f.text));
+        let o = parse(json!({ "out": "/o/x.png", "bpp": 16, "color_space": "adobergb", "long_edge": 800, "conflict": "skip" })).unwrap();
+        assert_eq!((o.out, o.bpp, o.color_space.as_deref(), o.long_edge, o.conflict.as_deref(), o.inputs, o.defaults),
+                   (PathBuf::from("/o/x.png"), Some(16), Some("adobergb"), Some(800), Some("skip"), vec![photo.to_path_buf()], false));
+        let bad = |a: Value| parse(a).unwrap_err();
+        assert!(bad(json!({})).contains("out"));
+        assert!(bad(json!({ "out": "x", "quality": "9" })).contains("whole number"));
+        assert!(bad(json!({ "out": "x", "format": 3 })).contains("text"));
+        // the words are the tool's, with no dashes
+        let text = bad(json!({ "out": "x", "color_space": "cmyk" }));
+        assert!(text.contains("color_space") && !text.contains("--") && !text.contains("Run immage"), "{text}");
+        assert!(bad(json!({ "out": "x", "long_edge": 5 })).contains("long_edge"));
+    }
+
+    #[test]
+    fn one_save_at_a_time() {
+        let d = dir("saves");
+        let first = save_edits_lock(&d).unwrap();
+        assert!(first.is_some());
+        assert_eq!(save_edits_lock(&d).unwrap_err().code, crate::cli::BUSY);
+        drop(first);
+        assert!(save_edits_lock(&d).is_ok());
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

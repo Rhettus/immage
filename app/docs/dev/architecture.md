@@ -535,7 +535,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
-| [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (not offered yet: not in `--help` or the guide). See [MCP server](#mcp-server-immage-mcp). |
+| [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (guide: [ai-assistant.md](../ai-assistant.md)). See [MCP server](#mcp-server-immage-mcp). |
 | [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`, and the develop tools): the server's one photo as a background `Session`, in the command line's bundle. |
 | [cli/mcpControls.ts](../../src/cli/mcpControls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
 | [cli/mcpModules.ts](../../src/cli/mcpModules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
@@ -748,12 +748,11 @@ built-in and user presets; `presets list --export` the export presets.
 
 `immage mcp [--allow-save]` ([mcp.rs](../../src-tauri/src/mcp.rs)) serves the
 Model Context Protocol (JSON-RPC 2.0, protocol 2025-06-18) on stdin and stdout
-for an agent that launches it. It is hidden (`wanted` accepts it; `--help` and
-the guide do not mention it) until the tools are complete. The viewing tools
+for an agent that launches it. The viewing tools
 (stage 1) are `open_photo`, `photo_info`, `close_photo`, `render` and
-`image_stats`; the develop tools (stage 2) are listed below. None writes a
-file. `--allow-save` is parsed and kept for the save tool, which does not exist
-yet. The design and review outcome are in `notes/design-mcp.md`.
+`image_stats`; the develop tools (stage 2) and `export` and `save_edits`
+(stage 3) are listed below. Only `save_edits` writes beside a photo, and only
+with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
 
 - **Process shape.** It is `process`'s machinery with a longer life: a
   `Private` copy of the data, one engine from `Engine::spawn_without_sidecars`
@@ -774,15 +773,34 @@ yet. The design and review outcome are in `notes/design-mcp.md`.
   Windows.
 - **Locks.** None is held between requests. The copy is made under
   `instance.lock` (shared, as `process`) and `command-line/lock`; the
-  `run-….lock` marks the copy live. The order for a later save is
-  `command-line/save-edits.lock` (tried), `instance.lock`, `command-line/lock`.
-  With the app open the engine uses the `small` resource level.
+  `run-….lock` marks the copy live. `save_edits` takes
+  `command-line/save-edits.lock` (tried, never waited for), then `instance.lock`
+  exclusive (`instance_lock::exclusive`, which waits up to 5 s for another
+  command or an engine of the app), and drops both before it replies. The
+  `run-….lock` files are only ever try-locked by others, so holding one while
+  asking for `instance.lock` cannot deadlock. Before taking them `save_edits`
+  waits for the session to settle and checks that the photo's folder answers
+  (`volumes::answering`); the stale check, the engine save and the identity
+  refresh then run under both. A save to a share that stalls after that check
+  holds `instance.lock` until it finishes, so the app may report that it is
+  busy. With the app open the engine uses the `small` resource level.
 - **A photo.** `open_photo` records the sidecar's identity (exists, size,
   modification time, SHA-256), imports in Rust (the engine's library is in
   memory and import reads the XMP), then calls `immageMcp.open`, which opens a
   background `Session` as `batchPaste.ts` does and, for a never-edited photo,
   applies the new-photo defaults (`preparePastePhoto`). Every `immageMcp` entry
   waits for `Session.settled()`: a call's timers are cleared when it ends.
+  Closing or replacing a photo sends the engine `forget` for it, so opening the
+  same photo again reads its sidecar again. The photo is the image of version 0
+  (whose sidecar is `<photo>.xmp`); an import that gives only virtual copies
+  is refused. A sidecar that exists but cannot be read has no hash, and a save
+  refuses it. `Opened.changed` is set when `set_adjustments`, `set_module`,
+  `auto`, `apply_preset` or `apply_look` changed something (the page's code
+  reports it through `immageMcp.changed`, which Rust asks after each of them),
+  not when they set what was already set; `reset_edits` clears it. Paths from
+  the agent (`path`, `out`) are full paths or begin with `~`; the folder is
+  checked with `volumes::answering` before anything touches it, and `export`
+  with `conflict` overwrite refuses an existing file that is a photo.
 - **Pixels.** `render` and `image_stats` send the engine `preview` with `rgba`
   set to `preview.rgba` in the private copy; Rust reads the RGBA, drops the alpha,
   encodes a JPEG (quality 90) or measures it (Rec. 709 luminance on the 8-bit
@@ -835,6 +853,32 @@ yet. The design and review outcome are in `notes/design-mcp.md`.
     the one named and gives its path to `immageMcp.look` (`setLook`,
     `setLookAmount`). A look is not turned to color on a black-and-white
     photo as the app's picker does.
+  - `export` (stage 3): `cli_process::export_open` turns the tool's arguments
+    into `process`'s own options (`export_args`, so one parser checks them) and
+    uses `target`, `chosen`, `can_write` and `Job::write`, which `process` uses
+    too: format from `out`'s extension or `format`, the export preset
+    (`exportFind`, `exportPlan`), `export_target`'s numbering for `conflict`,
+    and AVIF/HEIF/EXR availability. Rust waits for `immageMcp.settle`, then
+    sends the engine an `export` for the open imgid with no `save` before it:
+    an export with no job tag writes the open photo's history itself
+    (`_cmd_export`). It never writes over the photo (a name that is the photo's
+    own is refused; the folder case is `process`'s `originals` rule), creates
+    the folder, and checks first that the folder answers (`volumes::answering`).
+  - `save_edits` (stage 3, only with `--allow-save`): refused without a photo,
+    without an agent change since it was opened ("nothing to save") or when the
+    photo's folder does not answer. Then `save-edits.lock` → `instance.lock`
+    exclusive ("Quit Immage to save edits" on Busy), then the stale check: the
+    sidecar's identity (`sidecar_of`: exists, size, mtime, SHA-256) is compared
+    with the one recorded at `open_photo` and any difference refuses ("the
+    photo's edits changed since it was opened"; the engine's library is in
+    memory and holds the sidecar as it was then). Then `settle` and the engine
+    `save {sidecar: true}`: `session_save_ex(err, force_sidecar)` runs
+    `_compress_history_forced` (the `.dtdata` sweep under `session_dtdata_lock`)
+    and `library_write_sidecar_forced` for that one save, while
+    `library_no_sidecars` stays on for every other path and thread
+    (`session_save_pending` is unchanged). The identity is recorded again so a
+    second save in the session is not refused as stale, and the locks are
+    dropped before the reply.
   - `reset_edits`: Rust closes the photo, sends the engine `forget` for its id
     (the private library's record, so the XMP is read again) and opens the file
     as `open_photo` did. There is no undo or redo.
@@ -1411,7 +1455,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
-| [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the five tools (JPEG size, statistics, new-photo defaults), errors, end of input and `shutdown` removing the private copy, and no file beside the photo. Needs the bundle. |
+| [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the tools (JPEG size, statistics, new-photo defaults), `export` (size, numbering, refusals), `save_edits` (off, nothing to save, app open, written, stale) on a copy, errors, end of input and `shutdown` removing the private copy, and no file beside the photo. Needs the bundle. |
 | [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); the MCP page files (`cli/mcp*.ts`) call none, and `module_schema` and `toneequal_auto` are the read-only additions for the MCP tools. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |

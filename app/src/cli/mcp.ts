@@ -4,7 +4,8 @@
 // The MCP server's page code (mcp.rs), in the command line's bundle. It gives
 // the host `immageMcp`, whose functions take and return JSON text, or reject
 // with a message. It holds one photo in a background Session, as a batch paste
-// does (batchPaste.ts), and never saves: nothing here changes a file. Every
+// does (batchPaste.ts), and never saves: mcp.rs sends the engine's save and
+// export itself, once the session has settled. Every
 // entry waits for the session to settle, as cli_js.rs clears its timers when
 // a call ends, and none passes `coalesce`. The develop tools edit the session
 // the way the app's panels do; the Simple controls are in mcpControls.ts and

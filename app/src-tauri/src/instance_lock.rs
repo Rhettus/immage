@@ -8,8 +8,9 @@
 //! OS file lock, so it goes with the process, however that ends. The file
 //! stays: removing it would let two processes lock two different files.
 //!
-//! Lock order: this one first, then the engine's, then a store's. Nothing takes
-//! it while holding another.
+//! Lock order: `command-line/save-edits.lock` (a `process --save-edits` run or
+//! the MCP server's save, tried and never waited for) before this one; this
+//! one before the engine's, then a store's.
 
 use std::fs::{File, TryLockError};
 use std::path::Path;

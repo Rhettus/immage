@@ -2,8 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 
 //! `immage mcp`: a Model Context Protocol server on stdin and stdout, so an
-//! agent can open a photo, look at it, measure it and develop it. Not offered
-//! yet: it is left out of --help and the guide until the tools are complete.
+//! agent can open a photo, look at it, measure it, develop it and export it.
+//! With --allow-save it can also write the edit to the photo's sidecar.
 //!
 //! It runs as `immage process` does (cli_process.rs): an engine of its own, on
 //! a copy of darktable's data that nothing outlives, and the page's code in
@@ -11,7 +11,8 @@
 //! read on another and handed over a channel. Each request runs to completion
 //! before the next is read. No lock is held between requests: the copy is made
 //! under the same locks as `process`'s (instance.lock, then command-line/lock),
-//! and released when it is done.
+//! and released when it is done. A save takes save-edits.lock, then
+//! instance.lock exclusive, for that one call.
 //!
 //! The protocol goes out through a duplicate of fd 1, and fd 1 itself points
 //! at stderr, so nothing else in the process can write into it. Pixels never
@@ -19,7 +20,7 @@
 
 use crate::cli::{failed, usage, Failure, FindPlaces, Output, VERSION};
 use crate::cli_js::Script;
-use crate::cli_process::{plain_path, Private};
+use crate::cli_process::{plain_path, tool_path, Private};
 use crate::engine::Engine;
 use crate::instance_lock::{self, LockError};
 use crate::library_cmds::photo_candidate;
@@ -27,6 +28,7 @@ use crate::Places;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -141,7 +143,7 @@ fn tool_list() -> Value {
             "name": "open_photo",
             "description": "Open a photo (RAW or image file) for viewing. Closes the photo opened before it. Nothing is written beside the photo. A photo never edited in Immage starts from the user's new-photo settings unless defaults is false.",
             "inputSchema": object(json!({
-                "path": text("Path of the photo file."),
+                "path": text("Full path of the photo file; a leading ~ is the home folder. A relative path is refused."),
                 "defaults": { "type": "boolean", "default": true, "description": "Start a never-edited photo from the new-photo settings." },
             }), &["path"]),
         },
@@ -238,6 +240,25 @@ fn tool_list() -> Value {
             }), &["name"]),
         },
         {
+            "name": "export",
+            "description": "Export the open photo as it looks now to a file or folder; the photo itself and its sidecar are not changed. Never replaces a photo it did not export: with conflict overwrite, an existing photo file is refused unless this session exported it. A folder is made when missing. The format comes from out's extension when it has one, else format, else jpeg. Returns the path written, or status skipped when conflict is skip and the file exists.",
+            "inputSchema": object(json!({
+                "out": text("Full path of a file (its extension names the format) or of a folder; a leading ~ is the home folder. A relative path is refused."),
+                "format": { "type": "string", "enum": ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"] },
+                "quality": { "type": "integer", "minimum": 1, "maximum": 100, "description": "For JPEG, WebP, JPEG XL, AVIF and HEIF; default 90." },
+                "bpp": { "type": "integer", "description": "Bits per channel for TIFF and PNG (8, 16), JPEG XL (8 to 16), AVIF and HEIF (8, 10, 12), OpenEXR (16, 32)." },
+                "color_space": { "type": "string", "enum": ["srgb", "adobergb", "displayp3", "prophoto"], "default": "srgb" },
+                "long_edge": { "type": "integer", "minimum": 16, "description": "Longest side in pixels; the photo is not enlarged." },
+                "export_preset": text("An export preset's name or id: its settings apply where the other arguments leave them open."),
+                "conflict": { "type": "string", "enum": ["unique", "overwrite", "skip"], "default": "unique", "description": "When the file exists: number the new one, replace it, or leave it." },
+            }), &["out"]),
+        },
+        {
+            "name": "save_edits",
+            "description": "Write the open photo's edits into its XMP sidecar, the edit Immage and darktable read back. Works only when the server was started with --allow-save and Immage is closed. Refused when nothing was edited since the photo was opened, or when the photo's sidecar changed since then. This is the only tool that writes beside the photo.",
+            "inputSchema": none,
+        },
+        {
             "name": "reset_edits",
             "description": "Start the open photo over: reopen it as it was when open_photo opened it, dropping every edit made since. There is no undo or redo.",
             "inputSchema": none,
@@ -313,9 +334,8 @@ fn stats(rgb: &[u8], width: usize, height: usize) -> Value {
 // ------------------------------------------------------------------- photo
 
 /// The photo's sidecar as it was when the photo was opened, for a save to
-/// check that nobody changed it since (a later stage).
+/// check that nobody changed it since.
 #[derive(Debug, Default, PartialEq)]
-#[allow(dead_code)]
 struct Sidecar {
     exists: bool,
     size: u64,
@@ -327,8 +347,11 @@ fn sidecar_of(photo: &Path) -> Sidecar {
     let mut name = photo.as_os_str().to_owned();
     name.push(".xmp");
     let path = PathBuf::from(name);
-    let (Ok(meta), Ok(bytes)) = (std::fs::metadata(&path), std::fs::read(&path)) else { return Sidecar::default() };
-    Sidecar { exists: true, size: meta.len(), modified: meta.modified().ok(), sha256: Some(format!("{:x}", Sha256::digest(bytes))) }
+    // a file that is there but cannot be read is not a missing one: it has no
+    // hash, and a save refuses on that
+    let Ok(meta) = std::fs::metadata(&path) else { return Sidecar::default() };
+    Sidecar { exists: true, size: meta.len(), modified: meta.modified().ok(),
+              sha256: std::fs::read(&path).ok().map(|bytes| format!("{:x}", Sha256::digest(bytes))) }
 }
 
 struct Opened {
@@ -337,8 +360,9 @@ struct Opened {
     imgid: i64,
     // open_photo's `defaults`, which a reset opens it with again
     defaults: bool,
-    #[allow(dead_code)]
     sidecar: Sidecar,
+    // an agent's edit since it was opened, which save_edits has to write
+    changed: bool,
 }
 
 /// The tools the page's code (cli/mcp.ts) serves: the tool and its function.
@@ -347,7 +371,9 @@ const SCRIPT_TOOLS: [(&str, &str); 10] = [
     ("auto", "auto"), ("list_modules", "listModules"), ("module_schema", "moduleSchema"), ("get_module", "getModule"),
     ("set_module", "setModule"), ("list_presets", "listPresets"), ("apply_preset", "applyPreset"),
 ];
-const OTHER_TOOLS: [&str; 8] = ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_looks", "apply_look", "reset_edits"];
+const OTHER_TOOLS: [&str; 10] = ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_looks", "apply_look", "reset_edits", "export", "save_edits"];
+// the tools whose success is an edit of the open photo
+const EDITING: [&str; 5] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look"];
 
 fn size_arg(args: &Value, default: i64) -> Result<i64, String> {
     match args.get("size") {
@@ -364,12 +390,14 @@ struct Live<'a> {
     // the shipped Looks and the user's own (edit_cmds.rs, looks_in)
     looks: PathBuf,
     user_looks: PathBuf,
-    // kept for the save tool (a later stage)
-    #[allow(dead_code)]
+    // save_edits writes the photo's sidecar only when this was asked for at launch
     allow_save: bool,
+    runtime: PathBuf,
     opened: Option<Opened>,
     // the engine stopped and could not be started again
     gone: bool,
+    // overwrite may replace only what this run exported, never a photo it did not write
+    exported: HashSet<String>,
 }
 
 impl Live<'_> {
@@ -380,7 +408,13 @@ impl Live<'_> {
     fn open_photo(&mut self, args: &Value) -> Result<Vec<Value>, String> {
         let path = args["path"].as_str().filter(|p| !p.is_empty()).ok_or("open_photo needs a path")?;
         let defaults = args.get("defaults").and_then(Value::as_bool).unwrap_or(true);
-        let full = plain_path(Path::new(path).canonicalize().map_err(|e| format!("cannot read {path}: {e}"))?);
+        let given = tool_path(path, "path")?;
+        // before anything touches the file or its folder: a share that stalls
+        // must not hold the server
+        if !given.parent().is_none_or(crate::volumes::answering) {
+            return Err(format!("the folder of {path} does not answer; the photo cannot be opened"));
+        }
+        let full = plain_path(given.canonicalize().map_err(|e| format!("cannot read {path}: {e}"))?);
         if !full.is_file() || !photo_candidate(&full) { return Err(format!("{path} is not a photo")); }
         self.open_path(full, defaults)
     }
@@ -388,17 +422,29 @@ impl Live<'_> {
     fn open_path(&mut self, full: PathBuf, defaults: bool) -> Result<Vec<Value>, String> {
         // one photo at a time
         self.mcp("close", &Value::Null)?;
-        self.opened = None;
+        self.forget_open()?;
         // before the import reads it
         let sidecar = sidecar_of(&full);
         let reply = self.engine.borrow_mut().request(json!({ "cmd": "import", "files": [&full] }))?;
         let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
-        // the photo itself, not its virtual copies
-        let imgid = images.iter().find(|i| i["copy"] != json!(true)).or(images.first())
-            .and_then(|i| i["imgid"].as_i64()).ok_or("this photo could not be read")?;
+        // the photo itself (version 0, whose sidecar is <photo>.xmp, the one
+        // save_edits watches), not a virtual copy
+        let imgid = images.iter().find(|i| i["version"].as_i64() == Some(0) && i["copy"] != json!(true))
+            .and_then(|i| i["imgid"].as_i64())
+            .ok_or("this photo could not be read as itself: only a virtual copy of it was found")?;
         let info = self.mcp("open", &json!({ "path": &full, "imgid": imgid, "defaults": defaults }))?;
-        self.opened = Some(Opened { path: full, imgid, defaults, sidecar });
+        self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
         Ok(vec![tool_text(serde_json::to_string_pretty(&info).unwrap_or_default())])
+    }
+
+    // the engine's record of the photo that was open goes with it, so opening
+    // it again reads its sidecar again (the stale check relies on that) and
+    // none of this run's edits come back
+    fn forget_open(&mut self) -> Result<(), String> {
+        if let Some(o) = self.opened.take() {
+            self.engine.borrow_mut().request(json!({ "cmd": "forget", "imgid": o.imgid }))?;
+        }
+        Ok(())
     }
 
     // the open photo's frame as RGB, with its size
@@ -435,14 +481,74 @@ impl Live<'_> {
     // edits goes with its record of the photo, and the file is read again
     fn reset_edits(&mut self) -> Result<Vec<Value>, String> {
         let Some(o) = self.opened.as_ref() else { return Err("no photo is open; call open_photo first".into()) };
-        let (path, imgid, defaults) = (o.path.clone(), o.imgid, o.defaults);
+        let (path, defaults) = (o.path.clone(), o.defaults);
         self.mcp("close", &Value::Null)?;
-        self.engine.borrow_mut().request(json!({ "cmd": "forget", "imgid": imgid }))?;
-        self.opened = None;
+        self.forget_open()?;
         self.open_path(path, defaults)
     }
 
     fn run(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+        let done = self.run_tool(name, args);
+        // what the page's code says it changed, even when the tool then failed
+        // part way; a call that set what was already set changed nothing
+        if EDITING.contains(&name) && self.mcp("changed", &Value::Null).is_ok_and(|r| r["changed"] == json!(true)) {
+            if let Some(o) = self.opened.as_mut() { o.changed = true; }
+        }
+        done
+    }
+
+    // the open photo as it looks now, to a file. no save first: an export
+    // without a job writes the open photo's history itself (engine/main.c)
+    fn export(&mut self, args: &Value) -> Result<Vec<Value>, String> {
+        let Some(o) = self.opened.as_ref() else { return Err("no photo is open; call open_photo first".into()) };
+        let (path, imgid) = (o.path.clone(), o.imgid);
+        self.mcp("settle", &Value::Null)?;
+        let (out, written) = crate::cli_process::export_open(self.engine, self.script, &path, imgid, args, &mut self.exported)?;
+        Ok(vec![tool_text(json!({ "status": if written { "saved" } else { "skipped" }, "output": out.to_string_lossy() }).to_string())])
+    }
+
+    // the edit into the photo's XMP sidecar, the one thing here that writes
+    // beside a photo. the engine runs without sidecars, so this save asks for one
+    fn save_edits(&mut self) -> Result<Vec<Value>, String> {
+        if !self.allow_save {
+            return Err("saving is off: restart the server with --allow-save to let it write the photo's sidecar".into());
+        }
+        let Some(o) = self.opened.as_ref() else { return Err("no photo is open; call open_photo first".into()) };
+        if !o.changed { return Err("nothing to save: no edit has been made since the photo was opened".into()); }
+        let path = o.path.clone();
+        // before the locks: a stalled share must not keep instance.lock
+        if !path.parent().is_some_and(crate::volumes::answering) { return Err("the photo's folder does not answer; its sidecar cannot be written".into()); }
+        // the page's queue is empty (and a failure it hit shows) before either
+        // lock is taken, so they are held for the check and the save alone
+        self.mcp("settle", &Value::Null)?;
+        // save-edits.lock, then instance.lock, as `process --save-edits` takes them; nothing
+        // else is held, and both go before the reply. the app or another save would
+        // write the same sidecar
+        let _one = crate::cli_process::save_edits_lock(&self.runtime).map_err(|f| f.text)?;
+        let _app = instance_lock::exclusive(&self.runtime).map_err(|e| match e {
+            LockError::Busy => "Quit Immage to save edits: it, or another command, is using its data".to_string(),
+            LockError::Unavailable(e) => format!("cannot lock Immage's data: {e}"),
+        })?;
+        let then = &self.opened.as_ref().ok_or("no photo is open; call open_photo first")?.sidecar;
+        let now = sidecar_of(&path);
+        // a sidecar that is there but unreadable cannot be compared, and is not
+        // known to be unchanged
+        if (then.exists && then.sha256.is_none()) || (now.exists && now.sha256.is_none()) {
+            return Err("the photo's sidecar exists but cannot be read, so a save could not tell whether it changed; fix its permissions and open the photo again".into());
+        }
+        if now != *then {
+            return Err("the photo's edits changed since it was opened; open it again".into());
+        }
+        let reply = self.engine.borrow_mut().request(json!({ "cmd": "save", "sidecar": true }))?;
+        // a second save in this session is not stale against its own write
+        let now = sidecar_of(&path);
+        if let Some(o) = self.opened.as_mut() { o.sidecar = now; }
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(".xmp");
+        Ok(vec![tool_text(json!({ "saved": true, "sidecar": PathBuf::from(sidecar).to_string_lossy(), "edited": reply["edited"] }).to_string())])
+    }
+
+    fn run_tool(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
         if let Some((_, function)) = SCRIPT_TOOLS.iter().find(|(tool, _)| *tool == name) {
             // the presets are the user's, not the photo's
             if self.opened.is_none() && name != "list_presets" { return Err("no photo is open; call open_photo first".into()); }
@@ -457,7 +563,8 @@ impl Live<'_> {
             }
             "close_photo" => {
                 self.mcp("close", &Value::Null)?;
-                let had = self.opened.take().is_some();
+                let had = self.opened.is_some();
+                self.forget_open()?;
                 Ok(vec![tool_text(if had { "closed" } else { "no photo was open" })])
             }
             "render" => {
@@ -481,6 +588,8 @@ impl Live<'_> {
                 Ok(vec![tool_text(reply.to_string())])
             }
             "reset_edits" => self.reset_edits(),
+            "export" => self.export(args),
+            "save_edits" => self.save_edits(),
             _ => {
                 let (rgb, w, h) = self.frame(size_arg(args, STATS_SIZE)?)?;
                 Ok(vec![tool_text(serde_json::to_string_pretty(&stats(&rgb, w, h)).unwrap_or_default())])
@@ -576,7 +685,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         }
     });
     let mut live = Live { script: &script, engine: &engine, private: private.dir.clone(), looks, user_looks: runtime.join("looks"),
-                          allow_save, opened: None, gone: false };
+                          allow_save, runtime: runtime.to_path_buf(), opened: None, gone: false, exported: HashSet::new() };
     // the end of the input, or shutdown
     while let Ok((text, framed)) = rx.recv() {
         let reply = handle(&text, &mut live);
@@ -648,7 +757,7 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_controls", "get_adjustments",
                            "set_adjustments", "auto", "list_modules", "module_schema", "get_module", "set_module", "list_presets",
-                           "apply_preset", "list_looks", "apply_look", "reset_edits"]);
+                           "apply_preset", "list_looks", "apply_look", "export", "save_edits", "reset_edits"]);
         // every tool listed is one this server serves
         for n in &names {
             assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n), "{n}");
@@ -722,6 +831,23 @@ mod tests {
         let s = sidecar_of(&photo);
         assert!(s.exists && s.size == 3);
         assert_eq!(s.sha256.as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        // any change shows, even of one byte with the size kept (a save checks this before it writes)
+        std::fs::write(d.join("a.orf.xmp"), "abd").unwrap();
+        assert_ne!(sidecar_of(&photo), s);
+        std::fs::remove_file(d.join("a.orf.xmp")).unwrap();
+        assert_eq!(sidecar_of(&photo), Sidecar::default());
+        // a sidecar that cannot be read still exists, and has no hash
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(d.join("a.orf.xmp"), "abc").unwrap();
+            std::fs::set_permissions(d.join("a.orf.xmp"), std::fs::Permissions::from_mode(0)).unwrap();
+            // a user with the right to read anything (root) still reads it
+            let s = sidecar_of(&photo);
+            assert!(s.exists && (s.sha256.is_none() || std::fs::read(d.join("a.orf.xmp")).is_ok()));
+            std::fs::set_permissions(d.join("a.orf.xmp"), std::fs::Permissions::from_mode(0o644)).unwrap();
+            std::fs::remove_file(d.join("a.orf.xmp")).unwrap();
+        }
         std::fs::remove_dir_all(d).unwrap();
         assert!(size_arg(&json!({}), 9).unwrap() == 9 && size_arg(&json!({ "size": 4097 }), 9).is_err() && size_arg(&json!({ "size": 4096 }), 9).is_ok());
     }

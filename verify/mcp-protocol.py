@@ -8,8 +8,8 @@ PHOTO is a RAW; it is copied into a folder under --work (default: the system
 temp folder) and the original is never touched. The app's data folder is the
 build's own (build/app-runtime for a debug build). Checks the handshake, the
 tools, both framings, that stdout carries nothing but protocol, that the
-end of the input stops the server and removes its private copy, and that no
-file appears beside the photo.
+end of the input stops the server and removes its private copy, that no
+file appears beside the photo, export, and save_edits (on a second copy).
 """
 import argparse
 import base64
@@ -21,6 +21,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import fcntl
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -256,6 +257,171 @@ def develop(s, raw):
     print('ok  reset_edits returns to the opened values')
 
 
+def export_tool(s, raw, work):
+    """export and its refusals, on the open photo (a copy)."""
+    out = work / 'exports'
+    s.tool('reset_edits')
+    plain = j(s.tool('export', out=str(out), long_edge=300))
+    assert plain['status'] == 'saved', plain
+    first = Path(plain['output'])
+    data = first.read_bytes()
+    assert first.parent == out and first.suffix == '.jpg' and max(jpeg_size(data)) == 300, (first, jpeg_size(data))
+    # a second export of the same name is numbered, not a replacement
+    again = Path(j(s.tool('export', out=str(out), long_edge=300))['output'])
+    assert again != first and again.exists() and first.exists() and again.name.startswith(first.stem), (first, again)
+    assert sorted(p.name for p in out.iterdir()) == sorted([first.name, again.name])
+    assert j(s.tool('export', out=str(out), long_edge=300, conflict='skip'))['status'] == 'skipped'
+    named = Path(j(s.tool('export', out=str(out / 'sub' / 'named.png'), long_edge=200, bpp=8))['output'])
+    assert named == out / 'sub' / 'named.png' and named.read_bytes()[:4] == b'\x89PNG', named
+    # the export is the session's edit, not the stored one
+    j(s.tool('set_adjustments', values={'exposure': 2.0}))
+    bright = Path(j(s.tool('export', out=str(out / 'bright.jpg'), long_edge=300))['output'])
+    assert bright.read_bytes() != data, 'the export did not carry the edit'
+    # refusals
+    for args, word in [({'out': str(raw)}, 'photo itself'), ({'out': str(out), 'quality': 0}, 'quality'),
+                       ({'out': str(out), 'format': 'gif'}, 'format'), ({'out': str(out / 'x.png'), 'format': 'jpeg'}, 'format'),
+                       ({'out': str(out), 'format': 'png', 'quality': 50}, 'quality'), ({}, 'out'), ({'out': str(out), 'export_preset': 'nope'}, 'export preset')]:
+        r = s.tool('export', **args)
+        assert r['isError'] and word in r['content'][0]['text'], (args, r)
+    # overwrite replaces an exported copy only when it is not a photo: a photo
+    # file in the folder is kept, whatever its name came from
+    taken = out / 'taken.jpg'
+    taken.write_bytes(b'not to be replaced')
+    for name in ('taken.jpg', 'taken.png'):
+        (out / name).write_bytes(b'not to be replaced')
+        r = s.tool('export', out=str(out / name), conflict='overwrite')
+        text = r['content'][0]['text']
+        assert r['isError'] and 'will not replace' in text and 'photo' in text, r
+        assert (out / name).read_bytes() == b'not to be replaced', 'a photo was overwritten'
+    assert sorted(p.name for p in out.iterdir() if p.name.startswith('taken')) == ['taken.jpg', 'taken.png'], 'a numbered copy was made instead'
+    # a folder path that is not a photo may be overwritten: the new file replaces it
+    fresh = out / 'fresh.jpg'
+    assert j(s.tool('export', out=str(fresh), long_edge=300, conflict='overwrite'))['status'] == 'saved' and not fresh.read_bytes().startswith(b'not')
+    # a copy this session exported is replaced by an overwrite, with the new edit
+    j(s.tool('set_adjustments', values={'exposure': 0.0}))
+    mine = out / 'mine.jpg'
+    assert j(s.tool('export', out=str(mine), long_edge=300))['status'] == 'saved'
+    before = mine.read_bytes()
+    j(s.tool('set_adjustments', values={'exposure': 2.0}))
+    r = j(s.tool('export', out=str(mine), long_edge=300, conflict='overwrite'))
+    assert r['status'] == 'saved' and Path(r['output']) == mine, r
+    assert mine.read_bytes() != before, 'the overwrite did not replace the earlier export'
+    assert sorted(p.name for p in out.iterdir() if p.name.startswith('mine')) == ['mine.jpg'], 'a numbered copy was made'
+    # a relative path is refused, for the export and for the photo
+    for args in ({'out': 'exports/rel.jpg'}, {'out': '../rel.jpg'}, {'out': 'rel.jpg'}):
+        r = s.tool('export', **args)
+        assert r['isError'] and 'full path' in r['content'][0]['text'], (args, r)
+    r = s.tool('open_photo', path='one.ORF')
+    assert r['isError'] and 'full path' in r['content'][0]['text'], r
+    s.tool('close_photo')
+    assert s.tool('export', out=str(out))['isError']
+    print('ok  export: size, numbering, skip, png, carries the edit, refusals, photos kept, relative paths')
+
+
+def home_tool(env, args, work, photos, source):
+    """`~` is the home folder, for export's out and open_photo's path."""
+    home = work / 'home'
+    (home / 'Pictures').mkdir(parents=True)
+    mine = home / 'Pictures' / f'home{source.suffix}'
+    shutil.copy(source, mine)
+    s = Server([args.immage, 'mcp'], {**env, 'HOME': str(home)}, work)
+    try:
+        s.rpc('initialize', {})
+        j(s.tool('open_photo', path=f'~/Pictures/{mine.name}', defaults=False))
+        done = j(s.tool('export', out='~/Exports/from-home.jpg', long_edge=200))
+        assert Path(done['output']) == home / 'Exports' / 'from-home.jpg' and Path(done['output']).is_file(), done
+        done = j(s.tool('export', out='~/Exports', long_edge=200))
+        assert Path(done['output']).parent == home / 'Exports', done
+        assert not (Path.cwd() / '~').exists(), 'a folder named ~ was made'
+        assert s.end() == 0
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+    print('ok  ~ is the home folder for export and open_photo')
+
+
+def save_tool(env, args, work, photos, source, runtime):
+    """save_edits: off, nothing to save, written, stale, app open."""
+    mine = photos / f'save{source.suffix}'
+    shutil.copy(source, mine)
+    xmp = Path(str(mine) + '.xmp')
+    original_dir = source.parent
+    others = snapshot(original_dir) if str(original_dir).startswith(str(Path.home())) else None
+
+    s = Server([args.immage, 'mcp'], env, work)
+    try:
+        s.rpc('initialize', {})
+        j(s.tool('open_photo', path=str(mine), defaults=False))
+        j(s.tool('set_adjustments', values={'exposure': 1.0}))
+        r = s.tool('save_edits')
+        assert r['isError'] and '--allow-save' in r['content'][0]['text'], r
+        assert not xmp.exists()
+        assert s.end() == 0
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+    print('ok  save_edits refused without --allow-save')
+
+    s = Server([args.immage, 'mcp', '--allow-save'], env, work)
+    try:
+        s.rpc('initialize', {})
+        assert s.tool('save_edits')['isError']
+        j(s.tool('open_photo', path=str(mine), defaults=False))
+        r = s.tool('save_edits')
+        assert r['isError'] and 'nothing to save' in r['content'][0]['text'], r
+        assert not xmp.exists()
+        # setting what is already set is no edit
+        j(s.tool('set_adjustments', values={'exposure': 0.0}))
+        r = s.tool('save_edits')
+        assert r['isError'] and 'nothing to save' in r['content'][0]['text'], r
+        assert not xmp.exists()
+        j(s.tool('set_adjustments', values={'exposure': 1.0}))
+        # the app (here a shared hold on instance.lock) keeps a save out
+        with open(runtime / 'instance.lock', 'a+') as held:
+            fcntl.flock(held, fcntl.LOCK_SH)
+            r = s.tool('save_edits')
+            assert r['isError'] and 'Quit Immage' in r['content'][0]['text'], r
+            assert not xmp.exists()
+            fcntl.flock(held, fcntl.LOCK_UN)
+        saved = j(s.tool('save_edits'))
+        assert saved['saved'] and saved['sidecar'] == str(xmp) and saved['edited'] is True, saved
+        text = xmp.read_text(errors='replace')
+        assert 'exposure' in text, 'the sidecar has no exposure edit'
+        # a second save in the same session is not stale against its own write
+        j(s.tool('set_adjustments', values={'exposure': 1.5}))
+        j(s.tool('save_edits'))
+        # someone else wrote the sidecar since: the picture here is stale
+        xmp.write_text(xmp.read_text(errors='replace') + '\n<!-- changed elsewhere -->\n')
+        j(s.tool('set_adjustments', values={'exposure': 0.5}))
+        before = xmp.read_bytes()
+        r = s.tool('save_edits')
+        assert r['isError'] and 'changed since it was opened' in r['content'][0]['text'], r
+        assert xmp.read_bytes() == before, 'a refused save wrote the sidecar'
+        # opening it again reads the new sidecar, and a save goes through
+        j(s.tool('open_photo', path=str(mine), defaults=False))
+        j(s.tool('set_adjustments', values={'exposure': 0.5}))
+        j(s.tool('save_edits'))
+        # a sidecar that cannot be read is not a missing one: a save refuses
+        # and leaves it alone
+        keep = xmp.read_bytes()
+        xmp.chmod(0)
+        try:
+            j(s.tool('open_photo', path=str(mine), defaults=False))
+            j(s.tool('set_adjustments', values={'exposure': -0.5}))
+            r = s.tool('save_edits')
+            assert r['isError'] and 'cannot be read' in r['content'][0]['text'], r
+        finally:
+            xmp.chmod(0o644)
+        assert xmp.read_bytes() == keep, 'a refused save wrote the sidecar'
+        assert s.end() == 0, b''.join(s.err)
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+    if others is not None:
+        assert snapshot(original_dir) == others, 'a save touched the original folder'
+    print('ok  save_edits: nothing to save, app open, written, second save, stale')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('photo', type=Path)
@@ -303,7 +469,7 @@ def main():
         names = [t['name'] for t in tools]
         assert names == ['open_photo', 'photo_info', 'close_photo', 'render', 'image_stats', 'list_controls', 'get_adjustments',
                          'set_adjustments', 'auto', 'list_modules', 'module_schema', 'get_module', 'set_module', 'list_presets',
-                         'apply_preset', 'list_looks', 'apply_look', 'reset_edits'], names
+                         'apply_preset', 'list_looks', 'apply_look', 'export', 'save_edits', 'reset_edits'], names
         assert all(t['description'] and t['inputSchema']['type'] == 'object' for t in tools)
         print('ok  tools/list')
 
@@ -356,6 +522,9 @@ def main():
 
         develop(s, raw)
 
+        export_tool(s, raw, work)
+        home_tool(env, args, work, photos, args.photo)
+
         mine = [n for n in left() if n not in existing]
         assert len(mine) == 1, mine
         assert s.end() == 0, b''.join(s.err)
@@ -371,6 +540,8 @@ def main():
         s.timer.cancel()
         assert not [n for n in left() if n not in existing]
         print('ok  shutdown')
+
+        save_tool(env, args, work, photos, args.photo, RUNTIME)
 
         # an option that does not exist is a usage error, with nothing on stdout
         r = subprocess.run([args.immage, 'mcp', '--bogus'], env=env, cwd=work, stdin=-3, stdout=-1, stderr=-1, text=True)
