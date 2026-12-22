@@ -32,6 +32,13 @@ const FORBIDDEN = ['rasterfile_import', 'rasterfile_clear', 'ai_object', 'ai_mas
 // call them; a new entry here needs a reason, not just a line
 const KEPT_FOR_PROCESS = ['meta_set', 'save'];
 
+// listed for the MCP tools, which read the engine's answer and change no file:
+// a module's field layout, the tone equalizer's measured boost
+const READ_ONLY_FOR_MCP = ['module_schema', 'toneequal_auto'];
+
+// the page code of `immage mcp`
+const MCP_FILES = ['mcp.ts', 'mcpControls.ts', 'mcpModules.ts'].map((f) => `app/src/cli/${f}`);
+
 test('the detector reads the table', () => {
   assert.deepEqual(commandNames("const COMMANDS = {\n  a_b: () => 1,\n  c: ({ x }) =>\n    y(x),\n    nested: 1,\n};"), ['a_b', 'c']);
 });
@@ -43,8 +50,21 @@ test('host.ts lists none of the commands that write beside the photo or to the a
   assert.deepEqual(KEPT_FOR_PROCESS.filter((c) => !listed.includes(c)), [], 'a kept command is gone: shorten the list');
 });
 
+test('what the MCP tools were given is listed, and is read-only', () => {
+  const listed = commandNames(read('app/src/cli/host.ts'));
+  assert.deepEqual(READ_ONLY_FOR_MCP.filter((c) => !listed.includes(c)), []);
+  assert.deepEqual(READ_ONLY_FOR_MCP.filter((c) => FORBIDDEN.includes(c)), []);
+});
+
 test('the MCP page code never asks for a command that writes', () => {
-  const src = read('app/src/cli/mcp.ts').replace(/^\s*\/\/.*$/gm, '');
-  for (const name of ['save', 'metaSet', 'rasterfileImport', 'aiObject', 'lamaApply', 'dtdataSweep', 'spotsFill', 'dataBackup'])
-    assert.ok(!new RegExp(`commands\\.${name}\\b`).test(src), `mcp.ts calls commands.${name}`);
+  for (const file of MCP_FILES) {
+    const src = read(file).replace(/^\s*\/\/.*$/gm, '');
+    for (const name of ['save', 'metaSet', 'rasterfileImport', 'rasterfileClear', 'aiObject', 'aiMask', 'aiDepth', 'aiDenoise',
+      'lamaRemove', 'lamaApply', 'dtdataSweep', 'spotsFill', 'keywordsSet', 'dataBackup', 'forget', 'removeCopy', 'copy'])
+      assert.ok(!new RegExp(`commands\\.${name}\\b`).test(src), `${file} calls commands.${name}`);
+    // module presets are only read: loadPresets takes a change as its third argument
+    assert.ok(!/loadPresets\([^()]*,[^()]*,/.test(src), `${file} changes a module preset`);
+    assert.ok(!/commands\.presets\(/.test(src), `${file} calls commands.presets itself`);
+    assert.ok(!/importModulePreset|setModuleOrder|instanceAction/.test(src), `${file} changes the instances or their order`);
+  }
 });

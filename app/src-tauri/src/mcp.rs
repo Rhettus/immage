@@ -2,8 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 
 //! `immage mcp`: a Model Context Protocol server on stdin and stdout, so an
-//! agent can open a photo, look at it and measure it. Not offered yet: it is
-//! left out of --help and the guide until the tools are complete.
+//! agent can open a photo, look at it, measure it and develop it. Not offered
+//! yet: it is left out of --help and the guide until the tools are complete.
 //!
 //! It runs as `immage process` does (cli_process.rs): an engine of its own, on
 //! a copy of darktable's data that nothing outlives, and the page's code in
@@ -133,47 +133,114 @@ fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
 
 fn tool_list() -> Value {
     let size = |what: &str, default: i64| json!({ "type": "integer", "description": what, "minimum": MIN_SIZE, "maximum": MAX_SIZE, "default": default });
+    let none = json!({ "type": "object", "properties": {}, "additionalProperties": false });
+    let object = |props: Value, required: &[&str]| json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false });
+    let text = |what: &str| json!({ "type": "string", "description": what });
     json!([
         {
             "name": "open_photo",
             "description": "Open a photo (RAW or image file) for viewing. Closes the photo opened before it. Nothing is written beside the photo. A photo never edited in Immage starts from the user's new-photo settings unless defaults is false.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": "Path of the photo file." },
-                    "defaults": { "type": "boolean", "default": true, "description": "Start a never-edited photo from the new-photo settings." },
-                },
-                "required": ["path"],
-                "additionalProperties": false,
-            },
+            "inputSchema": object(json!({
+                "path": text("Path of the photo file."),
+                "defaults": { "type": "boolean", "default": true, "description": "Start a never-edited photo from the new-photo settings." },
+            }), &["path"]),
         },
         {
             "name": "photo_info",
             "description": "Describe the open photo: path, size in pixels, whether it is RAW, camera, lens and exposure settings. Says so when no photo is open.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "inputSchema": none,
         },
         {
             "name": "close_photo",
             "description": "Close the open photo and drop its unsaved edits.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "inputSchema": none,
         },
         {
             "name": "render",
             "description": "Render the open photo as it looks now, as a JPEG (sRGB).",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "size": size("Long edge in pixels.", RENDER_SIZE) },
-                "additionalProperties": false,
-            },
+            "inputSchema": object(json!({ "size": size("Long edge in pixels.", RENDER_SIZE) }), &[]),
         },
         {
             "name": "image_stats",
             "description": "Measure the open photo as it looks now, on an 8-bit sRGB render: for red, green, blue and luminance (Rec. 709 weights on the 8-bit values), the minimum, maximum, mean, 1st, 50th and 99th percentiles, and how many pixels are 0 (clip_lo) or 255 (clip_hi).",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "size": size("Long edge in pixels of the render measured.", STATS_SIZE) },
-                "additionalProperties": false,
-            },
+            "inputSchema": object(json!({ "size": size("Long edge in pixels of the render measured.", STATS_SIZE) }), &[]),
+        },
+        {
+            "name": "list_controls",
+            "description": "List the Simple adjustment controls (sliders, switches, choices) that apply to the open photo, as Immage's editing panels show them: id, label, panel and section, kind, hard min and max, step, neutral value, current value, options for a choice, and units_example (how the neutral value reads in the panel). Without panel it returns the panel index (ids, titles, control counts) and the controls of the Basic panel; give a panel id for another panel. Panels marked edited_by_tool are normally set with a tool in the app (crop, tone mapper choice, negatives); their controls can be set here too. Control ids are what set_adjustments takes.",
+            "inputSchema": object(json!({ "panel": text("Panel id from the index, e.g. basic, hsl, detail.") }), &[]),
+        },
+        {
+            "name": "get_adjustments",
+            "description": "Current values of Simple controls. Without ids: only the controls that differ from their neutral value (what has been edited), each with label, value and neutral. With ids: those controls.",
+            "inputSchema": object(json!({ "ids": { "type": "array", "items": { "type": "string" }, "description": "Control ids." } }), &[]),
+        },
+        {
+            "name": "set_adjustments",
+            "description": "Set several Simple controls at once. values maps control ids (from list_controls) to numbers; for a choice or switch the number is one of its option values. Every entry is checked first: an unknown id, a value outside min and max, or a choice value that is not an option rejects the whole call and changes nothing (values are never clamped). A value off the step is snapped to it and the snapped value reported. Returns the applied ids, values_after for them and for any other control that changed because of the edit (a choice, a linked slider), and the new values can be measured with image_stats or render.",
+            "inputSchema": object(json!({ "values": { "type": "object", "additionalProperties": { "type": "number" }, "description": "Control id to number, e.g. {\"exposure\": 0.5, \"highlights\": -30}." } }), &["values"]),
+        },
+        {
+            "name": "auto",
+            "description": "Run one of the editor's one-click auto tools on the open photo and return the Simple controls it changed. tone: Basic's Auto (Exposure, Contrast, Highlights, Shadows, Whites, Blacks, and AgX's range when AgX is the tone mapper). agx_levels: AgX's auto tune levels. toneequal_exposure and toneequal_contrast: tone equalizer's auto boosts (the tone equalizer must be on). Auto white balance is not available here; set temp and tint with set_adjustments.",
+            "inputSchema": object(json!({ "tool": { "type": "string", "enum": ["tone", "agx_levels", "toneequal_exposure", "toneequal_contrast"] } }), &["tool"]),
+        },
+        {
+            "name": "list_modules",
+            "description": "List the darktable modules Advanced mode can edit, with their title, group, whether they can be edited on this photo and their instances (priority, name, enabled, changed). Use the op names with module_schema, get_module and set_module.",
+            "inputSchema": object(json!({ "active_only": { "type": "boolean", "default": false, "description": "Only modules switched on." } }), &[]),
+        },
+        {
+            "name": "module_schema",
+            "description": "A darktable module's editable fields: path, type, min, max, default, description and, for an enum, its named values. Arrays too large to edit field by field are listed under not_editable.",
+            "inputSchema": object(json!({ "op": text("Module op from list_modules, e.g. exposure.") }), &["op"]),
+        },
+        {
+            "name": "get_module",
+            "description": "Read a module instance as darktable holds it: whether it is on and the fields that differ from darktable's defaults (all fields with all: true).",
+            "inputSchema": object(json!({
+                "op": text("Module op."),
+                "instance": { "type": ["string", "integer"], "description": "Instance name or priority; the first instance by default." },
+                "all": { "type": "boolean", "default": false },
+            }), &["op"]),
+        },
+        {
+            "name": "set_module",
+            "description": "Edit a darktable module through the Advanced path. params maps field paths from module_schema to numbers (an enum also by its name, a switch by true or false); changing a field switches the module on. enabled switches it on or off. All fields are checked first: an unknown path, a value outside its limits or an unknown enum name rejects the whole call and changes nothing. Simple controls that read the same module are updated and reported in simple_controls_changed. Turning on a tone mapper while another is on is refused. A module is edited in place; instances cannot be added or moved here.",
+            "inputSchema": object(json!({
+                "op": text("Module op."),
+                "instance": { "type": ["string", "integer"], "description": "Instance name or priority; the first instance by default." },
+                "params": { "type": "object", "description": "Field path to value, e.g. {\"exposure\": 0.7}." },
+                "enabled": { "type": "boolean" },
+            }), &["op"]),
+        },
+        {
+            "name": "list_presets",
+            "description": "List the Editing Presets (built-in and the user's): id, name, group.",
+            "inputSchema": none,
+        },
+        {
+            "name": "apply_preset",
+            "description": "Apply an Editing Preset to the open photo as the app does to a photo in the grid (its adjustments and module presets, not its metadata). Returns the Simple controls it changed.",
+            "inputSchema": object(json!({ "name": text("Preset name, Group/Name, or id.") }), &["name"]),
+        },
+        {
+            "name": "list_looks",
+            "description": "List the Looks (film-style color looks): name and group.",
+            "inputSchema": none,
+        },
+        {
+            "name": "apply_look",
+            "description": "Put a Look on the open photo, replacing the one it has. amount (0 to 100, default 100) is its strength; amount 0 shows none of it.",
+            "inputSchema": object(json!({
+                "name": text("Look name or Group/Name."),
+                "amount": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 },
+            }), &["name"]),
+        },
+        {
+            "name": "reset_edits",
+            "description": "Start the open photo over: reopen it as it was when open_photo opened it, dropping every edit made since. There is no undo or redo.",
+            "inputSchema": none,
         },
     ])
 }
@@ -264,11 +331,23 @@ fn sidecar_of(photo: &Path) -> Sidecar {
     Sidecar { exists: true, size: meta.len(), modified: meta.modified().ok(), sha256: Some(format!("{:x}", Sha256::digest(bytes))) }
 }
 
-#[allow(dead_code)]
 struct Opened {
     path: PathBuf,
+    // the engine's id for it, which reset_edits forgets
+    imgid: i64,
+    // open_photo's `defaults`, which a reset opens it with again
+    defaults: bool,
+    #[allow(dead_code)]
     sidecar: Sidecar,
 }
+
+/// The tools the page's code (cli/mcp.ts) serves: the tool and its function.
+const SCRIPT_TOOLS: [(&str, &str); 10] = [
+    ("list_controls", "listControls"), ("get_adjustments", "getAdjustments"), ("set_adjustments", "setAdjustments"),
+    ("auto", "auto"), ("list_modules", "listModules"), ("module_schema", "moduleSchema"), ("get_module", "getModule"),
+    ("set_module", "setModule"), ("list_presets", "listPresets"), ("apply_preset", "applyPreset"),
+];
+const OTHER_TOOLS: [&str; 8] = ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_looks", "apply_look", "reset_edits"];
 
 fn size_arg(args: &Value, default: i64) -> Result<i64, String> {
     match args.get("size") {
@@ -282,6 +361,9 @@ struct Live<'a> {
     script: &'a Script,
     engine: &'a Rc<RefCell<Engine>>,
     private: PathBuf,
+    // the shipped Looks and the user's own (edit_cmds.rs, looks_in)
+    looks: PathBuf,
+    user_looks: PathBuf,
     // kept for the save tool (a later stage)
     #[allow(dead_code)]
     allow_save: bool,
@@ -300,6 +382,10 @@ impl Live<'_> {
         let defaults = args.get("defaults").and_then(Value::as_bool).unwrap_or(true);
         let full = plain_path(Path::new(path).canonicalize().map_err(|e| format!("cannot read {path}: {e}"))?);
         if !full.is_file() || !photo_candidate(&full) { return Err(format!("{path} is not a photo")); }
+        self.open_path(full, defaults)
+    }
+
+    fn open_path(&mut self, full: PathBuf, defaults: bool) -> Result<Vec<Value>, String> {
         // one photo at a time
         self.mcp("close", &Value::Null)?;
         self.opened = None;
@@ -311,7 +397,7 @@ impl Live<'_> {
         let imgid = images.iter().find(|i| i["copy"] != json!(true)).or(images.first())
             .and_then(|i| i["imgid"].as_i64()).ok_or("this photo could not be read")?;
         let info = self.mcp("open", &json!({ "path": &full, "imgid": imgid, "defaults": defaults }))?;
-        self.opened = Some(Opened { path: full, sidecar });
+        self.opened = Some(Opened { path: full, imgid, defaults, sidecar });
         Ok(vec![tool_text(serde_json::to_string_pretty(&info).unwrap_or_default())])
     }
 
@@ -327,7 +413,42 @@ impl Live<'_> {
         Ok((rgb_of(&rgba, w, h)?, w, h))
     }
 
+    fn looks(&self) -> Result<Vec<(String, String, String)>, String> {
+        let list = crate::edit_cmds::looks_in(&self.looks, &self.user_looks)?;
+        Ok(list.into_iter().map(|l| (l.name, l.group, l.path)).collect())
+    }
+
+    // a Look by its name, or Group/Name, in any case
+    fn find_look(&self, query: &str) -> Result<(String, String), String> {
+        let q = query.to_lowercase();
+        let hits: Vec<_> = self.looks()?.into_iter()
+            .filter(|(n, g, _)| n.to_lowercase() == q || format!("{g}/{n}").to_lowercase() == q).collect();
+        match hits.as_slice() {
+            [(name, _, path)] => Ok((name.clone(), path.clone())),
+            [] => Err(format!("no look is called {query}; list_looks shows them")),
+            many => Err(format!("more than one look is called {query}; give Group/Name: {}",
+                                many.iter().map(|(n, g, _)| format!("{g}/{n}")).collect::<Vec<_>>().join(", "))),
+        }
+    }
+
+    // the photo as open_photo opened it: what the engine kept of this run's
+    // edits goes with its record of the photo, and the file is read again
+    fn reset_edits(&mut self) -> Result<Vec<Value>, String> {
+        let Some(o) = self.opened.as_ref() else { return Err("no photo is open; call open_photo first".into()) };
+        let (path, imgid, defaults) = (o.path.clone(), o.imgid, o.defaults);
+        self.mcp("close", &Value::Null)?;
+        self.engine.borrow_mut().request(json!({ "cmd": "forget", "imgid": imgid }))?;
+        self.opened = None;
+        self.open_path(path, defaults)
+    }
+
     fn run(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+        if let Some((_, function)) = SCRIPT_TOOLS.iter().find(|(tool, _)| *tool == name) {
+            // the presets are the user's, not the photo's
+            if self.opened.is_none() && name != "list_presets" { return Err("no photo is open; call open_photo first".into()); }
+            let reply = self.mcp(function, args)?;
+            return Ok(vec![tool_text(reply.to_string())]);
+        }
         match name {
             "open_photo" => self.open_photo(args),
             "photo_info" => {
@@ -344,6 +465,22 @@ impl Live<'_> {
                 let data = base64(&jpeg(&rgb, w as u32, h as u32)?);
                 Ok(vec![json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }), tool_text(format!("{w}x{h}"))])
             }
+            "list_looks" => {
+                let looks: Vec<Value> = self.looks()?.into_iter().map(|(name, group, _)| json!({ "name": name, "group": group })).collect();
+                Ok(vec![tool_text(json!({ "looks": looks }).to_string())])
+            }
+            "apply_look" => {
+                let query = args["name"].as_str().filter(|n| !n.is_empty()).ok_or("apply_look needs a name")?;
+                let amount = match args.get("amount") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_f64().filter(|a| (0.0..=100.0).contains(a)).ok_or("amount is a number from 0 to 100")?),
+                };
+                if self.opened.is_none() { return Err("no photo is open; call open_photo first".into()); }
+                let (name, path) = self.find_look(query)?;
+                let reply = self.mcp("look", &json!({ "name": name, "path": path, "amount": amount }))?;
+                Ok(vec![tool_text(reply.to_string())])
+            }
+            "reset_edits" => self.reset_edits(),
             _ => {
                 let (rgb, w, h) = self.frame(size_arg(args, STATS_SIZE)?)?;
                 Ok(vec![tool_text(serde_json::to_string_pretty(&stats(&rgb, w, h)).unwrap_or_default())])
@@ -366,7 +503,7 @@ impl Live<'_> {
 
 impl Tools for Live<'_> {
     fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
-        if !["open_photo", "photo_info", "close_photo", "render", "image_stats"].contains(&name) { return None; }
+        if !OTHER_TOOLS.contains(&name) && !SCRIPT_TOOLS.iter().any(|(tool, _)| *tool == name) { return None; }
         Some(self.run(name, args).map_err(|e| self.after_failure(e)))
     }
 }
@@ -411,7 +548,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     let allow_save = options(args)?;
     let mut out = protocol_stream().map_err(|e| failed(format!("cannot take over standard output: {e}")))?;
     let script = Script::new(runtime).map_err(failed)?;
-    let Places { engine: bin, models, .. } = places(runtime).map_err(failed)?;
+    let Places { engine: bin, looks, models } = places(runtime).map_err(failed)?;
     // two engines on one GPU share its memory. asked before the copy
     let small = instance_lock::in_use(runtime);
     let private = {
@@ -438,7 +575,8 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
             if tx.send(message).is_err() { break; }
         }
     });
-    let mut live = Live { script: &script, engine: &engine, private: private.dir.clone(), allow_save, opened: None, gone: false };
+    let mut live = Live { script: &script, engine: &engine, private: private.dir.clone(), looks, user_looks: runtime.join("looks"),
+                          allow_save, opened: None, gone: false };
     // the end of the input, or shutdown
     while let Ok((text, framed)) = rx.recv() {
         let reply = handle(&text, &mut live);
@@ -508,7 +646,13 @@ mod tests {
         assert_eq!(ask(r#"{"id":"a","method":"ping"}"#)["result"], json!({}));
         let names: Vec<_> = ask(r#"{"id":2,"method":"tools/list"}"#)["result"]["tools"].as_array().unwrap().iter()
             .map(|t| t["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats"]);
+        assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_controls", "get_adjustments",
+                           "set_adjustments", "auto", "list_modules", "module_schema", "get_module", "set_module", "list_presets",
+                           "apply_preset", "list_looks", "apply_look", "reset_edits"]);
+        // every tool listed is one this server serves
+        for n in &names {
+            assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n), "{n}");
+        }
         assert!(handle(r#"{"id":3,"method":"shutdown"}"#, &mut Fake).stop);
     }
 

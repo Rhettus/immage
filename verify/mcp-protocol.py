@@ -7,7 +7,7 @@
 PHOTO is a RAW; it is copied into a folder under --work (default: the system
 temp folder) and the original is never touched. The app's data folder is the
 build's own (build/app-runtime for a debug build). Checks the handshake, the
-five tools, both framings, that stdout carries nothing but protocol, that the
+tools, both framings, that stdout carries nothing but protocol, that the
 end of the input stops the server and removes its private copy, and that no
 file appears beside the photo.
 """
@@ -76,8 +76,8 @@ class Server:
         assert reply['id'] == self.n and was_framed == framed, reply
         return reply
 
-    def tool(self, name, **args):
-        reply = self.rpc('tools/call', {'name': name, 'arguments': args})
+    def tool(self, tool_name, /, **args):
+        reply = self.rpc('tools/call', {'name': tool_name, 'arguments': args})
         assert 'result' in reply, reply
         return reply['result']
 
@@ -88,6 +88,172 @@ class Server:
         rest = self.p.stdout.read()
         assert rest == b'', rest
         return code
+
+
+def j(result):
+    assert not result['isError'], result
+    return json.loads(result['content'][0]['text'])
+
+
+def rejected(result, *words):
+    assert result['isError'], result
+    text = result['content'][0]['text']
+    assert 'nothing was changed' in text and all(w in text for w in words), text
+    return text
+
+
+def luminance_mean(s):
+    return j(s.tool('image_stats', size=256))['luminance']['mean']
+
+
+def develop(s, raw):
+    """The develop tools on one photo."""
+    for name, args in [('list_controls', {}), ('set_adjustments', {'values': {'exposure': 1}}), ('auto', {'tool': 'tone'}),
+                       ('get_module', {'op': 'exposure'}), ('apply_look', {'name': 'x'}), ('reset_edits', {})]:
+        r = s.tool(name, **args)
+        assert r['isError'] and 'open_photo' in r['content'][0]['text'], (name, r)
+    assert j(s.tool('list_presets'))['presets'], 'no presets'
+    assert j(s.tool('open_photo', path=str(raw)))['open']
+    start = j(s.tool('get_adjustments'))
+    start_stats = luminance_mean(s)
+
+    # list_controls: the index and Basic, then a panel by id
+    first = j(s.tool('list_controls'))
+    ids = [p['id'] for p in first['panels']]
+    assert 'basic' in ids and all(p['controls'] > 0 for p in first['panels']), first['panels']
+    exposure = next(c for c in first['basic'] if c['id'] == 'exposure')
+    assert exposure['kind'] == 'slider' and exposure['min'] < 0 < exposure['max'] and exposure['step'] > 0, exposure
+    assert exposure['panel'] == 'basic' and exposure['label'] and exposure['units_example'] is not None, exposure
+    choices = [c for c in first['basic'] if c['kind'] == 'choice']
+    assert choices and all(c['options'] for c in choices), choices
+    other = next(p['id'] for p in first['panels'] if p['id'] != 'basic')
+    assert j(s.tool('list_controls', panel=other))['controls'], other
+    assert s.tool('list_controls', panel='nope')['isError']
+    print('ok  list_controls:', len(ids), 'panels,', len(first['basic']), 'basic controls')
+
+    # set_adjustments: a change is measured, a bad entry changes nothing
+    done = j(s.tool('set_adjustments', values={'exposure': 1.0}))
+    assert done['applied'] == ['exposure'] and done['values_after']['exposure'] == 1.0, done
+    brighter = luminance_mean(s)
+    assert brighter > start_stats + 1, (start_stats, brighter)
+    rejected(s.tool('set_adjustments', values={'exposure': exposure['max'] + 1}), 'exposure', 'outside')
+    rejected(s.tool('set_adjustments', values={'not_a_control': 1}), 'not_a_control', 'no such control')
+    rejected(s.tool('set_adjustments', values={'exposure': 0.2, 'not_a_control': 1}), 'not_a_control')
+    rejected(s.tool('set_adjustments', values={'exposure': None}), 'exposure')
+    rejected(s.tool('set_adjustments', values={'exposure': '1'}), 'exposure', 'number')
+    bad = choices[0]
+    rejected(s.tool('set_adjustments', values={bad['id']: max(o['value'] for o in bad['options']) + 17}), bad['id'], 'options')
+    rejected(s.tool('set_adjustments', values={}), 'object')
+    assert j(s.tool('get_adjustments', ids=['exposure']))['adjustments'][0]['value'] == 1.0, 'a rejected call changed a value'
+    assert luminance_mean(s) == brighter, 'a rejected call changed the picture'
+    snapped = j(s.tool('set_adjustments', values={'exposure': 0.504}))
+    assert snapped['values_after']['exposure'] == 0.5 and snapped['snapped_to_step']['exposure']['applied'] == 0.5, snapped
+    set_adj = j(s.tool('get_adjustments'))['adjustments']
+    assert [a['value'] for a in set_adj if a['id'] == 'exposure'] == [0.5], set_adj
+    assert s.tool('get_adjustments', ids=['nope'])['isError']
+    print('ok  set_adjustments: brighter', start_stats, '->', brighter, ', rejections change nothing, snapped to step')
+
+    # auto
+    assert s.tool('auto', tool='nope')['isError']
+    auto = j(s.tool('auto', tool='tone'))
+    assert auto['simple_controls_changed'], auto
+    print('ok  auto tone changed', sorted(auto['simple_controls_changed']))
+    levels = j(s.tool('auto', tool='agx_levels'))
+    assert levels['tool'] == 'agx_levels' and 'simple_controls_changed' in levels, levels
+    # the tone equalizer is on once Highlights has been moved
+    j(s.tool('set_adjustments', values={'highlights': -30}))
+    teq = j(s.tool('auto', tool='toneequal_exposure'))
+    assert teq['field'] == 'exposure_boost' and isinstance(teq['value'], (int, float)), teq
+    print('ok  auto agx_levels and toneequal_exposure', teq['value'])
+
+    # Advanced modules
+    mods = j(s.tool('list_modules'))['modules']
+    by = {m['op']: m for m in mods}
+    assert 'exposure' in by and by['exposure']['instances'], list(by)
+    active = j(s.tool('list_modules', active_only=True))['modules']
+    assert active and all(any(i['enabled'] for i in m['instances']) for m in active) and len(active) <= len(mods), active
+    schema = j(s.tool('module_schema', op='exposure'))
+    fields = {f['path']: f for f in schema['fields']}
+    assert 'exposure' in fields and fields['exposure']['type'] == 'float', list(fields)
+    assert s.tool('module_schema', op='not_a_module')['isError'] and s.tool('module_schema', op='liquify')['isError']
+    got = j(s.tool('get_module', op='exposure'))
+    assert got['op'] == 'exposure' and 'enabled' in got, got
+    before = luminance_mean(s)
+    done = j(s.tool('set_module', op='exposure', params={'exposure': 1.5}))
+    assert done['enabled'] and done['applied']['exposure'] == 1.5, done
+    assert 'exposure' in done.get('simple_controls_changed', {}), done
+    assert j(s.tool('get_adjustments', ids=['exposure']))['adjustments'][0]['value'] != 0.5
+    assert luminance_mean(s) > before + 1
+    assert j(s.tool('get_module', op='exposure', all=True))['params']['exposure'] == 1.5
+    if fields['exposure']['max'] is not None:
+        rejected(s.tool('set_module', op='exposure', params={'exposure': fields['exposure']['max'] + 1}), 'exposure', 'outside')
+    rejected(s.tool('set_module', op='exposure', params={'nope': 1}), 'nope', 'no such field')
+    rejected(s.tool('set_module', op='exposure', params={'exposure': 1, 'nope': 1}), 'nope')
+    assert j(s.tool('get_module', op='exposure', all=True))['params']['exposure'] == 1.5
+    assert s.tool('set_module', op='exposure')['isError'] and s.tool('set_module', op='exposure', instance=77, enabled=True)['isError']
+    # a switch and an enum by name
+    vig = j(s.tool('module_schema', op='vignette'))
+    enum = next((f for f in vig['fields'] if f['type'] == 'enum'), None)
+    assert j(s.tool('set_module', op='vignette', enabled=True))['enabled']
+    assert j(s.tool('get_module', op='vignette'))['enabled'] is True
+    if enum:
+        rejected(s.tool('set_module', op='vignette', params={enum['path']: 'no such name'}), enum['path'])
+        name = enum['values'][-1]['name']
+        done = j(s.tool('set_module', op='vignette', params={enum['path']: name}))
+        assert done['applied'][enum['path']] == enum['values'][-1]['value'], done
+    assert j(s.tool('set_module', op='vignette', enabled=False))['enabled'] is False
+    print('ok  modules: list, schema, get, set (validated), switch and enum')
+
+    # presets
+    presets = j(s.tool('list_presets'))['presets']
+    assert presets and all(p['id'] and p['name'] for p in presets), presets[:2]
+    assert s.tool('apply_preset', name='no such preset')['isError']
+    s.tool('reset_edits')
+    changed = None
+    for p in [p for p in presets if p['builtin'] and not p.get('raw_only')][:8] or presets[:8]:
+        r = j(s.tool('apply_preset', name=p['id']))
+        if r['simple_controls_changed']:
+            changed = (p['name'], r)
+            break
+        s.tool('reset_edits')
+    assert changed, 'no preset changed anything'
+    print('ok  apply_preset', changed[0], 'changed', len(changed[1]['simple_controls_changed']), 'controls')
+
+    # looks
+    looks = j(s.tool('list_looks'))['looks']
+    s.tool('reset_edits')
+    if looks:
+        plain = j(s.tool('image_stats', size=256))
+        r = j(s.tool('apply_look', name=looks[0]['name'], amount=100))
+        assert r['look'] == looks[0]['name'] and r['amount'] == 100, r
+        looked = j(s.tool('image_stats', size=256))
+        assert any(looked[c]['mean'] != plain[c]['mean'] for c in ('red', 'green', 'blue')), 'the look changed nothing'
+        assert j(s.tool('apply_look', name=looks[0]['group'] + '/' + looks[0]['name'], amount=40))['amount'] == 40
+        assert s.tool('apply_look', name='no such look')['isError'] and s.tool('apply_look', name=looks[0]['name'], amount=101)['isError']
+        print('ok  looks:', len(looks), 'listed;', looks[0]['name'], 'applied')
+    else:
+        print('--  looks: none installed, skipped')
+
+    # colour direction: the frame's channels are RGBA, so a warm edit raises red
+    # over blue and a cool one the reverse (a swapped frame reports the opposite)
+    temp = next(c for c in first['basic'] if c['id'] == 'temp')
+    means = {}
+    for name, value in [('warm', temp['max']), ('cool', temp['min'])]:
+        j(s.tool('set_adjustments', values={'temp': value}))
+        st = j(s.tool('image_stats', size=256))
+        means[name] = (st['red']['mean'], st['blue']['mean'])
+    assert means['warm'][0] > means['warm'][1] and means['cool'][1] > means['cool'][0], means
+    s.tool('reset_edits')
+    print('ok  colour direction: warm red/blue', means['warm'], ', cool red/blue', means['cool'])
+
+    # reset_edits: the photo as it was opened
+    j(s.tool('set_adjustments', values={'exposure': -1.0}))
+    assert luminance_mean(s) != start_stats
+    s.tool('reset_edits')
+    assert j(s.tool('get_adjustments')) == start, 'reset_edits did not restore the opened values'
+    assert luminance_mean(s) == start_stats, (luminance_mean(s), start_stats)
+    assert j(s.tool('photo_info'))['open']
+    print('ok  reset_edits returns to the opened values')
 
 
 def main():
@@ -135,7 +301,9 @@ def main():
 
         tools = s.rpc('tools/list')['result']['tools']
         names = [t['name'] for t in tools]
-        assert names == ['open_photo', 'photo_info', 'close_photo', 'render', 'image_stats'], names
+        assert names == ['open_photo', 'photo_info', 'close_photo', 'render', 'image_stats', 'list_controls', 'get_adjustments',
+                         'set_adjustments', 'auto', 'list_modules', 'module_schema', 'get_module', 'set_module', 'list_presets',
+                         'apply_preset', 'list_looks', 'apply_look', 'reset_edits'], names
         assert all(t['description'] and t['inputSchema']['type'] == 'object' for t in tools)
         print('ok  tools/list')
 
@@ -185,6 +353,8 @@ def main():
         assert json.loads(s.tool('photo_info')['content'][0]['text']) == {'open': False}
         assert s.tool('render')['isError']
         print('ok  close_photo')
+
+        develop(s, raw)
 
         mine = [n for n in left() if n not in existing]
         assert len(mine) == 1, mine

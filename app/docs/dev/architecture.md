@@ -536,7 +536,10 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
 | [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (not offered yet: not in `--help` or the guide). See [MCP server](#mcp-server-immage-mcp). |
-| [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`): the server's one photo as a background `Session`, in the command line's bundle. |
+| [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`, and the develop tools): the server's one photo as a background `Session`, in the command line's bundle. |
+| [cli/mcpControls.ts](../../src/cli/mcpControls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
+| [cli/mcpModules.ts](../../src/cli/mcpModules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
+| [cli/presetsFind.ts](../../src/cli/presetsFind.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -746,10 +749,11 @@ built-in and user presets; `presets list --export` the export presets.
 `immage mcp [--allow-save]` ([mcp.rs](../../src-tauri/src/mcp.rs)) serves the
 Model Context Protocol (JSON-RPC 2.0, protocol 2025-06-18) on stdin and stdout
 for an agent that launches it. It is hidden (`wanted` accepts it; `--help` and
-the guide do not mention it) until the tools are complete. Stage 1 has
-`open_photo`, `photo_info`, `close_photo`, `render` and `image_stats`; none
-writes a file. `--allow-save` is parsed and kept for the save tool, which does
-not exist yet. The design and review outcome are in `notes/design-mcp.md`.
+the guide do not mention it) until the tools are complete. The viewing tools
+(stage 1) are `open_photo`, `photo_info`, `close_photo`, `render` and
+`image_stats`; the develop tools (stage 2) are listed below. None writes a
+file. `--allow-save` is parsed and kept for the save tool, which does not exist
+yet. The design and review outcome are in `notes/design-mcp.md`.
 
 - **Process shape.** It is `process`'s machinery with a longer life: a
   `Private` copy of the data, one engine from `Engine::spawn_without_sidecars`
@@ -789,8 +793,51 @@ not exist yet. The design and review outcome are in `notes/design-mcp.md`.
   the session, and the reply says the open photo and its unsaved edits were
   lost.
 - **Boundary.** `cli/host.ts` `COMMANDS` is the only way the page's code
-  reaches the engine; stage 1 added nothing to it
-  (`verify/mcp-host-allowlist.test.mjs`).
+  reaches the engine. Stage 2 added two read-only commands to it, `module_schema`
+  and `toneequal_auto`; `verify/mcp-host-allowlist.test.mjs` also checks that
+  the MCP page files never call a writing command, change a module preset or
+  an instance, or reorder the pipe.
+- **Develop tools** (all in the one background `Session`; each entry waits for
+  `settled()` and then reports the first failure the session raised).
+  - `list_controls`, `get_adjustments`, `set_adjustments`
+    (`cli/mcpControls.ts`). `listed()` applies PanelView.tsx's rules to
+    `panels` in `manifest.ts`: the panel's `showIf`, `choiceShows`, the
+    `whites_brilliance` rule, `controlUsable` (RAW-only, negative and film
+    greying), `routedControl` (a converted negative's own sliders) and
+    `optionsFor`; a hidden panel's controls (Crop, Upright, Tone Mapper) are
+    listed with `edited_by_tool`. Hard limits are `typed.min/max` else
+    `min/max`. `set_adjustments` checks every entry first (known id, finite
+    number, limits, choice option, a tone mapper choice the photo can take) and
+    applies nothing when any is refused; values snap to the control's step
+    as `typedValue` does and the snap is reported. Then `endBaseline()` once,
+    `setMany(entries)` (never `coalesce`), `settled()`, and the reply lists
+    the applied ids and every control whose value moved.
+  - `auto` runs App.tsx's one-click tools without the canvas: `tone`
+    (`runAutoTone`: zero the five sliders, `zones` for `autoExposure`, AgX's
+    range from `agx_auto`, then `autoTone` on an engine `preview` frame), `agx_levels`, and `toneequal_exposure` / `_contrast`
+    (`toneequal_auto` applied with `setFields`). Auto white balance measures
+    through canvas frames and is not offered.
+  - `list_modules`, `module_schema`, `get_module`, `set_module`
+    (`cli/mcpModules.ts`). The modules are the ones `LAYOUTS` has cards for,
+    with the engine's `instances`; fields come from the engine's
+    `module_schema` (numbers only; arrays up to 64 elements spelled out,
+    larger ones listed as `not_editable`; `liquify`, `retouch`, `rasterfile`
+    refused). `set_module` validates every path, limit and enum name before
+    anything is sent, then edits as the Advanced card does: `editOf` for the
+    layout's side effects, `setFields` / `setAdvancedEnabled`, `reloadAdvanced`,
+    and reports the Simple controls that moved. Switching a tone mapper on while
+    another is on is refused. Instances cannot be added or moved.
+  - `list_presets`, `apply_preset` (`cli/presetsFind.ts`, shared with
+    `immage presets`/`edit`): the preset's values through `applyClip` and its
+    module presets as `runPaste` applies them, on the open Session; lens and
+    metadata are left out, as in `edit`.
+  - `list_looks`, `apply_look`: Rust lists the look files (`looks_in`), finds
+    the one named and gives its path to `immageMcp.look` (`setLook`,
+    `setLookAmount`). A look is not turned to color on a black-and-white
+    photo as the app's picker does.
+  - `reset_edits`: Rust closes the photo, sends the engine `forget` for its id
+    (the private library's record, so the XMP is read again) and opens the file
+    as `open_photo` did. There is no undo or redo.
 
 ### Tethering backend
 
@@ -1365,7 +1412,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
 | [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the five tools (JPEG size, statistics, new-photo defaults), errors, end of input and `shutdown` removing the private copy, and no file beside the photo. Needs the bundle. |
-| [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); `cli/mcp.ts` calls none. |
+| [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); the MCP page files (`cli/mcp*.ts`) call none, and `module_schema` and `toneequal_auto` are the read-only additions for the MCP tools. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |
