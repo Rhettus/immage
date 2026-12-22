@@ -330,7 +330,7 @@ pub(crate) fn rgb_of(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>
         return Err("the engine's frame is not the size it reported".into());
     }
     let mut rgb = Vec::with_capacity(width * height * 3);
-    for px in rgba.chunks_exact(4) { rgb.extend(&px[..3]); }
+    for px in rgba.as_chunks::<4>().0 { rgb.extend(&px[..3]); }
     Ok(rgb)
 }
 
