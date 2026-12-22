@@ -75,6 +75,7 @@ def dataflow():
         ("morfsrv", 1, r2b, "morfPhoto server", EXT),
         ("mirror", 2, r2b, "morf_mirror.rs\ncatalog mirror (sqlite)", RUST),
         ("assistant", 4, r2, "assistant_window.rs\nlocal link to immage mcp", RUST),
+        ("mcpcli", -1, r2b, "immage mcp\nmcp.rs · mcp_window.rs", RUST),
         ("searchrs", 4, r2b, "search · CLIP · cull\nlocal_search · cull_*", RUST),
         ("sdcards", 5, r2b, "SD cards", EXT),
         ("immichsrv", 6, r2b, "Immich server", EXT),
@@ -106,7 +107,7 @@ def dataflow():
         ("session", "manifest", "maps", {}),
         ("app", "settings", "prefs", {}),
         ("settings", "settingsrs", "settings_all · set", {}),
-        ("settingsrs", "runtime", "settings.json", {"fa": (0.5, 1), "fb": (0, 0.5), "via": [(col(-1) + 114, 1197)], "label_at": 1}),
+        ("settingsrs", "runtime", "settings.json", {"fa": (0, 1), "fb": (0, 0.5), "via": [(col(-1) - 8, 362), (col(-1) - 8, 1197)], "label_at": 1}),
         ("perf", "commands", "perf_*", {"fa": (0.5, 1), "fb": (0.85, 0),
                                        "via": [(col(3) + 114, 214), (col(1) + 194, 214)]}),
         ("session", "commands", "set_params · render", {"fa": (0.3, 1), "fb": (0.3, 0)}),
@@ -142,6 +143,8 @@ def dataflow():
         ("camui", "camera", "camera_*", {}),
         ("assistant", "app", "assistant-call · assistant_reply", {"both": True, "fa": (0.5, 0), "fb": (0.85, 1),
                                                                   "via": [(col(4) + 114, 222), (col(0) + 194, 222)]}),
+        ("mcpcli", "assistant", "window.json · socket", {"both": True, "fa": (0.5, 0), "fb": (0.2, 1), "label_at": 1,
+                                                       "via": [(col(-1) + 114, 375), (col(4) + 46, 375)]}),
         ("camera", "camdev", "USB · Wi-Fi", {"both": True}),
         ("immich", "immichsrv", "HTTP", {}),
         ("pipe", "frameout", "frame", {"dashed": True, "fa": (1, 0.8), "fb": (1, 0.5),
@@ -159,7 +162,8 @@ def dataflow():
         "engine goes through AppState. Search, Auto Cull and the morfPhoto mirror run in Rust and keep their state in "
         "the runtime folder (search-cache.sqlite, cull/, morfphoto-mirror.sqlite); clip_embed is the engine's CPU CLIP.",
         "The open window can serve one assistant (immage mcp) over a local socket or pipe that only this user reaches: "
-        "Rust passes each tool call to the page as an event and renders through the engine's preview in the page's epoch.",
+        "Rust passes each tool call to the page as an event and renders through the engine's preview in the page's epoch. "
+        "immage mcp picks the window or a private engine for each call, and starts that engine only when a call needs it.",
         "Tethering captures over USB or Wi-Fi in Rust (om_capture, one driver behind camera/), saves the file into the "
         "chosen folder and the page imports it as any photo.",
     ]

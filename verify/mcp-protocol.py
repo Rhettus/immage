@@ -6,7 +6,8 @@
 
 PHOTO is a RAW; it is copied into a folder under --work (default: the system
 temp folder) and the original is never touched. The app's data folder is the
-build's own (build/app-runtime for a debug build). Checks the handshake, the
+build's own (build/app-runtime for a debug build); the run refuses to start while a
+Immage serves the assistant there (assistant/window.json), as `immage mcp` would then use its window. Checks the handshake, the
 tools, both framings, that stdout carries nothing but protocol, that the
 end of the input stops the server and removes its private copy, that no
 file appears beside the photo, export, and save_edits (on a second copy).
@@ -434,6 +435,11 @@ def main():
     env = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}
     env['DT_ENGINE_BIN'] = str(args.engine)
     runs = RUNTIME / 'command-line'
+    # a debug immage keeps its data in build/app-runtime, whatever the environment says. A debug
+    # Immage running there with the assistant switch on would put `immage mcp` into window mode
+    # and change every reply, so the run refuses to start then
+    assert not (RUNTIME / 'assistant/window.json').exists(), (
+        f'{RUNTIME}/assistant/window.json exists: a debug Immage is serving the assistant; turn the switch off or quit it')
 
     def left():
         return sorted(p.name for p in runs.iterdir() if p.name.startswith('run-') and not p.name.endswith(('.engine.log', '.lock'))) if runs.exists() else []
@@ -480,7 +486,7 @@ def main():
         r = s.tool('open_photo', path=str(photos / 'missing.orf'))
         assert r['isError'], r
         r = s.tool('photo_info')
-        assert not r['isError'] and json.loads(r['content'][0]['text']) == {'open': False}, r
+        assert not r['isError'] and json.loads(r['content'][0]['text']) == {'open': False, 'mode': 'headless'}, r
         print('ok  errors')
 
         r = s.tool('open_photo', path=str(raw))
@@ -516,7 +522,7 @@ def main():
         print('ok  defaults')
 
         assert s.tool('close_photo')['content'][0]['text'] == 'closed'
-        assert json.loads(s.tool('photo_info')['content'][0]['text']) == {'open': False}
+        assert json.loads(s.tool('photo_info')['content'][0]['text']) == {'open': False, 'mode': 'headless'}
         assert s.tool('render')['isError']
         print('ok  close_photo')
 
@@ -542,6 +548,18 @@ def main():
         print('ok  shutdown')
 
         save_tool(env, args, work, photos, args.photo, RUNTIME)
+
+        # a script that pipes its requests and closes stdin at once still gets every answer
+        lines = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
+                 {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+                 {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'list_presets', 'arguments': {}}},
+                 {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'photo_info', 'arguments': {}}}]
+        r = subprocess.run([args.immage, 'mcp'], env=env, cwd=work, input=''.join(json.dumps(m) + '\n' for m in lines),
+                           capture_output=True, text=True, timeout=300)
+        got = [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+        assert r.returncode == 0 and [g['id'] for g in got] == [1, 2, 3, 4], (r.returncode, r.stdout, r.stderr)
+        assert all('error' not in g for g in got), got
+        print('ok  piped requests with the input closed: every request answered')
 
         # an option that does not exist is a usage error, with nothing on stdout
         r = subprocess.run([args.immage, 'mcp', '--bogus'], env=env, cwd=work, stdin=-3, stdout=-1, stderr=-1, text=True)

@@ -535,7 +535,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
-| [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (guide: [ai-assistant.md](../ai-assistant.md)). See [MCP server](#mcp-server-immage-mcp). |
+| [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (guide: [ai-assistant.md](../ai-assistant.md)): protocol, tool list, and the private copy (`LazyHeadless`, started by the first call that needs it). See [MCP server](#mcp-server-immage-mcp). |
 | [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp`, the headless host (`open`, `info`, `settle`, `changed`, `close`, `reset`): the server's one photo as a background `Session`, in the command line's bundle. It gives the develop tools their `Ctx` (`step` = its settle, `mutate = f => f()`) and keeps the `changed` flag. |
 | [mcp/tools.ts](../../src/mcp/tools.ts) | The develop tools (`listControls` … `look`, `describe`, `runAutoTone`, `runToneequal`), shared by the headless host and the window host. They take `Ctx = { s, step, mutate, touched }` and return the reply as an object; every `Session` change goes through `ctx.mutate`, which `verify/mcp-host-allowlist.test.mjs` checks by scanning `app/src/mcp/*.ts`. `ctx.touched()` sets `Opened.changed`. |
 | [mcp/controls.ts](../../src/mcp/controls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
@@ -543,7 +543,8 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
-| [assistant_link.rs](../../src-tauri/src/assistant_link.rs) | The local link between the open window and `immage mcp`: the ownership lock (`assistant/window.lock`), `window.json` discovery with a random token, the hello, newline-delimited JSON framing with its caps and deadlines, and the listener, connection and client API. No thread of its own: `assistant_window.rs` serves it; the client side waits for `mcp.rs`. See [Assistant link](#assistant-link-local-transport). |
+| [mcp_window.rs](../../src-tauri/src/mcp_window.rs) | `immage mcp`'s choice between the open Immage window and a private copy, per tool call: the `Router` (mode rules and notes, window tools and refusals, the merged channel of stdin and socket lines), over `assistant_link`'s client side. Tests in `mcp_window/tests.rs` against a fake window. See [Window or private copy](#window-or-private-copy-per-call). |
+| [assistant_link.rs](../../src-tauri/src/assistant_link.rs) | The local link between the open window and `immage mcp`: the ownership lock (`assistant/window.lock`), `window.json` discovery with a random token, the hello, newline-delimited JSON framing with its caps and deadlines, and the listener, connection and client API. No thread of its own: `assistant_window.rs` serves it and `mcp_window.rs` is its client. See [Assistant link](#assistant-link-local-transport). |
 | [assistant_link/unix.rs](../../src-tauri/src/assistant_link/unix.rs) | Its endpoint on Linux and macOS: a `0600` Unix socket in the `0700` `assistant/` folder (or a checked fallback folder when the path is over 100 bytes), the peer-uid check (`SO_PEERCRED`, `getpeereid`), and a self-pipe that wakes a pending accept. |
 | [assistant_link/windows.rs](../../src-tauri/src/assistant_link/windows.rs) | Its endpoint on Windows: an overlapped named pipe with a random name, a current-user-only security descriptor (plus a High no-write-up integrity label when the app runs elevated), no remote clients, two instances, and reader and writer halves (`Rd`, `Wr`, run by `transfer`, each with its own `OVERLAPPED` and event) so a reply is written while a read is pending. |
 | [assistant_window.rs](../../src-tauri/src/assistant_window.rs) | The open window serves the assistant link: the supervisor thread (owns `window.lock`, the listener, the connection and `window.json`), the listener, the single-writer connection thread with its reader, the page's events and replies, and the render and image-stats path (the page settles, the engine's preview runs in the page's epoch, the photo must match). Its tests are in `assistant_window/tests.rs`. The Preferences switch is `native.assistant-window` (`settings.rs`), written only by `assistant_window_set`. See [Assistant window](#assistant-window-serving-the-link). |
@@ -766,10 +767,12 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
   `immageMcp`, in the command line's bundle). One thread works. stdin is read
   on a second thread into a channel, as newline-delimited JSON or with
   `Content-Length:` headers; a reply uses the framing of its request.
-  `notifications/*` are not answered; `notifications/cancelled` is ignored, so
-  a request already sent runs to its end. End of input or `shutdown` quits the
-  engine and removes the copy; a killed server leaves a copy that the next
-  run's `sweep` removes.
+  `notifications/*` are not answered; `notifications/cancelled` is ignored in
+  the private copy, so a request already sent runs to its end (a call in the
+  window is cancelled, below). End of input or `shutdown` quits the engine and
+  removes the copy; a killed server leaves a copy that the next run's `sweep`
+  removes. The copy starts at the first call that needs it (`LazyHeadless`), so
+  a session that only uses the window never starts an engine.
 - **Stdout.** The protocol goes through a duplicate of fd 1 (close-on-exec, so
   the engine does not inherit it), and fd 1 is pointed at stderr before
   anything else runs, so no stray print can corrupt the stream. On Windows
@@ -888,13 +891,65 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     (the private library's record, so the XMP is read again) and opens the file
     as `open_photo` did. There is no undo or redo.
 
+### Window or private copy, per call
+
+[mcp_window.rs](../../src-tauri/src/mcp_window.rs) makes `immage mcp` use the
+open Immage window when the app accepts an assistant (Preferences switch), and
+the private copy above otherwise. Design: `notes/design-mcp-live.md` (section 1
+"Mode: decided per call, sticky per photo", section 2).
+
+- **Mode.** Before each `tools/call` the `Router` decides: connected to the
+  window, then window; else, with no private photo open, find `window.json`,
+  connect and say hello (`assistant_link` client API), and `ok` is window; else
+  the private copy. A private photo makes the mode sticky until `close_photo`;
+  while it is open a reachable `window.json` is only mentioned once. The tool
+  list is the same in both modes; `photo_info` reports `mode` and `initialize`
+  carries `instructions` about the two modes.
+- **Hello answers.** `starting` is retried every 500 ms for 10 s (each wait on
+  the merged channel, so a cancel or the end of stdin ends it) and then is a
+  tool error, not a fall back to the private copy. `busy`, `token`, `protocol`,
+  a missing or unreachable window and (Windows) an access error work privately
+  with a note; "no window" is believed for 2 s. Whether the app runs
+  (`instance_lock::in_use`) is asked once per mode change, for the note about a
+  switch that is off and for the copy's GPU sizing.
+- **Notes.** A mode change is told once, as the first text of the next reply
+  (an error reply carries it before its message): into the window, out of it
+  (with the reason when the window said `bye`: "turned off" or "Immage was
+  closed"), the window offered while a private photo is open, the switch off.
+- **Window tools.** Everything is forwarded as `{id, tool, args}` and the
+  window's `{id, content, isError}` is the tool's reply. Decided here:
+  `open_photo` (the path is checked like the private copy's, then it must be
+  the photo the window shows, else refused), `close_photo`, `reset_edits` and
+  `export` (refused), a render or `image_stats` size above 2048 (refused, never
+  shrunk), `save_edits` (forwarded so the page settles, answered
+  `{"saved":"automatic"}`). "The window reloaded" arrives as the window's own
+  error reply and leaves the link up.
+- **Threads and channels.** The main thread is the only writer (stdout and the
+  socket) and the only decider. Both readers feed one channel of `Event`s: the
+  stdin thread (`mcp.rs`), and a socket reader per link (`spawn_reader`) that
+  accepts lines up to 32 MiB (`assistant_link`'s client role) and ends when the
+  link is closed. No lock is taken. During a window call, the main thread
+  waits on that channel: `notifications/cancelled` for the running request
+  sends `{"cancel":n}` and the call is not answered once the window's reply
+  comes (up to 10 s; ping and other messages are still taken meanwhile); end of
+  input during the call sends the cancel, closes the link and ends the server
+  without a reply (requests queued before the end are all answered when it was
+  seen between calls); `ping` is answered at once; other requests wait their turn.
+  Socket lines between calls (`bye`, the end) are handled as they arrive.
+- **Connect.** On unix the connect is non-blocking with a 2 s limit and checks
+  that the socket's owner is this user; on Windows `ERROR_PIPE_BUSY` is asked
+  twice before it is read as `busy`.
+- **Tests.** `mcp_window/tests.rs`: a fake window made with `assistant_link`'s
+  server API (hello answers, replies, cancel, `bye`, a closed connection) and a
+  fake private copy. They cover each rule above; the app's page side is not
+  involved (it answers `starting` until it is ready).
+
 ### Assistant link (local transport)
 
 [assistant_link.rs](../../src-tauri/src/assistant_link.rs) is the transport for
 letting `immage mcp` edit the photo in the open window. It is a library only:
 no thread starts here. `assistant_window.rs` (the app's supervisor) serves it;
-`mcp.rs` (the client) will use the rest, so the client-side items still carry
-the module-wide `#![allow(dead_code)]`. Design: `notes/design-mcp-live.md`.
+`mcp_window.rs` (the client) uses the rest. Design: `notes/design-mcp-live.md`.
 
 - **Ownership.** `Owner::take(runtime)` try-locks `<runtime>/assistant/window.lock`
   (never waits). Held elsewhere is `OwnerError::Held`; a free lock means anything
@@ -1588,7 +1643,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
-| [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the tools (JPEG size, statistics, new-photo defaults), `export` (size, numbering, refusals), `save_edits` (off, nothing to save, app open, written, stale) on a copy, errors, end of input and `shutdown` removing the private copy, and no file beside the photo. Needs the bundle. |
+| [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the tools (JPEG size, statistics, new-photo defaults), `export` (size, numbering, refusals), `save_edits` (off, nothing to save, app open, written, stale) on a copy, errors, end of input and `shutdown` removing the private copy, piped requests with the input closed at once (all answered), and no file beside the photo. Needs the bundle; refuses to start while a debug Immage serves the assistant from `build/app-runtime`. |
 | [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); the MCP page files (`cli/mcp*.ts`) call none, and `module_schema` and `toneequal_auto` are the read-only additions for the MCP tools. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |

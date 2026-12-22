@@ -97,6 +97,7 @@ mod cli;
 mod cli_js;
 mod cli_process;
 mod mcp;
+mod mcp_window;
 mod instance_lock;
 mod assistant_link;
 mod assistant_window;

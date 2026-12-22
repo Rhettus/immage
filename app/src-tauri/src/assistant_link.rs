@@ -4,7 +4,7 @@
 //! The local link between the open Immage window and `immage mcp`: how the
 //! window says it accepts an assistant, how the command finds it, and the
 //! lines they exchange. Nothing here knows the tools; the threads that serve
-//! (assistant_window.rs) and call (mcp.rs, a later change) use it.
+//! (assistant_window.rs) and call (mcp_window.rs) use it.
 //!
 //! - Ownership: `<runtime>/assistant/window.lock`, an OS file lock tried and
 //!   never waited for, held by the [`Owner`] for as long as the instance
@@ -30,9 +30,7 @@
 //! a lock across file or socket work; the only lock is the file lock above.
 //!
 //! The window's side is used by assistant_window.rs; the client's (`discover`,
-//! `connect`, `client_hello`, `Role::Client`) waits for `immage mcp`, so those
-//! items would warn as unused until then.
-#![allow(dead_code)]
+//! `connect`, `client_hello`, `Role::Client`) by `immage mcp` (mcp_window.rs).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -470,6 +468,7 @@ pub enum HelloError {
     Token,
     /// Not a hello, or another protocol number.
     Protocol,
+    #[allow(dead_code)] // the cause, for a Debug of the error
     Io(io::Error),
 }
 
@@ -549,6 +548,7 @@ impl Listener {
         Ok(Listener { owner: owner.clone(), sys, info })
     }
 
+    #[cfg(test)]
     pub fn discovery(&self) -> &Discovery {
         &self.info
     }
@@ -591,6 +591,7 @@ pub enum ConnectError {
     /// This user may not connect (an Immage run as administrator).
     AccessDenied,
     /// Windows: both pipe instances are taken: another assistant.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Busy,
     Other(String),
 }

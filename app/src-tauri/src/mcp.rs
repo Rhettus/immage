@@ -5,20 +5,25 @@
 //! agent can open a photo, look at it, measure it, develop it and export it.
 //! With --allow-save it can also write the edit to the photo's sidecar.
 //!
-//! It runs as `immage process` does (cli_process.rs): an engine of its own, on
-//! a copy of darktable's data that nothing outlives, and the page's code in
-//! QuickJS (cli/mcp.ts) holding one photo's Session. One thread works; stdin is
-//! read on another and handed over a channel. Each request runs to completion
-//! before the next is read. No lock is held between requests: the copy is made
-//! under the same locks as `process`'s (instance.lock, then command-line/lock),
-//! and released when it is done. A save takes save-edits.lock, then
-//! instance.lock exclusive, for that one call.
+//! Each tool call goes to the open Immage window when the app accepts an
+//! assistant (Preferences) and no private photo is open, and otherwise to a
+//! private copy; mcp_window.rs chooses. The private copy runs as `immage
+//! process` does (cli_process.rs): an engine of its own, on a copy of
+//! darktable's data that nothing outlives, and the page's code in QuickJS
+//! (cli/mcp.ts) holding one photo's Session. It starts on the first call that
+//! needs it, not before. One thread works; stdin is read on another and handed
+//! over a channel. Each request runs to completion before the next is read.
+//! No lock is held between requests: the copy is made under the same locks as
+//! `process`'s (instance.lock, then command-line/lock), and released when it
+//! is done. A save takes save-edits.lock, then instance.lock exclusive, for
+//! that one call.
 //!
 //! The protocol goes out through a duplicate of fd 1, and fd 1 itself points
 //! at stderr, so nothing else in the process can write into it. Pixels never
 //! enter QuickJS: the engine writes a frame to a file, which is read here.
 
 use crate::cli::{failed, usage, Failure, FindPlaces, Output, VERSION};
+use crate::mcp_window::{Event, Router, Timing};
 use crate::cli_js::Script;
 use crate::cli_process::{plain_path, tool_path, Private};
 use crate::engine::Engine;
@@ -36,8 +41,8 @@ use std::rc::Rc;
 
 const PROTOCOL: &str = "2025-06-18";
 // a frame's long edge: render's default and ceiling, image_stats' default
-const RENDER_SIZE: i64 = 1024;
-const STATS_SIZE: i64 = 512;
+pub(crate) const RENDER_SIZE: i64 = 1024;
+pub(crate) const STATS_SIZE: i64 = 512;
 const MAX_SIZE: i64 = 4096;
 const MIN_SIZE: i64 = 16;
 pub(crate) const JPEG_QUALITY: u8 = 90;
@@ -71,7 +76,7 @@ fn read_message(r: &mut impl BufRead) -> std::io::Result<Option<(String, bool)>>
     }
 }
 
-fn write_message(w: &mut impl Write, body: &Value, framed: bool) -> std::io::Result<()> {
+pub(crate) fn write_message(w: &mut impl Write, body: &Value, framed: bool) -> std::io::Result<()> {
     let text = body.to_string();
     if framed { write!(w, "Content-Length: {}\r\n\r\n{text}", text.len())?; } else { writeln!(w, "{text}")?; }
     w.flush()
@@ -80,25 +85,48 @@ fn write_message(w: &mut impl Write, body: &Value, framed: bool) -> std::io::Res
 // ----------------------------------------------------------------- protocol
 
 /// What the tools are served from.
-trait Tools {
+pub(crate) trait Tools {
     /// None: there is no such tool.
     fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>>;
+    /// The agent's name and version, from `initialize`.
+    fn client(&mut self, _name: &str, _version: &str) {}
+    /// The id of the `tools/call` that is about to run.
+    fn request(&mut self, _id: &Value) {}
+    /// Whether the call that ran was cancelled by the agent: it is not answered.
+    fn cancelled(&mut self) -> bool {
+        false
+    }
 }
 
-struct Reply {
-    body: Option<Value>,
-    stop: bool,
+/// The private copy of Immage's engine and edit code, for the calls the
+/// window does not take.
+pub(crate) trait Headless {
+    /// None: there is no such tool. Starts the copy on the first call.
+    fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>>;
+    /// A photo is open in it.
+    fn has_photo(&self) -> bool;
+    /// The engine stopped and could not be started again: the server ends.
+    fn gone(&self) -> bool;
+    /// Whether the app runs, for when the copy starts (it is asked once).
+    fn app_open(&mut self, open: bool);
+}
+
+const INSTRUCTIONS: &str = "Immage edits photos in one of two modes, chosen for each call. Window mode: when the Immage app is open and the user allowed an assistant (Preferences > General > AI assistant) and no private photo is open, tools act on the photo open in the Immage window. The user chooses the photo; open_photo of another photo, close_photo, reset_edits and export are refused. Every change is one step in the window's History and is saved like the user's own edits; save_edits says so. render and image_stats are at most 2048 px. Headless mode: otherwise tools act on a private copy that nothing outlives; call open_photo with a path, and export or save_edits (with --allow-save) to keep the result. photo_info says which mode is in use (mode: window or headless). A reply that begins with a note about the mode says it changed; read it. A photo opened in headless mode stays in headless mode until close_photo.";
+
+pub(crate) struct Reply {
+    pub(crate) body: Option<Value>,
+    pub(crate) stop: bool,
 }
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Reply {
     Reply { body: Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })), stop: false }
 }
 
-fn tool_text(text: impl Into<String>) -> Value {
+pub(crate) fn tool_text(text: impl Into<String>) -> Value {
     json!({ "type": "text", "text": text.into() })
 }
 
-fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
+pub(crate) fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
     let Ok(msg) = serde_json::from_str::<Value>(text) else { return rpc_error(Value::Null, -32700, "parse error") };
     if !msg.is_object() { return rpc_error(Value::Null, -32600, "a request is one JSON object"); }
     // a message with no id is a notification, which is not answered; so is a
@@ -110,11 +138,17 @@ fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
     };
     let mut stop = false;
     let result = match method {
-        "initialize" => json!({
-            "protocolVersion": PROTOCOL,
-            "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": { "name": "immage", "version": VERSION },
-        }),
+        "initialize" => {
+            let info = &msg["params"]["clientInfo"];
+            let plain = |v: &Value, or: &str| v.as_str().filter(|s| !s.is_empty()).unwrap_or(or).chars().take(100).collect::<String>();
+            tools.client(&plain(&info["name"], "unknown"), &plain(&info["version"], "0"));
+            json!({
+                "protocolVersion": PROTOCOL,
+                "capabilities": { "tools": { "listChanged": false } },
+                "serverInfo": { "name": "immage", "version": VERSION },
+                "instructions": INSTRUCTIONS,
+            })
+        }
         "ping" => json!({}),
         "shutdown" => { stop = true; json!({}) }
         "tools/list" => json!({ "tools": tool_list() }),
@@ -122,7 +156,11 @@ fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
             let Some(name) = msg["params"]["name"].as_str() else { return rpc_error(id, -32602, "tools/call needs a tool name") };
             let args = msg["params"].get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
             if !args.is_object() { return rpc_error(id, -32602, "arguments must be an object"); }
-            match tools.call(name, &args) {
+            tools.request(&id);
+            let called = tools.call(name, &args);
+            // a call the agent cancelled is not answered
+            if tools.cancelled() { return Reply { body: None, stop: false }; }
+            match called {
                 None => return rpc_error(id, -32602, &format!("unknown tool {name}")),
                 Some(Ok(content)) => json!({ "content": content, "isError": false }),
                 Some(Err(message)) => json!({ "content": [tool_text(message)], "isError": true }),
@@ -154,7 +192,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "photo_info",
-            "description": "Describe the open photo: path, size in pixels, whether it is RAW, camera, lens and exposure settings. Says so when no photo is open.",
+            "description": "Describe the open photo: path, size in pixels, whether it is RAW, camera, lens and exposure settings, and mode (window: the photo open in the Immage window; headless: a private copy). Says so when no photo is open.",
             "inputSchema": none,
         },
         {
@@ -164,12 +202,12 @@ fn tool_list() -> Value {
         },
         {
             "name": "render",
-            "description": "Render the open photo as it looks now, as a JPEG (sRGB).",
+            "description": "Render the open photo as it looks now, as a JPEG (sRGB). In the Immage window, at most 2048 px.",
             "inputSchema": object(json!({ "size": size("Long edge in pixels.", RENDER_SIZE) }), &[]),
         },
         {
             "name": "image_stats",
-            "description": "Measure the open photo as it looks now, on an 8-bit sRGB render: for red, green, blue and luminance (Rec. 709 weights on the 8-bit values), the minimum, maximum, mean, 1st, 50th and 99th percentiles, and how many pixels are 0 (clip_lo) or 255 (clip_hi).",
+            "description": "Measure the open photo as it looks now, on an 8-bit sRGB render: for red, green, blue and luminance (Rec. 709 weights on the 8-bit values), the minimum, maximum, mean, 1st, 50th and 99th percentiles, and how many pixels are 0 (clip_lo) or 255 (clip_hi). In the Immage window, size is at most 2048.",
             "inputSchema": object(json!({ "size": size("Long edge in pixels of the render measured.", STATS_SIZE) }), &[]),
         },
         {
@@ -413,9 +451,10 @@ pub(crate) fn size_arg_max(args: &Value, default: i64, max: i64) -> Result<i64, 
     }
 }
 
-struct Live<'a> {
-    script: &'a Script,
-    engine: &'a Rc<RefCell<Engine>>,
+struct Live {
+    // dropped first, in this order: the engine quits before its folder goes
+    script: Script,
+    engine: Rc<RefCell<Engine>>,
     private: PathBuf,
     // the shipped Looks and the user's own (edit_cmds.rs, looks_in)
     looks: PathBuf,
@@ -430,7 +469,7 @@ struct Live<'a> {
     exported: HashSet<String>,
 }
 
-impl Live<'_> {
+impl Live {
     fn mcp(&self, name: &str, arg: &Value) -> Result<Value, String> {
         self.script.call_in("immageMcp", name, arg)
     }
@@ -464,7 +503,7 @@ impl Live<'_> {
             .ok_or("this photo could not be read as itself: only a virtual copy of it was found")?;
         let info = self.mcp("open", &json!({ "path": &full, "imgid": imgid, "defaults": defaults }))?;
         self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
-        Ok(vec![tool_text(serde_json::to_string_pretty(&info).unwrap_or_default())])
+        Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
     }
 
     // the engine's record of the photo that was open goes with it, so opening
@@ -523,7 +562,7 @@ impl Live<'_> {
         let Some(o) = self.opened.as_ref() else { return Err("no photo is open; call open_photo first".into()) };
         let (path, imgid) = (o.path.clone(), o.imgid);
         self.mcp("settle", &Value::Null)?;
-        let (out, written) = crate::cli_process::export_open(self.engine, self.script, &path, imgid, args, &mut self.exported)?;
+        let (out, written) = crate::cli_process::export_open(&self.engine, &self.script, &path, imgid, args, &mut self.exported)?;
         Ok(vec![tool_text(json!({ "status": if written { "saved" } else { "skipped" }, "output": out.to_string_lossy() }).to_string())])
     }
 
@@ -579,7 +618,7 @@ impl Live<'_> {
             "open_photo" => self.open_photo(args),
             "photo_info" => {
                 let info = self.mcp("info", &Value::Null)?;
-                Ok(vec![tool_text(serde_json::to_string_pretty(&info).unwrap_or_default())])
+                Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
             }
             "close_photo" => {
                 self.mcp("close", &Value::Null)?;
@@ -630,10 +669,97 @@ impl Live<'_> {
     }
 }
 
-impl Tools for Live<'_> {
+impl Live {
     fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
         if !OTHER_TOOLS.contains(&name) && !SCRIPT_TOOLS.iter().any(|(tool, _)| *tool == name) { return None; }
         Some(self.run(name, args).map_err(|e| self.after_failure(e)))
+    }
+}
+
+/// `info`'s JSON text with `mode` added; any other text as it is.
+pub(crate) fn add_mode(text: &str, mode: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(mut o)) => {
+            o.insert("mode".into(), json!(mode));
+            serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_else(|_| text.to_string())
+        }
+        _ => text.to_string(),
+    }
+}
+
+// ---------------------------------------------------------- the private copy
+
+/// The private copy as one value: `live` drops before `_private`, so the
+/// engine has quit when its folder goes.
+struct Started {
+    live: Live,
+    _private: Private,
+}
+
+/// The private copy, started by the first call that needs it.
+struct LazyHeadless<'a> {
+    runtime: PathBuf,
+    places: FindPlaces<'a>,
+    allow_save: bool,
+    // whether the app runs, if already asked
+    app_open: Option<bool>,
+    started: Option<Started>,
+    // a failed engine stopped the server
+    gone: bool,
+}
+
+impl LazyHeadless<'_> {
+    fn start(&mut self) -> Result<Started, Failure> {
+        let runtime = self.runtime.as_path();
+        let script = Script::new(runtime).map_err(failed)?;
+        let Places { engine: bin, looks, models } = (self.places)(runtime).map_err(failed)?;
+        // two engines on one GPU share its memory. asked before the copy
+        let small = self.app_open.unwrap_or_else(|| instance_lock::in_use(runtime));
+        let private = {
+            // waits, as another run asking whether the app is open has it alone for a moment
+            let _lock = instance_lock::for_app(runtime)
+                .map_err(|()| crate::cli::locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
+            // as the app does when it starts, for a computer that has not run 0.53.0 yet
+            if let Err(e) = crate::model_dirs::migrate(runtime, &models) {
+                eprintln!("immage: cannot move a model folder: {e}");
+            }
+            Private::new(runtime, small)?
+        };
+        let engine = Engine::spawn_without_sidecars(&bin, &private.dir, &models)
+            .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
+        let engine = Rc::new(RefCell::new(engine));
+        script.attach(&engine, &private.dir).map_err(failed)?;
+        let live = Live { script, engine, private: private.dir.clone(), looks, user_looks: runtime.join("looks"),
+                          allow_save: self.allow_save, runtime: runtime.to_path_buf(), opened: None, gone: false, exported: HashSet::new() };
+        Ok(Started { live, _private: private })
+    }
+}
+
+impl Headless for LazyHeadless<'_> {
+    fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
+        if !OTHER_TOOLS.contains(&name) && !SCRIPT_TOOLS.iter().any(|(tool, _)| *tool == name) { return None; }
+        if self.started.is_none() {
+            match self.start() {
+                Ok(s) => self.started = Some(s),
+                Err(f) => return Some(Err(f.text)),
+            }
+        }
+        let started = self.started.as_mut()?;
+        let reply = started.live.call(name, args);
+        if started.live.gone { self.gone = true; }
+        reply
+    }
+
+    fn has_photo(&self) -> bool {
+        self.started.as_ref().is_some_and(|s| s.live.opened.is_some())
+    }
+
+    fn gone(&self) -> bool {
+        self.gone
+    }
+
+    fn app_open(&mut self, open: bool) {
+        self.app_open = Some(open);
     }
 }
 
@@ -675,51 +801,30 @@ fn options(args: &[OsString]) -> Result<bool, Failure> {
 
 pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
     let allow_save = options(args)?;
-    let mut out = protocol_stream().map_err(|e| failed(format!("cannot take over standard output: {e}")))?;
-    let script = Script::new(runtime).map_err(failed)?;
-    let Places { engine: bin, looks, models } = places(runtime).map_err(failed)?;
-    // two engines on one GPU share its memory. asked before the copy
-    let small = instance_lock::in_use(runtime);
-    let private = {
-        // waits, as another run asking whether the app is open has it alone for a moment
-        let _lock = instance_lock::for_app(runtime)
-            .map_err(|()| crate::cli::locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
-        // as the app does when it starts, for a computer that has not run 0.53.0 yet
-        if let Err(e) = crate::model_dirs::migrate(runtime, &models) {
-            eprintln!("immage: cannot move a model folder: {e}");
-        }
-        Private::new(runtime, small)?
-    };
-    // declared after `private`, so it has stopped before its folder goes
-    let engine = Engine::spawn_without_sidecars(&bin, &private.dir, &models)
-        .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
-    let engine = Rc::new(RefCell::new(engine));
-    script.attach(&engine, &private.dir).map_err(failed)?;
-
+    let out = protocol_stream().map_err(|e| failed(format!("cannot take over standard output: {e}")))?;
     // stdin on a thread of its own, so a tool never waits for the next line
-    let (tx, rx) = std::sync::mpsc::channel::<(String, bool)>();
+    let (tx, rx) = std::sync::mpsc::channel::<Event>();
+    let stdin_tx = tx.clone();
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
-        while let Ok(Some(message)) = read_message(&mut stdin) {
-            if tx.send(message).is_err() { break; }
+        while let Ok(Some((text, framed))) = read_message(&mut stdin) {
+            if stdin_tx.send(Event::Stdin(text, framed)).is_err() { return; }
         }
+        let _ = stdin_tx.send(Event::StdinEnd);
     });
-    let mut live = Live { script: &script, engine: &engine, private: private.dir.clone(), looks, user_looks: runtime.join("looks"),
-                          allow_save, runtime: runtime.to_path_buf(), opened: None, gone: false, exported: HashSet::new() };
+    let headless = LazyHeadless { runtime: runtime.to_path_buf(), places, allow_save, app_open: None, started: None, gone: false };
+    let mut router = Router::new(headless, runtime.to_path_buf(), out, tx, rx, Timing::default());
     // the end of the input, or shutdown
-    while let Ok((text, framed)) = rx.recv() {
-        let reply = handle(&text, &mut live);
+    while let Some((text, framed)) = router.next_message() {
+        let reply = handle(&text, &mut router);
         if let Some(body) = reply.body {
-            if write_message(&mut out, &body, framed).is_err() { break; }
+            if router.write(&body, framed).is_err() { break; }
         }
-        if reply.stop || live.gone { break; }
+        if reply.stop || router.headless.gone() { break; }
     }
-    let ok = !live.gone;
+    let ok = !router.headless.gone();
     // the engine quits before its folder goes
-    drop(live);
-    drop(script);
-    drop(engine);
-    drop(private);
+    drop(router);
     Ok(Output { code: if ok { 0 } else { crate::cli::FAILED }, text: String::new(), json: json!({ "ok": ok }) })
 }
 

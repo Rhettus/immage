@@ -355,10 +355,90 @@ impl Closer {
     }
 }
 
-// the server's pid is for the Windows pipe, whose name anyone could take
+/// How long a connect may wait for the window's backlog.
+const CONNECT_WITHIN: Duration = Duration::from_secs(2);
+
+// a connect that cannot hang: a window that stopped accepting (a full backlog)
+// answers EAGAIN to a non-blocking connect, which is retried until the time is up
+fn connect_within(path: &Path, within: Duration) -> io::Result<UnixStream> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    // SAFETY: an all-zero sockaddr_un is a valid value
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the socket's path does not fit"));
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (to, from) in addr.sun_path.iter_mut().zip(bytes) {
+        *to = *from as libc::c_char;
+    }
+    // SAFETY: plain fd calls; the descriptor is owned by `fd` from here on
+    // close-on-exec from the start where the system has it; else set at once below
+    #[cfg(target_os = "linux")]
+    let kind = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let kind = libc::SOCK_STREAM;
+    let fd = unsafe {
+        let raw = libc::socket(libc::AF_UNIX, kind, 0);
+        if raw < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        OwnedFd::from_raw_fd(raw)
+    };
+    let raw = fd.as_raw_fd();
+    // SAFETY: fcntl on a descriptor we own
+    unsafe {
+        #[cfg(not(target_os = "linux"))]
+        if libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let flags = libc::fcntl(raw, libc::F_GETFL);
+        if flags < 0 || libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let end = std::time::Instant::now() + within;
+    loop {
+        // SAFETY: addr is a valid sockaddr_un for the length given
+        let r = unsafe { libc::connect(raw, (&addr as *const libc::sockaddr_un).cast(), std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t) };
+        if r == 0 {
+            break;
+        }
+        let e = io::Error::last_os_error();
+        match e.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EISCONN) => break,
+            Some(libc::EAGAIN) | Some(libc::EINPROGRESS) | Some(libc::EALREADY) => {
+                if std::time::Instant::now() >= end {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "the window did not accept the connection"));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => return Err(e),
+        }
+    }
+    // the stream is used blocking, with its own timeouts
+    // SAFETY: fcntl on a descriptor we own
+    unsafe {
+        let flags = libc::fcntl(raw, libc::F_GETFL);
+        if flags < 0 || libc::fcntl(raw, libc::F_SETFL, flags & !libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(UnixStream::from(fd))
+}
+
+// the server's pid is for the Windows pipe, whose name anyone could take; here
+// the socket's peer is checked to be this user
 pub(super) fn connect(endpoint: &str, _pid: u32) -> Result<RawConn, ConnectError> {
-    match UnixStream::connect(endpoint) {
-        Ok(s) => Ok(RawConn(s)),
+    match connect_within(Path::new(endpoint), CONNECT_WITHIN) {
+        Ok(s) => {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if !peer_is_us(&s) {
+                return Err(ConnectError::Other("the socket is not this user's".into()));
+            }
+            Ok(RawConn(s))
+        }
         Err(e) => Err(match e.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => ConnectError::Missing,
             io::ErrorKind::PermissionDenied => ConnectError::AccessDenied,

@@ -478,7 +478,18 @@ impl Closer {
     }
 }
 
+// both instances taken may be a moment's overlap, so it is asked once more
 pub(super) fn connect(endpoint: &str, pid: u32) -> Result<RawConn, ConnectError> {
+    match connect_once(endpoint, pid) {
+        Err(ConnectError::Busy) => {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            connect_once(endpoint, pid)
+        }
+        other => other,
+    }
+}
+
+fn connect_once(endpoint: &str, pid: u32) -> Result<RawConn, ConnectError> {
     // window.json is a file anyone of this user may rewrite: it names only
     // the pipe the window makes, and no other file or pipe
     let ours = endpoint.strip_prefix(NAME_PREFIX).is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
