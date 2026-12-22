@@ -403,6 +403,10 @@ pub struct AgxProfile {
     pub params: BTreeMap<String, Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<bool>,
+    // the name of the preset in Immage's own presets this entry follows;
+    // none for one loaded from darktable or a file
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 // a film or paper of the spektrafilm data pack

@@ -881,7 +881,7 @@ export const profileLabel = (v: number, toneMappable = true) => {
       ? `${AGX_PROFILES.find((p) => p.value === v)!.label} (deleted)` : "AgX Default");
 };
 
-// AgX presets the user loaded from darktable (agxProfiles.ts), after the
+// AgX presets the user loaded or saved in Advanced mode (agxProfiles.ts), after the
 // built-in ones in AGX_PROFILES and as a last Profile group; the list is
 // replaced in place, as the menu, the photo's profile match (the AgX map's
 // read) and the sliders' bases (agxBase) all look at these arrays
@@ -890,7 +890,7 @@ export const AGX_FIELDS = [...AGX_PROFILE_FIELDS, "look_lift", "look_slope", "dy
   "range_black_relative_ev", "range_white_relative_ev", "curve_pivot_x", "curve_pivot_y_linear_output",
   "curve_linear_ratio_below_pivot", "curve_linear_ratio_above_pivot", "auto_gamma",
   "curve_target_display_black_ratio", "curve_target_display_white_ratio", "target_white_from_output", "hdr_purity"];
-export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean };
+export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean; preset?: string };
 const AGX_BUILTIN = AGX_PROFILES.length;
 export function setUserProfiles(list: UserProfile[]) {
   AGX_PROFILES.length = AGX_BUILTIN;

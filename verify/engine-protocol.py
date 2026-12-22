@@ -797,6 +797,27 @@ class Run:
         assert not ask('render', filmic_mask=identity, tone_mask=identity, label='mixed diagnostics')['ok']
         ask('close')
 
+    def agx_own_presets_cases(self):
+        """AgX presets saved from the module card's menu, as the Profile menu reads them."""
+        def ask(cmd, **fields):
+            return self.run_one('8 AgX own presets', R(cmd, **fields))[0]
+
+        fields = ['look_saturation', 'curve_contrast_around_pivot']
+        photo = Path(self.tmp) / 'agx-own.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        ask('open', path=str(photo))
+        assert ask('agx_presets', own=True, fields=fields, label='no own presets')['presets'] == []
+        assert ask('set', op='agx', enabled=True, params={'look_saturation': 1.25}, label='set AgX saturation')['ok']
+        saved = ask('presets', op='agx', priority=0, action='save', name='Mine', label='save own AgX preset')
+        mine = next(p for p in saved['presets'] if p['name'] == 'Mine')
+        own = ask('agx_presets', own=True, fields=fields, label='own presets')['presets']
+        assert [p['name'] for p in own] == ['Mine'], own
+        assert abs(own[0]['params']['look_saturation'] - 1.25) < 1e-6, own
+        assert ask('presets', op='agx', priority=0, action='delete', name='Mine', version=mine['version'],
+                   label='delete own AgX preset')
+        assert ask('agx_presets', own=True, fields=fields, label='own preset deleted')['presets'] == []
+        ask('close')
+
     def agx_auto_cases(self):
         def ask(cmd, **fields):
             return self.run_one('8 AgX auto', R(cmd, **fields))[0]
@@ -1776,6 +1797,7 @@ class Run:
         assert original['metadata']['title'] == '', original
         self.exposure_area_cases()
         self.agx_auto_cases()
+        self.agx_own_presets_cases()
         self.filmic_cases()
         self.rgblevels_cases()
         self.toneequal_auto_cases()

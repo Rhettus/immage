@@ -51,6 +51,10 @@ Improvements
   dialog, choose **Rec. 2020** or **Display P3**, and set the **Peak
   brightness** for PQ. The command line takes the same choices with
   `--color-space` and `--pq-peak`.
+- **AgX presets in Basic:** AgX presets you save in Advanced mode now
+  appear in **Basic › Profile › My Presets**, ready to pick or to use as
+  the profile for new raw photos. Changing or deleting one in Advanced mode
+  updates the menu. Requested by @fourdogslong (#161).
 - **AI models in one folder:** All downloaded AI models are now kept in
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads

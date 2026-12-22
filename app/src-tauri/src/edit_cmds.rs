@@ -640,6 +640,15 @@ pub(crate) async fn agx_presets(state: State<'_, AppState>, fields: Vec<String>)
     serde_json::from_value(reply).map_err(|e| format!("agx_presets: unexpected reply: {e}"))
 }
 
+// the AgX presets saved in Immage's own presets (Advanced mode's AgX card
+// menu), converted the same way; the Profile menu lists them
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn agx_own_presets(state: State<'_, AppState>, fields: Vec<String>) -> Result<AgxPresetsReply, String> {
+    let reply = state.request("agx_presets", json!({ "cmd": "agx_presets", "own": true, "fields": fields }))?;
+    serde_json::from_value(reply).map_err(|e| format!("agx_presets: unexpected reply: {e}"))
+}
+
 // the same from a `.dtpreset` or `.dtstyle` the user picks in the dialog
 // opened here; null when it is cancelled
 #[tauri::command]

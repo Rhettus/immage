@@ -21,9 +21,10 @@ registerHooks({
     return { format: 'module', source: transformSync(path, readFileSync(path, 'utf8'), { jsx: { runtime: 'automatic' } }).code, shortCircuit: true };
   },
 });
-let saved = [], failSave = false;
+let saved = [], failSave = false, own = [];
 globalThis.agxInvoke = async (cmd, args) => {
   if (cmd === 'agx_profiles_load') return structuredClone(saved);
+  if (cmd === 'agx_own_presets') return { presets: structuredClone(own) };
   if (cmd === 'agx_profiles_save') {
     if (failSave) throw Error('disk full');
     saved = structuredClone(args.profiles);
@@ -133,6 +134,53 @@ test('deleting the new-raw default requires an explicit surviving replacement', 
   assert.equal(defaults.loadNewPhotosProfile(), other, 'replacement persists');
   await P.deleteAgxProfiles([other], 0);
   assert.equal(defaults.loadNewPhotosProfile(), 0, 'builtin default allowed when explicitly chosen');
+});
+
+test('presets saved in Advanced mode follow Immage\'s own presets with stable IDs', async () => {
+  const defaults = await import('../app/src/profileDefault.ts');
+  await P.loadAgxProfiles();
+  await P.addAgxProfiles([{ name: 'Fresh', params }]);
+  const imported = P.importedProfiles().map(p => p.value);
+  const first = Math.max(...saved.map(p => p.value)) + 1;
+  // a name's newest version comes first; an unconvertible preset is left out
+  own = [{ name: 'Fresh', params }, { name: 'Warm', params }, { name: 'Warm', params: { ...params, look_saturation: 9 } },
+         { name: 'Broken', params: { look_saturation: 1 } }];
+  assert.deepEqual(await P.syncOwnAgxPresets(), []);
+  const synced = P.userProfiles().filter(p => p.preset !== undefined);
+  assert.deepEqual(synced.map(p => [p.value, p.label, p.preset]), [[first, 'Fresh (2)', 'Fresh'], [first + 1, 'Warm', 'Warm']]);
+  assert.equal(synced[1].params.look_saturation, params.look_saturation);
+  assert.deepEqual(P.importedProfiles().map(p => p.value), imported, 'imports untouched');
+  assert(M.PROFILE_OPTIONS.some(([, v]) => v === first + 1));
+  await assert.rejects(P.deleteAgxProfiles([first + 1]), /Only user-loaded/);
+
+  const before = structuredClone(saved);
+  assert.deepEqual(await P.syncOwnAgxPresets(), []);
+  assert.deepEqual(saved, before, 'an unchanged list is not saved again');
+
+  own = [{ name: 'Fresh', params }, { name: 'Warm', params: { ...params, look_saturation: 1.5 } }];
+  await P.syncOwnAgxPresets();
+  assert.equal(P.userProfiles().find(p => p.preset === 'Warm').value, first + 1, 'a changed preset keeps its ID');
+  assert.equal(P.userProfiles().find(p => p.preset === 'Warm').params.look_saturation, 1.5);
+
+  defaults.storeNewPhotosProfile(first + 1);
+  own = [{ name: 'Fresh', params }];
+  assert.deepEqual(await P.syncOwnAgxPresets(), ['Warm']);
+  assert.equal(defaults.loadNewPhotosProfile(), 0, 'new-photos default goes back to AgX Default');
+  assert.equal(M.profileLabel(first + 1), 'Warm (deleted)');
+  assert(saved.find(p => p.value === first + 1).deleted);
+
+  own = [{ name: 'Fresh', params }, { name: 'Warm', params }, { name: 'New', params }];
+  await P.syncOwnAgxPresets();
+  assert.deepEqual(P.userProfiles().filter(p => p.preset !== undefined).map(p => p.value), [first, first + 1, first + 2],
+    'a preset saved again under its name gets its ID back; a new one never reuses an ID');
+  await P.loadAgxProfiles();
+  assert.equal(P.userProfiles().find(p => p.preset === 'New').value, first + 2, 'kept across restarts');
+
+  failSave = true;
+  own = [];
+  await assert.rejects(P.syncOwnAgxPresets(), /disk full/);
+  failSave = false;
+  assert.equal(P.userProfiles().filter(p => p.preset !== undefined).length, 3, 'failed save leaves the menu intact');
 });
 
 // Basic's Auto measures AgX's range only where AgX renders: a film

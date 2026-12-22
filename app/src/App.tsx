@@ -12686,7 +12686,7 @@ export default function App() {
                   onClose={() => { setFileMenu(null); setEditInMenuOpened(null); setEditInMenu(undefined); }} />
       );
     })()}
-    <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
+    <AgxPresetLoader ready={!!current} photo={current} onPick={(v) => change(controlById.get("profile")!, v)} onStatus={setStatus} />
     {prefsOpen && (
       <PreferencesDialog tethering={tethering} omCamera={omCamera}
                          omTransport={omTransport}

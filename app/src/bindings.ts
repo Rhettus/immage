@@ -316,6 +316,7 @@ export const commands = {
 	lookAmount: (amount: number) => __TAURI_INVOKE<null>("look_amount", { amount }),
 	agxPresets: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply>("agx_presets", { fields }),
 	agxPresetsPick: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply | null>("agx_presets_pick", { fields }),
+	agxOwnPresets: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply>("agx_own_presets", { fields }),
 	agxProfilesLoad: () => __TAURI_INVOKE<AgxProfile[]>("agx_profiles_load"),
 	agxProfilesSave: (profiles: AgxProfile[]) => __TAURI_INVOKE<null>("agx_profiles_save", { profiles }),
 	positiveExport: (imgid: number, original: string, format: string, kind: string) => __TAURI_INVOKE<GeneratedReply>("positive_export", { imgid, original, format, kind }),
@@ -545,6 +546,7 @@ export type AgxProfile = {
 	label: string,
 	params: { [key in string]: number },
 	deleted?: boolean | null,
+	preset?: string | null,
 };
 
 /**

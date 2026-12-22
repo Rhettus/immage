@@ -250,6 +250,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::edit_cmds::look_amount,
         crate::edit_cmds::agx_presets,
         crate::edit_cmds::agx_presets_pick,
+        crate::edit_cmds::agx_own_presets,
         crate::edit_cmds::agx_profiles_load,
         crate::edit_cmds::agx_profiles_save,
         crate::export_cmds::positive_export,

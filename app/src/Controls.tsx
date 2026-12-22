@@ -3,7 +3,7 @@
 
 import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel, typedValue } from "./manifest";
 import { type CurveMark, CurveMarkView } from "./PointCurve";
-import { DELETE_AGX_PRESET_EVENT, LOAD_AGX_PRESET_EVENT, useAgxProfiles, userProfiles } from "./agxProfiles";
+import { DELETE_AGX_PRESET_EVENT, importedProfiles, LOAD_AGX_PRESET_EVENT, useAgxProfiles } from "./agxProfiles";
 import { type Histogram, histogramPath } from "./histogram";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { type Probe, invert, lightness, polyline } from "./probe";
@@ -334,7 +334,7 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
             && <option hidden value={value}>{profileLabel(value)}</option>}
           <optgroup label="">
             <option value={LOAD_PRESET}>{t("fields.control.loadAgxPreset")}</option>
-            <option value={DELETE_PRESET} disabled={!userProfiles().length}>{t("fields.control.deleteAgxPreset")}</option>
+            <option value={DELETE_PRESET} disabled={!importedProfiles().length}>{t("fields.control.deleteAgxPreset")}</option>
           </optgroup>
         </>}
       </select>
