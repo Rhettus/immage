@@ -534,7 +534,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
-| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). Used by `process` and `presets list`. |
+| [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
+| [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (not offered yet: not in `--help` or the guide). See [MCP server](#mcp-server-immage-mcp). |
+| [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`): the server's one photo as a background `Session`, in the command line's bundle. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -738,6 +740,57 @@ built-in and user presets; `presets list --export` the export presets.
   (`applyEditingPreset`): values, custom HSL and module presets, without its
   lens or metadata (the dialog's boxes default off). Built-ins match by their
   English names.
+
+### MCP server (`immage mcp`)
+
+`immage mcp [--allow-save]` ([mcp.rs](../../src-tauri/src/mcp.rs)) serves the
+Model Context Protocol (JSON-RPC 2.0, protocol 2025-06-18) on stdin and stdout
+for an agent that launches it. It is hidden (`wanted` accepts it; `--help` and
+the guide do not mention it) until the tools are complete. Stage 1 has
+`open_photo`, `photo_info`, `close_photo`, `render` and `image_stats`; none
+writes a file. `--allow-save` is parsed and kept for the save tool, which does
+not exist yet. The design and review outcome are in `notes/design-mcp.md`.
+
+- **Process shape.** It is `process`'s machinery with a longer life: a
+  `Private` copy of the data, one engine from `Engine::spawn_without_sidecars`
+  (so nothing is written beside a photo; see the `--no-sidecars` note above),
+  and one QuickJS `Script` holding one photo's `Session` (`cli/mcp.ts`, global
+  `immageMcp`, in the command line's bundle). One thread works. stdin is read
+  on a second thread into a channel, as newline-delimited JSON or with
+  `Content-Length:` headers; a reply uses the framing of its request.
+  `notifications/*` are not answered; `notifications/cancelled` is ignored, so
+  a request already sent runs to its end. End of input or `shutdown` quits the
+  engine and removes the copy; a killed server leaves a copy that the next
+  run's `sweep` removes.
+- **Stdout.** The protocol goes through a duplicate of fd 1 (close-on-exec, so
+  the engine does not inherit it), and fd 1 is pointed at stderr before
+  anything else runs, so no stray print can corrupt the stream. On Windows
+  `bin/immage-cli.rs` passes the process's stdin and stdout through, in chunks
+  flushed at once (a Content-Length message ends in no newline). Untested on
+  Windows.
+- **Locks.** None is held between requests. The copy is made under
+  `instance.lock` (shared, as `process`) and `command-line/lock`; the
+  `run-….lock` marks the copy live. The order for a later save is
+  `command-line/save-edits.lock` (tried), `instance.lock`, `command-line/lock`.
+  With the app open the engine uses the `small` resource level.
+- **A photo.** `open_photo` records the sidecar's identity (exists, size,
+  modification time, SHA-256), imports in Rust (the engine's library is in
+  memory and import reads the XMP), then calls `immageMcp.open`, which opens a
+  background `Session` as `batchPaste.ts` does and, for a never-edited photo,
+  applies the new-photo defaults (`preparePastePhoto`). Every `immageMcp` entry
+  waits for `Session.settled()`: a call's timers are cleared when it ends.
+- **Pixels.** `render` and `image_stats` send the engine `preview` with `rgba`
+  set to `preview.rgba` in the private copy; Rust reads the RGBA, drops the alpha,
+  encodes a JPEG (quality 90) or measures it (Rec. 709 luminance on the 8-bit
+  values), and never passes pixels through QuickJS. Long edge 16 to 4096.
+- **Failures.** A tool error is a result with `isError`. An unknown tool is
+  JSON-RPC -32602, an unknown method -32601. When a tool fails and the engine
+  no longer answers `version`, it is started again, `immageMcp.reset()` drops
+  the session, and the reply says the open photo and its unsaved edits were
+  lost.
+- **Boundary.** `cli/host.ts` `COMMANDS` is the only way the page's code
+  reaches the engine; stage 1 added nothing to it
+  (`verify/mcp-host-allowlist.test.mjs`).
 
 ### Tethering backend
 
@@ -1311,6 +1364,8 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
+| [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the five tools (JPEG size, statistics, new-photo defaults), errors, end of input and `shutdown` removing the private copy, and no file beside the photo. Needs the bundle. |
+| [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); `cli/mcp.ts` calls none. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |

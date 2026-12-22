@@ -8,7 +8,7 @@
 
 use crate::instance_lock::{self, LockError};
 use crate::settings::Settings;
-use crate::{backup, cli_process, cull_learn_log};
+use crate::{backup, cli_process, cull_learn_log, mcp};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::Write;
@@ -18,7 +18,7 @@ pub(crate) const FAILED: i32 = 1;
 pub(crate) const USAGE: i32 = 2;
 pub(crate) const BUSY: i32 = 3;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const HELP: &str = "\
 Usage:
@@ -97,7 +97,7 @@ pub(crate) struct Output {
 pub fn wanted(args: &[OsString]) -> bool {
     std::env::var_os("IMMAGE_CLI").is_some()
         || args.first().and_then(|a| a.to_str()).is_some_and(|a| {
-            matches!(a, "backup" | "process" | "presets" | "--help" | "-h" | "--version"
+            matches!(a, "backup" | "process" | "presets" | "mcp" | "--help" | "-h" | "--version"
                 // an option ahead of the command is an error to report, not a window to open
                 | "--json" | "--yes" | "--overwrite" | "--only") || a.starts_with("--only=")
         })
@@ -153,6 +153,10 @@ fn command(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Outp
     }
     if text(0) == "process" {
         return cli_process::run(&args[1..], runtime, places);
+    }
+    // not in --help or the docs until the server is complete
+    if text(0) == "mcp" {
+        return mcp::run(&args[1..], runtime, places);
     }
     if text(0) == "presets" {
         return presets(&args[1..], runtime);

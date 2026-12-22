@@ -15,6 +15,8 @@ import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, loa
 import { expand } from "../exportTokens";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
+// gives the host `immageMcp` too, for `immage mcp` (mcp.rs)
+import "./mcp";
 
 async function all(): Promise<Preset[]> {
   await ready;

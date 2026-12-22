@@ -97,9 +97,14 @@ impl Script {
 
     /// `immageCli[name](arg)`, as JSON text, once its promise settles.
     pub(crate) fn call(&self, name: &str, arg: &Value) -> Result<Value, String> {
+        self.call_in("immageCli", name, arg)
+    }
+
+    /// The same for another global the bundle sets (`immageMcp`, cli/mcp.ts).
+    pub(crate) fn call_in(&self, global: &str, name: &str, arg: &Value) -> Result<Value, String> {
         let arg = arg.to_string();
         self.context.with(|ctx| -> Result<(), String> {
-            let api: Object = ctx.globals().get("immageCli").catch(&ctx).map_err(|e| e.to_string())?;
+            let api: Object = ctx.globals().get(global).catch(&ctx).map_err(|e| e.to_string())?;
             let f: Function = api.get(name).catch(&ctx).map_err(|e| e.to_string())?;
             let p: Promise = f.call((arg,)).catch(&ctx).map_err(|e| e.to_string())?;
             ctx.globals().set("__pending", p).map_err(|e| e.to_string())

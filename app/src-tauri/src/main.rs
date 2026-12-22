@@ -96,6 +96,7 @@ mod model_dirs;
 mod cli;
 mod cli_js;
 mod cli_process;
+mod mcp;
 mod instance_lock;
 mod bindings;
 mod typed_app;

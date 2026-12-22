@@ -247,7 +247,7 @@ fn photos(o: &Options, out: &Path) -> Result<Vec<PathBuf>, Failure> {
 }
 
 // canonicalize() gives \\?\C:\... on Windows, which darktable cannot use
-fn plain_path(path: PathBuf) -> PathBuf {
+pub(crate) fn plain_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     if let Some(text) = path.to_str() {
         if let Some(share) = text.strip_prefix(r"\\?\UNC\") { return PathBuf::from(format!(r"\\{share}")); }
@@ -275,8 +275,8 @@ fn look_file(look: &str, shipped: &Path, user: &Path) -> Result<PathBuf, Failure
 
 // the copy of darktable's data an engine runs on, gone when dropped
 #[derive(Debug)]
-struct Private {
-    dir: PathBuf,
+pub(crate) struct Private {
+    pub(crate) dir: PathBuf,
     lock_file: PathBuf,
     lock: Option<File>,
     // the engine's log is kept, beside the copy, when a photo failed
@@ -284,7 +284,7 @@ struct Private {
 }
 
 impl Private {
-    fn new(runtime: &Path, small: bool) -> Result<Private, Failure> {
+    pub(crate) fn new(runtime: &Path, small: bool) -> Result<Private, Failure> {
         let root = runtime.join("command-line");
         let cannot = |e: std::io::Error| failed(format!("cannot copy Immage's data to {}: {e}", root.display()));
         make_private(&root).map_err(cannot)?;
