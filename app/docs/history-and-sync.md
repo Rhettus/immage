@@ -17,6 +17,12 @@ not in the Library grid. Click a session step to return to it.
 Later steps turn gray; use redo to restore them. The eye button hides modules
 that are switched off.
 
+When an [AI assistant edits the open photo](ai-assistant.md#let-the-assistant-edit-the-open-photo),
+each of its changes is one step labeled **Assistant:** and the name of the
+change, such as **Assistant: Exposure**. If you or Immage stop it before it
+finishes, the label ends with **(stopped)**. Undo and redo work on these steps
+as on your own.
+
 Hover over an opening-history row to see its controls. Use **switch** to turn
 an unfamiliar module on or off, **delete** to remove it, or **reset** to return
 a module controlled by Immage sliders to its starting values. Some required

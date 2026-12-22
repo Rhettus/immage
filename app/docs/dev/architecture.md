@@ -543,6 +543,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/modules.ts](../../src/mcp/modules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [assistantLive.ts](../../src/assistantLive.ts) | The window host of the MCP tools: listens for `assistant-call` and `assistant-cancel`, runs `mcp/tools.ts` on the editor's `Session` one call at a time, each editing call one History step, and answers with `assistant_reply`. See [Assistant calls in the window](#assistant-calls-in-the-window). Tests: `verify/assistant-live.test.mjs`. |
+| [assistantInfo.ts](../../src/assistantInfo.ts) | `useAssistantInfo`: the link's `AssistantInfo` for Preferences and the toolbar, read once with `assistant_window()` and then from `assistant-state` events; `refresh` reads it again (after a failed `assistant_window_set`, whose answer can be lost to its 5 s wait while the change still happens). |
+| [AssistantPrefs.tsx](../../src/AssistantPrefs.tsx) | Preferences > General > AI assistant: the switch (`assistant_window_set`), the status (serving, another window, error), the setup command for this system in a read-only field with Copy (`navigator.clipboard.writeText`, falling back to selecting the text) and the guide link. The command's program path is a placeholder on Linux and Windows: the page does not know the executable's path. |
+| [AssistantIndicator.tsx](../../src/AssistantIndicator.tsx) | The toolbar's mark that an assistant is connected (`Toolbar.tsx` mounts it itself, so App.tsx is untouched): a spinner while `running`, and a popover (`useCardMenu`) with the name (cut to 40 characters), what it does, the `app.assistant.waitAuto` notice and Turn off (`assistant_window_set(false)`: also turns the switch off). The notice follows `watchAssistantWait` in `assistantLive.ts`, set while the last refusal or stop was `userAuto`. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [mcp_window.rs](../../src-tauri/src/mcp_window.rs) | `immage mcp`'s choice between the open Immage window and a private copy, per tool call: the `Router` (mode rules and notes, window tools and refusals, the merged channel of stdin and socket lines), over `assistant_link`'s client side. Tests in `mcp_window/tests.rs` against a fake window. See [Window or private copy](#window-or-private-copy-per-call). |
@@ -998,7 +1001,7 @@ no thread starts here. `assistant_window.rs` (the app's supervisor) serves it;
 [assistant_window.rs](../../src-tauri/src/assistant_window.rs) lets the open
 window serve [the link](#assistant-link-local-transport) to one `immage mcp`
 and pass its tool calls to the page. The switch is the typed command
-`assistant_window_set(on)`; nothing in the page calls it yet. Design:
+`assistant_window_set(on)`, called by Preferences (`AssistantPrefs.tsx`) and the toolbar indicator's Turn off (`AssistantIndicator.tsx`); both follow the `assistant-state` event. Design:
 `notes/design-mcp-live.md` (sections 1, 3 and 4).
 
 - **Threads.** One *supervisor* (`assistant-link`, started at setup, idle on

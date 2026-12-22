@@ -50,7 +50,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   with soft proofing, or open photos in other editors with
   [Edit In](app/docs/edit-in.md). Export with your presets from a script with
   the [command line](app/docs/command-line.md), or
-  [edit photos with an AI assistant](app/docs/ai-assistant.md).
+  [edit photos with an AI assistant](app/docs/ai-assistant.md), also on the
+  photo open in Immage.
 - **Make it yours** with built-in themes, seven languages, and one-file settings
   backup, also from the [command line](app/docs/command-line.md).
 

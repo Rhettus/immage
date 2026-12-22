@@ -67,6 +67,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
 | Tethering controls | Molecule/Organism | CameraControls.tsx, CaptureOptions.tsx (`CaptureOptionsButton`), ShutterButton.tsx, MoreSettings.tsx (`GroupButton`), OmPreview.tsx (`om-live-tools`, `IconButton`), LiveOverlay.tsx (`OverlayControls`), LiveGrid.tsx, liveViewTransform.ts | `.om-exposure-*`, `.om-opt-*`, `.om-more-*`, `.om-live-*`, `.om-overlay-*`, `.om-session-frames`, `.om-run-status`, `.om-shutter-*` in styles.css | Source (production) |
+| Assistant control | Molecule | AssistantPrefs.tsx, AssistantIndicator.tsx, assistantInfo.ts, Toolbar.tsx | `.copy-field`, `.assistant-indicator`, `.assistant-spinner`, `.assistant-menu` | Source (production; not yet seen in a capture) |
 | Warning banner | Atom | EditInChoiceDialog.tsx | styles.css, .edit-in-warning | Unavailable defaults and launch refusals have a bold heading. A refusal is announced in the chooser. The blocking variant has a red bar. |
 | Radio card | Molecule | EditInChoiceDialog.tsx | styles.css, .edit-in-option | Disabled titles fade while inline reasons stay readable. Arrows, Home, and End move between enabled options. |
 | DxO PureRAW preset card | Organism | PluginPrefs.tsx, PrefsUI.tsx | design-system/prototypes/edit-in-settings.html#plugin=pureraw | RAW Preprocessor preset with Name, Application, RAW Copy availability, Results folder, return adjustments, a Default action select, and the same row dividers as other program cards. The Results folder hint lists the RAW folder and its DxO subfolder when empty. |
@@ -109,3 +110,11 @@ Production patterns in the Camera card (catalog: Tethering controls). Sources ar
 - **Live view tools.** `.om-live-tools` holds `.tool` icon buttons (rotate, flip, Layers overlay, Grid) with `.on` and `aria-pressed`. A momentary AF-ON button appears for cameras that expose remote autofocus. It disables while the camera is busy or while cropping. Overlay shows `.om-live-overlay-controls` (opacity slider, blend select, split checkbox) and a keyboard-focusable `.om-live-split` handle over the view. Grid draws `.om-live-grid` (white 0.7-opacity lines, drop-shadow) with a grid type select.
 - **Film reference.** Capture review uses **Prepare reference** as the primary action in `CaptureReview.tsx`. The Film scan card lists the remaining setup steps above **Save reference**, then shows **Reference saved** with the filename.
 - **Status lines.** `.om-session-frames` (frame count) and `.om-run-status` (one line, `flex: none`, never wraps into the shutter) sit above `.om-shutter-pill`.
+
+## Assistant control
+
+Production patterns for letting an AI assistant edit the open photo (catalog: Assistant control).
+
+- **Read-only field with Copy.** A `.copy-field` in a `.pref-row` control holds a read-only `input.field` (`dir="ltr"`, selects its text on focus) and a `.btn.small` **Copy** that reads **Copied** for two seconds. Use it for a command or value to copy, never for one to edit. If the clipboard is blocked, the text stays selected for a manual copy.
+- **Toolbar indicator.** `.assistant-indicator` holds a `.tool` icon button in the bottom toolbar, shown only while an assistant is connected, with `aria-label` and `title`. A `.assistant-spinner` replaces the icon while the assistant works.
+- **Indicator popover.** `.context-menu.assistant-menu` (`useCardMenu`): the assistant's name as plain text cut to 40 characters, what it is doing, a `.warn` notice while it waits for an Auto adjustment, and **Turn off**, which also turns the Preferences switch off.

@@ -25,6 +25,7 @@ import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { AssistantPrefs } from "./AssistantPrefs";
 import { SegmentedControl } from "./SegmentedControl";
 import { useDialogFocus } from "./useDialogFocus";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
@@ -943,6 +944,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />
                 </PrefRow>
               </PrefCard>
+              <AssistantPrefs />
               <CatalogPrefs />
               <PrefCard title={t("prefs.card.backup")}>
                 <PrefRow id="Backup" label={t("prefs.row.backup")} summary={t("prefs.row.backup.summary")}

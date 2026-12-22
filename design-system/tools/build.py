@@ -1304,6 +1304,27 @@ C.append(comp('c-tethering','Molecule → Organism','Tethering controls','Camera
   ex('More settings: group icons and popover (production)',OM_MORE,'stack','on-panel'),
   ex('Live view tools, overlay on, with grid and split handle (production)',om_tools(True, True, af_on=True)+OM_OVER+OM_VIEW,'stack','on-panel')],
  'Keep options in one popover beside the shutter; show state with the dot badge, not extra rows.','Add a second control row under the shutter or let the status line wrap.',seen='source (production)'))
+ASSIST_FIELD = ('<div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Setup command</span>'
+    '<span class="pref-hint">Run this command in a terminal to add Immage to Claude Code.</span></div>'
+    '<div class="pref-control"><div class="copy-field"><input class="field" readonly dir="ltr" aria-label="Setup command" '
+    'value="claude mcp add immage -- /path/to/Immage.AppImage mcp"><button type="button" class="btn small">Copy</button></div></div></div>')
+ASSIST_IND = ('<div class="toolbar" style="position:relative"><div class="tool-group"><span class="assistant-indicator">'
+    '<button type="button" class="tool" aria-haspopup="dialog" aria-label="Assistant connected" title="Assistant connected">'
+    '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg></button></span>'
+    '<span class="assistant-indicator"><button type="button" class="tool on" aria-haspopup="dialog" aria-expanded="true" aria-label="Assistant connected"><span class="assistant-spinner" aria-hidden="true"></span></button></span></div></div>')
+ASSIST_MENU = ('<div class="context-menu assistant-menu" role="dialog" aria-label="Assistant connected" style="position:static">'
+    '<div class="assistant-line">Assistant connected: Claude Code</div>'
+    '<div class="assistant-line assistant-sub" role="status">Editing the photo…</div>'
+    '<div class="assistant-line assistant-sub warn" role="status">The assistant is waiting: finish or undo the Auto adjustment</div>'
+    '<button type="button">Turn off</button></div>')
+C.append(comp('c-assistant','Molecule','Assistant control','The Preferences setup command and the toolbar mark for a connected AI assistant.',
+ [('Read-only field with Copy','<code>.copy-field</code> in a <code>.pref-row</code> control: a read-only <code>input.field</code> (selects its text on focus, <code>dir="ltr"</code>) and a <code>.btn.small</code> Copy that reads <strong>Copied</strong> for two seconds. Use it for a command or value the user copies, never for a value they edit. If the clipboard is blocked, the text stays selected.'),
+  ('Toolbar indicator','<code>.assistant-indicator</code> holds a <code>.tool</code> button in the bottom toolbar, shown only while an assistant is connected. A <code>.assistant-spinner</code> replaces the icon while it works. It opens an <code>.assistant-menu</code> popover (<code>useCardMenu</code>): the assistant name as plain text cut to 40 characters, what it is doing, an optional waiting notice (<code>.warn</code>), and <strong>Turn off</strong>.'),
+  ('Source','AssistantPrefs.tsx, AssistantIndicator.tsx, assistantInfo.ts, Toolbar.tsx')],
+ [ex('Setup command with Copy (Preferences)',ASSIST_FIELD,'stack','on-panel'),
+  ex('Toolbar indicator: idle and working',ASSIST_IND,'stack','on-panel'),
+  ex('Indicator popover while an Auto adjustment is unfinished',ASSIST_MENU,'stack','on-panel')],
+ 'Show the assistant name as plain text and keep Turn off as the only action.','Add a second control row or render the name as markup.',seen='source (production)'))
 def check(label, checked=False):
     return f'<label class="row check"><input type="checkbox"{" checked" if checked else ""}> {label}</label>'
 
@@ -1798,7 +1819,7 @@ cl = '<ol class="ds-cleanup">' + ''.join(
     f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
     for title, problem, change, touches in CL
 ) + '</ol>'
-TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('c-assistant','Assistant control'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))

@@ -44,7 +44,10 @@ Improvements
   looks, checks the result, and exports a copy, without opening a window.
   Without `--allow-save`, it writes only the copies it exports, where you
   choose, and never over a photo. With `--allow-save`, it can also save the
-  edit to a photo's XMP file while Immage is closed. See the
+  edit to a photo's XMP file while Immage is closed. You can also let the
+  assistant edit the photo open in Immage: turn on **Let an assistant edit the
+  open photo** in Preferences. You watch each change as a step in History, can
+  undo it, and can stop the assistant from the toolbar. See the
   [AI assistant guide](https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md).
 - **HDR export:** Save AVIF, HEIF, JPEG XL, and PNG files with brighter
   highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export

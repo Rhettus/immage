@@ -85,6 +85,21 @@ const REFUSALS: Record<BusyReason, string> = {
 };
 export const refusal = (r: BusyReason) => REFUSALS[r];
 
+// whether the assistant last waited for the user to finish an Auto
+// adjustment: the toolbar indicator tells the user why (AssistantIndicator.tsx)
+let waitingForAuto = false;
+const waitWatchers = new Set<(waiting: boolean) => void>();
+function setWaiting(waiting: boolean) {
+  if (waiting === waitingForAuto) return;
+  waitingForAuto = waiting;
+  for (const f of [...waitWatchers]) f(waiting);
+}
+export function watchAssistantWait(f: (waiting: boolean) => void): () => void {
+  waitWatchers.add(f);
+  f(waitingForAuto);
+  return () => { waitWatchers.delete(f); };
+}
+
 const EDIT_REFUSED = "Ask the user, or use set_adjustments to put values back; every change is in the window's History.";
 // the client refuses these in window mode; this is the backstop
 const REFUSED: Record<string, string> = {
@@ -246,6 +261,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     const spec = tools[tool];
     const reason = b.busy(tool === "photo_info" ? ONLY_PHOTO : spec.edit ? undefined : READ_IGNORES);
     if (tool === "photo_info" && reason === "noPhoto") return ok({ open: false });
+    setWaiting(reason === "userAuto");
     if (reason) {
       console.warn(`assistant: ${tool} refused: ${reason}`);
       return fail(REFUSALS[reason]);
@@ -357,6 +373,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       if (e instanceof Stopped) {
         stop = e;
         console.warn(`assistant: ${tool} stopped: ${e.reason}`);
+        if (e.reason === "userAuto") setWaiting(true);
       } else {
         failure = e;
       }

@@ -1141,3 +1141,24 @@ label.om-exposure-row { cursor: pointer; }
 .cull-prog-seg.done { background: #1b7f3b; box-shadow: none; }
 .cull-prog-seg.current { outline: 2px solid var(--text); outline-offset: 1px; }
 .cull-compare-demo .cull-prog { inline-size: 18rem; }
+
+/* Preferences > AI assistant: the setup command in a read-only field with its Copy button */
+.copy-field { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-inline-size: 0; }
+.copy-field .field {
+  flex: 1; min-inline-size: 0; box-sizing: border-box; font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--fs-small); text-overflow: ellipsis; text-align: start;
+}
+.pref-hint.assistant-status { padding-block: 0 10px; }
+/* the toolbar's mark that an assistant is connected, and its popover */
+.assistant-indicator { display: inline-flex; }
+.assistant-spinner {
+  inline-size: 12px; block-size: 12px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--ui-foreground, #ffffff) 20%, transparent); border-top-color: var(--accent);
+  animation: working-spin 0.8s linear infinite;
+}
+.assistant-menu { min-inline-size: min(220px, calc(100vw - 16px)); max-inline-size: min(320px, calc(100vw - 16px)); z-index: 1000; }
+.assistant-menu .assistant-line { padding: 6px 10px; overflow-wrap: anywhere; }
+.assistant-menu .assistant-sub { padding-block-start: 0; color: var(--text-3); font-size: var(--fs-small); }
+.assistant-menu .assistant-sub.warn { color: var(--warn); }
+.assistant-menu button { display: block; inline-size: 100%; text-align: start; }
+@media (prefers-reduced-motion: reduce) { .assistant-spinner { animation: none; } }

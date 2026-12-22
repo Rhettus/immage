@@ -106,6 +106,17 @@ All downloaded models are kept in the `models` folder inside Immage's data folde
 
 Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (keeps numbers only, no photos/names/paths). After 40 reviewed sets, learned ranking applies within look-alike sets to propose **Best**. Select **Forget** to clear history.
 
+### Let an AI assistant edit the open photo
+
+Turn on **Let an assistant edit the open photo** in the **AI assistant** card to
+let an assistant that supports MCP, such as Claude Code, change the photo open in
+the Immage window. The switch is off by default. Below it, the setup command adds
+Immage to Claude Code: select **Copy**, change the path to where Immage is on
+your computer, and run it in a terminal. While an assistant is connected, the
+card shows its name. Another Immage window may already serve assistants. The card
+then says so, and you can turn the switch off there. See
+[Let the assistant edit the open photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
+
 ## Backup
 
 1. Open **General › Backup** and select **Back Up…**.

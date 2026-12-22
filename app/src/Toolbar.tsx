@@ -6,6 +6,7 @@ import { keys } from "./keys";
 import { useEffect, useRef } from "react";
 import { type Zoom } from "./zoom";
 import { t } from "./i18n";
+import { AssistantIndicator } from "./AssistantIndicator";
 
 // a drag handle between panels. `invert` for a panel that grows as the
 // handle moves left or up (the right panel, the filmstrip)
@@ -112,6 +113,7 @@ export function Toolbar({ marking,
           handles and whatever was being edited in that corner */}
       <div className="tool-group view-tools">
         {viewTools}
+        <AssistantIndicator />
         <span className="sep" />
         <div className="panel-toggles" role="group" aria-label={t("library.toolbar.panels")}>
           {([ ["left", "library.toolbar.libraryPanel", "left"], ["strip", "library.toolbar.filmstripLabel", "bottom"], [rightPanel, rightPanel === "find" ? "library.toolbar.findPanel" : "library.toolbar.adjustmentsPanel", "right"] ] as const).map(([key, labelKey, side]) => {

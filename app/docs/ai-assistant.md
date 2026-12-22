@@ -2,7 +2,9 @@
 
 Let an AI assistant open a photo, change its adjustments, look at the result,
 and export a copy. You describe the look you want, and the assistant moves the
-sliders. No Immage window opens.
+sliders. By default no Immage window opens. You can also
+[let the assistant edit the photo open in Immage](#let-the-assistant-edit-the-open-photo),
+and watch it work.
 
 You need an assistant that supports MCP servers, such as Claude Code or Claude
 Desktop. The assistant works on one photo at a time, with the same adjustments
@@ -65,6 +67,59 @@ A photo you never edited starts with your new-photo settings from
 **Preferences**, as when you open it in Immage. Ask the assistant to start
 without them if you want the photo as the camera made it.
 
+## Let the assistant edit the open photo
+
+Let the assistant change the photo you have open in the Immage window, so that
+you see each change as it happens. Connect your assistant first, as described
+above.
+
+1. Open Preferences, select **General**, and find the **AI assistant** card.
+2. Turn on **Let an assistant edit the open photo**. The card says **Ready**
+   when an assistant can connect.
+3. Close Preferences and open a photo in the editor.
+4. Ask the assistant for a result, such as "Make this photo warmer and keep the
+   highlights."
+
+An assistant icon appears in the toolbar below the photo while the assistant is
+connected. A spinner replaces the icon while it works. Select the icon to see the
+assistant's name and what it is doing.
+
+The photo changes in the window as the assistant works. Each change is one step
+in the [History card](history-and-sync.md#the-history-card), labeled
+**Assistant:** and the name of the change. Undo it as you undo your own
+edits. Immage saves the edit automatically, as it does for your own edits, so the
+assistant does not need to save.
+
+Your own work always comes first:
+
+- When you change the photo, undo, or draw on the photo while the assistant works,
+  the assistant stops. What it already did stays as one step labeled
+  **(stopped)**, and it tells you what it did.
+- While a dialog or Preferences is open, the assistant waits. Close it, then
+  ask again.
+- While an Auto adjustment is not finished, the assistant waits. The icon's menu
+  says so. Finish or undo the Auto adjustment.
+
+To stop the assistant, select its icon in the toolbar, then select
+**Turn off**. This disconnects the assistant and turns off the switch in
+Preferences. You can also turn the switch off in Preferences.
+
+In the window, the assistant works on the photo you have open:
+
+- It cannot open another photo. Open the photo you want in Immage yourself.
+- It cannot close the photo or start over with **reset_edits**. Use **Reset
+  all** or undo in Immage, or ask the assistant to set the values back.
+- It cannot export. Export from the window, as usual.
+- It can render the photo up to 2048 pixels on the long edge.
+
+If no photo is open in the editor, the assistant asks you to open one. If
+another Immage window is already connected to assistants, Preferences says so.
+Turn the switch off in that window, then turn it on here.
+
+When the switch is off, the assistant works as before, without a window, on a
+copy of the photo in memory. An assistant that opened its own photo that way
+keeps working on that photo until it closes it.
+
 ## Export a copy
 
 Ask the assistant to export the photo. It can use the options of the
@@ -110,6 +165,10 @@ assistant to open the photo again and repeat the edit.
 | `reset_edits` | Start the photo over, as it was when opened. |
 | `export` | Save a copy of the photo to a file or folder. |
 | `save_edits` | Save the edit to the photo's XMP file. Needs `--allow-save`. |
+
+In the Immage window, the assistant cannot use **open_photo** for another photo,
+**reset_edits** or **export**, as
+[described above](#let-the-assistant-edit-the-open-photo).
 
 The assistant does not draw masks, crop by drawing, remove spots, browse your
 Library, or change ratings, flags, keywords and other metadata. It has no
