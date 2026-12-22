@@ -543,6 +543,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
+| [assistant_link.rs](../../src-tauri/src/assistant_link.rs) | The local link between the open window and `immage mcp`: the ownership lock (`assistant/window.lock`), `window.json` discovery with a random token, the hello, newline-delimited JSON framing with its caps and deadlines, and the listener, connection and client API. No thread of its own; nothing uses it yet (the supervisor and the client come with `assistant_window.rs` and `mcp.rs`). See [Assistant link](#assistant-link-local-transport). |
+| [assistant_link/unix.rs](../../src-tauri/src/assistant_link/unix.rs) | Its endpoint on Linux and macOS: a `0600` Unix socket in the `0700` `assistant/` folder (or a checked fallback folder when the path is over 100 bytes), the peer-uid check (`SO_PEERCRED`, `getpeereid`), and a self-pipe that wakes a pending accept. |
+| [assistant_link/windows.rs](../../src-tauri/src/assistant_link/windows.rs) | Its endpoint on Windows: an overlapped named pipe with a random name, a current-user-only security descriptor (plus a High no-write-up integrity label when the app runs elevated), no remote clients, two instances, and reader and writer halves (`Rd`, `Wr`, run by `transfer`, each with its own `OVERLAPPED` and event) so a reply is written while a read is pending. |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
 | [move_cmds/folder.rs](../../src-tauri/src/move_cmds/folder.rs) | Moving or copying a whole folder (the Folders tree's drag and drop, confirmed in `FolderMoveDialog.tsx`), as a child of move_cmds.rs that reuses its checksummed copy (`transfer_batch`, `sums`, `Ctx`, `DestinationReservation`, `WorkerPermit`). `folder_move_plan` walks the source (`walk`: rejects drive roots, mount points, a destination inside the source, links are counted and skipped) and returns `FolderMovePlan` (files, photos, subfolders, bytes, free space, whether it is instant or on a network, the files that already exist identical or in conflict by SHA-256). `folder_move` then renames the folder when `Tree::can_rename` (same drive, no merge, no links; `rename_no_replace`) and otherwise creates the directories (`CreatedDirectories` removes them on failure) and runs one `Unit` per file through `transfer_batch`, with the user's overwrite choices; a move deletes the source once everything verified. Both run through `bounded`: a worker thread under a `WorkerPermit`, the job's cancel flag in `AppState.move_cancels` (ended by `move_cancel`), and a stall limit of `STALL` without any file activity. A finished transfer carries over the thumbnails, makes the engine `forget_folder` the old path and moves the search cache's rows (`rebase_index`); progress is the `move-progress` event with `phase` (`copying`, `removing`). |
 | [camera/mod.rs](../../src-tauri/src/camera/mod.rs), [camera/types.rs](../../src-tauri/src/camera/types.rs) | The generic tethering commands and shared camera types. `CameraRef` selects native OM or libgphoto2. The frontend uses typed settings, capability flags, and readback confirmation. OM settings carry numeric codes and libgphoto2 settings carry camera choice strings. |
@@ -883,6 +886,54 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
   - `reset_edits`: Rust closes the photo, sends the engine `forget` for its id
     (the private library's record, so the XMP is read again) and opens the file
     as `open_photo` did. There is no undo or redo.
+
+### Assistant link (local transport)
+
+[assistant_link.rs](../../src-tauri/src/assistant_link.rs) is the transport for
+letting `immage mcp` edit the photo in the open window. It is a library only:
+no thread starts here, and until `assistant_window.rs` (the app's supervisor)
+and `mcp.rs` (the client) use it, nothing reaches it (its items carry a
+module-wide `#![allow(dead_code)]` for that reason). Design: `notes/design-mcp-live.md`.
+
+- **Ownership.** `Owner::take(runtime)` try-locks `<runtime>/assistant/window.lock`
+  (never waits). Held elsewhere is `OwnerError::Held`; a free lock means anything
+  left in the folder is stale, and `window.json` is removed without a probe. The
+  lock file stays. `Listener::bind` keeps an `Arc<Owner>`, so the endpoint and
+  `window.json` are only touched while the lock is held.
+- **Endpoint and discovery.** Unix: `assistant/window.sock` (`0600`, folder
+  `0700` and ours), or `immage-assistant-<8 hex of sha256(runtime)>.sock` in
+  `$XDG_RUNTIME_DIR` (Linux) or `$TMPDIR` (macOS) when the path is over 100
+  bytes; that folder must be ours and closed to group and others (0700), or the
+  link is not served. A peer that is not our uid is closed in `accept`. Windows:
+  `\\.\pipe\immage-assistant-<random>`, DACL for the current user's SID only,
+  `PIPE_REJECT_REMOTE_CLIENTS`, first-instance flag on the first instance only,
+  `nMaxInstances` 2; an elevated app adds a High no-write-up integrity label, so
+  a normal client gets access denied. The client opens only a name of the form
+  `immage-assistant-` plus 32 hex digits, and only if the pipe's server process
+  is the pid in `window.json`. `window.json` (`protocol`, `immage`, `pid`, `endpoint`,
+  `token`) is written after the bind, by tmp file and rename, `0600` from its
+  first byte (a new file, `O_EXCL`, after any leftover temporary is removed); the token is 64 hex characters, compared in constant time.
+- **Lines.** One JSON object per line. The window's reader refuses lines over
+  1 MiB and its writer refuses over 32 MiB; the client's are the other way
+  round (`Role`). Every read and write takes a deadline; a writer that failed
+  in any way is spent (half a line may be on the wire), so the connection is
+  closed. A reader that met an over-long line is spent too.
+- **Hello.** The first line carries `{"hello":1,"token":…,"client":{…}}` within
+  2 s of the connection being made (the clock starts at accept, not at the call
+  that reads it). `read_hello` gives `Late`, `Closed`, `Token` or `Protocol`;
+  `Conn::refuse(reason)` answers `busy` or `starting` and closes.
+- **Locks and threads.** The module's only lock is `window.lock`, held by its
+  `Owner` (the supervisor thread, later) and never together with another lock or
+  waited for, so it cannot deadlock with `instance.lock` or `save-edits.lock`.
+  A `Listener` is used by one thread; its `Stopper` is the shared handle. A
+  `Conn` splits into a `Reader` (one thread), a `Writer` (one thread; the
+  connection thread is the only writer) and a `Closer` (any thread), which wakes
+  a pending read. Unix: `shutdown(Both)`, and bytes already written still reach
+  the peer. Windows: `CancelIoEx`, and the pipe handle, shared in an `Arc`, is
+  closed only when the last part is dropped; the peer sees the end then.
+- **Tests.** `assistant_link/tests.rs`, platform-independent where it can be;
+  the `windows` module there runs in the Windows x64 CI job (`cargo test
+  --release --locked assistant_link`, after the build).
 
 ### Tethering backend
 

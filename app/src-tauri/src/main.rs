@@ -98,6 +98,7 @@ mod cli_js;
 mod cli_process;
 mod mcp;
 mod instance_lock;
+mod assistant_link;
 mod bindings;
 mod typed_app;
 mod typed_edit;

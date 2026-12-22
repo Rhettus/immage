@@ -122,7 +122,9 @@ rquickjs = { version = "0.9", features = ["array-buffer", "bindgen"] }
 # wry uses (already in the tree, via tauri)
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Storage_FileSystem"] }
+# the assistant link's named pipe (assistant_link/windows.rs): pipes, overlapped I/O,
+# events, and the current user's security descriptor
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
 mockito = "1.7.2"
