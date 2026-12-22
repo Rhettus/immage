@@ -4,12 +4,18 @@
 // The command line's script (src/cli/main.ts) as one file, which the Rust
 // build embeds (src-tauri/build.rs, cli_js.rs). Run by `npm run build`.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const src = new URL("./src/", import.meta.url).pathname;
-const host = `${src}cli/host.ts`;
+// fileURLToPath, not URL.pathname: on Windows the pathname is /D:/..., no path
+const src = fileURLToPath(new URL("./src/", import.meta.url));
+const host = join(src, "cli", "host.ts");
+const i18n = join(src, "i18n.ts");
+// the ids rolldown passes may use either separator on Windows
+const same = (a, b) => a.replaceAll("\\", "/") === b.replaceAll("\\", "/");
 export default {
-  input: `${src}cli/main.ts`,
-  output: { file: new URL("./dist-cli/immage-cli.js", import.meta.url).pathname, format: "iife", minify: true },
+  input: join(src, "cli", "main.ts"),
+  output: { file: fileURLToPath(new URL("./dist-cli/immage-cli.js", import.meta.url)), format: "iife", minify: true },
   platform: "browser",
   define: { "process.env.NODE_ENV": '"production"', "import.meta.env.DEV": "false", "import.meta.env.PROD": "true" },
   plugins: [{
@@ -24,9 +30,9 @@ export default {
     },
     // English only: the other catalogs stay out of the script
     transform(code, id) {
-      if (id === `${src}i18n.ts`)
+      if (same(id, i18n))
         return code.replace('import.meta.glob<Dict>("./locales/*.json", { eager: true, import: "default" })',
-          `{ "./locales/en.json": ${readFileSync(`${src}locales/en.json`, "utf8")} }`);
+          `{ "./locales/en.json": ${readFileSync(join(src, "locales", "en.json"), "utf8")} }`);
       if (code.includes("import.meta.glob")) this.error(`${id}: import.meta.glob is not available in the command line's script`);
     },
   }],
