@@ -15,6 +15,9 @@ Improvements
 - **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
   Download `macOS-x64.dmg`; later updates install from inside Immage.
   Thanks to @ssarangi (#160).
+- **Windows on ARM (experimental):** Immage now has a native version for
+  Windows 11 on ARM. Download `Windows-arm64-setup.exe` to try it. The x64
+  version still works on these computers and keeps updating as before.
 - **Raw Overexposed indicator:** Highlight clipped raw sensor channels
   directly on RAW photos using the toolbar button, **View › Raw Overexposed**,
   or **Shift+O**. Right-click the toolbar button to switch between **CFA

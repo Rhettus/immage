@@ -58,9 +58,9 @@ toolchain for the engine (`scripts/build.sh` in the MSYS2 UCRT64 shell),
 then `npm run tauri build` in PowerShell with the MSVC Rust toolchain. It
 makes the NSIS `.exe` installer in
 `app/src-tauri/target/release/bundle/`. A Windows on ARM virtual machine
-works, building under x64 emulation. A native ARM64 build is experimental: the
-`build` workflow makes one when run with `windows_arm64`, and releases do not
-include it.
+works, building under x64 emulation. A native ARM64 build is experimental; CI makes
+one with every build, or alone when the `build` workflow runs with
+`windows_arm64`.
 
 ## Linux
 

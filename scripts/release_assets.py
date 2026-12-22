@@ -58,6 +58,7 @@ DOWNLOADS = """\
 | **macOS** (Apple Silicon) | [{dmg}]({url}/{dmg}) |
 | **macOS** (Intel) | [{dmg_intel}]({url}/{dmg_intel}) |
 | **Windows** (x64) | [{nsis}]({url}/{nsis}) |
+| **Windows** (ARM64, experimental) | [{nsis_arm64}]({url}/{nsis_arm64}) |
 | **Linux** (x86-64) | [{appimage}]({url}/{appimage}) |
 | **Linux** (ARM64) | [{appimage_arm64}]({url}/{appimage_arm64}) |
 | **Source** | [{source}]({url}/{source}) |
@@ -77,6 +78,9 @@ from inside Immage, without the warning.
   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Immage.app`
 - **Windows** (x64): run `{nsis}`. When SmartScreen stops
   it, click **More info**, then **Run anyway**
+- **Windows on ARM** (Windows 11): `{nsis_arm64}` runs natively. It is
+  experimental and has not been tried on many devices. The x64 installer
+  also works, through Windows' emulation; run it to go back
 - **Linux** (x86-64, glibc 2.35 or newer, such as Ubuntu 22.04 or Linux Mint 22.x):
   make `{appimage}` executable (`chmod +x {appimage}`) and run it
 - **Linux** (ARM64, glibc 2.35 or newer, such as Ubuntu 22.04 or Linux Mint 22.x):
@@ -127,8 +131,10 @@ def main():
          ["darwin-x86_64", "darwin-x86_64-app"]),
         # The generic key also serves copies installed with an older MSI:
         # Tauri falls back to it when the installer-specific key is absent.
-        (one(artifacts, "*-setup.exe"), f"{p}-Windows-x64-setup.exe",
+        (one(artifacts, "*_x64-setup.exe"), f"{p}-Windows-x64-setup.exe",
          ["windows-x86_64", "windows-x86_64-nsis"]),
+        (one(artifacts, "*_arm64-setup.exe"), f"{p}-Windows-arm64-setup.exe",
+         ["windows-aarch64", "windows-aarch64-nsis"]),
         (one(artifacts, "*_amd64.AppImage"), f"{p}-Linux-x86_64.AppImage",
          ["linux-x86_64", "linux-x86_64-appimage"]),
         (one(artifacts, "*_aarch64.AppImage"), f"{p}-Linux-arm64.AppImage",
@@ -166,9 +172,9 @@ def main():
     }
     (out / "latest.json").write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
 
-    dmg, _, dmg_intel, _, nsis, appimage, appimage_arm64, source = names
-    fields = dict(dmg=dmg, dmg_intel=dmg_intel, nsis=nsis, appimage=appimage, appimage_arm64=appimage_arm64,
-                  source=source, repo=REPO, url=f"{REPO}/releases/download/v{version}")
+    dmg, _, dmg_intel, _, nsis, nsis_arm64, appimage, appimage_arm64, source = names
+    fields = dict(dmg=dmg, dmg_intel=dmg_intel, nsis=nsis, nsis_arm64=nsis_arm64, appimage=appimage,
+                  appimage_arm64=appimage_arm64, source=source, repo=REPO, url=f"{REPO}/releases/download/v{version}")
     body = DOWNLOADS.format(**fields) + "\n" + text + "\n\n" + unwrap(INSTALL).format(**fields)
     (out.parent / "body.md").write_text(body, encoding="utf-8")
 

@@ -32,6 +32,7 @@ class ReleaseAssets(unittest.TestCase):
             ("mac-x64", f"immage-macos-x64/{dmg}", f"Immage_{VERSION}_x64.dmg", False),
             ("mac-x64-update", f"immage-macos-x64/{bundle}", "Immage.app.tar.gz", True),
             ("nsis", "nsis", f"Immage_{VERSION}_x64-setup.exe", True),
+            ("nsis-arm64", "nsis-arm64", f"Immage_{VERSION}_arm64-setup.exe", True),
             ("x64", "x64", f"Immage_{VERSION}_amd64.AppImage", True),
             ("arm64", "arm64", f"Immage_{VERSION}_aarch64.AppImage", True),
             ("source", "source", f"immage-{VERSION}-source.tar.gz", False),
@@ -96,11 +97,30 @@ class ReleaseAssets(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("expected one *_x64.dmg", result.stderr)
 
+    def test_both_windows_downloads_and_updaters(self):
+        result = self.assemble()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        platforms = json.loads((self.out / "latest.json").read_text())["platforms"]
+        body = (self.out.parent / "body.md").read_text()
+        for key, arch, source in [("windows-x86_64", "x64", "nsis"), ("windows-aarch64", "arm64", "nsis-arm64")]:
+            name = f"Immage-{VERSION}-Windows-{arch}-setup.exe"
+            self.assertEqual(platforms[key], platforms[f"{key}-nsis"])
+            self.assertEqual(platforms[key]["signature"], f"signature-{source}")
+            self.assertTrue(platforms[key]["url"].endswith("/" + name))
+            self.assertEqual((self.out / name).read_text(), source)
+            self.assertIn(name, body)
+
+    def test_missing_windows_arm64_exe_fails(self):
+        self.files["nsis-arm64"].unlink()
+        result = self.assemble()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected one *_arm64-setup.exe", result.stderr)
+
     def test_missing_windows_exe_fails(self):
         self.files["nsis"].unlink()
         result = self.assemble()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("expected one *-setup.exe", result.stderr)
+        self.assertIn("expected one *_x64-setup.exe", result.stderr)
 
     def test_missing_windows_signature_fails(self):
         path = self.files["nsis"]

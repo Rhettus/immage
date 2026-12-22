@@ -122,8 +122,9 @@ differences:
   `cc-libs` in place of `gcc-libs`.
 - Do not reuse a `build` folder made for x64.
 
-The installer's name ends in `_arm64-setup.exe`. In GitHub Actions, run the
-`build` workflow with **windows_arm64** set. No release includes it yet.
+The installer's name ends in `_arm64-setup.exe`. GitHub Actions builds it
+with every other platform, and releases include it. To build it alone, run the
+`build` workflow with **windows_arm64** set.
 
 ## When it goes wrong
 

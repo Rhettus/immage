@@ -358,13 +358,13 @@ jobs:
             app/src-tauri/target/release/bundle/macos/*.app.tar.gz*
           if-no-files-found: error
 
-  # ARM64 is built only on request (windows_arm64) and is in no release yet
+  # each architecture natively; windows_arm64 builds that one alone
   windows:
     if: ${{ !inputs.diagnostic_x64 && !inputs.checks_only }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.windows_arm64 && '[{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64"}]' || '[{"arch":"x64","runner":"windows-2025","msystem":"UCRT64"}]') }}
+        include: ${{ fromJSON(inputs.windows_arm64 && '[{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64"}]' || '[{"arch":"x64","runner":"windows-2025","msystem":"UCRT64"},{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64"}]') }}
     name: windows (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180

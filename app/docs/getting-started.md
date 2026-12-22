@@ -74,7 +74,7 @@ See [Keyboard shortcuts](shortcuts.md) for the full list.
 
 | | Minimum | Recommended |
 | --- | --- | --- |
-| System | macOS 15 on Apple silicon or Intel; Windows 10 or 11 (x64); Linux with glibc 2.35 or newer (Ubuntu 22.04 and later) | the same |
+| System | macOS 15 on Apple silicon or Intel; Windows 10 or 11 (x64), or Windows 11 on ARM (experimental); Linux with glibc 2.35 or newer (Ubuntu 22.04 and later) | the same |
 | Memory | 8 GB | 16 GB; 32 GB for photos over 40 megapixels, panoramas and HDR merges |
 | Processor | 4 cores | 8 cores or more |
 | Graphics | any | a GPU with OpenCL that passes the [GPU check](preferences.md#performance); Apple silicon has one built in |

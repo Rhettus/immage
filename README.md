@@ -71,7 +71,7 @@ Choose your platform on the [Releases page](https://github.com/Rhettus/immage/re
 | Platform | Requirements | Download |
 | --- | --- | --- |
 | macOS | Apple silicon or Intel, macOS 15 or newer | `.dmg` (`arm64` for Apple silicon, `x64` for Intel) |
-| Windows | Windows 10 or 11, x64; Windows on ARM through x64 emulation | `-setup.exe` installer |
+| Windows | Windows 10 or 11, x64; Windows 11 on ARM, natively (experimental) or through x64 emulation | `-setup.exe` installer (`x64`, or `arm64` for native ARM) |
 | Linux | x86-64 or ARM64, glibc 2.35 or newer (Ubuntu 22.04 and later, including Linux Mint 22.x) | AppImage |
 
 Immage needs at least 8 GB of memory; 16 GB and a GPU with OpenCL are
