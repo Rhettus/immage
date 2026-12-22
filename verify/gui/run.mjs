@@ -442,7 +442,7 @@ try {
   if (selectedCases.includes('ai-mask-paste') || pixelMask) {
     const { cp } = await import('node:fs/promises');
     const model = 'mask-object-sam21-small';
-    await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models',model),{recursive:true,dereference:true});
+    await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models','darktable',model),{recursive:true,dereference:true});
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
@@ -468,7 +468,8 @@ try {
       }
     }
 
-    // The release app reads models from its isolated app-data models folder.
+    // The release app reads darktable's models from models/darktable in its
+    // isolated app-data folder.
     // Copy both pinned/local packages into that profile; never download or use
     // the user's model directory. DT_ORT_LIBRARY defaults to this build's ORT
     // only for this case and an explicit environment selection still wins.
@@ -480,7 +481,7 @@ try {
     const models = {};
     for (const [model, files] of Object.entries(required)) {
       const source = join(root, 'build/ai-models', model);
-      const destination = join(profile, 'data', 'app.immage', 'models', model);
+      const destination = join(profile, 'data', 'app.immage', 'models', 'darktable', model);
       try {
         for (const file of files) await access(join(source, file), constants.R_OK);
         await cp(source, destination, { recursive: true, dereference: true });
@@ -501,7 +502,7 @@ try {
     const { cp } = await import('node:fs/promises');
     const model = 'rawdenoise-nind';
     try {
-      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model),
         { recursive: true, dereference: true });
     } catch (error) {
       throw new Blocked(`batch-denoise needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
