@@ -113,6 +113,11 @@ nusb = "0.2"
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libloading = "0.9"
 
+# rquickjs ships no bindings for Windows on ARM, so they are generated there,
+# with LLVM's libclang (app/WINDOWS.md)
+[target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
+rquickjs = { version = "0.9", features = ["array-buffer", "bindgen"] }
+
 # WebView2's shared buffers, for frames (main.rs, shared_frame); the versions
 # wry uses (already in the tree, via tauri)
 [target.'cfg(windows)'.dependencies]
