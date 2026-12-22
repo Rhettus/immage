@@ -1318,6 +1318,13 @@ gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err)
   _ai_job_t *job = _ai_job(req, err);
   if(!job) return FALSE;
   job->tag = json_object_get_int_member_with_default(req, "tag", 0);
+  // its cache is the AI thread's alone, unlocked, and freed there when idle
+  if(!job->tag && job->face)
+  {
+    _ai_job_free(job);
+    *err = g_strdup("a face mask needs a tag");
+    return FALSE;
+  }
   if(!job->tag)
   {
     const gboolean ok = _ai_do(job, b, err);
