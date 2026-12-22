@@ -24,7 +24,7 @@ use crate::engine::Engine;
 use crate::settings::Settings;
 
 pub(crate) struct Script {
-    runtime: Runtime,
+    _runtime: Runtime, // kept alive with the context
     context: Context,
     // given by attach(), once the engine runs. weak: the run owns the engine,
     // which stops before its private folder goes (cli_process.rs)
@@ -79,7 +79,7 @@ impl Script {
             g.set("__exportPresets", Function::new(ctx.clone(), move || export_presets.clone()).map_err(fail)?).map_err(fail)?;
             ctx.eval::<(), _>(source).catch(&ctx).map_err(|e| format!("the command line's script: {e}"))
         })?;
-        let script = Script { runtime: rt, context, engine, dir };
+        let script = Script { _runtime: rt, context, engine, dir };
         script.settle()?;
         Ok(script)
     }
@@ -153,13 +153,9 @@ impl Script {
 
     // every job queued, as a browser runs them before its next timer
     fn settle(&self) -> Result<(), String> {
-        loop {
-            match self.runtime.execute_pending_job() {
-                Ok(true) => {}
-                Ok(false) => return Ok(()),
-                Err(e) => return Err(format!("the command line's script: {e}")),
-            }
-        }
+        self.context
+            .with(|ctx| ctx.drain_jobs())
+            .map_err(|e| format!("the command line's script: {e}"))
     }
 }
 

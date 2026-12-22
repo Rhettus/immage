@@ -115,8 +115,7 @@ differences:
   build tools*, and keep rustup's default ARM toolchain
   (`stable-aarch64-pc-windows-msvc`).
 - Install **LLVM** (the ARM64 installer from its GitHub releases) and put its
-  `bin` on `PATH`: some Rust crates compile with Clang there, and the
-  command line's QuickJS bindings are generated with its libclang.
+  `bin` on `PATH`: some Rust crates compile with Clang there.
 - Use the **MSYS2 CLANGARM64** shell instead of UCRT64. Its packages are
   `mingw-w64-clang-aarch64-` instead of `mingw-w64-ucrt-x86_64-`, with
   `cc-libs` in place of `gcc-libs`.
