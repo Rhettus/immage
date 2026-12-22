@@ -2040,19 +2040,6 @@ It fails if a release configuration lacks signing credentials. The normal
 bundled copy and packaged 2.54.2 verification remain intact. Headless launcher
 and ELF search-path regressions run with
 `python3 -I scripts/test_appimage_launcher.py`; no real app or GUI is started.
-Dispatch `build.yml` on the experiment branch with `launcher_experiment=true`
-(`gh workflow run build.yml --ref release-0.41.1 -f launcher_experiment=true`).
-This skips all ordinary build jobs and calls `launcher-experiment.yml`, which
-builds only x86_64. It verifies
-the published v0.41.0 x86_64 AppImage and output plugin against pinned SHA-256s,
-extracts the baseline, applies the launcher and repacks it. It runs headless
-packaging tests, verifies the 2.54.2 bundle/glibc baseline and launcher wiring,
-and uploads `immage-launcher-experiment-linux-x86_64` with a checksum and build
-identity. The editor remains the released 0.41.0 binary (including its reported
-version/commit); later changes such as batch paste are absent. This isolates
-the launcher comparison and avoids WebKit compilation. The workflow neither
-launches the editor nor signs/publishes an updater or release. The ordinary
-source build also includes the launcher for subsequent builds.
 Compare forced system and bundled runs on Mint/X11/NVIDIA with matching photos,
 renderer settings and scale, then verify Wayland retains the bundle. Confirm the
 reported WebKit version, frame delivery and helper processes, as well as speed.

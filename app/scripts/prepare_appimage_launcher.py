@@ -31,15 +31,12 @@ def prepare(root):
     libdir = root / 'usr/lib'
     deps = libdir / 'Immage/darktable/lib/darktable/deps'
     runtimes = [deps / name for name in ('libstdc++.so.6', 'libgcc_s.so.1')]
-    # The launcher experiment also repacks a pinned release from before
-    # these files were bundled. Current releases require both in CI.
-    if any(runtime.is_file() for runtime in runtimes):
-        for runtime in runtimes:
-            if not runtime.is_file():
-                raise SystemExit(f'missing engine runtime: {runtime}')
-            alias = libdir / runtime.name
-            alias.unlink(missing_ok=True)
-            alias.symlink_to(os.path.relpath(runtime, libdir))
+    for runtime in runtimes:
+        if not runtime.is_file():
+            raise SystemExit(f'missing engine runtime: {runtime}')
+        alias = libdir / runtime.name
+        alias.unlink(missing_ok=True)
+        alias.symlink_to(os.path.relpath(runtime, libdir))
     shutil.copy2(Path(__file__).with_name('appimage-launcher.sh'), launcher)
     launcher.chmod(0o755)
 

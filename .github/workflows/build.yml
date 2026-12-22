@@ -21,10 +21,6 @@ on:
         description: Build only the experimental native Windows ARM64 installer
         type: boolean
         default: false
-      launcher_experiment:
-        description: Repack only the released x86_64 AppImage with the experimental launcher
-        type: boolean
-        default: false
       appimagehub_check:
         description: Start the released x86_64 AppImage as the AppImage catalog's test does
         type: boolean
@@ -50,16 +46,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  launcher-experiment:
-    if: ${{ inputs.launcher_experiment && !inputs.checks_only }}
-    uses: $/.github/workflows/launcher-experiment.yml
-
   appimagehub-check:
     if: ${{ inputs.appimagehub_check }}
     uses: $/.github/workflows/appimagehub-check.yml
 
   checks:
-    if: ${{ !inputs.launcher_experiment && !inputs.windows_arm64 }}
+    if: ${{ !inputs.windows_arm64 }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -275,7 +267,7 @@ jobs:
           "$RUNNER_TEMP/cargo-audit" audit
 
   macos:
-    if: ${{ !inputs.launcher_experiment && !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only }}
+    if: ${{ !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only }}
     # each architecture is built natively: Apple silicon on macos-15, Intel on
     # macos-15-intel. scripts/build.sh picks the CPU flags and ONNX Runtime for
     # the machine it runs on
@@ -368,7 +360,7 @@ jobs:
 
   # ARM64 is built only on request (windows_arm64) and is in no release yet
   windows:
-    if: ${{ !inputs.launcher_experiment && !inputs.diagnostic_x64 && !inputs.checks_only }}
+    if: ${{ !inputs.diagnostic_x64 && !inputs.checks_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -462,7 +454,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: ${{ !inputs.launcher_experiment && !inputs.windows_arm64 && !inputs.checks_only }}
+    if: ${{ !inputs.windows_arm64 && !inputs.checks_only }}
     name: Linux (${{ matrix.arch }})
     strategy:
       fail-fast: false
