@@ -29,7 +29,7 @@ export APPDIR="$TEST_APPDIR"
 exec "$DT_ENGINE_BIN" --models '/fixture/models with spaces' --core --conf opencl=false
 ''')
             app.chmod(0o755)
-            model = root / 'data/app.immage/models/mask-object-sam21-small'
+            model = root / 'data/app.immage/models/darktable/mask-object-sam21-small'
             model.mkdir(parents=True)
             for name in ('config.json', 'encoder.onnx', 'decoder.onnx'):
                 (model / name).write_text('fixture')

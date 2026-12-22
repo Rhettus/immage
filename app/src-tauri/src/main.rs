@@ -92,6 +92,7 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod model_dirs;
 mod cli;
 mod cli_js;
 mod cli_process;
@@ -367,7 +368,7 @@ fn places(resources: &std::path::Path, data: &std::path::Path) -> Places {
         let root = repo_root();
         (root.join("build/bin").join(exe), root.join("app/looks"), root.join("build/ai-models"))
     } else {
-        (resources.join("darktable/bin").join(exe), resources.join("looks"), data.join("models"))
+        (resources.join("darktable/bin").join(exe), resources.join("looks"), model_dirs::darktable(data))
     };
     Places { engine: std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(engine), looks, models }
 }
@@ -471,6 +472,9 @@ fn main() {
                     return Ok(());
                 }
             }
+            if let Err(e) = model_dirs::migrate(&runtime, &models_dir) {
+                eprintln!("models: cannot move a model folder into {}: {e}", model_dirs::root(&runtime).display());
+            }
             let settings = settings::Settings::load(&runtime);
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
@@ -494,9 +498,9 @@ fn main() {
             let engine_link = engine.link();
             let events = app.handle().clone();
             engine_link.set_events(move |event| { let _ = events.emit("engine-state", event); });
-            let clip_models = Arc::new(clip_models::Models::new(runtime.join("clip-models")));
+            let clip_models = Arc::new(clip_models::Models::new(model_dirs::clip(&runtime)));
             // model packs (Preferences > General > AI models): Faces, with its optional eye model
-            let faces_models = Arc::new(faces_models::Models::new(runtime.join("faces-models"), runtime.join("faces-eyes")));
+            let faces_models = Arc::new(faces_models::Models::new(model_dirs::faces(&runtime), model_dirs::faces_eyes(&runtime)));
             faces_models.enabled_flag().store(
                 analysis_settings::load_faces(&app.state::<settings::Settings>()) && faces_models.installed(),
                 std::sync::atomic::Ordering::Release);

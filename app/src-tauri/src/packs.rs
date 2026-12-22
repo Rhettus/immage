@@ -9,7 +9,7 @@
 //! `install_blocking` are reached only from an explicit user act (the consent
 //! dialog, Resume or Repair; see pack_cmds.rs).
 //!
-//! Layout under a pack's root (Faces: `<runtime>/faces-models`):
+//! Layout under a pack's root (Faces: `<runtime>/models/faces`):
 //!   `<revision>/`            the installed package
 //!   `.partial-<revision>/`   files kept between attempts: whole verified files
 //!                            and `<file>.part` for one cut short (resumed with a

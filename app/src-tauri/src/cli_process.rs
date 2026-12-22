@@ -565,6 +565,10 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         // waits, as another run asking whether the app is open has it alone for a moment
         let _lock = instance_lock::for_app(runtime)
             .map_err(|()| locked(LockError::Busy, "a restore is running; try again when it has finished"))?;
+        // as the app does when it starts, for a computer that has not run 0.53.0 yet
+        if let Err(e) = crate::model_dirs::migrate(runtime, &models) {
+            eprintln!("immage: cannot move a model folder: {e}");
+        }
         Private::new(runtime, small)?
     };
     let start = if o.save_edits { Engine::spawn } else { Engine::spawn_without_sidecars };

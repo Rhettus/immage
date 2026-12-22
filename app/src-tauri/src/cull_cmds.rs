@@ -1372,7 +1372,7 @@ mod tests {
         let (Ok(dir), Ok(bin), Ok(models), Ok(yunet)) = (std::env::var("IMMAGE_FACE_CORPUS"), std::env::var("DT_ENGINE_BIN"), std::env::var("IMMAGE_MODELS"), std::env::var("IMMAGE_YUNET")) else { return };
         let runtime = std::env::temp_dir().join(format!("immage-faces-test-{}", std::process::id()));
         // a stand-in for the Faces pack's folder: the model file where the pack puts it, and its engine manifest
-        let pack = runtime.join("faces-models");
+        let pack = crate::model_dirs::faces(&runtime);
         let placed = pack.join("models/face_detection_yunet");
         std::fs::create_dir_all(&placed).unwrap();
         std::fs::copy(&yunet, placed.join("face_detection_yunet_2023mar.onnx")).unwrap();

@@ -27,6 +27,10 @@ Improvements
   ask to save the edit. You can also save, inspect, and restore Immage backups.
   See the new
   [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
+- **AI models in one folder:** All downloaded AI models are now kept in
+  the `models` folder of Immage's data folder. Models you already have are
+  moved there the first time you start this version, so nothing downloads
+  again.
 
 Bug fixes
 

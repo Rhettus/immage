@@ -31,7 +31,7 @@ chmod 700 "$report/engine-debug.sh"
     sha256sum "$image"
 } > "$report/system.txt"
 model_files() {
-    model="$data/models/mask-object-sam21-small"
+    model="$data/models/darktable/mask-object-sam21-small"
     ls -lh "$model" 2>&1 || :
     for name in config.json encoder.onnx decoder.onnx; do
         if [ -f "$model/$name" ]; then sha256sum "$model/$name"; fi

@@ -99,6 +99,7 @@ Download optional models as needed:
 | **Eye state (OCEC)** | ~0.5 MB | Checks eye state for **Closed eyes** (requires Faces pack). |
 
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.
+All downloaded models are kept in the `models` folder inside Immage's data folder.
 
 ### Auto Cull learning (experimental)
 
