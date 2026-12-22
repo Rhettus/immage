@@ -537,9 +537,9 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
 | [mcp.rs](../../src-tauri/src/mcp.rs) | `immage mcp [--allow-save]`, the MCP server (guide: [ai-assistant.md](../ai-assistant.md)). See [MCP server](#mcp-server-immage-mcp). |
 | [cli/mcp.ts](../../src/cli/mcp.ts) | `immageMcp` (`open`, `info`, `settle`, `close`, `reset`, and the develop tools): the server's one photo as a background `Session`, in the command line's bundle. |
-| [cli/mcpControls.ts](../../src/cli/mcpControls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
-| [cli/mcpModules.ts](../../src/cli/mcpModules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
-| [cli/presetsFind.ts](../../src/cli/presetsFind.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
+| [mcp/controls.ts](../../src/mcp/controls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
+| [mcp/modules.ts](../../src/mcp/modules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
+| [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [move_cmds.rs](../../src-tauri/src/move_cmds.rs) | Moving and copying photos into a folder (`move_plan`, `move_files`, `move_cancel`, "move-progress"). A unit is a photo's file with every sidecar the engine's `sidecars` finds; each file is copied to a hidden part file, flushed, its page cache dropped (Linux), read back and compared by SHA-256 (Immich downloads also by Immich's SHA-1), then renamed in. A move removes the sources once the unit verifies, then `forget`s the photo; on the same drive it renames. Clashes: identical by checksum counts as there, else Skip or Keep both (`numbered`). Each unit runs on its own thread; 30 s without a read or write ends the job. |
@@ -818,7 +818,7 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
 - **Develop tools** (all in the one background `Session`; each entry waits for
   `settled()` and then reports the first failure the session raised).
   - `list_controls`, `get_adjustments`, `set_adjustments`
-    (`cli/mcpControls.ts`). `listed()` applies PanelView.tsx's rules to
+    (`mcp/controls.ts`). `listed()` applies PanelView.tsx's rules to
     `panels` in `manifest.ts`: the panel's `showIf`, `choiceShows`, the
     `whites_brilliance` rule, `controlUsable` (RAW-only, negative and film
     greying), `routedControl` (a converted negative's own sliders) and
@@ -836,7 +836,7 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     (`toneequal_auto` applied with `setFields`). Auto white balance measures
     through canvas frames and is not offered.
   - `list_modules`, `module_schema`, `get_module`, `set_module`
-    (`cli/mcpModules.ts`). The modules are the ones `LAYOUTS` has cards for,
+    (`mcp/modules.ts`). The modules are the ones `LAYOUTS` has cards for,
     with the engine's `instances`; fields come from the engine's
     `module_schema` (numbers only; arrays up to 64 elements spelled out,
     larger ones listed as `not_editable`; `liquify`, `retouch`, `rasterfile`
@@ -845,7 +845,7 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     layout's side effects, `setFields` / `setAdvancedEnabled`, `reloadAdvanced`,
     and reports the Simple controls that moved. Switching a tone mapper on while
     another is on is refused. Instances cannot be added or moved.
-  - `list_presets`, `apply_preset` (`cli/presetsFind.ts`, shared with
+  - `list_presets`, `apply_preset` (`mcp/presets.ts`, shared with
     `immage presets`/`edit`): the preset's values through `applyClip` and its
     module presets as `runPaste` applies them, on the open Session; lens and
     metadata are left out, as in `edit`.

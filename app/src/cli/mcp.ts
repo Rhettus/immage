@@ -8,12 +8,12 @@
 // export itself, once the session has settled. Every
 // entry waits for the session to settle, as cli_js.rs clears its timers when
 // a call ends, and none passes `coalesce`. The develop tools edit the session
-// the way the app's panels do; the Simple controls are in mcpControls.ts and
-// the Advanced modules in mcpModules.ts.
+// the way the app's panels do; the Simple controls are in mcp/controls.ts and
+// the Advanced modules in mcp/modules.ts.
 import { missing } from "./host";
 import { ready } from "../settings";
 import { loadNewPhotosPreset, presetHasHsl, presetValues } from "../Presets";
-import { all, findPreset } from "./presetsFind";
+import { all, findPreset } from "../mcp/presets";
 import { applyClip } from "../batchPaste";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
 import { Session } from "../session";
@@ -22,8 +22,8 @@ import { AUTO_TONE_IDS, autoExposure, autoTone } from "../autoTone";
 import { DEFAULT_TRANSITION, parseZones } from "../zones";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
-import { check, describe as describeControl, index, listed, panelControls } from "./mcpControls";
-import { forgetSchemas, getModule, listModules, moduleSchema, setModule } from "./mcpModules";
+import { check, describe as describeControl, index, listed, panelControls } from "../mcp/controls";
+import { forgetSchemas, getModule, listModules, moduleSchema, setModule } from "../mcp/modules";
 
 // whether a tool changed the photo since mcp.rs last asked (`changed`), so a
 // call that set what was already set leaves nothing to save

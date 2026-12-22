@@ -8,7 +8,7 @@
 // the run does not own, so none may be listed. Engine-free: it reads sources.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -37,7 +37,11 @@ const KEPT_FOR_PROCESS = ['meta_set', 'save'];
 const READ_ONLY_FOR_MCP = ['module_schema', 'toneequal_auto'];
 
 // the page code of `immage mcp`
-const MCP_FILES = ['mcp.ts', 'mcpControls.ts', 'mcpModules.ts'].map((f) => `app/src/cli/${f}`);
+// (app/src/mcp/*.ts is globbed so a new tool file is covered; assistantLive.ts
+// is the window host and is scanned once it exists)
+const mcpDir = readdirSync(root + 'app/src/mcp').filter((f) => f.endsWith('.ts')).sort().map((f) => `app/src/mcp/${f}`);
+const MCP_FILES = ['app/src/cli/mcp.ts', ...mcpDir,
+  ...(existsSync(root + 'app/src/assistantLive.ts') ? ['app/src/assistantLive.ts'] : [])];
 
 test('the detector reads the table', () => {
   assert.deepEqual(commandNames("const COMMANDS = {\n  a_b: () => 1,\n  c: ({ x }) =>\n    y(x),\n    nested: 1,\n};"), ['a_b', 'c']);

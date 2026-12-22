@@ -8,7 +8,7 @@ import "./prelude";
 import { missing, opened } from "./host";
 import { ready } from "../settings";
 import { loadNewPhotosPreset, presetHasHsl, presetValues } from "../Presets";
-import { all, findPreset } from "./presetsFind";
+import { all, findPreset } from "../mcp/presets";
 import { runPaste } from "../batchPaste";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
 import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, loadPresets as loadExportPresets,
