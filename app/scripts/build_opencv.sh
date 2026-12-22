@@ -34,7 +34,11 @@ git clone --quiet --branch "$tag" --depth 1 "$source" "$work/src"
 # codecs (imgcodecs is not built, but their libraries would be) and the
 # parallel frameworks other than the platform's own are left out, so the
 # build downloads nothing
-cmake -S "$work/src" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+# calib3d's stereo_geom.cpp uses std::back_inserter without <iterator>, which
+# the libc++ of MSYS2's CLANGARM64 does not include by other headers
+set --
+if [ "${MSYSTEM:-}" = CLANGARM64 ]; then set -- "-DCMAKE_CXX_FLAGS=-include iterator"; fi
+cmake -S "$work/src" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release "$@" \
       -DCMAKE_INSTALL_PREFIX="$work/install" -DCMAKE_INSTALL_LIBDIR=lib \
       -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
       -DBUILD_LIST=$modules \
