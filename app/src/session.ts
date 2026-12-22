@@ -1171,6 +1171,19 @@ export class Session {
       && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending;
   }
 
+  // every edit made so far has reached the engine; the view's renders,
+  // thumbnail, copy and base may still be under way. The window's assistant
+  // (assistantLive.ts) waits on this between its changes, not on `idle`
+  get editsSent() {
+    return !this.busy && !this.dirty.size && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
+      && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
+      && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
+      && !this.modulePending.length && !this.resetModulesPending;
+  }
+
+  // the engine this session's photo was open in is gone (abandon)
+  get closed() { return this.dead; }
+
   private get customHslPending() {
     return this.customHslDirty.size > 0 || this.customHslBwDirty !== null;
   }

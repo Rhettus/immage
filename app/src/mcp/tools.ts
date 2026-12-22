@@ -45,6 +45,8 @@ export async function describe(ctx: Ctx): Promise<Record<string, unknown>> {
     camera: [e.maker, e.model].filter(Boolean).join(" ") || null, lens: e.lens || null,
     iso: e.iso || null, shutterSeconds: e.exposure || null, aperture: e.aperture || null,
     focalLengthMm: e.focal_length || null, capturedAt: e.datetime || null,
+    // the window may show a virtual copy of the file (headless opens the file itself)
+    ...(image.copy ? { virtual_copy: true } : {}),
   };
 }
 

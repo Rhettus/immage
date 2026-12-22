@@ -198,7 +198,8 @@ identifiers.
 | `runGuiBenchmark`, `runGpuCheck` | thin wrappers that hand App's refs and callbacks (`benchCtx`) to the drivers in [benchDrivers.ts](../../src/benchDrivers.ts) |
 | keyboard | one `keydown` handler for every shortcut; the ⌘/Ctrl chords are looked up in `CHORDS` (`actions.ts`), the plain keys, which depend on App state, stay in the handler; `fieldKeeps` (`keys.ts`) leaves a focused field its keys: text all, a slider its arrows, a switch Space, a menu its arrows, Home/End, Page Up/Down, Space and Enter |
 | `openLaunched`, `dropped` | a photo handed over (`launch-file`), or photos and folders dragged onto the window (`onDragDropEvent`, `path_kind`) |
-| undo steps ([undoStack.ts](../../src/undoStack.ts)) | the stack's pure steps, kept out of App.tsx for tests: `UndoStack` (`past`, `future`, `key`, `at`), `UNDO_LIMIT` (200), `editGroup` (the key of a run of edits to the same controls, per gesture), `startsEditStep`, `truncateRedo` and `pushBatchStep` (one step carrying a batch snapshot, after which redo is dropped); each returns the steps it dropped, which the caller releases |
+| undo steps ([undoStack.ts](../../src/undoStack.ts)) | the stack's pure steps, kept out of App.tsx for tests: `UndoStack` (`past`, `future`, `key`, `at`), `UNDO_LIMIT` (200), `editGroup` (the key of a run of edits to the same controls, per gesture), `startsEditStep`, `truncateRedo` and `pushBatchStep` (one step carrying a batch snapshot, after which redo is dropped), `pushAside` and `finishAside` (an assistant call's step, its redo list held aside; see [Assistant calls in the window](#assistant-calls-in-the-window)); each returns the steps it dropped, which the caller releases |
+| the window's assistant (`assistantBridge`) | the bridge [assistantLive.ts](../../src/assistantLive.ts) is given: `session`, `epoch`, `userEdits` (the `userEdits` ref), `busy`, `pushStep`, `finishStep`, `sync`; the host is started once (`startAssistantLive`) |
 
 `enterCrop` snapshots the displayed placement before `prepareCropView` clears
 it, so the initial aspect orientation follows the current photo or crop. Edge
@@ -224,7 +225,7 @@ and one undo after Done.
 
 | File | Responsibility |
 |---|---|
-| [session.ts](../../src/session.ts) | One open photo. `Session.open` reads every mapped module (`get_params`) into control values. `set`/`setMany` update model values immediately and ignore unchanged values. Interactive calls defer dispatch until the next display frame; discrete edits and release flush it immediately. `pump()` sends each dirty module's merged edit (`moduleEdit`) with one `render`, in the one call, so moves made during a render are coalesced, latest wins. It also holds masks, spots, look and the Before view, and saves 600 ms after the last edit. `renderView` decodes the frame header; `preview` renders one-off settings on the engine's preview pipe. Until the image changes (`changed`), it shows the full frames it was sent (`frames`, by view and darktable's hash) and a copy of the whole image at the zoom's scale (`requestCopy`, rendered on the base pipe once idle; at 100% while fitted, so the first zoom in is cut from it), so a view seen before or a pan's window is shown without the engine. Zoomed in, `requestFit` renders the fitted view on the base pipe once idle and keeps it as that view's frame (`current`), so zooming back out needs no render, and the main pipe keeps its cache of the window shown. App's `scheduleCopy` asks for both after each settled frame; App shows the copy as a layer under the sharp frame (`onCopy`). After a change, a render sends the hashes it holds for the view (`have`), and the engine names one rather than render it when the image is back as it was (the Before view and back, undo); a copy set aside comes back the same way. App calls `abandon()` when the engine goes down; a dead session stops rendering and saving. |
+| [session.ts](../../src/session.ts) | One open photo. `Session.open` reads every mapped module (`get_params`) into control values. `set`/`setMany` update model values immediately and ignore unchanged values. Interactive calls defer dispatch until the next display frame; discrete edits and release flush it immediately. `pump()` sends each dirty module's merged edit (`moduleEdit`) with one `render`, in the one call, so moves made during a render are coalesced, latest wins. It also holds masks, spots, look and the Before view, and saves 600 ms after the last edit. `renderView` decodes the frame header; `preview` renders one-off settings on the engine's preview pipe. Until the image changes (`changed`), it shows the full frames it was sent (`frames`, by view and darktable's hash) and a copy of the whole image at the zoom's scale (`requestCopy`, rendered on the base pipe once idle; at 100% while fitted, so the first zoom in is cut from it), so a view seen before or a pan's window is shown without the engine. Zoomed in, `requestFit` renders the fitted view on the base pipe once idle and keeps it as that view's frame (`current`), so zooming back out needs no render, and the main pipe keeps its cache of the window shown. App's `scheduleCopy` asks for both after each settled frame; App shows the copy as a layer under the sharp frame (`onCopy`). After a change, a render sends the hashes it holds for the view (`have`), and the engine names one rather than render it when the image is back as it was (the Before view and back, undo); a copy set aside comes back the same way. App calls `abandon()` when the engine goes down; a dead session stops rendering and saving (`closed`). `editsSent` is `idle` without the view's renders, thumbnail, copy, warm-up, fitted view and base: what the window's assistant waits on between its changes. |
 | [engineState.ts](../../src/engineState.ts) | The page's engine-restart state, pure and tested by [engine-state.test.mjs](../../../verify/engine-state.test.mjs) (`node --test`). `step` takes each `engine-state` event (`down`, `ready`, `slow`, `failed`) to the notice shown; `wait` clears a `slow` notice; `reopenPlan` and `reopening` choose what to restore after a restart, and a photo whose reopening is cut short by another stop within `REOPEN_GUARD_MS` (30 s) is not reopened; `isEngineExit` and `engineText` turn the raw "engine exited" error into "the engine restarted". |
 | [pixelRatio.ts](../../src/pixelRatio.ts) | Linux on Wayland at a fractional scale: `draftScale()`, how much smaller drag drafts are (`draftK` and `fullDraftK` in App.tsx; the latter also sizes `exactView`, the detail sliders' whole-view draft), the screen's scale from `display_scale` over `devicePixelRatio`, as GTK 3 draws the window at the next whole scale; Preferences' "Drag drafts at the screen's scale"; `settledScale()` does the same for the settled Fit frame (`viewAt(1)` in App.tsx), behind "Fit frames at the screen's scale" (on by default). |
 | [sharedFrames.ts](../../src/sharedFrames.ts) | Windows: `renderFrame` asks `render` to post the frame in a WebView2 shared buffer tagged with an id, then matches the `sharedbufferreceived` event to the reply, copies the frame out and releases the buffer. Linux: it asks `render` to write the frame to `/dev/shm` and reads it with the web extension's `immageFrame()`. On the Mac, on WebView2 runtimes before 1.0.1661, on Linux without the extension, or with Preferences' "Shared-memory frames" off, the frame comes in `render`'s reply. |
@@ -541,6 +542,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/controls.ts](../../src/mcp/controls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
 | [mcp/modules.ts](../../src/mcp/modules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
+| [assistantLive.ts](../../src/assistantLive.ts) | The window host of the MCP tools: listens for `assistant-call` and `assistant-cancel`, runs `mcp/tools.ts` on the editor's `Session` one call at a time, each editing call one History step, and answers with `assistant_reply`. See [Assistant calls in the window](#assistant-calls-in-the-window). Tests: `verify/assistant-live.test.mjs`. |
 | [bin/immage-cli.rs](../../src-tauri/src/bin/immage-cli.rs) | Windows' `immage-cli.exe`: the app there has no console, so this runs `immage.exe` beside it with `IMMAGE_CLI` set, copies its piped output, and ends with its exit code. Built with the `console-cli` feature, which only `tauri.windows.conf.json` turns on. |
 | [instance_lock.rs](../../src-tauri/src/instance_lock.rs) | `instance.lock` in the runtime folder: shared for the app's life and a command-line backup, exclusive for a command-line restore. See [Backup and restore](#backup-and-restore). |
 | [mcp_window.rs](../../src-tauri/src/mcp_window.rs) | `immage mcp`'s choice between the open Immage window and a private copy, per tool call: the `Router` (mode rules and notes, window tools and refusals, the merged channel of stdin and socket lines), over `assistant_link`'s client side. Tests in `mcp_window/tests.rs` against a fake window. See [Window or private copy](#window-or-private-copy-per-call). |
@@ -1070,6 +1072,71 @@ and pass its tool calls to the page. The switch is the typed command
   fake page (`Host` trait): start/stop/start, quick toggles from several
   threads, retry, one client at a time, one writer through a stop, reload,
   timeout, cancel, quit against a client that never reads, imgid mismatch.
+
+### Assistant calls in the window
+
+[assistantLive.ts](../../src/assistantLive.ts) runs the calls the
+[assistant window](#assistant-window-serving-the-link) forwards, on the photo
+open in the editor, with the tools of `mcp/tools.ts`. App.tsx starts it once
+(`startAssistantLive`) and gives it a bridge (`assistantBridge`, renewed every
+render). Design: `notes/design-mcp-live.md` §3.
+
+- **Readiness.** `listen("assistant-call")` and `listen("assistant-cancel")`
+  resolve before `assistant_ready(true)`; leaving the page sends
+  `assistant_ready(false)` and stops the running call.
+- **One call at a time.** A call that comes while the previous one still runs
+  (after a cancel or Rust's 120 s timeout) waits up to 5 s, else is answered
+  "the previous call is still finishing". A cancel marks the call; it stops at
+  its next wait or change.
+- **What runs where.** Read-only tools (`photo_info`, `list_controls`,
+  `get_adjustments`, `list_modules`, `module_schema`, `get_module`,
+  `list_presets`) run while a dialog is open, the crop tool is up or the user
+  holds a control. Editing tools (`set_adjustments`, `auto`, `set_module`,
+  `apply_preset`, `apply_look`) are refused while `busy()` names any reason.
+  `settle` (Rust's render and image stats) waits for the edits and answers
+  `{imgid, epoch}`; `save_edits` waits and never refuses. `open_photo`,
+  `close_photo`, `reset_edits` and `export` are refused (the client refuses
+  them first). Arguments must be an object; only `apply_look` keeps a `path`
+  (Rust's), with its `amount` checked here.
+- **Busy** (`assistantBridge.busy`, first that holds): `noPhoto` (no editor
+  session, the grid, or `Session.closed`), `restarting` (`lost`, or the engine
+  notice `restarting`/`failed`), `userAuto` (`holdRecord`, `tonePending`,
+  `autoPending`, `wbTarget`), `userDrag` (`dragging`), `paste`
+  (`pastingRef`), `ai` (`aiBusy`), `crop` (`croppingRef`), `dialog` (the
+  menus' modal test). Each refusal is logged with `console.warn`.
+- **The user wins.** `ctx.mutate` checks, before every change: the same
+  session, not `closed`, the same non-null engine epoch
+  (`Session.readoutEpoch`), the same `userEdits` count, `busy()` null, not
+  cancelled. `ctx.step` polls `Session.editsSent` every 20 ms, rechecks the
+  session, `closed`, the epoch and the cancel after each wait, and gives up
+  after 30 s. A failed check throws `Stopped`. App bumps `userEdits` at the top
+  of `record` (before its `holdRecord` return), in `restore`, `stepHistory`
+  and `compressHistory`, when the engine goes down and when a restore starts,
+  and in the Graduated density overlay's `onDragPoints` (which changes the
+  module before it records). `verify/assistant-live.test.mjs` scans App.tsx
+  for Session mutators a handler calls with neither `record` nor a bump before
+  them, against a reviewed list.
+- **History step.** The first `ctx.mutate` of a call pushes its step
+  (`pushStep`: `pushAside` with the label "Assistant: <step>", ends the
+  photo's baseline, leaves the Before view): a read-only or refused call never
+  touches the stack. The redo list is held aside, not released (a redo step
+  may hold a batch snapshot). `finishStep` then, in this order: the step is
+  no longer in `past` (undone, or dropped by the 200-step limit): release the
+  held redo list only; the call changed something (the tool's `touched`, or
+  values, look, custom HSL, module states or a listed Advanced card differ):
+  keep the step, relabelled "Assistant: <step> (stopped)" when it was stopped,
+  and release the held list; nothing changed: remove the step by identity, and
+  give the redo list back if it was on top. Truncating the history during a
+  call releases the held list too.
+- **Panels.** `sync` runs after each change (with the Simple controls that
+  moved) and in full when a call that changed something ends, stopped or not:
+  what `changeMany` does around `setMany` (Before view off, `baseStale`,
+  Editing Preset amount, grain/vignette/transform indicators), then values,
+  look, custom HSL and `historyRev`. The module schemas are read again when
+  the session changes (`forgetSchemas`).
+- **Stopped replies** are errors that say why, the Simple controls the call
+  had set (`values_after`), and for `auto tone` the sliders it set to 0 before
+  measuring and did not set again, with their values before.
 
 ### Tethering backend
 

@@ -71,7 +71,8 @@ import { PixelCadence, PixelWorker } from "./pixelWorker";
 import { CanvasFrames, FrameGeneration, layerStyle, placeCanvas, resizeCanvas } from "./canvasLayers";
 import { easeZoom, ZOOM_EASE, KEY_ZOOMS, type Placement, type Zoom } from "./zoom";
 import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View } from "./session";
-import { editGroup, pushBatchStep, startsEditStep, truncateRedo } from "./undoStack";
+import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
+import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
@@ -669,6 +670,11 @@ export default function App() {
   const [pasting, setPasting] = useState<{ label: string; done: number; total: number; onStop?: () => void } | null>(null);
   const rollCancelRef = useRef(false);
   const pastingRef = useRef(false);
+  // every edit, undo, redo, History jump and engine restore of the user's
+  // bumps this; an assistant call in the window (assistantLive.ts) stops at its
+  // next change when it moved. bumped where the change starts, before
+  // record's early return under holdRecord
+  const userEdits = useRef(0);
   const menuActionsRef = useRef<Partial<Record<ActionId, () => void>>>({});
   const [supportBundle, setSupportBundle] = useState<SupportValues | null>(null);
   const openSupportBundleRef = useRef<() => Promise<void>>(async () => {});
@@ -5218,6 +5224,7 @@ export default function App() {
       session.current?.abandon();
       gridPresetUndo.current = { past: [], future: [] };
       restoreGen.current++;
+      userEdits.current++;
       setStatus(t("app.status.engineRestarting"));
     }
     if (e.state === "failed") quietUntil.current = 0;
@@ -5228,6 +5235,7 @@ export default function App() {
   };
   const restoreEngine = async () => {
     const gen = ++restoreGen.current;
+    userEdits.current++;
     const l = lost.current;
     // a newer death or restart took over
     const stale = () => gen !== restoreGen.current;
@@ -7148,6 +7156,9 @@ export default function App() {
       void commands.pasteBatch("release", token, null).catch(() => {});
   };
   const holdRecord = useRef(false);
+  // the History step an assistant call in the window has open, with the redo
+  // list it holds aside (undoStack.ts, pushAside)
+  const assistantStep = useRef<(AsideStep<Snap> & { s: Session }) | null>(null);
   // the History panel follows the stack, which is kept outside React
   const [historyRev, setHistoryRev] = useState(0);
   const [historyBase, setHistoryBase] = useState<HistoryItem[]>([]);
@@ -7173,6 +7184,7 @@ export default function App() {
     ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
+    userEdits.current++;
     // A newer edit wins: invalidate the earlier pick's remaining rounds before
     // this edit changes values or Undo grouping, including quiet automatic rounds.
     if (wbTarget.current && !wbRefinementWrite.current) wbTarget.current = null;
@@ -7195,6 +7207,7 @@ export default function App() {
   };
   // jump to a recorded state: only what differs is sent
   const restore = (target: Snap) => {
+    userEdits.current++;
     // Undo/redo replaces the values a refinement would refine from.
     wbTarget.current = null;
     const s = session.current;
@@ -7646,6 +7659,8 @@ export default function App() {
     if (!session.current || pastingRef.current) return;
     const u = undo.current, from = back ? u.past : u.future, to = back ? u.future : u.past;
     if (!from.length) return;
+    // a pasted step is undone by reopening the photo, without restore
+    userEdits.current++;
     wbTarget.current = null;
     leaveBefore();
     for (let k = 0; k < steps && from.length; k++) {
@@ -7721,6 +7736,7 @@ export default function App() {
     const s = session.current;
     if (!s || croppingRef.current) return;
     leaveBefore();
+    userEdits.current++;
     try {
       const base = await s.compressHistory();
       if (session.current !== s) return;
@@ -7739,6 +7755,8 @@ export default function App() {
   // one go, and those below can still be undone
   const truncateHistory = () => {
     const u = undo.current;
+    // the redo list an assistant call holds aside goes too
+    if (assistantStep.current) discardPastes(assistantStep.current.future.splice(0));
     if (!u.future.length) return;
     discardPastes(truncateRedo(u));
     setHistoryRev((n) => n + 1);
@@ -8743,6 +8761,86 @@ export default function App() {
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
     session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
   };
+
+  // the bridge to the window's assistant (assistantLive.ts). Renewed every
+  // render, so the host reads this render's state; the host itself is started
+  // once. An assistant step is pushed here, never through record: record
+  // returns early under holdRecord, groups steps, and releases the redo list
+  const assistantBridge = useRef<AssistantBridge<AsideStep<Snap> & { s: Session }>>(null!);
+  assistantBridge.current = {
+    session: () => (gridRef.current ? null : session.current),
+    epoch: () => session.current?.readoutEpoch() ?? null,
+    userEdits: () => userEdits.current,
+    busy: (ignore) => {
+      const s = gridRef.current ? null : session.current;
+      const notice = engine.current.notice?.kind;
+      const reasons: [BusyReason, () => boolean][] = [
+        ["noPhoto", () => !s || s.closed],
+        ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
+        // the user's Auto, white-balance refinement rounds and preset apply run quietly
+        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
+        ["userDrag", () => dragging.current],
+        ["paste", () => pastingRef.current],
+        ["ai", () => aiBusy],
+        ["crop", () => croppingRef.current],
+        // the menus' own test for a modal (runMenuAction), Preferences included
+        ["dialog", () => !!document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]")],
+      ];
+      return reasons.find(([r, holds]) => !ignore?.has(r) && holds())?.[0] ?? null;
+    },
+    pushStep: (label) => {
+      const s = session.current!;
+      // the change is the edit, not the Before view
+      leaveBefore();
+      setBaMode("off");
+      const { step, dropped } = pushAside(undo.current, snapshot(s, label));
+      discardPastes(dropped);
+      s.endBaseline();
+      const own = Object.assign(step, { s });
+      assistantStep.current = own;
+      setHistoryRev((n) => n + 1);
+      return own;
+    },
+    finishStep: (step, label, touched) => {
+      const s = session.current;
+      let changed = touched || s !== step.s;
+      if (!changed && s) {
+        const a = step.snap, b = snapshot(s);
+        const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+        changed = !same(a.values, b.values) || !same(a.look, b.look) || a.lookAmount !== b.lookAmount
+          || !same(a.customHsl, b.customHsl) || !same([...a.modules], [...b.modules])
+          // a card the call read is listed now; only the ones listed before compare
+          || [...a.advanced].some(([key, card]) => {
+            const now = b.advanced.get(key);
+            return !now || now.enabled !== card.enabled || !same(now.params, card.params);
+          });
+      }
+      discardPastes(finishAside(undo.current, step, changed, label));
+      if (assistantStep.current === step) assistantStep.current = null;
+      setHistoryRev((n) => n + 1);
+    },
+    // what changeMany does around setMany, from the ids that changed
+    sync: (s, ids) => {
+      if (session.current !== s) return;
+      leaveBefore();
+      setBaMode("off");
+      baseStale.current = true;
+      setAmount(null);
+      if (ids?.some((id) => id.startsWith("grain_"))) setGrainLast(true);
+      else if (ids?.some((id) => id.startsWith("vig_"))) {
+        setGrainLast(false);
+        if (ids.some((id) => id.startsWith("vig_") && id !== "vig_amount")) vigMoved();
+      }
+      if (ids?.some((id) => id.startsWith("tf_") && id !== "tf_constrain")) tfMoved();
+      setValues({ ...s.values });
+      setLookState(s.look);
+      setLookAmount(s.lookAmount);
+      setCustomHsl([...s.customHsl]);
+      setCustomHslIndex((idx) => (s.customHsl.length ? Math.min(idx, s.customHsl.length - 1) : 0));
+      setHistoryRev((n) => n + 1);
+    },
+  };
+  useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
   const change = (c: Control, v: number) => perf.time("slider.handler", () => {
     if (c.id === "profile") {
@@ -11473,6 +11571,8 @@ export default function App() {
                         if (!res) return;
                         const edit: Record<string, number> = { offset: res.offset };
                         if (!preserveRotation) edit.rotation = res.rotation;
+                        // the drag records only at onCommit, and this can land after pointerup
+                        userEdits.current++;
                         s.setFields(gndActive.op, gndActive.priority, edit, true);
                       });
                     }}
