@@ -34,7 +34,8 @@ cmake -S darktable -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_AI=ON -DUS
       -DUSE_PORTMIDI=OFF -DUSE_SDL2=OFF \
       -DDONT_USE_INTERNAL_LIBRAW=ON -DBUILD_TESTING=OFF -DBINARY_PACKAGE_BUILD=ON \
       -DIMMAGE_ROOT="$root"
-cmake --build build
+# past the first error, so one run of a slow CI build shows them all
+cmake --build build -- -k 0
 rm -rf build/install
 cmake --install build --prefix build/install > build/install.log
 
