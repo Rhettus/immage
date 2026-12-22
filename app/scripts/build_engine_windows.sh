@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 the Immage authors
 
-# Windows, in MSYS2's UCRT64 shell: build darktable and the engine, install
-# them into build/install, and bundle the engine with every DLL it loads
-# into app/src-tauri/resources/darktable for the installer. the app itself
+# Windows, in MSYS2's UCRT64 shell (x64) or CLANGARM64 shell (ARM64):
+# build darktable and the engine, install them into build/install, and
+# bundle the engine with every DLL it loads into app/src-tauri/resources/darktable for the installer. the app itself
 # is then built from PowerShell (app/WINDOWS.md)
 set -eu
 
@@ -24,7 +24,7 @@ sh app/scripts/build_opencv.sh
 # scripts/build.sh). printing stays on: darktable builds its print view on
 # Windows whatever BUILD_PRINT says (src/views/CMakeLists.txt:25), and the
 # view fails to compile without it; it needs only Windows' own DLLs.
-# BINARY_PACKAGE_BUILD builds for generic x86-64 rather than darktable's
+# BINARY_PACKAGE_BUILD builds for the generic processor rather than darktable's
 # default -march=native, the build machine's CPU (cmake/march-mtune.cmake)
 cmake -S darktable -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_AI=ON -DUSE_LUA=OFF \
       -DUSE_CAMERA_SUPPORT=OFF -DUSE_COLORD=OFF -DUSE_GMIC=OFF -DUSE_GRAPHICSMAGICK=OFF \
