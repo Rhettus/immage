@@ -552,6 +552,9 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+// `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
+// library_no_sidecars is on (the MCP server's save_edits)
+gboolean session_save_ex(char **err, const gboolean force_sidecar);
 extern GHashTable *session_paste_batches;
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err);
 gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **err);
@@ -653,6 +656,8 @@ extern gchar *library_sidecar_error;
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
+// the same; `force` writes although library_no_sidecars is on, for this call only
+gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean force);
 // --no-sidecars: nothing beside a photo is written (the command line's `process`).
 // set before the first request, then only read
 extern gboolean library_no_sidecars;

@@ -2132,7 +2132,9 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_save(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!session_save(err)) return FALSE;
+  // `sidecar`: write the XMP although this engine runs without sidecars
+  const gboolean force = json_object_has_member(req, "sidecar") && json_object_get_boolean_member(req, "sidecar");
+  if(!session_save_ex(err, force)) return FALSE;
   json_builder_set_member_name(b, "edited");
   json_builder_add_boolean_value(b, _s.open && dt_image_altered(_s.imgid));
   return TRUE;

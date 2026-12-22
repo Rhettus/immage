@@ -398,9 +398,10 @@ done:
 // main loop. TRUE means it failed, as darktable's
 gboolean library_no_sidecars = FALSE;
 
-static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed)
+static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed,
+                                        const gboolean force)
 {
-  if(library_no_sidecars) return FALSE;
+  if(library_no_sidecars && !force) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
   char filename[PATH_MAX] = { 0 };
   gboolean from_cache = FALSE;
@@ -426,7 +427,13 @@ static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean l
 
 gboolean library_write_sidecar(const dt_imgid_t imgid)
 {
-  return _write_sidecar_location(imgid, FALSE);
+  return _write_sidecar_location(imgid, FALSE, FALSE);
+}
+
+// for this one write, although the engine runs without sidecars (session_save_ex)
+gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean force)
+{
+  return _write_sidecar_location(imgid, FALSE, force);
 }
 
 // another sidecar's edit, rating and metadata in place of the photo's own, in
@@ -3031,7 +3038,7 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
     if(_s.open && _s.imgid == imgid) dt_datetime_exif_to_img(&_s.dev.image_storage, capture);
   }
   // TRUE means it failed
-  if(_write_sidecar_location(imgid, json_object_has_member(req, "location")))
+  if(_write_sidecar_location(imgid, json_object_has_member(req, "location"), FALSE))
   {
     *err = g_strdup("could not write the XMP sidecar");
     return FALSE;

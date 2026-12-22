@@ -358,13 +358,20 @@ static gboolean _keep_dtdata(const char *data, const char *kept)
 // thread wrote after the link and before the sweep would be in neither, so
 // its writes wait on session_dtdata_lock while this holds it
 static void _compress_history_locked(const dt_imgid_t imgid);
-static void _compress_history(const dt_imgid_t imgid)
+// `force`: a save that writes the sidecar although the engine runs without
+// them (session_save_ex); the global is not flipped, as other threads read it
+static void _compress_history_forced(const dt_imgid_t imgid, const gboolean force)
 {
   // the sweep rewrites the photo's .dtdata
-  if(library_no_sidecars) return;
+  if(library_no_sidecars && !force) return;
   eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   _compress_history_locked(imgid);
   eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+}
+
+static void _compress_history(const dt_imgid_t imgid)
+{
+  _compress_history_forced(imgid, FALSE);
 }
 
 static void _compress_history_locked(const dt_imgid_t imgid)
@@ -3598,13 +3605,15 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   return ok;
 }
 
-// the edit into the library and the XMP sidecar
-gboolean session_save(char **err)
+// the edit into the library and the XMP sidecar. `force_sidecar` writes the
+// sidecar and sweeps the .dtdata for this save although the engine runs
+// without sidecars (the MCP server's save_edits)
+gboolean session_save_ex(char **err, const gboolean force_sidecar)
 {
   dt_dev_write_history_ext(&_s.dev, _s.imgid);
   // the database only: this session's own history stays in memory, as
   // reloading it calls into the GUI (dt_dev_reload_history_items())
-  _compress_history(_s.imgid);
+  _compress_history_forced(_s.imgid, force_sidecar);
   // the overlay table the Composite card's cycle check reads follows the saved edit
   files_overlay_sync(_s.imgid);
   // whether the photo is altered is darktable's history hash, which the
@@ -3625,7 +3634,7 @@ gboolean session_save(char **err)
     dt_tag_detach_by_string("darktable|changed", _s.imgid, FALSE, FALSE);
   // direct rather than dt_image_synch_xmp(), whose queue is drained by a
   // background job this process may outlive. TRUE means it failed
-  if(library_write_sidecar(_s.imgid))
+  if(library_write_sidecar_forced(_s.imgid, force_sidecar))
   {
     *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
@@ -3643,6 +3652,11 @@ gboolean session_save(char **err)
   // survives saves and may restore a mask that names an older entry. the page
   // asks (dtdata_sweep) once it has dropped those steps
   return TRUE;
+}
+
+gboolean session_save(char **err)
+{
+  return session_save_ex(err, FALSE);
 }
 
 // Complete native histories for one frontend batch. These private image versions
