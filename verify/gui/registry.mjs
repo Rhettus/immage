@@ -9,6 +9,7 @@ import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
 import { exportHdr } from './specs/export-hdr.mjs';
+import { assistantOff, assistantLive, assistantNoop, assistantStopUser, assistantUndoDuring, assistantDialog, assistantTurnOff, assistantHidden, assistantAdvanced, assistantNewPhoto, assistantRender, assistantGrid, assistantEngineRestart, assistantQuit } from './specs/assistant-window.mjs';
 import { exportCaptionFit } from './specs/export-caption-fit.mjs';
 import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
@@ -166,6 +167,20 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'portuguese-screens': portugueseScreens,
   'export-dng': exportDng,
   'export-hdr': exportHdr,
+  'assistant-off': assistantOff,
+  'assistant-live': assistantLive,
+  'assistant-noop': assistantNoop,
+  'assistant-stop-user': assistantStopUser,
+  'assistant-undo-during': assistantUndoDuring,
+  'assistant-dialog': assistantDialog,
+  'assistant-turn-off': assistantTurnOff,
+  'assistant-hidden': assistantHidden,
+  'assistant-advanced': assistantAdvanced,
+  'assistant-new-photo': assistantNewPhoto,
+  'assistant-render': assistantRender,
+  'assistant-grid': assistantGrid,
+  'assistant-engine-restart': assistantEngineRestart,
+  'assistant-quit': assistantQuit,
   'export-caption-fit': exportCaptionFit,
   'preset-tile-menu': presetTileMenu,
   'ai-models-page': aiModelsPage,

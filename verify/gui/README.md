@@ -1214,6 +1214,22 @@ checks that deletion requires an explicit surviving replacement, verifies that
 cancel leaves the old default intact, and verifies the chosen replacement after
 restart. Deleting the last user preset explicitly selects AgX Default.
 
+## Assistant edits the open window
+
+The `assistant-window` suite (specs/assistant-window.mjs) checks the MCP assistant editing the photo
+open in the test window. Run `--suite assistant-window` or one `assistant-*` case. Every case runs
+alone: it turns the Preferences switch on through the real control, then starts `immage mcp` of the
+same binary through the runner's `t.spawnMcp`. That child gets the test app's isolated XDG folders,
+so the only `window.json` it can find is the test app's, and the first call checks that
+`photo_info` names this run's copied fixture. `support/mcp-client.mjs` speaks MCP over its stdio
+(`mcp-client.test.mjs` tests it against a stand-in server, without Immage). The cases assert on the
+webview: the Exposure slider, History rows labelled "Assistant: ..." and "(stopped)", the toolbar
+indicator and the switch. The runner copies the configured fixture twice (a second photo,
+`assistant-second.*`) and ends every `immage mcp` child it started. Cases that act while a call runs
+(Auto tone) wait for the assistant's own History row, then act, and are Blocked if the call always
+finishes first. `assistant-hidden` uses WebDriver's Minimize Window and is Blocked when the
+compositor does not hide the window. COVERAGE.md lists what stays manual.
+
 ## Running the whole registry
 
 A full clean run is many launches, not one. Cases that leave app state behind

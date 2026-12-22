@@ -73,6 +73,7 @@ journal.checkpoint(report);
 let monitor, monitoring = false, driverStart;
 const runAbort = createRunAbort();
 let driver, processDriver, lock, logHandle, acquired = false;
+const mcpChildren = new Set(); // `immage mcp` processes this run started (t.spawnMcp)
 // morfphoto-mirror: a scratch tree on the 9p host share, and (with
 // morfphoto-prefs) a private session bus and keychain so a saved API key never
 // reaches the user's own.
@@ -168,6 +169,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
   report.status = 'failure';
   if (previousFailure) report.errors.push(previousFailure.message);
   report.errors.push(interruption.message);
+  for (const c of mcpChildren) { try { c.kill('SIGTERM'); } catch {} }
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   if (acquired) lock.stdin.end();
@@ -1053,6 +1055,18 @@ with sqlite3.connect(sys.argv[1]) as db:
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
   }
+  // assistant-window cases: a second photo beside the fixture (a copy, with no sidecar), for the cases
+  // that open another photo; the sha-256 of both is in the report. The assistant switch starts off.
+  if (selectedCases.some(n => n.startsWith('assistant-'))) {
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    const second = join(fixtures, 'assistant-second' + ext);
+    await copyFile(copiedFixture, second);
+    report.assistantWindowFixtures = { first: { name: basename(copiedFixture), sha256: hash(await readFile(copiedFixture)) },
+      second: { name: basename(second), sha256: hash(await readFile(second)) } };
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  }
   // new-photo-defaults: a second raw, and a profile seeded with Preferences'
   // Profile = Standard and a New photos preset holding profile AgX Default
   if (selectedCases.includes('new-photo-defaults')) {
@@ -1295,6 +1309,16 @@ with sqlite3.connect(sys.argv[1]) as db:
       engineExportFormats: async () => JSON.parse(await readFile(join(out, 'export-formats-reply.json'), 'utf8')),
       // move one such file into this case's evidence folder (the profile is on the same filesystem)
       runtimeAside: async function (file, to) { const dest = join(caseDir, to); await rename(this.runtimeFile(file), dest); journal.event('runtime-file-moved', { case: name, file, to: dest }); return dest; },
+      // `immage mcp` of this same binary, with this run's isolated XDG folders (the app's own `env`), so the
+      // only window.json it can find is the test app's. It is the assistant's side of the link, not UI input;
+      // the runner ends every one it started when the run ends.
+      spawnMcp: (args = []) => {
+        const child = spawn(binary, ['mcp', ...args], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+        mcpChildren.add(child); child.once('exit', () => mcpChildren.delete(child));
+        journal.event('mcp-spawned', { case: name, pid: child.pid, args });
+        return child;
+      },
+      mcpEnvironment: () => Object.fromEntries(Object.entries(env).filter(([k]) => /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k))),
       // this run's own copied fixture folder and darktable config folder, for cases that add files to them
       fixtureDir: fixtures, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
       isolatedHome,
@@ -1382,6 +1406,7 @@ with sqlite3.connect(sys.argv[1]) as db:
 } finally {
   if (monitor) clearInterval(monitor);
   if (driver?.session) { try { await driver.close(); } catch (e) { report.errors.push(`Session cleanup: ${e.message}`); if (report.status === 'pass') report.status = 'failure'; } }
+  for (const c of mcpChildren) { try { c.kill('SIGTERM'); } catch {} }
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   // Content security policy violations (main.rs, csp_violation) fail the run,
