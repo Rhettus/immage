@@ -446,6 +446,25 @@ try {
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
+  // Face masks: the portrait must be the configured fixture (calibrated to its bytes: the assertions read
+  // where the face, lips and corners are), the no-face photo is app/sample/stairs-to-mountain.jpg copied beside it
+  // and the model folder is staged like the other masks' models. face-mask-setup runs WITHOUT the model.
+  const faceCases = ['face-mask-all', 'face-mask-pick', 'face-mask-none'];
+  if (faceCases.some(c => selectedCases.includes(c))) {
+    if (selectedCases.includes('face-mask-setup')) throw Error('face-mask-setup needs a profile without the face model: run it in its own launch');
+    const portrait = '2a6402981b3568837ca029b32e72d372ab50281d41e827a864b28d1baa43fe5b';
+    if (hash(await readFile(copiedFixture)) !== portrait)
+      throw new Blocked('the face-mask cases require the calibrated portrait woman_red_hair.jpg (1024x1024, sha256 ' + portrait + ') as the configured fixture: https://raw.githubusercontent.com/yakhyo/face-parsing/main/assets/inputs/woman_red_hair.jpg');
+    const model = 'mask-face-parsing', source = join(root, 'build/ai-models', model);
+    for (const file of ['config.json', 'model.onnx', 'yunet.onnx'])
+      if (!(await stat(join(source, file)).catch(() => null))?.isFile())
+        throw new Blocked(`the face-mask cases need ${join('build/ai-models', model, file)}; fetch the face model into build/ai-models first`);
+    const { cp } = await import('node:fs/promises');
+    await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, 'no-face.jpg'));
+    report.faceMaskModel = model;
+    report.faceMaskFixtures = { portrait, noFace: 'no-face.jpg (app/sample/stairs-to-mountain.jpg)' };
+  }
   if (generativeCase) {
     // Each case is calibrated to exact fixture bytes, never an arbitrary
     // configured image. Only the original JPEG case needs the pristine second

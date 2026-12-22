@@ -13,6 +13,7 @@ import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
 import { batchDenoise } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
@@ -247,6 +248,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,
+  'face-mask-setup': faceMaskSetup,
+  'face-mask-all': faceMaskAll,
+  'face-mask-pick': faceMaskPick,
+  'face-mask-none': faceMaskNone,
   'pixel-mask-select': pixelMaskSelect,
   'pixel-mask-subtract': pixelMaskSubtract,
   'pixel-mask-persist': pixelMaskPersist,
