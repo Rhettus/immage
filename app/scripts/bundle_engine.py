@@ -17,6 +17,9 @@ src = os.path.join(repo, "build", "install")
 dst = os.path.join(repo, "app", "src-tauri", "resources", "darktable")
 deps_dir = os.path.join(dst, "lib", "darktable", "deps")
 LINUX = sys.platform.startswith("linux")
+# Homebrew's prefix: /opt/homebrew on Apple silicon, /usr/local on Intel
+BREW = "/usr/local" if LINUX else subprocess.run(["brew", "--prefix"], check=True, capture_output=True,
+                                                 text=True).stdout.strip()
 EXTERNAL = ("/opt/homebrew/", "/usr/local/")
 LICENSE_NAMES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "GPL", "LGPL", "MIT", "BSD", "APACHE")
 
@@ -41,7 +44,7 @@ def resolve(ref, loader):
         return os.path.realpath(ref)
     if ref.startswith(("@rpath/", "@loader_path/")):
         name = ref.split("/", 1)[1]
-        for base in (os.path.dirname(os.path.realpath(loader)), "/opt/homebrew/lib"):
+        for base in (os.path.dirname(os.path.realpath(loader)), os.path.join(BREW, "lib")):
             cand = os.path.normpath(os.path.join(base, name))
             if os.path.exists(cand) and cand.startswith(EXTERNAL):
                 return os.path.realpath(cand)
@@ -101,7 +104,7 @@ if LINUX:
 # lensfun's site, not the package's, which dates from the 0.3.4 release and
 # lacks newer cameras. the package (Homebrew keg) still names the license
 lensfun_pkg = "/usr/share/lensfun"
-lensfun = lensfun_pkg if LINUX else os.path.realpath("/opt/homebrew/share/lensfun")
+lensfun = lensfun_pkg if LINUX else os.path.realpath(os.path.join(BREW, "share/lensfun"))
 if not os.path.isdir(os.path.join(lensfun, "version_1")):
     sys.exit(f"no lensfun database at {lensfun}")
 lensfun_snapshot = os.path.join(repo, "build", "lensfun-db")
@@ -293,7 +296,7 @@ if LINUX:
     packages_heading = f"From {distro}'s packages:"
     counted = len(pkgs) + len(local_used)
 else:
-    CELLAR = os.path.realpath("/opt/homebrew/Cellar") + "/"
+    CELLAR = os.path.realpath(os.path.join(BREW, "Cellar")) + "/"
     kegs = sorted({"/".join(p[len(CELLAR):].split("/")[:2])
                    for p in list(copied) + [lensfun] if p.startswith(CELLAR)})
     for keg in kegs:

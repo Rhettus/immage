@@ -276,8 +276,19 @@ jobs:
 
   macos:
     if: ${{ !inputs.launcher_experiment && !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only }}
-    runs-on: macos-15
-    timeout-minutes: 120
+    # each architecture is built natively: Apple silicon on macos-15, Intel on
+    # macos-15-intel. scripts/build.sh picks the CPU flags and ONNX Runtime for
+    # the machine it runs on
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -292,14 +303,34 @@ jobs:
           persist-credentials: false
       - name: Select Xcode 26.3
         # the pinned darktable's rawspeed requires Xcode 26.3+ (apple clang
-        # 17.0.0.17000604); the macos-15 image defaults to Xcode 16.4
+        # 17.0.0.17000604); the macos-15 images default to Xcode 16.4
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - name: pin Homebrew to its last Intel packages
+        # Homebrew stopped building Intel packages in September 2026: with
+        # today's recipes gtk+3, llvm and rust all compile from source, for
+        # hours. the recipes of 2026-08-30 still name Intel packages for
+        # everything in the Brewfile but exiv2, which compiles in minutes
+        if: ${{ matrix.arch == 'x64' }}
+        env:
+          CORE_COMMIT: f8083419a4aaf95d9693b68422e3e98d6e2e83ba
+        run: |
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          rm -rf "$core"
+          git init -q "$core"
+          git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core
+          git -C "$core" fetch -q --depth 1 origin "$CORE_COMMIT"
+          git -C "$core" checkout -q FETCH_HEAD
+          {
+            echo HOMEBREW_NO_INSTALL_FROM_API=1
+            echo HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            echo HOMEBREW_BUNDLE_NO_UPGRADE=1
+          } >> "$GITHUB_ENV"
       - name: homebrew packages
         run: brew bundle install --file .github/Brewfile
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           save: ${{ github.event_name != 'pull_request' && !inputs.release }}
-          key: macos-arm64
+          key: macos-${{ matrix.arch }}
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -329,7 +360,7 @@ jobs:
           echo "$list" | grep -q 'builtin:Default' || { echo "presets list: $list"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: immage-macos-arm64
+          name: immage-macos-${{ matrix.arch }}
           path: |
             build/dmg/*.dmg
             app/src-tauri/target/release/bundle/macos/*.app.tar.gz*

@@ -12,6 +12,9 @@ Improvements
   Mask every face at once, or click the faces you want with **Pick faces**.
   Pasting a face mask selects the same parts on the faces of other photos.
   Download the model once in **Preferences › General › AI models**.
+- **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
+  Download `macOS-x64.dmg`; later updates install from inside Immage.
+  Thanks to @ssarangi (#160).
 - **Raw Overexposed indicator:** Highlight clipped raw sensor channels
   directly on RAW photos using the toolbar button, **View › Raw Overexposed**,
   or **Shift+O**. Right-click the toolbar button to switch between **CFA
