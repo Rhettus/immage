@@ -61,6 +61,8 @@ Bug fixes
   when many programs are installed. Reported by @charlie-84 (#162).
 - **Ratings:** The bottom bar always shows the open photo's stars, color label
   and flag, even when a filter or stack hides it from the filmstrip.
+- **Culling:** **Keep**, **Reject** and **Make best** stay in place in the
+  full-size view while a photo loads.
 
 ## 0.52.0
 

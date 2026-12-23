@@ -982,9 +982,10 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           </div>}
           {!video && !remotePhoto && zoomBar}
           <div className="culling-bar-end">
-            {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
+            {/* what comes and goes stands before the buttons, which keep their place at the end */}
             <span className="culling-status" role="status">{lbNote || (busy ? t("library.culling.loading") : "")}</span>
             {nextSet}
+            {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
           </div>
         </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}
