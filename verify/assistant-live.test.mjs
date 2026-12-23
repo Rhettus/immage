@@ -61,7 +61,7 @@ const { pushAside, finishAside, UNDO_LIMIT } = await import('../app/src/undoStac
 
 function fakeSession(values = { exposure: 0, contrast: 0.2, highlights: -0.1, shadows: 0.3, whites: 0.1, blacks: -0.05 }) {
   return {
-    imgid: 7, values: { ...values }, closed: false, editsSent: true, baseline: 0,
+    imgid: 7, values: { ...values }, closed: false, closing: false, editsSent: true, baseline: 0,
     setMany(entries) { for (const [id, v] of entries) this.values[id] = v; },
     endBaseline() { this.baseline++; },
   };
@@ -87,8 +87,9 @@ function fakeApp(s = fakeSession()) {
       session: () => (app.grid ? null : app.s),
       epoch: () => app.epochNow,
       userEdits: () => app.edits,
-      busy: (ignore) => ['noPhoto', 'restarting', 'userAuto', 'userDrag', 'paste', 'ai', 'crop', 'dialog']
-        .find((r) => !ignore?.has(r) && (r === 'noPhoto' ? !app.s || app.grid || app.s.closed : app.reasons.has(r))) ?? null,
+      busy: (ignore) => ['noPhoto', 'switching', 'restarting', 'userAuto', 'userDrag', 'paste', 'ai', 'crop', 'dialog']
+        .find((r) => !ignore?.has(r) && (r === 'noPhoto' ? !app.s || app.grid || app.s.closed
+          : r === 'switching' ? app.s.closing : app.reasons.has(r))) ?? null,
       pushStep: (label) => {
         const { step, dropped } = pushAside(app.u, app.snapshot(label));
         app.released.push(...dropped);
@@ -99,8 +100,9 @@ function fakeApp(s = fakeSession()) {
         const changed = touched || lost || JSON.stringify(step.snap.values) !== JSON.stringify(app.s.values);
         const { released, outcome } = finishAside(app.u, step, changed, label);
         app.released.push(...released);
-        app.outcomes.push(lost ? 'photo' : outcome);
-        return lost ? 'photo' : outcome;
+        const became = lost || (outcome === 'kept' && step.s.closing) ? 'photo' : outcome;
+        app.outcomes.push(became);
+        return became;
       },
       sync: (sess, ids) => { app.syncs.push(ids); },
     },
@@ -532,6 +534,12 @@ test('a stopped reply says what became of the step: kept, undone, removed, or go
   let r = await run((app) => { app.s = fakeSession(); });
   assert.match(r.text, /^Stopped: the photo open in Immage changed or was closed\.\nThe photo it was editing was closed or opened again/);
   assert.deepEqual(r.app.outcomes, ['photo']);
+  // the user opens another photo: the old session stays, closing and without
+  // an epoch, until the next one is open. not an engine restart
+  r = await run((app) => { app.s.closing = true; app.epochNow = null; });
+  assert.match(r.text, /^Stopped: the photo open in Immage changed or was closed\.\nThe photo it was editing was closed or opened again/);
+  assert.doesNotMatch(r.text, /engine/);
+  assert.deepEqual(r.app.outcomes, ['photo']);
   // stopped before any change: no step, nothing changed
   r = await run((_app, h) => h.cancel(1), false);
   assert.equal(r.text, 'Stopped: cancelled.\nNothing was changed.\nCall get_adjustments to see the photo now.');
@@ -568,6 +576,15 @@ test('a call that changes nothing leaves a new photo\'s baseline in place', asyn
   assert.deepEqual(app.u.past, []);
   await call(2, 'set_adjustments', { values: { exposure: 0.3 } });
   assert.equal(app.s.baseline, 1, 'a real change ends it');
+});
+
+test('a call that comes while the window changes photos is told so', async () => {
+  tools();
+  const app = fakeApp(); app.s.closing = true; app.epochNow = null;
+  const { call } = host(app);
+  for (const [i, tool] of ['photo_info', 'get_adjustments', 'set_adjustments', 'settle'].entries())
+    assert.equal(textOf(await call(i + 1, tool, { values: { exposure: 1 } })), refusal('switching'), tool);
+  assert.deepEqual(app.u.past, []);
 });
 
 test('photo_info runs whenever there is a photo and an engine', async () => {
@@ -653,10 +670,10 @@ test('App.tsx bumps the user-edit counter where the user changes the photo', () 
 test('App.tsx busy() names every reason the design lists', () => {
   const at = app.indexOf('busy: (ignore) =>');
   const body = app.slice(at, app.indexOf('pushStep:', at));
-  for (const flag of ['s.closed', 'lost.current', 'holdRecord.current', 'tonePending.current', 'autoPending.current', 'wbTarget.current',
+  for (const flag of ['s.closed', 's?.closing', 'lost.current', 'holdRecord.current', 'tonePending.current', 'autoPending.current', 'wbTarget.current',
     'dragging.current', 'pastingRef.current', 'aiBusyRef.current', 'croppingRef.current', 'MODAL_OPEN'])
     assert.ok(body.includes(flag), `busy() checks ${flag}`);
-  const order = ['"noPhoto"', '"restarting"', '"userAuto"', '"userDrag"', '"paste"', '"ai"', '"crop"', '"dialog"'].map((r) => body.indexOf(r));
+  const order = ['"noPhoto"', '"switching"', '"restarting"', '"userAuto"', '"userDrag"', '"paste"', '"ai"', '"crop"', '"dialog"'].map((r) => body.indexOf(r));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in the design\'s order');
   assert.match(app, /const MODAL_OPEN = "\.modal-backdrop, /);
   assert.equal(app.match(/document\.querySelector\(MODAL_OPEN\)/g)?.length, 2, 'the menus and busy() share the selector');

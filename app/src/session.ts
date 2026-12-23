@@ -1184,6 +1184,11 @@ export class Session {
   // the engine this session's photo was open in is gone (abandon)
   get closed() { return this.dead; }
 
+  // close() has begun: the photo is being left or opened again, and its last
+  // edits are on their way to its sidecar
+  private leaving = false;
+  get closing() { return this.leaving; }
+
   private get customHslPending() {
     return this.customHslDirty.size > 0 || this.customHslBwDirty !== null;
   }
@@ -3539,7 +3544,20 @@ export class Session {
 
   async close(confirmSave = false) {
     if (this.dead) return;
+    const epoch = this.readoutEpoch;
+    this.leaving = true;
     this.readoutEpoch = () => null;
+    try {
+      await this.finish(confirmSave);
+    } catch (e) {
+      // not saved: the photo stays open, and in use
+      this.leaving = false;
+      this.readoutEpoch = epoch;
+      throw e;
+    }
+  }
+
+  private async finish(confirmSave: boolean) {
     this.requestRender();
     window.clearTimeout(this.saveTimer);
     if (this.before) this.showBefore(null);

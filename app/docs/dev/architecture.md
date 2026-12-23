@@ -1106,7 +1106,8 @@ render). Design: `notes/design-mcp-live.md` §3.
   them first). Arguments must be an object; only `apply_look` keeps a `path`
   (Rust's), with its `amount` checked here.
 - **Busy** (`assistantBridge.busy`, first that holds): `noPhoto` (no editor
-  session, the grid, or `Session.closed`), `restarting` (`lost`, or the engine
+  session, the grid, or `Session.closed`), `switching` (`Session.closing`: the
+  old session stays until the next photo is open), `restarting` (`lost`, or the engine
   notice `restarting`/`failed`), `userAuto` (`holdRecord`, `tonePending`,
   `autoPending`, `wbTarget`), `userDrag` (`dragging`), `paste`
   (`pastingRef`), `ai` (`aiBusy`), `crop` (`croppingRef`), `dialog` (the

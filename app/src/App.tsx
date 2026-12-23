@@ -8796,6 +8796,8 @@ export default function App() {
       const notice = engine.current.notice?.kind;
       const reasons: [BusyReason, () => boolean][] = [
         ["noPhoto", () => !s || s.closed],
+        // the old session stays in place until the next photo is open
+        ["switching", () => !!s?.closing],
         ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
         // the user's Auto, white-balance refinement rounds and preset apply run quietly
         ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
@@ -8842,7 +8844,8 @@ export default function App() {
       discardPastes(released);
       if (assistantStep.current === step) assistantStep.current = null;
       setHistoryRev((n) => n + 1);
-      return lost ? "photo" : outcome;
+      // a photo being left takes its History with it once the next one is open
+      return lost || (outcome === "kept" && step.s.closing) ? "photo" : outcome;
     },
     // what changeMany does around setMany, from the ids that changed
     sync: (s, ids) => {

@@ -33,7 +33,7 @@ import {
 } from "./mcp/tools";
 
 // why Immage cannot take an edit now: the first that holds (App.tsx, busy)
-export type BusyReason = "noPhoto" | "restarting" | "userAuto" | "userDrag" | "paste" | "ai" | "crop" | "dialog";
+export type BusyReason = "noPhoto" | "switching" | "restarting" | "userAuto" | "userDrag" | "paste" | "ai" | "crop" | "dialog";
 
 export type Bridge<Step = unknown> = {
   // the editor's session, when a photo is open in it (not the grid)
@@ -64,9 +64,9 @@ export type Io = { reply(id: number, reply: Reply): void };
 // the read-only tools run while a dialog is open, the crop tool is up or the
 // user holds a control; edits refuse on any reason
 const READ_IGNORES: ReadonlySet<BusyReason> = new Set(["dialog", "crop", "userDrag"]);
-const ALL_REASONS: BusyReason[] = ["noPhoto", "restarting", "userAuto", "userDrag", "paste", "ai", "crop", "dialog"];
+const ALL_REASONS: BusyReason[] = ["noPhoto", "switching", "restarting", "userAuto", "userDrag", "paste", "ai", "crop", "dialog"];
 // settle, save_edits and photo_info only need a photo and its engine
-const ONLY_PHOTO: ReadonlySet<BusyReason> = new Set(ALL_REASONS.filter((r) => r !== "noPhoto" && r !== "restarting"));
+const ONLY_PHOTO: ReadonlySet<BusyReason> = new Set(ALL_REASONS.filter((r) => r !== "noPhoto" && r !== "switching" && r !== "restarting"));
 // a new call waits this long for the previous run to finish (after a cancel or timeout)
 export const WAIT_PREVIOUS_MS = 5000;
 // step() gives up after this: WebKit stretches timers in a hidden window
@@ -75,6 +75,7 @@ const POLL_MS = 20;
 
 const REFUSALS: Record<BusyReason, string> = {
   noPhoto: "No photo is open in Immage's editor. Ask the user to open one.",
+  switching: "Immage is opening another photo or reopening this one; try again in a moment.",
   restarting: "Immage's engine is restarting; try again in a moment.",
   userAuto: "Immage is still finishing an Auto adjustment. Ask the user to finish or undo the Auto in Immage, then try again.",
   userDrag: "The user is adjusting the photo in Immage; try again when they let go.",
@@ -277,7 +278,8 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     return (change: boolean) => {
       const b = bridge();
       if (run.cancelled) throw new Stopped("cancelled");
-      if (b.session() !== s) throw new Stopped("photo");
+      // a photo being left has no epoch either, so this comes before the engine
+      if (s.closing || b.session() !== s) throw new Stopped("photo");
       if (s.closed) throw new Stopped("engine");
       const now = b.epoch();
       if (now === null || now !== epoch) throw new Stopped("engine");
@@ -416,7 +418,7 @@ function stoppedText(e: Stopped, tool: string, args: Args, start: Record<string,
   const values = Object.fromEntries([...applied].filter(([id, v]) => start[id] === undefined || Math.abs(start[id] - v) > 1e-9));
   if (outcome === "removed") lines.push("Nothing was changed.");
   else if (outcome === "undone") lines.push("The user undid this call's step in Immage, so what it had applied was taken back.");
-  else if (outcome === "photo") lines.push("The photo it was editing was closed or opened again in Immage; what it had applied stays with that photo, but is no longer a step in the window's History.");
+  else if (outcome === "photo") lines.push("The photo it was editing was closed or opened again in Immage; what it had applied stays with that photo, but may no longer be a step in the window's History.");
   else {
     lines.push(`What it had applied stays as one step in the window's History${Object.keys(values).length ? `. values_after: ${JSON.stringify(values)}` : "."}`);
     if (tool === "auto" && args.tool === "tone") {
