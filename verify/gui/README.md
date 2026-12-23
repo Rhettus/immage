@@ -1018,6 +1018,16 @@ reject and skip no photo. The case requires a RAW and a valid DNG in
 Passed in run 2026-12-13T21-35-35.114Z_30df88ae_e636c1e3 on Linux ARM64
 with system WebKitGTK 2.54.2, maximized on workspace 9 at 1706×915.
 
+`auto-cull-sets` makes three sets of look-alikes (copies of the fixture and of
+two generated patterns) and one single photo. Arranged By set, it drags a set
+card onto another (target mark, Cancel, Escape, Merge, toast Undo, Ctrl+Z, do
+not show again and the Preferences switch), drops a card on Not in a set, opens
+a set's menu by right-click and by its ... button, and picks sets with
+Ctrl+click to drag or merge them together. It also checks that picked cards are
+outlined and that a right-click does not open the set, while Enter on the card
+afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
+Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
+
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
 never leaves the web view's own menu (Reload) unblocked: a right-click without
 moving leaves Exposure unchanged, and a right-drag moves it. WebKit's menu is native, so a listener added after the app's reads

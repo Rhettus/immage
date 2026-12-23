@@ -218,3 +218,29 @@ Review blur and look-alikes in current folder. Proposes keepers and rejects for 
 
 ![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
 <!-- screenshot: Auto Cull run on a burst, the review bar over the grid with Start review, and the grid in Folder order with keep and reject badges -->
+
+#### Merge look-alike sets
+
+Combine sets that show the same scene. Merging does not change your photo files.
+
+1. In the review, arrange the photos **By set**.
+2. Drag a set card onto another set card. The set that takes the drop is outlined.
+3. In the **Merge** window, check which photo is the best. The sharper of the two bests is already selected.
+4. Select **Merge**. The new set keeps the place of the earlier set and goes back to not reviewed. Other photos keep their keep or reject decision.
+
+To merge without the window next time, select **Don’t show this confirmation again** first. The sharper best then becomes the best. To see the window again, turn on **Confirm merging dragged sets** in **Preferences › General › Auto Cull**.
+
+To take back the merge, select **Undo** in the message or press ⌘Z (Ctrl+Z). Undo works backward, so it takes back later changes first.
+
+#### Change a whole set
+
+Right-click a set card, or select **…** on the open set. You can:
+
+- Compare the set, mark it reviewed, or send it back to review.
+- Keep or reject every frame, keep only the best, or set how many frames to keep.
+- Select every frame.
+- Merge the set with the previous set, the next set, or another set.
+- Dissolve the set. Its photos are then in no set, and keep their keep or reject decision. You can also drag the set onto **Not in a set**.
+- Undo your changes to the set's photos. This does not separate merged sets.
+
+To change several sets together, ⌘-click (Ctrl-click) each set card, then right-click one of them or drag one of them. A merge of three or more sets always asks first. Press Esc to clear the selection.

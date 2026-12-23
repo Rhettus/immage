@@ -32,6 +32,9 @@ export type CullState = {
   show: ReviewShow;
   // the selected photos (imgids), mirrored from the grid's own selection, and the photos picked up to drop in a set
   sel: ReadonlySet<number>;
+  // the sets picked together with Ctrl or Cmd (set ids): what a set's menu, a set drag and the keys act on. The photo
+  // selection cannot say it: it is held to one set (rule R9)
+  picked: ReadonlySet<number>;
   // the photo the keyboard is on (the grid's cursor), mirrored from the grid like `sel`
   cursor: number | null;
   tray: number[];
@@ -65,17 +68,18 @@ export type Fill = {
 };
 export type CullDialog =
   // `b` null asks which set to merge with first
-  | { kind: "merge"; a: number; b: number | null }
+  // `more`: further sets merged with the two; `drop`: opened by a set dropped on another, which can be told not to ask
+  | { kind: "merge"; a: number; b: number | null; more?: number[]; drop?: boolean }
   // `set` null: the rules for every set
   | { kind: "limits"; set: number | null }
   | { kind: "apply" };
-// a menu is anchored at a point; `set` is the set it is about, `ids` the photos it is about (imgids)
-export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: number; set?: number; ids?: number[]; opener?: HTMLElement | null };
+// a menu is anchored at a point (`end`: its inline end is there, under a button); `sets` are the sets it is about, `ids` the photos (imgids)
+export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: number; end?: boolean; sets?: number[]; ids?: number[]; opener?: HTMLElement | null };
 export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean };
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
 let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
-  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false };
+  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
 export function setCull(patch: Partial<CullState>) {
@@ -87,7 +91,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // a plan to review, or none (closing the review)
 export function showPlan(plan: CullPlan | null) {
   clearFillTimer();
-  setCull({ plan, ...derive(plan), chip: "all", open: null, show: "all", sel: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id),
+  setCull({ plan, ...derive(plan), chip: "all", open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id),
     view: parseView(readView()), collapsed: defaultCollapsed(plan?.decisions ?? []), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
 }
 // what the page keeps beside a plan: the decisions by photo, the sets by id, their numbers and the history
@@ -106,8 +110,11 @@ export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
 
 // the same session with a decision or two changed (an override, an apply)
 export function updatePlan(plan: CullPlan) {
-  setCull({ plan, ...derive(plan), ...keepOpen(plan) });
+  setCull({ plan, ...derive(plan), ...keepOpen(plan), ...keepPicked(plan) });
 }
+// a picked set that is gone (merged away, dissolved) is no longer picked
+const keepPicked = (plan: CullPlan) => ({ picked: new Set(plan.sets.map((s) => s.id).filter((id) => state.picked.has(id))) });
+export const pickSets = (ids: Iterable<number>) => setCull({ picked: new Set(ids) });
 // the open set after the plan changed: it stays when it is still a set that shows, else the nearest one by index
 function keepOpen(plan: CullPlan, show: ReviewShow = state.show): { open: number | null } {
   return { open: openAfter(state.open, shownSets(plan, show), state.plan ? shownSets(state.plan, show) : []) };
@@ -124,7 +131,7 @@ export function applyEdit(r: CullEditResult) {
   const plan = state.plan;
   if (!plan || plan.session.id !== r.session.id) return;
   const next = withEdit(plan, r);
-  setCull({ plan: next, ...derive(next), ...keepOpen(next) });
+  setCull({ plan: next, ...derive(next), ...keepOpen(next), ...keepPicked(next) });
 }
 export const openSet = (set: number | null) => { if (state.open !== set) setCull({ open: set }); };
 export function setShow(show: ReviewShow) {
@@ -137,7 +144,9 @@ export function mirrorSelection(sel: ReadonlySet<number>, cursor: number | null)
   // two empty selections are the same: outside By set the page asks for a fresh empty Set on every render, and
   // each of those must not notify (it re-rendered the page, which asked again, until React gave up)
   if (state.cursor === cursor && (state.sel === sel || (state.sel.size === 0 && sel.size === 0))) return;
-  setCull({ sel, cursor });
+  // moving to another photo ends a pick of sets, so a key never acts on sets the user has left
+  const same = state.cursor === cursor && state.sel.size === sel.size && [...sel].every((id) => state.sel.has(id));
+  setCull({ sel, cursor, ...(same || !state.picked.size ? {} : { picked: new Set<number>() }) });
 }
 export const pickUp = (ids: number[]) => setCull({ tray: [...new Set(ids)] });
 export const putBack = () => { if (state.tray.length) setCull({ tray: [] }); };

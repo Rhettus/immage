@@ -699,6 +699,25 @@ with sqlite3.connect(sys.argv[1]) as db:
     for (const name of gridPositionFillers) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridPositionFillers = gridPositionFillers.length;
   }
+  // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
+  // photo like none of them (the fixture flipped and inverted)
+  if (selectedCases.includes('auto-cull-sets')) {
+    const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const ffmpeg = args => execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'pipe', timeout: 60000 });
+    try {
+      for (const { names, source } of SET_PATTERNS) {
+        const first = join(fixtures, names[0] + '.jpg');
+        ffmpeg(['-f', 'lavfi', '-i', source, '-frames:v', '1', '-q:v', '3', first]);
+        for (const name of names.slice(1)) await copyFile(first, join(fixtures, name + '.jpg'));
+      }
+      ffmpeg(['-i', copiedFixture, '-vf', 'vflip,negate', '-frames:v', '1', '-q:v', '3', join(fixtures, SET_SINGLE + '.jpg')]);
+    } catch (e) {
+      throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
+    }
+    report.autoCullSetsFixtures = { photos: SET_PHOTOS.length, patterns: SET_PATTERNS.map(p => p.names.length), single: SET_SINGLE };
+  }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
       || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
       || selectedCases.includes('auto-cull-leave') || selectedCases.some(name => /^segmented-fit-(de|en|es|fr|it|ja|pt)$/.test(name))) {

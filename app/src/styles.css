@@ -4591,6 +4591,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-sub { margin: 10px 0 6px; font-size: var(--fs-body); font-weight: 600; }
 .cg-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: var(--fs-small); color: var(--text-2); }
 .cg-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cg-pick.many { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.cg-pick.many .cg-pick-img { height: 100px; }
 .cg-pick-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 8px; background: var(--inset); outline: 2px solid transparent; cursor: pointer; }
 .cg-pick-card.on { outline-color: var(--accent); }
 .cg-pick-card input { position: absolute; opacity: 0; }
@@ -4653,6 +4655,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-card.drawer-open { border-color: var(--cull-best); }
 .cg-card.drop-over { border-color: var(--cull-keep); }
 .cg-card.selected { box-shadow: inset 0 0 0 1px var(--ui-focus-9a9a9a, #9a9a9a); }
+/* an outline, not an inset shadow: it is drawn over the card's thumbnail */
+.cg-card.picked { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cg-card-image { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; flex: 1 1 auto; overflow: hidden; padding: 0; border: 0; background: #0e0e0e; cursor: pointer; }
 .cg-card-photo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
 .cg-card-photo canvas, .cg-card-photo img { display: block; width: 100%; height: 100%; object-fit: contain; }

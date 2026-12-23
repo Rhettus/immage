@@ -222,6 +222,8 @@ pub enum CullEdit {
     MakeBest { decision_id: i64 },
     Move { decision_ids: Vec<i64>, target: MoveTarget },
     Merge { a: u32, b: u32, best_decision_id: Option<i64> },
+    /// several sets into one (sets picked together in the grid), one history entry
+    MergeMany { sets: Vec<u32>, best_decision_id: Option<i64> },
     Split { set: u32, at_decision_id: i64 },
     Review { sets: Vec<u32>, reviewed: bool },
     Limits { set: u32, min: Option<u32>, max: Option<u32> },
@@ -715,7 +717,8 @@ impl<'a> Ctx<'a> {
                 Ok(label("cull.history.best", &[("name", self.name(i))]))
             }
             CullEdit::Move { decision_ids, target } => self.run_move(decision_ids, *target),
-            CullEdit::Merge { a, b, best_decision_id } => self.run_merge(*a, *b, *best_decision_id),
+            CullEdit::Merge { a, b, best_decision_id } => self.run_merge(&[*a, *b], *best_decision_id),
+            CullEdit::MergeMany { sets, best_decision_id } => self.run_merge(sets, *best_decision_id),
             CullEdit::Split { set, at_decision_id } => self.run_split(*set, *at_decision_id),
             CullEdit::Review { sets, reviewed } => {
                 let mut changed = Vec::new();
@@ -883,41 +886,46 @@ impl<'a> Ctx<'a> {
         Ok(text)
     }
 
-    fn run_merge(&mut self, a: u32, b: u32, best: Option<i64>) -> Result<Label, String> {
-        if a == b || !self.l0.sets.contains_key(&a) || !self.l0.sets.contains_key(&b) {
+    fn run_merge(&mut self, sets: &[u32], best: Option<i64>) -> Result<Label, String> {
+        let distinct: BTreeSet<u32> = sets.iter().copied().collect();
+        if distinct.len() < 2 || distinct.len() != sets.len() || !distinct.iter().all(|s| self.l0.sets.contains_key(s)) {
             return Err("two different sets are needed".into());
         }
-        let (ma, mb) = (self.l0.members[&a].clone(), self.l0.members[&b].clone());
-        let text = label("cull.history.merge", &[("a", self.num(a)), ("b", self.num(b))]);
-        // the set that starts earlier survives
-        let (keep, gone) = if (frame_key(self.dec[ma[0]]), a) <= (frame_key(self.dec[mb[0]]), b) { (a, b) } else { (b, a) };
+        let all: Vec<usize> = sets.iter().flat_map(|s| self.l0.members[s].iter().copied()).collect();
+        let text = match sets {
+            [a, b] => label("cull.history.merge", &[("a", self.num(*a)), ("b", self.num(*b))]),
+            _ => label("cull.history.mergeMany", &[("n", sets.len().to_string())]),
+        };
         let x = match best {
             Some(id) => {
                 let x = *self.by_id.get(&id).ok_or("no such decision")?;
-                if !ma.contains(&x) && !mb.contains(&x) {
+                if !all.contains(&x) {
                     return Err("no such decision".into());
                 }
                 Some(x)
             }
             None => None,
         };
-        let loser = self.d.sets.remove(&gone);
+        // the set that starts earliest survives
+        let start = |s: &u32| (frame_key(self.dec[self.l0.members[s][0]]), *s);
+        let keep = distinct.iter().copied().min_by(|a, b| start(a).cmp(&start(b))).ok_or("two different sets are needed")?;
         let mut rec = self.d.sets.get(&keep).cloned().unwrap_or_else(|| SetRec::new(SetOrigin::Auto));
         rec.origin = SetOrigin::Merged;
         rec.reviewed_at = None;
         rec.learning_token = None;
-        rec.absorbed.push(gone);
-        rec.absorbed.extend(loser.map(|l| l.absorbed).unwrap_or_default());
+        for gone in distinct.into_iter().filter(|s| *s != keep) {
+            rec.absorbed.push(gone);
+            rec.absorbed.extend(self.d.sets.remove(&gone).map(|l| l.absorbed).unwrap_or_default());
+        }
         rec.absorbed.sort_unstable();
         rec.absorbed.dedup();
         self.d.sets.insert(keep, rec);
         if let Some(x) = x {
-            let all: Vec<usize> = ma.iter().chain(&mb).copied().collect();
             self.clear_other_bests(&all, x);
             self.set_status(x, CullStatus::Keep);
             self.set_best(x, true);
         }
-        let n = ma.len() + mb.len();
+        let n = all.len();
         self.notes.push(label(&format!("cull.note.merged_{}", if n == 1 { "one" } else { "other" }), &[("n", n.to_string())]));
         Ok(text)
     }
@@ -984,7 +992,7 @@ pub(crate) fn apply_edit_with_learning(dec: &[&CullDecision], review: &mut Revie
 
 /// The remarks of an edit, from the state before and after.
 fn notes_for(ctx: &mut Ctx, l1: &Light, edit: &CullEdit) {
-    let quiet = matches!(edit, CullEdit::MakeBest { .. } | CullEdit::Merge { .. } | CullEdit::Split { .. });
+    let quiet = matches!(edit, CullEdit::MakeBest { .. } | CullEdit::Merge { .. } | CullEdit::MergeMany { .. } | CullEdit::Split { .. });
     let targets: BTreeSet<i64> = match edit {
         CullEdit::SetStatus { decision_ids, .. } | CullEdit::Flip { decision_ids } | CullEdit::Move { decision_ids, .. } | CullEdit::Revert { decision_ids } => decision_ids.iter().copied().collect(),
         _ => BTreeSet::new(),
@@ -1010,7 +1018,7 @@ fn notes_for(ctx: &mut Ctx, l1: &Light, edit: &CullEdit) {
             _ => {}
         }
     }
-    if !matches!(edit, CullEdit::Merge { .. }) {
+    if !matches!(edit, CullEdit::Merge { .. } | CullEdit::MergeMany { .. }) {
         for (i, f) in ctx.l0.frames.iter().enumerate() {
             if f.group.is_some() && l1.frames[i].group.is_none() && !targets.contains(&ctx.dec[i].id) {
                 out.push(label("cull.note.single", &[("name", ctx.name(i))]));

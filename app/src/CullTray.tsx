@@ -16,7 +16,7 @@ import { keys } from "./keys";
 export const TOAST_MS = 9000;
 
 export function ReviewOverlays() {
-  const { toast, tray, sel, open, live, applying, plan } = useCull();
+  const { toast, tray, sel, picked, open, live, applying, plan } = useCull();
   const hold = useRef(false);
   useEffect(() => {
     if (!toast) return;
@@ -25,7 +25,7 @@ export function ReviewOverlays() {
   }, [toast?.id]);
   if (!plan) return null;
   const off = !!applying;
-  const many = sel.size >= 2;
+  const many = sel.size >= 2 && !picked.size;
   const ds = many ? targetDecisions() : [];
   return <div className="cg-overlays">
     <div key={toast?.id ?? 0} className="sr-only" role="status" aria-live="polite">{live}</div>

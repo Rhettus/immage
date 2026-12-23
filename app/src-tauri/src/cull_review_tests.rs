@@ -255,6 +255,45 @@ fn merge_honours_the_chosen_best_and_refuses_bad_input() {
 }
 
 #[test]
+fn several_sets_merge_in_one_step() {
+    let p = plan();
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1, 2, 3], reviewed: true });
+    let before = state(&p, &r);
+    let total: usize = [1, 2, 3].iter().map(|s| members(&eff(&p, &r).0, *s).len()).sum();
+    ok(&p, &mut r, CullEdit::MergeMany { sets: vec![3, 1, 2], best_decision_id: Some(8) });
+    let (e, sets) = eff(&p, &r);
+    assert_eq!((members(&e, 1).len(), sets.len()), (total, 1), "the set that starts earliest holds every photo");
+    assert_eq!((best_of(&e, 1), by(&e, 8).status, e.iter().filter(|x| x.best).count()), (Some(8), KEEP, 1));
+    assert_eq!(r.sets[&1].absorbed, vec![2, 3]);
+    assert!(!sets[0].reviewed);
+    let l = &r.log.last().unwrap().label;
+    assert_eq!((l.key.as_str(), l.args["n"].as_str()), ("cull.history.mergeMany", "3"));
+    assert!(r.undo(), "one step back takes the whole merge back");
+    assert_eq!(state(&p, &r), before);
+    for bad in [vec![], vec![1], vec![1, 1], vec![1, 2, 1], vec![1, 9]] {
+        assert_eq!(run(&p, &mut r, CullEdit::MergeMany { sets: bad, best_decision_id: None }).unwrap_err(), "two different sets are needed");
+    }
+}
+
+#[test]
+fn a_whole_set_dissolves_and_is_rejected_in_one_step() {
+    let p = plan();
+    let mut r = fresh();
+    let ids = members(&eff(&p, &r).0, 3);
+    let was: Vec<CullStatus> = ids.iter().map(|&i| by(&eff(&p, &r).0, i).status).collect();
+    ok(&p, &mut r, CullEdit::Move { decision_ids: ids.clone(), target: MoveTarget::Single });
+    let (e, sets) = eff(&p, &r);
+    assert!(sets.iter().all(|s| s.id != 3));
+    assert_eq!(ids.iter().map(|&i| by(&e, i).status).collect::<Vec<_>>(), was, "every photo keeps its decision");
+    assert!(r.undo());
+    ok(&p, &mut r, status(ids.clone(), REJECT));
+    let (e, _) = eff(&p, &r);
+    assert!(ids.iter().all(|&i| by(&e, i).status == REJECT && by(&e, i).group == Some(3)));
+    assert_eq!(best_of(&e, 3), None);
+}
+
+#[test]
 fn a_merge_reaches_twelve_frames() {
     let mut p = Vec::new();
     for k in 0..6 {
@@ -488,6 +527,7 @@ fn every_edit() -> Vec<CullEdit> {
         CullEdit::MakeBest { decision_id: 9 },
         CullEdit::Move { decision_ids: vec![10, 11], target: MoveTarget::NewSet },
         CullEdit::Merge { a: 1, b: 2, best_decision_id: None },
+        CullEdit::MergeMany { sets: vec![1, 2, 3], best_decision_id: Some(8) },
         CullEdit::Split { set: 3, at_decision_id: 8 },
         CullEdit::Review { sets: vec![3], reviewed: true },
         CullEdit::Limits { set: 3, min: Some(1), max: Some(2) },

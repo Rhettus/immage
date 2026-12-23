@@ -1045,7 +1045,9 @@ export type CullDecision = {
 };
 
 /**  One edit of the review: ids are decision ids and set ids. */
-export type CullEdit = { type: "setStatus"; decisionIds: number[]; status: CullStatus } | { type: "flip"; decisionIds: number[] } | { type: "makeBest"; decisionId: number } | { type: "move"; decisionIds: number[]; target: MoveTarget } | { type: "merge"; a: number; b: number; bestDecisionId: number | null } | { type: "split"; set: number; atDecisionId: number } | { type: "review"; sets: number[]; reviewed: boolean } | { type: "limits"; set: number; min: number | null; max: number | null } | 
+export type CullEdit = { type: "setStatus"; decisionIds: number[]; status: CullStatus } | { type: "flip"; decisionIds: number[] } | { type: "makeBest"; decisionId: number } | { type: "move"; decisionIds: number[]; target: MoveTarget } | { type: "merge"; a: number; b: number; bestDecisionId: number | null } | 
+/**  several sets into one (sets picked together in the grid), one history entry */
+{ type: "mergeMany"; sets: number[]; bestDecisionId: number | null } | { type: "split"; set: number; atDecisionId: number } | { type: "review"; sets: number[]; reviewed: boolean } | { type: "limits"; set: number; min: number | null; max: number | null } | 
 /**  the same limits for every set (the rules dialog before a pass), one history entry */
 { type: "limitsAll"; min: number | null; max: number | null } | { type: "keepAll"; set: number } | { type: "bestOnly"; set: number } | { type: "revert"; decisionIds: number[] };
 

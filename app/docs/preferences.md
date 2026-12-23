@@ -102,6 +102,10 @@ Download optional models as needed:
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.
 All downloaded models are kept in the `models` folder inside Immage's data folder.
 
+### Auto Cull merge confirmation
+
+**Confirm merging dragged sets** (on by default) asks before merging when you drop one Auto Cull set on another. When it is off, the sharper of the two bests becomes the best. A merge of three or more sets always asks.
+
 ### Auto Cull learning (experimental)
 
 Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (keeps numbers only, no photos/names/paths). After 40 reviewed sets, learned ranking applies within look-alike sets to propose **Best**. Select **Forget** to clear history.

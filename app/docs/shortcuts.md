@@ -85,7 +85,8 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | ⌘↩ | Confirm the set, go to the next set to review |
 | ⇧⌘↩ | Back to review |
 | ⌘Z ⇧⌘Z | Undo or redo a review change; when there is none, the editor's own |
-| Shift+F10 or the Menu key | The frame menu |
+| Shift+F10 or the Menu key | The frame menu, or the set menu when a set card has the keyboard |
+| ⌘-click a set card | Select several sets; the keys then act on all their photos |
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 

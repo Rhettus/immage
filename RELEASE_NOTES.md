@@ -58,6 +58,10 @@ Improvements
   appear in **Basic › Profile › My Presets**, ready to pick or to use as
   the profile for new raw photos. Changing or deleting one in Advanced mode
   updates the menu. Requested by @fourdogslong (#161).
+- **Auto Cull sets:** Drag one set onto another to merge them, with a
+  confirmation you can turn off, and undo it like any other change.
+  Right-click a set to compare, review, keep, reject, merge or dissolve it.
+  **Ctrl-click** (**⌘-click** on a Mac) several sets to change them together.
 - **AI models in one folder:** All downloaded AI models are now kept in
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads

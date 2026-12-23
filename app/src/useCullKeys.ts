@@ -9,7 +9,7 @@
 // menu, dialog or the lightbox keeps its keys.
 import { useEffect } from "react";
 import { cullKey, frameStep, OWN } from "./cullKeys";
-import { reviewBridge, runKey } from "./cullEdits";
+import { reviewBridge, runKey, setMenuFrom } from "./cullEdits";
 import { canRedoEdit, canUndoEdit, viewFor } from "./cullModel";
 import { cullState } from "./cullStore";
 import { fieldKeeps, IS_MAC } from "./keys";
@@ -48,7 +48,7 @@ const contextOf = (e: KeyboardEvent) => {
   return {
     mac: IS_MAC, focus: inArea(), typing: typing(e), applying: s.applying !== null,
     sets: !!s.plan && s.plan.sets.length > 0 && viewFor(s.view, s.plan) === "set",
-    tray: s.tray.length, selected: s.sel.size, canUndo: canUndoEdit(s.history), canRedo: canRedoEdit(s.history),
+    tray: s.tray.length, selected: s.picked.size ? 2 : s.sel.size, canUndo: canUndoEdit(s.history), canRedo: canRedoEdit(s.history),
   };
 };
 
@@ -59,6 +59,8 @@ export function useCullKeys(enabled: boolean) {
     // a hook that was off (another view, no plan) has no memory of where the keyboard was: start in the area, as the page loads
     armed = true;
     const press = (e: PointerEvent) => {
+      // as for focus below: a click in a menu or dialog of the review leaves the keyboard where it was, so Undo works after it
+      if ((e.target as Element | null)?.closest?.("[role='menu'], [role='dialog'], .modal-backdrop")) return;
       armed = !!(e.target as Element | null)?.closest?.(AREA);
       // a press in the area takes the focus from a control outside it (not from a field: that is being typed in)
       const a = document.activeElement as HTMLElement | null;
@@ -73,6 +75,8 @@ export function useCullKeys(enabled: boolean) {
     const on = (e: KeyboardEvent) => {
       const s = cullState();
       if (!s.plan) return;
+      // a drag has the keyboard: its Escape cancels it (photoDrag.ts), and no key edits what is being dragged
+      if (document.body.classList.contains("dragging-photos")) return;
       const ctx = contextOf(e);
       // Left, Right, Home and End stay inside the open set
       const b = reviewBridge();
@@ -92,6 +96,8 @@ export function useCullKeys(enabled: boolean) {
       if (k === "toggleSelect" && (e.target as HTMLElement | null)?.closest?.("button, a, summary, [role='button']")) return;
       // a held key does nothing twice, and does not reach the app either
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      // on a set's card or header the context menu is the set's
+      if (k === "frameMenu" && setMenuFrom(e.target as Element | null)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (runKey(k)) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
     window.addEventListener("pointerdown", press, true);

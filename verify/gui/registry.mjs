@@ -141,6 +141,7 @@ import { autoCull, autoCullLearning } from './specs/auto-cull.mjs';
 import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
 import { autoCullLeave } from './specs/auto-cull-leave.mjs';
+import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
@@ -212,6 +213,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-apply': autoCullApply,
   'auto-cull-grid-position': autoCullGridPosition,
   'auto-cull-leave': autoCullLeave,
+  'auto-cull-sets': autoCullSets,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'culling-auto-advance': cullingAutoAdvance,
