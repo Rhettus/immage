@@ -308,6 +308,22 @@ needs a native chooser. `export-hdr` has passed live; the other four have not (`
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
 
+## 0.53.0 follow-up cases
+
+Run on 0.53.0: all pass except `rasterfile-loaded`, which finds an app bug
+(Undo does not bring back a cleared mask). Each seeds its own launch, so each runs alone.
+
+- `find-ranges-exposure`: Find's Aperture, Shutter speed and Megapixels range
+  sliders, dragged and typed, keep exactly the expected photos.
+- `ai-models-moved`: SAM 2.1 and LaMa staged loose in the profile's `models`
+  folder are moved to `models/darktable` as the same files, and the app takes
+  them as installed.
+- `marks-in-stack`: the bottom bar keeps the open JPEG's marks when its RAW+JPEG
+  stack collapses around it. It needs a RAW: a configured RAW fixture or one in
+  `benchmarking/corpus/`.
+- `rasterfile-loaded`: External raster masks with a mask imported before launch
+  by a headless engine; Clear and Undo.
+
 ## Reset Photo case
 
 Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a creator and a keyword for edited photos.

@@ -2591,6 +2591,11 @@ error after reset is below 1/255. See `verify/gui/README.md` for setup, evidence
 coverage limits and remaining scenarios. Results stay in `verify/results/gui/`;
 fixture originals and the user's running app are not test state.
 
+`verify/gui/specs/ai-models-moved.mjs` checks that models staged where releases
+before 0.53.0 kept them are moved and still installed, and
+`verify/gui/specs/marks-in-stack.mjs` checks the bottom bar's marks for an open
+photo inside a collapsed stack. `verify/gui/support/raster-fixture.mjs` has a
+headless engine import a raster mask before the `rasterfile-loaded` launch.
 `verify/gui/specs/generative-remove.mjs` exports two separately registered solo
 cases. `generative-remove` covers ordinary brush and explicit AI-object Remove
 previews, stale replies, invalidation and AI disarm. `generative-remove-raw.mjs`

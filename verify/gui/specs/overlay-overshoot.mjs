@@ -58,7 +58,8 @@ export async function overlayOvershoot(t) {
 
   // a: moving an ellipse's center past the edge
   await click(t, '.create-mask'); await textButton(t, '.shape-menu-list', 'Radial Gradient');
-  const c0 = place(.5, .5), r0 = place(.6, .5);
+  // drawn on the diagonal: wide both ways, so on a small photo no other handle lies over the center's
+  const c0 = place(.5, .5), r0 = place(.75, .75);
   await t.driver.drag(c0, r0);
   await until(() => t.driver.observe(() => document.querySelectorAll('.mask-list > li').length === 1), 'radial mask created');
   await t.driver.move(c0.x + 4, c0.y + 4);

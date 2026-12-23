@@ -2,7 +2,7 @@
 import { openFind } from './find.mjs';
 import assert from 'node:assert/strict';
 import { click,reveal,inspect,openTool } from '../support/controls.mjs';
-import { panel,textButton,Blocked,openMaskGroup } from '../support/scenario.mjs';
+import { openFirstPresetGroup,panel,textButton,Blocked,openMaskGroup } from '../support/scenario.mjs';
 import { until,pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import * as read from '../support/observations.mjs';
@@ -186,7 +186,7 @@ export async function grainHover(t){
 export async function presetsHoverRelease(t){
  // a tile that disappears under the pointer (its group shut) must not leave its preview stuck
  // on the image or block the next tile's preview
- await settledPhoto(t);await openTool(t,'presets');
+ await settledPhoto(t);await openTool(t,'presets');await openFirstPresetGroup(t);
  const tiles=await t.driver.observe(()=>[...document.querySelectorAll('.preset-group .tile')].slice(0,2).map(e=>e.title));
  if(tiles.length<2)throw new Blocked('Requires two preset tiles in an expanded group');
  const on=()=>t.driver.observe(()=>{const c=document.querySelector('canvas.hover-preview');return!!c&&!c.classList.contains('off')&&c.width>0;});

@@ -13,6 +13,8 @@ import { assistantOff, assistantLive, assistantNoop, assistantStopUser, assistan
 import { exportCaptionFit } from './specs/export-caption-fit.mjs';
 import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
+import { aiModelsMoved } from './specs/ai-models-moved.mjs';
+import { marksInStack } from './specs/marks-in-stack.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
@@ -83,7 +85,7 @@ import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, co
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
-import { rasterfileCard } from './specs/rasterfile-card.mjs';
+import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
 import { liquifyCard } from './specs/liquify-card.mjs';
 import { healFill } from './specs/heal-fill.mjs';
 import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
@@ -128,7 +130,7 @@ import { jpegCrop } from './specs/jpeg-crop.mjs';
 import { comparePan } from './specs/compare-pan.mjs';
 import { compareZoom } from './specs/compare-zoom.mjs';
 import { compareZoomSizes } from './specs/compare-zoom-sizes.mjs';
-import { findLive, findNoClip, findPanelMemory, findRanges, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
+import { findLive, findNoClip, findPanelMemory, findRanges, findRangesExposure, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
 import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
@@ -190,6 +192,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'export-caption-fit': exportCaptionFit,
   'preset-tile-menu': presetTileMenu,
   'ai-models-page': aiModelsPage,
+  'ai-models-moved': aiModelsMoved,
+  'marks-in-stack': marksInStack,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,
@@ -243,6 +247,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'find-panel-memory': findPanelMemory,
   'find-saved': findSaved,
   'find-ranges': findRanges,
+  'find-ranges-exposure': findRangesExposure,
   'saved-filters-sidebar': savedFiltersSidebar,
   'pick-flag': pickFlag,
   'photo-marks': photoMarks,
@@ -382,6 +387,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'colorzones-curves': colorzonesCurves,
   'raw-overexposed': rawOverexposed,
   'rasterfile-card': rasterfileCard,
+  'rasterfile-loaded': rasterfileLoaded,
   'liquify-card': liquifyCard,
   'heal-fill': healFill,
   'generative-remove': generativeRemove,

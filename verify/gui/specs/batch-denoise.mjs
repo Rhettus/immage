@@ -285,12 +285,26 @@ async function editMask(t) {
   const masksBefore = await rows();
   const draw = () => t.driver.drag({ x: photo.x - photo.bounds.width * .15, y: photo.y },
                                    { x: photo.x + photo.bounds.width * .15, y: photo.y + photo.bounds.height * .12 });
+  // what the drag did, for the report when no mask comes of it: the pointer events, and each change of the overlay's state
+  await t.driver.observe(() => {
+    const t0 = performance.now(), log = window.__maskDraw = [];
+    const add = x => { if (log.length < 80) log.push(`${Math.round(performance.now() - t0)} ${x}`); };
+    const state = () => { const v = document.querySelector('svg.mask-svg'); return v ? v.getAttribute('class') : 'no overlay'; };
+    let was = state(); add(`state ${was}`);
+    for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'keydown'])
+      window.addEventListener(k, e => add(`${k} ${e.target?.tagName}.${e.target?.getAttribute?.('class')} ${Math.round(e.clientX)},${Math.round(e.clientY)} ${state()}`), true);
+    new MutationObserver(() => { const now = state(); if (now !== was) add(`state ${was = now}`); })
+      .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
   await draw();
   // The drag must draw a mask. A dropped drag is retried once with the tool
   // still armed; a second miss fails the case rather than masking an app bug.
   if (!await until(async () => (await rows()) > masksBefore, 'the drag drew a mask', 5000).catch(() => false)) {
     await draw();
-    await until(async () => (await rows()) > masksBefore, 'the drag drew a mask (retried)', 5000);
+    await until(async () => (await rows()) > masksBefore, 'the drag drew a mask (retried)', 5000).catch(async e => {
+      t.measure({ name: 'mask-draw', log: await t.driver.observe(() => window.__maskDraw) });
+      throw e;
+    });
   }
   if (!(await t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]'))))
     await click(t, '[data-mask-group="Tone"]');
@@ -442,13 +456,15 @@ export async function batchDenoise(t) {
   const preEdit = await sidecarText(t, `${firstSrc.name}.xmp`);
 
   // --- edit the first RAW through real input (flips/masks the fixture supports) ---
-  await click(t, first);
-  await flipInGrid(t, first);
+  // The flip goes last: it right-clicks, after which WebKitWebDriver leaves out a
+  // drag's press (webdriver.mjs rightClick), and the mask would never be drawn.
   await openInEdit(t, first);
   await editExposure(t);
   await editMask(t);
   await click(t, '.rail .library-toggle');
   await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'back in the Library grid');
+  await click(t, first);
+  await flipInGrid(t, first);
 
   // The source sidecar must record the edits (file-derived preconditions).
   const srcHistory = await settledHistory(t, `${firstSrc.name}.xmp`, h => {

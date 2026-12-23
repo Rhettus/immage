@@ -863,6 +863,65 @@ with sqlite3.connect(sys.argv[1]) as db:
       await writeWithExif(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, name), settings);
     report.findRangeFixtures = rangeFixtures;
   }
+  // find-ranges-exposure: only its own three photos are in the folder, so each range's result is exact
+  if (selectedCases.includes('find-ranges-exposure')) {
+    const { exposureFixtures, writeWithExif } = await import('./support/exif-fixture.mjs');
+    await rm(copiedFixture);
+    for (const { name, size, ...settings } of exposureFixtures) {
+      const sized = join(out, `sized-${name}`);
+      try { execFileSync('magick', [join(root, 'app/sample/stairs-to-mountain.jpg'), '-resize', `${size}!`, sized], { stdio: 'pipe' }); }
+      catch { throw new Blocked('find-ranges-exposure needs ImageMagick (magick) to size its photos'); }
+      await writeWithExif(sized, join(fixtures, name), settings);
+      await rm(sized);
+    }
+    copiedFixture = join(fixtures, exposureFixtures[0].name);
+    report.exposureRangeFixtures = exposureFixtures;
+  }
+  // marks-in-stack: a RAW+JPEG pair, with Stack RAW+JPEG pairs on
+  if (selectedCases.includes('marks-in-stack')) {
+    const isRaw = n => /\.(orf|arw|cr2|cr3|nef|raf|rw2)$/i.test(n);
+    const corpus = join(root, 'benchmarking/corpus');
+    const found = (await readdir(corpus).catch(() => [])).find(isRaw);
+    const raw = isRaw(copiedFixture) ? copiedFixture : found && join(corpus, found);
+    if (!raw) throw new Blocked('marks-in-stack needs a RAW: a configured RAW fixture or one in benchmarking/corpus/');
+    const pair = ['stack-01' + extname(raw).toUpperCase(), 'stack-01.JPG'];
+    await copyFile(raw, join(fixtures, pair[0]));
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, pair[1]));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1', 'immage.stackPairs': '1' }, null, 2));
+    report.stackMarkFixtures = { source: basename(raw), pair };
+  }
+  // ai-models-moved: models where releases before 0.53.0 kept them, loose in `models`
+  let stagedModels;
+  if (selectedCases.includes('ai-models-moved')) {
+    const { cp } = await import('node:fs/promises');
+    const models = join(profile, 'data', 'app.immage', 'models');
+    stagedModels = {};
+    for (const [model, files] of Object.entries({ 'mask-object-sam21-small': ['config.json', 'encoder.onnx', 'decoder.onnx'],
+      lama: ['config.json', 'model.onnx'] })) {
+      try {
+        for (const file of files) await access(join(root, 'build/ai-models', model, file), constants.R_OK);
+        await cp(join(root, 'build/ai-models', model), join(models, model), { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`ai-models-moved needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+      stagedModels[model] = {};
+      for (const file of files) {
+        const { ino, size } = await stat(join(models, model, file));
+        stagedModels[model][file] = { ino, size };
+      }
+    }
+    report.movedModelsFixture = { stagedIn: 'data/app.immage/models', models: Object.keys(stagedModels) };
+  }
+  // rasterfile-loaded: the photo's sidecars already hold an imported raster mask (written by a
+  // separate headless engine in this run's own folders, before the app starts)
+  let rasterFixture;
+  if (selectedCases.includes('rasterfile-loaded')) {
+    const { prepareRasterFixture } = await import('./support/raster-fixture.mjs');
+    rasterFixture = await prepareRasterFixture({ engine, work: join(out, 'raster-prep'), photo: copiedFixture });
+    report.rasterFixture = rasterFixture;
+  }
   // find-live: copies of the fixture, one of which the case rates
   if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
@@ -1352,6 +1411,19 @@ with sqlite3.connect(sys.argv[1]) as db:
       // plain file names in this run's own app data folder (app.immage), nothing else
       runtimeFile: file => { if (!/^[A-Za-z0-9._-]+$/.test(file) || file.startsWith('..')) throw Error(`Not a plain file name: ${file}`); return join(profile, 'data', 'app.immage', file); },
       runtimeRead: async function (file) { try { return await readFile(this.runtimeFile(file), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
+      stagedModels, rasterFixture, stagedPair: report.stackMarkFixtures?.pair,
+      // inode and size of each file of one model, where releases before 0.53.0 kept it and where it is now; null without the folder
+      modelFolders: async model => {
+        if (!/^[a-z0-9-]+$/.test(model)) throw Error(`Not a model name: ${model}`);
+        const read = async dir => {
+          const names = await readdir(dir).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+          return names && Object.fromEntries(await Promise.all(names.map(async file => {
+            const { ino, size } = await stat(join(dir, file)); return [file, { ino, size }];
+          })));
+        };
+        const models = join(profile, 'data', 'app.immage', 'models');
+        return { old: await read(join(models, model)), moved: await read(join(models, 'darktable', model)) };
+      },
       engineExportFormats: async () => JSON.parse(await readFile(join(out, 'export-formats-reply.json'), 'utf8')),
       // move one such file into this case's evidence folder (the profile is on the same filesystem)
       runtimeAside: async function (file, to) { const dest = join(caseDir, to); await rename(this.runtimeFile(file), dest); journal.event('runtime-file-moved', { case: name, file, to: dest }); return dest; },

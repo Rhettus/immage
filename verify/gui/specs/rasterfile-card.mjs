@@ -2,8 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { inspect } from '../support/controls.mjs';
-import { inAdvanced, openCard, exists, choice, pick } from '../support/cards.mjs';
+import { click, inspect } from '../support/controls.mjs';
+import { inAdvanced, openCard, exists, choice, pick, undoRedo } from '../support/cards.mjs';
 
 export async function rasterfileCard(t) {
   await inAdvanced(t, async () => {
@@ -57,5 +57,34 @@ export async function rasterfileCard(t) {
       modeValue: greenState.value,
     });
     await t.evidence('rasterfile-empty-card');
+  });
+}
+
+// The card with a mask: run.mjs has a headless engine import a 64 x 48 8-bit
+// PNG into the photo's sidecars before launch. The card names it, Clear takes
+// it off and Undo puts it back.
+export async function rasterfileLoaded(t) {
+  const { entry, width, height, bpc } = t.rasterFixture;
+  const named = `${entry.slice(entry.indexOf('-') + 1).slice(0, 8)} · ${width} × ${height} · ${bpc}-bit`;
+  await inAdvanced(t, async () => {
+    const card = await openCard(t, 'technical', 'rasterfile');
+    const clear = `${card.sel} button[data-control-id="adv:rasterfile-clear"]`;
+    const shows = (text, kind, label) => until(() => t.driver.observe((s, text, kind) => {
+      const e = document.querySelector(s);
+      return e?.textContent.trim() === text && e.dataset.rasterKind === kind && e.dataset.rasterPresent === String(kind === 'entry');
+    }, `${card.sel} .module-rasterfile-status`, text, kind), label, 20000);
+
+    assert.deepEqual([width, height, bpc], [64, 48, 8], 'the generated mask was imported');
+    await shows(named, 'entry', `the card names the mask ${named}`);
+    assert.equal((await until(() => t.driver.observe(inspect, clear), 'Clear button')).disabled, false, 'Clear is enabled');
+    await t.evidence('rasterfile-loaded');
+    await click(t, clear);
+    await shows('No mask imported', 'none', 'Clear empties the card');
+    assert(!await exists(t, clear), 'Clear is gone with the mask');
+    await t.evidence('rasterfile-cleared');
+    await undoRedo(t, 'undo');
+    await shows(named, 'entry', 'Undo restores the mask');
+    await t.evidence('rasterfile-restored');
+    t.measure({ name: 'rasterfile-loaded', named });
   });
 }

@@ -4,6 +4,7 @@ import { inspect, click, reveal, rangeSelector, openTool, undoRedo } from '../su
 import { Blocked, panel, expandSections, textButton, choose, openStep } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
+import * as read from '../support/observations.mjs';
 
 export async function locateControl(t, definition) {
   const { panel: id, section, control } = definition;
@@ -205,6 +206,15 @@ async function prepareEffectPrerequisite(t, definition) {
     return {id,baseline,enabled,activationExpected,activationChanged:enabled.hash!==baseline.hash,restore:async()=>restore(enabled)};
   }catch(e){try{await restore(null);}catch(cleanup){e.cleanupError=cleanup.message;}throw e;}
 }
+// The frame a drag leads to. The app shows its working indicator only once a
+// render has taken a moment, so a slow render can leave the frame from before
+// the drag settled, final and unmarked: give a different one time to arrive.
+// No different frame is a valid answer here; the caller asserts on it.
+async function frameAfterEdit(t, baseline) {
+  await until(async () => { const p = await t.driver.observe(read.photo); return p && p.hash !== baseline.hash; },
+    'a frame other than the baseline', 8000).catch(() => {});
+  return settledPhoto(t);
+}
 async function rangeBody(t, definition) {
   const container = await locateControl(t, definition), selector = `${container} input[type=range]`;
   let s = await reveal(t, selector);
@@ -229,7 +239,7 @@ async function rangeBody(t, definition) {
     if (Math.abs(target - neutral) < (s.step || .001)) continue;
     await t.driver.drag(at(+(await t.driver.observe(inspect, selector)).value), at(target));
     const changed = await until(async () => { const c = await t.driver.observe(inspect, selector); return Math.abs(+c.value - neutral) >= (s.step || .001) && c; }, 'pointer range change');
-    const photo = await settledPhoto(t);
+    const photo = await frameAfterEdit(t, baseline);
     if (photo.hash !== baseline.hash) renderedChanged = true;
     t.measure({ name: `drag-${sign}`, value: changed.value, displayed: changed.displayed, photoChanged: photo.hash !== baseline.hash, css: changed.css });
     await t.evidence(`drag-${sign}`);
@@ -246,7 +256,7 @@ async function rangeBody(t, definition) {
       // range that is a couple of steps, so allow one percent of the range
       return Math.abs(+c.value - endpoint) <= Math.max(s.step || .001, (s.max - s.min) * .01) + 1e-9 && c;
     }, `pointer range ${name}`);
-    const photo = await settledPhoto(t);
+    const photo = await frameAfterEdit(t, baseline);
     renderedChanged ||= photo.hash !== baseline.hash;
     t.measure({ name: `endpoint-${name}`, value: changed.value, displayed: changed.displayed,
       photoChanged: photo.hash !== baseline.hash, css: changed.css });

@@ -241,8 +241,9 @@ export async function statistics(t) {
   const row = await reveal(t, makerRow);
   await t.driver.point(row.x, row.y);
   await until(async () => await chipCount() > 0, 'filter chip appears after clicking a maker row');
-  const afterSet = await matchText();
-  assert.notEqual(afterSet, before, 'match count text changes when a filter is applied');
+  // the numbers follow the chip once the filtered counts are read
+  const afterSet = await until(async () => { const now = await matchText(); return now && now !== before && now; },
+    'match count text changes when a filter is applied');
   const chipInfo = await t.driver.observe(s => {
     const chip = document.querySelector(s);
     return chip ? {

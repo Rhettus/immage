@@ -10,7 +10,7 @@
 // so this case exercises genuine 3/4/5/6-pane layouts. The sibling cases keep
 // the original three-copy SHARP fixture; they import SHARP/SOFT from here.
 import assert from 'node:assert/strict';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import { click, inspect, reveal, tabTo, assertSegmented } from '../support/controls.mjs';
 import { revealCulling } from './culling-panel.mjs';
 
@@ -480,9 +480,20 @@ export async function autoCull(t) {
   // the kept photo's Keep button is the cull green in Single view
   await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar');
   // the bar's Reject rejects; Compare is chosen again for the reject, and Single shows the bar again for Keep
-  await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
+  const barReject = '.culling-bottom-bar .cull-decide button:nth-child(2)';
+  const rejectAt = await click(t, barReject);
   await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)')
     .catch(async e => {
+      // say where a click goes: what is under the pointer, which events a second click makes, and whether it works
+      const under = await t.driver.observe(p => { const x = document.elementFromPoint(p.x, p.y);
+        return { under: x && `${x.tagName}.${x.className}`, focus: `${document.activeElement?.tagName}.${document.activeElement?.className}` }; }, { x: rejectAt.x, y: rejectAt.y });
+      await t.driver.observe(() => { window.__clicks = [];
+        for (const k of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'pointercancel', 'click'])
+          window.addEventListener(k, ev => window.__clicks.push(`${k}:${ev.target?.tagName}.${ev.target?.className}`), { capture: true }); });
+      await click(t, barReject).catch(() => {});
+      await pause(1500);
+      const again = await t.driver.observe(() => window.__clicks);
+      t.measure({ name: 'reject-click', at: { x: rejectAt.x, y: rejectAt.y }, ...under, again, verdictAfterSecondClick: await verdict() });
       const seen = await t.driver.observe(() => ({
         problems: [...document.querySelectorAll('.culling-backdrop .cull-note.warn, [role=alert], .status')].map(x => `${x.className}: ${x.title || x.textContent}`.slice(0, 300)),
         buttons: [...document.querySelectorAll('.culling-bottom-bar .cull-decide button')].map(b => `${b.className} disabled=${b.disabled} pressed=${b.getAttribute('aria-pressed')}`),

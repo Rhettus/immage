@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { click, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
+import { waitSetting } from '../support/settings.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { dismissTour } from './smoke.mjs';
 
@@ -630,6 +631,9 @@ export async function savedFiltersSidebar(t) {
   await expectRows([['Second filter', false], ['Renamed filter', true]], 'Alt+2 follows the new order');
   await t.evidence('saved-filter-reordered');
   await click(t, `${pop} .find-clear`);
+  // Find's search is kept across restarts, and reaches the disk a moment later: closed before that, the
+  // app would come back with 3+ stars on and the unrated photo filtered out
+  await waitSetting(t, 'immage.immichSearch', v => JSON.parse(v ?? '{}').minRating === 0, 'the cleared filter saved');
 
   await t.restart();
   await dismissTour(t);
@@ -910,3 +914,58 @@ export async function findRanges(t) {
   t.measure({ name: 'find-ranges', rowPitch: pitch });
 }
 
+
+// Find's range sliders for aperture, shutter speed and megapixels over
+// support/exif-fixture.mjs exposureFixtures, the only photos in the folder:
+// f/2.8, f/4, f/8; 1/60, 1/1000, 1/250; 3, 6, 0.8 MP
+export async function findRangesExposure(t) {
+  const thumb = `${pop} .fr-editor .range-thumb[data-side="min"]`;
+  const box = n => `${pop} .fr-editor .range-boxes input:nth-of-type(${n})`;
+  const shown = async (photos, label) => until(async () => {
+    const titles = await t.driver.observe(s => [...document.querySelectorAll(s)].map(c => c.title.split('.')[0]).sort(), cells);
+    return titles.join() === photos.map(n => `exposure-0${n}`).join();
+  }, `${label}: exactly photos ${photos.join(', ')}`, 30000);
+  const summary = (title, text) => until(async () => (await filtersOn(t)).find(f => f.category === title)?.text === text,
+    `${title} reads ${text}`);
+
+  await dismissTour(t);
+  await openFind(t);
+  await shown([1, 2, 3], 'the fixtures');
+  // `at`: where the middle of the three recorded values lies on the logarithmic track
+  for (const range of [
+    { name: 'aperture', title: 'Exposure', row: 'exposure', tab: 'Aperture', at: 0.34, value: '4', bound: 'f/4', from: [2, 3], only: [2] },
+    { name: 'shutter', title: 'Exposure', row: 'exposure', tab: 'Shutter speed', at: 0.49, value: '1/250', bound: '1/250', from: [1, 3], only: [3] },
+    { name: 'megapixels', title: 'Image dimensions', row: 'geometry', at: 0.66, value: '3', bound: '3', unit: ' MP', from: [1, 2], only: [1] },
+  ]) {
+    const words = `${range.bound}${range.unit ?? ''}`;
+    await category(t, range.title);
+    if (range.tab) await textButton(t, `${pop} .fr-editor .fe-tabs`, range.tab);
+    await until(() => present(t, thumb), `the ${range.name} slider`);
+    // opening a row scrolls it into view: aim once the slider has stopped moving
+    let from, last;
+    await until(async () => {
+      from = await reveal(t, thumb);
+      const still = last && last.x === from.x && last.y === from.y;
+      last = from;
+      return still;
+    }, `the ${range.name} handle at rest`);
+    const track = await rectOf(t, `${pop} .fr-editor .range-track`);
+    await t.driver.drag(from, { x: track.left + track.width * range.at, y: from.y });
+    await summary(range.title, `from ${words}`);
+    await shown(range.from, `${range.name} from ${words}`);
+    assert.equal(await t.driver.observe(s => document.querySelector(s).value, box(1)), range.bound, `the ${range.name} minimum box`);
+    await t.evidence(`find-ranges-${range.name}-drag`);
+
+    await click(t, box(2));
+    await t.driver.chord(CONTROL, 'a');
+    await t.driver.keys(...range.value, ENTER);
+    await summary(range.title, words);
+    await shown(range.only, `${range.name} ${words}`);
+    await t.evidence(`find-ranges-${range.name}-typed`);
+
+    await click(t, `${pop} .fr-wrap:has(#find-row-${range.row}) .fr-x`);
+    await until(async () => !await hasFilters(t), `the ${range.name} range cleared`);
+    await shown([1, 2, 3], `${range.name} cleared`);
+    t.measure({ name: `find-ranges-${range.name}`, from: range.from, only: range.only });
+  }
+}

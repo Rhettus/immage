@@ -51,3 +51,12 @@ export const rangeFixtures = [
   { name: 'range-02.jpg', iso: 400, fNumber: 4, shutter: 250, focal: 35, focal35: 52 },
   { name: 'range-03.jpg', iso: 1600, fNumber: 8, shutter: 60, focal: 50, focal35: 75 },
 ];
+
+// find-ranges-exposure: three settings that each order the photos differently,
+// so a range that reads the wrong one keeps the wrong photos. `size` is what
+// ImageMagick resizes the sample to: 3, 6 and 0.8 megapixels
+export const exposureFixtures = [
+  { name: 'exposure-01.jpg', size: '2000x1500', iso: 100, fNumber: 2.8, shutter: 60, focal: 35, focal35: 52 },
+  { name: 'exposure-02.jpg', size: '3000x2000', iso: 100, fNumber: 4, shutter: 1000, focal: 35, focal35: 52 },
+  { name: 'exposure-03.jpg', size: '1000x800', iso: 100, fNumber: 8, shutter: 250, focal: 35, focal35: 52 },
+];
