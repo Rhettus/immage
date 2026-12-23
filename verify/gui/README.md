@@ -310,8 +310,7 @@ needs a native chooser. `export-hdr` has passed live; the other four have not (`
 
 ## 0.53.0 follow-up cases
 
-Run on 0.53.0: all pass except `rasterfile-loaded`, which finds an app bug
-(Undo does not bring back a cleared mask). Each seeds its own launch, so each runs alone.
+Run on 0.53.0: all pass. Each seeds its own launch, so each runs alone.
 
 - `find-ranges-exposure`: Find's Aperture, Shutter speed and Megapixels range
   sliders, dragged and typed, keep exactly the expected photos.
