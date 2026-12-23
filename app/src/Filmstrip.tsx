@@ -19,7 +19,7 @@ import { isRemote } from "./immich";
 import { settings, type LibraryLayoutMode } from "./settings";
 import { loadGridPosition, saveGridPosition } from "./layoutPrefs";
 import { findRowAtY, type JustifiedLayout } from "./justifiedLayout";
-import { justifiedDestination, justifiedWindow, useJustifiedFilmstrip, type LibraryNavigation } from "./useJustifiedFilmstrip";
+import { gridRoom, justifiedDestination, justifiedWindow, useJustifiedFilmstrip, type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { SecondaryClickGuard } from "./secondaryClick";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "./i18n";
@@ -285,7 +285,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
         gridView.current = { key: viewKey, top: restoreGrid.current };
       }
     }
-    if (matchingSavedGrid && !readingGrid && images.length && !consumedSavedGrid.current) {
+    // not before the grid has a width (gridRoom): its rows are not the ones saved
+    if (matchingSavedGrid && !readingGrid && images.length && gridRoom(root) && !consumedSavedGrid.current) {
       consumedSavedGrid.current = true;
       const index = images.findIndex(image => knownKey(image) === matchingSavedGrid.photo);
       restoreGrid.current = index < 0 ? matchingSavedGrid.top : anchoredTop(root, index, matchingSavedGrid.offset);

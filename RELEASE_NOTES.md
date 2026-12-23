@@ -65,6 +65,8 @@ Bug fixes
   full-size view while a photo loads.
 - **Export:** The controls of a caption in **Frame & Captions** fit inside their
   card, and longer labels are no longer cut off.
+- **Library:** The grid returns to exactly where you left it when you quit
+  while editing a photo.
 
 ## 0.52.0
 
