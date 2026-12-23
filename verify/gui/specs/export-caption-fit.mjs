@@ -41,7 +41,10 @@ function fit(cardSelector) {
       scrolled.push({ what: p.className || p.tagName, by: p.scrollWidth - p.clientWidth, wide });
     }
   const selects = [...body.querySelectorAll('select')].map(s => ({ cls: s.className, width: Math.round(s.getBoundingClientRect().width) }));
-  return { card: { width: Math.round(box.width) }, outside: out, scrolled, selects, controls: body.querySelectorAll('select, input, button, textarea').length };
+  // a label wider or taller than its selector button is cut off
+  const cut = [...body.querySelectorAll('.segmented button')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
+    .map(e => `${e.textContent}: ${e.scrollWidth} in ${e.clientWidth}`);
+  return { cut, card: { width: Math.round(box.width) }, outside: out, scrolled, selects, controls: body.querySelectorAll('select, input, button, textarea').length };
 }
 
 async function assertFit(t, label) {
@@ -51,6 +54,7 @@ async function assertFit(t, label) {
   t.measure({ name: label, ...r });
   assert.deepEqual(r.outside, [], `${label}: every control is inside the card ${JSON.stringify(r)}`);
   assert.deepEqual(r.scrolled, [], `${label}: nothing around the card scrolls sideways ${JSON.stringify(r)}`);
+  assert.deepEqual(r.cut, [], `${label}: no selector label is cut off ${JSON.stringify(r.cut)}`);
   assert(r.selects.length >= 3, `${label}: the font, face and a unit menu are there`);
   assert(r.selects.every(s => s.width > 20), `${label}: no menu is squeezed away ${JSON.stringify(r.selects)}`);
 }

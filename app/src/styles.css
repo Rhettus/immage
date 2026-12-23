@@ -3173,7 +3173,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .frame-item .row-controls select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .frame-item .row-controls select.font { flex: 1 1 140px; }
 .frame-item .row-controls select.face { flex: 0 1 120px; }
-.frame-item .row-controls select.unit, .frame-item .row-controls .segmented.unit { flex: 0 1 auto; }
+.frame-item .row-controls select.token-menu { flex: 1 1 140px; }
+.frame-item .row-controls .segmented { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+/* as wide as its words: equal shares would cut the longer one */
+.frame-item .segmented button, .modal-body .segmented.unit button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .modal.conflict { width: min(460px, calc(100vw - 32px)); }
 .modal.conflict h3 { overflow-wrap: anywhere; }
 .modal.conflict .note-plain { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }

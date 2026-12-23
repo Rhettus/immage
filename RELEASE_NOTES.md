@@ -63,6 +63,8 @@ Bug fixes
   and flag, even when a filter or stack hides it from the filmstrip.
 - **Culling:** **Keep**, **Reject** and **Make best** stay in place in the
   full-size view while a photo loads.
+- **Export:** The controls of a caption in **Frame & Captions** fit inside their
+  card, and longer labels are no longer cut off.
 
 ## 0.52.0
 
