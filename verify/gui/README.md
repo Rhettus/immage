@@ -308,6 +308,12 @@ needs a native chooser. `export-hdr` has passed live; the other four have not (`
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
 
+## Unfinished culls case
+
+Run `--case auto-cull-resume` on its own with a photo ffmpeg can read. It culls the fixture folder and a selection in
+a subfolder, then checks the Culling card's Unfinished culls and the folder tree's ring: resume from either folder,
+Show folder without the review, and Discard with its confirmation, leaving sidecars unchanged.
+
 ## Video playback case
 
 Run `--case library-video` with approval and `ffmpeg` available. The runner

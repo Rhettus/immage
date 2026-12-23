@@ -701,7 +701,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-resume')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -717,6 +717,13 @@ with sqlite3.connect(sys.argv[1]) as db:
       throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullSetsFixtures = { photos: SET_PHOTOS.length, patterns: SET_PATTERNS.map(p => p.names.length), single: SET_SINGLE };
+  }
+  // auto-cull-resume: those sets are folder A; folder B, a subfolder, has three copies of the photo
+  if (selectedCases.includes('auto-cull-resume')) {
+    const { RESUME_SECOND, RESUME_B } = await import('./specs/auto-cull-resume.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    await mkdir(join(fixtures, RESUME_SECOND));
+    for (const name of RESUME_B) await copyFile(copiedFixture, join(fixtures, RESUME_SECOND, name + ext));
   }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
       || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')

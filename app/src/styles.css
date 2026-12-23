@@ -4253,6 +4253,34 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-bar .cull-prog { flex: 1 1 80px; inline-size: auto; max-inline-size: 200px; min-inline-size: 80px; padding: 3px; overflow: hidden; }
 /* the Culling card's row for a review kept for later */
 .cull-saved { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--inset); font-size: var(--fs-body); }
+/* the culls not applied yet, at the top of the Culling card */
+.cull-left { margin: 0 8px 12px; padding-top: 2px; }
+.cull-left-head { display: flex; align-items: baseline; gap: 8px; margin: 0 6px 4px; }
+.cull-left-head h3 { margin: 0; }
+.cull-left-head span { color: var(--text-3); font-size: var(--fs-caption); }
+.cull-left ul { list-style: none; margin: 0; padding: 0; }
+.cull-left-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, auto) 26px; column-gap: 8px; align-items: center;
+  padding-block: 7px; padding-inline: 6px 2px; border-radius: var(--radius-ctl); }
+.cull-left-row .btn { padding-inline: 6px; }
+.cull-left-row:hover, .cull-left-row.current { background: var(--inset); }
+/* the row's own background is the button's: it steps up to stay visible */
+.cull-left-row:hover .btn:not(.primary) { background: color-mix(in srgb, var(--inset) 88%, var(--text)); }
+.cull-left-row .btn:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--inset) 78%, var(--text)); }
+.cull-left-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); }
+.cull-left-row .state { color: var(--text-2); font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cull-left-row .state b { font-weight: 500; color: var(--text); }
+.cull-left-row .bar { height: 3px; margin-top: 5px; border-radius: 9px; background: var(--hover); overflow: hidden; }
+.cull-left-row:hover .bar, .cull-left-row.current .bar { background: var(--track); }
+.cull-left-row .bar i { display: block; height: 100%; border-radius: 9px; background: var(--text-2); }
+.cull-left-row.ready .bar i { background: var(--success); }
+.cull-left-row.off .name, .cull-left-row.off .state { opacity: 0.5; }
+.cull-left-more { margin-block: 2px 0; margin-inline: 6px 0; padding: 3px 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.cull-left-more:hover { color: var(--text); }
+/* the folder tree's ring: how far that folder's cull got */
+.cull-ring { flex: none; width: 12px; height: 12px; margin: 0 3px; border-radius: 50%;
+  background: conic-gradient(var(--text) calc(var(--p) * 1%), var(--track) 0);
+  -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 4px); mask: radial-gradient(circle, transparent 3.4px, #000 4px); }
+.cull-ring.ready { background: var(--success); }
 /* Apply's breakdown of the flags it sets */
 .cull-sum { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 4px 12px; border-radius: var(--radius-ctl); background: var(--inset); }
 .cull-sum-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; font-variant-numeric: tabular-nums; }

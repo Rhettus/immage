@@ -395,6 +395,8 @@ export const commands = {
 	cullClipMissing: (items: CullScopeItem[]) => __TAURI_INVOKE<number>("cull_clip_missing", { items }),
 	/**  Past sessions, newest first, without their decisions. */
 	cullSessions: () => __TAURI_INVOKE<CullSession[]>("cull_sessions"),
+	/**  The culls not applied yet, newest first, with the folder each is opened in. */
+	cullUnfinished: () => __TAURI_INVOKE<CullUnfinished[]>("cull_unfinished"),
 	/**  One session with its decisions, to review it again. */
 	cullSession: (sessionId: number) => __TAURI_INVOKE<CullPlan | null>("cull_session", { sessionId }),
 	/**  Forgets a session. An applied one is refused (its records are the Undo): undo it first. */
@@ -1264,6 +1266,25 @@ export type CullStatus = "keep" | "reject";
 export type CullTarget = {
 	path: string,
 	version?: number,
+};
+
+/**  A cull that can be resumed: one row of the Culling card's "Unfinished culls" and of the folder tree's rings. */
+export type CullUnfinished = {
+	id: number,
+	label: string,
+	key: string,
+	/**
+	 *  the folder to open to review it: a folder cull's own, else the deepest one holding all its photos
+	 *  (None when there is none but a filesystem root)
+	 */
+	folder: string | null,
+	/**  some photo is in a subfolder of `folder`, not directly in it */
+	nested: boolean,
+	setCount: number,
+	reviewedCount: number,
+	editCount: number,
+	photoCount: number,
+	updatedAt: number,
 };
 
 export type CustomHslColor = {

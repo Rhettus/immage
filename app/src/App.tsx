@@ -94,9 +94,10 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
@@ -142,7 +143,7 @@ import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, ha
 import { aiRefine, type Backdrop, channelActive, dilateGrayMask, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
+import type { CullUnfinished, CustomHslColor, DtPreset, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
@@ -10534,10 +10535,81 @@ export default function App() {
     }
   };
   cullChangesRef.current = applyCullChanges;
+  // the culls not applied yet: read at startup, and again when a review opens or closes and when a run, an Apply
+  // or an Undo ends
+  const reloadUnfinished = () => loadUnfinished(commands.cullUnfinished);
+  const cullBusy = cull.running || cull.applying !== null;
+  useEffect(() => { if (!cullBusy) void reloadUnfinished(); }, [cull.plan?.session.id, cull.plan?.session.state, cullBusy]);
+  // a folder being opened from that list: `id` the cull to show over it, null to show the folder alone
+  const pendingResume = useRef<{ id: number | null; folder: string } | null>(null);
+  const [resuming, setResuming] = useState<number | null>(null);
+  // opens a folder in the grid, as a click in the folder tree does; false when it did not come up
+  const openCullFolder = async (dir: string) => {
+    if (statsOpenRef.current) { statsOpenRef.current = false; setStatsOpen(false); }
+    setGrid(true);
+    if (folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) && !immichRef.current && !statsResultRef.current) return true;
+    return !!(await showFolderRef.current(dir));
+  };
+  const resumeCull = async (left: CullUnfinished) => {
+    const dir = left.folder;
+    if (dir === null || pendingResume.current || cullState().running || cullState().applying) return;
+    // the folder on show is kept as it is spelled, so it is not read again
+    const shown = folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) ? folderRef.current : dir;
+    const pending = { id: left.id, folder: shown };
+    pendingResume.current = pending;
+    setResuming(left.id);
+    try {
+      const plan = await commands.cullSession(left.id);
+      if (pendingResume.current !== pending) return;
+      if (!plan) {
+        setStatus(t("cull.left.gone"));
+        void reloadUnfinished();
+        return;
+      }
+      if (!(await openCullFolder(shown))) return;
+      // the listing is on show and its RAW and JPEG partners are paired a render later
+      await new Promise((r) => window.setTimeout(r, 100));
+      // the user went elsewhere in the meantime: the plan is never shown over another folder
+      if (pendingResume.current !== pending || folderRef.current !== shown || immichRef.current || statsOpenRef.current
+        || statsResultRef.current || !gridRef.current || cullState().running || !planIsOf(plan, shown)) return;
+      clearedSessions.delete(left.id);
+      cullRestoreTried.current = shown;
+      showPlan(plan);
+      // the review's first set is opened once the grid has the plan
+      await new Promise((r) => window.setTimeout(r, 100));
+      if (cullState().plan?.session.id === left.id) showCullingRef.current();
+    } catch (e) {
+      setStatus(errorText(e));
+    } finally {
+      if (pendingResume.current === pending) pendingResume.current = null;
+      setResuming(null);
+    }
+  };
+  const showCullFolder = async (dir: string) => {
+    if (folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) && !immichRef.current && !statsResultRef.current) {
+      setGrid(true);
+      return;
+    }
+    const pending = { id: null, folder: dir };
+    pendingResume.current = pending;
+    try { await openCullFolder(dir); }
+    finally { if (pendingResume.current === pending) pendingResume.current = null; }
+  };
+  const discardUnfinished = async (id: number) => {
+    try {
+      await commands.cullDeleteSession(id);
+      clearedSessions.add(id);
+      void refreshCullScopeRef.current();
+    } catch (e) {
+      setStatus(errorText(e));
+    }
+    void reloadUnfinished();
+  };
   // another folder is another shoot: the review ends with the folder it was of
   const cullRestoreTried = useRef<string | null>(null);
   useEffect(() => {
     cullRestoreTried.current = null;
+    if (pendingResume.current && pendingResume.current.folder !== folder) pendingResume.current = null;
     if (cullState().plan) showPlan(null);
   }, [folder]);
   // into editing: the review is put away, so the grid comes back without it
@@ -10548,15 +10620,18 @@ export default function App() {
     const dir = folder;
     if (!dir || !grid || !cullingExpanded || immichRef.current || cullRestoreTried.current === dir) return;
     cullRestoreTried.current = dir;
+    // opened from the list of unfinished culls, which says what is shown over it
+    if (pendingResume.current?.folder === dir) return;
     void (async () => {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
         const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
-        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) showPlan(plan);
+        if (folderRef.current === dir && !pendingResume.current && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) showPlan(plan);
       } catch { /* no earlier cull to show */ }
     })();
   }, [folder, grid, cullingExpanded]);
-  // a review closed with Keep for later: the Culling card offers it back (the folder's latest cull, not yet shown)
+  // the folder's latest cull, applied and not on show: the Culling card offers it back, as its Undo is reached there
+  // (one not applied is in the list of unfinished culls)
   const [savedReview, setSavedReview] = useState<{ plan: CullPlan; done: number; total: number } | null>(null);
   useEffect(() => {
     const dir = folder;
@@ -10566,7 +10641,7 @@ export default function App() {
     void (async () => {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
-        const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
+        const plan = earlier?.state === "applied" && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
         if (live && plan && planIsOf(plan, dir)) setSavedReview({ plan, ...reviewProgress(plan.sets, blurStopState(plan.decisions, blurCheckedFor(plan.session.id))) });
       } catch { /* no earlier cull to resume */ }
     })();
@@ -10578,7 +10653,7 @@ export default function App() {
     // back to the grid: the lightbox, when it is open over the review, closes with it
     setLightboxClose((n) => n + 1);
     cullRestoreTried.current = folderRef.current;
-    if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id));
+    if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id).finally(() => void reloadUnfinished()));
     else showPlan(null);
     if (focusMode || !findPanelExpanded) findReopenQuiet.current = true;
     showCullRun();
@@ -10907,6 +10982,12 @@ export default function App() {
           enabled: canCull, onReview: () => showCullingRef.current(),
           saved: savedReview ? { done: savedReview.done, total: savedReview.total } : null,
           onResume: () => { if (savedReview) { showPlan(savedReview.plan); setSavedReview(null); } },
+          left: {
+            folder: immich || statsResult || statsOpen ? null : folder, includeSub, roots: indexUi.roots, resuming,
+            busy: cullBusy || resuming !== null,
+            onResume: (c) => { void resumeCull(c); }, onShowFolder: (d) => { void showCullFolder(d); },
+            onDiscard: (id) => { void discardUnfinished(id); },
+          },
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },

@@ -8,8 +8,8 @@
 // calls and the screens are CullOptions.tsx, CullCard.tsx, CullInspector.tsx
 // and cullStore.ts.
 import type {
-  CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, DuplicateRatio, Label,
-  SimilarityMode, SubjectFocus,
+  CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, CullUnfinished,
+  DuplicateRatio, Label, SimilarityMode, SubjectFocus,
 } from "./bindings";
 import type { ImageEntry } from "./library";
 
@@ -476,6 +476,60 @@ export function restorable(sessions: CullSession[], folder: string): CullSession
   const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
   const key = scopeKey(folder, false, []);
   return sessions.find((s) => s.scopeKey === key) ?? sessions.find((s) => !s.scopeKey && s.scopeLabel === name) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// The culls not applied yet (the card's "Unfinished culls" and the folder tree's rings)
+
+export const UNFINISHED_SHOWN = 4;
+// a folder as a `folder:` key names it: without trailing separators
+export const folderKeyPath = (p: string): string => p.replace(/[\\/]+$/, "");
+
+// how far a cull got, counting sets only (the Blurry photos check is not on disk, so it must not make a finished
+// cull look unfinished); `share` is the bar's and the ring's, null for no bar
+export type UnfinishedState = "ready" | "new" | "sets" | "progress";
+export function unfinishedState(c: Pick<CullUnfinished, "setCount" | "reviewedCount" | "editCount">): { state: UnfinishedState; share: number | null } {
+  if (c.setCount > 0 && c.reviewedCount >= c.setCount) return { state: "ready", share: 1 };
+  if (c.reviewedCount === 0 && c.editCount === 0) return { state: "new", share: null };
+  if (c.setCount === 0) return { state: "progress", share: null };
+  return { state: "sets", share: c.reviewedCount / c.setCount };
+}
+
+// the rows as listed: the shown folder's own cull first, so it is never behind "Show all"; the rest newest first, as they come
+export function orderUnfinished<T extends Pick<CullUnfinished, "id" | "key">>(list: readonly T[], folder: string | null): { rows: T[]; current: number | null } {
+  const own = folder === null ? undefined : list.find((c) => c.key === `folder:${folderKeyPath(folder)}`);
+  return own ? { rows: [own, ...list.filter((c) => c !== own)], current: own.id } : { rows: [...list], current: null };
+}
+export const shownUnfinished = <T>(rows: readonly T[], all: boolean): readonly T[] => (all ? rows : rows.slice(0, UNFINISHED_SHOWN));
+
+// whether a cull's photos can all be shown by opening its folder: a folder's cull always; a selection's when they are
+// all directly in one folder, or below it with Include Subfolders on and the folder in the library
+export function canOpenCull(c: Pick<CullUnfinished, "key" | "folder" | "nested">, includeSub: boolean, roots: readonly string[]): boolean {
+  if (c.folder === null) return false;
+  if (c.key.startsWith("folder:") || !c.nested) return true;
+  const folder = folderKeyPath(c.folder);
+  return includeSub && roots.some((r) => {
+    const root = folderKeyPath(r);
+    return folder === root || (folder.startsWith(root) && /[\\/]/.test(folder.charAt(root.length)));
+  });
+}
+
+// the folder tree's rings: each folder whose own cull is unfinished, its newest one
+export function unfinishedRings<T extends Pick<CullUnfinished, "key">>(list: readonly T[]): Map<string, T> {
+  const rings = new Map<string, T>();
+  for (const c of list) {
+    if (!c.key.startsWith("folder:")) continue;
+    const folder = folderKeyPath(c.key.slice("folder:".length));
+    if (!rings.has(folder)) rings.set(folder, c);
+  }
+  return rings;
+}
+export const ringOf = <T>(rings: ReadonlyMap<string, T>, path: string): T | undefined => rings.get(folderKeyPath(path));
+
+// whole local calendar days from `at` to `now` (both ms)
+export function daysAgo(at: number, now: number): number {
+  const day = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  return Math.round((day(now) - day(at)) / 86_400_000);
 }
 
 // whether a plan's photos are all in `folder`: a label is only a name, so two

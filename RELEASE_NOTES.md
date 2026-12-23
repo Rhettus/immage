@@ -12,6 +12,9 @@ Improvements
   Mask every face at once, or click the faces you want with **Pick faces**.
   Pasting a face mask selects the same parts on the faces of other photos.
   Download the model once in **Preferences › General › AI models**.
+- **Unfinished culls:** The **Culling** card lists the culls you have not
+  applied yet, with how far you got. Resume one from any folder, or discard
+  it. A ring in the folder tree marks folders with a cull waiting.
 - **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
   Download `macOS-x64.dmg`; later updates install from inside Immage.
   Thanks to @ssarangi (#160).

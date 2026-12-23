@@ -1119,6 +1119,21 @@ label.om-exposure-row { cursor: pointer; }
 .cull-compare-demo .lbc-review { justify-content: flex-end; flex-wrap: wrap; }
 .cull-compare-demo .culling-set-button { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); font: inherit; }
 
+/* Unfinished culls (production: styles.css, CullUnfinishedList.tsx) */
+.cull-left-head { display: flex; align-items: baseline; gap: 8px; }
+.cull-left-head h3 { margin: 0; }
+.cull-left ul { list-style: none; margin: 0; padding: 0; max-inline-size: 360px; }
+.cull-left-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; padding: 7px 6px; border-radius: 9px; }
+.cull-left-row:hover, .cull-left-row.current { background: var(--inset); }
+.cull-left-row:hover .btn:not(.primary) { background: color-mix(in srgb, var(--inset) 88%, var(--text)); }
+.cull-left-row .state { color: var(--text-2); font-size: 12px; }
+.cull-left-row .bar { height: 3px; margin-top: 5px; border-radius: 9px; background: var(--track); overflow: hidden; }
+.cull-left-row .bar i { display: block; height: 100%; background: var(--text-2); }
+.cull-left-row.ready .bar i { background: var(--success); }
+.cull-ring { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--text) calc(var(--p) * 1%), var(--track) 0);
+  -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 4px); mask: radial-gradient(circle, transparent 3.4px, #000 4px); }
+.cull-ring.ready { background: var(--success); }
+
 /* Auto Cull review bar and set strip (production: styles.css, CullReviewBar.tsx, CullSetStrip.tsx) */
 .cull-bar { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 8px; margin-block-end: 12px; background: var(--panel); border: 1px solid var(--inset); border-radius: 8px; }
 .cull-bar-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-inline-size: 0; }

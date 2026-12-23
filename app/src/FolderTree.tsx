@@ -10,7 +10,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RemoveButton } from "./RemoveButton";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { commands, type SubFolder, type Volume } from "./commands";
-import { cullState } from "./cullStore";
+import type { CullUnfinished } from "./bindings";
+import { cullState, useUnfinished } from "./cullStore";
+import { ringOf, unfinishedRings, unfinishedState } from "./cullModel";
+import { unfinishedText } from "./CullUnfinishedList";
 import { FILE_MANAGER } from "./ExportDialog";
 import { useMenuClose } from "./FileMenu";
 import { NameEdit } from "./MasksPanel";
@@ -61,6 +64,8 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   /** Statistics is showing: a folder whose drive is away opens too, as its numbers are on this computer */
   offlineOpens: boolean;
 }) {
+  // folders whose own cull is not applied yet wear a ring
+  const rings = unfinishedRings(useUnfinished());
   const [editingHost, setEditingHost] = useState<string | null>(null);
   const [removeDrive, setRemoveDrive] = useState<{ name: string; roots: string[] } | null>(null);
   const [children, setChildren] = useState<Map<string, SubFolder[]>>(new Map());
@@ -141,6 +146,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     const indexed = index.row(path, listed);
     const photos = index.count(path);
     const holdsPhoto = path === photo && path !== current;
+    const cull = ringOf(rings, path);
     const busy = transfer && [transfer.source, transfer.target].some((root) => within(path, root));
     opens.current.set(path, hasChildren && !offline && !busy);
     // the photos' own folder, or a drive not answering, takes no drop
@@ -176,6 +182,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
           {index.icon(indexed, name, path, offline || !!busy, icon)}
           <span className="name">{name}</span>
           {holdsPhoto && <span className="photo-dot" title={t("library.folders.openPhoto")} />}
+          {cull && <CullRing cull={cull} />}
           {photos !== null && <span className="idx-count" title={t("catalog.tree.photos", { n: photos, count: formatNumber(photos) })}>{countShown(photos)}</span>}
         </div>
         {(creating === path || (kids && kids.length > 0)) && (
@@ -252,6 +259,14 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
       onClose={() => setRemoveDrive(null)}
       onConfirm={() => { setRemoveDrive(null); onRemoveDrive(removeDrive.roots); }} />}
   </>);
+}
+
+// how far the folder's cull got; only a mark, the row's own click opens the folder
+function CullRing({ cull }: { cull: CullUnfinished }) {
+  const { state, share } = unfinishedState(cull);
+  const label = t("cull.left.ring", { status: unfinishedText(cull) });
+  return <span className={`cull-ring${state === "ready" ? " ready" : ""}`} role="img" aria-label={label} title={label}
+               style={{ "--p": Math.round(100 * (share ?? 0)) } as React.CSSProperties} />;
 }
 
 function RemoveDriveDialog({ name, indexed, onClose, onConfirm }: {

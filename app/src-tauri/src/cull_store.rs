@@ -162,6 +162,72 @@ pub struct CullDecision {
     pub captured: Option<i64>,
 }
 
+/// A cull that can be resumed: one row of the Culling card's "Unfinished culls" and of the folder tree's rings.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CullUnfinished {
+    pub id: i64,
+    pub label: String,
+    pub key: String,
+    /// the folder to open to review it: a folder cull's own, else the deepest one holding all its photos
+    /// (None when there is none but a filesystem root)
+    pub folder: Option<String>,
+    /// some photo is in a subfolder of `folder`, not directly in it
+    pub nested: bool,
+    pub set_count: i64,
+    pub reviewed_count: i64,
+    pub edit_count: i64,
+    pub photo_count: i64,
+    pub updated_at: i64,
+}
+
+/// A path's folder as its parts, split at either separator ("" first for one starting with a separator).
+fn dir_parts(path: &str) -> Vec<&str> {
+    let mut parts: Vec<&str> = path.split(['/', '\\']).collect();
+    parts.pop();
+    parts
+}
+
+/// The deepest folder holding every path, and whether some path is below it rather than directly in it.
+/// None when they share only a filesystem root, a drive letter or a network host, or nothing.
+fn common_folder<'a>(mut paths: impl Iterator<Item = &'a str>) -> Option<(String, bool)> {
+    let first = paths.next()?;
+    let mut common = dir_parts(first);
+    let mut nested = false;
+    for path in paths {
+        let parts = dir_parts(path);
+        let same = common.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+        nested |= same < common.len() || same < parts.len();
+        common.truncate(same);
+    }
+    let named = common.iter().filter(|p| !p.is_empty()).count();
+    let drive = common.first().is_some_and(|p| p.len() == 2 && p.ends_with(':'));
+    let unc = common.len() > 1 && common[0].is_empty() && common[1].is_empty();
+    if named == 0 || (drive && named == 1) || (unc && named == 1) {
+        return None;
+    }
+    // the part of the first path up to there, with its own separators
+    let length = common.iter().map(|p| p.len()).sum::<usize>() + common.len() - 1;
+    Some((first[..length].to_string(), nested))
+}
+
+/// The folder a cull is opened in: a `folder:` key names it; a selection's (or an old, keyless) cull
+/// has the deepest folder of its photos.
+fn cull_folder(key: &str, records: &[Record]) -> (Option<String>, bool) {
+    let paths = records.iter().map(|r| r.decision.path.as_str());
+    let Some(folder) = key.strip_prefix("folder:") else {
+        return common_folder(paths).map_or((None, false), |(f, nested)| (Some(f), nested));
+    };
+    // the key drops trailing separators, which leaves nothing of "/" and a drive-relative "C:"
+    let nested = paths.map(|p| dir_parts(p).join("/")).any(|d| d != folder.replace('\\', "/"));
+    let folder = match folder {
+        "" => "/".to_string(),
+        f if f.len() == 2 && f.ends_with(':') => format!("{f}\\"),
+        f => f.to_string(),
+    };
+    (Some(folder), nested)
+}
+
 /// A photo with what the planner needs about its file.
 pub struct Item {
     pub target: CullTarget,
@@ -910,6 +976,38 @@ impl Store {
         Ok(all)
     }
 
+    /// The culls not applied yet (planned, or applied and undone), newest first. Sessions being written by an
+    /// Apply or Undo are left out. Reads only what is in memory: no photo's file is touched.
+    pub fn unfinished(&self) -> Result<Vec<CullUnfinished>, String> {
+        let shared = self.lock();
+        let mut all: Vec<CullUnfinished> = shared
+            .sessions
+            .values()
+            .filter(|s| !s.unwritten && s.file.session.state != CullSessionState::Applied && !shared.applying.contains(&s.file.session.id))
+            .map(|s| {
+                let session = &s.file.session;
+                let (folder, nested) = cull_folder(&session.scope_key, &s.file.decisions);
+                // a review edit writes only the review file, so after a restart its time is in the review's log
+                let reviewed_at = s.review.log.iter().map(|e| e.at).max().unwrap_or(0);
+                CullUnfinished {
+                    id: session.id,
+                    label: session.scope_label.clone(),
+                    key: session.scope_key.clone(),
+                    folder,
+                    nested,
+                    set_count: s.light.sets.len() as i64,
+                    reviewed_count: s.light.sets.values().filter(|set| set.reviewed).count() as i64,
+                    edit_count: i64::from(s.review.cursor),
+                    photo_count: s.file.decisions.len() as i64,
+                    updated_at: session.updated_at.max(reviewed_at),
+                }
+            })
+            .collect();
+        drop(shared);
+        all.sort_by_key(|s| std::cmp::Reverse((s.updated_at, s.id)));
+        Ok(all)
+    }
+
     /// Deleting an applied session would drop the records that undo it (the photos would stay flagged for
     /// good), so it is refused: undo it first.
     pub fn delete_session(&self, id: i64) -> Result<bool, String> {
@@ -1422,5 +1520,90 @@ mod tests {
         // what is on disk is whole and equal to memory
         let on_disk = read_review_file(&path.join(review_name(session.id)), session.id, 2).unwrap();
         assert_eq!((on_disk.log.len(), on_disk.cursor), (1, 1));
+    }
+
+    /// Two sets of two look-alikes, at these paths.
+    fn items_at(paths: [&str; 4]) -> Vec<Item> {
+        let mut base = items();
+        let two = items();
+        base.extend(two);
+        for (i, (item, path)) in base.iter_mut().zip(paths).enumerate() {
+            item.target.path = path.to_string();
+            item.planned.path = path.to_string();
+            item.planned.group = Some(i as u32 / 2 + 1);
+        }
+        base
+    }
+
+    const FLAT: [&str; 4] = ["/p/a.jpg", "/p/b.jpg", "/p/c.jpg", "/p/d.jpg"];
+
+    #[test]
+    fn unfinished_culls_leave_out_applied_and_busy_ones_and_keep_undone_ones_newest_first() {
+        let (_dir, mut store) = store();
+        let run = |store: &mut Store, key: &str| store.create_session_with("p", key, &CullSettings::default(), items_at(FLAT), vec![], None).unwrap().0.id;
+        let planned = run(&mut store, "folder:/a");
+        let applied = run(&mut store, "folder:/b");
+        let undone = run(&mut store, "folder:/c");
+        let busy = run(&mut store, "folder:/d");
+        store.set_state(applied, CullSessionState::Applied).unwrap();
+        store.set_state(undone, CullSessionState::Applied).unwrap();
+        store.set_state(undone, CullSessionState::Undone).unwrap();
+        let running = store.try_busy(busy).unwrap();
+        for (id, when) in [(planned, 200), (undone, 100)] {
+            store.lock().sessions.get_mut(&id).unwrap().file.session.updated_at = when;
+        }
+        let ids = |store: &Store| store.unfinished().unwrap().into_iter().map(|u| u.id).collect::<Vec<_>>();
+        assert_eq!(ids(&store), [planned, undone]);
+        store.lock().sessions.get_mut(&undone).unwrap().file.session.updated_at = 300;
+        assert_eq!(ids(&store), [undone, planned]);
+        drop(running);
+        assert!(ids(&store).contains(&busy));
+    }
+
+    #[test]
+    fn unfinished_counts_follow_the_review_and_merged_sets_and_survive_a_restart() {
+        let (dir, mut store) = store();
+        let id = store.create_session_with("p", "folder:/p", &CullSettings::default(), items_at(FLAT), vec![], None).unwrap().0.id;
+        let one = |store: &Store| store.unfinished().unwrap().remove(0);
+        let before = one(&store);
+        assert_eq!((before.set_count, before.reviewed_count, before.edit_count, before.photo_count), (2, 0, 0, 4));
+        assert_eq!((before.folder.as_deref(), before.nested), (Some("/p"), false));
+        store.edit(id, &CullEdit::Review { sets: vec![1], reviewed: true }).unwrap();
+        let after = one(&store);
+        assert_eq!((after.set_count, after.reviewed_count, after.edit_count), (2, 1, 1));
+        store.edit(id, &CullEdit::Merge { a: 1, b: 2, best_decision_id: None }).unwrap();
+        let merged = one(&store);
+        assert_eq!((merged.set_count, merged.edit_count), (1, 2));
+        // the session file still has the run's time: the review's log gives the time of the edits
+        store.lock().sessions.get_mut(&id).unwrap().file.session.updated_at = 0;
+        store.flush().unwrap();
+        assert!(one(&store).updated_at >= before.updated_at);
+        Store::forget(&dir_of(&dir));
+        let reopened = Store::open(&dir_of(&dir)).unwrap();
+        assert!(one(&reopened).updated_at >= before.updated_at);
+    }
+
+    #[test]
+    fn a_folder_is_found_for_a_folder_key_and_for_a_selection() {
+        let folder = |key: &str, paths: [&str; 4]| {
+            let (_dir, mut store) = store();
+            store.create_session_with("s", key, &CullSettings::default(), items_at(paths), vec![], None).unwrap();
+            let u = store.unfinished().unwrap().remove(0);
+            (u.folder, u.nested)
+        };
+        let some = |f: &str, nested: bool| (Some(f.to_string()), nested);
+        assert_eq!(folder("folder:/trip", ["/trip/a", "/trip/b", "/trip/day/c", "/trip/d"]), some("/trip", true));
+        assert_eq!(folder("set:1:4", FLAT), some("/p", false));
+        // keyless, as before the key
+        assert_eq!(folder("", ["/x/a/1", "/x/a/2", "/x/b/3", "/x/a/4"]), some("/x", true));
+        assert_eq!(folder("set:1:4", ["/x/1", "/x/y/2", "/x/y/3", "/x/y/4"]), some("/x", true));
+        // whole names, not prefixes
+        assert_eq!(folder("set:1:4", ["/x/ab/1", "/x/a/2", "/x/ab/3", "/x/a/4"]), some("/x", true));
+        assert_eq!(folder("set:1:4", ["/a/1", "/b/2", "/a/3", "/b/4"]), (None, false));
+        assert_eq!(folder("set:1:4", ["/1", "/2", "/3", "/4"]), (None, false));
+        assert_eq!(folder("set:1:4", [r"C:\p\1", r"C:\p\2", r"C:\p\3", r"C:\p\4"]), some(r"C:\p", false));
+        assert_eq!(folder("set:1:4", [r"C:\a\1", r"C:\b\2", r"C:\a\3", r"C:\b\4"]), (None, false));
+        assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\two\2", r"\\nas\one\3", r"\\nas\two\4"]), (None, false));
+        assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\one\2", r"\\nas\one\3", r"\\nas\one\4"]), some(r"\\nas\one", false));
     }
 }

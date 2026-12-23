@@ -5,7 +5,7 @@
 // grid's thumbnails and the lightbox's inspector. A small external store so a
 // thumbnail re-renders only when its own decision changes.
 import { useSyncExternalStore } from "react";
-import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet } from "./bindings";
+import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet, CullUnfinished } from "./bindings";
 import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, setNumbers, toggleCollapsed, withEdit,
   type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish, type ReviewShow } from "./cullModel";
 import { settings } from "./settings";
@@ -54,6 +54,8 @@ export type CullState = {
   // the Blurry photos stop (the review's last) is checked. Kept in the page for the session, not on disk: the backend only keeps
   // the sets' reviewed state
   blurChecked: boolean;
+  // the culls not applied yet, as last read (loadUnfinished)
+  unfinished: CullUnfinished[];
 };
 export type Fill = {
   ids: ReadonlySet<number>;                      // the photos of the run's scope (imgids)
@@ -79,7 +81,7 @@ export type Toast = { id: number; text: string; notes: string[]; undo: boolean; 
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
 let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
-  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false };
+  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, unfinished: [] };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
 export function setCull(patch: Partial<CullState>) {
@@ -243,3 +245,15 @@ export const endFill = () => { clearFillTimer(); if (state.fill) setCull({ fill:
 export const useWaiting = (imgid: number) => useSyncExternalStore(subscribe, () => !!state.fill && state.fill.shown && state.fill.ids.has(imgid) && !state.fill.measured.has(imgid));
 // every decision by photo, for the lightbox's Compare view (a new map after each edit)
 export const useDecisions = () => useSyncExternalStore(subscribe, () => state.decisions);
+
+// ---- the culls not applied yet ----
+// The latest request wins, and a failed one keeps the list there is.
+let unfinishedAsk = 0;
+export async function loadUnfinished(load: () => Promise<CullUnfinished[]>) {
+  const ask = ++unfinishedAsk;
+  try {
+    const unfinished = await load();
+    if (ask === unfinishedAsk) setCull({ unfinished });
+  } catch { /* the last list stays */ }
+}
+export const useUnfinished = () => useSyncExternalStore(subscribe, () => state.unfinished);

@@ -8,6 +8,7 @@ import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
   arrangeCompact, compactRows } from '../app/src/cullModel.ts';
+import { canOpenCull, daysAgo, orderUnfinished, ringOf, shownUnfinished, unfinishedRings, unfinishedState } from '../app/src/cullModel.ts';
 import { barStage, firstToReview, applyBreakdown, reviewProgress, reviewStops, stopAfterSet, blurStopOf, BLUR } from '../app/src/cullModel.ts';
 
 const d = (id, path, o = {}) => ({ id, sessionId: 1, path, version: 0, backing: [], proposed: 'keep', finalStatus: null, status: 'keep',
@@ -945,4 +946,51 @@ test('the Blurry photos stop: one more step after the sets, only with blurry pho
   assert.equal(stopAfterSet(p(sets(false, true)), 2, true), 1);
   assert.equal(stopAfterSet(p(sets(true, true)), 2, true), null);
   assert.equal(stopAfterSet(p(sets(true, true), ds.slice(0, 4)), 2, false), null);
+});
+
+test('unfinished culls: the status counts sets only', () => {
+  const s = (setCount, reviewedCount, editCount = reviewedCount) => unfinishedState({ setCount, reviewedCount, editCount });
+  assert.deepEqual(s(4, 4), { state: 'ready', share: 1 });
+  assert.deepEqual(s(4, 0, 0), { state: 'new', share: null });
+  assert.deepEqual(s(0, 0, 0), { state: 'new', share: null });
+  assert.deepEqual(s(0, 0, 2), { state: 'progress', share: null });
+  assert.deepEqual(s(4, 1), { state: 'sets', share: 0.25 });
+  assert.deepEqual(s(4, 0, 3), { state: 'sets', share: 0 });
+});
+
+test('unfinished culls: the shown folder\'s own comes first, the rest stay as they came, four show', () => {
+  const list = [1, 2, 3, 4, 5].map((id) => ({ id, key: id === 5 ? 'folder:/p/trip' : id === 2 ? 'set:a:2' : `folder:/p/${id}` }));
+  const at = (folder) => { const o = orderUnfinished(list, folder); return [o.rows.map((c) => c.id), o.current]; };
+  assert.deepEqual(at('/p/trip/'), [[5, 1, 2, 3, 4], 5]);
+  assert.deepEqual(at('/p/other'), [[1, 2, 3, 4, 5], null]);
+  assert.deepEqual(at(null), [[1, 2, 3, 4, 5], null]);
+  assert.deepEqual(shownUnfinished(orderUnfinished(list, '/p/trip').rows, false).map((c) => c.id), [5, 1, 2, 3]);
+  assert.equal(shownUnfinished(list, true).length, 5);
+});
+
+test('unfinished culls: a selection opens only when its folder can show all of it', () => {
+  const can = (key, folder, nested, includeSub = false, roots = ['/p']) => canOpenCull({ key, folder, nested }, includeSub, roots);
+  assert.equal(can('folder:/q', '/q', true), true);
+  assert.equal(can('set:a:2', null, false), false);
+  assert.equal(can('set:a:2', '/q', false), true);
+  assert.equal(can('set:a:2', '/p/a', true), false);
+  assert.equal(can('set:a:2', '/p/a', true, true), true);
+  assert.equal(can('', '/p', true, true, ['/p/']), true);
+  assert.equal(can('set:a:2', '/pq', true, true), false);
+  assert.equal(can('set:a:2', 'C:\\p\\a', true, true, ['C:\\p']), true);
+});
+
+test('unfinished culls: rings are on folder culls, newest first, whatever the trailing separator', () => {
+  const rings = unfinishedRings([{ key: 'folder:/p/a', id: 2 }, { key: 'folder:/p/a', id: 1 }, { key: 'set:x:2', id: 3 }, { key: 'folder:', id: 4 }]);
+  assert.equal(ringOf(rings, '/p/a/').id, 2);
+  assert.equal(ringOf(rings, '/').id, 4);
+  assert.equal(ringOf(rings, '/p'), undefined);
+  assert.equal(rings.size, 2);
+});
+
+test('unfinished culls: days ago go by the calendar, not by 24 hours', () => {
+  const at = new Date(2026, 2, 3, 23, 50).getTime();
+  assert.equal(daysAgo(at, new Date(2026, 2, 3, 23, 59).getTime()), 0);
+  assert.equal(daysAgo(at, new Date(2026, 2, 4, 0, 10).getTime()), 1);
+  assert.equal(daysAgo(at, new Date(2026, 2, 6, 1, 0).getTime()), 3);
 });
