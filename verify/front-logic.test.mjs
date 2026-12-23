@@ -385,7 +385,7 @@ test('GPS, original geometry and text filter local photos together', () => {
   });
   assert.ok(F.passes(i, criteria));
   for (const patch of [{ gps: 'none' }, { orientations: ['portrait'] }, { aspectRatios: ['4:3'] },
-    { width: 100 }, { minMegapixels: 24 }, { maxMegapixels: 23.9 }, { textField: 'creator' }]) {
+    { width: 100 }, { minMegapixels: 24.1 }, { maxMegapixels: 23.9 }, { textField: 'creator' }]) {
     assert.ok(!F.passes(i, { ...criteria, ...patch }));
   }
   assert.ok(F.passes(i, f({ textQuery: ' bw ' })));

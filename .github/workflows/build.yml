@@ -166,6 +166,7 @@ jobs:
             verify/filter-rejected.test.mjs \
             verify/find-model.test.mjs \
             verify/find-facets.test.mjs \
+            verify/find-range.test.mjs \
             verify/saved-filters.test.mjs \
             verify/stacking.test.mjs \
             verify/film-window.test.mjs \

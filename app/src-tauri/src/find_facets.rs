@@ -58,9 +58,10 @@ pub(crate) enum List {
     Aperture,
     Focal,
     Shutter,
+    Megapixels,
 }
 
-const ALL: [List; 10] = [
+const ALL: [List; 11] = [
     List::Kinds,
     List::Keywords,
     List::Cameras,
@@ -71,6 +72,7 @@ const ALL: [List; 10] = [
     List::Aperture,
     List::Focal,
     List::Shutter,
+    List::Megapixels,
 ];
 
 impl List {
@@ -86,6 +88,7 @@ impl List {
             "aperture" => List::Aperture,
             "focal" => List::Focal,
             "shutter" => List::Shutter,
+            "megapixels" => List::Megapixels,
             _ => return None,
         })
     }
@@ -164,6 +167,7 @@ pub(crate) fn without(list: List, f: &GridFilter, r: &SearchArgs) -> (GridFilter
         List::Aperture => f.aperture.clear(),
         List::Focal => f.focal.clear(),
         List::Shutter => f.shutter.clear(),
+        List::Megapixels => (f.min_megapixels, f.max_megapixels) = (0.0, 0.0),
     }
     (f, r)
 }
@@ -182,6 +186,7 @@ pub struct FacetReply {
     pub aperture: Counted,
     pub focal: Counted,
     pub shutter: Counted,
+    pub megapixels: Counted,
 }
 
 impl Tallies {
@@ -240,6 +245,7 @@ impl Tallies {
             aperture: if has(List::Aperture) { self.by_value(List::Aperture) } else { Vec::new() },
             focal: if has(List::Focal) { self.by_value(List::Focal) } else { Vec::new() },
             shutter: if has(List::Shutter) { self.by_value(List::Shutter) } else { Vec::new() },
+            megapixels: if has(List::Megapixels) { self.by_value(List::Megapixels) } else { Vec::new() },
         }
     }
 }
@@ -284,6 +290,13 @@ pub(crate) fn tally_image(t: &mut Tallies, list: List, i: &LibraryImage, capture
         }
         List::Shutter => {
             t.bump(list, &sf::shutter_key(number(&i.exif.exposure)), number(&i.exif.exposure));
+        }
+        List::Megapixels => {
+            let (w, h) = (i.exif.file_width, i.exif.file_height);
+            if w > 0 && h > 0 {
+                let size = (u64::from(w) * u64::from(h)) as f64 / 1_000_000.0;
+                t.bump(list, &sf::tenths(size).to_string(), size);
+            }
         }
     }
 }
@@ -528,7 +541,7 @@ mod tests {
         let names = [
             ("kinds", List::Kinds), ("keywords", List::Keywords), ("cameras", List::Cameras), ("bodies", List::Bodies),
             ("lenses", List::Lenses), ("months", List::Months), ("iso", List::Iso), ("aperture", List::Aperture),
-            ("focal", List::Focal), ("shutter", List::Shutter),
+            ("focal", List::Focal), ("shutter", List::Shutter), ("megapixels", List::Megapixels),
         ];
         let cases = fixture["cases"].as_array().unwrap();
         assert!(cases.len() >= 30);
@@ -550,7 +563,7 @@ mod tests {
                     List::Kinds => got.kinds, List::Keywords => got.keywords, List::Cameras => got.cameras,
                     List::Bodies => got.bodies, List::Lenses => got.lenses, List::Months => got.months,
                     List::Iso => got.iso, List::Aperture => got.aperture, List::Focal => got.focal,
-                    List::Shutter => got.shutter,
+                    List::Shutter => got.shutter, List::Megapixels => got.megapixels,
                 };
                 let want: Vec<(String, u32)> = serde_json::from_value(case["lists"][name].clone()).unwrap();
                 assert_eq!(got, want, "case {n} list {name}: {}", case["filter"]);

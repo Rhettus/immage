@@ -1454,6 +1454,7 @@ export type FacetReply = {
 	aperture: ([string, number])[],
 	focal: ([string, number])[],
 	shutter: ([string, number])[],
+	megapixels: ([string, number])[],
 };
 
 export type FavouriteFocal = {

@@ -5,6 +5,7 @@
 // flags and labels, and the Filters popup's fields. Immich results are
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
+import { inRange, roundAs } from "./rangeModel";
 import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
@@ -63,6 +64,10 @@ export const exposureLabel = (k: ExposureKey, v: number) =>
   !(v > 0) ? "" : k === "iso" ? String(Math.round(v)) : k === "aperture" ? `f/${Number(v.toFixed(1))}`
     : k === "focal" ? `${Number(v.toFixed(0))} mm` : shutter(v);
 
+// a photo's size as Find lists and matches it, "" where not recorded
+const megapixelLabel = ({ exif: { file_width: w = 0, file_height: h = 0 } }: Known) =>
+  w > 0 && h > 0 ? String(roundAs("megapixels", w * h / 1e6)) : "";
+
 // a keyword is chosen with everything under it, as darktable's "a|b"
 // hierarchy nests b in a
 const hasKeyword = (i: Known, k: string) => (i.keywords ?? []).some((x) => x === k || x.startsWith(`${k}|`));
@@ -116,7 +121,7 @@ function passesGeometry(i: Known, f: Filter): boolean {
   const orientation = width > height ? "landscape" : width < height ? "portrait" : "square";
   if (orientations.length && !orientations.includes(orientation)) return false;
   const megapixels = width * height / 1e6;
-  if ((f.minMegapixels && megapixels < f.minMegapixels) || (f.maxMegapixels && megapixels > f.maxMegapixels)) return false;
+  if (!inRange("megapixels", megapixels, f.minMegapixels, f.maxMegapixels)) return false;
   const long = Math.max(width, height), short = Math.min(width, height);
   return !aspectRatios.length || aspectRatios.some((ratio) => {
     const parts = aspectRatio(ratio);
@@ -194,6 +199,7 @@ export type Facets = {
   kinds: [string, number][]; cameras: [string, number][]; bodies: [string, number][]; lenses: [string, number][];
   keywords: [string, number][];
   months: [string, number][];              // YYYY-MM, newest first
+  megapixels: [string, number][];          // smallest first, for the range slider
 } & Record<ExposureKey, [string, number][]>;
 
 const counted = (values: Iterable<string>) => {
@@ -238,6 +244,7 @@ export function facets(images: ImageEntry[]): Facets {
     }, new Map<string, number>())),
     keywords: byName(keywords),
     months: [...counted(images.map((i) => takenAt(i) && day(i).slice(0, 7)))].sort(([a], [b]) => b.localeCompare(a)),
+    megapixels: [...counted(images.map(megapixelLabel))].sort(([a], [b]) => Number(a) - Number(b)),
     iso: settings("iso"), aperture: settings("aperture"), focal: settings("focal"), shutter: settings("shutter"),
   };
 }

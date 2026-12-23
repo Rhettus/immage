@@ -77,6 +77,24 @@ pub(crate) fn ratio_parts(value: &str) -> Option<(u64, u64)> {
     ((1..=1000).contains(&a) && (1..=1000).contains(&b)).then_some((a.max(b), a.min(b)))
 }
 
+// A range compares values as they are displayed (rangeModel.ts `roundAs`; the
+// mirror's SQL and the Accelerator round the same way). A bound of 0 is open.
+pub(crate) fn tenths(v: f64) -> f64 {
+    (v * 10.0 + 0.5).floor() / 10.0
+}
+/// Whether `value`, rounded by `shown`, lies within the inclusive bounds. A value
+/// that is not recorded fails a range that is on. `slack` is relative.
+pub(crate) fn in_range(value: f64, min: f64, max: f64, shown: fn(f64) -> f64, slack: f64) -> bool {
+    if min == 0.0 && max == 0.0 {
+        return true;
+    }
+    if !(value.is_finite() && value > 0.0) {
+        return false;
+    }
+    let v = shown(value);
+    (min == 0.0 || v >= min * (1.0 - slack)) && (max == 0.0 || v <= max * (1.0 + slack))
+}
+
 fn geometry_matches(width: u32, height: u32, filter: &GridFilter) -> bool {
     if filter.orientations.is_empty() && filter.aspect_ratios.is_empty()
         && filter.width == 0 && filter.height == 0
@@ -98,8 +116,7 @@ fn geometry_matches(width: u32, height: u32, filter: &GridFilter) -> bool {
     selected(&filter.orientations, orientation)
         && (filter.width == 0 || filter.width == width)
         && (filter.height == 0 || filter.height == height)
-        && (filter.min_megapixels == 0.0 || megapixels >= filter.min_megapixels)
-        && (filter.max_megapixels == 0.0 || megapixels <= filter.max_megapixels)
+        && in_range(megapixels, filter.min_megapixels, filter.max_megapixels, tenths, 0.0)
         && (filter.aspect_ratios.is_empty()
             || filter.aspect_ratios.iter().filter_map(|v| ratio_parts(v)).any(|(a, b)| {
                 (long * b).abs_diff(short * a) * 100 <= short * a

@@ -121,6 +121,17 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .row .k { width: 92px; flex: none; color: var(--text-2); }
 
 /* Radio: Find's custom radio group (S:2290-2299) */
+/* Find's two-thumb range slider (RangeSlider.tsx), drawn as the range inputs are */
+.range-track { position: relative; block-size: 16px; margin-inline: 7px; cursor: pointer; touch-action: none; }
+.range-track::before { content: ""; position: absolute; inset-inline: -7px; inset-block-start: 6.5px; block-size: 3px; border-radius: 3px; background: var(--track); }
+.range-fill { position: absolute; inset-block-start: 6.5px; block-size: 3px; background: var(--thumb); }
+.range-thumb {
+  position: absolute; inset-block-start: 1.5px; box-sizing: border-box; inline-size: 13px; block-size: 13px; margin-inline-start: -6.5px;
+  border: 2px solid var(--thumb); border-radius: 50%; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.range-thumb:focus-visible { outline: 2px solid var(--focus, #f5f5f5); outline-offset: 2px; }
+.range-boxes { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: center; margin-block-start: 6px; color: var(--text-2); }
+.range-boxes .field { width: 100%; min-width: 0; }
 .fe-radios { display: flex; flex-direction: column; gap: 1px; }
 .fe-radios button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; background: none; border: none; border-radius: 6px; color: var(--text); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
 .fe-radios button:hover { background: var(--hover); }

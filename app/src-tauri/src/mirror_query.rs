@@ -140,7 +140,7 @@ impl Where {
         for (operator, megapixels) in [(">=", f.min_megapixels), ("<=", f.max_megapixels)] {
             if megapixels > 0.0 {
                 self.and(
-                    format!("find_megapixels({WIDTH}, {HEIGHT}) {operator} ?"),
+                    format!("CAST(find_megapixels({WIDTH}, {HEIGHT}) * 10 + 0.5 AS INTEGER) / 10.0 {operator} ?"),
                     [Value::Real(megapixels)],
                 );
             }
@@ -630,6 +630,15 @@ fn column(list: List) -> Option<(&'static str, &'static str)> {
         List::Focal => ("p.f_focal", "MIN(p.focal)"),
         List::Shutter => ("p.f_shutter", "MIN(p.shutter_s)"),
         List::Months => ("substr(v.day, 1, 7)", "0"),
+        // the size in tenths of a megapixel, written as search_filters.rs does
+        List::Megapixels => (
+            "CASE WHEN p.original_width > 0 AND p.original_height > 0 THEN
+                CASE WHEN CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) % 10 = 0
+                THEN CAST(CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) / 10 AS TEXT)
+                ELSE printf('%.1f', CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) / 10.0)
+                END ELSE '' END",
+            "MIN(find_megapixels(p.original_width, p.original_height))",
+        ),
         List::Keywords => return None,
     })
 }
@@ -1010,6 +1019,9 @@ pub(crate) mod tests {
             add(GridFilter { aspect_ratios: vec![ratio.into()], ..Default::default() }, SearchArgs::default());
         }
         add(GridFilter { min_megapixels: 24.0, max_megapixels: 24.0, ..Default::default() }, SearchArgs::default());
+        for (min, max) in [(24.0, 0.0), (0.0, 24.0), (0.1, 2.1), (24.1, 0.0), (0.2, 0.2)] {
+            add(GridFilter { min_megapixels: min, max_megapixels: max, ..Default::default() }, SearchArgs::default());
+        }
         add(GridFilter { width: 6000, height: 4000, ..Default::default() }, SearchArgs::default());
         add(GridFilter { height: 4000, ..Default::default() }, SearchArgs::default());
         for (field, query) in [("any", " ÉCHELLE "), ("title", "ΚόσΜΟΣ"), ("description", "%"),
@@ -1203,7 +1215,7 @@ pub(crate) mod tests {
     fn facet_counts_match_passes_with_narrowing() {
         use crate::find_facets::List::*;
         let f = fixture(photos(300, 0xfacade));
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
         let cases = vectors(&f);
         let mut checked = 0;
         for (n, (filter, remote)) in cases.iter().enumerate().step_by(7) {
@@ -1443,7 +1455,7 @@ pub(crate) mod tests {
         let ops = random_ops(&model, 31, 40);
         f.source.overrides = overrides_of(&ops);
         let reference = reference_images(&model, &ops);
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
         let mut checked = 0;
         for (n, (filter, remote)) in vectors(&f).iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
@@ -1493,7 +1505,7 @@ pub(crate) mod tests {
         eprintln!("(b) narrow filter, keyword + a value nobody has: {:?}", page(&rare));
         let dated = GridFilter { taken_from: "2024-05-06".into(), taken_to: "2024-05-06".into(), edited: "edited".into(), ..Default::default() };
         eprintln!("(b) narrow filter, one day + edited: {:?}", page(&dated));
-        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
         for (name, filter) in [("no filter", GridFilter::default()), ("narrowed by camera and rating", narrow.clone())] {
             let t = Instant::now();
             let mut tallies = Tallies::new();

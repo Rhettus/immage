@@ -1404,6 +1404,12 @@ def masks(id):
         + ''.join(rows) + '</div></div><div class="mask-list" data-mask-list></div>'
         '<div class="note-plain mask-empty">pick a kind of mask to start one</div></div></section>')
 
+def range_slider(name,low,high,lo,hi):
+    thumb=lambda side,at,text: f'<div class="range-thumb" role="slider" tabindex="0" aria-label="{side} {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{at}" aria-valuetext="{text or "Any"}" style="inset-inline-start:{at}%"></div>'
+    box=lambda side,text: f'<input class="field" type="text" aria-label="{side} {name}" placeholder="Any" value="{text}">'
+    return (f'<div class="range-slider"><div class="range-track"><span class="range-fill" style="inset-inline-start:{low}%;inline-size:{high-low}%"></span>'
+        + thumb('Minimum',low,lo) + thumb('Maximum',high,hi) + '</div><div class="range-boxes">' + box('Minimum',lo) + '<span>–</span>' + box('Maximum',hi) + '</div></div>')
+
 def find():
     return panel('Find','<div data-find><input type="search" class="field find-field" aria-label="Find photos" placeholder="File name, such as IMG_2043">'
         '<p class="note-plain">Search by filename or by what’s in the photo.</p>'
@@ -1413,6 +1419,7 @@ def find():
             ('Rating &amp; flags',['Any','Picked','Rejected','3 stars and up']),
             ('Edit status',['Any','Edited','Unedited']),('File type',['Any','TIFF','RAW','Video']),
             ('Image dimensions',['Any','Landscape','Portrait']),('Keywording',['Any','With keywords']),('Metadata text',['Any','Has text'])])
+        + range_slider('Megapixels',20,75,'20','')
         + '<div class="menu-label">Camera</div>'+''.join(pref_row(x,select(x,['Any','Sample'])) for x in ('Camera','Camera body','Lens'))
         + '<ul data-find-results><li>sample-01.tif</li><li>sample-02.tif</li><li>sample-03.tif</li></ul><output aria-live="polite">3 of 3</output>'
         + '<div class="sample-actions"><button class="btn small" data-find-reset>Reset</button>'

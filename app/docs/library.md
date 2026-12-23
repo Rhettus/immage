@@ -119,6 +119,18 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 
 Filters reflect search scope and active filters. Local metadata changes update results instantly.
 
+### Filter by a range
+
+Show photos between two values, such as 20 to 30 megapixels.
+
+1. Open **Image dimensions** in Find.
+2. Under **Megapixels**, drag the left handle of the slider to the smallest size and the right handle to the largest. The row reads, for example, **20 – 30 MP**.
+3. To set an exact value, type it in the box under either end and press Enter.
+
+- A handle at the end of the slider leaves that side open. Double-click a handle to open its side.
+- With a handle selected, the arrow keys move to the next value your photos have. Home and End move to the ends.
+- While a range is set, photos without a recorded value are hidden.
+
 ### Where Find appears
 
 Located in right-hand **Library** panel in Grid view.

@@ -15,6 +15,8 @@ import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
 import { BanIcon, StarIcon } from "./icons";
 import { fileKind, LABEL_COLORS, PICK_KEYWORD, type ImageEntry } from "./library";
+import { parseValue, scaleOf } from "./rangeModel";
+import { RangeSlider } from "./RangeSlider";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
 
@@ -158,18 +160,28 @@ export const orientationLabel = (v: Orientation) => {
 
 const RATIOS = ["1:1", "5:4", "4:3", "3:2", "16:9"];
 export const ratioLabel = (v: string) => v.split(":").map((n) => formatNumber(Number(n))).join(":");
-type DimensionKey = "width" | "height" | "minMegapixels" | "maxMegapixels";
-const dimensionKeys: DimensionKey[] = ["width", "height", "minMegapixels", "maxMegapixels"];
+type DimensionKey = "width" | "height";
+const dimensionKeys: DimensionKey[] = ["width", "height"];
 export const dimensionLabel = (key: DimensionKey) => {
   switch (key) {
     case "width": return t("library.filters.pixelWidth");
     case "height": return t("library.filters.pixelHeight");
-    case "minMegapixels": return t("library.filters.minMegapixels");
-    case "maxMegapixels": return t("library.filters.maxMegapixels");
   }
 };
 
-function Geometry({ filter, set }: { filter: Filter; set: (p: Partial<Filter>, now?: boolean) => void }) {
+// a range in words for its row: "20 – 30", "from 20", "up to 30", "" when off.
+// `unit` wraps the whole, as in "20 – 30 MP"
+export function rangeText(min: number, max: number, show: (v: number) => string, unit: (s: string) => string = (s) => s): string {
+  if (!min && !max) return "";
+  return unit(min && max ? (show(min) === show(max) ? show(min) : t("library.find.rangeBetween", { from: show(min), to: show(max) }))
+    : min ? t("library.find.rangeFrom", { value: show(min) }) : t("library.find.rangeTo", { value: show(max) }));
+}
+export const megapixelNumber = (v: number) => formatNumber(v, { maximumFractionDigits: 2, useGrouping: false });
+
+function Geometry({ filter, set, sizes }: {
+  filter: Filter; set: (p: Partial<Filter>, now?: boolean) => void;
+  sizes: [string, number][];     // the megapixel sizes recorded
+}) {
   const [custom, setCustom] = useState("");
   const ratio = aspectRatio(custom);
   const addRatio = () => {
@@ -205,14 +217,18 @@ function Geometry({ filter, set }: { filter: Filter; set: (p: Partial<Filter>, n
           <button className="btn" type="button" disabled={!ratio} onClick={addRatio}>{t("library.filters.addAspectRatio")}</button>
         </div>
       </div>
+      <div className="fe-sec">
+        <div className="fe-label">{t("library.filters.megapixels")}</div>
+        <RangeSlider name={t("library.filters.megapixels")} values={scaleOf(sizes.map(([v]) => v))}
+                     min={filter.minMegapixels} max={filter.maxMegapixels} parse={parseValue} format={megapixelNumber}
+                     onChange={({ min, max }, now) => set({ minMegapixels: min, maxMegapixels: max }, now)} />
+      </div>
       <div className="fe-sec meta-grid">
         {dimensionKeys.map((key) => {
-          const pixels = key === "width" || key === "height";
           return (
             <label className="filter-field-pair" key={key}>
               <span>{dimensionLabel(key)}</span>
-              <input className="field" type="number" min={0} max={pixels ? 4294967295 : undefined}
-                     step={pixels ? 1 : "any"} value={filter[key] || ""}
+              <input className="field" type="number" min={0} max={4294967295} step={1} value={filter[key] || ""}
                      onChange={(e) => {
                        if (e.target.validity.valid) set({ [key]: e.target.valueAsNumber || 0 }, false);
                      }} />
@@ -543,7 +559,7 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
         </div>
       );
     case "geometry":
-      return <Geometry filter={f} set={patchFilter} />;
+      return <Geometry filter={f} set={patchFilter} sizes={list("megapixels", { minMegapixels: 0, maxMegapixels: 0 })} />;
     case "metadata":
       return (
         <>

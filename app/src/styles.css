@@ -2522,6 +2522,17 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .fe-tabs { display: flex; margin-bottom: 8px; }
 .fe-tabs button { flex: 1 1 auto; padding-inline: 5px; }
 .fe-mark { display: inline-block; width: 5px; height: 5px; margin-inline-start: 4px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+/* Find's two-thumb range slider (RangeSlider.tsx), drawn as the range inputs are */
+.range-track { position: relative; block-size: 16px; margin-inline: 7px; cursor: pointer; touch-action: none; }
+.range-track::before { content: ""; position: absolute; inset-inline: -7px; inset-block-start: 6.5px; block-size: 3px; border-radius: 3px; background: var(--track); }
+.range-fill { position: absolute; inset-block-start: 6.5px; block-size: 3px; background: var(--thumb); }
+.range-thumb {
+  position: absolute; inset-block-start: 1.5px; box-sizing: border-box; inline-size: 13px; block-size: 13px; margin-inline-start: -6.5px;
+  border: 2px solid var(--thumb); border-radius: 50%; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.range-thumb:focus-visible { outline: 2px solid var(--focus, #f5f5f5); outline-offset: 2px; }
+.range-boxes { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: center; margin-block-start: 6px; color: var(--text-2); }
+.range-boxes .field { width: 100%; min-width: 0; }
 .find-notes { flex: none; padding: 6px 14px 0; border-top: 1px solid var(--inset, #262626); }
 .find-note { padding: 2px 0; color: var(--warn); }
 .find-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; white-space: nowrap; border-top: 1px solid var(--inset, #262626); }

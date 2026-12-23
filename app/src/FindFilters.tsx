@@ -9,7 +9,7 @@ import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
 import { bodyLabel, EXPOSURE } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
-import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, gpsLabel, keyword, orientationLabel, ratioLabel, textFieldLabel } from "./FindEditors";
+import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
 
@@ -76,9 +76,9 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
       return [
         ...g.orientations.map(orientationLabel),
         ...g.aspectRatios.map(ratioLabel),
-        ...(["width", "height", "minMegapixels", "maxMegapixels"] as const).filter((k) => g[k])
-          .map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
-      ].join(" · ");
+        ...(["width", "height"] as const).filter((k) => g[k]).map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
+        rangeText(g.minMegapixels, g.maxMegapixels, megapixelNumber, (value) => t("library.filters.megapixelsValue", { value })),
+      ].filter(Boolean).join(" · ");
     }
     case "metadata": return v.noMetadataText ? t("library.find.noMetadataText") : v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
     case "place": return [v.city, v.country].filter(Boolean).join(", ");

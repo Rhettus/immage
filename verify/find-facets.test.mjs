@@ -66,7 +66,9 @@ function build() {
       width: 0, height: 0, location: null, keywords: Array.from({ length: Math.floor(next() * 4) }, () => pick(words)),
       version: 0, copy: false,
       exif: { maker, model, lens: pick(lenses), body_serial: pick(serials), exposure: pick(shutter), aperture: pick(aperture),
-        iso: pick(iso), focal_length: pick(focal), exposure_bias: 0, focus_distance: 0, datetime: pick(dates), capture_time_raw: '', file_datetime: '' },
+        iso: pick(iso), focal_length: pick(focal), exposure_bias: 0,
+        // not drawn from `next`, which would change every photo after it
+        file_width: [0, 6000, 4000, 8256, 6000, 320][n % 6], file_height: [0, 4000, 6000, 5504, 3999, 100][n % 6], focus_distance: 0, datetime: pick(dates), capture_time_raw: '', file_datetime: '' },
     });
   }
   return photos;
@@ -84,6 +86,7 @@ const filters = () => {
     f({ keywords: ['a'] }), f({ keywords: ['a|b'] }), f({ keywords: ['Places'] }), f({ keywords: ['Places', 'People'] }), f({ keywords: ['x'] }),
     f({ takenFrom: '2024-05-06' }), f({ takenTo: '2024-05-06' }), f({ takenFrom: '2023-12-31', takenTo: '2024-05-20' }),
     f({ iso: ['100'] }), f({ aperture: ['f/2.3', 'f/2.5'] }), f({ focal: ['24 mm'] }), f({ shutter: ['1/250', '0.3s'] }),
+    f({ minMegapixels: 24 }), f({ maxMegapixels: 24 }), f({ minMegapixels: 24, maxMegapixels: 24, rejected: 'hide' }),
     f({ iso: ['400'], aperture: ['f/2.8'], rejected: 'hide', keywords: ['a'] }),
   ];
 };
@@ -91,6 +94,7 @@ const NAME_LISTS = ['keywords', 'cameras', 'bodies', 'lenses'];
 const CLEAR = {
   kinds: { kinds: [] }, keywords: { keywords: [] }, cameras: { cameras: [] }, bodies: { bodies: [] }, lenses: { lenses: [] },
   months: { takenFrom: '', takenTo: '' }, iso: { iso: [] }, aperture: { aperture: [] }, focal: { focal: [] }, shutter: { shutter: [] },
+  megapixels: { minMegapixels: 0, maxMegapixels: 0 },
 };
 // names are in code point order here; the reader's order is the page's job
 const byCodePoint = (l) => [...l].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
