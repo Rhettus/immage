@@ -603,6 +603,7 @@ pub fn retrieve_with_provider(
     } else {
         None
     };
+    let by_equivalent = filters.focal35 && (filters.min_focal > 0.0 || filters.max_focal > 0.0);
     for ranked in &mut sorted {
         if ranked.id > 0 {
             continue;
@@ -617,7 +618,13 @@ pub fn retrieve_with_provider(
                 .as_deref()
                 .and_then(|raw| cached_image(raw, &image.path, image.version))
             {
+                // a 35 mm range matched this photo without the crop factor only the
+                // cache knows; the page checks the range again, and must agree
+                let matched = image.exif.crop_factor.clone();
                 crate::library_cmds::supplement_morf_metadata(image, &cached);
+                if by_equivalent {
+                    image.exif.crop_factor = matched;
+                }
             }
             ranked.hit.asset_id = Some(variant.asset_id.to_string());
             ranked.hit.variant_id = Some(variant.id.to_string());
@@ -845,6 +852,33 @@ mod tests {
         assert!(run(&args, &ProviderMetadata::default()).err().unwrap().contains(INDEX_CHANGED));
         args.next = None;
         assert_eq!(run(&args, &changed).unwrap().items[0].image.filename, "e.jpg");
+    }
+
+    // the Accelerator knows no equivalent for a.jpg, the cache does
+    #[test]
+    fn a_35mm_range_and_the_page_agree_on_a_crop_factor_only_the_cache_knows() {
+        let f = fixture();
+        let number = |v: f64| serde_json::Number::from_f64(v).unwrap();
+        let mut cached: serde_json::Value =
+            serde_json::from_str(&f.cache.metadata(f.a.id).unwrap().unwrap()).unwrap();
+        cached["exif"]["crop_factor"] = serde_json::json!(1.6);
+        f.cache.store_metadata(f.a.id, &cached.to_string()).unwrap();
+        let mut image = provider_image(&f, &f.roots[0].join("a.jpg"), 4);
+        image.exif.focal_length = number(50.0);
+        image.exif.crop_factor = number(0.0);
+        let mut provider = ProviderMetadata::default();
+        provider.add(f.roots[0].clone(), true, vec![image]);
+        let mut args = LocalSearchArgs::default();
+        let found = |args: &LocalSearchArgs| {
+            let page = retrieve_with_provider(&f.cache, args, &f.roots, &f.hidden, None, &provider, || false).unwrap();
+            page.items.into_iter().map(|hit| hit.image).find(|i| i.filename == "a.jpg")
+        };
+        assert_eq!(found(&args).unwrap().exif.crop_factor.as_f64(), Some(1.6));
+        (args.filters.min_focal, args.filters.max_focal, args.filters.focal35) = (50.0, 50.0, true);
+        let hit = found(&args).unwrap();
+        assert!(search_filters::passes(&hit, None, &args.filters, &args.remote));
+        (args.filters.min_focal, args.filters.max_focal) = (80.0, 80.0);
+        assert!(found(&args).is_none());
     }
 
     #[test]

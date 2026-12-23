@@ -18,7 +18,7 @@ export type LibraryFacets = Partial<Facets>;
 // the lists each editor shows, so a request counts only what is open
 const LISTS: Partial<Record<CategoryKey, (keyof Facets)[]>> = {
   kinds: ["kinds"], keywords: ["keywords"], cameras: ["cameras"], bodies: ["bodies"], lenses: ["lenses"],
-  exposure: ["iso", "aperture", "focal", "shutter"], taken: ["months"], geometry: ["megapixels"],
+  focal: ["focal", "focal35"], exposure: ["iso", "aperture", "shutter"], taken: ["months"], geometry: ["megapixels"],
 };
 
 const DEBOUNCE_MS = 250;

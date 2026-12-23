@@ -4631,6 +4631,7 @@
   "library.find.rangeTo": "bis {value}",
   "library.find.rangeBetween": "{from} – {to}",
   "library.find.exactValues": "Genaue Werte",
+  "library.find.equivalent35": "Kleinbildäquivalent (35 mm)",
   "library.filters.megapixelsValue": "{value} MP",
   "library.filters.captured": "Aufgenommen",
   "library.filters.exposure": "Belichtung",

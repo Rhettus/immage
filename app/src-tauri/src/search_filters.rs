@@ -60,6 +60,10 @@ pub struct GridFilter {
     pub max_aperture: f64,
     pub min_shutter: f64,
     pub max_shutter: f64,
+    /// The focal range, in 35 mm equivalent lengths when `focal35` is set.
+    pub min_focal: f64,
+    pub max_focal: f64,
+    pub focal35: bool,
 }
 
 pub(crate) const PICK_KEYWORD: &str = "Pick";
@@ -95,6 +99,11 @@ pub(crate) fn whole(v: f64) -> f64 {
 /// A shutter speed as it is shown: tenths of a second from 0.3 s, else 1/n.
 pub(crate) fn shutter_shown(v: f64) -> f64 {
     if v >= 0.3 { tenths(v) } else { 1.0 / whole(1.0 / v) }
+}
+/// The 35 mm equivalent of the length used, or the real one where no crop factor
+/// is recorded, or one no camera has (filter.ts `equivalentFocal`).
+pub(crate) fn equivalent_focal(focal: f64, crop: f64) -> f64 {
+    if focal > 0.0 && (0.5..=12.0).contains(&crop) { focal * crop } else { focal }
 }
 /// Whether `value`, rounded by `shown`, lies within the inclusive bounds. A value
 /// that is not recorded fails a range that is on. `slack` is relative.
@@ -226,7 +235,8 @@ fn date_range(value: Option<&str>, from: &str, to: &str) -> bool {
         && (to.is_empty() || compare(to).is_some_and(|order| order.is_le()))
 }
 pub fn validate(f: &GridFilter, r: &SearchArgs) -> Result<(), String> {
-    if ![f.min_iso, f.max_iso, f.min_aperture, f.max_aperture, f.min_shutter, f.max_shutter]
+    if ![f.min_iso, f.max_iso, f.min_aperture, f.max_aperture, f.min_shutter, f.max_shutter,
+        f.min_focal, f.max_focal]
         .iter()
         .all(|v| v.is_finite() && *v >= 0.0)
     {
@@ -489,6 +499,14 @@ pub fn passes(i: &LibraryImage, capture: Option<&str>, f: &GridFilter, r: &Searc
         && in_range(number(&i.exif.iso), f.min_iso, f.max_iso, whole, 0.0)
         && in_range(number(&i.exif.aperture), f.min_aperture, f.max_aperture, tenths, 0.0)
         && in_range(number(&i.exif.exposure), f.min_shutter, f.max_shutter, shutter_shown, 1e-6)
+        && in_range(
+            if f.focal35 {
+                equivalent_focal(number(&i.exif.focal_length), number(&i.exif.crop_factor))
+            } else {
+                number(&i.exif.focal_length)
+            },
+            f.min_focal, f.max_focal, whole, 0.0,
+        )
 }
 #[cfg(test)]
 mod tests {
@@ -546,6 +564,15 @@ mod tests {
         assert!(validate(&bad, &SearchArgs::default()).is_err());
         let bad = GridFilter { max_shutter: f64::NAN, ..Default::default() };
         assert!(validate(&bad, &SearchArgs::default()).is_err());
+    }
+
+    #[test]
+    fn the_equivalent_length_falls_back_to_the_real_one() {
+        let at = |focal, crop, want| in_range(equivalent_focal(focal, crop), want, want, whole, 0.0);
+        assert!(at(23.0, 35.0 / 23.0, 35.0));
+        assert!(!at(23.0, 0.0, 35.0) && at(23.0, 0.0, 23.0));
+        assert!(at(5.0, 20.0, 5.0));
+        assert!(!at(0.0, 2.0, 35.0));
     }
 
     #[test]

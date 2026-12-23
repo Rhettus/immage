@@ -383,6 +383,7 @@ pub(crate) mod tests {
             aperture: 0.0,
             iso: 0.0,
             focal: 0.0,
+            focal35: 0.0,
             bias: 0.0,
             mtime: None,
             size: None,

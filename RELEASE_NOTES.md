@@ -73,6 +73,9 @@ Improvements
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads
   again.
+- **Focal length in Find:** Focal length has a filter of its own, with a range
+  slider that compares 35 mm equivalents or the lengths on the lens. It was
+  under **Exposure** before.
 - **Range sliders in Find:** Set the lowest and highest ISO, aperture, shutter
   speed or megapixels by dragging or typing. Ticking single values is still
   there under **Exact values**.

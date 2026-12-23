@@ -66,7 +66,7 @@ use std::{
 
 pub(crate) const FILE: &str = "morfphoto-mirror.sqlite";
 const LOCK: &str = "morfphoto-mirror.lock";
-const USER_VERSION: i64 = 4;
+const USER_VERSION: i64 = 5;
 const TICK: Duration = Duration::from_secs(60);
 const WAIT_SLICE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
@@ -97,7 +97,7 @@ CREATE TABLE photos (
     make TEXT, model TEXT, lens TEXT, body_key TEXT, body_serial TEXT,
     camera_label TEXT, iso_label TEXT, aperture_label TEXT, focal_label TEXT, shutter_label TEXT,
     exif_taken_at TEXT, original_width INTEGER NOT NULL, original_height INTEGER NOT NULL,
-    iso REAL, aperture REAL, focal REAL, shutter_s REAL, exp_bias REAL,
+    iso REAL, aperture REAL, focal REAL, shutter_s REAL, exp_bias REAL, focal35 REAL,
     seq INTEGER NOT NULL DEFAULT 0,
     gen INTEGER NOT NULL DEFAULT 0,
     -- what Find's filters compare, worked out when the row is written by the
@@ -1188,10 +1188,10 @@ fn upsert_file(
              sidecar_fp, make, model, lens, body_key, body_serial, camera_label, iso_label,
              aperture_label, focal_label, shutter_label, exif_taken_at, iso, aperture, focal,
              shutter_s, exp_bias, seq, gen, f_ext, f_kind, f_raw, f_camera, f_body, f_iso,
-             f_aperture, f_focal, f_shutter, f_photo, nver, original_width, original_height)
+             f_aperture, f_focal, f_shutter, f_photo, nver, original_width, original_height, focal35)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-             ?34, ?35, ?36, ?37, ?38, ?39, ?40)
+             ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)
          ON CONFLICT(id) DO UPDATE SET
              server_path = excluded.server_path, dir = excluded.dir,
              filename = excluded.filename, extension = excluded.extension,
@@ -1210,7 +1210,7 @@ fn upsert_file(
              f_aperture = excluded.f_aperture, f_focal = excluded.f_focal,
              f_shutter = excluded.f_shutter, f_photo = excluded.f_photo,
              nver = excluded.nver, original_width = excluded.original_width,
-             original_height = excluded.original_height",
+             original_height = excluded.original_height, focal35 = excluded.focal35",
     )?
     .execute(params![
         id,
@@ -1253,6 +1253,7 @@ fn upsert_file(
         versions.len() as i64,
         ExifFields::dimension(fields, "original_width"),
         ExifFields::dimension(fields, "original_height"),
+        real(fields, "focal_length_35mm"),
     ])?;
     tx.prepare_cached("DELETE FROM versions WHERE photo_id = ?1")?
         .execute(params![id])?;
@@ -1954,6 +1955,7 @@ pub(crate) fn apply_to_images(
             aperture: 0.0,
             iso: 0.0,
             focal: 0.0,
+            focal35: 0.0,
             bias: 0.0,
             mtime: None,
             size: None,
@@ -2037,7 +2039,7 @@ pub(crate) const ROW_COLUMNS: &str = "p.id, p.server_path, p.make, p.model, p.le
     p.iso, p.aperture, p.focal, p.shutter_s, p.exp_bias, p.mtime,
     v.version, v.copy, v.rating, v.rejected, v.labels, v.edited, v.taken_at,
     v.latitude, v.longitude, p.original_width, p.original_height,
-    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size";
+    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size, p.focal35";
 
 pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
     let text = |i: usize| -> Result<String, rusqlite::Error> {
@@ -2057,6 +2059,7 @@ pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
             iso: real(6)?,
             aperture: real(7)?,
             focal: real(8)?,
+            focal35: real(31)?,
             shutter: real(9)?,
             bias: real(10)?,
             mtime: r.get(11)?,

@@ -4631,6 +4631,7 @@
   "library.find.rangeTo": "hasta {value}",
   "library.find.rangeBetween": "{from} – {to}",
   "library.find.exactValues": "Valores exactos",
+  "library.find.equivalent35": "Equivalente a 35 mm",
   "library.filters.megapixelsValue": "{value} MP",
   "library.filters.captured": "Captura",
   "library.filters.exposure": "Exposición",

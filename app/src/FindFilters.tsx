@@ -7,7 +7,7 @@
 // is open and the scrolling
 import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
-import { bodyLabel, EXPOSURE, rangeOf, settingOn } from "./filter";
+import { bodyLabel, EXPOSURE_TABS, rangeOf, settingOn } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
 import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, SETTING_RANGE, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
@@ -27,6 +27,7 @@ export function categoryTitle(key: CategoryKey): string {
     case "cameras": return t("library.filters.camera");
     case "bodies": return t("library.filters.cameraBody");
     case "lenses": return t("library.filters.lens");
+    case "focal": return t("library.filters.focalLength");
     case "exposure": return t("library.filters.exposure");
     case "taken": return t("library.filters.captured");
     case "gps": return t("library.filters.gps");
@@ -65,8 +66,10 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "cameras": return list.length ? chosen(list) : [v.make, v.model].filter(Boolean).join(" ");
     case "bodies": return chosen(list, bodyLabel);
     case "lenses": return list.length ? chosen(list) : v.lens ?? "";
+    case "focal": return f.minFocal || f.maxFocal
+      ? rangeText(f.minFocal, f.maxFocal, SETTING_RANGE.focal.bare, SETTING_RANGE.focal.unit) : chosen(f.focal);
     case "exposure": {
-      const set = EXPOSURE.filter((k) => settingOn(f, k));
+      const set = EXPOSURE_TABS.filter((k) => settingOn(f, k));
       if (set.length !== 1) return set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
       const k = set[0], { min, max } = rangeOf(f, k);
       if (min || max) return rangeText(min, max, SETTING_RANGE[k].bare, SETTING_RANGE[k].unit);

@@ -4643,6 +4643,7 @@
   "library.find.rangeTo": "{value}以下",
   "library.find.rangeBetween": "{from}～{to}",
   "library.find.exactValues": "個別の値",
+  "library.find.equivalent35": "35mm判換算",
   "library.filters.megapixelsValue": "{value} MP",
   "library.filters.captured": "撮影日時",
   "library.filters.exposure": "露出",

@@ -850,6 +850,13 @@ with sqlite3.connect(sys.argv[1]) as db:
     const { libraryIndexSearchFixtures } = await import('./specs/local-search.mjs');
     report.libraryIndexSearchFixtures = await libraryIndexSearchFixtures(fixtures, copiedFixture);
   }
+  // find-ranges: three copies of a sample that differ in exposure settings and focal length
+  if (selectedCases.includes('find-ranges')) {
+    const { rangeFixtures, writeWithExif } = await import('./support/exif-fixture.mjs');
+    for (const { name, ...settings } of rangeFixtures)
+      await writeWithExif(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, name), settings);
+    report.findRangeFixtures = rangeFixtures;
+  }
   // find-live: copies of the fixture, one of which the case rates
   if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';

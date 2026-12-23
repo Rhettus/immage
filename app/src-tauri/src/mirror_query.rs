@@ -360,6 +360,10 @@ pub(crate) fn compile(
     w.metadata_text(&f.text_field, &f.text_query);
     w.date_range(&f.taken_from, &f.taken_to);
     w.date_range(r.taken_from.as_deref().unwrap_or(""), r.taken_to.as_deref().unwrap_or(""));
+    if f.min_focal != 0.0 || f.max_focal != 0.0 {
+        let column = if f.focal35 { EQUIVALENT_FOCAL } else { "p.focal" };
+        w.range("p.focal", &format!("CAST({column} + 0.5 AS INTEGER)"), f.min_focal, f.max_focal, 0.0);
+    }
     w.one_of("p.f_iso", &f.iso, true);
     w.one_of("p.f_aperture", &f.aperture, true);
     w.one_of("p.f_focal", &f.focal, true);
@@ -376,6 +380,11 @@ pub(crate) fn compile(
 }
 
 const FROM: &str = "FROM photos p JOIN versions v ON v.photo_id = p.id";
+
+// search_filters::equivalent_focal over the photo's columns, the crop factor
+// worked out as `library_image` does
+const EQUIVALENT_FOCAL: &str = "CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12
+    THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END";
 
 // ---- reading ----
 
@@ -649,6 +658,13 @@ fn column(list: List) -> Option<(&'static str, &'static str)> {
         List::Aperture => ("p.f_aperture", "MIN(p.aperture)"),
         List::Focal => ("p.f_focal", "MIN(p.focal)"),
         List::Shutter => ("p.f_shutter", "MIN(p.shutter_s)"),
+        // EQUIVALENT_FOCAL, as the value list writes it
+        List::Focal35 => (
+            "CASE WHEN p.focal > 0 THEN CAST(CAST(CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12
+                THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END + 0.5 AS INTEGER) AS TEXT) || ' mm'
+                ELSE '' END",
+            "MIN(CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12 THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END)",
+        ),
         List::Months => ("substr(v.day, 1, 7)", "0"),
         // the size in tenths of a megapixel, written as search_filters.rs does
         List::Megapixels => (
@@ -884,6 +900,8 @@ pub(crate) mod tests {
                     "body_serial": rng.pick(SERIALS),
                     "iso": rng.pick(ISO), "aperture": rng.pick(APERTURE),
                     "focal_length": rng.pick(FOCAL), "shutter_speed_s": rng.pick(SHUTTER),
+                    // not drawn from `rng`, which would change every photo after it
+                    "focal_length_35mm": ([None, Some(0.0), Some(35.0), Some(36.0), Some(75.0), Some(300.0), Some(1000.0)][n % 7]),
                     "versions": versions,
                 })
             })
@@ -1067,6 +1085,12 @@ pub(crate) mod tests {
         for (min, max) in [(fast, fast), (0.3, 0.3), (0.0, fast), (0.5, 0.0), (1.0 / 8000.0, 1.0 / 80.0), (2.5, 2.6), (1.0 / 3.0, 1.0 / 3.0)] {
             add(GridFilter { min_shutter: min, max_shutter: max, ..Default::default() }, SearchArgs::default());
         }
+        for focal35 in [false, true] {
+            for (min, max) in [(35.0, 35.0), (36.0, 0.0), (0.0, 50.0), (50.0, 75.0), (300.0, 0.0)] {
+                add(GridFilter { min_focal: min, max_focal: max, focal35, ..Default::default() }, SearchArgs::default());
+            }
+        }
+        add(GridFilter { focal35: true, ..Default::default() }, SearchArgs::default());
         add(GridFilter::default(), SearchArgs { raw_only: true, ..Default::default() });
         add(GridFilter::default(), SearchArgs { min_rating: Some(4), ..Default::default() });
         add(GridFilter { min_rating: 2, ..Default::default() }, SearchArgs { min_rating: Some(4), ..Default::default() });
@@ -1105,6 +1129,10 @@ pub(crate) mod tests {
             if some(&mut rng, 10) { g.min_iso = n(&any.exif.iso).round(); }
             if some(&mut rng, 10) { g.max_aperture = sf::tenths(n(&any.exif.aperture)); }
             if some(&mut rng, 10) && n(&any.exif.exposure) > 0.0 { g.max_shutter = sf::shutter_shown(n(&any.exif.exposure)); }
+            if some(&mut rng, 10) {
+                g.focal35 = rng.chance(50);
+                g.min_focal = n(&any.exif.focal_length).round();
+            }
             if some(&mut rng, 10) { r.raw_only = true; }
             if some(&mut rng, 10) { r.min_rating = Some(rng.below(6) as u8); }
             if some(&mut rng, 5) { r.taken_to = Some("2024-06-01".into()); }
@@ -1248,7 +1276,7 @@ pub(crate) mod tests {
     fn facet_counts_match_passes_with_narrowing() {
         use crate::find_facets::List::*;
         let f = fixture(photos(300, 0xfacade));
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         let cases = vectors(&f);
         let mut checked = 0;
         for (n, (filter, remote)) in cases.iter().enumerate().step_by(7) {
@@ -1488,7 +1516,7 @@ pub(crate) mod tests {
         let ops = random_ops(&model, 31, 40);
         f.source.overrides = overrides_of(&ops);
         let reference = reference_images(&model, &ops);
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         let mut checked = 0;
         for (n, (filter, remote)) in vectors(&f).iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
@@ -1538,7 +1566,7 @@ pub(crate) mod tests {
         eprintln!("(b) narrow filter, keyword + a value nobody has: {:?}", page(&rare));
         let dated = GridFilter { taken_from: "2024-05-06".into(), taken_to: "2024-05-06".into(), edited: "edited".into(), ..Default::default() };
         eprintln!("(b) narrow filter, one day + edited: {:?}", page(&dated));
-        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels];
+        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         for (name, filter) in [("no filter", GridFilter::default()), ("narrowed by camera and rating", narrow.clone())] {
             let t = Instant::now();
             let mut tallies = Tallies::new();

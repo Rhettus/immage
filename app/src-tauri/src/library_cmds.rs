@@ -650,7 +650,11 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     }
     let (target, source) = (&mut image.exif, &cached.exif);
     target.focus_distance = source.focus_distance.clone();
-    target.crop_factor = source.crop_factor.clone();
+    // one worked out from the camera's own 35 mm length stays, as the search
+    // that found the photo compared it
+    if target.crop_factor.as_f64().unwrap_or(0.0) <= 0.0 && source.crop_factor.as_f64().unwrap_or(0.0) > 0.0 {
+        target.crop_factor = source.crop_factor.clone();
+    }
     target.white_balance.clone_from(&source.white_balance);
     target.flash.clone_from(&source.flash);
     target.exposure_program.clone_from(&source.exposure_program);

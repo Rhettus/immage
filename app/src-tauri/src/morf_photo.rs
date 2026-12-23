@@ -1771,6 +1771,8 @@ pub(crate) struct ExifFields {
     pub(crate) aperture: f64,
     pub(crate) iso: f64,
     pub(crate) focal: f64,
+    /// The 35 mm equivalent the camera recorded, 0 when it did not.
+    pub(crate) focal35: f64,
     pub(crate) bias: f64,
     pub(crate) mtime: Option<i64>,
     pub(crate) size: Option<i64>,
@@ -1795,6 +1797,7 @@ impl ExifFields {
             aperture: number("aperture"),
             iso: number("iso"),
             focal: number("focal_length"),
+            focal35: number("focal_length_35mm"),
             bias: number("exposure_compensation"),
             mtime: exif.get("mtime").and_then(Value::as_i64),
             size: exif.get("size").and_then(Value::as_i64),
@@ -1945,6 +1948,7 @@ pub(crate) fn library_image(
     // ExifTool's spelling of the camera and lens, as darktable spells them
     let (maker, model) = crate::camera_names::make_model(&exif.maker, &exif.model);
     let lens = crate::camera_names::lens(&exif.lens);
+    let crop = if exif.focal > 0.0 && exif.focal35 > 0.0 { exif.focal35 / exif.focal } else { 0.0 };
     let video = crate::typed_library::video_candidate(path);
     let fingerprint = if video { exif.mtime.zip(exif.size).map(|(time, size)| format!("{time}:{size}")) } else { None };
     serde_json::from_value(json!({
@@ -1960,7 +1964,7 @@ pub(crate) fn library_image(
         "exif": {
             "maker": maker, "model": model, "lens": lens,
             "body_serial": exif.body_serial, "exposure": exif.shutter,
-            "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal,
+            "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal, "crop_factor": crop,
             "exposure_bias": exif.bias, "focus_distance": 0,
             "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
             "file_width": exif.width, "file_height": exif.height

@@ -10,9 +10,12 @@ import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type I
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
 export type ExposureKey = typeof EXPOSURE[number];
+// the settings Exposure has a tab for; focal length is a filter of its own
+export const EXPOSURE_TABS = ["iso", "aperture", "shutter"] as const;
 // the settings a range narrows, beside their ticks, and the fields it is in
 export const RANGE_FIELDS = {
   iso: ["minIso", "maxIso"], aperture: ["minAperture", "maxAperture"], shutter: ["minShutter", "maxShutter"],
+  focal: ["minFocal", "maxFocal"],
 } as const;
 export type RangedKey = keyof typeof RANGE_FIELDS;
 export const isRanged = (k: ExposureKey): k is RangedKey => k in RANGE_FIELDS;
@@ -49,6 +52,8 @@ export type Filter = {
   width: number; height: number; minMegapixels: number; maxMegapixels: number;
   // exposure ranges, shutter in seconds; 0 is open
   minIso: number; maxIso: number; minAperture: number; maxAperture: number; minShutter: number; maxShutter: number;
+  // the focal range, in 35 mm equivalent lengths while `focal35` is on
+  minFocal: number; maxFocal: number; focal35: boolean;
   textField: TextField; textQuery: string;
 } & Record<ExposureKey, string[]>;
 
@@ -58,6 +63,7 @@ export const NO_FILTER: Filter = {
   keywords: [], takenFrom: "", takenTo: "", gps: "any", iso: [], aperture: [], focal: [], shutter: [],
   orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0,
   minIso: 0, maxIso: 0, minAperture: 0, maxAperture: 0, minShutter: 0, maxShutter: 0,
+  minFocal: 0, maxFocal: 0, focal35: true,
   textField: "any", textQuery: "",
 };
 
@@ -76,6 +82,12 @@ export const bodyLabel = (key: string) => {
 const value = (i: Known, k: ExposureKey) =>
   k === "iso" ? i.exif.iso : k === "aperture" ? i.exif.aperture : k === "focal" ? i.exif.focal_length
     : i.exif.exposure;
+
+// the 35 mm equivalent of the length used, or the real one where the camera
+// recorded no crop factor, or one no camera has
+export function equivalentFocal({ exif: { focal_length: focal, crop_factor: crop = 0 } }: Known): number {
+  return focal > 0 && crop >= 0.5 && crop <= 12 ? focal * crop : focal;
+}
 
 // a setting as the camera shows it, which is what is picked: 1/250 is one
 // value whatever the exact fraction recorded, and f/2.8 is not f/2.79
@@ -184,7 +196,7 @@ export const passes = (i: Known, f: Filter) =>
   && (Object.keys(RANGE_FIELDS) as RangedKey[]).every((k) => {
     const { min, max } = rangeOf(f, k);
     // a photo not read yet has no settings: read them only for a range that is on
-    return (!min && !max) || inRange(k, value(i, k), min, max);
+    return (!min && !max) || inRange(k, k === "focal" && f.focal35 ? equivalentFocal(i) : value(i, k), min, max);
   });
 
 // the Rejected category's rows and their counts: of the photos every other
@@ -224,6 +236,7 @@ export type Facets = {
   keywords: [string, number][];
   months: [string, number][];              // YYYY-MM, newest first
   megapixels: [string, number][];          // smallest first, for the range slider
+  focal35: [string, number][];             // 35 mm equivalent lengths, likewise
 } & Record<ExposureKey, [string, number][]>;
 
 const counted = (values: Iterable<string>) => {
@@ -251,14 +264,15 @@ export function facets(images: ImageEntry[]): Facets {
   const keywords = counted(images.flatMap((i) => [...new Set((i.keywords ?? []).flatMap((k) =>
     k.split("|").map((_, n, parts) => parts.slice(0, n + 1).join("|"))))]));
   // exposure settings from lowest to highest
-  const settings = (k: ExposureKey): [string, number][] => {
+  const lowestFirst = (of: (i: ImageEntry) => number, label: (v: number) => string): [string, number][] => {
     const m = new Map<string, { v: number; n: number }>();
     for (const i of images) {
-      const v = value(i, k), l = exposureLabel(k, v);
-      if (l) m.set(l, { v, n: (m.get(l)?.n ?? 0) + 1 });
+      const v = of(i), l = label(v);
+      if (l) m.set(l, { v: Math.min(v, m.get(l)?.v ?? v), n: (m.get(l)?.n ?? 0) + 1 });
     }
     return [...m].sort(([, a], [, b]) => a.v - b.v).map(([l, { n }]) => [l, n]);
   };
+  const settings = (k: ExposureKey) => lowestFirst((i) => value(i, k), (v) => exposureLabel(k, v));
   return {
     kinds, cameras: byName(counted(images.map(cameraOf))), lenses: byName(counted(images.map((i) => i.exif.lens))),
     bodies: byName(images.reduce((m, i) => {
@@ -268,6 +282,7 @@ export function facets(images: ImageEntry[]): Facets {
     }, new Map<string, number>())),
     keywords: byName(keywords),
     months: [...counted(images.map((i) => takenAt(i) && day(i).slice(0, 7)))].sort(([a], [b]) => b.localeCompare(a)),
+    focal35: lowestFirst(equivalentFocal, (v) => v > 0 ? `${roundAs("focal", v)} mm` : ""),
     megapixels: [...counted(images.map(megapixelLabel))].sort(([a], [b]) => Number(a) - Number(b)),
     iso: settings("iso"), aperture: settings("aperture"), focal: settings("focal"), shutter: settings("shutter"),
   };

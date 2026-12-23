@@ -133,6 +133,15 @@ To pick single values instead, open **Exact values** under the slider and tick t
 - With a handle selected, the arrow keys move to the next value your photos have. Home and End move to the ends.
 - While a range is set, photos without a recorded value are hidden.
 
+### Filter by focal length
+
+Show photos taken within a range of focal lengths.
+
+1. Open **Focal length** in Find, under **Camera**.
+2. Drag the handles of the slider, or type the lengths in the boxes under it.
+
+**35 mm equivalent** is on by default: a 23 mm lens on a camera with a smaller sensor counts as about 35 mm, so you can compare cameras. A photo whose camera recorded no equivalent counts with its real length. Turn the box off to filter by the length on the lens. You can then tick single lengths under **Exact values**.
+
 ### Where Find appears
 
 Located in right-hand **Library** panel in Grid view.

@@ -2531,6 +2531,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 [dir="rtl"] .fe-exact svg { transform: rotate(90deg); }
 .fe-exact[aria-expanded="true"] svg { transform: none; }
 .fe-exact + div:not([hidden]) { margin-block-start: 6px; }
+.fe-equivalent { margin-block: 8px 0; }
 /* Find's two-thumb range slider (RangeSlider.tsx), drawn as the range inputs are */
 .range-track { position: relative; block-size: 16px; margin-inline: 7px; cursor: pointer; touch-action: none; }
 .range-track::before { content: ""; position: absolute; inset-inline: -7px; inset-block-start: 6.5px; block-size: 3px; border-radius: 3px; background: var(--track); }

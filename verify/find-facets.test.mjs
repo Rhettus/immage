@@ -68,7 +68,8 @@ function build() {
       exif: { maker, model, lens: pick(lenses), body_serial: pick(serials), exposure: pick(shutter), aperture: pick(aperture),
         iso: pick(iso), focal_length: pick(focal), exposure_bias: 0,
         // not drawn from `next`, which would change every photo after it
-        file_width: [0, 6000, 4000, 8256, 6000, 320][n % 6], file_height: [0, 4000, 6000, 5504, 3999, 100][n % 6], focus_distance: 0, datetime: pick(dates), capture_time_raw: '', file_datetime: '' },
+        file_width: [0, 6000, 4000, 8256, 6000, 320][n % 6], file_height: [0, 4000, 6000, 5504, 3999, 100][n % 6],
+        crop_factor: [0, 1, 1.5, 2, 35 / 23, 20, 5.6][n % 7], focus_distance: 0, datetime: pick(dates), capture_time_raw: '', file_datetime: '' },
     });
   }
   return photos;
@@ -89,6 +90,8 @@ const filters = () => {
     f({ minMegapixels: 24 }), f({ maxMegapixels: 24 }), f({ minMegapixels: 24, maxMegapixels: 24, rejected: 'hide' }),
     f({ minIso: 100, maxIso: 400 }), f({ minAperture: 2.6 }), f({ maxAperture: 2.5, iso: ['100'] }),
     f({ minShutter: 1 / 250, maxShutter: 1 / 250 }), f({ minShutter: 0.3 }), f({ maxShutter: 0.3 }),
+    f({ minFocal: 35, maxFocal: 35 }), f({ minFocal: 35, maxFocal: 35, focal35: false }), f({ minFocal: 70 }),
+    f({ maxFocal: 50, focal35: false }),
     f({ iso: ['400'], aperture: ['f/2.8'], rejected: 'hide', keywords: ['a'] }),
   ];
 };
@@ -96,7 +99,7 @@ const NAME_LISTS = ['keywords', 'cameras', 'bodies', 'lenses'];
 const CLEAR = {
   kinds: { kinds: [] }, keywords: { keywords: [] }, cameras: { cameras: [] }, bodies: { bodies: [] }, lenses: { lenses: [] },
   months: { takenFrom: '', takenTo: '' }, iso: { iso: [], minIso: 0, maxIso: 0 },
-  aperture: { aperture: [], minAperture: 0, maxAperture: 0 }, focal: { focal: [] }, shutter: { shutter: [], minShutter: 0, maxShutter: 0 },
+  aperture: { aperture: [], minAperture: 0, maxAperture: 0 }, focal: { focal: [], minFocal: 0, maxFocal: 0 }, focal35: { focal: [], minFocal: 0, maxFocal: 0 }, shutter: { shutter: [], minShutter: 0, maxShutter: 0 },
   megapixels: { minMegapixels: 0, maxMegapixels: 0 },
 };
 // names are in code point order here; the reader's order is the page's job
@@ -128,6 +131,18 @@ test('the fixture the Rust tests read is what filter.ts gives', () => {
   assert.ok(want.cases[0].lists.kinds[0][0] === 'RAW');
   assert.ok(want.cases[0].lists.months.length > 3);
   assert.deepEqual(EXPOSURE, ['iso', 'aperture', 'focal', 'shutter']);
+});
+
+test('a focal range compares 35 mm equivalents only with the switch on', () => {
+  const [photo] = build();
+  const at = (focal_length, crop_factor, mm, focal35) =>
+    passes({ ...photo, exif: { ...photo.exif, focal_length, crop_factor } }, { ...NO_FILTER, minFocal: mm, maxFocal: mm, focal35 });
+  assert.ok(at(23, 35 / 23, 35, true));
+  assert.ok(!at(23, 35 / 23, 35, false));
+  assert.ok(at(23, 0, 23, true));
+  assert.ok(at(5, 20, 5, true));
+  assert.ok(at(49.6, 0, 50, true) && !at(49.4, 0, 50, true));
+  assert.ok(!at(0, 2, 35, true));
 });
 
 test('video file types aggregate and match both video and individual extension filters', () => {

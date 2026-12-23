@@ -1421,7 +1421,7 @@ def find():
             ('Edit status',['Any','Edited','Unedited']),('File type',['Any','TIFF','RAW','Video']),
             ('Image dimensions',['Any','Landscape','Portrait']),('Keywording',['Any','With keywords']),('Metadata text',['Any','Has text'])])
         + range_slider('Megapixels',20,75,'20','')
-        + '<div class="menu-label">Camera</div>'+''.join(pref_row(x,select(x,['Any','Sample'])) for x in ('Camera','Camera body','Lens'))
+        + '<div class="menu-label">Camera</div>'+''.join(pref_row(x,select(x,['Any','Sample'])) for x in ('Camera','Camera body','Lens','Focal length'))
         + '<ul data-find-results><li>sample-01.tif</li><li>sample-02.tif</li><li>sample-03.tif</li></ul><output aria-live="polite">3 of 3</output>'
         + '<div class="sample-actions"><button class="btn small" data-find-reset>Reset</button>'
         + button('Save filter...','Filter saved for this example.')+'<output></output></div></div>')

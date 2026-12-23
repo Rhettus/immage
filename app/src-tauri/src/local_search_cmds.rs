@@ -144,7 +144,7 @@ fn supports_morfphoto_filters(args: &LocalSearchArgs) -> bool {
         && args.filters.min_megapixels == 0.0
         && args.filters.max_megapixels == 0.0
         && [args.filters.min_iso, args.filters.max_iso, args.filters.min_aperture, args.filters.max_aperture,
-            args.filters.min_shutter, args.filters.max_shutter].iter().all(|v| *v == 0.0)
+            args.filters.min_shutter, args.filters.max_shutter, args.filters.min_focal, args.filters.max_focal].iter().all(|v| *v == 0.0)
         && remote.taken_from.is_none()
         && remote.taken_to.is_none()
         && !remote.favorites

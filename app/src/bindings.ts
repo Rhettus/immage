@@ -1455,6 +1455,7 @@ export type FacetReply = {
 	focal: ([string, number])[],
 	shutter: ([string, number])[],
 	megapixels: ([string, number])[],
+	focal35: ([string, number])[],
 };
 
 export type FavouriteFocal = {
@@ -1718,6 +1719,10 @@ export type GridFilter = {
 	maxAperture?: number | null,
 	minShutter?: number | null,
 	maxShutter?: number | null,
+	/**  The focal range, in 35 mm equivalent lengths when `focal35` is set. */
+	minFocal?: number | null,
+	maxFocal?: number | null,
+	focal35?: boolean,
 };
 
 export type GridIds = {

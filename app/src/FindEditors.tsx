@@ -9,9 +9,9 @@
 import { ChevronDown, Flag } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
-import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, isRanged, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
+import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE_TABS, facetsWithin, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
          settingCleared, settingOn, TEXT_FIELDS, timeOfBound,
-         type ExposureKey, type Facets, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
+         type ExposureKey, type Facets, type RangedKey, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
 import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
 import { BanIcon, StarIcon } from "./icons";
@@ -84,11 +84,11 @@ export const SETTING_RANGE = {
 function Exposure({ v, set, list, byName, busy }: {
   v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; list: List; byName: boolean; busy: boolean;
 }) {
-  const [shown, setShown] = useState<ExposureKey>("iso");
+  const [shown, setShown] = useState<typeof EXPOSURE_TABS[number]>("iso");
   return (
     <>
       <div className="segmented small fe-tabs" role="group" aria-label={t("library.filters.exposure")}>
-        {EXPOSURE.map((k) => (
+        {EXPOSURE_TABS.map((k) => (
           <button key={k} className={shown === k ? "active" : ""} aria-pressed={shown === k}
                   aria-label={settingOn(v, k) ? t("library.find.tabSet", { name: EXPOSURE_LABEL[k] }) : undefined}
                   onClick={() => setShown(k)}>
@@ -96,34 +96,59 @@ function Exposure({ v, set, list, byName, busy }: {
           </button>
         ))}
       </div>
-      <Setting key={shown} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} byName={byName} busy={busy} />
+      <SettingRange key={shown} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} />
+      <ExactValues key={`exact-${shown}`} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} byName={byName} busy={busy} />
     </>
   );
 }
 
-// one setting: its range slider, and its values to tick behind "Exact values".
-// A range clears the ticks, and a tick the range
-function Setting({ k, v, set, items, byName, busy }: {
-  k: ExposureKey; v: Filter; set: (p: Partial<Filter>, now?: boolean) => void;
-  items: [string, number][]; byName: boolean; busy: boolean;
+// one setting's range slider, over the values recorded. A range clears the ticks
+function SettingRange({ k, v, set, items }: {
+  k: ExposureKey & RangedKey; v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; items: [string, number][];
+}) {
+  const { min, max } = rangeOf(v, k);
+  return (
+    <RangeSlider name={EXPOSURE_LABEL[k]} values={scaleOf(items.map(([x]) => x))} min={min} max={max}
+                 parse={SETTING_RANGE[k].parse} format={SETTING_RANGE[k].format}
+                 onChange={(next, now) => set({ ...(next.min || next.max ? { [k]: [] } : {}), ...rangePatch(k, next.min, next.max) }, now)} />
+  );
+}
+
+// the values to tick, behind "Exact values"; open where some are ticked. A
+// tick clears the range
+function ExactValues({ k, v, set, items, byName, busy }: {
+  k: ExposureKey & RangedKey; v: Filter; set: (p: Partial<Filter>) => void; items: [string, number][]; byName: boolean; busy: boolean;
 }) {
   const [exact, setExact] = useState(v[k].length > 0);
   const id = useId();
-  const ticks = (
-    <Ticks items={items} chosen={v[k]} onChange={(x) => set({ ...(x.length ? settingCleared(k) : {}), [k]: x })}
-           empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />
-  );
-  if (!isRanged(k)) return ticks;
-  const { min, max } = rangeOf(v, k);
   return (
     <>
-      <RangeSlider name={EXPOSURE_LABEL[k]} values={scaleOf(items.map(([x]) => x))} min={min} max={max}
-                   parse={SETTING_RANGE[k].parse} format={SETTING_RANGE[k].format}
-                   onChange={(next, now) => set({ ...(next.min || next.max ? { [k]: [] } : {}), ...rangePatch(k, next.min, next.max) }, now)} />
       <button type="button" className="fe-exact" aria-expanded={exact} aria-controls={id} onClick={() => setExact(!exact)}>
         <ChevronDown aria-hidden="true" />{t("library.find.exactValues")}
       </button>
-      <div id={id} hidden={!exact}>{exact && ticks}</div>
+      <div id={id} hidden={!exact}>
+        {exact && <Ticks items={items} chosen={v[k]} onChange={(x) => set({ ...(x.length ? settingCleared(k) : {}), [k]: x })}
+                         empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />}
+      </div>
+    </>
+  );
+}
+
+// the focal length, as 35 mm equivalents or as recorded; only the recorded
+// lengths are ticked
+function Focal({ v, set, list, byName, busy }: {
+  v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; list: List; byName: boolean; busy: boolean;
+}) {
+  const cleared = settingCleared("focal");
+  return (
+    <>
+      <SettingRange k="focal" v={v} set={set} items={list(v.focal35 ? "focal35" : "focal", cleared)} />
+      <label className="fe-missing fe-equivalent">
+        <input type="checkbox" checked={v.focal35}
+               onChange={(e) => set({ focal35: e.target.checked, ...(e.target.checked ? { focal: [] } : {}) })} />
+        {t("library.find.equivalent35")}
+      </label>
+      {!v.focal35 && <ExactValues k="focal" v={v} set={set} items={list("focal", cleared)} byName={byName} busy={busy} />}
     </>
   );
 }
@@ -580,6 +605,8 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
         ? <Camera v={s} set={patchSearch} />
         : <Ticks items={list("lenses", { lenses: [] })} chosen={f.lenses} onChange={(lenses) => patchFilter({ lenses })}
                  empty={t("library.filters.noneRecorded")} find={t("library.filters.findLens")} byName={byName} busy={busy} />;
+    case "focal":
+      return <Focal v={f} set={patchFilter} list={list} byName={false} busy={busy} />;
     case "exposure":
       return <Exposure v={f} set={patchFilter} list={list} byName={false} busy={busy} />;
     case "taken":
