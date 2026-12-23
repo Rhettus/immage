@@ -2464,10 +2464,12 @@ export class Session {
 
   // a mapped module's sliders read again after the engine changed it
   // (setModuleState), as Session.open reads them
-  private async reread(op: string, readSliders = true) {
+  // `still` is asked once the params arrive; false drops them unread
+  private async reread(op: string, readSliders = true, still?: () => boolean) {
     const fields = boundFields()[op];
     if (!fields) return;
     const reply = await traced("get_params", () => commands.getParams({ [op]: fields }));
+    if (still && !still()) return;
     const info = this.info[op] = reply.modules[op];
     if (!readSliders || this.skipToneMapper(op)) return;
     for (const m of mapsFor(op)) {
@@ -2488,6 +2490,26 @@ export class Session {
       this.values.tm_mode = agxOn ? TM_AGX : sigOn ? TM_SIGMOID : TM_NONE;
       if (this.values.tm_mode === TM_NONE) this.syncNoTmChoices();
     }
+  }
+
+  // Basic's Profile matched again once the AgX preset list changed: a preset
+  // saved on the AgX card joins the list after the photo's values were read,
+  // so the photo would show AgX Default plus the preset's offsets. The read is
+  // dropped if any value changed meanwhile: a preset just loaded is picked as
+  // the list changes, and the pump sends this.values as it finds them.
+  async rereadAgxProfile(): Promise<boolean> {
+    await this.settled();
+    const busy = () => this.dead || this.viewing || this.dirty.size > 0
+      || [...this.advancedDirty.values()].some((e) => e.op === "agx");
+    if (busy() || !this.info.agx) return false;
+    const before = { ...this.values };
+    let read = false;
+    await this.reread("agx", true, () => {
+      read = !busy() && Object.keys(this.values).every((id) => this.values[id] === before[id])
+        && Object.keys(before).length === Object.keys(this.values).length;
+      return read;
+    });
+    return read;
   }
 
   private filmPackExplicit = false;

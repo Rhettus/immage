@@ -282,7 +282,7 @@ const openCulling = (imgid: number, compare = false) =>
 const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
 export default function App() {
-  useAgxProfiles();
+  const agxRevision = useAgxProfiles();
   perf.count("react.appRenderAttempts");
   const [folder, setFolder] = useState<string | null>(null);
   const [saveFolderPosition, setSaveFolderPosition] = useState(true);
@@ -2951,6 +2951,18 @@ export default function App() {
   };
   const placementRef = useRef<Placement | null>(null);
   const session = useRef<Session | null>(null);
+  // a preset saved on the AgX card joins Basic › Profile after the open
+  // photo's values were read: match the photo's profile again
+  const agxRevisionSeen = useRef(agxRevision);
+  useEffect(() => {
+    if (agxRevisionSeen.current === agxRevision) return;
+    agxRevisionSeen.current = agxRevision;
+    const s = session.current;
+    if (!s) return;
+    void s.rereadAgxProfile().then((read) => {
+      if (read && session.current === s) setValues({ ...s.values });
+    }, (e) => console.error("AgX profile:", e));
+  }, [agxRevision]);
   // the grid keeps the edited photo open, so no close queues its culling
   // preview: queue it here once its edits are saved (editedPreviews.ts)
   useEffect(() => {
