@@ -88,6 +88,7 @@ If the server is unreachable, Immage uses local cached copies or shows folders a
 Enable CLIP on the server and install the model. In a mapped folder, choose **Smart** with **This folder** or **All folders** in Find and enter a description (e.g., “a dog on a beach”).
 
 - **Precedence:** **Immage Accelerator**, then **Immich**, then **local CLIP**.
+- **Range filters:** With an Accelerator that supports them, Smart search applies the Find ranges for ISO, aperture, shutter speed, focal length and megapixels on the server. With an older Accelerator, a search with a range set falls back to Immich or local search. Update the server to use it.
 - **Skipping local analysis:** Active Accelerator CLIP skips local analysis for photos in the mapped folder.
 - **Timeouts:** Waits up to 22 seconds for cold disks to spin up before falling back.
 
