@@ -1145,7 +1145,13 @@ render). Design: `notes/design-mcp-live.md` §3.
   Editing Preset amount, grain/vignette/transform indicators), then values,
   look, custom HSL and `historyRev`. The module schemas are read again when
   the session changes (`forgetSchemas`).
-- **Stopped replies** are written after the step is closed. They are errors
+- **Replies of calls cut short** are written after the step is closed. A tool
+  that fails with an ordinary error after a change waits up to 300 ms for the
+  engine's or photo's going (a dead engine's rejection comes before
+  `engine-state`) and is then a stop; so does a finished one whose edit failed
+  on its way to the engine (`Session.sendError`); else its error is followed by the same
+  account. A finished call whose step the user undid meanwhile carries that
+  account as `note`. Stops are errors
   that say why, and what became of the step: kept (with the Simple controls
   the call had set, `values_after`, and for `auto tone` the sliders now at 0
   that it set to 0 before measuring, with their values before), undone by the

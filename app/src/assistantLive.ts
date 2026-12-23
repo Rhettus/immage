@@ -73,6 +73,9 @@ export const WAIT_PREVIOUS_MS = 5000;
 // step() gives up after this: WebKit stretches timers in a hidden window
 export const STEP_MS = 30000;
 const POLL_MS = 20;
+// a request to an engine that died fails before the page hears of the death
+// (`engine-state`): a tool's failure waits this long for the news
+const NEWS_MS = 300;
 
 const REFUSALS: Record<BusyReason, string> = {
   noPhoto: "No photo is open in Immage's editor. Ask the user to open one.",
@@ -306,6 +309,17 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     };
   }
 
+  // what stopped a call whose tool failed with an ordinary error after a
+  // change (its engine request rejected): the photo or engine going away, if so
+  async function stopBehind(check: (change: boolean) => void): Promise<Stopped | null> {
+    const until = Date.now() + NEWS_MS;
+    for (;;) {
+      try { check(false); } catch (e) { if (e instanceof Stopped) return e; throw e; }
+      if (Date.now() >= until) return null;
+      await sleep(POLL_MS);
+    }
+  }
+
   async function readOnly(run: Run, b: Bridge<Step>, s: Session, f: (ctx: Ctx) => Promise<unknown>): Promise<Reply> {
     const check = guard(run, s, b.epoch(), b.userEdits());
     const ctx: Ctx = {
@@ -371,14 +385,17 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       touched: () => { touched = true; },
     };
     let result: unknown, failure: unknown = null, stop: Stopped | null = null;
+    const sendError = s.sendError;
     try {
       check(false);
       result = await spec.run(ctx, args);
+      if (step !== null && s.sendError !== sendError)
+        throw new Error(`Immage reported an error while applying the change: ${s.sendError?.error}`);
     } catch (e) {
-      if (e instanceof Stopped) {
-        stop = e;
-        console.warn(`assistant: ${tool} stopped: ${e.reason}`);
-        if (e.reason === "userAuto") setWaiting(true);
+      stop = e instanceof Stopped ? e : step === null ? null : await stopBehind(check);
+      if (stop) {
+        console.warn(`assistant: ${tool} stopped: ${stop.reason}`);
+        if (stop.reason === "userAuto") setWaiting(true);
       } else {
         failure = e;
       }
@@ -393,8 +410,13 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
         outcome = b2.finishStep(step, stop ? t("fields.history.assistantStopped", { step: name }) : null, touched);
       }
     }
-    if (stop) return fail(stoppedText(stop, tool, args, start, applied, moves, step === null ? "removed" : outcome));
-    if (failure !== null) return fail(message(failure));
+    const became = () => outcomeLines(tool, args, start, applied, moves, outcome);
+    if (stop) return fail([`Stopped: ${stop.message}.`, ...became(), LOOK_AGAIN].join("\n"));
+    // a tool refused before its first change says so itself
+    if (failure !== null) return fail(step === null ? message(failure) : [message(failure), ...became(), LOOK_AGAIN].join("\n"));
+    // done, but the user undid it or left the photo while it finished
+    if (step !== null && outcome !== "kept" && outcome !== "removed" && plain(result))
+      return ok({ ...result, note: [...became(), LOOK_AGAIN].join(" ") });
     return ok(result);
   }
 
@@ -413,11 +435,13 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   };
 }
 
-// a stopped call's reply: why, what became of its step, what it had applied,
-// and for Auto tone the sliders it set to 0 before measuring
-function stoppedText(e: Stopped, tool: string, args: Args, start: Record<string, number>,
-                     applied: Map<string, number>, moves: Map<string, number>, outcome: StepOutcome): string {
-  const lines = [`Stopped: ${e.message}.`];
+const LOOK_AGAIN = "Call get_adjustments to see the photo now.";
+
+// for a call that did not run to its end: what became of its step, what it
+// had applied, and for Auto tone the sliders it set to 0 before measuring
+function outcomeLines(tool: string, args: Args, start: Record<string, number>,
+                      applied: Map<string, number>, moves: Map<string, number>, outcome: StepOutcome): string[] {
+  const lines: string[] = [];
   const values = Object.fromEntries([...applied].filter(([id, v]) => start[id] === undefined || Math.abs(start[id] - v) > 1e-9));
   if (outcome === "removed") lines.push("Nothing was changed.");
   else if (outcome === "undone") lines.push("The user undid this call's step in Immage, so what it had applied was taken back.");
@@ -433,8 +457,7 @@ function stoppedText(e: Stopped, tool: string, args: Args, start: Record<string,
         lines.push(`${zeroed.join(", ")} ${zeroed.length === 1 ? "is" : "are"} at 0: the call set ${zeroed.length === 1 ? "it" : "them"} to 0 before the measurement and may not have set ${zeroed.length === 1 ? "it" : "them"} again (values before: ${JSON.stringify(Object.fromEntries(zeroed.map((id) => [id, start[id]])))}).`);
     }
   }
-  lines.push("Call get_adjustments to see the photo now.");
-  return lines.join("\n");
+  return lines;
 }
 
 type CallEvent = { id: number; tool: string; args?: unknown };

@@ -61,7 +61,7 @@ const { pushAside, finishAside, UNDO_LIMIT } = await import('../app/src/undoStac
 
 function fakeSession(values = { exposure: 0, contrast: 0.2, highlights: -0.1, shadows: 0.3, whites: 0.1, blacks: -0.05 }) {
   return {
-    imgid: 7, values: { ...values }, closed: false, closing: false, editsSent: true, baseline: 0,
+    imgid: 7, values: { ...values }, closed: false, closing: false, sendError: null, editsSent: true, baseline: 0,
     setMany(entries) { for (const [id, v] of entries) this.values[id] = v; },
     endBaseline() { this.baseline++; },
   };
@@ -399,7 +399,60 @@ test('a step that never reaches the engine times out, and the panels are synced 
   tools({ setAdjustments: async (ctx) => { ctx.mutate(() => ctx.s.setMany([['exposure', 3]])); throw new Error('boom'); } });
   const app2 = fakeApp();
   const r2 = await host(app2).call(1, 'set_adjustments', { values: {} });
-  assert.deepEqual([textOf(r2), app2.syncs, app2.u.past.length], ['boom', [['exposure'], null], 1]);
+  assert.equal(textOf(r2), "boom\nWhat it had applied stays as one step in the window's History. values_after: {\"exposure\":3}\nCall get_adjustments to see the photo now.");
+  assert.deepEqual([app2.syncs, app2.u.past.map((x) => x.label)], [[['exposure'], null], ['fields.history.assistant:']]);
+
+  // a failure before any change is the tool's own words
+  tools({ setAdjustments: async () => { throw new Error('nothing was changed; rejected: x'); } });
+  assert.equal(textOf(await host(fakeApp()).call(1, 'set_adjustments', { values: {} })), 'nothing was changed; rejected: x');
+});
+
+test('auto tone that fails after zeroing says which sliders it set to 0', async () => {
+  tools({ auto: async (ctx) => {
+    ctx.mutate(() => ctx.s.setMany([['contrast', 0], ['shadows', 0]]));
+    throw new Error('the photo has nothing to measure');
+  } });
+  const t = textOf(await host(fakeApp()).call(1, 'auto', { tool: 'tone' }));
+  assert.match(t, /^the photo has nothing to measure\nWhat it had applied stays as one step/);
+  assert.match(t, /contrast, shadows are at 0: .*"contrast":0\.2,"shadows":0\.3/);
+});
+
+test('a request that fails because the engine died is a stop, though the page hears of it later', async () => {
+  tools({ auto: async (ctx) => {
+    ctx.mutate(() => ctx.s.setMany([['contrast', 0]]));
+    throw new Error('the engine exited');
+  } });
+  const app = fakeApp();
+  const done = host(app).call(1, 'auto', { tool: 'tone' });
+  await sleep(40);
+  app.s.closed = true; app.epochNow = null;
+  assert.match(textOf(await done), /^Stopped: Immage's engine restarted\.\n.*may be lost/);
+  assert.deepEqual(app.outcomes, ['engine']);
+});
+
+test('an edit that failed on its way to the engine is not reported as applied', async () => {
+  tools({ setAdjustments: async (ctx) => {
+    ctx.mutate(() => ctx.s.setMany([['exposure', 1]]));
+    ctx.s.sendError = { error: 'refused' };
+    return { applied: ['exposure'] };
+  } });
+  const r = await host(fakeApp()).call(1, 'set_adjustments', { values: {} });
+  assert.equal(r.isError, true);
+  assert.match(textOf(r), /^Immage reported an error while applying the change: refused\n/);
+  const app = fakeApp();
+  const done = host(app).call(1, 'set_adjustments', { values: {} });
+  await sleep(40);
+  app.s.closed = true; app.epochNow = null;
+  assert.match(textOf(await done), /^Stopped: Immage's engine restarted/);
+});
+
+test('a call the user undid as it finished says so with its result', async () => {
+  tools({ setAdjustments: async (ctx) => { ctx.mutate(() => ctx.s.setMany([['exposure', 1]])); app.undo(); return { applied: ['exposure'] }; } });
+  const app = fakeApp();
+  const r = await host(app).call(1, 'set_adjustments', { values: {} });
+  assert.equal(r.isError, false);
+  assert.deepEqual(json(r).applied, ['exposure']);
+  assert.match(json(r).note, /The user undid this call's step/);
 });
 
 test('auto tone stopped after zeroing says which sliders it set to 0', async () => {

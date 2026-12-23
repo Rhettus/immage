@@ -1184,6 +1184,10 @@ export class Session {
   // the engine this session's photo was open in is gone (abandon)
   get closed() { return this.dead; }
 
+  // the last failure of an edit's way to the engine: the pump reports it and
+  // goes on, so `editsSent` holds after one too. a new object each time
+  sendError: { error: string } | null = null;
+
   // close() has begun: the photo is being left or opened again, and its last
   // edits are on their way to its sidecar
   private leaving = false;
@@ -3480,6 +3484,7 @@ export class Session {
       }
     } catch (e) {
       if (this.background) this.backgroundFailure = String(e);
+      this.sendError = { error: String(e) };
       this.onError(String(e));
     } finally {
       this.busy = false;
