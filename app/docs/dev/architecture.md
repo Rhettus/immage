@@ -229,7 +229,8 @@ and one undo after Done.
 | [engineState.ts](../../src/engineState.ts) | The page's engine-restart state, pure and tested by [engine-state.test.mjs](../../../verify/engine-state.test.mjs) (`node --test`). `step` takes each `engine-state` event (`down`, `ready`, `slow`, `failed`) to the notice shown; `wait` clears a `slow` notice; `reopenPlan` and `reopening` choose what to restore after a restart, and a photo whose reopening is cut short by another stop within `REOPEN_GUARD_MS` (30 s) is not reopened; `isEngineExit` and `engineText` turn the raw "engine exited" error into "the engine restarted". |
 | [pixelRatio.ts](../../src/pixelRatio.ts) | Linux on Wayland at a fractional scale: `draftScale()`, how much smaller drag drafts are (`draftK` and `fullDraftK` in App.tsx; the latter also sizes `exactView`, the detail sliders' whole-view draft), the screen's scale from `display_scale` over `devicePixelRatio`, as GTK 3 draws the window at the next whole scale; Preferences' "Drag drafts at the screen's scale"; `settledScale()` does the same for the settled Fit frame (`viewAt(1)` in App.tsx), behind "Fit frames at the screen's scale" (on by default). |
 | [sharedFrames.ts](../../src/sharedFrames.ts) | Windows: `renderFrame` asks `render` to post the frame in a WebView2 shared buffer tagged with an id, then matches the `sharedbufferreceived` event to the reply, copies the frame out and releases the buffer. Linux: it asks `render` to write the frame to `/dev/shm` and reads it with the web extension's `immageFrame()`. On the Mac, on WebView2 runtimes before 1.0.1661, on Linux without the extension, or with Preferences' "Shared-memory frames" off, the frame comes in `render`'s reply. |
-| [HistoryPanel.tsx](../../src/HistoryPanel.tsx) | darktable's history plus this session's undo steps; a row's switch, delete or reset (`historyChange` in App.tsx, `Session.setModuleState`, the engine's `session_module_state`). |
+| [HistoryPanel.tsx](../../src/HistoryPanel.tsx) | darktable's history plus this session's undo steps; a row's switch, delete or reset (`historyChange` in App.tsx, `Session.setModuleState`, the engine's `session_module_state`). The camera button and the Snapshots block above the steps (below). |
+| [SnapshotList.tsx](../../src/SnapshotList.tsx), [snapshots.ts](../../src/snapshots.ts) | The History card's snapshots: the rows and their menu, and the per-photo lists of names the page holds (the engine knows ids only). Check: `verify/snapshots-state.test.mjs`. |
 | [GridCulling.tsx](../../src/GridCulling.tsx), [culling.ts](../../src/culling.ts) | Grid culling (F in the grid): a fixed-frame preview with arrows, ratings, labels, K keywords, zoom and pan. `culling.ts` selects the neighboring photos and runs one speculative request at a time. See [Culling preview strategy](#culling-preview-strategy). |
 | [editedPreviews.ts](../../src/editedPreviews.ts) | Render-ahead of an edited RAW's culling preview: `App.tsx` calls `schedule` after the photo's close has saved, and when the grid appears with an edited photo open (after `saveForPreview`), `cancel` on reopen (a pending job only; a running one finishes), `hold` while a photo opens and `release` on its first frame or a failed open (or 10 s later), `clear` on folder change; `GridCulling` reports its open state and stores its last preview size (`immage.culling.previewSize`). One job at a time through `fetchThumb(..., editedPreview)`, started only when the thumbnail loader is idle, culling is closed and no photo is opening. The result is an `edit-` entry in the thumbnail cache, which `DiskCache::evict` trims last (up to half the limit) and `cache_usage` reports as `thumbsEdited`. |
 | [folderEdits.ts](../../src/folderEdits.ts) | `FolderEdits`: keeps only the fields changed (`patchImage`) while a folder read runs, and reapplies them to each arriving batch and the final list, so rating, label and reject changes survive the read's older snapshots. |
@@ -2185,6 +2186,17 @@ rename, trash), and at quit or an engine restart. A row with a pixel mask has
 its own `.dtdata` beside the photo, which `sidecars` leaves out; a folder move
 carries it along, and a killed engine leaves it behind. Check:
 `verify/snapshots.py`.
+
+In the page (App.tsx), a click on a row makes the snapshot the Before layer's
+source (`compareSnapshot`): `Session.showBefore` is not used, so the edit's
+pipes are undisturbed and `captureBefore` and late Before frames are ignored.
+The picture is `fetchThumb(snap)` after `candGate`, at the viewer's size and
+once at full resolution when `placeLayers` would upscale it; a reply for
+another comparison or session is dropped. Edits keep the comparison
+(`editLeavesBefore`); whatever turns the before/after view off ends it.
+`takeSnapshot` saves first (`Session.saveForSnapshot`, a new photo's defaults
+included) and `restoreSnapshot` is a `paste_batch` step. The lists are cleared
+when the engine dies, and checked against `list` when a photo is opened.
 
 The History card's start over (`startOver` in App.tsx) uses the same tokens
 on the open photo alone: `pauseForPaste`, `begin-metadata`, then the engine's

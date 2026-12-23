@@ -114,6 +114,7 @@ jobs:
         run: |
           node --test \
             verify/agx-profiles.test.mjs \
+            verify/snapshots-state.test.mjs \
             verify/ai-packs.test.mjs \
             verify/mcp-film.test.mjs \
             verify/catalog-ui.test.mjs \

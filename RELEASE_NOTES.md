@@ -29,6 +29,10 @@ Improvements
   these ranges too.
 - **Liquify:** Warp and reshape parts of a photo directly on the canvas in
   **Advanced mode › Effects**.
+- **Snapshots:** Keep a moment of an edit with the camera button in the
+  **History** card. Select a snapshot to compare it with your current edit, or
+  restore it. Snapshots last until Immage closes. See
+  [Compare snapshots of an edit](https://github.com/Rhettus/immage/blob/main/app/docs/history-and-sync.md#compare-snapshots-of-an-edit).
 - **Raw Overexposed:** See which areas of a RAW photo are clipped in the
   original sensor data. Use the toolbar button or **Shift+O**, and right-click
   the button for display options.

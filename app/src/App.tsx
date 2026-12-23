@@ -88,6 +88,8 @@ import { PanelAction, PanelHead } from "./PanelCard";
 import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
+import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf, MAX_SNAPSHOTS,
+         type PhotoSnapshot, type Snapshots } from "./snapshots";
 import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
@@ -1494,7 +1496,7 @@ export default function App() {
     const step = customHslUndoStep(prev, next, mask, explicit);
     if (!step) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     setAmount(null);
     baseStale.current = true;
     record([step.id], step.label);
@@ -3645,6 +3647,11 @@ export default function App() {
       const bx = ox + ((f.w - bm.fullWidth * k) * z) / 2, by = oy + ((f.h - bm.fullHeight * k) * z) / 2;
       const sx = bx + (bm.x / bm.scale) * k * z, sy = by + (bm.y / bm.scale) * k * z;
       placeCanvas(bcv, bm.width, bm.height, { x: sx, y: sy, k: (z * k) / bm.scale }, dpr);
+      // a snapshot drawn larger than its pixels: the full render, once
+      if (snapRef.current && !snapFullRef.current && (z * k) / bm.scale > 1.02) {
+        snapFullRef.current = true;
+        setSnapFull(true);
+      }
     }
     zoomShow.current?.(z, Math.abs(z / fitScale() - 1) < 0.001);
     candPlace.current?.();
@@ -3688,6 +3695,8 @@ export default function App() {
     // the split view's before side: drawn on its own layer, and the session
     // goes back to the edit at once
     if (f.before && baModeRef.current !== "off") {
+      // a late Before frame must not replace the snapshot being compared
+      if (snapRef.current) { session.current?.showBefore(null); return; }
       const bc = beforeCanvas.current;
       if (bc) {
         resizeCanvas(bc, f.width, f.height);
@@ -5274,6 +5283,12 @@ export default function App() {
       // nothing more goes to an engine that is gone
       session.current?.abandon();
       gridPresetUndo.current = { past: [], future: [] };
+      // the engine's hidden rows went with it, and the snapshots with them
+      endSnapCompare();
+      if (snapsRef.current.size) {
+        setSnaps(() => new Map());
+        snapsCleared.current = true;
+      }
       restoreGen.current++;
       userEdits.current++;
       setStatus(t("app.status.engineRestarting"));
@@ -5290,7 +5305,12 @@ export default function App() {
     const l = lost.current;
     // a newer death or restart took over
     const stale = () => gen !== restoreGen.current;
-    if (!l) { quietUntil.current = performance.now() + 3000; return; }
+    const saySnapshotsCleared = () => {
+      if (!snapsCleared.current) return;
+      snapsCleared.current = false;
+      setStatus(t("app.snapshots.cleared"));
+    };
+    if (!l) { saySnapshotsCleared(); quietUntil.current = performance.now() + 3000; return; }
     setStatus(t("app.status.engineRestarting"));
     // every image id the page holds is of the old library
     setSelection(new Set());
@@ -5333,6 +5353,7 @@ export default function App() {
       if (plan.reopen) {
         if (reopened) setStatus(t("app.status.engineRestartedReopened"));
       } else if (!plan.refused) setStatus(t("app.status.engineRestarted"));
+      saySnapshotsCleared();
     } catch (e) {
       if (stale()) return;
       setStatus(t("app.status.engineRestartLibraryError", { error: e }));
@@ -7034,6 +7055,7 @@ export default function App() {
       baModeRef.current = "off";
       setBaModeState("off");
       setHolding(false);
+      forgetSnapCompare();
       beforeMeta.current = null;
       setBeforeState(false);
       // a photo never edited starts from the new-photos preset, as with
@@ -7858,7 +7880,7 @@ export default function App() {
           next: fieldText(h.name),
           onSwitch: () => {
             leaveBefore();
-            setBaMode("off");
+            editLeavesBefore();
             record([`history:${key}:switch`], `Switch tone mapper: ${h.name}`);
             baseStale.current = true;
             s.disableOtherToneMappers({ op: h.op, priority: h.priority! });
@@ -7867,7 +7889,7 @@ export default function App() {
           },
           onEnableAnyway: () => {
             leaveBefore();
-            setBaMode("off");
+            editLeavesBefore();
             record([`history:${key}`], `Switch on ${h.name}`);
             baseStale.current = true;
             s.setModuleState(h, { enabled: true });
@@ -7878,7 +7900,7 @@ export default function App() {
       }
     }
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     record([`history:${key}`], how === "toggle" ? `${on ? "Switch off" : "Switch on"} ${h.name}`
       : how === "reset" ? `Reset ${h.name}` : `Delete ${h.name}`);
     baseStale.current = true;
@@ -8425,6 +8447,30 @@ export default function App() {
                               fullWidth: number; fullHeight: number; edit: string } | null>(null);
   // the last edit frame's placement, which the before side is captured for
   const editKey = useRef("");
+  // the History panel's snapshots (snapshots.ts), and the one the Before side shows in place of the original
+  const [snaps, setSnapsState] = useState<Snapshots>(() => new Map());
+  const snapsRef = useRef(snaps);
+  const setSnaps = (change: (all: Snapshots) => Snapshots) => {
+    snapsRef.current = change(snapsRef.current);
+    setSnapsState(snapsRef.current);
+  };
+  type Compared = { imgid: number; id: number; snap: number };
+  const [compared, setCompared] = useState<Compared | null>(null);
+  const snapRef = useRef<Compared | null>(null);
+  // whether the compared snapshot is wanted at full resolution (zoomed past what was loaded)
+  const [snapFull, setSnapFull] = useState(false);
+  const snapFullRef = useRef(false);
+  const lastSplit = useRef<BaMode>("side");
+  const takingRef = useRef(false);
+  const [taking, setTaking] = useState<number | null>(null);
+  const snapsCleared = useRef(false);
+  const forgetSnapCompare = () => {
+    if (!snapRef.current) return;
+    snapRef.current = null;
+    setCompared(null);
+    beforeMeta.current = null;
+    if (beforeCanvas.current) beforeCanvas.current.width = 0;
+  };
   // the Print panel (PrintPanel.tsx) and the soft proof, which stays on in
   // the other panels until turned off (print.ts)
   const [printSettings, setPrintSettingsState] = useState<PrintSettings>(loadPrintSettings);
@@ -8646,7 +8692,8 @@ export default function App() {
   const captureBefore = (delay = 0) => {
     window.clearTimeout(captureTimer.current);
     captureTimer.current = window.setTimeout(() => {
-      if (baModeRef.current !== "off") session.current?.showBefore(keptBefore);
+      // not over a snapshot, nor while one is being taken (its save needs the edit)
+      if (baModeRef.current !== "off" && !snapRef.current && !takingRef.current) session.current?.showBefore(keptBefore);
     }, delay);
   };
   const setBaMode = (mode: BaMode) => {
@@ -8657,12 +8704,15 @@ export default function App() {
     baModeRef.current = mode;
     setBaModeState(mode);
     setHolding(false);
+    if (mode === "side" || mode === "vsplit" || mode === "hsplit") lastSplit.current = mode;
     window.clearTimeout(hintTimer.current);
     setHoldHint(false);
     if (mode === "off") {
       window.clearTimeout(captureTimer.current);
       beforeMeta.current = null;
-      session.current.showBefore(null);
+      // a snapshot comparison never put the session in the Before view
+      if (snapRef.current) forgetSnapCompare();
+      else session.current.showBefore(null);
       return;
     }
     window.clearTimeout(flashTimer.current);
@@ -8796,6 +8846,177 @@ export default function App() {
     baseStale.current = true;
     session.current.peek(ids && new Set(ids));
   }, []);
+  const endSnapCompare = () => {
+    if (!snapRef.current) return;
+    if (session.current) setBaMode("off");
+    else {
+      forgetSnapCompare();
+      baModeRef.current = "off";
+      setBaModeState("off");
+    }
+  };
+  // a change to the edit leaves the Before view, but not a snapshot comparison, where editing stays live
+  const editLeavesBefore = () => {
+    if (!snapRef.current) setBaMode("off");
+  };
+  const snapshotGone = (imgid: number, id: number) => {
+    if (snapRef.current?.id === id) endSnapCompare();
+    setSnaps((all) => removeSnapshot(all, imgid, id));
+    setStatus(t("app.snapshots.gone"));
+  };
+  // the engine's words for a snapshot it no longer holds (session.c)
+  const isGone = (e: unknown) => String(e).includes("the snapshot is no longer available");
+  // the snapshot renders under way: a delete waits for them, as it removes the row they read
+  const snapRender = useRef<Promise<unknown>>(Promise.resolve());
+  const compareSnapshot = (item: PhotoSnapshot) => {
+    const s = session.current;
+    if (!s || croppingRef.current || gridRef.current || pastingRef.current || printOpen) return;
+    if (snapRef.current?.id === item.id) { endSnapCompare(); return; }
+    leaveBefore();
+    s.peek(null);
+    window.clearTimeout(captureTimer.current);
+    const next = { imgid: s.imgid, id: item.id, snap: item.snap };
+    snapRef.current = next;
+    // the ordinary Before may be on screen or on its way: neither stays under the snapshot's name
+    if (s.showingBefore) s.showBefore(null);
+    beforeMeta.current = null;
+    if (beforeCanvas.current) beforeCanvas.current.width = 0;
+    snapFullRef.current = false;
+    setSnapFull(false);
+    setCompared(next);
+    if (baModeRef.current === "off") setBaMode(lastSplit.current);
+  };
+  // the compared snapshot's picture, rendered from its hidden row once the editor is idle, and again only when
+  // zoomed past it or the soft proof changes: edits leave it alone. no `entry`, so nothing of it is kept on disk
+  useEffect(() => {
+    const c = compared, s = session.current;
+    if (!c || !s) return;
+    let stale = false;
+    const gone = () => stale || snapRef.current !== c || session.current !== s;
+    void (async () => {
+      try {
+        await candGate(gone);
+        const el = viewer.current;
+        if (gone() || !el) return;
+        const size = snapFull ? 0
+          : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
+        const render = fetchThumb(c.snap, size, undefined, proofRef.current.mode !== "off", true);
+        const done = render.then(() => {}, () => {});
+        snapRender.current = Promise.all([snapRender.current, done]);
+        const bitmap = await render;
+        const canvas = beforeCanvas.current;
+        if (gone() || !canvas) { bitmap.close(); return; }
+        const { width, height } = bitmap;
+        resizeCanvas(canvas, width, height);
+        const context = canvas.getContext("2d")!;
+        context.clearRect(0, 0, width, height);
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        // the whole image at whatever size: placeLayers fits it into the edit's
+        beforeMeta.current = { x: 0, y: 0, scale: 1, width, height, fullWidth: width, fullHeight: height, edit: "" };
+        placeLayers();
+      } catch (e) {
+        if (!gone()) setStatus(t("app.snapshots.loadError", { error: e }));
+      }
+    })();
+    return () => { stale = true; };
+  }, [compared, snapFull, proofApplied]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (snapRef.current && (grid || snapRef.current.imgid !== current?.imgid)) endSnapCompare();
+  }, [grid, current]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the engine drops a photo's snapshots when it leaves the library (remove, move, rename)
+  useEffect(() => {
+    const imgid = current?.imgid;
+    if (!imgid) return;
+    const known = snapshotsOf(snapsRef.current, imgid).map((x) => x.id);
+    if (!known.length) return;
+    void commands.snapshot("list", imgid, null)
+      .then((r) => setSnaps((all) => keepSnapshots(all, imgid, known, (r.snapshots ?? []).map((x) => x.id))))
+      .catch(() => {});
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
+  const takeSnapshot = async () => {
+    const s = session.current;
+    if (!s || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    const imgid = s.imgid;
+    if (snapshotsOf(snapsRef.current, imgid).length >= MAX_SNAPSHOTS) return;
+    // named after the History step the photo is at
+    const step = undo.current.past[undo.current.past.length - 1];
+    const name = step ? fieldText(step.label) : t("fields.history.original");
+    takingRef.current = true;
+    setTaking(imgid);
+    leaveBefore();
+    s.peek(null);
+    window.clearTimeout(captureTimer.current);
+    if (s.showingBefore) s.showBefore(null);
+    try {
+      await s.saveForSnapshot();
+      if (session.current !== s) return;
+      const r = await commands.snapshot("take", imgid, null);
+      setSnaps((all) => addSnapshot(all, imgid, { id: r.id!, snap: r.snap!, name, time: Date.now() }));
+    } catch (e) {
+      setStatus(t("app.snapshots.takeError", { error: e }));
+    } finally {
+      takingRef.current = false;
+      setTaking(null);
+      // an ordinary Before view that waited for the save
+      if (baModeRef.current !== "off" && !beforeMeta.current) captureBefore();
+    }
+  };
+  // one History step, kept as Discard history's is: the photo's history before and after
+  const restoreSnapshot = async (item: PhotoSnapshot) => {
+    const active = currentRef.current;
+    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    const imgid = session.current.imgid;
+    endSnapCompare();
+    leaveBefore();
+    const before = snapshot(session.current, t("app.snapshots.restoreStep"));
+    pastingRef.current = true;
+    setPasting({ label: t("app.snapshots.restoring"), done: 0, total: 0 });
+    let message = "", lost = false;
+    try {
+      await pauseForPaste();
+      const { token } = await commands.pasteBatch("begin", null, [imgid]);
+      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+      try {
+        const r = await commands.snapshot("restore", null, item.id);
+        await commands.pasteBatch("commit", token, null);
+        pasteSaved({ imgid, edited: !!r.edited, error: null });
+      } catch (e) {
+        const updates = await restorePaste(token, "abort").catch(() => []);
+        updates.forEach(pasteSaved);
+        await commands.pasteBatch("release", token, null).catch(() => {});
+        throw e;
+      }
+      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+      message = t("app.snapshots.restored");
+    } catch (e) {
+      lost = isGone(e);
+      message = t("app.snapshots.restoreError", { error: e });
+    } finally {
+      if (!session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenPhotoError");
+      pastingRef.current = false;
+      setPasting(null);
+      setHistoryRev(n => n + 1);
+      setStatus(message);
+      if (lost) snapshotGone(imgid, item.id);
+    }
+  };
+  const renameTaken = (item: PhotoSnapshot, name: string) => {
+    const imgid = currentRef.current?.imgid;
+    if (imgid) setSnaps((all) => renameSnapshot(all, imgid, item.id, name));
+  };
+  const deleteSnapshot = (item: PhotoSnapshot) => {
+    const imgid = currentRef.current?.imgid;
+    if (!imgid) return;
+    if (snapRef.current?.id === item.id) endSnapCompare();
+    setSnaps((all) => removeSnapshot(all, imgid, item.id));
+    void snapRender.current.then(() => commands.snapshot("delete", null, item.id))
+      .catch((e) => { if (!isGone(e)) setStatus(t("app.status.error", { error: e })); });
+  };
+  const photoSnapshots = current?.imgid ? snapshotsOf(snaps, current.imgid) : [];
+  const comparedId = compared && compared.imgid === current?.imgid ? compared.id : null;
+  const beforeName = photoSnapshots.find((x) => x.id === comparedId)?.name;
   // the key handler is installed once; it reaches the latest of this
   const setBaModeRef = useRef<(mode: BaMode) => void>(() => {});
   const cycleBaModeRef = useRef(() => {});
@@ -8817,7 +9038,7 @@ export default function App() {
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     if (entries.some(([id]) => id.startsWith("grain_"))) setGrainLast(true);
     else if (entries.some(([id]) => id.startsWith("vig_"))) {
       setGrainLast(false);
@@ -8863,7 +9084,7 @@ export default function App() {
       const s = session.current!;
       // the change is the edit, not the Before view
       leaveBefore();
-      setBaMode("off");
+      editLeavesBefore();
       const { step, dropped } = pushAside(undo.current, snapshot(s, label));
       discardPastes(dropped);
       // the baseline is left to the tool's first real change: a call that
@@ -8904,7 +9125,7 @@ export default function App() {
     sync: (s, ids) => {
       if (session.current !== s) return;
       leaveBefore();
-      setBaMode("off");
+      editLeavesBefore();
       baseStale.current = true;
       setAmount(null);
       if (ids?.some((id) => id.startsWith("grain_"))) setGrainLast(true);
@@ -8937,7 +9158,7 @@ export default function App() {
         const sel = profileSelection(v, true);
         const entries: [string, number][] = Object.entries(s.values.tm_mode === TM_AGX ? sel : { ...sel, tm_mode: TM_AGX });
         leaveBefore();
-        setBaMode("off");
+        editLeavesBefore();
         setAmount(null);
         record(["profile"], "Profile");
         baseStale.current = true;
@@ -8949,7 +9170,7 @@ export default function App() {
     }
     if (session.current?.values[c.id] === v) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     if (c.id.startsWith("grain_")) setGrainLast(true);
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
     if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
@@ -10077,6 +10298,11 @@ export default function App() {
       }
       if ((e.key === "y" || e.key === "Y") && !croppingRef.current) { run("before-after"); return; }
       if ((e.key === "c" || e.key === "C") && !croppingRef.current) { run("compare"); return; }
+      // a snapshot's menu takes its own Escape
+      if (e.key === "Escape" && snapRef.current && !(t instanceof HTMLElement && t.closest("[role=menu]"))) {
+        setBaModeRef.current("off");
+        return;
+      }
       if (e.key === "Escape" && compareRef.current !== null) { setCompareRef.current(null); return; }
       if ((straighteningRef.current || lineRef.current) && e.key === "Escape") { clearStraighten(); return; }
       if (guidingRef.current && e.key === "Escape") { setGuiding(false); return; }
@@ -11459,7 +11685,11 @@ export default function App() {
                         if (d) stepHistory(d < 0, Math.abs(d));
                       }}
                       onCompress={() => void compressHistory()} onTruncate={truncateHistory}
-                      onStartOver={() => void startOver()} />}
+                      onStartOver={() => void startOver()}
+                      snapshots={photoSnapshots} taking={!!current && taking === current.imgid} comparedId={comparedId}
+                      onTake={() => void takeSnapshot()}
+                      snapshotActions={{ onCompare: compareSnapshot, onRestore: (x) => void restoreSnapshot(x),
+                                         onRename: renameTaken, onDelete: deleteSnapshot }} />}
         </div>
       </aside>
       </div>
@@ -11814,7 +12044,7 @@ export default function App() {
               )}
               {baMode === "side" && <div className="side-gap" />}
               {baMode !== "overlay" && <>
-                <div className="split-label left">{t("app.beforeAfter.before")}</div>
+                <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>
                 <div className={`split-label ${baMode === "hsplit" ? "bottom" : baMode === "side" ? "pane-left" : "right"}`}>{t("app.beforeAfter.after")}</div>
               </>}
             </>
@@ -11849,7 +12079,7 @@ export default function App() {
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
                          grid={cropGrid} />
           )}
-          {(before || holding) && <div className="split-label left">{t("app.beforeAfter.before")}</div>}
+          {(before || holding) && <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
             <div className="proof-badge" data-proof-badge>
               {t("app.print.softProof")}: {printProfiles.find((p) => p.file === proof.profile)?.name ?? t("app.print.printerProfile")}

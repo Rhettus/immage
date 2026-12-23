@@ -314,6 +314,11 @@ Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a cre
 It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
 redo.
 
+## Snapshots case
+
+Run `--case snapshots` on its own with a RAW fixture. The runner adds a copy of it as a second photo. It takes a
+History snapshot, compares it while editing, renames, restores, undoes, switches photos and deletes it.
+
 ## Unfinished culls case
 
 Run `--case auto-cull-resume` on its own with a photo ffmpeg can read. It culls the fixture folder and a selection in

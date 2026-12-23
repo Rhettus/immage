@@ -78,6 +78,43 @@ Immage resets the edit only.
 ![The History card: four slider moves above the steps the photo opened with](images/history.png)
 <!-- screenshot: Library panel, History card open, several steps above the opening stack -->
 
+## Compare snapshots of an edit
+
+Try another look and compare it with an earlier stage of the same edit.
+
+1. Open your photo and edit it to a stage you want to remember.
+2. In the **History** card, select the camera button, **Take snapshot**. A row
+   appears under **Snapshots**, named after the current History step.
+3. Keep editing.
+4. Select the snapshot. The before/after view opens. The snapshot is on the
+   before side, labeled with its name. The after side is your current edit.
+5. Move a slider to see your edit change. The snapshot stays as it was.
+6. Press **Y** to change the layout. To stop comparing, select the snapshot
+   again or press **Esc**.
+
+To manage a snapshot, select the **⋯** button on its row, or right-click the
+row:
+
+- **Restore** brings the snapshot's edit back. It is one History step, so undo
+  returns the edit you had before.
+- **Rename** changes its name.
+- **Delete** removes it. Immage does not ask first.
+
+Snapshots last until Immage closes. They are not written to the XMP sidecar.
+Each photo can have 10. They stay with the photo when you open other photos,
+undo, **Compress history**, **Start over** or reset it. Removing, moving or
+renaming the photo discards them. So does a restart of the editing engine, and
+Immage tells you when that happens.
+
+A snapshot with a different crop or rotation does not line up with your current
+edit.
+
+### Snapshot or virtual copy
+
+Use a snapshot to compare or go back while you work. Use a
+[virtual copy](library.md#create-virtual-copies) to keep a version: it stays after you close Immage,
+has its own place in the Library, and can be exported.
+
 ## Reset all
 
 Choose **Reset all** at the top of Adjustments and confirm. This resets the

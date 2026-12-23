@@ -16,8 +16,10 @@ import { PanelAction, PanelHead } from "./PanelCard";
 import { controlById, panels } from "./manifest";
 import type { HistoryItem } from "./session";
 import { settings } from "./settings";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SnapshotList, type SnapshotActions } from "./SnapshotList";
+import { MAX_SNAPSHOTS, type PhotoSnapshot } from "./snapshots";
 
 const HIDE_OFF_KEY = "immage.history.hideOff";
 
@@ -74,7 +76,7 @@ export function stepName(keys: string[]): string {
 }
 
 export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, onStartOver, disabled, open, onToggle,
-                               actionOf, onChange }: {
+                               actionOf, onChange, snapshots, taking, comparedId, onTake, snapshotActions }: {
   base: HistoryItem[];      // the stack the photo opened with, oldest first
   actionOf: (h: HistoryItem) => "toggle" | "reset" | null;
   onChange: (h: HistoryItem, how: "toggle" | "delete" | "reset") => void;
@@ -87,6 +89,11 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
   disabled: boolean;
   open: boolean;
   onToggle: (alt: boolean) => void;
+  snapshots: readonly PhotoSnapshot[];   // the open photo's, newest first
+  taking: boolean;
+  comparedId: number | null;
+  onTake: () => void;
+  snapshotActions: SnapshotActions;
 }) {
   // switched-off modules out of the list; they keep their numbers, so the
   // gaps show where they were
@@ -109,6 +116,16 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
   return (
     <div className="panel history" data-tour="history">
       <PanelHead title={t("fields.history.title")} open={open} onToggle={onToggle}>
+        <PanelAction label={t("app.snapshots.take")}
+                     hint={snapshots.length >= MAX_SNAPSHOTS
+                       ? t("app.snapshots.full", { max: formatNumber(MAX_SNAPSHOTS) }) : t("app.snapshots.takeHint")}
+                     disabled={disabled || taking || snapshots.length >= MAX_SNAPSHOTS} onClick={onTake}>
+          <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+               strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+        </PanelAction>
         <PanelAction label={t("fields.history.startOverHint")} disabled={disabled} onClick={onStartOver}>
           <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
                strokeLinecap="round" strokeLinejoin="round">
@@ -137,6 +154,8 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
         )}
       </PanelHead>
       <Collapse open={open}>
+        <SnapshotList snapshots={snapshots} taking={taking} comparedId={comparedId} disabled={disabled}
+                      {...snapshotActions} />
         <ol className="history-list">
           {rows.map(({ name, note, off, n, num, item }) => {
             const action = item && !disabled ? actionOf(item) : null;

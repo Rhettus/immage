@@ -1808,6 +1808,11 @@ export class Session {
              pixels: new Uint8ClampedArray(buf, 8), ms: performance.now() - t0 };
   }
 
+  // whether the Before view's settings are wanted, or on their way out
+  get showingBefore() {
+    return !!this.before;
+  }
+
   // show the image as it was before any edit, or back as edited
   showBefore(keep: ((id: string) => boolean) | null) {
     this.before = keep;
@@ -3545,6 +3550,26 @@ export class Session {
     const r = await traced("save", () => commands.save());
     this.unsaved = false;
     this.onSaved?.(r.edited);
+  }
+
+  // a History snapshot copies the stored edit, so everything goes there first: a new photo's defaults too, which
+  // stay its unedited baseline (no endBaseline())
+  async saveForSnapshot() {
+    this.flushEdits();
+    await this.settled();
+    if (this.dead || this.viewing) throw Error("the photo is showing another view");
+    window.clearTimeout(this.saveTimer);
+    if (!this.unsaved && !this.baseline) return;
+    // cleared first: an edit made while this saves marks itself again
+    const was = this.unsaved;
+    this.unsaved = false;
+    try {
+      const r = await traced("save", () => commands.save());
+      this.onSaved?.(r.edited);
+    } catch (e) {
+      this.unsaved ||= was;
+      throw e;
+    }
   }
 
   async close(confirmSave = false) {

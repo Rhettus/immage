@@ -176,12 +176,24 @@ def history(id):
         + '</span></button></li>'
         for step in range(current_step, -1, -1)
     )
+    camera = outline('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>')
+    more = outline('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')
+    # SnapshotList.tsx: above the steps, newest first; the compared row is pressed
+    shots = ''.join(
+        f'<li class="{"compared" if on else ""}"><button type="button" class="snapshot-main" data-toggle aria-pressed="{str(on).lower()}">'
+        f'<span class="name">{name}</span><span class="time">{time}</span></button>'
+        f'<button type="button" class="snapshot-more" aria-haspopup="menu" aria-label="Actions for snapshot {name}" title="Restore, Rename, Delete">{more}</button></li>'
+        for name, time, on in (('Tone: Highlights', '14:12', False), ('Tone: Exposure', '14:05', True))
+    )
+    snapshots = ('<div class="snapshots">' + group_heading('Snapshots', id + '-snaps', True, 2)
+                 + f'<div id="{id}-snaps" class="collapse open"><div><ul class="snapshot-list">{shots}</ul></div></div></div>')
     return (
         '<div class="panel history" data-history>'
         + panel_head('History', id, True,
-            panel_action('Start over', reset, 'data-history-action="reset"')
+            panel_action('Take snapshot', camera)
+            + panel_action('Start over', reset, 'data-history-action="reset"')
             + panel_action('Compress history', compress, 'data-history-action="compress"')) +
-        f'<div id="{id}" class="collapse open"><div><ol class="history-list" aria-label="History">{rows}</ol></div></div>'
+        f'<div id="{id}" class="collapse open"><div>{snapshots}<ol class="history-list" aria-label="History">{rows}</ol></div></div>'
         '</div>'
     )
 
@@ -1661,7 +1673,7 @@ AUDIT_ORGANISMS = [
         +'<h4>By set</h4><div class="cull-card-grid"><button class="cull-set-card" type="button"><div class="photo-fake dusk"></div><span>Set 7 · 1 keep · 3 rejects</span></button><button class="cull-set-card active" type="button"><div class="photo-fake dusk"></div><span>Set 8 · 2 keeps · 4 rejects</span></button></div><div class="cull-inline-drawer"><div class="cull-inline-head"><strong>Set 8</strong><span>Quality · Time</span><button type="button">Show rejects</button><button type="button">Compare</button><button type="button">Reviewed, next</button></div>'+grid()+'</div>'
         +'<details class="cull-compare-demo"><summary>Culling Preview <kbd>F</kbd></summary><div class="lbc-header"><div class="lbc-header-info"><span>Set 8 · 2/4</span><bdi class="lbc-header-name">IMG_1281.RAW</bdi></div><div class="culling-actions"><div class="lbc-splits"><span class="lbc-splits-label">Splits</span><input type="range" min="1" max="6" step="1" value="2" aria-label="Splits" aria-valuetext="2 photos (Compare)" /><span class="lbc-splits-count" aria-hidden="true">2</span></div><button class="tool" type="button" aria-pressed="false" aria-label="Auto advance" title="Auto advance">'+outline('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>')+'</button><button class="tool" type="button" aria-label="Show why Auto Cull decided this" title="Show why Auto Cull decided this">'+outline('<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 .7-2 1.3-2 3m0 3h.01"/>')+'</button><button class="tool" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen">'+outline('<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>')+'</button></div></div><div class="lbc-panes"><figure class="lbc-pane"><div class="lbc-pane-head"><select class="lbc-name culling-stack-file" aria-label="Stack file for IMG_1280.RAW"><option>IMG_1280.RAW</option><option>IMG_1280.JPG</option><option>IMG_1280_raw-denoise.dng</option></select><span class="lbc-meta">Crispness 85</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="false">Reject</button><button class="btn best" type="button" aria-pressed="true">Make best</button></div></figure><figure class="lbc-pane active" aria-current="true"><div class="lbc-pane-head"><bdi class="lbc-name">IMG_1281.RAW</bdi><span class="lbc-meta">Crispness 59</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="true">Reject</button><button class="btn best" type="button" aria-pressed="false">Make best</button></div></figure></div><div class="lbc-actions"><div class="lbc-nav"><button class="culling-set-button" type="button">← Previous</button></div><input type="range" aria-label="Zoom" /><div class="lbc-review">'+cull_strip(27, 21, 8)+'<button class="culling-set-button" type="button">Reviewed →</button></div></div></details>',True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
-    ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. The installed app capture shows no timestamps, snapshots, or section dividers.',history('history-demo')),
+    ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. Snapshots sit above the steps in a folding group: a click compares one with the edit, its ⋯ menu restores, renames or deletes it, and the header camera takes one (from production code).',history('history-demo')),
     ('c-face-card','Face mask card','Opens from Face in the mask picker. Choose the parts, then the faces, then create the mask. One face in the photo leaves out the choice of faces (from production code).',face_card()),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
     ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),

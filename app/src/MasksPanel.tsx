@@ -826,10 +826,10 @@ function MaskName({ name, editing, onEditing, onRename }: {
   return <NameEdit shown={shown} onDone={(to) => { onEditing(false); if (to && to !== shown) onRename(to); }} />;
 }
 
-export function NameEdit({ shown, onDone }: { shown: string; onDone: (to: string | null) => void }) {
+export function NameEdit({ shown, label, onDone }: { shown: string; label?: string; onDone: (to: string | null) => void }) {
   const [draft, setDraft] = useState(shown);
   return (
-    <input className="name-edit" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
+    <input className="name-edit" autoFocus value={draft} aria-label={label} onChange={(e) => setDraft(e.target.value)}
            onClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()}
            onBlur={() => onDone(draft.trim())}
            onKeyDown={(e) => {

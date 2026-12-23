@@ -756,6 +756,17 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .history-list .history-note { margin-inline-start: 16px; color: var(--text-2); }
 .history-list .num { flex: none; min-width: 18px; color: var(--text-3); text-align: end; font-variant-numeric: tabular-nums; }
 .history-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snapshots { padding: 0 8px 6px; }
+.snapshot-list { list-style: none; margin: 0; padding: 0; }
+.snapshot-list li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.snapshot-list li:hover { background: var(--hover); }
+.snapshot-list li.compared { background: var(--inset); }
+.snapshot-list button { border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.snapshot-list .snapshot-main { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; padding: 4px 8px; text-align: start; }
+.snapshot-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snapshot-list .time { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.snapshot-list .snapshot-more { display: flex; flex: none; width: 24px; height: 22px; padding: 0; align-items: center; justify-content: center; color: var(--text-2); }
+.snapshot-list .snapshot-more .icon { width: 14px; height: 14px; }
 .meta-example { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; }
 .meta-example dt { color: var(--text-2); }
 .meta-example dd { margin: 0; }

@@ -570,6 +570,9 @@ try {
     const { prepareLutFixture } = await import('./support/lut-fixture.mjs');
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
+  // a second photo, whose History card has no snapshots of the first's
+  if (selectedCases.includes('snapshots'))
+    await copyFile(copiedFixture, join(fixtures, `snapshots-second${extname(copiedFixture)}`));
   if (selectedCases.includes('jpeg-preset')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('jpeg-preset requires a JPEG fixture');
     for (const name of ['preset-jpeg-1.jpg', 'preset-jpeg-2.jpg']) await copyFile(copiedFixture, join(fixtures, name));

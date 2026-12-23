@@ -31,7 +31,7 @@ For sidecar compatibility and the tool-to-module mapping, see
 | **Auto advance & pair format** | ✅ | ❌ | Advance after rating/flagging; choose RAW or JPEG first for pairs. |
 | **Pipeline & module order** | ✅ | ✅ | Shown by default in darktable; available in **Advanced mode** in Immage. |
 | **Raster masks** | ✅ | ✅ | Immage imports PNG/PFM raster masks in **Advanced mode**, preserves and displays darktable raster masks, and excludes them from presets/sync. |
-| **Snapshots** | ❌ | ✅ | Save and compare named snapshots of an edit. |
+| **Snapshots** | ✅ | ✅ | Compare the edit with named snapshots and restore one, until the app closes. Immage lists only the open photo’s snapshots, up to 10. darktable can also use one on another photo. |
 | **Lua scripting** | ❌ | ✅ | User scripts, custom workflows, and community plugins. |
 | **Map & slideshow views** | ❌ | ✅ | Built-in map and slideshow views. |
 | **Broad export targets** | ❌ | ✅ | Includes PFM and community export targets. |

@@ -2131,6 +2131,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   background: rgba(0, 0, 0, 0.6); color: var(--accent, #fff); font-size: var(--fs-small); font-weight: 600;
 }
 .split-label.left { left: 12px; }
+/* a compared snapshot's name, which may be long */
+.split-label.named { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split-label.right { right: 12px; }
 .split-label.bottom { top: auto; bottom: 12px; left: 12px; }
 .split-label.pane-left { left: calc(50% + 13px); }
@@ -2753,6 +2755,25 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
    the Library column scrolls them: a list scrolling inside the scrolling
    column was painted by WebKitGTK with its rows piled on one line below the
    card (#41) */
+/* the History panel's snapshots, above its steps (SnapshotList.tsx) */
+.snapshots { padding: 0 8px 6px; }
+.snapshot-list { list-style: none; margin: 0; padding: 0; }
+.snapshot-list li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.snapshot-list li:hover { background: var(--hover); }
+.snapshot-list li.compared { background: var(--inset); }
+.snapshot-list .snapshot-main {
+  display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; padding: 4px 8px;
+  background: none; border: 0; color: var(--text); font: inherit; text-align: start;
+}
+.snapshot-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snapshot-list .time { flex: none; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.snapshot-list li.pending { padding: 4px 8px; color: var(--text-2); }
+.snapshot-list .name-edit { margin-inline: 2px; }
+.snapshot-list .snapshot-more {
+  display: flex; flex: none; width: 24px; height: 22px; padding: 0; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: 5px; color: var(--text-2);
+}
+.snapshot-list .snapshot-more:hover:not(:disabled) { color: var(--text); background: var(--inset); }
 .history-list { list-style: none; margin: 0; padding: 0 8px 10px; }
 .history-list button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: none; border-radius: 8px;
