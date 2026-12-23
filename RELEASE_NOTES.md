@@ -73,6 +73,8 @@ Improvements
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads
   again.
+- **Find fits more filters:** The rows in Find sit closer together, so you
+  scroll less.
 
 Bug fixes
 
