@@ -72,7 +72,7 @@ This is the compact routing index loaded into every agent session. Read [archite
 - `main.c`: `main()`, `_commands[]` table (`_cmd_<name>` handlers & flags), `_handle`, `_read_requests`, replies, yield, crash handler, memory pressure.
 - `engine.h`: shared types, prototypes, lock order (documented & debug-checked).
 - Prefixed area files:
-  - `session.c` (`session_`): open/close, 4 pipes (main, preview, drag, base), set/get, render, save, pipe order (`order_info`, `order`), `session_rawoverexposed`, `_held_for_mode`.
+  - `session.c` (`session_`): open/close, 4 pipes (main, preview, drag, base), set/get, render, save, pipe order (`order_info`, `order`), paste undo and History snapshots (`session_snapshot`), `session_rawoverexposed`, `_held_for_mode`.
   - `library.c` (`library_`): folders, import, thumbnails, metadata, sidecars, `data_backup`, generated-derivative import and checked history/mask inheritance.
   - `export.c` (`export_`): export, frames, positives (`_positive_import`), HDR/Pano glue, and the uncounted LaMa idle-sentinel watcher.
   - `masks.c` (`masks_`): masks, spots, ranges, zones, sampling, module pickers and auto helpers, Upright (`masks_upright`).

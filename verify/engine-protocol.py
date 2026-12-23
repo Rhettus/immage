@@ -62,7 +62,7 @@ hdr_merge history history_discard hsl_custom import instance instances keywords 
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars softproof spektra_fetch
+remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
 spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
@@ -159,6 +159,10 @@ def anywhere(img):
         R('style_forget', label='style_forget none'),
         R('style_forget', name='immage-no-such-look', label='style_forget unknown'),
         R('history_discard', label='history_discard none'),
+        R('snapshot', label='snapshot none'),
+        R('snapshot', action='take', imgid=0, label='snapshot take not open'),
+        R('snapshot', action='restore', id=999, label='snapshot restore unknown'),
+        R('snapshot', action='delete', id=999, label='snapshot delete unknown'),
         R('paste_batch', label='paste_batch none'),
         R('paste_batch', action='begin', token=1, label='paste_batch begin empty'),
         R('paste_batch', action='begin', token=1, imgids=[0], label='paste_batch begin missing'),
@@ -1665,6 +1669,23 @@ class Run:
         self.run_one('3 open', R('history_discard', imgid=1, label='history_discard order'))
         self.run_one('3 open', R('open', path=str(photo), label='open after order'))
 
+    def snapshot_cases(self):
+        """A snapshot's whole life, on a photo of its own as a restore leaves
+        it with a history. Ids count from 1 in each engine run."""
+        def ask(label, req):
+            reply = self.run_one('14 Snapshots', req)[0]
+            assert reply['ok'], (label, reply)
+            return reply
+
+        photo = Path(self.tmp) / 'snapshot.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('open', R('open', path=str(photo)))['imgid']
+        for label, req in (('take', R('snapshot', action='take', imgid=imgid, label='snapshot take')),
+                           ('list', R('snapshot', action='list', imgid=imgid, label='snapshot list')),
+                           ('restore', R('snapshot', action='restore', id=1, label='snapshot restore')),
+                           ('delete', R('snapshot', action='delete', id=1, label='snapshot delete'))):
+            ask(label, req)
+
     def go(self, photos):
         a, b = photos
         self.out.mkdir()
@@ -1819,6 +1840,7 @@ class Run:
         self.lab_pick_and_contrast_cases()
         self.rasterfile_cases()
         self.liquify_cases()
+        self.snapshot_cases()
         self.state('5 dated', [R('quit')])
 
 

@@ -33,6 +33,9 @@ The report goes to `verify/results/<date>_<sha>/report.md`, with every
 measurement in `report.json`. Both, and `verify/references/`, are your
 machine's own and stay out of git.
 
+`python3 -I verify/snapshots.py [photo]` checks the engine's History snapshots
+on a copy of a RAW photo (default `~/Pictures/2EM10375.ORF`).
+
 The headless persistent database lock check uses temporary state and the actual
 engine executable from a selected build:
 

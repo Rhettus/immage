@@ -541,7 +541,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 |---|---|
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
 | [frame_output.rs](../../src-tauri/src/frame_output.rs) | Where the engine writes pixel output (`frame.rgba`, `preview.rgba`, `range.bin`, `denoise-preview.f32`, thumbnails), kept apart from the runtime folder's persistent data. `FrameOutput::new` makes the store (`AppState._frame_output`), `path(name)` names an output for the engine, `read` / `append` read it back, `remove` drops it. Linux: a private 0700 folder in `/dev/shm` (`immage-engine-XXXXXX`, an `owner.lock` held while the app runs, and `sweep` removing folders no running app holds after a 60 s grace), falling back to the runtime folder. macOS and Windows: named shared-memory objects (`shm:` paths, `shm_open` on macOS), read through `shared_read`. Callers: session_cmds.rs, export_cmds.rs, edit_cmds.rs, ai_cmds.rs, library_cmds.rs, cull_cmds.rs. |
-| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
+| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
 | [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches, `meta` and `meta_set`, keywords, `capture_times`, trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
@@ -2170,6 +2170,21 @@ are returned per image; failed recovery keeps the token so Undo can retry.
 Stale undo/redo is checked for the whole target list before any restore. Snapshot
 versions are excluded from library listings and released with their UI entries
 or at engine shutdown. These tokens do not survive an engine restart.
+
+History snapshots use the same hidden rows through the `snapshot` command
+(`session_snapshot`, session.c; Rust `snapshot`): `take`, `restore`, `delete`,
+`list`. `take` needs the photo open, saves it as `begin` does, and keeps its
+history hash; at most 10 per photo, ids never reused in a run. The hidden row
+(`snap`) renders through `thumb` with no `path`, so nothing is cached under the
+photo's key; `take` gives that row a hash of its own, or darktable would show an
+unedited snapshot as the camera's embedded preview. `restore` closes the photo
+and copies the edit back with the code paste undo uses (`_paste_put_edit`); the
+page wraps it in a `paste_batch` for Undo. Nothing goes in the sidecar.
+Snapshots go when deleted, when their photo is removed or forgotten (move,
+rename, trash), and at quit or an engine restart. A row with a pixel mask has
+its own `.dtdata` beside the photo, which `sidecars` leaves out; a folder move
+carries it along, and a killed engine leaves it behind. Check:
+`verify/snapshots.py`.
 
 The History card's start over (`startOver` in App.tsx) uses the same tokens
 on the open photo alone: `pauseForPaste`, `begin-metadata`, then the engine's

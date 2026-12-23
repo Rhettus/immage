@@ -815,6 +815,11 @@ static gboolean _cmd_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_snapshot(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return session_snapshot(req, b, err);
+}
+
 static gboolean _cmd_history_discard(JsonObject *req, JsonBuilder *b, char **err)
 {
   return session_history_discard(req, b, err);
@@ -2237,6 +2242,7 @@ static const eng_cmd_t _commands[] =
   { "style_forget", _cmd_style_forget, 0 },
   { "paste_batch", _cmd_paste_batch, 0 },
   { "history_discard", _cmd_history_discard, 0 },
+  { "snapshot", _cmd_snapshot, 0 },
   { "set", _cmd_set, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "color_profiles", _cmd_color_profiles, _CMD_NEEDS_OPEN },
   { "wb_presets", _cmd_wb_presets, _CMD_NEEDS_OPEN },
@@ -2846,6 +2852,7 @@ int main(int argc, char **argv)
   session_close_session();
   library_prefetch_wait();
   if(session_paste_batches) g_hash_table_destroy(session_paste_batches);
+  session_snapshots_clear();
   // Detached metadata workers are opt-in and may still be inside Exiv2 or a
   // filesystem read. Avoid tearing down darktable globals they could touch;
   // the default serial import path has no pending metadata workers.

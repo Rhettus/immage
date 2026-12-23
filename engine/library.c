@@ -1416,6 +1416,7 @@ gboolean library_remove_copy(const dt_imgid_t imgid, JsonBuilder *b, char **err)
     return FALSE;
   }
   if(_s.open && _s.imgid == imgid) session_close_session();
+  session_snapshots_forget(imgid);
   json_builder_set_member_name(b, "files");
   json_builder_begin_array(b);
   _version_sidecars(imgid, b);
@@ -1441,6 +1442,7 @@ gboolean library_forget(const dt_imgid_t imgid, char **err)
   {
     const dt_imgid_t id = GPOINTER_TO_INT(l->data);
     if(_s.open && _s.imgid == id) session_close_session();
+    session_snapshots_forget(id);
     dt_image_remove(id);
   }
   g_list_free(ids);
@@ -1488,7 +1490,9 @@ gboolean library_forget_folder(const char *path, char **err)
   {
     const dt_imgid_t id = g_array_index(ids, dt_imgid_t, i);
     if(_s.open && _s.imgid == id) session_close_session();
-    dt_image_remove(id);
+    session_snapshots_forget(id);
+    // the folder's hidden rows are listed too, and a snapshot's went with its photo
+    if(dt_image_exists(id)) dt_image_remove(id);
   }
   g_array_free(ids, TRUE);
   if(sqlite3_prepare_v2(db, "DELETE FROM main.film_rolls WHERE (" FOLDER_MATCH ") AND "
@@ -1793,7 +1797,8 @@ gboolean library_sidecars(const dt_imgid_t imgid, JsonBuilder *b, char **err)
   json_builder_set_member_name(b, "files");
   json_builder_begin_array(b);
   GList *files = g_list_concat(_find_xmp_sidecars(path), dt_dtdata_find_all(path));
-  for(GList *l = files; l; l = g_list_next(l)) json_builder_add_string_value(b, l->data);
+  for(GList *l = files; l; l = g_list_next(l))
+    if(!session_snapshot_data(l->data)) json_builder_add_string_value(b, l->data);
   g_list_free_full(files, g_free);
   json_builder_end_array(b);
   return TRUE;

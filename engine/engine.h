@@ -558,6 +558,10 @@ gboolean session_save_ex(char **err, const gboolean force_sidecar);
 extern GHashTable *session_paste_batches;
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err);
 gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err);
+gboolean session_snapshot(JsonObject *req, JsonBuilder *b, char **err);
+void session_snapshots_forget(const dt_imgid_t imgid);
+void session_snapshots_clear(void);
+gboolean session_snapshot_data(const char *path);
 void session_save_pending(void);
 gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
                                 const gboolean has_mode, const gint64 mode,

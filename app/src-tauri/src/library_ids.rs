@@ -146,6 +146,12 @@ impl LibraryIds {
                 Ok(id)
             });
         }
+        // a restore names only the snapshot: the photo is in the reply
+        if command == "snapshot" && req["action"] == "restore" {
+            if let Some(photo) = reply["imgid"].as_i64().and_then(|id| self.lookup(id)) {
+                affected.push((photo, false));
+            }
+        }
         if command == "forget" {
             for (photo, _) in &affected {
                 let removed: Vec<_> = self

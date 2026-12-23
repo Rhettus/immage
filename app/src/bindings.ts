@@ -195,6 +195,7 @@ export const commands = {
 	preview: (size: number, edits: ModuleEdit[], withLook: boolean, look: string | null) => __TAURI_INVOKE<ArrayBuffer>("preview", { size, edits, withLook, look }),
 	pasteBatch: (action: string, token: number | null, imgids: number[] | null) => __TAURI_INVOKE<PasteBatchReply>("paste_batch", { action, token, imgids }),
 	historyDiscard: (imgid: number, token: number | null, options: ResetOptions | null) => __TAURI_INVOKE<DiscardReply>("history_discard", { imgid, token, options }),
+	snapshot: (action: string, imgid: number | null, id: number | null) => __TAURI_INVOKE<SnapshotReply>("snapshot", { action, imgid, id }),
 	openFolder: (path: string, recursive: boolean | null, skip: string[] | null, token: number) => __TAURI_INVOKE<FolderReply>("open_folder", { path, recursive, skip, token }),
 	registerCapture: (path: string, checkOrf: boolean | null) => __TAURI_INVOKE<FolderReply>("register_capture", { path, checkOrf }),
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
@@ -3154,6 +3155,19 @@ export type SlowCall = {
 	name: string,
 	ms: number,
 	failed: boolean,
+};
+
+export type SnapshotEntry = {
+	id: number,
+	snap: number,
+};
+
+export type SnapshotReply = {
+	id?: number | null,
+	snap?: number | null,
+	imgid?: number | null,
+	edited?: boolean | null,
+	snapshots?: SnapshotEntry[] | null,
 };
 
 export type Source = {

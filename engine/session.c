@@ -3759,6 +3759,42 @@ static gboolean _paste_metadata_matches(const paste_image_t *image)
   return before || after;
 }
 
+// gives `imgid` the edit of the hidden row `snap`, its history hash and
+// darktable's tag for an edited photo. `cleared` leaves the photo with no
+// history at all instead of an empty hash row, as a reset did. FALSE when the
+// copy failed, leaving hash and tag alone
+static gboolean _paste_put_edit(const dt_imgid_t snap, const dt_imgid_t imgid,
+                                const dt_history_hash_values_t *hash, const gboolean cleared)
+{
+  if(!dt_history_copy_and_paste_on_image(snap, imgid, FALSE, NULL, TRUE, TRUE, FALSE)
+     || !dt_dtdata_merge(snap, imgid))
+    return FALSE;
+  if(cleared)
+    // as the reset left it: a hash row of no history would make the photo
+    // read as edited once it is opened again
+    dt_history_delete_on_image_ext(imgid, FALSE, TRUE);
+  else
+  {
+    // dt_history_hash_write consumes its buffers despite its const argument.
+    dt_history_hash_values_t owned = *hash;
+    owned.basic = hash->basic_len ? g_malloc(hash->basic_len) : NULL;
+    owned.auto_apply = hash->auto_apply_len ? g_malloc(hash->auto_apply_len) : NULL;
+    owned.current = hash->current_len ? g_malloc(hash->current_len) : NULL;
+    if(hash->basic_len) memcpy(owned.basic, hash->basic, hash->basic_len);
+    if(hash->auto_apply_len) memcpy(owned.auto_apply, hash->auto_apply, hash->auto_apply_len);
+    if(hash->current_len) memcpy(owned.current, hash->current, hash->current_len);
+    dt_history_hash_write(imgid, &owned);
+  }
+  if(dt_image_altered(imgid))
+  {
+    guint tag = 0;
+    dt_tag_new("darktable|changed", &tag);
+    dt_tag_attach(tag, imgid, FALSE, FALSE);
+  }
+  else dt_tag_detach_by_string("darktable|changed", imgid, FALSE, FALSE);
+  return TRUE;
+}
+
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *action = json_object_get_string_member_with_default(req, "action", "");
@@ -3901,35 +3937,8 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     const dt_history_hash_values_t *hash = back ? &i->before_hash : &i->after_hash;
     _hold_open(i->imgid);
     const gboolean copied = batch->metadata_only
-      || (dt_history_copy_and_paste_on_image(snap, i->imgid, FALSE, NULL, TRUE, TRUE, FALSE)
-          && dt_dtdata_merge(snap, i->imgid));
-    if(copied && !back && i->reset && !hash->current_len)
-      // as the reset left it: a hash row of no history would make the photo
-      // read as edited once it is opened again
-      dt_history_delete_on_image_ext(i->imgid, FALSE, TRUE);
-    else if(copied && !batch->metadata_only)
-    {
-      // dt_history_hash_write consumes its buffers despite its const argument.
-      dt_history_hash_values_t owned = *hash;
-      owned.basic = hash->basic_len ? g_malloc(hash->basic_len) : NULL;
-      owned.auto_apply = hash->auto_apply_len ? g_malloc(hash->auto_apply_len) : NULL;
-      owned.current = hash->current_len ? g_malloc(hash->current_len) : NULL;
-      if(hash->basic_len) memcpy(owned.basic, hash->basic, hash->basic_len);
-      if(hash->auto_apply_len) memcpy(owned.auto_apply, hash->auto_apply, hash->auto_apply_len);
-      if(hash->current_len) memcpy(owned.current, hash->current, hash->current_len);
-      dt_history_hash_write(i->imgid, &owned);
-    }
+      || _paste_put_edit(snap, i->imgid, hash, !back && i->reset && !hash->current_len);
     const gboolean edited = dt_image_altered(i->imgid);
-    if(copied && !batch->metadata_only)
-    {
-      if(edited)
-      {
-        guint tag = 0;
-        dt_tag_new("darktable|changed", &tag);
-        dt_tag_attach(tag, i->imgid, FALSE, FALSE);
-      }
-      else dt_tag_detach_by_string("darktable|changed", i->imgid, FALSE, FALSE);
-    }
     // a redone reset leaves no more behind than the reset did
     const gboolean again = copied && !batch->metadata_only && !back && !edited;
     gboolean reset_failed = FALSE;
@@ -4038,6 +4047,148 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
     engine_add_bool(b, "sidecar_kept", g_file_test(xmp, G_FILE_TEST_EXISTS));
   }
   return TRUE;
+}
+
+// the History panel's snapshots: hidden rows like paste undo's, kept until
+// deleted, their photo leaves the library or the engine quits. the client
+// holds their names; nothing of them is written to the sidecar. main loop only
+#define _SNAPSHOTS_PER_PHOTO 10
+typedef struct snapshot_t
+{
+  guint id;
+  dt_imgid_t imgid, snap;
+  dt_history_hash_values_t hash;
+} snapshot_t;
+static GPtrArray *_snapshots = NULL;
+static guint _snapshot_serial = 0;
+
+static void _snapshot_free(gpointer data)
+{
+  snapshot_t *s = data;
+  library_snapshot_remove(s->snap);
+  dt_history_hash_free(&s->hash);
+  g_free(s);
+}
+
+void session_snapshots_forget(const dt_imgid_t imgid)
+{
+  for(guint k = _snapshots ? _snapshots->len : 0; k > 0; k--)
+    if(((snapshot_t *)g_ptr_array_index(_snapshots, k - 1))->imgid == imgid)
+      g_ptr_array_remove_index(_snapshots, k - 1);
+}
+
+void session_snapshots_clear(void)
+{
+  g_clear_pointer(&_snapshots, g_ptr_array_unref);
+}
+
+// whether `path` is a snapshot's raster data, which is named like a
+// version's but must not travel with the photo's sidecars
+gboolean session_snapshot_data(const char *path)
+{
+  for(guint k = 0; _snapshots && k < _snapshots->len; k++)
+  {
+    const snapshot_t *s = g_ptr_array_index(_snapshots, k);
+    char data[PATH_MAX] = { 0 };
+    dt_dtdata_path(s->snap, data, sizeof(data));
+    if(!g_strcmp0(path, data)) return TRUE;
+  }
+  return FALSE;
+}
+
+static gboolean _snapshot_take(const dt_imgid_t imgid, JsonBuilder *b, char **err)
+{
+  if(!_s.open || _s.imgid != imgid) { *err = g_strdup("the photo is not open"); return FALSE; }
+  guint n = 0;
+  for(guint k = 0; k < _snapshots->len; k++)
+    n += ((snapshot_t *)g_ptr_array_index(_snapshots, k))->imgid == imgid;
+  if(n >= _SNAPSHOTS_PER_PHOTO)
+  {
+    *err = g_strdup_printf("a photo keeps at most %d snapshots", _SNAPSHOTS_PER_PHOTO);
+    return FALSE;
+  }
+  if(_s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
+  const dt_imgid_t snap = _paste_snapshot(imgid);
+  if(!dt_is_valid_imgid(snap)) { *err = g_strdup("could not take the snapshot"); return FALSE; }
+  snapshot_t *s = g_new0(snapshot_t, 1);
+  s->id = ++_snapshot_serial;
+  s->imgid = imgid;
+  s->snap = snap;
+  dt_history_hash_read(imgid, &s->hash);
+  // darktable thumbnails an unedited photo with its embedded camera preview,
+  // but a snapshot is compared with the editor's render. a current hash that
+  // matches no other makes the hidden row read as edited, so it is rendered.
+  // the photo keeps its own hash, which a restore puts back
+  dt_history_hash_values_t marked = { .current = (guint8 *)g_strdup("snapshot"), .current_len = 8 };
+  dt_history_hash_write(snap, &marked);
+  g_ptr_array_add(_snapshots, s);
+  engine_add_int(b, "id", s->id);
+  engine_add_int(b, "snap", snap);
+  return TRUE;
+}
+
+static gboolean _snapshot_restore(const snapshot_t *s, JsonBuilder *b, char **err)
+{
+  const dt_imgid_t imgid = s->imgid;
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  if(!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+  { *err = g_strdup_printf("photo %d is missing", imgid); return FALSE; }
+  if(_s.open && _s.imgid == imgid)
+  {
+    if(_s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
+    session_close_session();
+  }
+  _hold_open(imgid);
+  if(!_paste_put_edit(s->snap, imgid, &s->hash, !s->hash.current_len))
+  { *err = g_strdup("could not restore history"); return FALSE; }
+  const gboolean failed = library_write_sidecar(imgid);
+  dt_mipmap_cache_remove(imgid);
+  if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
+  engine_add_int(b, "imgid", imgid);
+  engine_add_bool(b, "edited", dt_image_altered(imgid));
+  return TRUE;
+}
+
+gboolean session_snapshot(JsonObject *req, JsonBuilder *b, char **err)
+{
+  const char *action = json_object_get_string_member_with_default(req, "action", "");
+  const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+  if(!_snapshots) _snapshots = g_ptr_array_new_with_free_func(_snapshot_free);
+  if(!g_strcmp0(action, "list"))
+  {
+    json_builder_set_member_name(b, "snapshots");
+    json_builder_begin_array(b);
+    for(guint k = 0; k < _snapshots->len; k++)
+    {
+      const snapshot_t *s = g_ptr_array_index(_snapshots, k);
+      if(s->imgid != imgid) continue;
+      json_builder_begin_object(b);
+      engine_add_int(b, "id", s->id);
+      engine_add_int(b, "snap", s->snap);
+      json_builder_end_object(b);
+    }
+    json_builder_end_array(b);
+    return TRUE;
+  }
+  const gboolean take = !g_strcmp0(action, "take");
+  const gboolean restore = !g_strcmp0(action, "restore");
+  if(!take && !restore && g_strcmp0(action, "delete")) { *err = g_strdup("unknown snapshot action"); return FALSE; }
+  // taking and restoring copy raster data beside the photo, as paste undo does
+  if((take || restore) && !_paste_undoable()) { *err = g_strdup("snapshots are off in this engine"); return FALSE; }
+  if(take) return _snapshot_take(imgid, b, err);
+  const guint id = json_object_get_int_member_with_default(req, "id", 0);
+  for(guint k = 0; k < _snapshots->len; k++)
+  {
+    const snapshot_t *s = g_ptr_array_index(_snapshots, k);
+    if(s->id != id) continue;
+    if(restore) return _snapshot_restore(s, b, err);
+    g_ptr_array_remove_index(_snapshots, k);
+    return TRUE;
+  }
+  *err = g_strdup("the snapshot is no longer available");
+  return FALSE;
 }
 
 // on the way out, the edits the client's own save has not reached yet

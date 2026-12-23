@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, DiscardReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, ResetOptions, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, DiscardReply, SnapshotReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, ResetOptions, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -824,6 +824,23 @@ pub(crate) async fn paste_batch(state: State<'_, AppState>, action: String, toke
             crate::library_cmds::refresh_search_metadata(&state, update.imgid).await;
         }
         crate::mirror_notes::fields(&state, state.tagged.known_photo(update.imgid), patch);
+    }
+    Ok(reply)
+}
+
+// the History panel's snapshots, which last until the app closes: `take` and
+// `list` of a photo, `restore` and `delete` of an `id`. a restore leaves the
+// photo closed; the caller wraps it in a paste_batch so it can be undone
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn snapshot(state: State<'_, AppState>, action: String, imgid: Option<i64>, id: Option<u64>) -> Result<SnapshotReply, String> {
+    let reply = state.request("snapshot", json!({ "cmd": "snapshot", "action": action,
+        "imgid": imgid.unwrap_or(0), "id": id.unwrap_or(0) }))?;
+    let reply: SnapshotReply = serde_json::from_value(reply).map_err(|e| format!("snapshot: unexpected reply: {e}"))?;
+    if let (Some(imgid), Some(edited)) = (reply.imgid, reply.edited) {
+        let mut patch = crate::mirror_notes::meta_fields(&serde_json::Map::new());
+        patch.edited = Some(edited);
+        crate::mirror_notes::fields(&state, state.tagged.known_photo(imgid), patch);
     }
     Ok(reply)
 }

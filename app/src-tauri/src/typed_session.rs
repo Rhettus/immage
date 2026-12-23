@@ -341,6 +341,29 @@ pub struct PasteBatchReply {
     pub updates: Option<Vec<PasteUpdate>>,
 }
 
+// `snapshot`'s reply: `id` and `snap` after `take`, the photo restored after
+// `restore`, the photo's snapshots after `list`, nothing after `delete`
+#[derive(Serialize, Deserialize, Type)]
+pub struct SnapshotReply {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    // the hidden photo that holds the snapshot's edit, to render it from
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imgid: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshots: Option<Vec<SnapshotEntry>>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct SnapshotEntry {
+    pub id: u64,
+    pub snap: i64,
+}
+
 // the engine's reply to `render`, which goes into the frame's header. every
 // field has a default: a missing one has always read as zero there
 #[derive(Deserialize, Default)]

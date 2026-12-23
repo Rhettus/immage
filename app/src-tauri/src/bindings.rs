@@ -128,6 +128,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::preview,
         crate::session_cmds::paste_batch,
         crate::session_cmds::history_discard,
+        crate::session_cmds::snapshot,
         // the library
         crate::library_cmds::open_folder,
         crate::library_cmds::register_capture,
@@ -601,6 +602,7 @@ mod tests {
         ("save", reads::<SaveReply>),
         ("paste_batch", reads::<PasteBatchReply>),
         ("history_discard", reads::<DiscardReply>),
+        ("snapshot", reads::<SnapshotReply>),
         ("render", reads::<RenderReply>),
         ("preview", reads::<PreviewReply>),
         ("import", reads::<FolderReply>),
