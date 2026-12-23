@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { click, openTool, reveal } from '../support/controls.mjs';
-import { Blocked, choose, expandSections, panel } from '../support/scenario.mjs';
+import { Blocked, choose, expandSections, panel, textButton } from '../support/scenario.mjs';
 import { waitSetting } from '../support/settings.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -109,6 +109,30 @@ export async function agxOwnPresets(t) {
     assert.equal(await selected(t), `${NAME} (deleted)`, 'the photo still names the deleted preset');
     assert.equal((await settledPhoto(t)).hash, look.hash, 'deleting the preset keeps the photo\'s look');
     await t.evidence('agx-own-preset-deleted');
+    // 6. an AgX look no profile names is copied whole: pasted over AgX
+    // Default it comes back, where it used to paste as AgX Default
+    await setMode(t, 'Advanced');
+    await agxCard(t);
+    const toe = await reveal(t, `${CARD} [data-control-id="adv:curve_toe_power"] .value`);
+    await t.driver.point(toe.x, toe.y, 2);
+    await until(() => t.driver.observe(s => !!document.querySelector(s), `${CARD} [data-control-id="adv:curve_toe_power"] .value-edit`), 'Toe power numeric editor');
+    await t.driver.keys('4', '\uE007');
+    const custom = await settledPhoto(t, p => p.hash !== look.hash);
+    await setMode(t, 'Simple');
+    await click(t, '[data-action="copy-settings"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('.copy-settings')), 'Copy Settings open');
+    await textButton(t, '.copy-settings .modal-foot', 'Copy');
+    await until(() => t.driver.observe(() => !document.querySelector('.copy-settings')), 'Copy Settings closed');
+    await basicProfile(t);
+    // it already reads as AgX Default: another profile first
+    await choose(t, MENU, 16);
+    await settledPhoto(t, p => p.hash !== custom.hash);
+    await choose(t, MENU, 0);
+    const reset = await settledPhoto(t, p => p.hash !== custom.hash);
+    await click(t, '[data-action="paste-settings"]');
+    await settledPhoto(t, p => p.hash !== reset.hash);
+    assert.equal((await settledPhoto(t)).hash, custom.hash, 'the pasted look is the copied one');
+    await t.evidence('agx-unlisted-pasted');
     t.measure({ name: 'agx-own-presets', value: entry.value, hashes: { look: look.hash, plain: plain.hash } });
   } finally {
     try {

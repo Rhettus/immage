@@ -6859,10 +6859,11 @@ export default function App() {
           // Advanced modules only when Copy Settings ticks them: one more
           // engine read on the way to the next photo
           const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          const agx = await o.copyAgx().catch(() => undefined);
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
           previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
-                               masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
+                               masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced, agx };
           await o.close();
           closed = true;
           // the save is on disk: render its culling preview ahead, behind everything else
@@ -7374,8 +7375,9 @@ export default function App() {
       try {
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+        const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
+        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -7387,15 +7389,16 @@ export default function App() {
     }
     const s = session.current;
     if (!s) return;
-    let advanced;
+    let advanced, agx;
     try {
       advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+      agx = await s.copyAgx();
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
       if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
-    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
+    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -7617,7 +7620,7 @@ export default function App() {
   // has ticked
   const pastePrevious = () => {
     const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl));
+    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx));
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo

@@ -4,7 +4,7 @@ import { AnalysisSpinnerIcon, PipetteIcon, PointPickIcon } from "./icons";
 import { Pin, RotateCcw, WandSparkles } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
-import { PresetMenu } from "./PresetMenu";
+import { PresetMenu, type LoadedPreset } from "./PresetMenu";
 import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, Slider, Toggle } from "./Controls";
@@ -695,7 +695,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, onRasterEdit, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, readSatHistogram, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange, liquifyState, liquifyImageSize, onLiquifyChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, loadedPresets, onLoadedPreset, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, onRasterEdit, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, readSatHistogram, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange, liquifyState, liquifyImageSize, onLiquifyChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -740,6 +740,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   loadPresets: (change?: ModulePresetChange) => Promise<DtPreset[]>;
   importPreset: (xml: string) => Promise<DtPreset[]>;
   onPreset: (name: string) => void;
+  loadedPresets?: LoadedPreset[];
+  onLoadedPreset?: (value: number) => void;
   onTurn?: (how: Turn) => void;
   onAgxAuto?: () => Promise<{ black_ev: number; white_ev: number } | null>;
   onHuePick?: (apply: (hue: [number, number, number] | null) => void) => void;
@@ -954,7 +956,8 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
         )}
         {(simple || (siblings > 1 && instance.priority === 0)) && <span className="module-card-tag" title={tr("fields.module.simpleHint")}>{tr("fields.module.simple")}</span>}
         {!layout.existingOnly && <>
-          {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }} />}
+          {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }}
+            loaded={loadedPresets} onLoaded={(v) => { setOpen(true); onLoadedPreset?.(v); }} />}
           <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
                   onClick={(e) => { e.stopPropagation(); colorbalance.forget(); onReset(); }}>
             <RotateCcw size={14} strokeWidth={1.8} />

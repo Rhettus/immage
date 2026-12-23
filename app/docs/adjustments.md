@@ -38,7 +38,7 @@ Adjust mode lets you change main sliders via keyboard and mouse wheel while view
 
 **Profile**: Sets the raw starting look. AgX looks (**AgX Default**, **Unmodified Primaries**, **Blender**, **Blender Punchy**, **Sigmoid-like**, **Sigmoid-like Smooth**, **Smooth**) manage tone curves and bright color rendering. Color Balance RGB looks (**Standard**, **Natural Skin**, **Vibrant Colors**, **Legacy**) add colorfulness. Non-raw files (JPEGs, TIFFs) show Color Balance RGB looks only.
 - **My Presets**: Your own AgX presets. A preset you save from the **AgX** module's preset menu in Advanced mode appears here automatically after you open a photo. If you change or delete that preset in Advanced mode, **My Presets** follows.
-- **Load AgX Preset**: Import custom `.dtpreset` or `.dtstyle` AgX presets from darktable or file.
+- **Load AgX Preset**: Import custom `.dtpreset` or `.dtstyle` AgX presets from darktable or file. They also appear in the **AgX** module's preset menu in Advanced mode.
 - **Delete AgX Preset**: Remove presets you loaded with **Load AgX Preset**. Delete a preset saved in Advanced mode from the **AgX** module's preset menu.
 
 If you delete the preset that new raw photos use, new raw photos go back to **AgX Default**. Photos already edited with a deleted preset keep their look.

@@ -5,7 +5,7 @@
 // edits. edits are coalesced: while a render is in flight, further moves
 // only mark their module dirty, and the next round sends the latest values once
 
-import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
+import { AGX_FIELDS, boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
          mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES,
          TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
@@ -2498,6 +2498,42 @@ export class Session {
 
   hasUnmappedAgxProfile() {
     return mapsWith("profile").some((m) => m.op === "agx" && this.foreign.has(m));
+  }
+
+  // whether AgX's settings are more than Basic's Profile and sliders say: an
+  // edit on the AgX card, a preset not in the Profile menu, or one changed
+  // since. the tolerance is the rounding of the sliders' steps
+  private agxBeyondBasic(params: Params) {
+    if (this.hasUnmappedAgxProfile()) return true;
+    const said = this.moduleEdit("agx", this.values, () => false).params;
+    return AGX_FIELDS.some((f) => Math.abs(params[f] - said[f]) > 5e-3 * Math.max(1, Math.abs(params[f])));
+  }
+
+  // Copy Settings' Profile: all of AgX's settings when Basic's values would
+  // paste another look, else undefined
+  async copyAgx(): Promise<Params | undefined> {
+    await this.settled();
+    if (this.dead || !this.toneMappable || this.values.tm_mode !== TM_AGX) return undefined;
+    const { params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+    return this.agxBeyondBasic(params) ? params : undefined;
+  }
+
+  // a pasted Profile replaces AgX settings Basic does not show: without this,
+  // AgX Default pasted onto them is no change, as they read as AgX Default.
+  // sliders read from an unmatched look are offsets of it, not the user's
+  replaceAgxLook() {
+    const info = this.info.agx;
+    if (!this.toneMappable || !info?.enabled || !this.agxBeyondBasic(info.params)) return;
+    const unmatched = this.hasUnmappedAgxProfile();
+    for (const m of mapsFor("agx")) {
+      this.foreign.delete(m);
+      if (!unmatched || !choiceOn(m, this.values)) continue;
+      for (const id of m.controls)
+        if (!isModuleSetting(id) && id !== "tm_mode" && id !== "agx_black" && id !== "agx_white") this.values[id] = this.neutral[id];
+    }
+    this.dirty.add("agx");
+    this.needRender = true;
+    this.submitEdits(false);
   }
 
   // a mapped module's sliders read again after the engine changed it

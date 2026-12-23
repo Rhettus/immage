@@ -40,7 +40,8 @@ Improvements
   (`macOS-x64.dmg`), thanks to @ssarangi (#160). An experimental version for
   Windows 11 on ARM is also available (`Windows-arm64-setup.exe`).
 - **AgX presets:** Presets you save in Advanced mode now appear in
-  **Basic › Profile › My Presets**. Requested by @fourdogslong (#161).
+  **Basic › Profile › My Presets**, and presets you load from darktable appear
+  in the **AgX** module in Advanced mode. Requested by @fourdogslong (#161).
 - **Reset Photo:** Check **Also delete the sidecar** to remove ratings,
   keywords and other added metadata along with the edit. Undo restores
   everything. Requested by @cjoliprsf (#143).
@@ -54,6 +55,10 @@ Improvements
 
 Bug fixes
 
+- **Copy and paste:** AgX settings changed in Advanced mode are now pasted in
+  full, and pasting a profile replaces them on the other photo. Before, the
+  photo could get **AgX Default** or keep its old look. Reported by
+  @fourdogslong (#161).
 - **Find:** Search buttons no longer overlap in French and other languages
   with longer words, and the sample search text is clearly marked as an
   example. Reported by @cjoliprsf (#157).

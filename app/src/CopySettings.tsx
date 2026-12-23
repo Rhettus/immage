@@ -5,7 +5,7 @@
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
-import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
+import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Params, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
 
@@ -62,6 +62,8 @@ export type Clip = {
   masks?: Mask[];
   customHsl?: CustomHslColor[];
   advanced?: AdvancedCopy[];
+  // all of AgX's settings, when Profile's values do not say them (Session.copyAgx)
+  agx?: Params;
 };
 
 const KEY = "immage.copy.groups";
@@ -78,7 +80,7 @@ const saveCopyGroups = (on: Set<string>) => {
 
 // the chosen parts of an edit
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
-                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[]): Clip => {
+                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[], agx?: Params): Clip => {
   const clip: Clip = { values: {} };
   for (const g of COPY_GROUPS) {
     if (!on.has(g.id)) continue;
@@ -105,6 +107,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   if (on.has(PROFILE) && "tm_mode" in values) {
     clip.values.tm_mode = values.tm_mode;
     if (values.tm_mode === TM_AGX) {
+      if (agx) clip.agx = { ...agx };
       for (const id of ["agx_black", "agx_white"]) {
         if (id in values) clip.values[id] = values[id];
       }

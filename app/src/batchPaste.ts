@@ -105,6 +105,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });
   }
+  if (values.profile !== undefined && values.tm_mode === TM_AGX) s.replaceAgxLook();
   s.setMany(Object.entries(values), false, undefined,
     SF_PACK_FIELDS.every((field) => sfId(field) in values));
   if (converts.length) {
@@ -248,7 +249,7 @@ const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#b
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
-  if (c.masks || c.customHsl?.length || c.advanced?.length || c.autoWB) return null;
+  if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
@@ -315,6 +316,12 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
+        // a negative or a film simulation on the target keeps AgX off
+        if (c.agx && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
+          s.setFields("agx", 0, c.agx);
+          await s.settled();
+          if (failure) throw Error(failure);
+        }
         if (c.autoWB && negative && s.values.neg_on === 1) {
           const nwb = await estimatePasteNegativeWB(s);
           if (nwb === "uncropped") unbalanced++;

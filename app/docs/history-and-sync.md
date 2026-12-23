@@ -138,7 +138,8 @@ curves, color, detail, lens corrections, transform, effects, crop, look, masks
 and advanced modules. **Crop** and **Masks** start unchecked. Your choices are
 remembered. Only checked groups change; other edits stay as they are.
 
-- **Profile** copies the Basic profile and tone mapper where supported.
+- **Profile** copies the Basic profile and tone mapper where supported. If you
+  changed AgX in Advanced mode, all of its settings are copied.
 - **White Balance › Auto on Paste** calculates temperature and tint for each
   target. It skips black-and-white photos and photos without usable colors.
 - **Negative** copies the conversion. If combined with Auto on Paste, each

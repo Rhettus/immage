@@ -4,6 +4,8 @@ import { click, inspect } from '../support/controls.mjs';
 import { Blocked, choose, panel, expandSections, textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { startup, settledPhoto } from './smoke.mjs';
+import { setMode } from './editing-mode.mjs';
+import { openCard } from '../support/cards.mjs';
 
 const menu = '[data-control-id="profile"] select';
 const dialog = '[data-dialog="agx-presets"]';
@@ -71,6 +73,25 @@ export async function agxPresets(t) {
   await until(async () => (await selected(t)) === `${label} (2)`, 'duplicate numbered');
   const duplicate = (await options(t)).find(o => o.label === `${label} (2)`);
   assert(duplicate && duplicate.value !== first.value);
+  await choose(t, menu, 0);
+  await settledPhoto(t, p => p.hash !== imported.hash);
+  // #161: the loaded presets are in the AgX card's preset menu too, and apply
+  // from there as they do from the Profile menu
+  await setMode(t, 'Advanced');
+  await openCard(t, 'basic', 'agx');
+  const card = '[data-panel-id="basic"] [data-module^="agx#"]';
+  const loaded = '.context-menu [data-loaded-preset]';
+  await click(t, `${card} .preset-menu .module-card-menu`);
+  await until(() => t.driver.observe(s => document.querySelectorAll(s).length === 2, loaded), 'loaded presets listed on the AgX card');
+  assert.deepEqual(await t.driver.observe(s => [...document.querySelectorAll(s)].map(b => [b.dataset.loadedPreset, b.getAttribute('aria-checked')]), loaded),
+    [[label, 'false'], [`${label} (2)`, 'false']]);
+  await t.evidence('agx-loaded-on-card');
+  await click(t, `.context-menu [data-loaded-preset="${label}"]`);
+  assert.equal((await settledPhoto(t, p => p.hash === imported.hash)).hash, imported.hash, 'the card applies the loaded look');
+  await setMode(t, 'Simple');
+  await panel(t, 'basic');
+  await expandSections(t, root);
+  await until(async () => (await selected(t)) === label, 'Profile names the look picked on the card');
   await choose(t, menu, 0);
   await settledPhoto(t, p => p.hash !== imported.hash);
   await choose(t, menu, first.value);

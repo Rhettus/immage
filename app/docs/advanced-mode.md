@@ -229,6 +229,10 @@ Open **Module presets** on any card to manage presets:
 - Choose **Import darktable preset…** to load `.dtpreset` files.
 - Delete custom presets using the trash icon.
 
+The **AgX** menu also lists presets you added with
+[**Load AgX Preset**](adjustments.md#basic). To remove one, use **Delete AgX
+Preset** in **Basic › Profile**.
+
 Saved presets also appear in **Editing Presets** in the left panel.
 
 ## Adjust neighboring tones with Tone equalizer

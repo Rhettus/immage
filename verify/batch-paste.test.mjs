@@ -224,6 +224,77 @@ test('Profile alone pastes a custom AgX profile and range onto a Sigmoid RAW', {
   }
 }));
 
+// every way a photo can hold an AgX look, pasted onto every kind of target:
+// the target must end with the source's AgX settings, all of them, whether or
+// not Basic's Profile can name the look (#161)
+test('AgX looks survive copy and paste, listed in Profile or not', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
+  let made = 0;
+  const photo = async () => {
+    const path = join(dir, `agx-${made++}.dng`);
+    await promisify(execFile)('python3', [join(root, 'verify/gui/hotpixels-fixture.py'), '--output', path]);
+    return { path, imgid: (await request({ cmd: 'open', path })).imgid };
+  };
+  const agxOf = async () => {
+    const { enabled, params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+    return { enabled, params };
+  };
+  const make = async (edit) => {
+    const i = await photo(), s = await open(i);
+    s.endBaseline(); s.setMany([['tm_mode', TM_AGX], ['exposure', 0.5]]); await s.settled();
+    await edit(s); await s.settled(); await s.close();
+    return i;
+  };
+  const probe = await photo(), first = await open(probe);
+  const { defaults } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+  await first.close();
+  const look = { red_inset: 0.31, look_saturation: 1.4, curve_contrast_around_pivot: 3.1 };
+  const listed = [{ value: 100, label: 'Mine', params: { ...defaults, ...look } }];
+  const card = (params) => async (s) => { s.setFields('agx', 0, params); };
+  const sources = [
+    ['AgX Default', async () => {}, []],
+    ['a listed preset', card(look), listed],
+    ['a listed preset and a Basic slider', async (s) => { s.setFields('agx', 0, look); await s.settled(); s.setMany([['contrast', 20]]); }, listed],
+    ['a preset not in Profile', card(look), []],
+    ['a listed preset edited since', card({ ...look, green_inset: 0.4 }), listed],
+    ['a listed preset with another pivot', card({ ...look, curve_pivot_x: 0.55 }), listed],
+    ['a preset changed since it was applied', card(look), [{ ...listed[0], params: { ...listed[0].params, red_inset: 0.1 } }]],
+    ['a deleted preset', card(look), [{ ...listed[0], deleted: true }]],
+  ];
+  const targets = [
+    ['a plain photo', async () => {}],
+    ['an unlisted AgX look', card({ red_inset: 0.2, curve_gamma: 2.6, curve_contrast_around_pivot: 4 })],
+    ['Sigmoid', async (s) => { s.setMany([['tm_mode', TM_SIGMOID]]); }],
+  ];
+  const groups = new Set(['basic:Profile', 'basic:Tone', 'basic:Presence']);
+  try {
+    for (const [name, edit, profiles] of sources) {
+      setUserProfiles(profiles);
+      const source = await make(edit);
+      let s = await open(source);
+      const want = await agxOf();
+      const clip = makeClip(groups, s.values, undefined, [], undefined, undefined, await s.copyAgx());
+      const without = makeClip(new Set(['basic:Tone']), s.values, undefined, [], undefined, undefined, await s.copyAgx());
+      assert.equal(without.agx, undefined, 'AgX settings travel only with Profile');
+      await s.close();
+      for (const [onto, prior] of targets) {
+        const target = await make(prior);
+        const result = await runPaste([target], clip, () => {}, () => {});
+        assert.equal(result.error, null, `${name} onto ${onto}`);
+        s = await open(target);
+        const got = await agxOf();
+        assert.equal(got.enabled, true, `${name} onto ${onto}`);
+        for (const f of AGX_FIELDS)
+          assert.ok(Math.abs(got.params[f] - want.params[f]) < 1e-4, `${name} onto ${onto}: ${f} is ${got.params[f]}, not ${want.params[f]}`);
+        assert.deepEqual(s.activeToneMappers().map(({ op }) => op), ['agx'], `${name} onto ${onto}`);
+        await s.close();
+        await batch('release', result.token, null);
+      }
+    }
+  } finally {
+    setUserProfiles([]);
+  }
+}));
+
 test('History restores custom AgX and highlight brilliance after replaying mapped controls', { timeout: 120000 }, async () => fixture(async ({ dir }) => {
   const path = join(dir, 'history.dng');
   await promisify(execFile)('python3', [join(root, 'verify/gui/hotpixels-fixture.py'), '--output', path]);

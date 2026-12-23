@@ -5,6 +5,7 @@ import { LayoutList } from "lucide-react";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 import { commands, type ModuleSchema } from "./commands";
+import { importedProfiles } from "./agxProfiles";
 import { ModuleCard } from "./ModuleCard";
 import type { InstanceChoice } from "./InstanceMenu";
 import type { Instance } from "./commands";
@@ -16,7 +17,7 @@ import { clusterPaths } from "./colormapping";
 import { LAYOUTS, editOf, groupLayouts, layoutPaths, layoutFor, layoutRank, shows } from "./advancedLayout";
 import { searchModules, type SearchHit } from "./advancedSearch";
 import { familyOf } from "./advancedJump";
-import { MASK_MODULES, TONE_MAPPER_OPS, localMaps, panels } from "./manifest";
+import { AGX_FIELDS, MASK_MODULES, TONE_MAPPER_OPS, localMaps, panels } from "./manifest";
 import { useDismiss } from "./MasksPanel";
 import { AddModuleMenu } from "./AddModuleMenu";
 import { GRAPHS } from "./graphMaps";
@@ -496,6 +497,22 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
               }
               runInstance();
             };
+            const pickPreset = (apply: () => void) => {
+              if (!state.enabled && !tmAllowed(i.op)) return;
+              const doPreset = () => {
+                record?.([`adv:${key}:preset:${performance.now()}`], `Preset: ${layout.title}`);
+                apply();
+              };
+              if (!state.enabled && TONE_MAPPER_OPS.has(i.op)) {
+                guardToneMapper(i.op, i.priority, layout.title, doPreset, () => {
+                  record?.([`adv:${key}:switch:${performance.now()}`], `Switch tone mapper: ${layout.title}`);
+                  session!.disableOtherToneMappers({ op: i.op, priority: i.priority });
+                  apply();
+                });
+                return;
+              }
+              doPreset();
+            };
             const applyFieldEdit = (edit: Record<string, number>, coalesce: boolean, editId: string, gesture?: number) => {
               if (!state.enabled && !tmAllowed(i.op)) return;
               const doEdit = () => {
@@ -650,21 +667,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 }}
                 loadPresets={(change) => session!.loadPresets(i.op, i.priority, change)}
                 importPreset={(xml) => session!.importModulePreset(i.op, i.priority, xml)}
-                onPreset={(name) => {
-                  if (!state.enabled && !tmAllowed(i.op)) return;
-                  const doPreset = () => {
-                    record?.([`adv:${key}:preset:${performance.now()}`], `Preset: ${layout.title}`);
-                    session!.applyPreset(i.op, i.priority, name);
-                  };
-                  if (!state.enabled && TONE_MAPPER_OPS.has(i.op)) {
-                    guardToneMapper(i.op, i.priority, layout.title, doPreset, () => {
-                      record?.([`adv:${key}:switch:${performance.now()}`], `Switch tone mapper: ${layout.title}`);
-                      session!.disableOtherToneMappers({ op: i.op, priority: i.priority });
-                      session!.applyPreset(i.op, i.priority, name);
-                    });
-                    return;
-                  }
-                  doPreset();
+                onPreset={(name) => pickPreset(() => session!.applyPreset(i.op, i.priority, name))}
+                loadedPresets={i.op === "agx" ? importedProfiles().map((p) => ({ value: p.value, label: p.label,
+                  active: AGX_FIELDS.every((f) => state.params[f] === undefined || Math.abs(state.params[f] - p.params[f]) < 1e-4) })) : undefined}
+                onLoadedPreset={(value) => {
+                  const p = importedProfiles().find((x) => x.value === value);
+                  if (p) pickPreset(() => session!.setFields(i.op, i.priority, p.params));
                 }}
                 onReset={() => { record?.([`adv:${key}:reset`], layout.title); session!.resetAdvanced(i.op, i.priority); }} />
             );
