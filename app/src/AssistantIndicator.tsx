@@ -25,6 +25,18 @@ export function AssistantIndicator() {
   useEffect(() => watchAssistantWait(setWaiting), []);
   const connected = info?.status === "serving" && info.client !== null;
   useEffect(() => { if (!connected && at) close(); }, [connected]);
+  const tool = useRef<HTMLButtonElement>(null);
+  const off = useRef<HTMLButtonElement>(null);
+  // the popover is at the end of the page: focus goes to Turn off, and back
+  // to the toolbar unless the user has moved it elsewhere
+  useEffect(() => {
+    if (!at) return;
+    off.current?.focus({ preventScroll: true });
+    return () => {
+      const now = document.activeElement;
+      if (!now || now === document.body) tool.current?.focus({ preventScroll: true });
+    };
+  }, [at]);
   // the notice goes when the user finishes the Auto, or the assistant leaves
   useEffect(() => {
     if (!waiting) return;
@@ -51,7 +63,7 @@ export function AssistantIndicator() {
   const name = clip(info.client ?? "");
   return (
     <span className="assistant-indicator" ref={box}>
-      <button type="button" className={`tool${at ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!at}
+      <button ref={tool} type="button" className={`tool${at ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={!!at}
               aria-label={t("app.assistant.label")} title={t("app.assistant.label")} onClick={(e) => toggle(e)}>
         {info.running ? <span className="assistant-spinner" aria-hidden="true" /> : <Bot size={16} strokeWidth={1.8} />}
       </button>
@@ -63,7 +75,7 @@ export function AssistantIndicator() {
             {t(info.running ? "app.assistant.working" : "app.assistant.idle")}
           </div>
           {waiting && <div className="assistant-line assistant-sub warn" role="status">{t("app.assistant.waitAuto")}</div>}
-          <button type="button" disabled={busy} onClick={() => void turnOff()}>{t("app.assistant.turnOff")}</button>
+          <button ref={off} type="button" disabled={busy} onClick={() => void turnOff()}>{t("app.assistant.turnOff")}</button>
         </div>, document.body)}
     </span>
   );
