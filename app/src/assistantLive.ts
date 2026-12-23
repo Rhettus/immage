@@ -66,6 +66,7 @@ export type Io = { reply(id: number, reply: Reply): void };
 // user holds a control; edits refuse on any reason
 const READ_IGNORES: ReadonlySet<BusyReason> = new Set(["dialog", "crop", "userDrag"]);
 const ALL_REASONS: BusyReason[] = ["noPhoto", "switching", "restarting", "userAuto", "userDrag", "paste", "ai", "crop", "dialog"];
+const ONLY_AUTO: ReadonlySet<BusyReason> = new Set(ALL_REASONS.filter((r) => r !== "userAuto"));
 // settle, save_edits and photo_info only need a photo and its engine
 const ONLY_PHOTO: ReadonlySet<BusyReason> = new Set(ALL_REASONS.filter((r) => r !== "noPhoto" && r !== "switching" && r !== "restarting"));
 // a new call waits this long for the previous run to finish (after a cancel or timeout)
@@ -93,6 +94,8 @@ export const refusal = (r: BusyReason) => REFUSALS[r];
 // whether the assistant last waited for the user to finish an Auto
 // adjustment: the toolbar indicator tells the user why (AssistantIndicator.tsx)
 let waitingForAuto = false;
+// whether the Auto the last refusal named is still unfinished
+let autoRuns: () => boolean = () => false;
 const waitWatchers = new Set<(waiting: boolean) => void>();
 function setWaiting(waiting: boolean) {
   if (waiting === waitingForAuto) return;
@@ -103,6 +106,12 @@ export function watchAssistantWait(f: (waiting: boolean) => void): () => void {
   waitWatchers.add(f);
   f(waitingForAuto);
   return () => { waitWatchers.delete(f); };
+}
+
+// the Auto ends without telling this file: the indicator asks while it shows
+// the notice, and ends it when the assistant has gone (`connected` false)
+export function recheckAssistantWait(connected: boolean) {
+  if (waitingForAuto && !(connected && autoRuns())) setWaiting(false);
 }
 
 const EDIT_REFUSED = "Ask the user, or use set_adjustments to put values back; every change is in the window's History.";
@@ -217,6 +226,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   let active: Promise<void> | null = null;
   // the session the tools last saw: the module schemas are read again for another
   let seen: Session | null = null;
+  autoRuns = () => bridge().busy(ONLY_AUTO) === "userAuto";
 
   async function call(id: number, tool: string, args: unknown) {
     let wake!: () => void;

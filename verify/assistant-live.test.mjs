@@ -69,7 +69,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 globalThis.live = { forgot: 0, tools: {}, listen: async () => () => {}, command: async () => {} };
-const { makeHost, startAssistantLive, refusal, STEP_MS, WAIT_PREVIOUS_MS } = await import('../app/src/assistantLive.ts');
+const { makeHost, startAssistantLive, refusal, recheckAssistantWait, watchAssistantWait, STEP_MS, WAIT_PREVIOUS_MS } = await import('../app/src/assistantLive.ts');
 const { pushAside, finishAside, UNDO_LIMIT } = await import('../app/src/undoStack.ts');
 
 // ------------------------------------------------------------------ fakes
@@ -346,6 +346,26 @@ test('busy arriving mid-call, another photo, an engine restart and a closed sess
     assert.match(textOf(r), /^Stopped: /, name);
     assert.equal(first.values.exposure, 1, name);
   }
+});
+
+test('the waiting notice ends with the user\'s Auto, or with the assistant', async () => {
+  tools();
+  const app = fakeApp(), seen = [];
+  const { call } = host(app);
+  const off = watchAssistantWait((w) => seen.push(w));
+  app.reasons = new Set(['userAuto']);
+  await call(1, 'set_adjustments', { values: { exposure: 1 } });
+  recheckAssistantWait(true);
+  assert.deepEqual(seen, [false, true], 'the Auto is unfinished');
+  // another reason alone does not keep it
+  app.reasons = new Set(['dialog']);
+  recheckAssistantWait(true);
+  assert.deepEqual(seen, [false, true, false]);
+  app.reasons = new Set(['userAuto']);
+  await call(2, 'set_adjustments', { values: { exposure: 1 } });
+  recheckAssistantWait(false);
+  assert.deepEqual(seen, [false, true, false, true, false], 'the assistant left');
+  off();
 });
 
 test('the module schemas are read again when the session changes', async () => {

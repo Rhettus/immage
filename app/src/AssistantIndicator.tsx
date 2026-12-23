@@ -4,12 +4,12 @@
 // The toolbar's mark that an assistant is connected: a spinner while it works,
 // and a popover with who it is and Turn off, which disconnects it and turns
 // the Preferences switch off
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bot } from "lucide-react";
 import { commands } from "./commands";
 import { useAssistantInfo } from "./assistantInfo";
-import { watchAssistantWait } from "./assistantLive";
+import { recheckAssistantWait, watchAssistantWait } from "./assistantLive";
 import { menuKeys, useCardMenu } from "./cardMenu";
 import { t } from "./i18n";
 
@@ -25,6 +25,14 @@ export function AssistantIndicator() {
   useEffect(() => watchAssistantWait(setWaiting), []);
   const connected = info?.status === "serving" && info.client !== null;
   useEffect(() => { if (!connected && at) close(); }, [connected]);
+  // the notice goes when the user finishes the Auto, or the assistant leaves
+  useEffect(() => {
+    if (!waiting) return;
+    recheckAssistantWait(connected);
+    if (!connected || !at) return;
+    const timer = window.setInterval(() => recheckAssistantWait(true), 500);
+    return () => window.clearInterval(timer);
+  }, [waiting, connected, at]);
   if (!info || !connected) return null;
 
   async function turnOff() {
