@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Face masks (Masks > Create New Mask > Face; FaceMaskCard.tsx, App.tsx createFaceMask). The card's cases were written
-// for the two-step card and wait for an approved run (liveValidated in suites.mjs). Controls are found by data
+// Face masks (Masks > Create New Mask > Face; FaceMaskCard.tsx, App.tsx createFaceMask). Controls are found by data
 // attributes (data-face-menu, data-face-card, data-face-part, data-face-count, data-face-create, data-face-box,
 // data-face-setup, data-pref-card); only status messages are matched against the English catalog, which the test app
 // shows. Every input goes through the dedicated webview; page JavaScript only reads the DOM and canvas pixels.
