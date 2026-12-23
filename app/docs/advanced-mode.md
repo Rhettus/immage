@@ -190,6 +190,7 @@ Available only in Advanced mode:
 - **Unbreak input profile:** Gamma/logarithmic mapping and automatic optimization.
 - **External raster masks:** Select which RGB channels to read, import a PNG or
   PFM mask into the photo's `.dtdata` sidecar, view its status, or clear it.
+- **Output color profile:** Export profile settings.
 
 ### Import an external raster mask
 
@@ -199,8 +200,8 @@ Available only in Advanced mode:
 4. Select **Import…** and choose a PNG or PFM file. The mask is stored in the
    photo's `.dtdata` sidecar and the module enables automatically.
 5. Select **Clear** to remove the mask reference from the module.
-- **Output color profile:** Export profile settings.
-- **Unbreak input profile:** Logarithmic or gamma settings and optimization factors.
+
+**Undo** reverses an import or brings back a cleared mask.
 
 ### Set logarithmic input levels from an area of the photo
 

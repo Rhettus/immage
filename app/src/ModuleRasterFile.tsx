@@ -40,14 +40,15 @@ function statusText(info: RasterfileInfo | null): { text: string; warn: boolean 
   return { text: t("fields.rasterfile.none"), warn: false };
 }
 
-export function ModuleRasterFile({ priority, photo, revision, state, disabled, settle, onSettled }: {
+export function ModuleRasterFile({ priority, photo, revision, state, disabled, settle, onEdit }: {
   priority: number;
   photo: object | null;
   revision: number;
   state: AdvancedState;
   disabled: boolean;
   settle?: () => Promise<void>;
-  onSettled?: () => void;
+  // runs the command as one undo step; null when no file was chosen
+  onEdit: (action: "import" | "clear") => Promise<RasterfileInfo | null>;
 }) {
   const [info, setInfo] = useState<RasterfileInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,33 +79,13 @@ export function ModuleRasterFile({ priority, photo, revision, state, disabled, s
     return () => { live = false; };
   }, [priority, photo, revision, state.params, state.enabled]);
 
-  const onImport = async () => {
+  const edit = async (action: "import" | "clear") => {
     const id = ++reqId.current;
     setBusy(true);
     setProblem("");
     try {
-      const r = await commands.rasterfileImport(priority);
-      if (r && reqId.current === id) {
-        setInfo(r);
-        onSettled?.();
-      }
-    } catch (e) {
-      if (reqId.current === id) setProblem(String(e).replace(/^Error: /, ""));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onClear = async () => {
-    const id = ++reqId.current;
-    setBusy(true);
-    setProblem("");
-    try {
-      const r = await commands.rasterfileClear(priority);
-      if (reqId.current === id) {
-        setInfo(r);
-        onSettled?.();
-      }
+      const r = await onEdit(action);
+      if (r && reqId.current === id) setInfo(r);
     } catch (e) {
       if (reqId.current === id) setProblem(String(e).replace(/^Error: /, ""));
     } finally {
@@ -124,13 +105,13 @@ export function ModuleRasterFile({ priority, photo, revision, state, disabled, s
       <div className="module-rasterfile-actions">
         <button type="button" className="btn small" data-control-id="adv:rasterfile-import"
                 disabled={disabled || busy} title={t("fields.rasterfile.importHint")}
-                onClick={() => void onImport()}>
+                onClick={() => void edit("import")}>
           {t("fields.rasterfile.import")}
         </button>
         {info?.has_source && (
           <button type="button" className="btn small" data-control-id="adv:rasterfile-clear"
                   disabled={disabled || busy} title={t("fields.rasterfile.clearHint")}
-                  onClick={() => void onClear()}>
+                  onClick={() => void edit("clear")}>
             {t("fields.rasterfile.clear")}
           </button>
         )}

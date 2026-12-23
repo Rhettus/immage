@@ -2079,6 +2079,30 @@ export class Session {
     } catch { /* the error was reported when the edit failed */ }
   }
 
+  // External raster masks' Import and Clear. The mask's reference is text,
+  // which no card field holds, so an undo restores the instance's raw state,
+  // as it does a preset's. `record` runs once the engine has made a change,
+  // while this session still holds the state before it
+  async rasterfileEdit(priority: number, action: "import" | "clear", record?: () => void) {
+    this.flushEdits();
+    await this.settled();
+    const key = `rasterfile#${priority}`;
+    const read = async () => (await commands.moduleState("rasterfile", priority, null, null, null, null)).now;
+    const was = await read();
+    const info = await (action === "import" ? commands.rasterfileImport(priority) : commands.rasterfileClear(priority));
+    if (!info || this.dead) return info;
+    const now = await read();
+    if (JSON.stringify(was) !== JSON.stringify(now)) {
+      this.touched.add(key);
+      if (!this.modulesOpened.has(key)) this.modulesOpened.set(key, was);
+      this.moduleStates.set(key, was);
+      record?.();
+      this.moduleStates.set(key, now);
+    }
+    await this.reloadAdvanced("rasterfile", priority, true);
+    return info;
+  }
+
   // darktable fields of an instance, as one card edit sets them (editOf in
   // advancedLayout.ts); an edit switches the module on, as in darktable
   changesFields(op: string, priority: number, params: Params) {

@@ -11,7 +11,7 @@ import { Choice, Slider, Toggle } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
-import type { ExposureInfoReply, ExposurePickReply, DtPreset, Instance, LiquifyState, ModuleInfo, ModuleSchema, SchemaField, WbPreset } from "./commands";
+import type { ExposureInfoReply, ExposurePickReply, DtPreset, Instance, LiquifyState, ModuleInfo, ModuleSchema, RasterfileInfo, SchemaField, WbPreset } from "./commands";
 import type { Session } from "./session";
 import { satProtectFromTo, satProtectToFromTo, type Control, type Turn } from "./manifest";
 import { FlipIcon, RotateIcon } from "./icons";
@@ -695,7 +695,7 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card;
 // `folds`, the group's hold of whether the card is open, else the card's own
-export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, readSatHistogram, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange, liquifyState, liquifyImageSize, onLiquifyChange }: {
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, onRasterEdit, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn, onAgxAuto, readAgxCurve, onFilmicAuto, readFilmicCurve, readFilmicMask, onAgxReadExposure, onToneequalAuto, toneequalRevision = 0, readToneequalHistogram, readToneequalMask, readColorequalMask, colorequalRevision = 0, readColorBalanceMask, colorBalanceRevision = 0, readColorzonesMask, readSatcurvergbMask, readSatHistogram, onProfilegammaAuto, onLevelPick, onRgbLevelsAuto, onRgbLevelsPick, onHuePick, onMonochromePick, readExposureInfo, onExposurePick, onHarmonizerAuto, onHarmonizerPick, onGraduatedndPick, onChannelmixerrgbPick, onSplittoningPick, onColorizePick, onBordersPick, onWatermarkPick, onTonecurvePick, onRgbcurvePick, onRgbcurveSetValues, onColorzonesPick, onSatcurvergbPick, onColorcheckerPick, onColorbalancePick, readContrastMask, onOpenChange, liquifyState, liquifyImageSize, onLiquifyChange }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -720,6 +720,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
   // and a call to read the card's state back from the engine once its edits have
   // settled (the engine refuses a photo that composites this one)
   photos?: ImageEntry[]; onSettled?: () => void;
+  onRasterEdit?: (action: "import" | "clear") => Promise<RasterfileInfo | null>;
   // a wait for the edits sent so far to reach the engine, before Color mapping's acquire reads the cluster count
   settle?: () => Promise<void>;
   // the white balance note: the photo's white balance is set by this module
@@ -1698,9 +1699,9 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             <ModuleChecker key={instance.priority} priority={instance.priority} state={state}
                            settle={settle} onFields={onFields} />
           )}
-          {open && layout.raster && (
+          {open && layout.raster && onRasterEdit && (
             <ModuleRasterFile priority={instance.priority} photo={photo ?? null} revision={toneequalRevision}
-                              state={state} disabled={fixed && !state.enabled} settle={settle} onSettled={onSettled} />
+                              state={state} disabled={fixed && !state.enabled} settle={settle} onEdit={onRasterEdit} />
           )}
           {open && layout.liquify && onLiquifyChange && (
             <LiquifyControls priority={instance.priority} state={liquifyState ?? null}
