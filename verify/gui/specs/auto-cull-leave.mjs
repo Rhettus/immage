@@ -10,7 +10,7 @@ import { SHARP, SOFT, openCulling } from './auto-cull.mjs';
 const RUN_MS = 300000;
 const go = '.culling-card .cull-go';
 // the open folder's own row of the card's Unfinished culls
-const resume = '.culling-card .cull-left-row.current .btn';
+const resume = '.culling-card .cull-left-row.current .cull-left-go';
 const findFolded = '.find-pop .panel-title-label[aria-expanded="false"]';
 const ran = () => document.querySelector('.cull-pill-main') ? false : !!document.querySelector('.cull-bar');
 const failedNow = () => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn');

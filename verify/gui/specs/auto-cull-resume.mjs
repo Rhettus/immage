@@ -21,13 +21,12 @@ const keepLater = '.cull-bar-close > button:first-child';
 const folder = path => `.folders [data-folder-path=${JSON.stringify(path)}]`;
 const rowAt = i => `.cull-left-row:nth-child(${i + 1})`;
 const dialog = '.modal[role="dialog"]';
-const menu = '.context-menu[role="menu"]';
 const compare = '.culling-backdrop .lbc-panes';
 
 const has = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 const readRows = () => [...document.querySelectorAll('.cull-left-row')].map(li => ({
   name: li.querySelector('.name')?.textContent, state: li.querySelector('.state')?.textContent,
-  button: li.querySelector('button.btn')?.textContent.trim(), primary: !!li.querySelector('button.btn.primary'),
+  button: li.querySelector('.cull-left-go')?.title, primary: !!li.querySelector('.cull-left-go.primary'),
   current: li.classList.contains('current'), aria: li.getAttribute('aria-current'),
 }));
 const rows = t => t.driver.observe(readRows);
@@ -74,11 +73,6 @@ async function openCulled(t, path, expect, label) {
   await openCulling(t);
   await until(() => has(t, '.cull-bar'), `${label}: the folder's own review is back`, 30000);
   await closeForLater(t, label);
-}
-
-async function openRowMenu(t, i) {
-  await click(t, `${rowAt(i)} .panel-action`);
-  await until(() => has(t, menu), "the row's menu");
 }
 
 const sidecars = async dir => {
@@ -134,7 +128,7 @@ export async function autoCullResume(t) {
   await openCulling(t);
   list = await until(async () => { const r = await rows(t); return r.length === 1 && r; }, 'the list is there in B');
   assert(!list[0].current && list[0].aria === null && !list[0].primary, `A's row is not current in B ${JSON.stringify(list[0])}`);
-  await click(t, `${rowAt(0)} button.btn`);
+  await click(t, `${rowAt(0)} .cull-left-go`);
   await until(() => has(t, compare), 'Resume opens Compare on a set', 60000);
   const strip = await t.driver.observe(() => [...document.querySelectorAll('.culling-backdrop .cull-prog-seg:not(.blur)')]
     .map(s => ({ done: s.classList.contains('done'), current: s.classList.contains('current') })));
@@ -152,8 +146,7 @@ export async function autoCullResume(t) {
   await openFolder(t, b, RESUME_B[0]);
   await openCulling(t);
   await until(async () => (await rows(t)).length === 1, 'the list in B');
-  await openRowMenu(t, 0);
-  await click(t, `${menu} [role="menuitem"]:not(.danger)`);
+  await click(t, `${rowAt(0)} button.name`);
   await until(async () => (await names(t)).includes('cull-sets-one'), 'Show folder opens A', 60000);
   await openCulling(t);
   await pause(3000);   // a restore would have shown its bar by now
@@ -187,7 +180,17 @@ export async function autoCullResume(t) {
   await openCulled(t, a, 'cull-sets-one', 'A after the selection');
   list = await until(async () => { const r = await rows(t); return r.length === 2 && r[0].current && r; }, "A's own cull is first in A");
   assert.equal(list[1].name, selection);
-  await click(t, `${rowAt(1)} button.btn`);
+  // folding leaves the open folder's own cull; the fold is a setting, so it is put back
+  const heading = '.cull-left .group-heading > button';
+  await click(t, heading);
+  await until(async () => (await rows(t)).length === 1, 'folding hides the other culls');
+  assert((await rows(t))[0].current, "A's own cull stays when the list is folded");
+  assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-expanded'), heading), 'false');
+  await pause(400);   // the arrow has turned
+  await t.evidence('resume-g-folded');
+  await click(t, heading);
+  await until(async () => (await rows(t)).length === 2, 'the list opens again');
+  await click(t, `${rowAt(1)} .cull-left-go`);
   await until(async () => await has(t, '.cull-bar') && await has(t, compare), 'the selection cull resumes in Compare', 60000);
   // the grid behind Compare is arranged by set, as cards: the photos are read in Compare
   const compared = await t.driver.observe(() => document.querySelector('.culling-backdrop').textContent);
@@ -209,8 +212,7 @@ export async function autoCullResume(t) {
   const before = await sidecars(a);
   await openCulling(t);
   list = await until(async () => { const r = await rows(t); return r.length === 2 && r[0].current && r; }, "A's row is first");
-  await openRowMenu(t, 0);
-  await click(t, `${menu} .danger`);
+  await click(t, `${rowAt(0)} .cull-left-discard`);
   await until(() => has(t, dialog), 'Discard asks first');
   await t.evidence('resume-e-discard-dialog');
   await click(t, `${dialog} .modal-foot .btn:not(.danger)`);
@@ -218,8 +220,7 @@ export async function autoCullResume(t) {
   await pause(800);
   assert.equal((await rows(t)).length, 2, 'Cancel keeps the row');
   assert(await ring(t, a), 'Cancel keeps the ring');
-  await openRowMenu(t, 0);
-  await click(t, `${menu} .danger`);
+  await click(t, `${rowAt(0)} .cull-left-discard`);
   await until(() => has(t, dialog), 'Discard asks again');
   await click(t, `${dialog} .modal-foot .btn.danger`);
   await until(async () => { const r = await rows(t); return r.length === 1 && r[0].name === selection; }, "A's row is removed");

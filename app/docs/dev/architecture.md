@@ -435,7 +435,8 @@ review opens or closes, a run, Apply or Undo ends, or a cull is discarded.
 `CullUnfinishedList` draws it at the top of the Culling card and `FolderTree` a
 ring per `folder:` cull; the pure rules (status, order, whether a selection's
 folder can show it, rings) are in cullModel.ts. Drive state is asked with
-`folderVolumes` only while the list shows.
+`folderVolumes` only while the list shows. Folding it (`immage.cullUnfinishedOpen`)
+leaves the shown folder's own row, and Show all scrolls within a fixed height.
 
 Resume (`resumeCull` in App.tsx) reads the session, opens its folder as the tree
 does, then shows that plan and opens the first set not reviewed. `pendingResume`
@@ -2189,7 +2190,6 @@ virtual copies (the next import would take a copy's sidecar for the original's)
 or when another program's `<name>.xmp` is beside it (darktable imports that when
 its own sidecar is missing). Redo of a reset does the same; undo writes it again.
 
-Verification: `node --test --test-isolation=none verify/batch-paste.test.mjs`
 `history_discard` takes the batch's `token` and two options, which
 `resetOptions` (App.tsx) builds. `automatic` is what Preferences adds to edited
 photos: its keywords are detached before the sidecar is written, and a creator
@@ -2208,6 +2208,7 @@ and updates of a reset carry `keywords`; `pasteSaved` then leaves out
 `syncEditedKeywords` and `fillEditedMeta`, which would write the sidecar again.
 Checks: `verify/engine-0460.py`, `verify/batch-reset.test.mjs`.
 
+Verification: `node --test --test-isolation=none verify/batch-paste.test.mjs`
 runs production Session/mapping/batch code through `verify/shim.mjs` and the real
 engine in isolated temporary photo/runtime directories. It covers targeting,
 native look parameters/strength, rendered undo/redo, untouched groups, virtual copies, mask/crop preservation,

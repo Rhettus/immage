@@ -223,12 +223,12 @@ Review blur and look-alikes in current folder. Proposes keepers and rejects for 
 
 Go back to a cull you have not applied yet, from any folder.
 
-1. Open the **Culling** card. **Unfinished culls** is at the top, newest first. The cull of the open folder is highlighted and comes first. To see more than four, select **Show all**.
-2. Select **Resume** on a cull. Immage opens its folder and takes you to the first set you have not reviewed. A cull you have not started has a **Review** button. A cull with every set reviewed has a **Finish** button, so you can apply it.
+1. Open the **Culling** card. **Unfinished culls** is at the top, newest first. The cull of the open folder is highlighted and comes first. To see more than four, select **Show all**. Select the **Unfinished culls** heading to fold the list. The cull of the open folder stays visible.
+2. Select the play button on a cull. Immage opens its folder and takes you to the first set you have not reviewed. If every set is reviewed, select **Apply** in the review bar to finish.
 
 A folder with an unfinished cull also shows a ring in the folder tree. The ring fills as you review sets.
 
-To remove a cull you no longer want, select **⋯** on it, then **Discard cull…**. Your photos and their flags do not change. **Show folder** in the same menu opens the folder without the review.
+To remove a cull you no longer want, select its trash button, then **Discard cull**. Your photos and their flags do not change. To see a cull's folder without the review, select the cull's name.
 
 A cull on a drive that is not connected waits until you connect the drive. A cull of photos selected from several folders cannot be resumed from this list, but you can discard it.
 

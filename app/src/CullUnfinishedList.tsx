@@ -2,13 +2,15 @@
 // Copyright (C) 2026 the Immage authors
 
 // The top of the Culling card: the culls not applied yet, each with how far its review got, to resume or discard.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Play, Trash } from "lucide-react";
 import { commands } from "./commands";
 import type { CullUnfinished } from "./bindings";
 import { canOpenCull, daysAgo, orderUnfinished, shownUnfinished, unfinishedState, UNFINISHED_SHOWN } from "./cullModel";
+import { loadUnfinishedOpen, storeUnfinishedOpen } from "./cullDefaults";
 import { useUnfinished } from "./cullStore";
-import { useMenuClose } from "./FileMenu";
+import { GroupHeading } from "./GroupHeading";
 import { formatDate, formatNumber, formatRelativeDay, t } from "./i18n";
 import { PanelAction } from "./PanelCard";
 import { baseName } from "./paths";
@@ -44,34 +46,6 @@ function shortDate(seconds: number, now = Date.now()): string {
   return formatDate(at, { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
 }
 
-function RowMenu({ at, opener, offline, folder, onShow, onDiscard, onClose }: {
-  at: { x: number; y: number }; opener: HTMLElement; offline: boolean; folder: string | null;
-  onShow: (folder: string) => void; onDiscard: () => void; onClose: () => void;
-}) {
-  const ref = useMenuClose(onClose);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-  }, []);
-  const left = Math.max(4, Math.min(at.x - 200, window.innerWidth - 230)), top = Math.min(at.y, window.innerHeight - 100);
-  const back = () => { onClose(); if (opener.isConnected) opener.focus(); };
-  return createPortal(<div ref={ref} className="context-menu" role="menu" style={{ left, top }} onKeyDown={(e) => {
-    // the grid's keys stay out of the menu
-    e.stopPropagation();
-    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); back(); }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const items = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-      const i = items.indexOf(document.activeElement as HTMLElement);
-      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-    }
-  }}>
-    <button type="button" role="menuitem" disabled={offline || folder === null}
-      onClick={() => { back(); if (folder !== null) onShow(folder); }}>{t("cull.left.showFolder")}</button>
-    <div className="menu-sep" role="separator" />
-    <button type="button" role="menuitem" className="danger" onClick={() => { back(); onDiscard(); }}>{t("cull.left.discard")}</button>
-  </div>, document.body);
-}
-
 // as the card's Reset dialog
 function DiscardDialog({ name, onConfirm, onClose }: { name: string; onConfirm: () => void; onClose: () => void }) {
   const id = useId();
@@ -98,8 +72,8 @@ function DiscardDialog({ name, onConfirm, onClose }: { name: string; onConfirm: 
 export function CullUnfinishedList({ hooks }: { hooks: CullLeftHooks }) {
   const list = useUnfinished();
   const [all, setAll] = useState(false);
-  const [menu, setMenu] = useState<{ cull: CullUnfinished; x: number; y: number; opener: HTMLElement } | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
+  const [open, setOpen] = useState(loadUnfinishedOpen);
+  const listId = useId();
   const [discarding, setDiscarding] = useState<CullUnfinished | null>(null);
   // the folders whose drive is away; rows are usable until the answer comes
   const [away, setAway] = useState<ReadonlySet<string>>(new Set());
@@ -114,41 +88,42 @@ export function CullUnfinishedList({ hooks }: { hooks: CullLeftHooks }) {
   }, [folders.join("\n")]);
   if (!list.length) return null;
   const { rows, current } = orderUnfinished(list, hooks.folder);
+  const shown = shownUnfinished(rows, all, open, current);
+  // with only the open folder's cull listed there is nothing to fold away
+  const foldable = rows.some((c) => c.id !== current);
   return <div className="cull-left">
-    <div className="cull-left-head">
-      <h3 className="cull-section-head">{t("cull.left.title")}</h3><span>{formatNumber(list.length)}</span>
-    </div>
-    <ul>
-      {shownUnfinished(rows, all).map((c) => {
+    {foldable
+      ? <GroupHeading label={t("cull.left.title")} count={list.length} open={open} controls={listId}
+          onToggle={() => { setOpen(!open); storeUnfinishedOpen(!open); }} />
+      : <h3 className="group-heading cull-left-single">{t("cull.left.title")}</h3>}
+    {shown.length > 0 && <ul id={listId} className={open && all ? "all" : undefined}>
+      {shown.map((c) => {
         const { state, share } = unfinishedState(c);
         const offline = c.folder !== null && away.has(c.folder);
         const openable = canOpenCull(c, hooks.includeSub, hooks.roots);
+        const go = t(state === "ready" ? "cull.left.finish" : state === "new" ? "cull.left.review" : "cull.left.resume");
         return <li key={c.id} aria-current={c.id === current ? "true" : undefined}
           className={`cull-left-row${state === "ready" ? " ready" : ""}${offline || !openable ? " off" : ""}${c.id === current ? " current" : ""}`}>
           <div className="about">
-            <div className="name" title={c.folder ?? c.label}>{nameOf(c)}</div>
+            {c.folder !== null && !offline
+              ? <button type="button" className="name" title={`${t("cull.left.showFolder")}\n${c.folder}`} onClick={() => hooks.onShowFolder(c.folder!)}>{nameOf(c)}</button>
+              : <div className="name" title={c.folder ?? c.label}>{nameOf(c)}</div>}
             <div className="state">
               {offline ? t("cull.left.offline") : !openable ? t("cull.left.several") : state === "ready" ? <b>{unfinishedText(c)}</b> : unfinishedText(c)}
               {" · "}{shortDate(c.updatedAt)}
             </div>
             {share !== null && <div className="bar" aria-hidden="true"><i style={{ width: `${Math.round(100 * share)}%` }} /></div>}
           </div>
-          <button type="button" className={`btn small${c.id === current ? " primary" : ""}`} disabled={hooks.busy || offline || !openable} aria-busy={hooks.resuming === c.id || undefined}
-            onClick={() => hooks.onResume(c)}>
-            {t(state === "ready" ? "cull.left.finish" : state === "new" ? "cull.left.review" : "cull.left.resume")}
-          </button>
-          <PanelAction label={t("cull.left.more", { name: nameOf(c) })} onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            setMenu({ cull: c, x: r.right, y: r.bottom + 4, opener: e.currentTarget });
-          }}>⋯</PanelAction>
+          <PanelAction className={`cull-left-go${c.id === current ? " primary" : ""}`} label={`${go} · ${nameOf(c)}`} hint={go}
+            disabled={hooks.busy || offline || !openable} onClick={() => hooks.onResume(c)}><Play className="icon" fill="currentColor" strokeWidth={1.8} /></PanelAction>
+          <PanelAction className="cull-left-discard" label={`${t("cull.left.discard")} · ${nameOf(c)}`} hint={t("cull.left.discard")}
+            onClick={() => setDiscarding(c)}><Trash className="icon" strokeWidth={1.8} /></PanelAction>
         </li>;
       })}
-    </ul>
-    {rows.length > UNFINISHED_SHOWN && <button type="button" className="cull-left-more" aria-expanded={all} onClick={() => setAll(!all)}>
+    </ul>}
+    {open && rows.length > UNFINISHED_SHOWN && <button type="button" className="cull-left-more" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? t("cull.left.fewer") : t("cull.left.showAll", { n: rows.length, count: formatNumber(rows.length) })}
     </button>}
-    {menu && <RowMenu at={menu} opener={menu.opener} offline={away.has(menu.cull.folder ?? "")} folder={menu.cull.folder}
-      onShow={hooks.onShowFolder} onDiscard={() => setDiscarding(menu.cull)} onClose={closeMenu} />}
     {discarding && <DiscardDialog name={nameOf(discarding)} onClose={() => setDiscarding(null)}
       onConfirm={() => { const { id } = discarding; setDiscarding(null); hooks.onDiscard(id); }} />}
   </div>;

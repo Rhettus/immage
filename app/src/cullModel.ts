@@ -500,7 +500,9 @@ export function orderUnfinished<T extends Pick<CullUnfinished, "id" | "key">>(li
   const own = folder === null ? undefined : list.find((c) => c.key === `folder:${folderKeyPath(folder)}`);
   return own ? { rows: [own, ...list.filter((c) => c !== own)], current: own.id } : { rows: [...list], current: null };
 }
-export const shownUnfinished = <T>(rows: readonly T[], all: boolean): readonly T[] => (all ? rows : rows.slice(0, UNFINISHED_SHOWN));
+// folded, only the shown folder's own cull stays: its Resume is not hidden
+export const shownUnfinished = <T extends { id: number }>(rows: readonly T[], all: boolean, open = true, current: number | null = null): readonly T[] =>
+  !open ? rows.filter((r) => r.id === current) : all ? rows : rows.slice(0, UNFINISHED_SHOWN);
 
 // whether a cull's photos can all be shown by opening its folder: a folder's cull always; a selection's when they are
 // all directly in one folder, or below it with Include Subfolders on and the folder in the library

@@ -966,6 +966,9 @@ test('unfinished culls: the shown folder\'s own comes first, the rest stay as th
   assert.deepEqual(at(null), [[1, 2, 3, 4, 5], null]);
   assert.deepEqual(shownUnfinished(orderUnfinished(list, '/p/trip').rows, false).map((c) => c.id), [5, 1, 2, 3]);
   assert.equal(shownUnfinished(list, true).length, 5);
+  // folded: only the shown folder's own cull, and nothing when it has none
+  assert.deepEqual(shownUnfinished(orderUnfinished(list, '/p/trip').rows, true, false, 5).map((c) => c.id), [5]);
+  assert.deepEqual(shownUnfinished(list, false, false, null), []);
 });
 
 test('unfinished culls: a selection opens only when its folder can show all of it', () => {

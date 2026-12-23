@@ -4255,17 +4255,23 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-saved { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--inset); font-size: var(--fs-body); }
 /* the culls not applied yet, at the top of the Culling card */
 .cull-left { margin: 0 8px 12px; padding-top: 2px; }
-.cull-left-head { display: flex; align-items: baseline; gap: 8px; margin: 0 6px 4px; }
-.cull-left-head h3 { margin: 0; }
-.cull-left-head span { color: var(--text-3); font-size: var(--fs-caption); }
+.cull-left > .group-heading { margin: 0 6px 4px; }
+.cull-left-single { color: var(--text-2); line-height: 24px; }
 .cull-left ul { list-style: none; margin: 0; padding: 0; }
-.cull-left-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, auto) 26px; column-gap: 8px; align-items: center;
+/* Show all: about six rows, the last one cut to show there is more; the card's options stay near */
+.cull-left ul.all { max-block-size: 320px; overflow-y: auto; }
+.cull-left-row { display: grid; grid-template-columns: minmax(0, 1fr) 26px 26px; column-gap: 4px; align-items: center;
   padding-block: 7px; padding-inline: 6px 2px; border-radius: var(--radius-ctl); }
-.cull-left-row .btn { padding-inline: 6px; }
 .cull-left-row:hover, .cull-left-row.current { background: var(--inset); }
-/* the row's own background is the button's: it steps up to stay visible */
-.cull-left-row:hover .btn:not(.primary) { background: color-mix(in srgb, var(--inset) 88%, var(--text)); }
-.cull-left-row .btn:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--inset) 78%, var(--text)); }
+/* the row's hover is the icon buttons' own: theirs steps up to stay visible */
+.cull-left-row .panel-action:hover:not(:disabled) { background: color-mix(in srgb, var(--inset) 80%, var(--text)); }
+.cull-left-row .cull-left-go { color: var(--text); }
+.cull-left-row .cull-left-go.primary, .cull-left-row .cull-left-go.primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent, #111); }
+.cull-left-row .cull-left-go .icon { width: 14px; height: 14px; }
+.cull-left-row .cull-left-discard { color: var(--text-3); }
+.cull-left-row .cull-left-discard:is(:hover, :focus-visible) { color: var(--error); }
+.cull-left-row button.name { display: block; max-inline-size: 100%; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cull-left-row button.name:hover { text-decoration: underline; }
 .cull-left-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); }
 .cull-left-row .state { color: var(--text-2); font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cull-left-row .state b { font-weight: 500; color: var(--text); }
