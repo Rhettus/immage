@@ -218,6 +218,24 @@ fn concurrent_sets_leave_the_stored_switch_equal_to_the_live_state() {
 }
 
 #[test]
+fn the_setup_command_names_the_program_the_user_can_run() {
+    let p = |s: &str| Some(PathBuf::from(s));
+    let of = |exe: &str, image, dir| program_path(PathBuf::from(exe), image, dir, false);
+    assert_eq!(of("/usr/bin/immage", None, None), p("/usr/bin/immage"));
+    assert_eq!(of("/tmp/.mount_Im1/usr/bin/immage", p("/home/a/Immage.AppImage"), p("/tmp/.mount_Im1")), p("/home/a/Immage.AppImage"));
+    assert_eq!(of("/usr/bin/immage", p("/home/a/Terminal.AppImage"), p("/tmp/.mount_Te1")), p("/usr/bin/immage"), "another program's AppImage");
+    assert_eq!(of("/private/var/folders/x/AppTranslocation/1/d/Immage.app/Contents/MacOS/immage", None, None), None);
+    assert_eq!(program_path(PathBuf::from("/apps/Immage/immage.exe"), None, None, true), p("/apps/Immage/immage-cli.exe"));
+
+    assert_eq!(quoted("/usr/bin/immage", false).unwrap(), "/usr/bin/immage");
+    assert_eq!(quoted("/home/a/My Apps/Immage.AppImage", false).unwrap(), "'/home/a/My Apps/Immage.AppImage'");
+    assert_eq!(quoted("/home/a/it's $HOME/i", false).unwrap(), r"'/home/a/it'\''s $HOME/i'");
+    assert_eq!(quoted(r"C:\Program Files\Immage\immage-cli.exe", true).unwrap(), r#""C:\Program Files\Immage\immage-cli.exe""#);
+    assert_eq!(quoted(r"C:\$apps\immage-cli.exe", true), None);
+    assert_eq!(quoted("/a\nb", false), None);
+}
+
+#[test]
 fn a_switch_that_cannot_be_written_acts_and_says_so_until_one_is() {
     let r = rig("unsaved");
     r.a.set(true).unwrap();

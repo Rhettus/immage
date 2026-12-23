@@ -4,7 +4,7 @@
 // Preferences > General > AI assistant: the switch that lets an assistant
 // (`immage mcp`) edit the photo open in this window, its state, and the
 // command that adds Immage to the assistant
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { AssistantInfo } from "./bindings";
 import { commands } from "./commands";
@@ -15,12 +15,12 @@ import { t } from "./i18n";
 
 const GUIDE = "https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md";
 
-// the command for Claude Code on this system: the path of Immage's program
-// is the part the user may have to change
-function setupCommand() {
+// the command for Claude Code on this system. without Immage's own path
+// (`assistant_program`), an example the user has to change
+function setupCommand(own: string | null) {
   const windows = /Windows/.test(navigator.userAgent);
-  const program = IS_MAC ? "/Applications/Immage.app/Contents/MacOS/immage"
-    : windows ? "\"C:\\path\\to\\immage-cli.exe\"" : "/path/to/Immage.AppImage";
+  const program = own ?? (IS_MAC ? "/Applications/Immage.app/Contents/MacOS/immage"
+    : windows ? "\"C:\\path\\to\\immage-cli.exe\"" : "/path/to/Immage.AppImage");
   return `claude mcp add immage -- ${program} mcp`;
 }
 
@@ -32,7 +32,13 @@ export function AssistantPrefs() {
   const failure = failed && failed.info === info ? failed.error : null;
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const command = setupCommand();
+  const [program, setProgram] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void commands.assistantProgram().then((p) => { if (!gone) setProgram(p); }).catch(() => {});
+    return () => { gone = true; };
+  }, []);
+  const command = setupCommand(program);
 
   async function toggle(on: boolean) {
     setBusy(true);
@@ -79,7 +85,7 @@ export function AssistantPrefs() {
       {info?.unsaved != null && <div className="pref-hint assistant-status warn" role="alert">
         {t(info.on ? "prefs.row.assistant.unsavedOn" : "prefs.row.assistant.unsavedOff", { error: info.unsaved })}
       </div>}
-      <PrefRow id="Assistant setup command" label={t("prefs.row.assistant.command")} hint={t("prefs.row.assistant.commandHint")}>
+      <PrefRow id="Assistant setup command" label={t("prefs.row.assistant.command")} hint={t(program === null ? "prefs.row.assistant.commandHintPath" : "prefs.row.assistant.commandHint")}>
         <div className="copy-field">
           <input ref={field} className="field" readOnly value={command} dir="ltr"
                  aria-label={t("prefs.row.assistant.command")} onFocus={(e) => e.currentTarget.select()} />

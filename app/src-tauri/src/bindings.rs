@@ -66,6 +66,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::settings::settings_set,
         crate::assistant_window::assistant_window,
         crate::assistant_window::assistant_window_set,
+        crate::assistant_window::assistant_program,
         crate::assistant_window::assistant_ready,
         crate::assistant_window::assistant_reply,
         crate::library_cmds::meta,

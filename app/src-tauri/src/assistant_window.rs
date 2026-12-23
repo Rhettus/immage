@@ -387,6 +387,56 @@ pub(crate) async fn assistant_window_set(app: AppHandle, on: bool) -> Result<Ass
         .map_err(|_| "assistant control: the operation failed".to_string())?
 }
 
+/// Immage's program as the setup command names it, quoted for a terminal: the
+/// AppImage's own file rather than its mount, `immage-cli.exe` on Windows.
+/// None when it has no lasting path (macOS runs a quarantined app from a
+/// random one) or is not there.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn assistant_program() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+        let path = program_path(std::env::current_exe().ok()?, var("APPIMAGE"), var("APPDIR"), cfg!(windows))?;
+        path.is_file().then(|| quoted(path.to_str()?, cfg!(windows)))?
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+fn program_path(exe: PathBuf, appimage: Option<PathBuf>, appdir: Option<PathBuf>, windows: bool) -> Option<PathBuf> {
+    if windows {
+        return Some(exe.with_file_name("immage-cli.exe"));
+    }
+    // the variables are inherited: they are another program's when Immage was
+    // started from a terminal that is itself an AppImage
+    if let (Some(file), Some(dir)) = (appimage, appdir) {
+        if exe.starts_with(dir) {
+            return Some(file);
+        }
+    }
+    (!exe.components().any(|c| c.as_os_str() == "AppTranslocation")).then_some(exe)
+}
+
+// None for a path that cannot be one word of a command line
+fn quoted(path: &str, windows: bool) -> Option<String> {
+    if path.contains(['\n', '\r', '\0']) {
+        return None;
+    }
+    if windows {
+        // a Windows path holds no double quote. PowerShell and cmd still
+        // expand these inside one, and share no way to escape them
+        if path.contains(['$', '`', '%']) {
+            return None;
+        }
+        return Some(format!("\"{path}\""));
+    }
+    if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+@%:,=".contains(c)) {
+        return Some(path.to_string());
+    }
+    Some(format!("'{}'", path.replace('\'', r"'\''")))
+}
+
 /// The page's listeners are in place (`true`), or it is leaving.
 #[tauri::command]
 #[specta::specta]

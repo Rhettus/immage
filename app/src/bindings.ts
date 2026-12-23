@@ -123,6 +123,13 @@ export const commands = {
 	 *  when another window owns the link; the link retries once a minute.
 	 */
 	assistantWindowSet: (on: boolean) => __TAURI_INVOKE<AssistantInfo>("assistant_window_set", { on }),
+	/**
+	 *  Immage's program as the setup command names it, quoted for a terminal: the
+	 *  AppImage's own file rather than its mount, `immage-cli.exe` on Windows.
+	 *  None when it has no lasting path (macOS runs a quarantined app from a
+	 *  random one) or is not there.
+	 */
+	assistantProgram: () => __TAURI_INVOKE<string | null>("assistant_program"),
 	/**  The page's listeners are in place (`true`), or it is leaving. */
 	assistantReady: (ready: boolean) => __TAURI_INVOKE<void>("assistant_ready", { ready }),
 	/**

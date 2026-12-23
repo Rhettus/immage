@@ -23,7 +23,12 @@ you see in **Adjustments** and **Advanced mode**.
 
 2. Add Immage to your assistant.
 
-   - In Claude Code, run this command in a terminal. Replace `COMMAND` with the
+   - In Claude Code, the simplest way is to copy the command from Immage. Open
+     Preferences, select **General**, and find **Setup command** in the
+     **AI assistant** card. Select **Copy**, then run the command in a terminal.
+     If you later move Immage, run `claude mcp remove immage` and add it again.
+
+     To write the command yourself, use this one. Replace `COMMAND` with the
      command from step 1:
 
      ```sh
