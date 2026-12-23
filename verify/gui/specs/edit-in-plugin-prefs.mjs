@@ -719,6 +719,10 @@ export async function editInPluginAdd(t) {
   await desktop('gui-test-my-editor.desktop', myEditor);
   await desktop('gui-test-dup-a.desktop', dupA);
   await desktop('gui-test-dup-b.desktop', dupB);
+  // enough applications to overflow the list, as a Mac's /Applications does (#162)
+  for (let i = 0; i < 40; i++) {
+    await desktop(`gui-test-filler-${i}.desktop`, await recorder(t, join('filler', `filler-${i}`)));
+  }
 
   await openPluginsPrefs(t);
 
@@ -733,6 +737,19 @@ export async function editInPluginAdd(t) {
   const detectText = () => t.driver.observe(() =>
     document.querySelector('.plugin-detect')?.textContent.replace(/\s+/g, ' ').trim());
   const addButton = () => t.driver.observe(() => document.querySelector('.plugin-add-actions .btn.primary')?.textContent.trim());
+  // read before anything scrolls to the button: selecting a program must leave Add in view (#162)
+  const assertAddInView = async label => {
+    const view = await t.driver.observe(() => {
+      const pane = document.querySelector('.prefs-scroll').getBoundingClientRect();
+      const button = document.querySelector('.plugin-add-actions .btn.primary');
+      const box = button.getBoundingClientRect();
+      const list = document.querySelector('.plugin-apps');
+      return { overflows: list.scrollHeight > list.clientHeight,
+        inside: box.top >= pane.top && box.bottom <= pane.bottom,
+        onTop: button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    });
+    assert.deepEqual(view, { overflows: true, inside: true, onTop: true }, `Add stays in view: ${label}`);
+  };
   const statusText = () => t.driver.observe(() => document.querySelector('.plugin-add output')?.textContent.trim());
   const openAdd = async () => {
     // never click the trigger while the panel is still open: the click would
@@ -778,6 +795,7 @@ export async function editInPluginAdd(t) {
   await until(async () => (await detectText())?.includes('Recognized: PhotoCraft.'), 'recognized detect box');
   const recognized = await detectText();
   assert(recognized.includes('Applies the Preset: PhotoCraft'), recognized);
+  await assertAddInView('recognized program');
   assert(recognized.includes('a Raster Editor offering Edit a Copy with Immage Adjustments, Edit a Copy, Edit Original. Default action: Ask every time.'),
     recognized);
   assert.equal(await addButton(), 'Add PhotoCraft');
@@ -859,6 +877,7 @@ export async function editInPluginAdd(t) {
   await click(t, candidate(captureOne));
   await until(async () => (await detectText())?.includes('No preset for Capture One.'), 'capture one detect box');
   assert((await detectText()).includes('suggested: Generic'));
+  await assertAddInView('custom program');
   await closeAdd();
   await openAdd();
   await click(t, candidate(myEditor));

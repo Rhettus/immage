@@ -18,9 +18,11 @@ off corrections PureRAW has already made.
 2. Select a program or use **Other…** to locate it on disk.
 3. Review the preset or choose **Raster Editor**, **RAW Preprocessor**,
    **Focus Stacker**, or **Generic**.
-4. Click **Add** and the program's name.
+4. Click **Add** and the program's name at the bottom of the panel. The
+   program appears under **External programs**.
 
-Immage saves settings when you quit. Use **Choose…** beside **Application** to
+Selecting a program does not add it until you click **Add**. After that,
+Immage saves each change as you make it. Use **Choose…** beside **Application** to
 change the path. Changing **Processing strategy** resets options and
 **Default action**. Click **Preview Edit In ›** in any header to test with
 sample photos. **Remove** deletes the entry.

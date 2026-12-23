@@ -1308,7 +1308,7 @@ Run them with `node verify/gui/run.mjs --config verify/gui/local.json --case
 verification text in `suites.mjs` record only retained passes; see `COVERAGE.md`
 for current status and the retained 2026-12-19 app-side failures. The following
 focused cases have passed: `edit-in-plugin-add`
-(2026-12-19T05-22-35.111Z_70ec8fa1_881250ad), `local-search-index`
+(2026-12-23T01-05-39.647Z_4dc69a89_f34dc78e), `local-search-index`
 (2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7), `preset-error-copy`
 (2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0), and `job-notices`
 (2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1). These focused passes are not a
@@ -1329,7 +1329,7 @@ full-matrix result.
   the XDG overrides), and the case fills `.local/bin` and `.local/share/applications`
   with a recognized `photocraft` executable and `.desktop` recorder candidates.
   Linux discovery only; without the isolated HOME the case reports Blocked.
-  Passed in run 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad.
+  Passed in run 2026-12-23T01-05-39.647Z_4dc69a89_f34dc78e.
 - `--case edit-in-program-choosers` runs alone: the runner calls
   `programChooserFixtures` (exported from the spec), which copies three
   distinct corpus RAWs plus a layered TIFF, writes four launch recorders and

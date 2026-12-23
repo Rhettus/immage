@@ -40,10 +40,10 @@ export const cases = {
     limitation: 'Runs alone because it restarts with seeded plugin state. Native application/result folder choosers and real external editors are not driven; the Helicon preset card is unavailable on Linux.',
   },
   'edit-in-plugin-add': {
-    scope: 'Preferences > Plugins > Add Program on Linux: recognized and custom discovery, names and duplicate paths, strategy suggestions, keyboard radio navigation, add/cancel status, focus jump, duplicate refusal and saved plugin state',
+    scope: 'Preferences > Plugins > Add Program on Linux: recognized and custom discovery, names and duplicate paths, strategy suggestions, keyboard radio navigation, add/cancel status, focus jump, duplicate refusal, saved plugin state and Add staying in view with a long program list (#162)',
     commits: ['6710d18a', 'f9f18b38', '14bc1e89', '02ec5673', '0210805d', '214a1475'],
     fixture: 'any; isolated HOME with disposable .local/bin and .desktop candidates plus launch recorders', liveValidated: true,
-    verification: 'Linux ARM64 system WebKitGTK 2.54.2, workspace restored. Run 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad passed with the app launched using the run-local HOME; recognized/custom discovery, suggestions, keyboard strategy selection, add/cancel, duplicates and saved state all passed.',
+    verification: 'Linux ARM64 system WebKitGTK 2.54.2, workspace restored. Run 2026-12-23T01-05-39.647Z_4dc69a89_f34dc78e passed with the app launched using the run-local HOME; recognized/custom discovery, suggestions, keyboard strategy selection, add/cancel, duplicates, saved state and Add in view past 40 filler programs all passed.',
     limitation: 'Linux discovery only. The native Other… picker and real external applications are not driven; macOS/Windows discovery needs platform fixtures.',
   },
   'edit-in-program-choosers': {

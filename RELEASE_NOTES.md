@@ -69,6 +69,10 @@ Bug fixes
   **Search in** in French and other languages with longer words, and
   the sample text in the search box is now marked as an example. Reported by
   @cjoliprsf (#157).
+- **Adding a program for Edit In:** The **Add** button in
+  **Preferences › Plugins** now stays in view after you select a program.
+  With many programs installed, it was hidden below the list, so the
+  program was easily left unsaved. Reported by @charlie-84 (#162).
 
 ## 0.52.0
 
