@@ -18,6 +18,7 @@ import { all } from "../mcp/presets";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
 import { Session } from "../session";
 import { commands } from "../commands";
+import { applyFilmSimulation, listFilmSimulations } from "../mcp/film";
 import { forgetSchemas } from "../mcp/modules";
 import {
   applyPreset, auto, describe, getAdjustments, getModuleTool, listControls, listModulesTool, listPresets, look,
@@ -128,4 +129,5 @@ async function reset(): Promise<string> {
   listControls: tool(listControls), getAdjustments: tool(getAdjustments), setAdjustments: tool(setAdjustments), auto: tool(auto),
   listModules: tool(listModulesTool), moduleSchema: tool(moduleSchemaTool), getModule: tool(getModuleTool), setModule: tool(setModuleTool),
   listPresets: async () => json(await listPresets()), applyPreset: tool(applyPreset), look: tool(look),
+  listFilmSimulations: tool(listFilmSimulations), applyFilmSimulation: tool(applyFilmSimulation),
 };

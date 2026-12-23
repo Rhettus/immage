@@ -9,6 +9,7 @@
 import { DELETE_PRESET, LOAD_PRESET, NO_TM_CHOICES, NON_RAW_PROFILE_OPTIONS, TM_AGX, TM_NONE, choiceShows,
   controlUsable, panels, routedControl, type Control, type Panel } from "../manifest";
 import type { Session } from "../session";
+import { SF_FIELDS, SF_PACK_FIELDS, sfId } from "../spektrafilm";
 
 export type Listed = {
   c: Control; id: string; panel: Panel; section: string; options?: [string, number][];
@@ -16,6 +17,11 @@ export type Listed = {
 };
 
 const EPS = 1e-9;
+
+// the film simulation's switch, stocks and data pack: mcp/film.ts sets them,
+// as a stock is a hash here and choosing one sets other controls too
+export const FILM_TOOL_IDS = new Set(["sf_on", ...["film_hash", "paper_hash", "scan_film", ...SF_PACK_FIELDS].map(sfId)]);
+const FILM_IDS = new Set([...FILM_TOOL_IDS, ...SF_FIELDS.map((x) => sfId(x.field))]);
 
 // a choice's values the photo can take
 function optionsOf(s: Session, c: Control): [string, number][] | undefined {
@@ -42,6 +48,8 @@ export function listed(s: Session): Map<string, Listed> {
     if (panel.showIf && !panel.showIf(v)) continue;
     for (const sec of panel.sections) for (const c0 of sec.controls) {
       if (!choiceShows(c0.id, v) || (c0.id === "whites_brilliance" && v.tm_mode !== TM_AGX)) continue;
+      // the film's other controls wait for the simulation, as the panel's steps do
+      if (FILM_TOOL_IDS.has(c0.id) || (FILM_IDS.has(c0.id) && v.sf_on !== 1)) continue;
       // a RAW-only control on a JPEG, a negative's or a film simulation's greyed ones
       if (!controlUsable(c0, v, s.raw)) continue;
       const c = routedControl(c0, v);
@@ -102,6 +110,10 @@ export function check(s: Session, request: unknown): Checked {
   const nextTm = typeof asked.tm_mode === "number" ? asked.tm_mode : s.values.tm_mode;
   for (const [id, v] of Object.entries(asked)) {
     const l = all.get(id);
+    if (!l && FILM_IDS.has(id)) {
+      out.rejected.push(`${id}: ${FILM_TOOL_IDS.has(id) ? "set it with apply_film_simulation" : "turn the film simulation on first (apply_film_simulation)"}`);
+      continue;
+    }
     if (!l) { out.rejected.push(`${id}: no such control for this photo (list_controls shows the ones that apply)`); continue; }
     if (typeof v !== "number" || !Number.isFinite(v)) { out.rejected.push(`${id}: ${JSON.stringify(v)} is not a finite number`); continue; }
     if (l.options) {

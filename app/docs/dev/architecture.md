@@ -542,6 +542,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [mcp/controls.ts](../../src/mcp/controls.ts) | The Simple controls that apply to the open photo (PanelView.tsx's rules) and the validation of `set_adjustments`. |
 | [mcp/modules.ts](../../src/mcp/modules.ts) | Advanced modules for the MCP tools: schema fields, `get_module`, validated `set_module` through the card's edit path. |
 | [mcp/presets.ts](../../src/mcp/presets.ts) | Editing Presets by id or name, shared by the command line and the MCP server. |
+| [mcp/film.ts](../../src/mcp/film.ts) | The MCP film simulation tools: the data pack's films and papers and darktable's film presets by name, applied as the Film Simulation panel does. |
 | [assistantLive.ts](../../src/assistantLive.ts) | The window host of the MCP tools: listens for `assistant-call` and `assistant-cancel`, runs `mcp/tools.ts` on the editor's `Session` one call at a time, each editing call one History step, and answers with `assistant_reply`. See [Assistant calls in the window](#assistant-calls-in-the-window). Tests: `verify/assistant-live.test.mjs`. |
 | [assistantInfo.ts](../../src/assistantInfo.ts) | `useAssistantInfo`: the link's `AssistantInfo` for Preferences and the toolbar, read once with `assistant_window()` and then from `assistant-state` events; `refresh` reads it again (after a failed `assistant_window_set`, whose answer can be lost to its 5 s wait while the change still happens). |
 | [AssistantPrefs.tsx](../../src/AssistantPrefs.tsx) | Preferences > General > AI assistant: the switch (`assistant_window_set`), the status (serving, another window, error, and a switch that could not be saved), the setup command for this system in a read-only field with Copy (`navigator.clipboard.writeText`, falling back to selecting the text) and the guide link. The command's program is `assistant_program()`: the AppImage's file, the executable, or `immage-cli.exe` on Windows, quoted for a terminal; an example path with its own hint when there is none (a macOS app run from quarantine). |
@@ -836,7 +837,9 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     `whites_brilliance` rule, `controlUsable` (RAW-only, negative and film
     greying), `routedControl` (a converted negative's own sliders) and
     `optionsFor`; a hidden panel's controls (Crop, Upright, Tone Mapper) are
-    listed with `edited_by_tool`. Hard limits are `typed.min/max` else
+    listed with `edited_by_tool`. Film Simulation's switch, stocks and pack
+    identity (`FILM_TOOL_IDS`) are left to `apply_film_simulation`, and its
+    other controls are listed only while it is on. Hard limits are `typed.min/max` else
     `min/max`. `set_adjustments` checks every entry first (known id, finite
     number, limits, choice option, a tone mapper choice the photo can take) and
     applies nothing when any is refused; values snap to the control's step
@@ -866,6 +869,13 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     the one named and gives its path to `immageMcp.look` (`setLook`,
     `setLookAmount`). A look is not turned to color on a black-and-white
     photo as the app's picker does.
+  - `list_film_simulations`, `apply_film_simulation` (`mcp/film.ts`): the stocks
+    come from the engine's `spektra_stocks` for the open photo. A choice sets
+    what `filmChanges`, `paperChanges` and `presetValues` (`spektrafilm.ts`) do
+    in the panel, preset first, then film, then paper, as one `applyClip`, which
+    also switches off the tone mappers no slider covers. Refused without the
+    data pack (the tools never download it), on a converted negative, and for a
+    slide film with a paper.
   - `export` (stage 3): `cli_process::export_open` turns the tool's arguments
     into `process`'s own options (`export_args`, so one parser checks them) and
     uses `target`, `chosen`, `can_write` and `Job::write`, which `process` uses
@@ -1099,9 +1109,9 @@ render). Design: `notes/design-mcp-live.md` §3.
 - **What runs where.** `photo_info`, like `settle`, is refused only without a
   photo or engine. The other read-only tools (`list_controls`,
   `get_adjustments`, `list_modules`, `module_schema`, `get_module`,
-  `list_presets`) run while a dialog is open, the crop tool is up or the user
+  `list_presets`, `list_film_simulations`) run while a dialog is open, the crop tool is up or the user
   holds a control. Editing tools (`set_adjustments`, `auto`, `set_module`,
-  `apply_preset`, `apply_look`) are refused while `busy()` names any reason.
+  `apply_preset`, `apply_look`, `apply_film_simulation`) are refused while `busy()` names any reason.
   `settle` (Rust's render and image stats) waits for the edits and answers
   `{imgid, epoch}`; `save_edits` waits and never refuses. `open_photo`,
   `close_photo`, `reset_edits` and `export` are refused (the client refuses
@@ -1738,6 +1748,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |
 | [verify/mcp-protocol.py](../../../verify/mcp-protocol.py) | `immage mcp` with a real engine and no display: handshake, both framings, the tools (JPEG size, statistics, new-photo defaults), `export` (size, numbering, refusals), `save_edits` (off, nothing to save, app open, written, stale) on a copy, errors, end of input and `shutdown` removing the private copy, piped requests with the input closed at once (all answered), and no file beside the photo. Needs the bundle; refuses to start while a debug Immage serves the assistant from `build/app-runtime`. |
+| [verify/mcp-film.test.mjs](../../../verify/mcp-film.test.mjs) | The MCP film simulation tools without an engine: what a film, paper or preset sends, and the refusals. |
 | [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); the MCP page files (`cli/mcp*.ts`) call none, and `module_schema` and `toneequal_auto` are the read-only additions for the MCP tools. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |

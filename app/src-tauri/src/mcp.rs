@@ -283,6 +283,21 @@ fn tool_list() -> Value {
             }), &["name"]),
         },
         {
+            "name": "list_film_simulations",
+            "description": "List the film simulations for the open photo: a spectral model of real film stocks (spektrafilm), exposed, developed and printed or scanned. Returns the films and print papers (id, name, type), the ready-made film and look presets, and what the photo has now (current). available is false when the film data is not installed on this computer; the user downloads it in Immage's Film Simulation panel. These are not the Looks of list_looks.",
+            "inputSchema": none,
+        },
+        {
+            "name": "apply_film_simulation",
+            "description": "Turn the open photo into a film simulation, or change or turn off the one it has. With no arguments it turns on with the photo's last film settings. preset replaces every film setting; film and paper then change the stock on top of it. Choosing a film also sets its development time, and a slide film is scanned without a print. It replaces the tone mapper; exposure and white balance still apply and are best set first. While it is on, list_controls with panel film lists its other controls (film exposure, push and pull, print, grain, halation) for set_adjustments. Refused on a converted negative. Rendering is slower with it on.",
+            "inputSchema": object(json!({
+                "film": text("Film name or id from list_film_simulations, e.g. kodak_portra_400."),
+                "paper": text("Print paper name or id, auto (the film's own paper), or scan (no print)."),
+                "preset": text("Film preset name or id from list_film_simulations."),
+                "enabled": { "type": "boolean", "default": true, "description": "false turns the film simulation off; give nothing else with it." },
+            }), &[]),
+        },
+        {
             "name": "export",
             "description": "Export the open photo as it looks now to a file or folder; the photo itself and its sidecar are not changed. Never replaces a photo it did not export: with conflict overwrite, an existing photo file is refused unless this session exported it. A folder is made when missing. The format comes from out's extension when it has one, else format, else jpeg. Returns the path written, or status skipped when conflict is skip and the file exists.",
             "inputSchema": object(json!({
@@ -409,14 +424,15 @@ struct Opened {
 }
 
 /// The tools the page's code (cli/mcp.ts) serves: the tool and its function.
-const SCRIPT_TOOLS: [(&str, &str); 10] = [
+const SCRIPT_TOOLS: [(&str, &str); 12] = [
     ("list_controls", "listControls"), ("get_adjustments", "getAdjustments"), ("set_adjustments", "setAdjustments"),
     ("auto", "auto"), ("list_modules", "listModules"), ("module_schema", "moduleSchema"), ("get_module", "getModule"),
     ("set_module", "setModule"), ("list_presets", "listPresets"), ("apply_preset", "applyPreset"),
+    ("list_film_simulations", "listFilmSimulations"), ("apply_film_simulation", "applyFilmSimulation"),
 ];
 const OTHER_TOOLS: [&str; 10] = ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_looks", "apply_look", "reset_edits", "export", "save_edits"];
 // the tools whose success is an edit of the open photo
-const EDITING: [&str; 5] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look"];
+const EDITING: [&str; 6] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look", "apply_film_simulation"];
 
 /// The Looks as (name, group, path): the shipped ones and the user's own.
 pub(crate) fn looks_list(looks: &Path, user_looks: &Path) -> Result<Vec<(String, String, String)>, String> {
@@ -882,7 +898,7 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_controls", "get_adjustments",
                            "set_adjustments", "auto", "list_modules", "module_schema", "get_module", "set_module", "list_presets",
-                           "apply_preset", "list_looks", "apply_look", "export", "save_edits", "reset_edits"]);
+                           "apply_preset", "list_looks", "apply_look", "list_film_simulations", "apply_film_simulation", "export", "save_edits", "reset_edits"]);
         // every tool listed is one this server serves
         for n in &names {
             assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n), "{n}");

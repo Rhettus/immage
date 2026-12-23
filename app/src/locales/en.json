@@ -5845,6 +5845,7 @@
   "fields.history.assistantAutoAgx": "AgX auto levels",
   "fields.history.assistantAutoToneeqExposure": "Tone equalizer auto exposure",
   "fields.history.assistantAutoToneeqContrast": "Tone equalizer auto contrast",
+  "fields.history.assistantFilmOff": "Film simulation off",
   "fields.history.original": "original",
   "fields.history.title": "History",
   "fields.history.startOverHint": "start over: discard the photo's whole history, as darktable's reset does, and begin again from a new photo's defaults. undo brings it back",

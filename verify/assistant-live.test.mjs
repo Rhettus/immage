@@ -26,6 +26,7 @@ const STUBS = {
   './fieldText': 'export const fieldText = (s) => `[${s}]`;',
   './advancedLayout': 'export const LAYOUTS = [{ op: "exposure", title: "Exposure" }];',
   './autoTone': 'export const AUTO_TONE_IDS = ["contrast", "highlights", "shadows", "whites", "blacks"];',
+  './mcp/film': 'export const applyFilmSimulation = 0, listFilmSimulations = 0, filmStepDetail = () => "";',
   './mcp/modules': 'export const forgetSchemas = () => { globalThis.live.forgot++; };',
   './mcp/presets': 'export const all = async () => [{ id: "p1", name: "Warm" }]; export const findPreset = (l, q) => { const p = l.find((x) => x.id === q || x.name === q); if (!p) throw Error("none"); return p; };',
   './mcp/tools': ['describe', 'listControls', 'getAdjustments', 'setAdjustments', 'auto', 'listModulesTool', 'moduleSchemaTool',

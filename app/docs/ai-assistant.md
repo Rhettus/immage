@@ -172,6 +172,7 @@ assistant to open the photo again and repeat the edit.
 | `auto` | Run the automatic tone and tuning tools. |
 | `list_modules`, `module_schema`, `get_module`, `set_module` | Read and change darktable modules, as in Advanced mode. |
 | `list_presets`, `apply_preset`, `list_looks`, `apply_look` | Apply your editing presets and looks. |
+| `list_film_simulations`, `apply_film_simulation` | Choose a film, a print paper or a film preset, as in [Film Simulation](film-simulation.md). Download the film data in Immage first. |
 | `reset_edits` | Start the photo over, as it was when opened. |
 | `export` | Save a copy of the photo to a file or folder. |
 | `save_edits` | Save the edit to the photo's XMP file. Needs `--allow-save`. |

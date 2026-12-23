@@ -5845,6 +5845,7 @@
   "fields.history.assistantAutoAgx": "Niveaux automatiques AgX",
   "fields.history.assistantAutoToneeqExposure": "Exposition automatique de l'égaliseur de tonalité",
   "fields.history.assistantAutoToneeqContrast": "Contraste automatique de l'égaliseur de tonalité",
+  "fields.history.assistantFilmOff": "Simulation de film désactivée",
   "fields.history.original": "originale",
   "fields.history.title": "Historique",
   "fields.history.startOverHint": "recommencer : supprimer tout l’historique de la photo, comme la réinitialisation de darktable, et repartir des réglages par défaut d’une nouvelle photo. Annuler permet de le restaurer",

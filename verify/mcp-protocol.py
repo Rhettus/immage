@@ -108,6 +108,50 @@ def luminance_mean(s):
     return j(s.tool('image_stats', size=256))['luminance']['mean']
 
 
+def films(s):
+    """The film simulation tools; skipped when the film data is not installed."""
+    s.tool('reset_edits')
+    listed = j(s.tool('list_film_simulations'))
+    if not listed['available']:
+        assert s.tool('apply_film_simulation')['isError']
+        print('--  film simulations: the film data is not installed, skipped')
+        return
+    assert listed['current']['enabled'] is False and listed['papers'], listed['current']
+    negative = next(f for f in listed['films'] if f['type'] == 'color negative' and f['id'] != 'kodak_gold_200')
+    slide = next(f for f in listed['films'] if f['type'] == 'color slide')
+    paper = next(p for p in listed['papers'] if p['name'] != negative['auto_paper'])
+    rejected_film = s.tool('set_adjustments', values={'sf_on': 1})
+    assert 'apply_film_simulation' in rejected(rejected_film), rejected_film
+    rejected(s.tool('set_adjustments', values={'sf_grain_amount': 1}), 'apply_film_simulation')
+    plain = j(s.tool('image_stats', size=256))
+    for args in ({'film': 'no such film'}, {'paper': 'no such paper'}, {'preset': 'no such preset'}, {'film': 5},
+                 {'film': slide['id'], 'paper': paper['id']}, {'enabled': False, 'film': negative['id']}):
+        assert s.tool('apply_film_simulation', **args)['isError'], args
+    assert j(s.tool('image_stats', size=256)) == plain, 'a refused call changed the picture'
+
+    r = j(s.tool('apply_film_simulation', film=negative['name']))
+    assert r['enabled'] and r['film'] == negative['name'] and r['paper'] == negative['auto_paper'] and r['paper_auto'], r
+    printed = j(s.tool('image_stats', size=256))
+    assert printed != plain, 'the film changed nothing'
+    assert j(s.tool('list_modules', active_only=True)) and not {'agx', 'sigmoid'} & {
+        m['op'] for m in j(s.tool('list_modules', active_only=True))['modules']}, 'a tone mapper is still on'
+    r = j(s.tool('apply_film_simulation', paper=paper['id']))
+    assert r['film'] == negative['name'] and r['paper'] == paper['name'] and 'paper_auto' not in r, r
+    assert j(s.tool('image_stats', size=256)) != printed, 'the paper changed nothing'
+    controls = {c['id'] for c in j(s.tool('list_controls', panel='film'))['controls']}
+    assert 'sf_grain_amount' in controls and not {'sf_on', 'sf_film_hash', 'sf_lut_hash'} & controls, controls
+    j(s.tool('set_adjustments', values={'sf_exposure_ev': 1}))
+    r = j(s.tool('apply_film_simulation', film=slide['id']))
+    assert r['film'] == slide['name'] and r['paper'] == 'scan', r
+    if listed['presets']:
+        r = j(s.tool('apply_film_simulation', preset='look|vivid'))
+        assert r['enabled'] and 'sf_exposure_ev' in r['simple_controls_changed'], r
+    assert j(s.tool('apply_film_simulation', enabled=False))['enabled'] is False
+    assert j(s.tool('image_stats', size=256)) == plain, 'turning it off did not bring the photo back'
+    s.tool('reset_edits')
+    print('ok  film simulations:', len(listed['films']), 'films,', len(listed['papers']), 'papers,', len(listed['presets']), 'presets')
+
+
 def develop(s, raw):
     """The develop tools on one photo."""
     for name, args in [('list_controls', {}), ('set_adjustments', {'values': {'exposure': 1}}), ('auto', {'tool': 'tone'}),
@@ -235,6 +279,8 @@ def develop(s, raw):
         print('ok  looks:', len(looks), 'listed;', looks[0]['name'], 'applied')
     else:
         print('--  looks: none installed, skipped')
+
+    films(s)
 
     # colour direction: the frame's channels are RGBA, so a warm edit raises red
     # over blue and a cool one the reverse (a swapped frame reports the opposite)
@@ -475,7 +521,7 @@ def main():
         names = [t['name'] for t in tools]
         assert names == ['open_photo', 'photo_info', 'close_photo', 'render', 'image_stats', 'list_controls', 'get_adjustments',
                          'set_adjustments', 'auto', 'list_modules', 'module_schema', 'get_module', 'set_module', 'list_presets',
-                         'apply_preset', 'list_looks', 'apply_look', 'export', 'save_edits', 'reset_edits'], names
+                         'apply_preset', 'list_looks', 'apply_look', 'list_film_simulations', 'apply_film_simulation', 'export', 'save_edits', 'reset_edits'], names
         assert all(t['description'] and t['inputSchema']['type'] == 'object' for t in tools)
         print('ok  tools/list')
 

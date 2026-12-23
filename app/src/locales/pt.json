@@ -5576,6 +5576,7 @@
   "fields.history.assistantAutoAgx": "Níveis automáticos do AgX",
   "fields.history.assistantAutoToneeqExposure": "Exposição automática do equalizador de tons",
   "fields.history.assistantAutoToneeqContrast": "Contraste automático do equalizador de tons",
+  "fields.history.assistantFilmOff": "Simulação de filme desativada",
   "fields.history.original": "original",
   "fields.history.title": "Histórico",
   "fields.history.startOverHint": "recomeçar: descarta todo o histórico da foto, como a redefinição do darktable faz, e recomeça a partir dos padrões de uma foto nova. desfazer recupera o estado",

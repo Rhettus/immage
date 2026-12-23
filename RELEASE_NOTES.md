@@ -40,8 +40,9 @@ Improvements
   [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
 - **Edit photos with an AI assistant:** Connect an assistant that supports
   MCP, such as Claude Code or Claude Desktop, with `immage mcp`. The assistant
-  opens a photo, changes its adjustments and modules, applies your presets and
-  looks, checks the result, and exports a copy, without opening a window.
+  opens a photo, changes its adjustments and modules, applies your presets,
+  looks and film simulations, checks the result, and exports a copy, without
+  opening a window.
   Without `--allow-save`, it writes only the copies it exports, where you
   choose, and never over a photo. With `--allow-save`, it can also save the
   edit to a photo's XMP file while Immage is closed. You can also let the

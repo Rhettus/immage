@@ -5849,6 +5849,7 @@
   "fields.history.assistantAutoAgx": "AgX の自動レベル",
   "fields.history.assistantAutoToneeqExposure": "トーンイコライザーの自動露出",
   "fields.history.assistantAutoToneeqContrast": "トーンイコライザーの自動コントラスト",
+  "fields.history.assistantFilmOff": "フィルムシミュレーション オフ",
   "fields.history.original": "オリジナル",
   "fields.history.title": "履歴",
   "fields.history.startOverHint": "最初からやり直す: darktableのリセットと同様に写真の履歴全体を破棄し、新規写真のデフォルトからやり直します。「元に戻す」で復元できます",

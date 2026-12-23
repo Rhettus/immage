@@ -25,6 +25,7 @@ import { stepName } from "./HistoryPanel";
 import { fieldText } from "./fieldText";
 import { LAYOUTS } from "./advancedLayout";
 import { AUTO_TONE_IDS } from "./autoTone";
+import { applyFilmSimulation, filmStepDetail, listFilmSimulations } from "./mcp/film";
 import { forgetSchemas } from "./mcp/modules";
 import { all, findPreset } from "./mcp/presets";
 import {
@@ -190,6 +191,15 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   apply_look: { edit: true, run: look, label: (_s, a) => String(a.name) },
+  list_film_simulations: { edit: false, run: listFilmSimulations },
+  apply_film_simulation: {
+    edit: true, run: applyFilmSimulation,
+    label: (_s, a) => {
+      if (a.enabled === false) return t("fields.history.assistantFilmOff");
+      const detail = filmStepDetail(a), title = t("app.panel.filmSimulation");
+      return detail ? `${title}: ${detail}` : title;
+    },
+  },
 };
 
 // the Simple controls whose values differ between two readings

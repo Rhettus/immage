@@ -115,6 +115,7 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/ai-packs.test.mjs \
+            verify/mcp-film.test.mjs \
             verify/catalog-ui.test.mjs \
             verify/stats-catalog.test.mjs \
             verify/stats-degenerate.test.mjs \
