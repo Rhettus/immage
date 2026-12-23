@@ -120,7 +120,8 @@ export async function advancedSync(t) {
     const again = await paste(t);
     t.measure({ name: 'paste-again', meanAbsoluteError: meanError(again, pasted) });
     assert(meanError(again, pasted) < 1, `a second paste changed the photo: ${meanError(again, pasted)}`);
-    assert.equal((await badge(t, 'detail'))?.count, 1, 'a second paste adds no instance');
+    // the badge is counted once the reopened photo's instances are listed
+    assert.equal((await until(() => badge(t, 'detail'), 'Detail badge after the second paste')).count, 1, 'a second paste adds no instance');
     await setMode(t, 'Advanced');
     await openTool(t, 'adjust');
     await panel(t, 'detail');

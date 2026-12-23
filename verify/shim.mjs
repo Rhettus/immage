@@ -213,6 +213,7 @@ const COMMANDS = {
   open_image: ({ path, imgid, editOnly }) => request({ cmd: "open", path, imgid: imgid ?? -1,
     ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),
   close_image: () => request({ cmd: "close" }).catch((e) => { if (e?.message !== "no image open") throw e; }),
+  module_schema: ({ op }) => request({ cmd: "module_schema", op }),
   get_params: ({ modules }) => request({ cmd: "get", modules }),
   color_profiles: () => request({ cmd: "color_profiles" }),
   history: async ({ saved } = {}) => (await request({ cmd: "history", saved: saved ?? false })).items,

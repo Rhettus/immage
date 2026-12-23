@@ -17,7 +17,7 @@ import { begin, end, progress } from "./activity";
 import { perf, type Trace } from "./perf";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 import { isDetailControl } from "./detailPreview";
-import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
+import { advancedCopies, basicCopies, pasteTarget, photoField, schemaPaths, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
 import type { ColorBalanceMaskPreview, CustomHslColor, LiquifyNode, LiquifyState } from "./bindings";
@@ -2450,18 +2450,59 @@ export class Session {
   private instancesStale = false;
 
   // Copy Settings' Advanced modules: the whole state of each instance the
-  // user changed that Simple's sliders do not show (advancedCopies)
+  // user changed that Simple's sliders do not show (advancedCopies), and of
+  // those the sliders drive, the settings they do not say (basicBeyond)
   async copyAdvanced(): Promise<AdvancedCopy[]> {
     if (this.dead) return [];
     await this.settled();
     if (this.dead) return [];
     const out: AdvancedCopy[] = [];
-    for (const i of advancedCopies(await commands.instances())) {
+    const list = await commands.instances();
+    out.push(...await this.basicBeyond(basicCopies(list)));
+    if (this.dead) return [];
+    for (const i of advancedCopies(list)) {
       if (this.dead) return [];
       const r = await traced("module_state", () => commands.moduleState(i.op, i.priority, null, null, null, null));
       out.push({ op: i.op, priority: i.priority, name: i.hand_edited ? i.name : "", state: r.now });
     }
     return out;
+  }
+
+  // a module's settings by name, the same for every photo: asked once
+  private static paths = new Map<string, string[]>();
+
+  // the instances the sliders drive whose settings are more than they say:
+  // all it holds that no slider maps, and what a slider reads differently.
+  // the rest is left to the sliders, so an unticked group stays the target's
+  // one read for all of them, as the next photo waits for it
+  private async basicBeyond(list: Instance[]): Promise<AdvancedCopy[]> {
+    const keyOf = (i: Instance) => i.priority === 0 && mapsFor(i.op).length ? i.op : `${i.op}#${i.name}`;
+    // a conversion holds its modules off on this photo alone
+    const held = list.filter((i) => !conversionsOn(this.values).some((c) => c.off.has(keyOf(i))));
+    if (!held.length) return [];
+    for (const { op } of held) if (!Session.paths.has(op))
+      Session.paths.set(op, schemaPaths((await commands.moduleSchema(op)).fields).filter((p) => !photoField(op, p)));
+    if (this.dead) return [];
+    const { modules: read } = await commands.getParams(Object.fromEntries(held.map((i) => [keyOf(i), Session.paths.get(i.op)!])));
+    const out: AdvancedCopy[] = [];
+    for (const i of held) {
+      if (this.dead) return [];
+      const copy = await this.beyondOf(i, keyOf(i), read[keyOf(i)]);
+      if (copy) out.push(copy);
+    }
+    return out;
+  }
+
+  private async beyondOf(i: Instance, key: string, { params, defaults, enabled }: ModuleInfo): Promise<AdvancedCopy | null> {
+    const paths = Session.paths.get(i.op)!;
+    const said = this.moduleEdit(key, this.values, () => false);
+    const off = (a: number, b: number) => Math.abs(a - b) > 1e-6 + 5e-3 * Math.max(Math.abs(a), Math.abs(b));
+    const held = paths.filter((p) => Number.isFinite(params[p]));
+    if (enabled === said.enabled && (!enabled || !held.some((p) => off(params[p], said.params[p] ?? defaults[p])))) return null;
+    const { now } = await traced("module_state", () => commands.moduleState(i.op, i.priority, null, null, null, null));
+    return { op: i.op, priority: i.priority, name: i.hand_edited ? i.name : "", state: now,
+      fields: Object.fromEntries(held.filter((p) => !(p in said.params) || off(params[p], said.params[p])).map((p) => [p, params[p]])),
+      ...(i.op === "demosaic" ? { sensor: this.ctx.sensor ?? "" } : {}) };
   }
 
   // paste them: each restores the instance darktable's paste would pick
@@ -2472,7 +2513,12 @@ export class Session {
     let list = await commands.instances();
     const used = new Set<string>();
     for (const c of copies) {
-      let priority = pasteTarget(list, c, used)?.priority;
+      if (c.sensor !== undefined && c.sensor !== (this.ctx.sensor ?? "")) continue;
+      // Simple's own instance, whatever the user called it
+      const simple = c.fields && c.priority === 0 && mapsFor(c.op).length
+        ? list.find((i) => i.op === c.op && i.priority === 0) : undefined;
+      if (simple && (simple.masked || !simple.switchable && c.state.enabled !== simple.enabled)) continue;
+      let priority = simple?.priority ?? pasteTarget(list, c, used)?.priority;
       if (priority === undefined) {
         const last = list.filter((i) => i.op === c.op).at(-1);
         if (!last) continue;   // not a module of this photo's pipe
@@ -2484,7 +2530,14 @@ export class Session {
       }
       used.add(`${c.op}#${priority}`);
       this.cardsShown.add(`${c.op}#${priority}`);
-      this.setModuleState({ op: c.op, priority }, { restore: c.state });
+      if (c.fields) {
+        // the sliders' share as this photo has it, written too: it may hold
+        // darktable's own defaults, which differ from Basic's neutral
+        const key = simple ? c.op : `${c.op}#${c.name}`;
+        const mine = mapsFor(key).length ? this.moduleEdit(key, this.values, () => false).params : {};
+        const held = conversionsOn(this.values).some((v) => v.off.has(c.op));
+        this.setAdvanced(c.op, priority, { ...mine, ...c.fields }, c.state.enabled && !held);
+      } else this.setModuleState({ op: c.op, priority }, { restore: c.state });
     }
     this.setInstances(list);
     this.instancesLoad = null;

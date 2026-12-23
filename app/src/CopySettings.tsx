@@ -5,7 +5,7 @@
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
-import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Params, type Values } from "./manifest";
+import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, TM_SIGMOID, type Params, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
 
@@ -32,7 +32,9 @@ const controlsOf = (id: string) =>
 export const COPY_GROUPS: CopyGroup[] = [
   ...panels.filter((p) => !p.hidden).flatMap((p) => BY_SECTION.has(p.id)
     ? p.sections.filter((s) => s.controls.length)
-        .map((s) => ({ id: `${p.id}:${s.title}`, label: s.title, ids: s.controls.map((c) => c.id) }))
+        .map((s) => ({ id: `${p.id}:${s.title}`, label: s.title,
+                         // the vignette's center is dragged on the photo, not a slider
+                         ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"] : [c.id]) }))
     : [{ id: p.id, label: p.title,
          ids: [...controlsOf(p.id), ...(p.id === "tonecurve" ? controlsOf("tonecurve-points") : [])] }]),
   { id: "crop", label: "Crop", ids: controlsOf("crop") },
@@ -120,7 +122,10 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   // and the paste traces it again for the photo it lands on (batchPaste.ts)
   if (on.has("masks")) clip.masks = structuredClone(masks).map((m) => ({ ...m, shapes: m.shapes.filter((s) => !isPixel(s)).map(forPaste) }))
     .filter((m, i) => m.shapes.length || !masks[i].shapes.length);
-  if (on.has("advanced") && advanced) clip.advanced = structuredClone(advanced);
+  // Transform's settings frame one photo and Sigmoid is its tone mapper:
+  // they go only with their own group too
+  if (on.has("advanced") && advanced) clip.advanced = structuredClone(advanced.filter((c) => !c.fields
+    || (c.op === "ashift" ? on.has("transform") : c.op !== "sigmoid" || on.has(PROFILE) && values.tm_mode === TM_SIGMOID)));
   return clip;
 };
 

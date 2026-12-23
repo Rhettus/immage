@@ -150,6 +150,10 @@ remembered. Only checked groups change; other edits stay as they are.
 - **Masks** replaces the target's masks and recalculates AI selections for
   each photo. See [Copying AI masks](masks.md#copying-ai-masks-between-photos).
 - **Advanced modules** copies changed module instances and their on/off state.
+  For modules that Basic also controls, it copies the settings that Basic does
+  not show. Transform settings also need **Transform** checked. Sigmoid settings
+  also need **Profile** checked. Lens data and white balance stay with each
+  photo.
   Camera-specific settings and modules with drawn masks are not copied.
 
 A photo without an edit gets its New Photos defaults before the copied settings

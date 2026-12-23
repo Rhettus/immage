@@ -4,7 +4,7 @@
 // Simple's badge for Advanced edits: instances on and changed from
 // darktable's defaults that no Simple slider shows (a second instance, a
 // module Simple has no map for), counted per Adjustments group
-import type { Instance, ModuleState } from "./commands";
+import type { Instance, ModuleState, SchemaField } from "./commands";
 import { LAYOUTS, shows } from "./advancedLayout";
 import { mapsFor } from "./manifest";
 
@@ -36,8 +36,42 @@ export function advancedEdits<T extends Inst>(list: T[]) {
 export const advancedCopies = (list: Instance[]) =>
   list.filter((i) => i.owner === null && i.changed && i.copyable && !i.masked && !simpleShows(i));
 
-// one copied instance: its whole state, as module_state replies it
-export type AdvancedCopy = { op: string; priority: number; name: string; state: ModuleState };
+// and the changed instances Simple drives, whose Advanced settings its
+// sliders may not say (Session.copyAdvanced asks, field by field). AgX goes
+// with Profile (Session.copyAgx), the conversions, Crop, Orientation and the
+// input profile with their own groups. darktable copies no lens module, as
+// its params name the lens; its other settings are safe (photoField)
+const OWN_GROUP = new Set(["agx", "negadoctor", "spektrafilm", "crop", "flip", "colorin"]);
+export const basicCopies = (list: Instance[]) =>
+  list.filter((i) => i.owner === null && i.changed && (i.copyable || i.op === "lens") && !i.masked && simpleShows(i) && !OWN_GROUP.has(i.op));
+
+// settings that describe the photo, its camera or its lens: never copied.
+// white balance goes with its own group
+const PHOTO_FIELDS: Record<string, RegExp> = {
+  lens: /^(crop|focal|aperture|distance|camera|lens|lens_pick|lens_lensfun|md_version|has_been_set|reserved\b.*)$/,
+  channelmixerrgb: /^(illuminant|illum_fluo|illum_led|x|y|temperature|wb_x|wb_y|checker_box.*)$/,
+  denoiseprofile: /^[ab]\[/,
+  ashift: /^last_/,
+};
+export const photoField = (op: string, path: string) => !!PHOTO_FIELDS[op]?.test(path);
+
+// every number a module's schema holds, as the engine names it
+// ("center.x", "x[2][0]")
+export function schemaPaths(fields: SchemaField[]): string[] {
+  const indexed = (path: string, dims: number[]): string[] => dims.length
+    ? Array.from({ length: dims[0] }, (_, i) => indexed(`${path}[${i}]`, dims.slice(1))).flat() : [path];
+  return fields.flatMap((f) => {
+    if (f.type === "char" || f.element === "char") return [];
+    const paths = indexed(f.path, f.dims ?? []);
+    return f.members?.length ? paths.flatMap((p) => schemaPaths(f.members!).map((m) => `${p}.${m}`)) : paths;
+  });
+}
+
+// one copied instance: its whole state, as module_state replies it, or with
+// `fields` only those settings, on top of what the sliders paste. `sensor`
+// is the source's when the settings suit that kind of sensor alone
+export type AdvancedCopy = { op: string; priority: number; name: string; state: ModuleState;
+  fields?: Record<string, number>; sensor?: string };
 
 // the instance of the target's `list` a copy pastes onto, as darktable's
 // paste picks it (history.c, _merge_target): one with the same name, else an

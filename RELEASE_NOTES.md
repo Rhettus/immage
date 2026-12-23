@@ -57,8 +57,9 @@ Bug fixes
 
 - **Copy and paste:** AgX settings changed in Advanced mode are now pasted in
   full, and pasting a profile replaces them on the other photo. Before, the
-  photo could get **AgX Default** or keep its old look. Reported by
-  @fourdogslong (#161).
+  photo could get **AgX Default** or keep its old look. **Advanced modules**
+  also copies the settings Basic does not show, such as Tone equalizer bands
+  and Exposure options, and a vignette keeps its center. Reported by @fourdogslong (#161).
 - **Find:** Search buttons no longer overlap in French and other languages
   with longer words, and the sample search text is clearly marked as an
   example. Reported by @cjoliprsf (#157).
