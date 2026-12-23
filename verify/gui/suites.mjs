@@ -351,6 +351,9 @@ export const cases = {
     fixture: 'any photo (copied, with a second copy beside it); runs alone, with the Preferences switch and an `immage mcp` child of the same binary and profile', commits: ['563f1060'], liveValidated: true,
     verification: 'Linux ARM64 system WebKitGTK 2.54.2, full assistant-window suite run 2026-12-22T19-11-50.942Z_2f1c2896_cc5db73e passed startup and all 14 cases with zero runner errors/CSP violations. App SHA-256 cb47f49d590b2275afbae4ad6ca11ef8f2c75aee25264abba3512292b5299168; fixture unchanged.',
     limitation: "Linux WebDriver only. Timing-dependent cases act when the assistant's own History row appears and retry up to three times; they are Blocked when the call always finishes first." },
+  'assistant-switch-photo': { scope: 'The user opens the second photo from the filmstrip while Auto tone runs: the call is answered Stopped with the photo change, not an engine restart and no kept History step, and the assistant is then on the second photo, whose History has no assistant step',
+    fixture: 'any photo (copied, with a second copy beside it); runs alone, with the Preferences switch and an `immage mcp` child of the same binary and profile', commits: ['b03ba771'], liveValidated: false,
+    limitation: "Linux WebDriver only. Blocked when Auto tone always finishes before the photo closes." },
   'assistant-engine-restart': { scope: 'The runner kills its own engine while an Auto tone call runs: the call is answered with an error, the app restarts the engine, and the assistant sees the reopened photo and works again',
     fixture: 'any photo (copied, with a second copy beside it); runs alone, with the Preferences switch and an `immage mcp` child of the same binary and profile', commits: ['563f1060'], liveValidated: true,
     verification: 'Linux ARM64 system WebKitGTK 2.54.2, full assistant-window suite run 2026-12-22T19-11-50.942Z_2f1c2896_cc5db73e passed startup and all 14 cases with zero runner errors/CSP violations. App SHA-256 cb47f49d590b2275afbae4ad6ca11ef8f2c75aee25264abba3512292b5299168; fixture unchanged.',
@@ -855,7 +858,7 @@ export const suites = {
   'face-masks': ['startup', 'face-mask-all', 'face-mask-pick', 'face-mask-none'],
   'face-mask-setup': ['startup', 'face-mask-setup'],
   'pixel-masks': ['startup', 'pixel-mask-select', 'pixel-mask-subtract', 'pixel-mask-persist'],
-  'assistant-window': ['startup', 'assistant-off', 'assistant-live', 'assistant-noop', 'assistant-stop-user', 'assistant-undo-during', 'assistant-dialog', 'assistant-render', 'assistant-advanced', 'assistant-new-photo', 'assistant-hidden', 'assistant-grid', 'assistant-turn-off', 'assistant-engine-restart', 'assistant-quit'],
+  'assistant-window': ['startup', 'assistant-off', 'assistant-live', 'assistant-noop', 'assistant-stop-user', 'assistant-undo-during', 'assistant-dialog', 'assistant-render', 'assistant-advanced', 'assistant-new-photo', 'assistant-hidden', 'assistant-grid', 'assistant-switch-photo', 'assistant-turn-off', 'assistant-engine-restart', 'assistant-quit'],
   controls: ['startup', 'slider-input', 'slider-click', 'history', 'rail', 'sliders', 'module-options', 'module-switch'],
 };
 export function resolveCases(name) {
@@ -865,7 +868,7 @@ export function resolveCases(name) {
   // launch with their own fixtures or state (RAW copies; the 9p scratch share and a private keychain; the right-button cases, after which WebKitWebDriver loses later presses): left out of 'all', and not mixed with other cases
   const aloneCases = new Set(['capture-folder-watch', 'edit-in-refresh', 'edit-in-plugin-prefs', 'edit-in-plugin-add',
     'edit-in-program-choosers', 'library-index', 'local-search-index', 'thumbnail-backgrounds', 'preset-error-copy', 'job-notices', 'heal-native-forms', 'generative-remove', 'generative-remove-raw', 'generative-remove-virtual-copy', 'export-dng', 'export-hdr',
-    'assistant-off', 'assistant-live', 'assistant-noop', 'assistant-stop-user', 'assistant-undo-during', 'assistant-dialog', 'assistant-turn-off', 'assistant-hidden', 'assistant-advanced', 'assistant-new-photo', 'assistant-render', 'assistant-grid', 'assistant-engine-restart', 'assistant-quit',
+    'assistant-off', 'assistant-live', 'assistant-noop', 'assistant-stop-user', 'assistant-undo-during', 'assistant-dialog', 'assistant-turn-off', 'assistant-hidden', 'assistant-advanced', 'assistant-new-photo', 'assistant-render', 'assistant-grid', 'assistant-switch-photo', 'assistant-engine-restart', 'assistant-quit',
     'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions',
     'slider-right-click', 'slider-right-drag', 'straighten-drag', 'straighten-right-click', 'compare-zoom', 'compare-zoom-sizes',
     ...['de', 'en', 'es', 'fr', 'it', 'ja', 'pt'].map(code => `segmented-fit-${code}`)]);

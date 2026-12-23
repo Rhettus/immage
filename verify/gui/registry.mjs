@@ -9,7 +9,7 @@ import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
 import { exportHdr } from './specs/export-hdr.mjs';
-import { assistantOff, assistantLive, assistantNoop, assistantStopUser, assistantUndoDuring, assistantDialog, assistantTurnOff, assistantHidden, assistantAdvanced, assistantNewPhoto, assistantRender, assistantGrid, assistantEngineRestart, assistantQuit } from './specs/assistant-window.mjs';
+import { assistantOff, assistantLive, assistantNoop, assistantStopUser, assistantUndoDuring, assistantDialog, assistantTurnOff, assistantHidden, assistantAdvanced, assistantNewPhoto, assistantRender, assistantGrid, assistantSwitchPhoto, assistantEngineRestart, assistantQuit } from './specs/assistant-window.mjs';
 import { exportCaptionFit } from './specs/export-caption-fit.mjs';
 import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
@@ -180,6 +180,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'assistant-new-photo': assistantNewPhoto,
   'assistant-render': assistantRender,
   'assistant-grid': assistantGrid,
+  'assistant-switch-photo': assistantSwitchPhoto,
   'assistant-engine-restart': assistantEngineRestart,
   'assistant-quit': assistantQuit,
   'export-caption-fit': exportCaptionFit,

@@ -3,8 +3,7 @@
 // The assistant edits the open window (MCP phase C; assistantLive.ts, App.tsx's assistant bridge,
 // assistant_window.rs, mcp_window.rs, AssistantPrefs.tsx and AssistantIndicator.tsx).
 //
-// Written and statically checked, not yet run live: every case is marked liveValidated: false in
-// suites.mjs until an approved run passes.
+// suites.mjs says which cases passed a live run, and at which commit.
 //
 // How it works. The runner starts the test app as for every case: a copied fixture, an isolated profile
 // (XDG_DATA_HOME and the other XDG folders below out/profile). The spec turns the Preferences switch on
@@ -108,6 +107,9 @@ async function ensureOn(t) {
   await until(async () => await switchOn(t) && await has(t, `${UI.status}:not(.warn)`), 'the switch on and the link serving');
   await t.evidence('assistant-switch-on');
   assert(await has(t, UI.command), 'the setup command field is shown');
+  const command = await until(() => t.driver.observe(s => { const v = document.querySelector(s)?.value; return v && !v.includes('/path/to/') && v; }, UI.command),
+    'the setup command names this Immage');
+  assert(/^claude mcp add immage -- \S.*immage'? mcp$/.test(command), `the setup command runs this program (${command})`);
   await closePrefs(t);
 }
 
@@ -402,6 +404,8 @@ export async function assistantTurnOff(t) {
     await until(() => indicatorShown(t), 'the indicator');
     await click(t, UI.indicator);
     await until(() => has(t, UI.menu), 'the indicator popover');
+    await until(() => t.driver.observe((m, l) => { const a = document.activeElement; return !!a?.closest(m) && a.textContent === l; }, UI.menu, UI.turnOff),
+      'Turn off has the focus');
     await textButton(t, UI.menu, UI.turnOff);
     await waitSetting(t, SWITCH_KEY, v => v === 'off', 'Turn off stored the switch as off');
     await until(async () => !await indicatorShown(t), 'the indicator gone');
@@ -522,6 +526,9 @@ export async function assistantNewPhoto(t) {
     const noop = await c.call('set_adjustments', { values: { exposure: value } });
     t.measure({ name: 'new-photo-noop', isError: noop.isError, text: noop.text.slice(0, 300) });
     assert(!noop.isError, `the no-op call answered (${noop.text})`);
+    // a refused Auto changes nothing either
+    const off = await c.call('auto', { tool: 'toneequal_exposure' });
+    assert(off.isError && /tone equalizer is off/.test(off.text), `the tone equalizer's Auto is refused while it is off (${off.text})`);
   });
   await pause(2500); // a save follows an edit by about 600 ms
   assert.deepEqual(await historyRows(t), rows, 'no History step');
@@ -600,6 +607,36 @@ export async function assistantGrid(t) {
   });
 }
 
+// 12b. the user opens another photo during a call: it stops as a photo change, not an engine restart, and
+// the next call is on the new photo, whose History has none of it
+export async function assistantSwitchPhoto(t) {
+  await prepare(t);
+  await ensureOn(t);
+  const first = t.fixture.file.replace(/\.[^.]+$/, '');
+  await withClient(t, async c => {
+    await windowPhoto(t, c);
+    for (let attempt = 1; ; attempt++) {
+      const { reply } = await interrupt(t, c, 'auto', { tool: 'tone' }, () => openByName(t, SECOND));
+      t.measure({ name: 'switch-reply', attempt, isError: reply.isError, text: reply.text });
+      await settledPhoto(t);
+      if (reply.isError) {
+        assert(/^Stopped: the photo open in Immage changed or was closed\./.test(reply.text), `the reply names the photo change (${reply.text})`);
+        assert(!/engine/i.test(reply.text) && !/stays as one step/.test(reply.text), `no engine restart or History step is claimed (${reply.text})`);
+        break;
+      }
+      if (attempt === 3) throw new Blocked('Auto tone finished before the photo closed, three times');
+      await openByName(t, first);
+      await settledPhoto(t);
+    }
+    await panel(t, 'basic');
+    assert(!(await historyRows(t)).some(assistantRow), 'the new photo\'s History has no assistant step');
+    const info = await until(async () => { const i = await c.call('photo_info'); return i.json?.open && i; }, 'the assistant sees the new photo', 15000);
+    assert(basename(info.json.path).startsWith(SECOND), `the assistant is on the new photo (${info.json.path})`);
+    await t.evidence('assistant-switch-photo');
+  });
+  await openByName(t, first);
+}
+
 // 13. the engine restarts during a call: it stops, and the assistant works again afterwards
 export async function assistantEngineRestart(t) {
   await prepare(t);
@@ -609,6 +646,8 @@ export async function assistantEngineRestart(t) {
     const { reply } = await interrupt(t, c, 'auto', { tool: 'tone' }, () => t.killEngine());
     t.measure({ name: 'engine-restart-reply', text: reply.text });
     assert(reply.isError, `the call did not complete (${reply.text})`);
+    assert(/^Stopped: Immage's engine restarted\./.test(reply.text) && !/stays as one step/.test(reply.text),
+      `the reply names the restart and claims no History step (${reply.text})`);
     await until(() => t.driver.observe(() => /The engine restarted/.test(document.querySelector('.status')?.textContent ?? '')),
       'the engine restart message', 90000);
     await settledPhoto(t);
