@@ -656,6 +656,11 @@ export type AssistantInfo = {
 	/**  The connected assistant's own name for itself: show it as plain text. */
 	client: string | null,
 	running: boolean,
+	/**
+	 *  Why the last switch could not be written: `on` holds until Immage
+	 *  closes, and the next start reads the old one.
+	 */
+	unsaved: string | null,
 };
 
 export type Availability = 

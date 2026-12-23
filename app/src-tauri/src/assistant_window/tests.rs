@@ -25,6 +25,8 @@ struct Fake {
     preview_error: Mutex<Option<String>>,
     // the last switch written
     stored: Mutex<Option<bool>>,
+    // the settings cannot be written
+    store_error: Mutex<Option<String>>,
 }
 
 impl Host for Fake {
@@ -49,6 +51,9 @@ impl Host for Fake {
     fn store(&self, on: bool) -> Result<(), String> {
         // a slow write, so a race between two sets would show
         thread::sleep(Duration::from_millis(2));
+        if let Some(e) = self.store_error.lock().unwrap().clone() {
+            return Err(e);
+        }
         *self.stored.lock().unwrap() = Some(on);
         Ok(())
     }
@@ -73,7 +78,7 @@ fn rig_with(name: &str, on: bool, timing: Timing) -> Rig {
     let _ = std::fs::remove_dir_all(&rt);
     std::fs::create_dir_all(&rt).unwrap();
     let (tx, events) = channel();
-    let host = Arc::new(Fake { events: Mutex::new(tx), preview_imgid: AtomicI64::new(7), preview_error: Mutex::new(None), stored: Mutex::new(None) });
+    let host = Arc::new(Fake { events: Mutex::new(tx), preview_imgid: AtomicI64::new(7), preview_error: Mutex::new(None), stored: Mutex::new(None), store_error: Mutex::new(None) });
     let a = Assistant::with_host(host.clone(), rt.clone(), "0.53.0".into(), timing, on);
     a.ready(true);
     Rig { a, rt, host, events }
@@ -209,6 +214,31 @@ fn concurrent_sets_leave_the_stored_switch_equal_to_the_live_state() {
     assert_eq!(*r.host.stored.lock().unwrap(), Some(false));
     assert!(!r.json_exists());
     drop(Owner::take(&r.rt).expect("the lock is free"));
+    r.finish();
+}
+
+#[test]
+fn a_switch_that_cannot_be_written_acts_and_says_so_until_one_is() {
+    let r = rig("unsaved");
+    r.a.set(true).unwrap();
+    let _conn = r.serving();
+    *r.host.store_error.lock().unwrap() = Some("disk full".into());
+    let off = r.a.set(false).unwrap();
+    assert_eq!((off.on, off.status, off.unsaved.as_deref()), (false, LinkStatus::Off, Some("disk full")));
+    assert!(!r.json_exists(), "the link is down all the same");
+    assert_eq!(*r.host.stored.lock().unwrap(), Some(true), "the next start would serve again");
+    assert_eq!(r.a.info(), off, "a page that reads later is told too");
+    let mut last = None;
+    while let Ok(ev) = r.events.recv_timeout(Duration::from_millis(100)) {
+        if let Ev::State(info) = ev {
+            last = Some(info);
+        }
+    }
+    assert_eq!(last, Some(off));
+    // Turn off again, now that it can be written
+    *r.host.store_error.lock().unwrap() = None;
+    assert_eq!(r.a.set(false).unwrap().unsaved, None);
+    assert_eq!(*r.host.stored.lock().unwrap(), Some(false));
     r.finish();
 }
 

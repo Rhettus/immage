@@ -104,6 +104,11 @@ To stop the assistant, select its icon in the toolbar, then select
 **Turn off**. This disconnects the assistant and turns off the switch in
 Preferences. You can also turn the switch off in Preferences.
 
+If Immage cannot save the switch, for example because the disk is full, a
+warning appears in Preferences and on the toolbar icon. The assistant is
+disconnected now, but can connect again the next time you open Immage. Make room
+on the disk, then select **Turn off** again.
+
 In the window, the assistant works on the photo you have open:
 
 - It cannot open another photo. Open the photo you want in Immage yourself.

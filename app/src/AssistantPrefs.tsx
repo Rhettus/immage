@@ -6,6 +6,7 @@
 // command that adds Immage to the assistant
 import { useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { AssistantInfo } from "./bindings";
 import { commands } from "./commands";
 import { useAssistantInfo } from "./assistantInfo";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
@@ -26,21 +27,23 @@ function setupCommand() {
 export function AssistantPrefs() {
   const { info, setInfo, refresh } = useAssistantInfo();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  // a switch that failed, and the state it left: a later state replaces it
+  const [failed, setFailed] = useState<{ error: string; info: AssistantInfo | null } | null>(null);
+  const failure = failed && failed.info === info ? failed.error : null;
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const command = setupCommand();
 
   async function toggle(on: boolean) {
     setBusy(true);
-    setFailure(null);
+    setFailed(null);
     try {
       setInfo(await commands.assistantWindowSet(on));
     } catch (e) {
       // the link may have changed whatever the answer (a slow Off outlasts
       // the wait for its answer): show what it is now
       const now = await refresh();
-      if (!now || now.on !== on) setFailure(String(e));
+      if (!now || now.on !== on) setFailed({ error: String(e), info: now ?? info });
     } finally {
       setBusy(false);
     }
@@ -73,6 +76,9 @@ export function AssistantPrefs() {
         <PrefSwitch checked={info?.on ?? false} disabled={!info || busy} onChange={(on) => void toggle(on)} />
       </PrefRow>
       {status && <div className={`pref-hint assistant-status${bad ? " warn" : ""}`} role="status">{status}</div>}
+      {info?.unsaved != null && <div className="pref-hint assistant-status warn" role="alert">
+        {t(info.on ? "prefs.row.assistant.unsavedOn" : "prefs.row.assistant.unsavedOff", { error: info.unsaved })}
+      </div>}
       <PrefRow id="Assistant setup command" label={t("prefs.row.assistant.command")} hint={t("prefs.row.assistant.commandHint")}>
         <div className="copy-field">
           <input ref={field} className="field" readOnly value={command} dir="ltr"

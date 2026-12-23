@@ -136,6 +136,9 @@ pub struct AssistantInfo {
     /// The connected assistant's own name for itself: show it as plain text.
     pub client: Option<String>,
     pub running: bool,
+    /// Why the last switch could not be written: `on` holds until Immage
+    /// closes, and the next start reads the old one.
+    pub unsaved: Option<String>,
 }
 
 // ------------------------------------------------------------------ the outside
@@ -227,9 +230,10 @@ struct Live {
     running: Option<u64>,
     page_ready: bool,
     pending: HashMap<u64, Sender<ConnMsg>>,
+    unsaved: Option<String>,
 }
 
-type Ack = Sender<Result<AssistantInfo, String>>;
+type Ack = Sender<AssistantInfo>;
 
 enum Cmd {
     // `store`: the switch was asked for (not read at startup): write it
@@ -255,14 +259,14 @@ struct Shared {
 impl Shared {
     fn info(&self) -> AssistantInfo {
         let st = self.state.lock().unwrap();
-        AssistantInfo { on: st.on, status: st.status, error: st.error.clone(), client: st.client.clone(), running: st.running.is_some() }
+        AssistantInfo { on: st.on, status: st.status, error: st.error.clone(), client: st.client.clone(), running: st.running.is_some(), unsaved: st.unsaved.clone() }
     }
 
     fn set(&self, on: bool) -> Result<AssistantInfo, String> {
         let (ack, answered) = channel();
         let cmd = if on { Cmd::Start(Some(ack), true) } else { Cmd::Stop(StopReason::Off, Some(ack), true) };
         self.tx.send(cmd).map_err(|_| "the assistant link has stopped".to_string())?;
-        answered.recv_timeout(self.timing.ack).map_err(|_| "the assistant link did not answer".to_string())?
+        answered.recv_timeout(self.timing.ack).map_err(|_| "the assistant link did not answer".to_string())
     }
 
     // the state to the page, in the order it changed
@@ -297,7 +301,7 @@ impl Assistant {
             next_id: AtomicU64::new(1),
             next_conn: AtomicU64::new(1),
             emit: Mutex::new(()),
-            state: Mutex::new(Live { on: false, status: LinkStatus::Off, error: None, client: None, conn: None, running: None, page_ready: false, pending: HashMap::new() }),
+            state: Mutex::new(Live { on: false, status: LinkStatus::Off, error: None, client: None, conn: None, running: None, page_ready: false, pending: HashMap::new(), unsaved: None }),
         });
         let sup = Supervisor { sh: shared.clone(), link: None, want: false, refusing: Arc::new(AtomicUsize::new(0)), links: 0, waited: None };
         thread::Builder::new().name("assistant-link".into()).spawn(move || sup.run(rx)).expect("the assistant thread starts");
@@ -478,11 +482,24 @@ impl Supervisor {
     }
 
     // the switch is written here, by the one thread that orders the live state,
-    // so the file cannot end up the opposite of it; then the ack
+    // so the file cannot end up the opposite of it; then the ack. A failed
+    // write is part of the state, not the ack's error: the switch did act, and
+    // the page must keep showing that the next start undoes it
     fn answer(&self, ack: Option<Ack>, store: bool) {
-        let stored = if store { self.sh.host.store(self.want) } else { Ok(()) };
+        if store {
+            let unsaved = self.sh.host.store(self.want).err();
+            let changed = {
+                let mut st = self.sh.state.lock().unwrap();
+                let changed = st.unsaved != unsaved;
+                st.unsaved = unsaved;
+                changed
+            };
+            if changed {
+                self.publish_state();
+            }
+        }
         if let Some(ack) = ack {
-            let _ = ack.send(stored.map(|()| self.sh.info()));
+            let _ = ack.send(self.sh.info());
         }
     }
 
