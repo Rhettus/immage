@@ -8,6 +8,12 @@ export const MARK_STARS = [1, 2, 3, 4, 5];
 export type PhotoMark = { type: "rating" | "label"; value: number } | { type: "pick" } | { type: "reject" };
 export type MarkState = boolean | "mixed";
 
+// the photos a mark made from `from` applies to: the selection it is part of,
+// or itself alone
+export function markScope(from: ImageEntry, images: readonly ImageEntry[], selection: ReadonlySet<number>) {
+  return selection.size > 1 && selection.has(from.imgid) ? images.filter((photo) => selection.has(photo.imgid)) : [from];
+}
+
 export function markTargets(
   photos: readonly ImageEntry[],
   companions: ReadonlyMap<number, readonly ImageEntry[]>,

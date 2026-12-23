@@ -172,7 +172,7 @@ import { PerfHud } from "./PerfHud";
 import { GridCulling } from "./GridCulling";
 import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
-import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
+import { markEdits, markScope, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
 import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
@@ -814,8 +814,7 @@ export default function App() {
   // the photos a thumbnail drags, as its menu takes them: the selection it
   // is in, or itself, with its stacked partners
   const dragSet = (i: ImageEntry) => {
-    const sel = selectionRef.current;
-    return withPartners(sel.size > 1 && sel.has(i.imgid) ? imagesRef.current.filter((p) => sel.has(p.imgid)) : [i]);
+    return withPartners(markScope(i, imagesRef.current, selectionRef.current));
   };
   // photos dropped on a folder, waiting for the confirmation (MoveDialog).
   // `all` is what was dropped, stacked companions included; `list` is what
@@ -5446,9 +5445,7 @@ export default function App() {
   const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>) => {
     // an Immich result keeps Immich's rating until it is opened
     if (!canMark(from)) return;
-    const sel = selectionRef.current;
-    const targets = withPartners(sel.size > 1 && sel.has(from.imgid)
-      ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [from]).filter(canMark);
+    const targets = withPartners(markScope(from, imagesRef.current, selectionRef.current)).filter(canMark);
     for (const i of targets) {
       if (fields.labels !== undefined) {
         const bit = fields.labels, on = !targets.every((photo) => photo.labels & bit);
@@ -10871,7 +10868,10 @@ export default function App() {
     patchImages(new Map(edits.map(({ imgid, fields }) => [imgid, fields])));
     for (const { imgid, fields } of edits) void setMeta(imgid, fields, null);
   };
-  const selectedMarkTargets = selection.size ? markTargets(shown.filter((photo) => selection.has(photo.imgid)), partners) : [];
+  // the bottom bar's photos: the grid's selection, and in the editor those the
+  // rating keys take, so the open photo counts even when a filter or a stack hides it
+  const barMarkTargets = markTargets(!grid && currentEntry ? markScope(currentEntry, images, selection)
+    : shown.filter((photo) => selection.has(photo.imgid)), partners);
 
   // which side panels float (auto-hide) and which take their space
   const floating: Pins = {
@@ -11878,8 +11878,8 @@ export default function App() {
           </Suspense>
         </div>}
         <Toolbar rightPanel={rightPanel}
-                 marking={<MarkSelection summary={summarizeMarks(selectedMarkTargets)}
-                   onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
+                 marking={<MarkSelection summary={summarizeMarks(barMarkTargets)}
+                   onMark={(mark) => applyMark(barMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
                  viewTools={<>
                    {grid && !reviewing && !filling && <>

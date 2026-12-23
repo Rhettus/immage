@@ -77,6 +77,9 @@ Bug fixes
   **Preferences › Plugins** now stays in view after you select a program.
   With many programs installed, it was hidden below the list, so the
   program was easily left unsaved. Reported by @charlie-84 (#162).
+- **Ratings while editing:** The bottom bar now always shows the stars, color
+  labels and flags of the open photo, even when a filter or a stack hides it
+  from the filmstrip.
 
 ## 0.52.0
 

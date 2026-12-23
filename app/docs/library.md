@@ -105,7 +105,7 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 ## Rate, reject, and label photos
 
 - **Keys:** 1–5 (rate), 0 (clear), X (reject/un-reject), 6–9 (color labels).
-- **Mark control:** Click bottom bar or thumbnail overlay to assign stars, labels, Pick, and Reject. Rating clears rejection; Pick and rating stay independent.
+- **Mark control:** Click bottom bar or thumbnail overlay to assign stars, labels, Pick, and Reject. Rating clears rejection; Pick and rating stay independent. While you edit, the bottom bar marks the open photo, even when a filter hides it. If the open photo is one of several selected photos, the bottom bar marks all of them.
 - **Focus:** Press **F6** in grid to focus tile marking controls; **Shift+F6** focuses **Mark**.
 
 <a id="find"></a>

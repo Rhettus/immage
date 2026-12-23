@@ -468,7 +468,7 @@ filter right-click menu: Rename, Update from current Find, Move up and down,
 Delete with its confirmation, and the hover-only delete cross.
 `crop-rating-keys` checks grid ratings after leaving Crop, arrows after
 double-clicking a middle photo, and editor ratings with Crop active or the
-photo filtered out. It uses copies `cr-1` to `cr-3`.
+photo filtered out, on the thumbnail and in the bottom bar. It uses copies `cr-1` to `cr-3`.
 Right-click cases may affect later drags in the same launch.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
