@@ -7,96 +7,55 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Face masks:** Select facial skin, eyes, eyebrows, lips, hair and other
-  parts of the faces in a photo from **Face** in the Masks panel's AI tools.
-  Mask every face at once, or click the faces you want with **Pick faces**.
-  Pasting a face mask selects the same parts on the faces of other photos.
+- **Face masks:** Mask skin, eyes, lips, hair and other parts of a face with
+  **Face** in the Masks panel. Select every face or pick the ones you want.
   Download the model once in **Preferences › General › AI models**.
-- **Unfinished culls:** The **Culling** card lists the culls you have not
-  applied yet, with how far you got. Resume one from any folder, or discard
-  it. A ring in the folder tree marks folders with a cull waiting.
-- **Intel Macs:** Immage now runs on Intel Macs with macOS 15 or newer.
-  Download `macOS-x64.dmg`; later updates install from inside Immage.
-  Thanks to @ssarangi (#160).
-- **Windows on ARM (experimental):** Immage now has a native version for
-  Windows 11 on ARM. Download `Windows-arm64-setup.exe` to try it. The x64
-  version still works on these computers and keeps updating as before.
-- **Raw Overexposed indicator:** Highlight clipped raw sensor channels
-  directly on RAW photos using the toolbar button, **View › Raw Overexposed**,
-  or **Shift+O**. Right-click the toolbar button to switch between **CFA
-  color**, **Solid color** (Red, Green, Blue, Black), and **False color**
-  modes and adjust the clipping **Threshold**.
-- **External raster masks:** Import PNG or PFM mask files directly into the
-  photo's `.dtdata` sidecar from the **External raster masks** card in
-  **Advanced mode › Technical**, choose which RGB channels to read, and clear
-  the imported mask when needed.
-- **Liquify:** Warp and reshape areas of a photo directly on the canvas in
-  **Advanced mode › Effects** using **Point**, **Line**, and **Curve** warps,
-  with **Linear**, **Grow**, and **Shrink** modes, adjustable radius, strength,
-  and hardness rings, Bezier handle editing, scroll-wheel adjustments, and full
-  undo/redo support.
-- **Command line:** Export photos from a script with your editing presets,
-  export presets and looks, without opening a window. Unedited photos get your new-photo settings,
-  as in the app, and your photos and their edits stay as they are unless you
-  ask to save the edit. You can also save, inspect, and restore Immage backups.
-  See the new
-  [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
-- **Edit photos with an AI assistant:** Connect an assistant that supports
-  MCP, such as Claude Code or Claude Desktop, with `immage mcp`. The assistant
-  opens a photo, changes its adjustments and modules, applies your presets,
-  looks and film simulations, checks the result, and exports a copy, without
-  opening a window.
-  Without `--allow-save`, it writes only the copies it exports, where you
-  choose, and never over a photo. With `--allow-save`, it can also save the
-  edit to a photo's XMP file while Immage is closed. You can also let the
-  assistant edit the photo open in Immage: turn on **Let an assistant edit the
-  open photo** in Preferences. You watch each change as a step in History, can
-  undo it, and can stop the assistant from the toolbar. See the
+- **AI assistant:** Let an assistant such as Claude Desktop or Claude Code
+  edit the photo you have open. Watch each change appear, undo it in History,
+  or stop the assistant from the toolbar. Turn it on in
+  **Preferences › General**. An assistant can also edit and export photos in
+  the background, without the Immage window. See the
   [AI assistant guide](https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md).
-- **HDR export:** Save AVIF, HEIF, JPEG XL, and PNG files with brighter
+- **HDR export:** Save AVIF, HEIF, JPEG XL and PNG files with brighter
   highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export
-  dialog, choose **Rec. 2020** or **Display P3**, and set the **Peak
-  brightness** for PQ. The command line takes the same choices with
-  `--color-space` and `--pq-peak`.
-- **AgX presets in Basic:** AgX presets you save in Advanced mode now
-  appear in **Basic › Profile › My Presets**, ready to pick or to use as
-  the profile for new raw photos. Changing or deleting one in Advanced mode
-  updates the menu. Requested by @fourdogslong (#161).
-- **Auto Cull sets:** Drag one set onto another to merge them, with a
-  confirmation you can turn off, and undo it like any other change.
-  Right-click a set to compare, review, keep, reject, merge or dissolve it.
-  **Ctrl-click** (**⌘-click** on a Mac) several sets to change them together.
-- **Reset Photo:** Check **Also delete the sidecar** in the confirmation to
-  remove the ratings, keywords and other metadata you added along with the
-  edit. Undo restores everything. Requested by @cjoliprsf (#143).
-- **AI models in one folder:** All downloaded AI models are now kept in
-  the `models` folder of Immage's data folder. Models you already have are
-  moved there the first time you start this version, so nothing downloads
-  again.
-- **Smart search with ranges:** An updated Immage Accelerator applies the Find
-  range sliders to Smart search on the NAS.
-- **Focal length in Find:** Focal length has a filter of its own, with a range
-  slider that compares 35 mm equivalents or the lengths on the lens. It was
-  under **Exposure** before.
-- **Range sliders in Find:** Set the lowest and highest ISO, aperture, shutter
-  speed or megapixels by dragging or typing. Ticking single values is still
-  there under **Exact values**.
-- **Find fits more filters:** The rows in Find sit closer together, so you
-  scroll less.
+  dialog.
+- **Auto Cull:** Resume or discard unfinished culls from the **Culling** card.
+  Drag one set onto another to merge them, or right-click a set for more
+  actions. **Ctrl-click** (**⌘-click** on a Mac) to change several sets at once.
+- **Find:** Set ISO, aperture, shutter speed, focal length and megapixels with
+  range sliders. Focal length can use 35 mm equivalents. The filters also take
+  less space. With an updated Immage Accelerator, Smart search on the NAS uses
+  these ranges too.
+- **Liquify:** Warp and reshape parts of a photo directly on the canvas in
+  **Advanced mode › Effects**.
+- **Raw Overexposed:** See which areas of a RAW photo are clipped in the
+  original sensor data. Use the toolbar button or **Shift+O**, and right-click
+  the button for display options.
+- **More computers:** Immage now runs on Intel Macs with macOS 15 or newer
+  (`macOS-x64.dmg`), thanks to @ssarangi (#160). An experimental version for
+  Windows 11 on ARM is also available (`Windows-arm64-setup.exe`).
+- **AgX presets:** Presets you save in Advanced mode now appear in
+  **Basic › Profile › My Presets**. Requested by @fourdogslong (#161).
+- **Reset Photo:** Check **Also delete the sidecar** to remove ratings,
+  keywords and other added metadata along with the edit. Undo restores
+  everything. Requested by @cjoliprsf (#143).
+- **External raster masks:** Import PNG or PFM masks in
+  **Advanced mode › Technical**.
+- **Command line:** Export photos with your presets, and save or restore
+  Immage backups, from a script. See the
+  [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
+- **AI models:** All downloaded models are now kept in one folder. Models you
+  already have are moved there, so you do not need to download them again.
 
 Bug fixes
 
-- **Find:** The **Smart** and **Filename** buttons no longer overlap
-  **Search in** in French and other languages with longer words, and
-  the sample text in the search box is now marked as an example. Reported by
-  @cjoliprsf (#157).
-- **Adding a program for Edit In:** The **Add** button in
-  **Preferences › Plugins** now stays in view after you select a program.
-  With many programs installed, it was hidden below the list, so the
-  program was easily left unsaved. Reported by @charlie-84 (#162).
-- **Ratings while editing:** The bottom bar now always shows the stars, color
-  labels and flags of the open photo, even when a filter or a stack hides it
-  from the filmstrip.
+- **Find:** Search buttons no longer overlap in French and other languages
+  with longer words, and the sample search text is clearly marked as an
+  example. Reported by @cjoliprsf (#157).
+- **Edit In:** The **Add** button in **Preferences › Plugins** stays in view
+  when many programs are installed. Reported by @charlie-84 (#162).
+- **Ratings:** The bottom bar always shows the open photo's stars, color label
+  and flag, even when a filter or stack hides it from the filmstrip.
 
 ## 0.52.0
 
