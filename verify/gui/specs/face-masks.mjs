@@ -50,6 +50,8 @@ async function openFace(t) {
   await click(t, '[data-face-menu]');
   await until(() => has(t, '[data-face-card]'), 'the Face card');
   assert(!(await has(t, '.shape-menu-list')), 'the menu closes as the card opens');
+  const hint = await t.driver.observe(h => [...document.querySelectorAll('.masks-panel .note-plain')].some(n => n.textContent.trim() === h), en['fields.masks.empty']);
+  assert(!hint, 'the empty list\'s hint is hidden while the card is open');
 }
 const faceCount = t => t.driver.observe(() => document.querySelector('[data-face-count]')?.getAttribute('data-face-count') ?? '');
 const canCreate = t => t.driver.observe(() => document.querySelector('[data-face-create]')?.disabled === false);

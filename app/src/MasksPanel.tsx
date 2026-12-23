@@ -497,7 +497,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
               ))}
             </ul>
           )}
-          {!masks.length && <div className="note-plain">{t("fields.masks.empty")}</div>}
+          {!masks.length && tool !== "face" && <div className="note-plain">{t("fields.masks.empty")}</div>}
         </section>
         {m && (
           // what the mask is: the selected one's own settings
