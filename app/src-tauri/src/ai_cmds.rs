@@ -197,18 +197,18 @@ struct ModelRelease {
 // BEGIN scripts/pin_models.py
 const MODEL_RELEASES: &[ModelRelease] = &[ModelRelease {
     darktable: "5.8.0",
-    tag: "nightly-5.7.0",
+    tag: "release-5.8.0",
     models: &[
-        ModelPin { id: "denoise-nafnet", sha256: "a21b7ae98a71d0faa7b033414f242fe4fcff1c831ddc2bc7d5624ba10ebc17a6", size: 108413592 },
-        ModelPin { id: "denoise-nind", sha256: "e5de1f541a3b429599444e4b99b505bd984f44d7cb9ed1e23d1187bd910eb988", size: 55008210 },
-        ModelPin { id: "mask-object-sam21-base-plus", sha256: "e0f6d00f8e868a7782a7d6454b13449ad777bb81551a62d21a3a8fed424cd7d3", size: 308511140 },
-        ModelPin { id: "mask-object-sam21-small", sha256: "cc06374f8aa59956e1677b71aa735ffb4d6cc99be744e0833012bdf98dad44ea", size: 169639526 },
-        ModelPin { id: "mask-object-sam21-tiny", sha256: "e40f82db61bdbdbf37e8b043cd90c520a79a7792bcc40f0921ae575b7a154bfe", size: 143293697 },
-        ModelPin { id: "mask-object-segnext-b2hq", sha256: "2c2031eb37833747de3915d8b542b91feaaa804d819ba6d812c9d7f8c46d58df", size: 422711159 },
-        ModelPin { id: "rawdenoise-nind", sha256: "445e009ba9664ff65cf9d57f44a2a93272c6fcf3b876498b50c8bddc432940e8", size: 57700134 },
-        ModelPin { id: "rawdenoise-okeinla", sha256: "a2d2714daf51941764c4d7197f1ee30ed3ebd1f5cd16929f98863e191217def5", size: 108762386 },
-        ModelPin { id: "upscale-bsrgan", sha256: "6534f10a242867f67d6d7425eef29ab93326d938fe7eec9224c3ff0cf27be542", size: 124072128 },
-        ModelPin { id: "upscale-realplksr", sha256: "175898960bfe32bb0b6d9f44aee031ef55457d5b28a66f9e33849c25e838e06e", size: 54935127 },
+        ModelPin { id: "denoise-nafnet", sha256: "a418e4971d79a6be09b0423a664b4f6b4ceb601538ed75c8164a65d58b20eac6", size: 108413592 },
+        ModelPin { id: "denoise-nind", sha256: "c03fdab9297bcf5e50053f9a3e2460bb6b1de0cc2d776c1159ede49a3fe91426", size: 55008210 },
+        ModelPin { id: "mask-object-sam21-base-plus", sha256: "7c605466a596ce708e7eab07c2f2696796bc79837e524094c95a366e8bb5f63b", size: 308511140 },
+        ModelPin { id: "mask-object-sam21-small", sha256: "b2de3a3902b1690eedcfa4e73303bfc471ce127ca3512b5df87307a7ab3fab5b", size: 169639526 },
+        ModelPin { id: "mask-object-sam21-tiny", sha256: "c0a4652d8c122710320adee2e5b0610316c1c87130fe06b623f3d379226bfba2", size: 143293697 },
+        ModelPin { id: "mask-object-segnext-b2hq", sha256: "b61ecd756cde0535dc2bc4675badb8297254ea2f372860aad5f7b93006ccfbf6", size: 422711159 },
+        ModelPin { id: "rawdenoise-nind", sha256: "53161dc2ecde1e89228b9a3d58b89141862d0654843cadb46690127fadd357e7", size: 57700134 },
+        ModelPin { id: "rawdenoise-okeinla", sha256: "57ff0cd566b0e4e9bd820c0772727388a9af85dcb4cc10c7597cf4600d3d23c8", size: 108762386 },
+        ModelPin { id: "upscale-bsrgan", sha256: "c109302b5e6a445f9fb36039db33e6d5a8d792c24f9cae5249ba7982642d3dbf", size: 124072128 },
+        ModelPin { id: "upscale-realplksr", sha256: "430debce60de90d5328af4f294145a0fe91cb8fd4da66b88fafe34e4cf0fd8c8", size: 54935127 },
     ],
 }];
 // END scripts/pin_models.py
