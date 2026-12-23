@@ -87,13 +87,16 @@ const filters = () => {
     f({ takenFrom: '2024-05-06' }), f({ takenTo: '2024-05-06' }), f({ takenFrom: '2023-12-31', takenTo: '2024-05-20' }),
     f({ iso: ['100'] }), f({ aperture: ['f/2.3', 'f/2.5'] }), f({ focal: ['24 mm'] }), f({ shutter: ['1/250', '0.3s'] }),
     f({ minMegapixels: 24 }), f({ maxMegapixels: 24 }), f({ minMegapixels: 24, maxMegapixels: 24, rejected: 'hide' }),
+    f({ minIso: 100, maxIso: 400 }), f({ minAperture: 2.6 }), f({ maxAperture: 2.5, iso: ['100'] }),
+    f({ minShutter: 1 / 250, maxShutter: 1 / 250 }), f({ minShutter: 0.3 }), f({ maxShutter: 0.3 }),
     f({ iso: ['400'], aperture: ['f/2.8'], rejected: 'hide', keywords: ['a'] }),
   ];
 };
 const NAME_LISTS = ['keywords', 'cameras', 'bodies', 'lenses'];
 const CLEAR = {
   kinds: { kinds: [] }, keywords: { keywords: [] }, cameras: { cameras: [] }, bodies: { bodies: [] }, lenses: { lenses: [] },
-  months: { takenFrom: '', takenTo: '' }, iso: { iso: [] }, aperture: { aperture: [] }, focal: { focal: [] }, shutter: { shutter: [] },
+  months: { takenFrom: '', takenTo: '' }, iso: { iso: [], minIso: 0, maxIso: 0 },
+  aperture: { aperture: [], minAperture: 0, maxAperture: 0 }, focal: { focal: [] }, shutter: { shutter: [], minShutter: 0, maxShutter: 0 },
   megapixels: { minMegapixels: 0, maxMegapixels: 0 },
 };
 // names are in code point order here; the reader's order is the page's job

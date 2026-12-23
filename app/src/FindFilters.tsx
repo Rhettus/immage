@@ -7,9 +7,9 @@
 // is open and the scrolling
 import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
-import { bodyLabel, EXPOSURE } from "./filter";
+import { bodyLabel, EXPOSURE, rangeOf, settingOn } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
-import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
+import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, SETTING_RANGE, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
 
@@ -66,8 +66,11 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "bodies": return chosen(list, bodyLabel);
     case "lenses": return list.length ? chosen(list) : v.lens ?? "";
     case "exposure": {
-      const set = EXPOSURE.filter((k) => f[k].length);
-      return set.length === 1 && f[set[0]].length === 1 ? `${set[0] === "iso" ? "ISO " : ""}${f[set[0]][0]}` : set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
+      const set = EXPOSURE.filter((k) => settingOn(f, k));
+      if (set.length !== 1) return set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
+      const k = set[0], { min, max } = rangeOf(f, k);
+      if (min || max) return rangeText(min, max, SETTING_RANGE[k].bare, SETTING_RANGE[k].unit);
+      return f[k].length === 1 ? `${k === "iso" ? "ISO " : ""}${f[k][0]}` : EXPOSURE_LABEL[k];
     }
     case "taken": return dates(v.from ?? "", v.to ?? "");
     case "gps": return v.gps ? gpsLabel(v.gps) : "";

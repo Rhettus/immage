@@ -9,13 +9,15 @@
 import { ChevronDown, Flag } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
-import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, ORIENTATIONS, rejectedOptions, TEXT_FIELDS, timeOfBound,
+import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, isRanged, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
+         settingCleared, settingOn, TEXT_FIELDS, timeOfBound,
          type ExposureKey, type Facets, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
 import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
 import { BanIcon, StarIcon } from "./icons";
 import { fileKind, LABEL_COLORS, PICK_KEYWORD, type ImageEntry } from "./library";
-import { parseValue, scaleOf } from "./rangeModel";
+import { parseIso, parseValue, scaleOf } from "./rangeModel";
+import { shutter } from "./exportTokens";
 import { RangeSlider } from "./RangeSlider";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
@@ -69,9 +71,18 @@ export const keyword = (k: string) => k.split("|").join(" › ");
 
 type List = (key: keyof Facets, clear: Partial<Filter>) => [string, number][];
 
-// the exposure settings as tabs, and the values of the one chosen under them
+// how each setting's bounds are typed and shown in their boxes, and in the
+// row's words (`bare`, with the unit around the whole range)
+export const SETTING_RANGE = {
+  iso: { parse: parseIso, format: String, bare: String, unit: (s: string) => `ISO ${s}` },
+  aperture: { parse: parseValue, format: (v: number) => `f/${v}`, bare: (v: number) => `f/${v}`, unit: (s: string) => s },
+  focal: { parse: parseValue, format: (v: number) => `${v} mm`, bare: String, unit: (s: string) => `${s} mm` },
+  shutter: { parse: parseValue, format: shutter, bare: shutter, unit: (s: string) => s },
+};
+
+// the exposure settings as tabs, and the range and values of the one chosen under them
 function Exposure({ v, set, list, byName, busy }: {
-  v: Filter; set: (p: Partial<Filter>) => void; list: List; byName: boolean; busy: boolean;
+  v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; list: List; byName: boolean; busy: boolean;
 }) {
   const [shown, setShown] = useState<ExposureKey>("iso");
   return (
@@ -79,14 +90,40 @@ function Exposure({ v, set, list, byName, busy }: {
       <div className="segmented small fe-tabs" role="group" aria-label={t("library.filters.exposure")}>
         {EXPOSURE.map((k) => (
           <button key={k} className={shown === k ? "active" : ""} aria-pressed={shown === k}
-                  aria-label={v[k].length ? t("library.find.tabSet", { name: EXPOSURE_LABEL[k] }) : undefined}
+                  aria-label={settingOn(v, k) ? t("library.find.tabSet", { name: EXPOSURE_LABEL[k] }) : undefined}
                   onClick={() => setShown(k)}>
-            {EXPOSURE_LABEL[k]}{v[k].length > 0 && <span className="fe-mark" aria-hidden="true" />}
+            {EXPOSURE_LABEL[k]}{settingOn(v, k) && <span className="fe-mark" aria-hidden="true" />}
           </button>
         ))}
       </div>
-      <Ticks key={shown} items={list(shown, { [shown]: [] })} chosen={v[shown]} onChange={(x) => set({ [shown]: x })}
-             empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />
+      <Setting key={shown} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} byName={byName} busy={busy} />
+    </>
+  );
+}
+
+// one setting: its range slider, and its values to tick behind "Exact values".
+// A range clears the ticks, and a tick the range
+function Setting({ k, v, set, items, byName, busy }: {
+  k: ExposureKey; v: Filter; set: (p: Partial<Filter>, now?: boolean) => void;
+  items: [string, number][]; byName: boolean; busy: boolean;
+}) {
+  const [exact, setExact] = useState(v[k].length > 0);
+  const id = useId();
+  const ticks = (
+    <Ticks items={items} chosen={v[k]} onChange={(x) => set({ ...(x.length ? settingCleared(k) : {}), [k]: x })}
+           empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />
+  );
+  if (!isRanged(k)) return ticks;
+  const { min, max } = rangeOf(v, k);
+  return (
+    <>
+      <RangeSlider name={EXPOSURE_LABEL[k]} values={scaleOf(items.map(([x]) => x))} min={min} max={max}
+                   parse={SETTING_RANGE[k].parse} format={SETTING_RANGE[k].format}
+                   onChange={(next, now) => set({ ...(next.min || next.max ? { [k]: [] } : {}), ...rangePatch(k, next.min, next.max) }, now)} />
+      <button type="button" className="fe-exact" aria-expanded={exact} aria-controls={id} onClick={() => setExact(!exact)}>
+        <ChevronDown aria-hidden="true" />{t("library.find.exactValues")}
+      </button>
+      <div id={id} hidden={!exact}>{exact && ticks}</div>
     </>
   );
 }

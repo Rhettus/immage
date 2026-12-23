@@ -1408,7 +1408,8 @@ def range_slider(name,low,high,lo,hi):
     thumb=lambda side,at,text: f'<div class="range-thumb" role="slider" tabindex="0" aria-label="{side} {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{at}" aria-valuetext="{text or "Any"}" style="inset-inline-start:{at}%"></div>'
     box=lambda side,text: f'<input class="field" type="text" aria-label="{side} {name}" placeholder="Any" value="{text}">'
     return (f'<div class="range-slider"><div class="range-track"><span class="range-fill" style="inset-inline-start:{low}%;inline-size:{high-low}%"></span>'
-        + thumb('Minimum',low,lo) + thumb('Maximum',high,hi) + '</div><div class="range-boxes">' + box('Minimum',lo) + '<span>–</span>' + box('Maximum',hi) + '</div></div>')
+        + thumb('Minimum',low,lo) + thumb('Maximum',high,hi) + '</div><div class="range-boxes">' + box('Minimum',lo) + '<span>–</span>' + box('Maximum',hi) + '</div></div>'
+        + '<button type="button" class="fe-exact" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Exact values</button>')
 
 def find():
     return panel('Find','<div data-find><input type="search" class="field find-field" aria-label="Find photos" placeholder="File name, such as IMG_2043">'

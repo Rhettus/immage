@@ -11,7 +11,7 @@
 // `search` is what the server and the local index are asked. A row that
 // means the same on both (rating, capture date, RAW) writes both, so the
 // server narrows its pages and `passes` still checks what comes back.
-import { dateOfBound, EXPOSURE, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, type Filter } from "./filter";
+import { dateOfBound, EXPOSURE, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, rangeOf, settingCleared, type Filter } from "./filter";
 import { fileKind, PICK_KEYWORD } from "./library";
 import { NO_SEARCH, type ImmichSearch } from "./immich";
 
@@ -209,7 +209,10 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
       if (server) return s.lens ? { lens: s.lens } : null;
       return f.lenses.length ? { values: f.lenses } : null;
     case "exposure": {
-      const values = EXPOSURE.flatMap((k) => f[k].map((v) => `${k}:${v}`));
+      const values = EXPOSURE.flatMap((k) => {
+        const { min, max } = rangeOf(f, k);
+        return [...f[k].map((v) => `${k}:${v}`), ...(min || max ? [`${k}:${min}-${max}`] : [])];
+      });
       return values.length ? { values } : null;
     }
     case "taken": {
@@ -249,7 +252,7 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
     case "cameras": return { search: { ...s, make: "", model: "", lens: "" }, filter: { ...f, cameras: [] } };
     case "bodies": return { search: s, filter: { ...f, bodies: [] } };
     case "lenses": return { search: { ...s, lens: "" }, filter: { ...f, lenses: [] } };
-    case "exposure": return { search: s, filter: { ...f, ...Object.fromEntries(EXPOSURE.map((k) => [k, []])) } };
+    case "exposure": return { search: s, filter: EXPOSURE.reduce((x, k) => ({ ...x, ...settingCleared(k) }), f) };
     case "taken": return { search: { ...s, takenFrom: "", takenTo: "" }, filter: { ...f, takenFrom: "", takenTo: "" } };
     case "gps": return { search: s, filter: { ...f, gps: "any" } };
     case "geometry": return { search: s, filter: { ...f, orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0 } };

@@ -163,10 +163,19 @@ pub(crate) fn without(list: List, f: &GridFilter, r: &SearchArgs) -> (GridFilter
             r.taken_from = None;
             r.taken_to = None;
         }
-        List::Iso => f.iso.clear(),
-        List::Aperture => f.aperture.clear(),
+        List::Iso => {
+            f.iso.clear();
+            (f.min_iso, f.max_iso) = (0.0, 0.0);
+        }
+        List::Aperture => {
+            f.aperture.clear();
+            (f.min_aperture, f.max_aperture) = (0.0, 0.0);
+        }
         List::Focal => f.focal.clear(),
-        List::Shutter => f.shutter.clear(),
+        List::Shutter => {
+            f.shutter.clear();
+            (f.min_shutter, f.max_shutter) = (0.0, 0.0);
+        }
         List::Megapixels => (f.min_megapixels, f.max_megapixels) = (0.0, 0.0),
     }
     (f, r)

@@ -160,6 +160,18 @@ impl Where {
             }
         }
     }
+    // search_filters::in_range over a column, rounded as displayed
+    fn range(&mut self, column: &str, shown: &str, min: f64, max: f64, slack: f64) {
+        if min == 0.0 && max == 0.0 {
+            return;
+        }
+        self.and(format!("{column} > 0"), []);
+        for (operator, bound) in [(">=", min * (1.0 - slack)), ("<=", max * (1.0 + slack))] {
+            if bound > 0.0 {
+                self.and(format!("{shown} {operator} ?"), [Value::Real(bound)]);
+            }
+        }
+    }
     fn metadata_text(&mut self, field: &str, query: &str) {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
@@ -352,6 +364,14 @@ pub(crate) fn compile(
     w.one_of("p.f_aperture", &f.aperture, true);
     w.one_of("p.f_focal", &f.focal, true);
     w.one_of("p.f_shutter", &f.shutter, true);
+    w.range("p.iso", "CAST(p.iso + 0.5 AS INTEGER)", f.min_iso, f.max_iso, 0.0);
+    w.range("p.aperture", "CAST(p.aperture * 10 + 0.5 AS INTEGER) / 10.0", f.min_aperture, f.max_aperture, 0.0);
+    w.range(
+        "p.shutter_s",
+        "CASE WHEN p.shutter_s >= 0.3 THEN CAST(p.shutter_s * 10 + 0.5 AS INTEGER) / 10.0
+            ELSE 1.0 / CAST(1.0 / p.shutter_s + 0.5 AS INTEGER) END",
+        f.min_shutter, f.max_shutter, 1e-6,
+    );
     Some(w)
 }
 
@@ -1037,6 +1057,16 @@ pub(crate) mod tests {
             add(GridFilter { focal: vec![fo.into()], ..Default::default() }, SearchArgs::default());
             add(GridFilter { shutter: vec![sh.into()], ..Default::default() }, SearchArgs::default());
         }
+        let fast = 1.0 / 250.0;
+        for (min, max) in [(100.0, 0.0), (0.0, 100.0), (101.0, 101.0), (400.0, 3200.0), (6400.0, 0.0)] {
+            add(GridFilter { min_iso: min, max_iso: max, ..Default::default() }, SearchArgs::default());
+        }
+        for (min, max) in [(2.3, 2.3), (2.6, 2.6), (2.8, 0.0), (0.0, 2.5), (5.6, 11.0)] {
+            add(GridFilter { min_aperture: min, max_aperture: max, ..Default::default() }, SearchArgs::default());
+        }
+        for (min, max) in [(fast, fast), (0.3, 0.3), (0.0, fast), (0.5, 0.0), (1.0 / 8000.0, 1.0 / 80.0), (2.5, 2.6), (1.0 / 3.0, 1.0 / 3.0)] {
+            add(GridFilter { min_shutter: min, max_shutter: max, ..Default::default() }, SearchArgs::default());
+        }
         add(GridFilter::default(), SearchArgs { raw_only: true, ..Default::default() });
         add(GridFilter::default(), SearchArgs { min_rating: Some(4), ..Default::default() });
         add(GridFilter { min_rating: 2, ..Default::default() }, SearchArgs { min_rating: Some(4), ..Default::default() });
@@ -1072,6 +1102,9 @@ pub(crate) mod tests {
             if some(&mut rng, 15) { g.aperture = vec![sf::aperture_key(n(&any.exif.aperture))]; }
             if some(&mut rng, 15) { g.focal = vec![sf::focal_key(n(&any.exif.focal_length))]; }
             if some(&mut rng, 15) { g.shutter = vec![sf::shutter_key(n(&any.exif.exposure)), "1/250".into()]; }
+            if some(&mut rng, 10) { g.min_iso = n(&any.exif.iso).round(); }
+            if some(&mut rng, 10) { g.max_aperture = sf::tenths(n(&any.exif.aperture)); }
+            if some(&mut rng, 10) && n(&any.exif.exposure) > 0.0 { g.max_shutter = sf::shutter_shown(n(&any.exif.exposure)); }
             if some(&mut rng, 10) { r.raw_only = true; }
             if some(&mut rng, 10) { r.min_rating = Some(rng.below(6) as u8); }
             if some(&mut rng, 5) { r.taken_to = Some("2024-06-01".into()); }

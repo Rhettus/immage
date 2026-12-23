@@ -1711,6 +1711,13 @@ export type GridFilter = {
 	height?: number,
 	minMegapixels?: number | null,
 	maxMegapixels?: number | null,
+	/**  Exposure ranges, inclusive, 0 open; shutter in seconds. */
+	minIso?: number | null,
+	maxIso?: number | null,
+	minAperture?: number | null,
+	maxAperture?: number | null,
+	minShutter?: number | null,
+	maxShutter?: number | null,
 };
 
 export type GridIds = {

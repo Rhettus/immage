@@ -121,6 +121,15 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .row .k { width: 92px; flex: none; color: var(--text-2); }
 
 /* Radio: Find's custom radio group (S:2290-2299) */
+.fe-exact {
+  display: flex; align-items: center; gap: 4px; margin-block-start: 8px; padding: 2px 0; background: none; border: none;
+  color: var(--text-2); font: inherit; cursor: pointer;
+}
+.fe-exact:hover { color: var(--text); }
+.fe-exact svg { width: 13px; height: 13px; transform: rotate(-90deg); }
+[dir="rtl"] .fe-exact svg { transform: rotate(90deg); }
+.fe-exact[aria-expanded="true"] svg { transform: none; }
+.fe-exact + div:not([hidden]) { margin-block-start: 6px; }
 /* Find's two-thumb range slider (RangeSlider.tsx), drawn as the range inputs are */
 .range-track { position: relative; block-size: 16px; margin-inline: 7px; cursor: pointer; touch-action: none; }
 .range-track::before { content: ""; position: absolute; inset-inline: -7px; inset-block-start: 6.5px; block-size: 3px; border-radius: 3px; background: var(--track); }

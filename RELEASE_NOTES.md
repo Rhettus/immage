@@ -73,8 +73,9 @@ Improvements
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads
   again.
-- **Megapixel range slider:** Set the smallest and largest photo size in Find
-  by dragging or typing, under **Image dimensions**.
+- **Range sliders in Find:** Set the lowest and highest ISO, aperture, shutter
+  speed or megapixels by dragging or typing. Ticking single values is still
+  there under **Exact values**.
 - **Find fits more filters:** The rows in Find sit closer together, so you
   scroll less.
 

@@ -4369,6 +4369,7 @@
   "library.find.rangeFrom": "a partir de {value}",
   "library.find.rangeTo": "até {value}",
   "library.find.rangeBetween": "{from} – {to}",
+  "library.find.exactValues": "Valores exatos",
   "library.filters.megapixelsValue": "{value} MP",
   "library.filters.captured": "Capturada",
   "library.filters.exposure": "Exposição",

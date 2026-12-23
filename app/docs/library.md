@@ -121,11 +121,13 @@ Filters reflect search scope and active filters. Local metadata changes update r
 
 ### Filter by a range
 
-Show photos between two values, such as 20 to 30 megapixels.
+Show photos between two values, such as 20 to 30 megapixels or ISO 100 to 400.
 
-1. Open **Image dimensions** in Find.
-2. Under **Megapixels**, drag the left handle of the slider to the smallest size and the right handle to the largest. The row reads, for example, **20 – 30 MP**.
-3. To set an exact value, type it in the box under either end and press Enter.
+1. Open **Image dimensions** in Find for **Megapixels**. Open **Exposure** and select **ISO**, **Aperture** or **Shutter speed** for those settings.
+2. Drag the left handle of the slider to the smallest value and the right handle to the largest. The row reads, for example, **20 – 30 MP**.
+3. To set an exact value, type it in the box under either end and press Enter. Type a shutter speed as your camera shows it, such as 1/250.
+
+To pick single values instead, open **Exact values** under the slider and tick them. A range clears that setting's ticks, and a tick clears its range.
 
 - A handle at the end of the slider leaves that side open. Double-click a handle to open its side.
 - With a handle selected, the arrow keys move to the next value your photos have. Home and End move to the ends.

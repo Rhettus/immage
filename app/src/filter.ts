@@ -10,6 +10,22 @@ import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type I
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
 export type ExposureKey = typeof EXPOSURE[number];
+// the settings a range narrows, beside their ticks, and the fields it is in
+export const RANGE_FIELDS = {
+  iso: ["minIso", "maxIso"], aperture: ["minAperture", "maxAperture"], shutter: ["minShutter", "maxShutter"],
+} as const;
+export type RangedKey = keyof typeof RANGE_FIELDS;
+export const isRanged = (k: ExposureKey): k is RangedKey => k in RANGE_FIELDS;
+export const rangeOf = (f: Filter, k: ExposureKey) =>
+  isRanged(k) ? { min: f[RANGE_FIELDS[k][0]] ?? 0, max: f[RANGE_FIELDS[k][1]] ?? 0 } : { min: 0, max: 0 };
+export const rangePatch = (k: RangedKey, min: number, max: number): Partial<Filter> =>
+  ({ [RANGE_FIELDS[k][0]]: min, [RANGE_FIELDS[k][1]]: max });
+// a setting with neither ticks nor a range, as its own value list is counted
+export const settingCleared = (k: ExposureKey): Partial<Filter> => ({ [k]: [], ...(isRanged(k) ? rangePatch(k, 0, 0) : {}) });
+export const settingOn = (f: Filter, k: ExposureKey) => {
+  const { min, max } = rangeOf(f, k);
+  return !!(f[k].length || min || max);
+};
 export type GpsFilter = "any" | "has" | "none";
 export const ORIENTATIONS = ["landscape", "portrait", "square"] as const;
 export type Orientation = typeof ORIENTATIONS[number];
@@ -31,6 +47,8 @@ export type Filter = {
   gps: GpsFilter;
   orientations: Orientation[]; aspectRatios: string[];
   width: number; height: number; minMegapixels: number; maxMegapixels: number;
+  // exposure ranges, shutter in seconds; 0 is open
+  minIso: number; maxIso: number; minAperture: number; maxAperture: number; minShutter: number; maxShutter: number;
   textField: TextField; textQuery: string;
 } & Record<ExposureKey, string[]>;
 
@@ -39,6 +57,7 @@ export const NO_FILTER: Filter = {
   minRating: 0, rejected: "all", edited: "all", labels: 0, unlabeled: false, kinds: [], cameras: [], bodies: [], lenses: [],
   keywords: [], takenFrom: "", takenTo: "", gps: "any", iso: [], aperture: [], focal: [], shutter: [],
   orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0,
+  minIso: 0, maxIso: 0, minAperture: 0, maxAperture: 0, minShutter: 0, maxShutter: 0,
   textField: "any", textQuery: "",
 };
 
@@ -161,7 +180,12 @@ export const passes = (i: Known, f: Filter) =>
   && (!f.gps || f.gps === "any" || (f.gps === "has") === hasGps(i))
   && passesGeometry(i, f)
   && passesText(i, f)
-  && EXPOSURE.every((k) => !f[k].length || f[k].includes(exposureLabel(k, value(i, k))));
+  && EXPOSURE.every((k) => !f[k].length || f[k].includes(exposureLabel(k, value(i, k))))
+  && (Object.keys(RANGE_FIELDS) as RangedKey[]).every((k) => {
+    const { min, max } = rangeOf(f, k);
+    // a photo not read yet has no settings: read them only for a range that is on
+    return (!min && !max) || inRange(k, value(i, k), min, max);
+  });
 
 // the Rejected category's rows and their counts: of the photos every other
 // filter admits, all of them, the ones not rejected, and the rejected ones
@@ -187,7 +211,7 @@ export function passesSearch(i: ImageEntry, f: Filter): boolean {
 export const popupCount = (f: Filter) =>
   [f.rejected !== "all", f.kinds.length, f.cameras.length, f.bodies.length, f.lenses.length, f.keywords.length || f.noKeywords,
     f.takenFrom || f.takenTo, f.gps && f.gps !== "any", hasGeometry(f), hasTextQuery(f) || f.noMetadataText]
-    .filter(Boolean).length + EXPOSURE.filter((k) => f[k].length).length;
+    .filter(Boolean).length + EXPOSURE.filter((k) => settingOn(f, k)).length;
 
 // whether the filter asks for what only reading the file tells: everything
 // but the file type, which its name gives
