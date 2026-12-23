@@ -457,7 +457,7 @@ already carry their near/far range. The engine converts object prompts to input
 coordinates when storing recipes and back to shown coordinates when reading them.
 
 A face mask's recipe has kind `face`, its `parts`, and the `points` of the
-faces **Pick faces** clicked (none for all faces). Those points are shown-image
+faces picked in the Face card (their boxes' centers; none for all faces). Those points are shown-image
 coordinates converted like an object's, but they are not darktable object
 prompts. On paste the points are dropped and the parts are applied to every
 face of the destination; its model is never downloaded there

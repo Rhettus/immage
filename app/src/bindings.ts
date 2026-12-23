@@ -296,6 +296,7 @@ export const commands = {
 	eyesModelLicense: () => __TAURI_INVOKE<string>("eyes_model_license"),
 	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop, pixels }),
 	aiFace: (parts: string[], points: ([number, number])[] | null, inset: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_face", { parts, points, inset, pixels }),
+	aiFaces: () => __TAURI_INVOKE<([number, number, number, number])[]>("ai_faces"),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
 	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),

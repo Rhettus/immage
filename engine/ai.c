@@ -912,6 +912,67 @@ static void _face_unload(dt_ai_context_t *ctx)
   eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
 }
 
+// the faces on the job's guide, into _face_cache unless it holds them
+static gboolean _face_find(const _ai_job_t *job, char **err)
+{
+  const uint8_t *guide = g_bytes_get_data(job->guide, NULL);
+  const int gw = job->gw, gh = job->gh;
+  eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  const gboolean held = _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
+                        && _face_cache.gw == gw && _face_cache.gh == gh && _face_cache.guide == job->guide;
+  eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  if(held) return TRUE;
+  dt_ai_context_t *det = _face_load("yunet.onnx", err);
+  if(!det) return FALSE;
+  facemask_face_t faces[_FACE_MAX];
+  const int n = facemask_detect(det, guide, gw, gh, faces, _FACE_MAX, err);
+  _face_unload(det);
+  if(n < 0) return FALSE;
+  eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  for(int k = 0; k < _FACE_MAX; k++) g_clear_pointer(&_face_cache.probs[k], g_free);
+  memcpy(_face_cache.faces, faces, n * sizeof(facemask_face_t));
+  _face_cache.n = n;
+  _face_cache.pw = job->pw;
+  _face_cache.ph = job->ph;
+  _face_cache.gw = gw;
+  _face_cache.gh = gh;
+  _face_cache.imgid = job->imgid;
+  if(_face_cache.guide) g_bytes_unref(_face_cache.guide);
+  _face_cache.guide = g_bytes_ref(job->guide);
+  eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  return TRUE;
+}
+
+// the request's `find`: `faces` [[x, y, w, h], ...] (shown-image units), the
+// boxes of the faces big enough to mask, for the page to outline. fails with
+// _ai_face's codes when there are none
+static gboolean _ai_face_find(const _ai_job_t *job, JsonBuilder *b, char **err)
+{
+  if(!_face_find(job, err)) return FALSE;
+  int big = 0;
+  for(int k = 0; k < _face_cache.n; k++) big += _face_cache.faces[k].w >= _FACE_MIN_PX;
+  if(!big)
+  {
+    *err = g_strdup(_face_cache.n ? "face-too-small" : "no-face");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "faces");
+  json_builder_begin_array(b);
+  for(int k = 0; k < _face_cache.n; k++)
+  {
+    const facemask_face_t *f = _face_cache.faces + k;
+    if(f->w < _FACE_MIN_PX) continue;
+    json_builder_begin_array(b);
+    json_builder_add_double_value(b, f->x / job->gw);
+    json_builder_add_double_value(b, f->y / job->gh);
+    json_builder_add_double_value(b, f->w / job->gw);
+    json_builder_add_double_value(b, f->h / job->gh);
+    json_builder_end_array(b);
+  }
+  json_builder_end_array(b);
+  return TRUE;
+}
+
 // `parts` (facemask_classes' names) of every face big enough, or of the
 // faces `points` [[x, y, ...], ...] (shown-image units) were clicked on,
 // as one mask. the errors the page translates: "no-face" when the photo
@@ -930,31 +991,7 @@ static gboolean _ai_face(const _ai_job_t *job, JsonBuilder *b, char **err)
   }
   const uint8_t *guide = g_bytes_get_data(job->guide, NULL);
   const int gw = job->gw, gh = job->gh;
-  eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean held = _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
-                        && _face_cache.gw == gw && _face_cache.gh == gh && _face_cache.guide == job->guide;
-  eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  if(!held)
-  {
-    dt_ai_context_t *det = _face_load("yunet.onnx", err);
-    if(!det) return FALSE;
-    facemask_face_t faces[_FACE_MAX];
-    const int n = facemask_detect(det, guide, gw, gh, faces, _FACE_MAX, err);
-    _face_unload(det);
-    if(n < 0) return FALSE;
-    eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-    for(int k = 0; k < _FACE_MAX; k++) g_clear_pointer(&_face_cache.probs[k], g_free);
-    memcpy(_face_cache.faces, faces, n * sizeof(facemask_face_t));
-    _face_cache.n = n;
-    _face_cache.pw = job->pw;
-    _face_cache.ph = job->ph;
-    _face_cache.gw = gw;
-    _face_cache.gh = gh;
-    _face_cache.imgid = job->imgid;
-    if(_face_cache.guide) g_bytes_unref(_face_cache.guide);
-    _face_cache.guide = g_bytes_ref(job->guide);
-    eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  }
+  if(!_face_find(job, err)) return FALSE;
   const int n = _face_cache.n;
   const facemask_face_t *faces = _face_cache.faces;
   gboolean want[_FACE_MAX] = { FALSE };
@@ -1168,7 +1205,9 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
 
 static gboolean _ai_do(const _ai_job_t *job, JsonBuilder *b, char **err)
 {
-  if(job->face) return _ai_face(job, b, err);
+  if(job->face)
+    return json_object_get_boolean_member_with_default(job->req, "find", FALSE) ? _ai_face_find(job, b, err)
+                                                                                 : _ai_face(job, b, err);
   return job->kind < 0 ? _ai_object(job, b, err) : job->map ? _ai_depth(job, b, err) : _ai_mask(job, b, err);
 }
 

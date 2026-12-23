@@ -29,21 +29,12 @@ import { bandWeights, useProbe } from "./probe";
 import type { BrushSettings, MaskTool } from "./MaskOverlay";
 import { t } from "./i18n";
 import { SegmentedControl } from "./SegmentedControl";
+import { FaceMaskCard, type FaceCard } from "./FaceMaskCard";
 import { fieldText } from "./fieldText";
 
 export type ToolTarget = "new" | "add" | "subtract";
 export type LandscapeKind = "sky" | "water" | "vegetation" | "mountains" | "ground" | "architecture" | "artificial_ground";
 export type AiKind = "subject" | "background" | "people" | LandscapeKind;
-// the parts a face mask can take, in the menu's order (engine/facemask.c,
-// facemask_classes); "face" is all of the face but hair and neck
-export const FACE_PARTS = ["face", "skin", "eyebrows", "eyes", "nose", "lips", "mouth", "ears", "hair", "neck"] as const;
-export type FacePart = typeof FACE_PARTS[number];
-// Face in the AI list: its parts, chosen in the menu, and whether its model
-// is installed (null while that is asked). without it, Face offers the way to
-// Preferences instead, which is the only place it downloads
-export type FaceMenu = { parts: FacePart[]; installed: boolean | null; onParts: (parts: FacePart[]) => void;
-                         onAll: (target: ToolTarget) => void; onSetUp: () => void };
-
 // Lightroom's Landscape choices, all from the one scene model
 const LANDSCAPE: [LandscapeKind, string][] = [
   ["sky", "Sky"], ["water", "Water"], ["vegetation", "Vegetation"], ["mountains", "Mountains"],
@@ -181,7 +172,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   onDepth: (k: number, depth: [number, number], feather: number) => void;
   onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, or its fit to the background
   onAi: (kind: AiKind, target: ToolTarget) => void;  // one click, no tool
-  face: FaceMenu;
+  face: FaceCard;                            // shown while the face tool is in hand
   aiBusy: boolean;
   focusMode: boolean;
   picked: Picked | null;                     // the parametric show picker's reading
@@ -444,7 +435,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   };
   const menu = (t: ToolTarget) => (
     <ShapeMenu target={t} tool={target === t ? tool : null} disabled={disabled} aiBusy={aiBusy}
-               onTool={(id) => onTool(id, t)} onAi={(k) => onAi(k, t)} face={face} />
+               onTool={(id) => onTool(id, t)} onAi={(k) => onAi(k, t)} />
   );
   const thumb = (x: Mask) => (image
     ? <img className="mask-thumb" alt="" src={maskThumb(x, 48, image.w, image.h, thumbMaps[x.name] ?? null)} />
@@ -459,6 +450,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
         </PanelHead>
         <section>
           {menu("new")}
+          {tool === "face" && <FaceMaskCard face={face} target={m ? target : "new"} busy={aiBusy} />}
           {masks.length > 0 && (
             <ul className="mask-list">
               {masks.map((x) => (
@@ -762,19 +754,14 @@ const SUBTRACT_ICON = svg(<><circle cx="12" cy="12" r="9" /><path d="M8 12h8" />
 // Create New Mask, or Add or Subtract on the selected mask: a button opening
 // the list of what can be made, added or taken away. ranges only narrow a
 // mask, so on one they sit under Add as Intersect
-function ShapeMenu({ target, tool, disabled, aiBusy, onTool, onAi, face }: {
+function ShapeMenu({ target, tool, disabled, aiBusy, onTool, onAi }: {
   target: ToolTarget; tool: MaskTool | null; disabled: boolean; aiBusy: boolean;
-  onTool: (tool: MaskTool | null) => void; onAi: (kind: AiKind) => void; face: FaceMenu;
+  onTool: (tool: MaskTool | null) => void; onAi: (kind: AiKind) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [landscape, setLandscape] = useState(false);
-  const [faceOpen, setFaceOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
-  const close = () => { setOpen(false); setLandscape(false); setFaceOpen(false); };
-  // parts are toggled with the menu left open; a mask is made from them by
-  // All Faces, or by a click on each face with Pick Faces
-  const toggle = (p: FacePart) => face.onParts(face.parts.includes(p) ? face.parts.filter((x) => x !== p)
-                                                                       : FACE_PARTS.filter((x) => x === p || face.parts.includes(x)));
+  const close = () => { setOpen(false); setLandscape(false); };
   useDismiss(open, close, box);
   const ai = (k: AiKind, label: React.ReactNode, icon: React.ReactNode) => (
     <button key={k} className="ai" disabled={aiBusy} onClick={() => { close(); onAi(k); }}>
@@ -805,28 +792,9 @@ function ShapeMenu({ target, tool, disabled, aiBusy, onTool, onAi, face }: {
           {ai("sky", "Sky", AI_ICONS.sky)}
           {ai("background", "Background", AI_ICONS.background)}
           {ai("people", "People", AI_ICONS.people)}
-          <button className={`ai${faceOpen ? " on" : ""}`} disabled={aiBusy} aria-expanded={faceOpen} data-face-menu
-                  onClick={() => setFaceOpen(!faceOpen)}>
-            {AI_ICONS.face}<span>{t("fields.masks.face")}</span><span className="more">{faceOpen ? "▾" : "▸"}</span></button>
-          {faceOpen && face.installed === false && (
-            <button className="ai sub-item" data-face-setup onClick={() => { close(); face.onSetUp(); }}>{t("fields.masks.faceSetUp")}</button>
-          )}
-          {faceOpen && face.installed !== false && <>
-            {FACE_PARTS.map((p) => {
-              const on = face.parts.includes(p);
-              return (
-                <button key={p} role="menuitemcheckbox" aria-checked={on} className="ai sub-item face-part" data-face-part={p}
-                        onClick={() => toggle(p)}>
-                  <span className="tick" aria-hidden="true">{on ? "✓" : ""}</span>{t(`fields.masks.facePart.${p}`)}</button>
-              );
-            })}
-            <button className="ai sub-item" data-face-all disabled={aiBusy || !face.parts.length || face.installed === null}
-                    onClick={() => { close(); face.onAll(target); }}>{t("fields.masks.faceAll")}</button>
-            <button className={`ai sub-item${tool === "face" ? " on" : ""}`} data-face-pick
-                    disabled={aiBusy || !face.parts.length || face.installed === null}
-                    title={t("fields.masks.facePickHint")}
-                    onClick={() => { close(); onTool(tool === "face" ? null : "face"); }}>{t("fields.masks.facePick")}</button>
-          </>}
+          <button className={`ai${tool === "face" ? " on" : ""}`} disabled={aiBusy} data-face-menu
+                  onClick={() => { close(); onTool(tool === "face" ? null : "face"); }}>
+            {AI_ICONS.face}<span>{t("fields.masks.face")}</span></button>
           <button className={`ai${landscape ? " on" : ""}`} disabled={aiBusy} onClick={() => setLandscape(!landscape)}>
             {AI_ICONS.landscape}<span>{fieldText("Landscape")}</span><span className="more">{landscape ? "▾" : "▸"}</span></button>
           {landscape && LANDSCAPE.map(([k, label]) => (

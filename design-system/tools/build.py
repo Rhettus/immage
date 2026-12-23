@@ -1404,6 +1404,19 @@ def masks(id):
         + ''.join(rows) + '</div></div><div class="mask-list" data-mask-list></div>'
         '<div class="note-plain mask-empty">pick a kind of mask to start one</div></div></section>')
 
+def face_card():
+    """FaceMaskCard.tsx: Face's parts, then its faces, then the button that makes the mask."""
+    close = outline('<path d="M18 6 6 18M6 6l12 12"/>',2)
+    step = lambda n,label: f'<div class="face-step"><span class="num" aria-hidden="true">{n}</span>{label}</div>'
+    parts = ''.join(f'<button type="button" class="{"active" if on else ""}" data-toggle aria-pressed="{str(on).lower()}">{label}</button>'
+                    for label,on in [('Whole face',False),('Facial skin',True),('Eyebrows',False),('Eyes',False),('Nose',False),
+                                     ('Lips',True),('Inner mouth',False),('Ears',False),('Hair',False),('Neck',False)])
+    return ('<section class="panel adjust"><div class="face-card subcard" role="group" aria-label="Face mask">'
+        '<div class="panel-title"><span class="panel-title-label">Face mask</span>' + panel_action('Close',close) + '</div>'
+        + step(1,'Parts') + f'<div class="segmented wrap small" role="group" aria-label="Parts">{parts}</div>'
+        + step(2,'Faces') + segments(['All faces','Pick faces'],0,'aria-label="Faces"')
+        + '<div class="note-plain">3 faces found</div><button type="button" class="btn small primary">Create mask</button></div></section>')
+
 def range_slider(name,low,high,lo,hi):
     thumb=lambda side,at,text: f'<div class="range-thumb" role="slider" tabindex="0" aria-label="{side} {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{at}" aria-valuetext="{text or "Any"}" style="inset-inline-start:{at}%"></div>'
     box=lambda side,text: f'<input class="field" type="text" aria-label="{side} {name}" placeholder="Any" value="{text}">'
@@ -1649,6 +1662,7 @@ AUDIT_ORGANISMS = [
         +'<details class="cull-compare-demo"><summary>Culling Preview <kbd>F</kbd></summary><div class="lbc-header"><div class="lbc-header-info"><span>Set 8 · 2/4</span><bdi class="lbc-header-name">IMG_1281.RAW</bdi></div><div class="culling-actions"><div class="lbc-splits"><span class="lbc-splits-label">Splits</span><input type="range" min="1" max="6" step="1" value="2" aria-label="Splits" aria-valuetext="2 photos (Compare)" /><span class="lbc-splits-count" aria-hidden="true">2</span></div><button class="tool" type="button" aria-pressed="false" aria-label="Auto advance" title="Auto advance">'+outline('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>')+'</button><button class="tool" type="button" aria-label="Show why Auto Cull decided this" title="Show why Auto Cull decided this">'+outline('<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 .7-2 1.3-2 3m0 3h.01"/>')+'</button><button class="tool" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen">'+outline('<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>')+'</button></div></div><div class="lbc-panes"><figure class="lbc-pane"><div class="lbc-pane-head"><select class="lbc-name culling-stack-file" aria-label="Stack file for IMG_1280.RAW"><option>IMG_1280.RAW</option><option>IMG_1280.JPG</option><option>IMG_1280_raw-denoise.dng</option></select><span class="lbc-meta">Crispness 85</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="false">Reject</button><button class="btn best" type="button" aria-pressed="true">Make best</button></div></figure><figure class="lbc-pane active" aria-current="true"><div class="lbc-pane-head"><bdi class="lbc-name">IMG_1281.RAW</bdi><span class="lbc-meta">Crispness 59</span></div><div class="photo-fake dusk"></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="true">Reject</button><button class="btn best" type="button" aria-pressed="false">Make best</button></div></figure></div><div class="lbc-actions"><div class="lbc-nav"><button class="culling-set-button" type="button">← Previous</button></div><input type="range" aria-label="Zoom" /><div class="lbc-review">'+cull_strip(27, 21, 8)+'<button class="culling-set-button" type="button">Reviewed →</button></div></div></details>',True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
     ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. The installed app capture shows no timestamps, snapshots, or section dividers.',history('history-demo')),
+    ('c-face-card','Face mask card','Opens from Face in the mask picker. Choose the parts, then the faces, then create the mask. One face in the photo leaves out the choice of faces (from production code).',face_card()),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
     ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),
     ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured. Sample values and border selection in the Negative demo are inferred.',

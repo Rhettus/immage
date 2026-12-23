@@ -66,6 +66,21 @@ export type ObjectShape = { type: "object"; paths: ObjectPath[]; ai?: AiRecipe; 
 export type PixelShape = { type: "pixel" | "raster"; id: number; name?: string } & Mode;
 export type Shape = Ellipse | Gradient | Brush | Range | ObjectShape | PixelShape;
 export type Drawn = Exclude<Shape, Range | PixelShape>;
+// a face the engine found, as [x, y, w, h] in fractions of the shown image,
+// and the one a click at (x, y) is on: the nearest whose box, half as large
+// again, holds it, as the engine picks (engine/facemask.c, facemask_pick)
+export type FaceBox = [number, number, number, number];
+export const faceCenter = ([x, y, w, h]: FaceBox): [number, number] => [x + w / 2, y + h / 2];
+export function faceAt(faces: FaceBox[], x: number, y: number, aspect: number): number {
+  let best = -1, dist = Infinity;
+  faces.forEach((f, k) => {
+    const [cx, cy] = faceCenter(f), dx = Math.abs(x - cx), dy = Math.abs(y - cy);
+    if (dx > 0.75 * f[2] || dy > 0.75 * f[3]) return;
+    const d = Math.hypot(dx * aspect, dy);
+    if (d < dist) { dist = d; best = k; }
+  });
+  return best;
+}
 export const isPixel = (s: Shape): s is PixelShape => s.type === "pixel" || s.type === "raster";
 export const isRange = (s: Shape): s is Range => s.type === "luminance" || s.type === "color" || s.type === "parametric";
 

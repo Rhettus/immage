@@ -113,3 +113,13 @@ test('a face mask takes its parts to every face of the target and never download
   await assert.rejects(recalculateAiMasks(make({type:'object',paths:[],ai})),/app\.status\.faceModelMissing/);
   assert.deepEqual(calls.map(c=>c.cmd),['ai_model_status'],'no ai_model_ensure, no ai_face');
 });
+test('a click picks the nearest face whose enlarged box holds it, as the engine does',async()=>{
+  const {faceAt,faceCenter}=await import('../app/src/masks.ts');
+  const faces=[[.1,.2,.2,.3],[.35,.2,.2,.3],[.8,.7,.05,.05]];
+  faces.forEach((f,k)=>assert.equal(faceAt(faces,...faceCenter(f),1.5),k,'its own center'));
+  assert.equal(faceAt(faces,.32,.35,1.5),0,'between two, the nearer');
+  assert.equal(faceAt(faces,.34,.35,1.5),1,'between two, the nearer');
+  assert.equal(faceAt(faces,.86,.72,1.5),2,'just outside the box');
+  assert.equal(faceAt(faces,.6,.9,1.5),-1,'off every face');
+  assert.equal(faceAt([],.5,.5,1.5),-1);
+});

@@ -130,7 +130,8 @@ import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START,
 import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
 import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt } from "./MaskOverlay";
-import { FACE_PARTS, MasksPanel, type AiKind, type FacePart, type ToolTarget } from "./MasksPanel";
+import { MasksPanel, type AiKind, type ToolTarget } from "./MasksPanel";
+import { FACE_PARTS, type FacePart } from "./FaceMaskCard";
 
 import { HealPanel } from "./HealPanel";
 import { LOCAL_TRANSITION, ObjectBox, ZoneAdjust, ZoneSystem, type ZoneMaskInfo } from "./ZoneSystem";
@@ -140,8 +141,8 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaObjectExpansion, lamaPreviewEdge, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, dilateGrayMask, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
-         type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
+import { aiRefine, type Backdrop, channelActive, dilateGrayMask, faceAt, faceCenter, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
+         type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import type { CullUnfinished, CustomHslColor, DtPreset, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
@@ -1574,7 +1575,7 @@ export default function App() {
   const pickRange = async (x: number, y: number) => {
     const s = session.current, tool = maskTool;
     if (tool === "depth") { pickDepth(x, y); return; }
-    if (tool === "face") { void selectFace([[x, y]], toolTarget); return; }
+    if (tool === "face") { pickFaceAt(x, y); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
@@ -2138,8 +2139,8 @@ export default function App() {
         aiShown(name);
       });
   };
-  // Face: the chosen parts of every face, or of the face a Pick Faces click
-  // is on (engine/facemask.c), as one pixel mask. its model downloads only
+  // Face: the chosen parts of every face, or of the picked ones
+  // (engine/facemask.c), as one pixel mask. its model downloads only
   // from Preferences, after the user agrees to its terms
   const [faceParts, setFaceParts] = useState<FacePart[]>(() => {
     const saved = (settings.get(FACE_PARTS_KEY) ?? "face").split(",");
@@ -2172,21 +2173,35 @@ export default function App() {
       : s.includes("no-face") ? t("app.status.noFace")
       : s.includes(FACE_MISSING) ? t("app.status.faceModelMissing") : null;
   };
-  const selectFace = (points: [number, number][] | null, target: ToolTarget) => {
-    const parts = faceParts;
-    if (!parts.length) return;
+  // the Face card, open while the face tool is in hand: the faces found (null
+  // until they are), why none were, and those picked when not all are masked
+  const faceOpen = maskTool === "face";
+  const [faceBoxes, setFaceBoxes] = useState<FaceBox[] | null>(null);
+  const [faceFail, setFaceFail] = useState<string | null>(null);
+  const [facePick, setFacePick] = useState(false);
+  const [facePicked, setFacePicked] = useState<number[]>([]);
+  const facePicking = facePick && !!faceBoxes && faceBoxes.length > 1;
+  useEffect(() => {
+    if (faceOpen) setFacePick(false);
+  }, [faceOpen]);
+  const toggleFace = (k: number) => setFacePicked((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]));
+  const pickFaceAt = (x: number, y: number) => {
+    if (!facePicking) return;
+    const k = faceAt(faceBoxes!, x, y, full.current ? full.current.w / full.current.h : 1);
+    setStatus(k < 0 ? t("app.status.noFaceHere") : "");
+    if (k >= 0) toggleFace(k);
+  };
+  const createFaceMask = () => {
+    const parts = faceParts, target = toolTarget;
+    if (!parts.length || !faceBoxes?.length || (facePicking && !facePicked.length)) return;
+    const points = facePicking ? facePicked.map((k) => faceCenter(faceBoxes[k])) : null;
     const inset = target !== "subtract";
     let pixels: PixelRef | undefined;
-    return runAi(FACE_MODEL, t("app.status.findingFaces"),
+    void runAi(FACE_MODEL, t("app.status.makingFaceMask"),
       () => outline(() => commands.aiFace(parts, points, inset, true), false, (_b, p) => { pixels = p; }),
-      (paths) => {
-        const name = createShape({ type: "object", paths, ai: { kind: "face", parts: [...parts], inset, backdrop: false,
-                                                                 ...(points && { points: points.map(([x, y]) => [x, y, 1] as [number, number, number]) }) },
-                                   ...(pixels && { pixels, feather: 0 }) }, target, t("fields.masks.face"));
-        // Pick Faces stays on, so each click adds the next face
-        if (points) setMaskTool("face");
-        aiShown(name);
-      },
+      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "face", parts: [...parts], inset, backdrop: false,
+                                                                    ...(points && { points: points.map(([x, y]) => [x, y, 1] as [number, number, number]) }) },
+                                       ...(pixels && { pixels, feather: 0 }) }, target, t("fields.masks.face"))),
       { missing: FACE_MISSING, describe: faceError });
   };
   // Depth Range: the depth where the image was clicked, give or take, as a
@@ -2997,6 +3012,20 @@ export default function App() {
   const center = useRef({ x: 0.5, y: 0.5 });
   const viewZ = useRef(0); // 0 until the first frame
   const full = useRef<{ w: number; h: number } | null>(null);
+  const shownW = full.current?.w, shownH = full.current?.h;
+  // found again when a crop or a turn changes the shown image under them
+  useEffect(() => {
+    setFaceBoxes(null);
+    setFaceFail(null);
+    setFacePicked([]);
+    if (!faceOpen || !faceModelInstalled) return;
+    let left = false;
+    track(commands.aiFaces()).then((boxes) => {
+      // left to right, as their numbers read
+      if (!left) setFaceBoxes(boxes.sort((p, q) => p[0] - q[0]));
+    }, (e) => { if (!left) setFaceFail(faceError(e) ?? t("app.status.aiMaskError", { error: e })); });
+    return () => { left = true; };
+  }, [faceOpen, faceModelInstalled, shownW, shownH]);
   // `b`: the drag is on the Compare candidate, with its centre and the pane's own pixels; `solo`: it moves that pane alone
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; space?: boolean; b?: boolean; bx?: number; by?: number; solo?: boolean } | null>(null);
   // Compare: B follows A's view. `alignOffset` is B's centre less A's, `candGeom` B as placed, `candPlace` places it
@@ -11547,7 +11576,11 @@ export default function App() {
                              })()}
                              overlayColor={maskOverlayRgb(overlayColor)}
                              onHoverPick={pickShow && selMask?.shapes[shapeSel]?.type === "parametric" ? hoverPick : null}
-                             tool={maskTool} brush={brush} showOverlay={(maskShown && !adjusting) || maskEditingShown} adding={addingTo} shaping={refining} selected={shapeSel}
+                             // all the faces need no click, so the photo pans as without a tool
+                             tool={faceOpen && !facePicking ? null : maskTool}
+                             faces={faceOpen && faceBoxes ? { boxes: faceBoxes, on: (k) => !facePicking || facePicked.includes(k),
+                                                              onToggle: facePicking ? toggleFace : null } : null}
+                             brush={brush} showOverlay={(maskShown && !adjusting) || maskEditingShown} adding={addingTo} shaping={refining} selected={shapeSel}
                              newMask={toolTarget === "new" && !!maskTool}
                              subtract={toolTarget === "subtract" && !!maskTool}
                              onSelect={setShapeSel}
@@ -12139,7 +12172,8 @@ export default function App() {
                         }}
                         onAi={(kind, target) => void selectAi(kind, target)}
                         face={{ parts: faceParts, installed: faceModelInstalled, onParts: chooseFaceParts,
-                                onAll: (target) => void selectFace(null, target),
+                                count: faceBoxes?.length ?? null, error: faceFail, pick: facePick, picked: facePicked.length,
+                                onPick: setFacePick, onCreate: createFaceMask, onClose: () => setMaskTool(null),
                                 onSetUp: () => { setPrefsCard("ai-models/face"); setPrefsOpen("general"); } }}
                         aiBusy={aiBusy} focusMode={focusMode} presenceLoupe={renderLoupe("mask-presence")}
                         onSelect={(name) => { setMaskSel(name); setShapeSel(0); }}

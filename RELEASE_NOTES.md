@@ -8,7 +8,8 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - **Face masks:** Mask skin, eyes, lips, hair and other parts of a face with
-  **Face** in the Masks panel. Select every face or pick the ones you want.
+  **Face** in the Masks panel. Choose the parts, then every face or the ones
+  you click in the photo.
   Download the model once in **Preferences › General › AI models**.
 - **AI assistant:** Let an assistant such as Claude Desktop or Claude Code
   edit the photo you have open. Watch each change appear, undo it in History,

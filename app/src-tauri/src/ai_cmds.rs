@@ -597,6 +597,15 @@ pub(crate) async fn ai_face(state: State<'_, AppState>, parts: Vec<String>, poin
     ai_outline(&state, req, None, pixels).await
 }
 
+// the faces a face mask can take, as [x, y, w, h] boxes in shown-image units,
+// for the page to outline before a mask is made. fails with ai_face's codes
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_faces(state: State<'_, AppState>) -> Result<Vec<[Number; 4]>, String> {
+    let reply = on_engine_thread(&state, json!({ "cmd": "ai_mask", "kind": "face", "find": true })).await?;
+    serde_json::from_value(reply["faces"].clone()).map_err(|e| format!("ai_faces: unexpected reply: {e}"))
+}
+
 // the depth map, about `size` across: { width, height, data } with data
 // 0 (nearest) to 255 by rows
 #[tauri::command]

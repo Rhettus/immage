@@ -25,7 +25,7 @@ Open **Masks** on the rail or press a tool key.
 
 | Group | Tools |
 | --- | --- |
-| AI | **Subject**, **Sky**, **Background**, **People**, **Face** ▸ (parts, **Mask all faces**, **Pick faces**), **Landscape** ▸ (**Sky**, **Water**, **Vegetation**, **Mountains**, **Natural Ground**, **Architecture**, **Artificial Ground**), **Select Object** |
+| AI | **Subject**, **Sky**, **Background**, **People**, **Face** (parts of all faces, or of the faces you pick), **Landscape** ▸ (**Sky**, **Water**, **Vegetation**, **Mountains**, **Natural Ground**, **Architecture**, **Artificial Ground**), **Select Object** |
 | Shapes | **Brush** (`K`), **Linear Gradient** (`M`), **Radial Gradient** (`⇧M`) |
 | Ranges | **Color Range** (`⇧J`), **Luminance Range** (`⇧Q`), **Parametric**, **Depth Range** |
 
@@ -47,13 +47,17 @@ Select the skin, eyes, lips, hair or other parts of the faces in a photo.
 1. Open **Preferences › General › AI models**. Under **Face masks**, read the
    license and select **Download**, then **Agree and download**. You only do
    this once.
-2. Open **Masks** and select **Create New Mask**, then **Face**. The list of
-   face parts opens.
-3. Tick the parts you want, for example **Facial skin**. The menu stays open,
-   so you can tick more than one part.
-4. Select **Mask all faces**. The overlay shows the parts on every face.
-5. To mask only some people, select **Pick faces** instead, then click each
-   face. Each click adds that face to the mask. Press `Esc` when you are done.
+2. Open **Masks** and select **Create New Mask**, then **Face**. The **Face
+   mask** card opens, and Immage outlines the faces it finds in the photo.
+3. Under **Parts**, select the parts you want, for example **Facial skin**. You
+   can select more than one part.
+4. Under **Faces**, keep **All faces**. To mask only some people, select **Pick
+   faces**, then click those faces in the photo. Click a face again to leave it
+   out. If the photo has one face, there is nothing to choose.
+5. Select **Create mask**. The overlay shows the parts on the faces you chose.
+
+Press `Esc` to close the card without making a mask. To add a face to a mask you
+already have, select **Add** on that mask, then **Face**.
 
 | Part | What it selects |
 | --- | --- |
@@ -64,8 +68,8 @@ Select the skin, eyes, lips, hair or other parts of the faces in a photo.
 
 Faces must be large enough in the photo: a face less than about 1% of the
 photo's long edge is left out. Eyes behind glasses are often not selected,
-because the model sees the glasses there. If no face is found, Immage tells
-you in the status bar and makes no mask.
+because the model sees the glasses there. If no face is found, the **Face
+mask** card tells you.
 
 When you copy a face mask to other photos, the same parts are selected on
 every face of each destination photo. The model is not downloaded during a

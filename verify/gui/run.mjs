@@ -464,8 +464,11 @@ try {
     const { cp } = await import('node:fs/promises');
     await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, 'no-face.jpg'));
+    // the portrait beside itself, for picking one of two faces
+    try { execFileSync('magick', [copiedFixture, copiedFixture, '+append', '-quality', '95', join(fixtures, 'two-faces.jpg')], { stdio: 'pipe' }); }
+    catch { throw new Blocked('the face-mask cases need ImageMagick (magick) to make two-faces.jpg'); }
     report.faceMaskModel = model;
-    report.faceMaskFixtures = { portrait, noFace: 'no-face.jpg (app/sample/stairs-to-mountain.jpg)' };
+    report.faceMaskFixtures = { portrait, noFace: 'no-face.jpg (app/sample/stairs-to-mountain.jpg)', twoFaces: 'two-faces.jpg (the portrait twice, side by side)' };
   }
   if (generativeCase) {
     // Each case is calibrated to exact fixture bytes, never an arbitrary

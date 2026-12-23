@@ -224,6 +224,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::pack_cmds::eyes_model_license,
         crate::ai_cmds::ai_mask,
         crate::ai_cmds::ai_face,
+        crate::ai_cmds::ai_faces,
         crate::ai_cmds::ai_depth,
         crate::ai_cmds::dtdata_sweep,
         crate::ai_cmds::ai_denoise,

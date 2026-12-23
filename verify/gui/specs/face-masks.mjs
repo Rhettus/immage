@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Face masks (Masks > Create New Mask > Face; MasksPanel.tsx FaceMenu/ShapeMenu, App.tsx selectFace). Written and
-// statically checked, not yet run live: each case is marked liveValidated: false in suites.mjs until an approved run
-// passes. Controls are found by data attributes (data-face-menu, data-face-part, data-face-all, data-face-pick,
+// Face masks (Masks > Create New Mask > Face; FaceMaskCard.tsx, App.tsx createFaceMask). The card's cases were written
+// for the two-step card and wait for an approved run (liveValidated in suites.mjs). Controls are found by data
+// attributes (data-face-menu, data-face-card, data-face-part, data-face-count, data-face-create, data-face-box,
 // data-face-setup, data-pref-card); only status messages are matched against the English catalog, which the test app
 // shows. Every input goes through the dedicated webview; page JavaScript only reads the DOM and canvas pixels.
 // Fixtures (run.mjs): the configured fixture is the calibrated portrait woman_red_hair.jpg (1024x1024; face centre
@@ -44,28 +44,30 @@ async function overlayOn(t) {
   if (!(await on())) await t.driver.keys('o');
   await until(on, 'mask overlay on');
 }
-// Create New Mask, then Face expanded
+// Create New Mask, then Face: its card opens under the button
 async function openFace(t) {
   await openTool(t, 'masks');
   await click(t, '.create-mask');
   await click(t, '[data-face-menu]');
+  await until(() => has(t, '[data-face-card]'), 'the Face card');
+  assert(!(await has(t, '.shape-menu-list')), 'the menu closes as the card opens');
 }
-const closeMenu = async t => { if (await has(t, '.shape-menu-list')) await click(t, '.create-mask'); };
-// the model is staged by the runner; without it the menu offers only Set up
+const faceCount = t => t.driver.observe(() => document.querySelector('[data-face-count]')?.getAttribute('data-face-count') ?? '');
+const canCreate = t => t.driver.observe(() => document.querySelector('[data-face-create]')?.disabled === false);
+// the model is staged by the runner; without it the card offers only Set up
 async function needModel(t) {
   await openFace(t);
-  await until(async () => (await has(t, '[data-face-all]')) || (await has(t, '[data-face-setup]')), 'the Face menu items');
+  await until(async () => (await has(t, '[data-face-create]')) || (await has(t, '[data-face-setup]')), 'the Face card\'s controls');
   if (await has(t, '[data-face-setup]')) throw new Blocked('the face cases need the mask-face-parsing model in the test profile (run.mjs)');
 }
-// tick exactly these parts; a toggle keeps the menu open
+// choose exactly these parts
 async function setParts(t, wanted) {
   for (const p of ['face', 'skin', 'eyebrows', 'eyes', 'nose', 'lips', 'mouth', 'ears', 'hair', 'neck']) {
     const sel = `[data-face-part="${p}"]`;
-    const on = await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', sel);
+    const on = await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', sel);
     if (on !== wanted.includes(p)) {
       await click(t, sel);
-      await until(async () => (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', sel)) === wanted.includes(p), `part ${p} ${wanted.includes(p) ? 'ticked' : 'unticked'}`);
-      assert(await has(t, '.shape-menu-list'), 'toggling a part keeps the menu open');
+      await until(async () => (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', sel)) === wanted.includes(p), `part ${p} ${wanted.includes(p) ? 'ticked' : 'unticked'}`);
     }
   }
 }
@@ -73,8 +75,8 @@ async function setParts(t, wanted) {
 export async function faceMaskSetup(t) {
   await settledPhoto(t);
   await openFace(t);
-  await until(() => has(t, '[data-face-setup]'), 'Set up in the Face menu');
-  assert.equal(await t.driver.observe(() => document.querySelectorAll('[data-face-part], [data-face-all], [data-face-pick]').length), 0,
+  await until(() => has(t, '[data-face-setup]'), 'Set up in the Face card');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('[data-face-part], [data-face-all], [data-face-pick], [data-face-create]').length), 0,
                'without the model Face offers only Set up');
   await t.evidence('face-mask-setup-menu');
   await click(t, '[data-face-setup]');
@@ -88,14 +90,23 @@ export async function faceMaskSetup(t) {
   await until(async () => !(await has(t, '.prefs')), 'Preferences closed');
 }
 
-// skin and lips of every face: the overlay covers them and not the corners or the hair
+// skin and lips: the one face found leaves no choice of faces; Create mask makes the mask and closes the card, and the
+// overlay covers the parts and not the corners or the hair
 export async function faceMaskAll(t) {
   await settledPhoto(t);
   await needModel(t);
-  await setParts(t, ['skin', 'lips']);
   const n0 = await maskCount(t), names0 = await maskNames(t);
-  await click(t, '[data-face-all]');
+  await until(async () => (await faceCount(t)) === '1', 'one face found', 120000);
+  assert(await has(t, '.face-box.on[data-face-box="0"]'), 'the face is outlined on the photo');
+  assert(!(await has(t, '[data-face-pick]')), 'one face offers no choice of faces');
+  await setParts(t, []);
+  assert.equal(await canCreate(t), false, 'no parts, no mask');
+  await setParts(t, ['skin', 'lips']);
+  assert.equal(await maskCount(t), n0, 'choosing parts makes nothing');
+  await t.evidence('face-mask-card');
+  await click(t, '[data-face-create]');
   await until(async () => (await maskCount(t)) === n0 + 1, 'a face mask is created', 180000);
+  await until(async () => !(await has(t, '[data-face-card]')) && !(await has(t, '.face-box')), 'the card and the outlines close');
   const added = (await maskNames(t)).filter(n => !names0.includes(n));
   assert(added.length === 1 && added[0].startsWith(FACE), `the new mask is named for Face (${added})`);
   await overlayOn(t);
@@ -108,41 +119,55 @@ export async function faceMaskAll(t) {
   await t.evidence('face-mask-all');
 }
 
-// Pick faces: a click on the face adds it, a click off any face says so, Esc puts the tool down
+// two faces (two-faces.jpg, the portrait beside itself): Pick faces turns each on and off by a click and makes nothing
+// until Create mask, whose mask covers the picked face only; Esc closes the card and makes nothing
 export async function faceMaskPick(t) {
+  await click(t, '.filmstrip .thumb[title="two-faces.jpg"]');
   await settledPhoto(t);
   await needModel(t);
   await setParts(t, ['face']);
   const n0 = await maskCount(t);
+  await until(async () => (await faceCount(t)) === '2', 'two faces found', 120000);
+  const on = () => t.driver.observe(() => [...document.querySelectorAll('.face-box')].map(b => b.classList.contains('on')).join());
+  assert.equal(await on(), 'true,true', 'all faces to begin with');
   await click(t, '[data-face-pick]');
+  await until(async () => (await on()) === 'false,false', 'none picked yet');
+  assert.equal(await canCreate(t), false, 'no face picked, no mask');
   const photo = await reveal(t, 'svg.mask-svg');
   const at = (u, v) => t.driver.point(photo.bounds.x + photo.bounds.width * u, photo.bounds.y + photo.bounds.height * v);
-  await at(.5, .55);
-  await until(async () => (await maskCount(t)) === n0 + 1, 'the clicked face becomes a mask', 180000);
-  await t.evidence('face-mask-pick');
-  // the tool stays on: a click on the wall at the corner finds no face
-  await at(.04, .04);
+  await at(.25, .55);
+  await until(async () => (await on()) === 'true,false', 'the left face picked');
+  await at(.75, .55);
+  await until(async () => (await on()) === 'true,true', 'the right face picked too');
+  await at(.25, .55);
+  await until(async () => (await on()) === 'false,true', 'the left face left out again');
+  await at(.5, .02);
   await statusIs(t, 'app.status.noFaceHere');
-  assert.equal(await maskCount(t), n0 + 1, 'no mask for a click off the face');
-  // Esc puts the tool down: another click on the face adds nothing
-  await t.driver.keys(ESC);
+  assert.equal(await on(), 'false,true', 'a click off the faces changes nothing');
+  assert.equal(await maskCount(t), n0, 'picking makes nothing');
+  await t.evidence('face-mask-pick');
+  await click(t, '[data-face-create]');
+  await until(async () => (await maskCount(t)) === n0 + 1, 'the picked face becomes a mask', 180000);
+  await overlayOn(t);
+  const a = await until(async () => {
+    const v = await t.driver.observe(overlayAt, [[.8, .65], [.3, .65]]);
+    return v && v[0] > 40 && v[1] < 8 ? v : false;
+  }, 'the overlay covers the right cheek and not the left', 30000);
+  t.measure({ name: 'face-pick-overlay', right_left: a });
   await openFace(t);
-  assert.equal(await t.driver.observe(() => document.querySelector('[data-face-pick]')?.classList.contains('on')), false, 'Pick faces is off after Esc');
-  await closeMenu(t);
-  await at(.5, .55);
-  await new Promise(r => setTimeout(r, 4000));
-  assert.equal(await maskCount(t), n0 + 1, 'a click after Esc adds no mask');
+  await t.driver.keys(ESC);
+  await until(async () => !(await has(t, '[data-face-card]')) && !(await has(t, '.face-box')), 'Esc closes the card');
+  assert.equal(await maskCount(t), n0 + 1, 'Esc makes no mask');
 }
 
-// a photo without people: Mask all faces says so and creates nothing
+// a photo without people: the card says so and offers no mask
 export async function faceMaskNone(t) {
   await click(t, '.filmstrip .thumb[title="no-face.jpg"]');
   await settledPhoto(t);
   await needModel(t);
   await setParts(t, ['face']);
-  const n0 = await maskCount(t);
-  await click(t, '[data-face-all]');
-  await statusIs(t, 'app.status.noFace');
-  assert.equal(await maskCount(t), n0, 'no mask is created');
+  await until(() => t.driver.observe(s => (document.querySelector('[data-face-count]')?.textContent ?? '').includes(s), en['app.status.noFace']), 'the card says there are no faces', 120000);
+  assert.equal(await canCreate(t), false, 'Create mask is off');
+  assert(!(await has(t, '.face-box')), 'nothing outlined');
   await t.evidence('face-mask-none');
 }
