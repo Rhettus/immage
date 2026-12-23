@@ -33,8 +33,23 @@ const STUBS = {
     .map((n) => `export const ${n} = (...a) => globalThis.live.tools.${n}(...a);`).join('\n'),
 };
 
+// the real mcp/tools.ts, for what it does to a new photo's baseline
+const TOOL_STUBS = {
+  '../settings': 'export const ready = Promise.resolve();',
+  '../Presets': 'export const presetHasHsl = () => false; export const presetValues = () => ({});',
+  './presets': 'export const all = async () => []; export const findPreset = () => null;',
+  '../batchPaste': 'export const applyClip = () => {};',
+  '../manifest': 'export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true;',
+  '../autoTone': 'export const AUTO_TONE_IDS = ["contrast"]; export const autoExposure = (exposure) => ({ exposure }); export const autoTone = () => globalThis.live.measured;',
+  '../zones': 'export const DEFAULT_TRANSITION = 0; export const parseZones = () => ({});',
+  '../commands': STUBS['./commands'],
+  './controls': 'export const check = (s, v) => ({ rejected: [], snapped: {}, entries: Object.entries(v) }); export const describe = () => ({}); export const listed = (s) => new Map(Object.keys(s.values).map((k) => [k, {}])); export const index = () => []; export const panelControls = () => [];',
+  './modules': 'export const getModule = 0, listModules = 0, moduleSchema = 0, setModule = 0;',
+};
+
 registerHooks({
   resolve(spec, ctx, next) {
+    if (ctx.parentURL?.endsWith('/mcp/tools.ts') && TOOL_STUBS[spec]) return { url: data(TOOL_STUBS[spec]), shortCircuit: true };
     if (ctx.parentURL?.endsWith('/assistantLive.ts') && STUBS[spec]) return { url: data(STUBS[spec]), shortCircuit: true };
     if (spec.startsWith('.') && !/\.[jt]sx?$/.test(spec)) {
       for (const ext of ['.ts', '.tsx']) {
@@ -637,6 +652,43 @@ test('a call that changes nothing leaves a new photo\'s baseline in place', asyn
   assert.deepEqual(app.u.past, []);
   await call(2, 'set_adjustments', { values: { exposure: 0.3 } });
   assert.equal(app.s.baseline, 1, 'a real change ends it');
+});
+
+test('the tools end a new photo\'s baseline only with a change, and before it', async () => {
+  const real = await import('../app/src/mcp/tools.ts');
+  const was = globalThis.live.command;
+  const run = async (f, { toneequal = true, look = null, boost = 0 } = {}) => {
+    const log = [];
+    const s = {
+      imgid: 7, values: { exposure: 0, contrast: 0, agx_black: -8, agx_white: 4 }, look, lookAmount: 100,
+      endBaseline() { log.push('end'); },
+      setMany(entries) { if (entries.some(([id, v]) => this.values[id] !== v)) log.push('change'); Object.assign(this.values, Object.fromEntries(entries)); },
+      setFields(_op, _priority, f) { if (f.exposure_boost !== boost) log.push('change'); },
+      setLook(_path, name) { if (this.look !== name) log.push('change'); this.look = name; this.lookAmount = 100; },
+      setLookAmount(v) { if (this.lookAmount !== v) log.push('change'); this.lookAmount = v; },
+      preview: async () => ({ pixels: null, width: 1, height: 1 }),
+    };
+    globalThis.live.command = async (k) => (k === 'instances' ? [{ op: 'toneequal', owner: null, priority: 0, name: '', enabled: toneequal }]
+      : k === 'agxAuto' ? { black_ev: -8, white_ev: 4 } : k === 'toneequalAuto' ? 0.5 : k === 'getParams' ? { modules: { 'toneequal@0': { params: { exposure_boost: boost } } } } : {});
+    await f({ s, step: async () => {}, mutate: (g) => g(), touched: () => {} }).catch((e) => log.push(e.message));
+    return log;
+  };
+  try {
+    assert.deepEqual(await run((c) => real.setAdjustments(c, { values: { exposure: 0 } })), []);
+    assert.deepEqual(await run((c) => real.setAdjustments(c, { values: { exposure: 1 } })), ['end', 'change']);
+    assert.deepEqual(await run((c) => real.auto(c, { tool: 'agx_levels' })), [], 'the levels it has');
+    const off = await run((c) => real.auto(c, { tool: 'toneequal_exposure' }), { toneequal: false });
+    assert.equal(off.length, 1); assert.match(off[0], /^tone equalizer is off/);
+    assert.deepEqual(await run((c) => real.auto(c, { tool: 'toneequal_exposure' })), ['end', 'change']);
+    assert.deepEqual(await run((c) => real.auto(c, { tool: 'toneequal_exposure' }), { boost: 0.5 }), [], 'the boost it has');
+    globalThis.live.measured = null;
+    assert.deepEqual(await run((c) => real.auto(c, { tool: 'tone' })), ['the photo has nothing to measure']);
+    globalThis.live.measured = { contrast: 0.3 };
+    assert.deepEqual(await run((c) => real.auto(c, { tool: 'tone' })), ['end', 'change']);
+    assert.deepEqual(await run((c) => real.look(c, { path: '/w', name: 'Warm' }), { look: 'Warm' }), []);
+    assert.deepEqual((await run((c) => real.look(c, { path: '/w', name: 'Warm', amount: 40 }), { look: 'Warm' })), ['end', 'change']);
+    assert.deepEqual((await run((c) => real.look(c, { path: '/w', name: 'Warm' })))[0], 'end');
+  } finally { globalThis.live.command = was; }
 });
 
 test('a call that comes while the window changes photos is told so', async () => {

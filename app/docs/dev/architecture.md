@@ -1127,8 +1127,9 @@ render). Design: `notes/design-mcp-live.md` §3.
 - **History step.** The first `ctx.mutate` of a call pushes its step
   (`pushStep`: `pushAside` with the label "Assistant: <step>", leaves the
   Before view): a read-only or refused call never touches the stack. The
-  baseline is left to the tool's first real change (`endBaseline` in its
-  `mutate`), so a call that changes nothing leaves a new photo unedited. The redo list is held aside, not released (a redo step
+  baseline is left to the tool's first real change (`endBaseline` in the
+  `mutate` that makes it, and only when a value differs; `apply_preset` always ends it, as applying a
+  preset by hand does), so a call that changes nothing leaves a new photo unedited. The redo list is held aside, not released (a redo step
   may hold a batch snapshot). `finishStep` then, in this order: the step is
   no longer in `past` (undone, or dropped by the 200-step limit): release the
   held redo list only; the call changed something (the tool's `touched`, or

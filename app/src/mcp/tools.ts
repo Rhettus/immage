@@ -80,17 +80,24 @@ export async function getAdjustments(ctx: Ctx, request: Request) {
   }) };
 }
 
+// sets the values, ending the photo's automatic baseline first when one of
+// them changes, as the app's first edit does: a call that changes nothing
+// leaves a new photo unedited
+function setValues(ctx: Ctx, entries: [string, number][]) {
+  const { s } = ctx;
+  ctx.mutate(() => {
+    if (entries.some(([id, v]) => s.values[id] !== v)) s.endBaseline();
+    s.setMany(entries);
+  });
+}
+
 export async function setAdjustments(ctx: Ctx, request: Request) {
   await ctx.step();
   const { s } = ctx;
   const checked = check(s, request.values);
   if (checked.rejected.length) throw new Error(`nothing was changed; rejected: ${checked.rejected.join("; ")}`);
   const before = { ...s.values }, shownBefore = new Set(listed(s).keys());
-  ctx.mutate(() => {
-    // the first change ends the photo's automatic baseline, as the app's first edit does
-    if (checked.entries.some(([id, v]) => before[id] !== v)) s.endBaseline();
-    s.setMany(checked.entries);
-  });
+  setValues(ctx, checked.entries);
   await ctx.step();
   if (Object.keys(s.values).some((id) => before[id] !== undefined && Math.abs(before[id] - s.values[id]) > 1e-9)) ctx.touched();
   const now = listed(s), given = new Set(checked.entries.map(([id]) => id));
@@ -116,23 +123,23 @@ const AUTOS: Record<string, string> = {
 export async function runAutoTone(ctx: Ctx) {
   const { s } = ctx;
   // AgX measures, and the sliders are judged, without the sliders' own work
-  ctx.mutate(() => s.setMany(AUTO_TONE_IDS.map((id) => [id, 0] as [string, number])));
+  setValues(ctx, AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]));
   await ctx.step();
   const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
   const { exposure, ...key } = autoExposure(s.values.exposure, z);
-  if (exposure !== s.values.exposure) ctx.mutate(() => s.setMany([["exposure", exposure]]));
+  if (exposure !== s.values.exposure) setValues(ctx, [["exposure", exposure]]);
   if (agxRuns(s.values)) {
     await ctx.step();
     const r = await commands.agxAuto();
     const range = ([["agx_black", r.black_ev], ["agx_white", r.white_ev]] as [string, number][])
       .filter(([id, v]) => Math.abs(s.values[id] - v) >= 0.005);
-    if (range.length) ctx.mutate(() => s.setMany(range));
+    if (range.length) setValues(ctx, range);
   }
   await ctx.step();
   const frame = await s.preview(512, {});
   const v = autoTone(frame.pixels, frame.width, frame.height, key);
   if (!v) throw new Error("the photo has nothing to measure");
-  ctx.mutate(() => s.setMany(Object.entries(v)));
+  setValues(ctx, Object.entries(v));
 }
 
 export async function runToneequal(ctx: Ctx, action: "exposure" | "contrast") {
@@ -140,9 +147,16 @@ export async function runToneequal(ctx: Ctx, action: "exposure" | "contrast") {
   await ctx.step();
   const inst = (await commands.instances()).find((i) => i.op === "toneequal" && i.owner === null && i.priority === 0);
   if (!inst?.enabled) throw new Error("tone equalizer is off; turn it on first (set_module op toneequal, enabled true)");
+  const field = action === "exposure" ? "exposure_boost" : "contrast_boost";
   const value = await commands.toneequalAuto(s.imgid, inst.priority, inst.name, action, 0);
-  ctx.mutate(() => s.setFields("toneequal", inst.priority, { [action === "exposure" ? "exposure_boost" : "contrast_boost"]: value }));
-  return { field: action === "exposure" ? "exposure_boost" : "contrast_boost", value };
+  // not Session.loadAdvanced: it would cut an open card down to this field
+  const key = `toneequal@${inst.priority}`;
+  const was = (await commands.getParams({ [key]: [field] })).modules[key]?.params[field];
+  ctx.mutate(() => {
+    if (typeof was !== "number" || Math.fround(was) !== Math.fround(value)) s.endBaseline();
+    s.setFields("toneequal", inst.priority, { [field]: value });
+  });
+  return { field, value };
 }
 
 export async function auto(ctx: Ctx, request: Request) {
@@ -153,18 +167,13 @@ export async function auto(ctx: Ctx, request: Request) {
   const before = { ...s.values };
   let extra: Record<string, unknown> = {};
   if (tool === "tone") {
-    ctx.mutate(() => s.endBaseline());
     await runAutoTone(ctx);
   } else if (tool === "agx_levels") {
     if (!agxRuns(s.values)) throw new Error("AgX is not this photo's tone mapper (set_adjustments tm_mode)");
     await ctx.step();
     const r = await commands.agxAuto();
-    ctx.mutate(() => {
-      s.endBaseline();
-      s.setMany([["agx_black", r.black_ev], ["agx_white", r.white_ev]]);
-    });
+    setValues(ctx, [["agx_black", r.black_ev], ["agx_white", r.white_ev]]);
   } else {
-    ctx.mutate(() => s.endBaseline());
     extra = await runToneequal(ctx, tool === "toneequal_exposure" ? "exposure" : "contrast");
   }
   await ctx.step();
@@ -239,7 +248,8 @@ export async function look(ctx: Ctx, request: Request) {
   const { path, name, amount } = request as { path: string; name: string; amount?: number };
   const was = JSON.stringify([s.look, s.lookAmount]);
   ctx.mutate(() => {
-    s.endBaseline();
+    // setLook puts the amount at 100
+    if (s.look !== name || (s.lookPath && s.lookPath !== path) || s.lookAmount !== (amount ?? 100)) s.endBaseline();
     s.setLook(path, name);
     if (amount !== undefined) s.setLookAmount(amount);
   });

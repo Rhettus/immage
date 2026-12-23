@@ -186,8 +186,15 @@ export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: un
   const layout = LAYOUTS.find((l) => l.op === inst.op && shows(l, inst));
   const c = s.context, size = { width: c.sensorWidth, height: c.sensorHeight };
   const full = layout ? Object.entries(edit).reduce((acc, [path, v]) => ({ ...acc, ...editOf(layout, path, v, { ...card.params, ...acc }, size) }), {} as Record<string, number>) : edit;
+  // setting a module's params turns it on. the engine holds them as floats
+  const differs = (path: string, v: number) => {
+    const was = card.params[path];
+    return typeof was !== "number" || Math.fround(was) !== Math.fround(v);
+  };
+  const changes = (enable !== undefined && enable !== card.enabled)
+    || (Object.keys(full).length > 0 && (!card.enabled || Object.entries(full).some(([path, v]) => differs(path, v))));
   ctx.mutate(() => {
-    s.endBaseline();
+    if (changes) s.endBaseline();
     if (Object.keys(full).length) s.setFields(inst.op, inst.priority, full);
     if (enable !== undefined && (enable === false || !Object.keys(full).length)) s.setAdvancedEnabled(inst.op, inst.priority, enable);
   });
