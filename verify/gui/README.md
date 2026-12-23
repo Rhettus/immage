@@ -1230,6 +1230,19 @@ indicator and the switch. The runner copies the configured fixture twice (a seco
 finishes first. `assistant-hidden` uses WebDriver's Minimize Window and is Blocked when the
 compositor does not hide the window. COVERAGE.md lists what stays manual.
 
+## AgX presets saved in Advanced mode
+
+`node verify/gui/run.mjs --config <config with a RAW fixture> --case agx-own-presets`
+checks issue #161 in the visible app. It saves an AgX preset (Contrast 4) from
+the AgX card's preset menu in Advanced mode, then in Simple mode checks that
+**Basic › Profile** lists it under **My Presets** with a user value and that
+**Delete AgX Preset** stays disabled for it. It picks **AgX Default** and then
+the preset, and compares the render with the look the preset was saved from.
+Last, it deletes the preset from the card's menu and checks that the Profile
+menu drops it, while the photo keeps its look and shows the preset as deleted.
+The reset of a new-photos default whose preset was deleted is covered by
+`verify/agx-profiles.test.mjs`.
+
 ## Running the whole registry
 
 A full clean run is many launches, not one. Cases that leave app state behind
