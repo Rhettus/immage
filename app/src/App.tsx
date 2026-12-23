@@ -8795,7 +8795,7 @@ export default function App() {
       const s = gridRef.current ? null : session.current;
       const notice = engine.current.notice?.kind;
       const reasons: [BusyReason, () => boolean][] = [
-        ["noPhoto", () => !s || s.closed],
+        ["noPhoto", () => !s || (s.closed && !lost.current)],
         // the old session stays in place until the next photo is open
         ["switching", () => !!s?.closing],
         ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
@@ -8844,8 +8844,12 @@ export default function App() {
       discardPastes(released);
       if (assistantStep.current === step) assistantStep.current = null;
       setHistoryRev((n) => n + 1);
-      // a photo being left takes its History with it once the next one is open
-      return lost || (outcome === "kept" && step.s.closing) ? "photo" : outcome;
+      if (!lost && outcome !== "kept") return outcome;
+      // a photo being left takes its History with it once the next one is
+      // open; one whose engine died is opened again from its last save
+      if (step.s.closing) return "photo";
+      if (step.s.closed) return "engine";
+      return lost ? "photo" : outcome;
     },
     // what changeMany does around setMany, from the ids that changed
     sync: (s, ids) => {

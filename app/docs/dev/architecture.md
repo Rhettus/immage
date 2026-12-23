@@ -1106,14 +1106,14 @@ render). Design: `notes/design-mcp-live.md` §3.
   them first). Arguments must be an object; only `apply_look` keeps a `path`
   (Rust's), with its `amount` checked here.
 - **Busy** (`assistantBridge.busy`, first that holds): `noPhoto` (no editor
-  session, the grid, or `Session.closed`), `switching` (`Session.closing`: the
+  session, the grid, or `Session.closed` with no restart under way), `switching` (`Session.closing`: the
   old session stays until the next photo is open), `restarting` (`lost`, or the engine
   notice `restarting`/`failed`), `userAuto` (`holdRecord`, `tonePending`,
   `autoPending`, `wbTarget`), `userDrag` (`dragging`), `paste`
   (`pastingRef`), `ai` (`aiBusy`), `crop` (`croppingRef`), `dialog` (the
   menus' modal test). Each refusal is logged with `console.warn`.
 - **The user wins.** `ctx.mutate` checks, before every change: the same
-  session, not `closed`, the same non-null engine epoch
+  session, neither `closing` nor `closed`, the same non-null engine epoch
   (`Session.readoutEpoch`), the same `userEdits` count, `busy()` null, not
   cancelled. `ctx.step` polls `Session.editsSent` every 20 ms, rechecks the
   session, `closed`, the epoch and the cancel after each wait, and gives up
@@ -1136,8 +1136,9 @@ render). Design: `notes/design-mcp-live.md` §3.
   keep the step, relabelled "Assistant: <step> (stopped)" when it was stopped,
   and release the held list; nothing changed: remove the step by identity, and
   give the redo list back if it was on top. `finishStep` returns what became
-  of the step (`kept`, `undone`, `removed`, or `photo` when the session
-  changed). Truncating the history during a call releases the held list too.
+  of the step: `kept`, `undone`, `removed`, `photo` (the session changed or is
+  closing) or `engine` (the session was abandoned with its engine; the photo
+  opens again from its last save, with a new History). Truncating the history during a call releases the held list too.
 - **Panels.** `sync` runs after each change (with the Simple controls that
   moved) and in full when a call that changed something ends, stopped or not:
   what `changeMany` does around `setMany` (Before view off, `baseStale`,
@@ -1148,8 +1149,8 @@ render). Design: `notes/design-mcp-live.md` §3.
   that say why, and what became of the step: kept (with the Simple controls
   the call had set, `values_after`, and for `auto tone` the sliders now at 0
   that it set to 0 before measuring, with their values before), undone by the
-  user, nothing changed, or gone with a photo that was closed or opened
-  again. Each ends "Call get_adjustments to see the photo now."
+  user, nothing changed, gone with a photo that was closed or opened
+  again, or perhaps lost with the engine. Each ends "Call get_adjustments to see the photo now."
 - **The App.tsx scan** covers Session's mutators (the list in the test) in
   App.tsx only; other files are not scanned. `createSpot` bumps the counter
   before it adds a fill layer, which comes before its `record` (after the

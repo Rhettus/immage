@@ -48,15 +48,16 @@ export type Bridge<Step = unknown> = {
   pushStep(label: string): Step;
   // the call is over: `label` replaces the step's own (a stopped call), and
   // `touched` says the tool reported a change. Says what became of the step:
-  // kept, undone by the user, removed (nothing changed), or gone with the
-  // photo (closed, another opened, or opened again after an engine restart)
+  // kept, undone by the user, removed (nothing changed), gone with the photo
+  // (closed, or another opened), or lost with the engine: the photo opens
+  // again from its last save, with a new History
   finishStep(step: Step, label: string | null, touched: boolean): StepOutcome;
   // the panels follow the session: after each change (ids that changed), and
   // in full (null) when the call ends
   sync(s: Session, ids: string[] | null): void;
 };
 
-export type StepOutcome = "kept" | "undone" | "removed" | "photo";
+export type StepOutcome = "kept" | "undone" | "removed" | "photo" | "engine";
 
 export type Reply = Record<string, unknown>;
 export type Io = { reply(id: number, reply: Reply): void };
@@ -279,8 +280,10 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       const b = bridge();
       if (run.cancelled) throw new Stopped("cancelled");
       // a photo being left has no epoch either, so this comes before the engine
-      if (s.closing || b.session() !== s) throw new Stopped("photo");
+      if (s.closing) throw new Stopped("photo");
+      // before the session: the photo may already be open again in the new engine
       if (s.closed) throw new Stopped("engine");
+      if (b.session() !== s) throw new Stopped("photo");
       const now = b.epoch();
       if (now === null || now !== epoch) throw new Stopped("engine");
       if (!change) return;
@@ -419,6 +422,7 @@ function stoppedText(e: Stopped, tool: string, args: Args, start: Record<string,
   if (outcome === "removed") lines.push("Nothing was changed.");
   else if (outcome === "undone") lines.push("The user undid this call's step in Immage, so what it had applied was taken back.");
   else if (outcome === "photo") lines.push("The photo it was editing was closed or opened again in Immage; what it had applied stays with that photo, but may no longer be a step in the window's History.");
+  else if (outcome === "engine") lines.push("Immage goes back to the photo's last saved edit and starts a new History, so what this call had applied may be lost.");
   else {
     lines.push(`What it had applied stays as one step in the window's History${Object.keys(values).length ? `. values_after: ${JSON.stringify(values)}` : "."}`);
     if (tool === "auto" && args.tool === "tone") {

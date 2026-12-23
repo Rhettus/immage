@@ -100,7 +100,7 @@ function fakeApp(s = fakeSession()) {
         const changed = touched || lost || JSON.stringify(step.snap.values) !== JSON.stringify(app.s.values);
         const { released, outcome } = finishAside(app.u, step, changed, label);
         app.released.push(...released);
-        const became = lost || (outcome === 'kept' && step.s.closing) ? 'photo' : outcome;
+        const became = !lost && outcome !== 'kept' ? outcome : step.s.closing ? 'photo' : step.s.closed ? 'engine' : lost ? 'photo' : outcome;
         app.outcomes.push(became);
         return became;
       },
@@ -512,7 +512,7 @@ test('a page that goes away (reload) stops the call it was running', async () =>
   assert.equal(app.s.values.exposure, 1);
 });
 
-test('a stopped reply says what became of the step: kept, undone, removed, or gone with the photo', async () => {
+test('a stopped reply says what became of the step: kept, undone, removed, or gone with the photo or the engine', async () => {
   const run = async (change, firstChange = true) => {
     const g = gate();
     tools({ setAdjustments: async (ctx) => {
@@ -540,6 +540,14 @@ test('a stopped reply says what became of the step: kept, undone, removed, or go
   assert.match(r.text, /^Stopped: the photo open in Immage changed or was closed\.\nThe photo it was editing was closed or opened again/);
   assert.doesNotMatch(r.text, /engine/);
   assert.deepEqual(r.app.outcomes, ['photo']);
+  // the engine died: the photo opens again from its last save, whether the
+  // stop is noticed before or after that
+  for (const reopened of [false, true]) {
+    r = await run((app) => { app.s.closed = true; app.epochNow = null; if (reopened) { app.s = fakeSession(); app.epochNow = 2; } });
+    assert.match(r.text, /^Stopped: Immage's engine restarted\.\nImmage goes back to the photo's last saved edit and starts a new History, so what this call had applied may be lost\.\n/);
+    assert.doesNotMatch(r.text, /stays/);
+    assert.deepEqual(r.app.outcomes, ['engine']);
+  }
   // stopped before any change: no step, nothing changed
   r = await run((_app, h) => h.cancel(1), false);
   assert.equal(r.text, 'Stopped: cancelled.\nNothing was changed.\nCall get_adjustments to see the photo now.');
@@ -673,6 +681,7 @@ test('App.tsx busy() names every reason the design lists', () => {
   for (const flag of ['s.closed', 's?.closing', 'lost.current', 'holdRecord.current', 'tonePending.current', 'autoPending.current', 'wbTarget.current',
     'dragging.current', 'pastingRef.current', 'aiBusyRef.current', 'croppingRef.current', 'MODAL_OPEN'])
     assert.ok(body.includes(flag), `busy() checks ${flag}`);
+  assert.ok(body.includes('s.closed && !lost.current'), 'a photo whose engine died is coming back, not closed');
   const order = ['"noPhoto"', '"switching"', '"restarting"', '"userAuto"', '"userDrag"', '"paste"', '"ai"', '"crop"', '"dialog"'].map((r) => body.indexOf(r));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in the design\'s order');
   assert.match(app, /const MODAL_OPEN = "\.modal-backdrop, /);
