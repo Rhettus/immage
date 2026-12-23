@@ -308,6 +308,12 @@ needs a native chooser. `export-hdr` has passed live; the other four have not (`
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
 
+## Reset Photo case
+
+Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a creator and a keyword for edited photos.
+It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
+redo.
+
 ## Unfinished culls case
 
 Run `--case auto-cull-resume` on its own with a photo ffmpeg can read. It culls the fixture folder and a selection in

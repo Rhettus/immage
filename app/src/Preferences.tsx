@@ -114,6 +114,13 @@ export function loadEditedMeta(): EditedMeta {
              creator: typeof v?.creator === "string" ? v.creator : "" };
   } catch { return { rights: "", creator: "" }; }
 }
+// as they read on a photo taken at `datetime` (EXIF's "YYYY:MM:DD ...")
+export function editedMetaFor(datetime: string | undefined): EditedMeta {
+  const wanted = loadEditedMeta();
+  const year = /^\d{4}/.exec(datetime ?? "")?.[0] ?? String(new Date().getFullYear());
+  const read = (text: string) => text.trim().replace(/\{year\}/g, year);
+  return { rights: read(wanted.rights), creator: read(wanted.creator) };
+}
 function storeEditedMeta(v: EditedMeta) {
   try { settings.set(EDITED_META_KEY, JSON.stringify(v)); } catch { /* not kept */ }
 }

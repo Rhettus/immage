@@ -1055,6 +1055,13 @@ with sqlite3.connect(sys.argv[1]) as db:
       'immage.tour.done': '1', 'immage.library': JSON.stringify(library) }, null, 2));
     report.startupRestoreSeed = library;
   }
+  if (selectedCases.includes('reset-photo-sidecar')) {
+    const { RESET_KEYWORD, RESET_META } = await import('./specs/reset-photo-sidecar.mjs');
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.editedMeta': JSON.stringify(RESET_META), 'immage.editedKeywords': JSON.stringify([RESET_KEYWORD]) }, null, 2));
+  }
   if (selectedCases.includes('dng-thumbnail')) {
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });

@@ -53,8 +53,27 @@ again**. Unedited photos in a mixed selection are skipped.
 
 **Start over** and **Reset Photo** keep the photo's rating, color labels,
 keywords and other metadata. If the XMP sidecar held only the edit, Immage
-removes the sidecar. Immage keeps the sidecar when it holds anything else, or
-when the photo has virtual copies. Undo writes the sidecar again.
+removes the sidecar. The **Copyright**, **Creator** and keywords that Immage
+adds to edited photos from **Preferences** do not keep the sidecar. Immage keeps
+the sidecar when it holds anything else, or when the photo has virtual copies.
+Undo writes the sidecar again.
+
+### Reset a photo and delete its sidecar
+
+Return a photo to how it came from the camera, without your ratings or
+keywords.
+
+1. In Library Grid view, right-click the edited photo and choose **Reset
+   Photo**. For several photos, choose **Reset N Photos…**.
+2. Check **Also delete the sidecar**. This also deletes the rating, color
+   labels, keywords and other metadata you added. Metadata from the camera
+   stays.
+3. Select **Reset**. The photo is unedited and its sidecar is gone. Undo
+   restores the edit, the metadata and the sidecar.
+
+A photo with virtual copies keeps its sidecar and metadata. The option is off
+each time the confirmation opens. If you chose not to show the confirmation,
+Immage resets the edit only.
 
 ![The History card: four slider moves above the steps the photo opened with](images/history.png)
 <!-- screenshot: Library panel, History card open, several steps above the opening stack -->

@@ -663,7 +663,8 @@ test('batch reset closes the active photo in the engine before discarding histor
   }
   // Session.close() only flushes saves; without closeImage(), discarding the open
   // photo fails and rolls back the whole batch.
-  const withoutClose = await runReset(targets, () => {}, () => {});
+  const options = (drop_metadata) => async () => ({ automatic: { rights: '', creator: '', keywords: [] }, drop_metadata });
+  const withoutClose = await runReset(targets, () => {}, () => {}, options(false));
   assert.equal(withoutClose.token, null);
   assert.match(withoutClose.error, /close the photo first/);
   assert.match(withoutClose.error, /batch rolled back/);
@@ -674,10 +675,10 @@ test('batch reset closes the active photo in the engine before discarding histor
   await commands.closeImage();
   await commands.closeImage();
   const saved = [];
-  const reset = await runReset(targets, () => {}, (u) => saved.push(u));
+  const reset = await runReset(targets, () => {}, (u) => saved.push(u), options(false));
   assert.equal(reset.error, null);
   assert(reset.token > 0);
-  assert.deepEqual(saved, targets.map((i) => ({ imgid: i.imgid, edited: false, error: null })));
+  assert.deepEqual(saved, targets.map((i) => ({ imgid: i.imgid, edited: false, error: null, keywords: [] })));
   for (const i of targets) assert.equal((await commands.meta(i.imgid)).image.edited, false);
 
   const undone = await restorePaste(reset.token, 'undo');
@@ -688,7 +689,22 @@ test('batch reset closes the active photo in the engine before discarding histor
   assert(redone.every((u) => !u.error));
   for (const i of targets) assert.equal((await commands.meta(i.imgid)).image.edited, false);
 
+  await batch('undo', reset.token);
   await batch('release', reset.token);
+
+  // With the sidecar deleted too, the rating goes and undo brings it back.
+  const rated = targets[0];
+  await commands.metaSet(rated.imgid, { rating: 4 });
+  const dropped = await runReset([rated], () => {}, () => {}, options(true));
+  assert.equal(dropped.error, null);
+  assert.equal(dropped.kept, 0);
+  assert.equal((await commands.meta(rated.imgid)).image.rating, 0);
+  assert(!existsSync(rated.path + '.xmp'));
+  await restorePaste(dropped.token, 'undo');
+  const back = (await commands.meta(rated.imgid)).image;
+  assert.deepEqual([back.rating, back.edited], [4, true]);
+  assert(existsSync(rated.path + '.xmp'));
+  await batch('release', dropped.token);
 }));
 
 // A photo already edited is pasted onto without its raw decoded or a pipe

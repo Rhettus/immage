@@ -66,6 +66,9 @@ Improvements
   confirmation you can turn off, and undo it like any other change.
   Right-click a set to compare, review, keep, reject, merge or dissolve it.
   **Ctrl-click** (**⌘-click** on a Mac) several sets to change them together.
+- **Reset Photo:** Check **Also delete the sidecar** in the confirmation to
+  remove the ratings, keywords and other metadata you added along with the
+  edit. Undo restores everything. Requested by @cjoliprsf (#143).
 - **AI models in one folder:** All downloaded AI models are now kept in
   the `models` folder of Immage's data folder. Models you already have are
   moved there the first time you start this version, so nothing downloads
@@ -150,8 +153,11 @@ Bug fixes
 
 - **Find:** Saved rating, date, and RAW filters now apply to local folders
   after restart. Thanks to @jmalm (#154).
-- **Reset Photo** and **Start over** now remove empty edit-only XMP
-  sidecars. Reported by @cjoliprsf (#143).
+- **Reset Photo** and **Start over** now remove XMP sidecars that held only
+  the edit, also when Immage added your copyright, creator or keywords from
+  **Preferences**. Reported by @cjoliprsf (#143).
+- Undo works again after **Reset Photo** in the grid. It could refuse because
+  the photo had changed.
 - **Compare:** More consistent zoom, Fit scaling, panning limits, and 100%
   RAW sharpness. Thanks to @J-GMann and @cjoliprsf (#143).
 - **AI Denoise:** Denoised DNGs now keep all edits, masks, and camera lens

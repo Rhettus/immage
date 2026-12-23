@@ -817,7 +817,7 @@ static gboolean _cmd_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_history_discard(JsonObject *req, JsonBuilder *b, char **err)
 {
-  return session_history_discard(json_object_get_int_member_with_default(req, "imgid", 0), b, err);
+  return session_history_discard(req, b, err);
 }
 
 static gboolean _cmd_set(JsonObject *req, JsonBuilder *b, char **err)

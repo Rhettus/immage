@@ -204,7 +204,10 @@ const COMMANDS = {
   display_scale: () => (screen.scale === "error" ? Promise.reject(new Error("not on a screen yet")) : screen.scale),
   meta: ({ imgid }) => request({ cmd: "meta", imgid }),
   paste_batch: (args) => request({ cmd: "paste_batch", ...args }),
-  history_discard: ({ imgid }) => request({ cmd: "history_discard", imgid }),
+  history_discard: async ({ imgid, token, options }) => {
+    const { ok, ms, ...r } = await request({ cmd: "history_discard", imgid, token: token ?? 0, ...options });
+    return r;
+  },
   spektra_stocks: async () => { const { ok, ms, ...r } = await request({ cmd: "spektra_stocks" }); return r; },
   spektra_fetch: async ({ action }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_fetch", action }); return r; },
   open_image: ({ path, imgid, editOnly }) => request({ cmd: "open", path, imgid: imgid ?? -1,

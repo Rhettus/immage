@@ -2168,7 +2168,7 @@ versions are excluded from library listings and released with their UI entries
 or at engine shutdown. These tokens do not survive an engine restart.
 
 The History card's start over (`startOver` in App.tsx) uses the same tokens
-on the open photo alone: `pauseForPaste`, `begin`, then the engine's
+on the open photo alone: `pauseForPaste`, `begin-metadata`, then the engine's
 `history_discard` (`session_history_discard`: darktable's
 `dt_history_delete_on_image_ext` with the auto-applied presets cleared, the
 edited tag off, the sidecar written and then removed if redundant, below;
@@ -2190,6 +2190,24 @@ or when another program's `<name>.xmp` is beside it (darktable imports that when
 its own sidecar is missing). Redo of a reset does the same; undo writes it again.
 
 Verification: `node --test --test-isolation=none verify/batch-paste.test.mjs`
+`history_discard` takes the batch's `token` and two options, which
+`resetOptions` (App.tsx) builds. `automatic` is what Preferences adds to edited
+photos: its keywords are detached before the sidecar is written, and a creator
+or copyright equal to it, on a file with none of its own, is put on the snapshot
+before the comparison, then cleared from the photo if the sidecar goes.
+`drop_metadata` (the dialog's **Also delete the sidecar**) reads the photo's
+metadata again from the file (`_metadata_as_imported`) and removes the sidecar,
+unless `_sidecar_alone` finds virtual copies; the reply's `sidecar_kept` says
+so. The batch keeps the options for redo, and the removed sidecar's bytes for
+undo, as other programs' entries are nowhere else. Undo restores the changed
+fields (`_paste_metadata_patch`) and `library_reset_restore` the keywords that
+differ between the two snapshots, so metadata changed since survives. Opening a
+reset photo again changes its history hash, so undo accepts it while it reads as
+unedited. Replies
+and updates of a reset carry `keywords`; `pasteSaved` then leaves out
+`syncEditedKeywords` and `fillEditedMeta`, which would write the sidecar again.
+Checks: `verify/engine-0460.py`, `verify/batch-reset.test.mjs`.
+
 runs production Session/mapping/batch code through `verify/shim.mjs` and the real
 engine in isolated temporary photo/runtime directories. It covers targeting,
 native look parameters/strength, rendered undo/redo, untouched groups, virtual copies, mask/crop preservation,

@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, DiscardReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, ResetOptions, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -791,10 +791,21 @@ pub(crate) async fn save(app: AppHandle, state: State<'_, AppState>) -> Result<S
 // first (paste_batch) so the step can be undone
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn history_discard(state: State<'_, AppState>, imgid: i64) -> Result<SaveReply, String> {
-    let reply = state.request("history_discard", json!({ "cmd": "history_discard", "imgid": imgid }))?;
-    let reply: SaveReply = serde_json::from_value(reply).map_err(|e| format!("history_discard: unexpected reply: {e}"))?;
-    crate::mirror_notes::fields(&state, state.tagged.known_photo(imgid), crate::mirror_notes::edited_fields(reply.edited));
+pub(crate) async fn history_discard(state: State<'_, AppState>, imgid: i64, token: Option<u64>, options: Option<ResetOptions>)
+    -> Result<DiscardReply, String> {
+    let mut req = json!({ "cmd": "history_discard", "imgid": imgid, "token": token.unwrap_or(0) });
+    if let Some(options) = options {
+        req["automatic"] = json!(options.automatic);
+        req["drop_metadata"] = json!(options.drop_metadata);
+    }
+    let reply = state.request("history_discard", req)?;
+    let reply: DiscardReply = serde_json::from_value(reply).map_err(|e| format!("history_discard: unexpected reply: {e}"))?;
+    let mut patch = reply.metadata.as_ref().map(crate::mirror_notes::meta_fields).unwrap_or_default();
+    patch.edited = Some(reply.edited);
+    patch.keywords = reply.keywords.clone();
+    // the index holds the photo's metadata, which the reset can take
+    crate::library_cmds::refresh_search_metadata(&state, imgid).await;
+    crate::mirror_notes::fields(&state, state.tagged.known_photo(imgid), patch);
     Ok(reply)
 }
 
@@ -808,7 +819,8 @@ pub(crate) async fn paste_batch(state: State<'_, AppState>, action: String, toke
     for update in reply.updates.iter().flatten().filter(|u| u.error.is_none()) {
         let mut patch = update.metadata.as_ref().map(crate::mirror_notes::meta_fields).unwrap_or_default();
         patch.edited = Some(update.edited);
-        if update.metadata.is_some() {
+        patch.keywords = update.keywords.clone();
+        if update.metadata.is_some() || update.keywords.is_some() {
             crate::library_cmds::refresh_search_metadata(&state, update.imgid).await;
         }
         crate::mirror_notes::fields(&state, state.tagged.known_photo(update.imgid), patch);

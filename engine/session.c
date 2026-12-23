@@ -3666,6 +3666,10 @@ typedef struct paste_image_t
   dt_imgid_t imgid, before, after;
   dt_history_hash_values_t before_hash, after_hash;
   JsonObject *before_metadata, *after_metadata;
+  // a reset's request (session_history_discard), for redo, and the sidecar it
+  // removed with its metadata, for undo
+  JsonObject *reset;
+  GBytes *sidecar;
 } paste_image_t;
 typedef struct paste_batch_t
 {
@@ -3687,6 +3691,8 @@ static void _paste_free(gpointer data)
     dt_history_hash_free(&i->after_hash);
     g_clear_pointer(&i->before_metadata, json_object_unref);
     g_clear_pointer(&i->after_metadata, json_object_unref);
+    g_clear_pointer(&i->reset, json_object_unref);
+    g_clear_pointer(&i->sidecar, g_bytes_unref);
   }
   g_array_free(batch->images, TRUE);
   g_free(batch);
@@ -3876,6 +3882,9 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       dt_history_hash_read(i->imgid, &now);
       same = _paste_same_hash(&now, &i->before_hash) || _paste_same_hash(&now, &i->after_hash);
       dt_history_hash_free(&now);
+      // opening a reset photo again gives it a new photo's history. while it
+      // still reads as unedited, there is no edit for undo to lose
+      if(back && i->reset && !dt_image_altered(i->imgid)) same = TRUE;
     }
     if(batch->track_metadata) same &= _paste_metadata_matches(i);
     if(!same) { *err = g_strdup_printf("photo %d changed since the paste; undo stopped", i->imgid); return FALSE; }
@@ -3894,7 +3903,11 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     const gboolean copied = batch->metadata_only
       || (dt_history_copy_and_paste_on_image(snap, i->imgid, FALSE, NULL, TRUE, TRUE, FALSE)
           && dt_dtdata_merge(snap, i->imgid));
-    if(copied && !batch->metadata_only)
+    if(copied && !back && i->reset && !hash->current_len)
+      // as the reset left it: a hash row of no history would make the photo
+      // read as edited once it is opened again
+      dt_history_delete_on_image_ext(i->imgid, FALSE, TRUE);
+    else if(copied && !batch->metadata_only)
     {
       // dt_history_hash_write consumes its buffers despite its const argument.
       dt_history_hash_values_t owned = *hash;
@@ -3917,20 +3930,23 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       }
       else dt_tag_detach_by_string("darktable|changed", i->imgid, FALSE, FALSE);
     }
+    // a redone reset leaves no more behind than the reset did
+    const gboolean again = copied && !batch->metadata_only && !back && !edited;
+    gboolean reset_failed = FALSE;
+    if(again) reset_failed = library_write_reset_sidecar(i->imgid, i->reset, &i->sidecar);
     JsonObject *patch = NULL;
     if(copied && batch->track_metadata)
     {
       if(!i->after_metadata) i->after_metadata = library_preset_metadata(i->imgid);
       patch = _paste_metadata_patch(i->before_metadata, i->after_metadata,
                                    back ? i->before_metadata : i->after_metadata);
+      if(back && i->reset) library_reset_restore(i->imgid, i->before, i->after, i->sidecar);
     }
     const gboolean metadata_changed = patch && json_object_get_size(patch) > 0;
     g_autofree char *metadata_error = NULL;
-    const gboolean failed = !copied || (metadata_changed
+    const gboolean failed = !copied || (again && i->reset ? reset_failed : metadata_changed
       ? !library_preset_metadata_restore(i->imgid, patch, &metadata_error)
-      // a redone reset leaves no more behind than the reset did
-      : (!batch->metadata_only && (!back && !edited ? library_write_reset_sidecar(i->imgid)
-                                                    : library_write_sidecar(i->imgid))));
+      : again ? reset_failed : !batch->metadata_only && library_write_sidecar(i->imgid));
     if(!batch->metadata_only) dt_mipmap_cache_remove(i->imgid);
     json_builder_begin_object(b);
     json_builder_set_member_name(b, "imgid"); json_builder_add_int_value(b, i->imgid);
@@ -3948,6 +3964,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       json_node_set_object(node, patch);
       json_builder_add_value(b, node);
     }
+    if(i->reset) library_keywords_json(b, i->imgid);
     g_clear_pointer(&patch, json_object_unref);
     json_builder_end_object(b);
   }
@@ -3958,19 +3975,68 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
 // the History panel's start over, darktable's reset of the history module
 // (libs/history.c, gui_reset): the photo's whole history goes, and the
 // auto-applied presets with it, so it opens again as a new photo. the
-// client closes it first and takes a paste_batch snapshot for undo
-gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **err)
+// client closes it first and takes a paste_batch snapshot for undo, whose
+// `token` it gives here with the options of library_write_reset_sidecar(). the
+// reply names the metadata that went with the edit
+gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!dt_is_valid_imgid(imgid) || library_is_snapshot(imgid))
+  const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+  const guint token = json_object_get_int_member_with_default(req, "token", 0);
+  const gboolean drop = json_object_get_boolean_member_with_default(req, "drop_metadata", FALSE);
+  if(!dt_is_valid_imgid(imgid) || !dt_image_exists(imgid) || library_is_snapshot(imgid))
   { *err = g_strdup_printf("photo %d cannot be reset", imgid); return FALSE; }
   if(_s.open && _s.imgid == imgid) { *err = g_strdup("close the photo first"); return FALSE; }
+  paste_batch_t *batch = token && session_paste_batches
+    ? g_hash_table_lookup(session_paste_batches, GUINT_TO_POINTER(token)) : NULL;
+  paste_image_t *image = NULL;
+  for(guint k = 0; batch && !image && k < batch->images->len; k++)
+    if(g_array_index(batch->images, paste_image_t, k).imgid == imgid)
+      image = &g_array_index(batch->images, paste_image_t, k);
+  // undo restores the metadata only from a batch that recorded it
+  if(token && (!image || batch->committed || !batch->track_metadata || batch->metadata_only))
+  { *err = g_strdup_printf("photo %d is not in this reset", imgid); return FALSE; }
   _hold_open(imgid);
+  JsonObject *before = library_preset_metadata(imgid);
+  if(image)
+  {
+    g_clear_pointer(&image->reset, json_object_unref);
+    image->reset = json_object_ref(req);
+    if(drop && dt_is_valid_imgid(image->before)) library_harmony_copy(imgid, image->before);
+  }
   dt_history_delete_on_image_ext(imgid, FALSE, TRUE);
   dt_tag_detach_by_string("darktable|changed", imgid, FALSE, FALSE);
-  const gboolean failed = library_write_reset_sidecar(imgid);
+  const gboolean failed = library_write_reset_sidecar(imgid, req, image ? &image->sidecar : NULL);
   dt_mipmap_cache_remove(imgid);
-  if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
+  JsonObject *after = library_preset_metadata(imgid);
+  JsonObject *patch = _paste_metadata_patch(before, after, after);
+  json_object_unref(before);
+  json_object_unref(after);
+  if(failed)
+  {
+    json_object_unref(patch);
+    *err = g_strdup("could not write the XMP sidecar");
+    return FALSE;
+  }
   engine_add_bool(b, "edited", dt_image_altered(imgid));
+  if(json_object_get_size(patch) > 0)
+  {
+    engine_add_bool(b, "metadata_changed", TRUE);
+    json_builder_set_member_name(b, "metadata");
+    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+    json_node_set_object(node, patch);
+    json_builder_add_value(b, node);
+  }
+  json_object_unref(patch);
+  library_keywords_json(b, imgid);
+  if(drop)
+  {
+    char xmp[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(imgid, xmp, sizeof(xmp), &from_cache);
+    dt_image_path_append_version(imgid, xmp, sizeof(xmp));
+    g_strlcat(xmp, ".xmp", sizeof(xmp));
+    engine_add_bool(b, "sidecar_kept", g_file_test(xmp, G_FILE_TEST_EXISTS));
+  }
   return TRUE;
 }
 

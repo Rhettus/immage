@@ -1083,7 +1083,7 @@ char *library_lens_override(const dt_imgid_t imgid)
 // text fields for library listings and metadata reads
 // Lightroom's keywords are darktable's tags, "|" between the levels of a
 // hierarchy; the "darktable|..." ones are darktable's own bookkeeping
-static void _keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
+void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
 {
   GList *tags = NULL;
   dt_tag_get_attached(imgid, &tags, TRUE);
@@ -1170,7 +1170,7 @@ gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuild
     *err = g_strdup("could not write the XMP sidecar");
     return FALSE;
   }
-  _keywords_json(b, imgid);
+  library_keywords_json(b, imgid);
   return TRUE;
 }
 
@@ -1310,7 +1310,7 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
     g_list_free_full(metadata, g_free);
   }
   // always, as the filmstrip's filter narrows the folder by them
-  _keywords_json(b, imgid);
+  library_keywords_json(b, imgid);
   json_builder_end_object(b);
 }
 
@@ -1551,22 +1551,79 @@ static GList *_find_xmp_sidecars(const char *image_path)
   return g_list_sort(list, (GCompareFunc)g_strcmp0);
 }
 
-// TRUE when importing the file again without its sidecar `xmp` would give the
-// same photo: the sidecar is compared with one written for a scratch row that
-// holds only what an import reads from the file (image.c,
-// _image_import_internal()), so a rating or a place the camera recorded does
-// not count as the user's, and one the user cleared does
-static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, const char *xmp)
+// a virtual copy is its sidecar, and an original with copies needs its own:
+// without it the next import takes a copy's for the original's
+static gboolean _sidecar_alone(const dt_imgid_t imgid, const char *path, const char *xmp)
 {
-  // a virtual copy is its sidecar, and an original with copies needs its own:
-  // without it the next import takes a copy's for the original's
   GList *versions = library_image_versions(imgid);
   GList *files = _find_xmp_sidecars(path);
   const gboolean alone = versions && !versions->next && files && !files->next
                          && !g_strcmp0(files->data, xmp);
   g_list_free(versions);
   g_list_free_full(files, g_free);
-  if(!alone) return FALSE;
+  return alone;
+}
+
+// the row's rating, labels, keywords, text fields, place and capture time as a
+// fresh import reads them from the file (image.c, _image_import_internal())
+static gboolean _metadata_as_imported(const dt_imgid_t imgid, const char *path)
+{
+  const char *clear[] = {
+    "DELETE FROM main.meta_data WHERE id = ?1",
+    "DELETE FROM main.color_labels WHERE imgid = ?1",
+    "DELETE FROM main.harmony_guide WHERE imgid = ?1",
+    "DELETE FROM main.tagged_images WHERE imgid = ?1 AND tagid NOT IN memory.darktable_tags"
+  };
+  gboolean cleared = TRUE;
+  for(int k = 0; k < G_N_ELEMENTS(clear); k++)
+  {
+    sqlite3_stmt *stmt;
+    DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), clear[k], -1, &stmt, NULL);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+    cleared &= sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+  }
+  gboolean read = FALSE;
+  dt_image_t *img = cleared ? dt_image_cache_get(imgid, 'w') : NULL;
+  if(img)
+  {
+    img->flags = (img->flags & ~(DT_VIEW_RATINGS_MASK | DT_IMAGE_REJECTED))
+                 | dt_conf_get_int("ui_last/import_initial_rating");
+    img->geoloc.latitude = img->geoloc.longitude = img->geoloc.elevation = NAN;
+    read = !dt_exif_read(img, path);
+    dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+  }
+  return read;
+}
+
+// a text field's value, "" when there is none; caller frees
+static char *_metadata_text(const dt_imgid_t imgid, const char *name)
+{
+  const int key = dt_metadata_get_keyid(name);
+  GList *metadata = dt_metadata_get_list_id(imgid);
+  char *value = NULL;
+  for(const GList *entry = metadata; !value && entry && entry->next; entry = entry->next->next)
+    if(atoi(entry->data) == key) value = g_strdup(entry->next->data);
+  g_list_free_full(metadata, g_free);
+  return value ? value : g_strdup("");
+}
+
+// the text fields Immage fills in on an edited photo (App.tsx, fillEditedMeta)
+static const char *_automatic_fields[2][2] = {
+  { "creator", "Xmp.dc.creator" },
+  { "rights", "Xmp.dc.rights" },
+};
+
+// TRUE when importing the file again without its sidecar `xmp` would give the
+// same photo: the sidecar is compared with one written for a scratch row that
+// holds only what an import reads from the file, so a rating or a place the
+// camera recorded does not count as the user's, and one the user cleared does.
+// a field that holds what Immage fills in by itself (`automatic`) and that the
+// file lacks does not count either; those are set in `filled`
+static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, const char *xmp,
+                                   JsonObject *automatic, gboolean filled[2])
+{
+  if(!_sidecar_alone(imgid, path, xmp)) return FALSE;
   // another program's "<name>.xmp" is imported when darktable's is missing
   gchar *stem = g_strdup(path);
   char *dot = strrchr(stem, '.');
@@ -1586,32 +1643,16 @@ static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, con
   const dt_imgid_t fresh = library_snapshot(imgid);
   if(dt_is_valid_imgid(fresh))
   {
-    const char *clear[] = {
-      "DELETE FROM main.meta_data WHERE id = ?1",
-      "DELETE FROM main.color_labels WHERE imgid = ?1",
-      "DELETE FROM main.harmony_guide WHERE imgid = ?1",
-      "DELETE FROM main.tagged_images WHERE imgid = ?1 AND tagid NOT IN memory.darktable_tags"
-    };
-    gboolean cleared = TRUE;
-    for(int k = 0; k < G_N_ELEMENTS(clear); k++)
-    {
-      sqlite3_stmt *stmt;
-      DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), clear[k], -1, &stmt, NULL);
-      DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, fresh);
-      cleared &= sqlite3_step(stmt) == SQLITE_DONE;
-      sqlite3_finalize(stmt);
-    }
     // copying the history to the scratch row marks it as edited
     dt_tag_detach_by_string("darktable|changed", fresh, FALSE, FALSE);
-    gboolean read = FALSE;
-    dt_image_t *img = cleared ? dt_image_cache_get(fresh, 'w') : NULL;
-    if(img)
+    const gboolean read = _metadata_as_imported(fresh, path);
+    for(int k = 0; read && automatic && k < G_N_ELEMENTS(_automatic_fields); k++)
     {
-      img->flags = (img->flags & ~(DT_VIEW_RATINGS_MASK | DT_IMAGE_REJECTED))
-                   | dt_conf_get_int("ui_last/import_initial_rating");
-      img->geoloc.latitude = img->geoloc.longitude = img->geoloc.elevation = NAN;
-      read = !dt_exif_read(img, path);
-      dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+      const char *value = json_object_get_string_member_with_default(automatic, _automatic_fields[k][0], "");
+      g_autofree char *now = _metadata_text(imgid, _automatic_fields[k][1]);
+      g_autofree char *file = _metadata_text(fresh, _automatic_fields[k][1]);
+      filled[k] = *value && !*file && !strcmp(now, value);
+      if(filled[k]) dt_metadata_set(fresh, _automatic_fields[k][1], value, FALSE);
     }
     redundant = read && !dt_exif_xmp_write(fresh, tmp, TRUE) && sidecar_adds_nothing(xmp, tmp);
     library_snapshot_remove(fresh);
@@ -1621,12 +1662,31 @@ static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, con
   return redundant;
 }
 
-// the sidecar of a photo whose history was discarded: removed when nothing but
-// the edit was in it. written first, so a failure to compare or remove leaves
-// a correct one. TRUE means the write failed, as library_write_sidecar()
-gboolean library_write_reset_sidecar(const dt_imgid_t imgid)
+// the metadata and the sidecar of a photo whose history was discarded.
+// `options` (may be NULL) is the request's:
+//   automatic      what Preferences adds to edited photos: "keywords" go, as
+//                  the photo is no longer edited; "creator" and "rights" do
+//                  not keep a sidecar that holds nothing else
+//   drop_metadata  the sidecar goes with all it holds, except beside virtual
+//                  copies
+// otherwise the sidecar is removed when nothing but the edit was in it. it is
+// written first, so a failure to compare or remove leaves a correct one.
+// `dropped` gets the sidecar as it was when drop_metadata removed it, as
+// other programs' entries are in no other place. TRUE means a failure, as
+// library_write_sidecar()
+gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped)
 {
-  if(library_write_sidecar(imgid)) return TRUE;
+  JsonObject *automatic = options && json_object_has_member(options, "automatic")
+                          && JSON_NODE_HOLDS_OBJECT(json_object_get_member(options, "automatic"))
+    ? json_object_get_object_member(options, "automatic") : NULL;
+  JsonArray *keywords = automatic && json_object_has_member(automatic, "keywords")
+    ? json_object_get_array_member(automatic, "keywords") : NULL;
+  for(guint k = 0; keywords && k < json_array_get_length(keywords); k++)
+  {
+    guint tagid = 0;
+    if(dt_tag_exists(json_array_get_string_element(keywords, k), &tagid))
+      dt_tag_detach(tagid, imgid, FALSE, FALSE);
+  }
   char path[PATH_MAX] = { 0 };
   gboolean from_cache = FALSE;
   dt_image_full_path(imgid, path, sizeof(path), &from_cache);
@@ -1634,8 +1694,90 @@ gboolean library_write_reset_sidecar(const dt_imgid_t imgid)
   g_strlcpy(xmp, path, sizeof(xmp));
   dt_image_path_append_version(imgid, xmp, sizeof(xmp));
   g_strlcat(xmp, ".xmp", sizeof(xmp));
-  if(_sidecar_redundant(imgid, path, xmp)) g_unlink(xmp);
+  const gboolean drop = options && json_object_get_boolean_member_with_default(options, "drop_metadata", FALSE);
+  gchar *data = NULL;
+  gsize len = 0;
+  if(drop && g_file_test(xmp, G_FILE_TEST_EXISTS) && !g_file_get_contents(xmp, &data, &len, NULL)) return TRUE;
+  g_autoptr(GBytes) old = data ? g_bytes_new_take(data, len) : NULL;
+  if(library_write_sidecar(imgid)) return TRUE;
+  if(library_no_sidecars) return FALSE;
+  if(drop && _sidecar_alone(imgid, path, xmp))
+  {
+    if(!_metadata_as_imported(imgid, path)) return TRUE;
+    if(g_unlink(xmp)) return TRUE;
+    if(dropped)
+    {
+      g_clear_pointer(dropped, g_bytes_unref);
+      *dropped = g_steal_pointer(&old);
+    }
+    return FALSE;
+  }
+  gboolean filled[2] = { FALSE, FALSE };
+  if(_sidecar_redundant(imgid, path, xmp, automatic, filled) && !g_unlink(xmp))
+    for(int k = 0; k < G_N_ELEMENTS(_automatic_fields); k++)
+      if(filled[k]) dt_metadata_set(imgid, _automatic_fields[k][1], "", FALSE);
   return FALSE;
+}
+
+// a snapshot leaves out the color harmony guide, which drop_metadata clears
+void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "INSERT OR IGNORE INTO main.harmony_guide (imgid, type, rotation, width)"
+                              " SELECT ?1, type, rotation, width FROM main.harmony_guide WHERE imgid = ?2",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, to);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, from);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+}
+
+static gboolean _has_tag(const GList *tags, const guint id)
+{
+  for(const GList *t = tags; t; t = g_list_next(t))
+    if(((const dt_tag_t *)t->data)->id == id) return TRUE;
+  return FALSE;
+}
+
+// undo of what library_write_reset_sidecar() took from the library, beyond the
+// fields of library_preset_metadata(): the keywords that differ between the
+// snapshots `before` and `after`, so ones added since stay, and darktable's
+// other metadata. `dropped` goes back as the sidecar, which the caller then
+// writes over
+void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
+                           GBytes *dropped)
+{
+  GList *old = NULL, *new = NULL;
+  dt_tag_get_attached(before, &old, TRUE);
+  dt_tag_get_attached(dt_is_valid_imgid(after) ? after : imgid, &new, TRUE);
+  for(const GList *t = new; t; t = g_list_next(t))
+    if(!_has_tag(old, ((dt_tag_t *)t->data)->id)) dt_tag_detach(((dt_tag_t *)t->data)->id, imgid, FALSE, FALSE);
+  for(const GList *t = old; t; t = g_list_next(t))
+    if(!_has_tag(new, ((dt_tag_t *)t->data)->id)) dt_tag_attach(((dt_tag_t *)t->data)->id, imgid, FALSE, FALSE);
+  dt_tag_free_result(&old);
+  dt_tag_free_result(&new);
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "INSERT INTO main.meta_data (id, key, value)"
+                              " SELECT ?1, key, value FROM main.meta_data WHERE id = ?2"
+                              "    AND key NOT IN (SELECT key FROM main.meta_data WHERE id IN (?1, ?3))",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, before);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 3, after);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+  library_harmony_copy(before, imgid);
+  if(!dropped) return;
+  char xmp[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, xmp, sizeof(xmp), &from_cache);
+  dt_image_path_append_version(imgid, xmp, sizeof(xmp));
+  g_strlcat(xmp, ".xmp", sizeof(xmp));
+  gsize len = 0;
+  const char *data = g_bytes_get_data(dropped, &len);
+  if(!g_file_test(xmp, G_FILE_TEST_EXISTS)) g_file_set_contents(xmp, data, len, NULL);
 }
 
 gboolean library_sidecars(const dt_imgid_t imgid, JsonBuilder *b, char **err)

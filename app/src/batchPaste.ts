@@ -6,7 +6,7 @@ import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS,
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
-import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type Value } from "./commands";
+import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
 import { usableLensLabel } from "./library";
 import { captureMillis } from "./captureTime";
@@ -365,24 +365,29 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
 
 // Discards saved history for each target in a pasteBatch transaction without
 // running preparePastePhoto, leaving targets genuinely unedited until reopened.
+// `kept` counts the sidecars that were to be deleted but belong to virtual
+// copies. The batch records metadata, which a reset can take along.
 export async function runReset(
   targets: PasteTarget[],
   progress: (done: number, total: number) => void,
   saved: (update: PasteUpdate) => void,
+  options: (target: PasteTarget) => Promise<ResetOptions>,
 ) {
-  const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
+  const { token } = await commands.pasteBatch("begin-metadata", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
+  let kept = 0;
   try {
     for (const [n, target] of targets.entries()) {
       progress(n, targets.length);
-      const r = await commands.historyDiscard(target.imgid);
-      saved({ imgid: target.imgid, edited: r.edited, error: null });
+      const { sidecar_kept, ...r } = await commands.historyDiscard(target.imgid, token, await options(target));
+      if (sidecar_kept) kept++;
+      saved({ imgid: target.imgid, error: null, ...r });
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false };
+    return { token, error: null as string | null, recovery: false, kept };
   } catch (e) {
-    return rollbackBatch(token, e, saved);
+    return { ...await rollbackBatch(token, e, saved), kept: 0 };
   }
 }
 

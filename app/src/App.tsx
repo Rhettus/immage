@@ -120,7 +120,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -206,7 +206,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -820,7 +820,7 @@ export default function App() {
   // photos dropped on a folder, waiting for the confirmation (MoveDialog).
   // `all` is what was dropped, stacked companions included; `list` is what
   // the request sends, without the companions when they are left out
-  const [resetConfirmation, setResetConfirmation] = useState<{ run: () => void; count?: number } | null>(null);
+  const [resetConfirmation, setResetConfirmation] = useState<{ run: (deleteSidecar: boolean) => void; count?: number; sidecar?: boolean } | null>(null);
   const [moveDialog, setMoveDialog] = useState<(MoveAsk & { list: ImageEntry[]; req: MoveRequest;
                                                  plan: MovePlan | null; error: string | null }) | null>(null);
   const [folderMoveDialog, setFolderMoveDialog] = useState<{
@@ -2262,9 +2262,11 @@ export default function App() {
     setMaskTool(t);
     setToolTarget(maskSel ? "add" : "new");
   };
-  const requestReset = (run: () => void, count?: number) => {
-    if (settings.get("immage.skipResetConfirmation") === "1") run();
-    else setResetConfirmation({ run, count });
+  // `sidecar` offers to delete the sidecar too, false when virtual copies need
+  // it. a reset without the dialog never deletes it
+  const requestReset = (run: (deleteSidecar: boolean) => void, count?: number, sidecar?: boolean) => {
+    if (settings.get("immage.skipResetConfirmation") === "1") run(false);
+    else setResetConfirmation({ run, count, sidecar });
   };
   const requestResetAll = () => {
     const activeSession = session.current;
@@ -7372,8 +7374,15 @@ export default function App() {
     loader.current?.invalidate(i.imgid);
     pasteRevisions.current.set(i.imgid, (pasteRevisions.current.get(i.imgid) ?? 0) + 1);
     patchImage(i.imgid, { edited: i.edited });
-    void syncEditedKeywords(i.imgid, i.edited);
-    if (i.edited) void fillEditedMeta(i.imgid);
+    // a reset, its undo and its redo settle the metadata Preferences adds in the
+    // engine, and name the keywords
+    if (i.keywords) {
+      patchImage(i.imgid, { keywords: i.keywords });
+      if (inspectedIdRef.current === i.imgid) setKeywords(i.keywords);
+    } else {
+      void syncEditedKeywords(i.imgid, i.edited);
+      if (i.edited) void fillEditedMeta(i.imgid);
+    }
     const entry = imagesRef.current.find((e) => e.imgid === i.imgid);
     if (entry) editedPreviews.schedule(entry);
   };
@@ -7575,11 +7584,11 @@ export default function App() {
     let message = "";
     try {
       await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin", null, [target.imgid]);
+      const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
       if (token == null) throw Error(t("app.status.historyEngineNoToken"));
       try {
-        const r = await commands.historyDiscard(target.imgid);
-        pasteSaved({ imgid: target.imgid, edited: r.edited, error: null });
+        const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
+        pasteSaved({ imgid: target.imgid, error: null, ...r });
         const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         try { await preparePastePhoto(s, defaults); }
         finally { await s.close(); }
@@ -7606,9 +7615,20 @@ export default function App() {
   };
   const requestResetPhotos = (targets: ImageEntry[]) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    requestReset(() => void resetPhotos(targets), targets.length);
+    // a file with virtual copies needs all its sidecars
+    const versions = new Map<string, number>();
+    for (const image of imagesRef.current) versions.set(image.path, (versions.get(image.path) ?? 0) + 1);
+    requestReset((deleteSidecar) => void resetPhotos(targets, deleteSidecar), targets.length,
+      targets.some((image) => !image.copy && (versions.get(image.path) ?? 0) < 2));
   };
-  const resetPhotos = async (targets: ImageEntry[]) => {
+  // what a reset tells the engine of the metadata Preferences added, so that
+  // alone does not keep the sidecar
+  const resetOptions = async (imgid: number, deleteSidecar: boolean): Promise<ResetOptions> => {
+    let datetime = imagesRef.current.find((i) => i.imgid === imgid)?.exif?.datetime;
+    if (!datetime && loadEditedMeta().rights) datetime = (await commands.meta(imgid)).image.exif?.datetime;
+    return { automatic: { ...editedMetaFor(datetime), keywords: loadEditedKeywords() }, drop_metadata: deleteSidecar };
+  };
+  const resetPhotos = async (targets: ImageEntry[], deleteSidecar: boolean) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
     const active = currentRef.current;
     const hadSession = !!session.current && !!active;
@@ -7619,13 +7639,15 @@ export default function App() {
     try {
       if (hadSession) await pauseForPaste();
       else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved);
+      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
+        (target) => resetOptions(target.imgid, deleteSidecar));
       if (result.token !== null) {
         if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
         else void commands.pasteBatch("release", result.token, null).catch(() => {});
       }
       message = result.error ? t("app.status.resetError", { error: result.error })
-        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) });
+        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
+          + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
     } catch (e) { message = t("app.status.resetError", { error: e }); }
     finally {
       if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
@@ -10857,7 +10879,8 @@ export default function App() {
   const metaTextRef = useRef<{ imgid: number; text: TextFields } | null>(null);
   metaTextRef.current = metaText && inspectedId !== undefined ? { imgid: inspectedId, text: metaText } : null;
   // Preferences' copyright and creator, into an edited photo's empty fields
-  // only, so the camera's own copyright stays; a reset leaves them
+  // only, so the camera's own copyright stays; a reset takes them away again when
+  // the sidecar holds nothing else (resetOptions)
   const fillEditedMeta = async (imgid: number) => {
     const wanted = loadEditedMeta();
     if (!wanted.rights.trim() && !wanted.creator.trim()) return;
@@ -10870,10 +10893,10 @@ export default function App() {
         datetime ??= r.image.exif?.datetime;
       }
       if (!text) return;
-      const year = /^\d{4}/.exec(datetime ?? "")?.[0] ?? String(new Date().getFullYear());
+      const filled = editedMetaFor(datetime);
       const fields: Partial<TextFields> = {};
       for (const k of ["rights", "creator"] as const)
-        if (wanted[k].trim() && !text[k].trim()) fields[k] = wanted[k].trim().replace(/\{year\}/g, year);
+        if (filled[k] && !text[k].trim()) fields[k] = filled[k];
       if (!Object.keys(fields).length) return;
       await commands.metaSet(imgid, fields);
       const metadata = imagesRef.current.find((i) => i.imgid === imgid)?.metadata ?? text;
@@ -12666,11 +12689,11 @@ export default function App() {
       </nav>
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-    {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count}
-      onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation) => {
+    {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count} sidecar={resetConfirmation.sidecar}
+      onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation, deleteSidecar) => {
         setResetConfirmation(null);
         if (skipConfirmation) settings.set("immage.skipResetConfirmation", "1");
-        resetConfirmation.run();
+        resetConfirmation.run(deleteSidecar);
       }} />}
     {supportBundle && <SupportBundleDialog values={supportBundle} onClose={() => setSupportBundle(null)} />}
     {folderMoveDialog && <FolderMoveDialog key={folderMoveDialog.job} {...folderMoveDialog}

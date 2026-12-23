@@ -48,6 +48,10 @@ registerHooks({
   },
 });
 
+// what App.tsx's resetOptions gives for a photo
+const plain = { automatic: { rights: '', creator: '', keywords: [] }, drop_metadata: false };
+const options = async () => plain;
+
 const { resetTargets, runReset } = await import('../app/src/batchPaste.ts');
 
 test('resetTargets excludes unedited, remote, stacked partners, and duplicates', () => {
@@ -77,7 +81,7 @@ test('runReset discards history for single and multiple targets inside a batch',
   const saved = [];
   globalThis.resetInvoke = async (cmd, args) => {
     calls.push({ cmd, args });
-    if (cmd === 'paste_batch' && args.action === 'begin') return { token: 42 };
+    if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 42 };
     if (cmd === 'history_discard') return { edited: false };
     if (cmd === 'paste_batch' && args.action === 'commit') return {};
     throw Error(`unexpected command ${cmd}`);
@@ -88,11 +92,12 @@ test('runReset discards history for single and multiple targets inside a batch',
       [{ imgid: 10, path: '/one.arw' }],
       (done, total) => progress.push([done, total]),
       (u) => saved.push(u),
+      options,
     );
-    assert.deepEqual(single, { token: 42, error: null, recovery: false });
+    assert.deepEqual(single, { token: 42, error: null, recovery: false, kept: 0 });
     assert.deepEqual(calls, [
-      { cmd: 'paste_batch', args: { action: 'begin', token: null, imgids: [10] } },
-      { cmd: 'history_discard', args: { imgid: 10 } },
+      { cmd: 'paste_batch', args: { action: 'begin-metadata', token: null, imgids: [10] } },
+      { cmd: 'history_discard', args: { imgid: 10, token: 42, options: plain } },
       { cmd: 'paste_batch', args: { action: 'commit', token: 42, imgids: null } },
     ]);
     assert.deepEqual(progress, [[0, 1], [1, 1]]);
@@ -105,12 +110,13 @@ test('runReset discards history for single and multiple targets inside a batch',
       [{ imgid: 11, path: '/a.arw' }, { imgid: 12, path: '/b.arw' }],
       (done, total) => progress.push([done, total]),
       (u) => saved.push(u),
+      options,
     );
-    assert.deepEqual(multi, { token: 42, error: null, recovery: false });
+    assert.deepEqual(multi, { token: 42, error: null, recovery: false, kept: 0 });
     assert.deepEqual(calls, [
-      { cmd: 'paste_batch', args: { action: 'begin', token: null, imgids: [11, 12] } },
-      { cmd: 'history_discard', args: { imgid: 11 } },
-      { cmd: 'history_discard', args: { imgid: 12 } },
+      { cmd: 'paste_batch', args: { action: 'begin-metadata', token: null, imgids: [11, 12] } },
+      { cmd: 'history_discard', args: { imgid: 11, token: 42, options: plain } },
+      { cmd: 'history_discard', args: { imgid: 12, token: 42, options: plain } },
       { cmd: 'paste_batch', args: { action: 'commit', token: 42, imgids: null } },
     ]);
     assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
@@ -123,12 +129,40 @@ test('runReset discards history for single and multiple targets inside a batch',
   }
 });
 
+test('runReset passes on what went with the edit and counts the sidecars that stayed', async () => {
+  const asked = [], saved = [];
+  globalThis.resetInvoke = async (cmd, args) => {
+    if (cmd === 'paste_batch') return args.action === 'begin-metadata' ? { token: 5 } : {};
+    asked.push([args.imgid, args.options.drop_metadata]);
+    return args.imgid === 1
+      ? { edited: false, metadata_changed: true, metadata: { rating: 0 }, keywords: [], sidecar_kept: false }
+      : { edited: false, keywords: ['holiday'], sidecar_kept: true };
+  };
+  try {
+    const result = await runReset([{ imgid: 1, path: '/1.arw' }, { imgid: 2, path: '/2.arw' }], () => {},
+      (u) => saved.push(u), async () => ({ ...plain, drop_metadata: true }));
+    assert.deepEqual(result, { token: 5, error: null, recovery: false, kept: 1 });
+    assert.deepEqual(asked, [[1, true], [2, true]]);
+    assert.deepEqual(saved, [
+      { imgid: 1, edited: false, error: null, metadata_changed: true, metadata: { rating: 0 }, keywords: [] },
+      { imgid: 2, edited: false, error: null, keywords: ['holiday'] },
+    ]);
+  } finally {
+    delete globalThis.resetInvoke;
+  }
+});
+
+test('a reset without the confirmation never deletes the sidecar', () => {
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /skipResetConfirmation"\) === "1"\) run\(false\);/);
+});
+
 test('runReset rolls back via abort and release on failure, and keeps token for recovery when abort fails', async () => {
   const calls = [];
   const saved = [];
   globalThis.resetInvoke = async (cmd, args) => {
     calls.push({ cmd, args });
-    if (cmd === 'paste_batch' && args.action === 'begin') return { token: 77 };
+    if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 77 };
     if (cmd === 'history_discard' && args.imgid === 1) return { edited: false };
     if (cmd === 'history_discard' && args.imgid === 2) throw Error('disk full');
     if (cmd === 'paste_batch' && args.action === 'abort') {
@@ -143,13 +177,14 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
       [{ imgid: 1, path: '/1.arw' }, { imgid: 2, path: '/2.arw' }],
       () => {},
       (u) => saved.push(u),
+      options,
     );
     assert.equal(rolledBack.token, null);
     assert.equal(rolledBack.recovery, false);
     assert.match(rolledBack.error, /disk full/);
     assert.match(rolledBack.error, /batch rolled back/);
     assert.deepEqual(calls.map(c => `${c.cmd}:${c.args.action ?? c.args.imgid}`), [
-      'paste_batch:begin',
+      'paste_batch:begin-metadata',
       'history_discard:1',
       'history_discard:2',
       'paste_batch:abort',
@@ -165,7 +200,7 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
     saved.length = 0;
     globalThis.resetInvoke = async (cmd, args) => {
       calls.push({ cmd, args });
-      if (cmd === 'paste_batch' && args.action === 'begin') return { token: 88 };
+      if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 88 };
       if (cmd === 'history_discard') throw Error('io error');
       if (cmd === 'paste_batch' && args.action === 'abort') {
         return { updates: [{ imgid: 1, edited: false, error: 'read-only sidecar' }] };
@@ -176,6 +211,7 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
       [{ imgid: 1, path: '/1.arw' }],
       () => {},
       (u) => saved.push(u),
+      options,
     );
     assert.equal(failedRecovery.token, 88);
     assert.equal(failedRecovery.recovery, true);

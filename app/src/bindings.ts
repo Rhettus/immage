@@ -194,7 +194,7 @@ export const commands = {
 	rawoverexposed: (enabled: boolean | null, mode: number | null, colorscheme: number | null, threshold: number | null) => __TAURI_INVOKE<RawOverexposedReply>("rawoverexposed", { enabled, mode, colorscheme, threshold }),
 	preview: (size: number, edits: ModuleEdit[], withLook: boolean, look: string | null) => __TAURI_INVOKE<ArrayBuffer>("preview", { size, edits, withLook, look }),
 	pasteBatch: (action: string, token: number | null, imgids: number[] | null) => __TAURI_INVOKE<PasteBatchReply>("paste_batch", { action, token, imgids }),
-	historyDiscard: (imgid: number) => __TAURI_INVOKE<SaveReply>("history_discard", { imgid }),
+	historyDiscard: (imgid: number, token: number | null, options: ResetOptions | null) => __TAURI_INVOKE<DiscardReply>("history_discard", { imgid, token, options }),
 	openFolder: (path: string, recursive: boolean | null, skip: string[] | null, token: number) => __TAURI_INVOKE<FolderReply>("open_folder", { path, recursive, skip, token }),
 	registerCapture: (path: string, checkOrf: boolean | null) => __TAURI_INVOKE<FolderReply>("register_capture", { path, checkOrf }),
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
@@ -670,6 +670,12 @@ export type AssistantInfo = {
 	 *  closes, and the next start reads the old one.
 	 */
 	unsaved: string | null,
+};
+
+export type AutomaticMetadata = {
+	rights: string,
+	creator: string,
+	keywords: string[],
 };
 
 export type Availability = 
@@ -1309,6 +1315,14 @@ export type DepthMap = {
 	width: number,
 	height: number,
 	data: number[],
+};
+
+export type DiscardReply = {
+	edited: boolean,
+	metadata_changed?: boolean | null,
+	metadata?: { [key in string]: Value } | null,
+	keywords?: string[] | null,
+	sidecar_kept?: boolean | null,
 };
 
 export type DtPreset = {
@@ -2520,6 +2534,7 @@ export type PasteUpdate = {
 	lens_override?: string | null,
 	metadata_changed?: boolean | null,
 	metadata?: { [key in string]: Value } | null,
+	keywords?: string[] | null,
 };
 
 /**  a rectangle in normalized coordinates of the analyzed image */
@@ -2926,6 +2941,11 @@ export type RenderRequest = {
 	have?: string[] | null,
 	edits?: ModuleEdit[] | null,
 	diagnosticRequest?: number | null,
+};
+
+export type ResetOptions = {
+	automatic: AutomaticMetadata,
+	drop_metadata: boolean,
 };
 
 export type Resolved = {

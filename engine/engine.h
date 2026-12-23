@@ -557,7 +557,7 @@ gboolean session_save(char **err);
 gboolean session_save_ex(char **err, const gboolean force_sidecar);
 extern GHashTable *session_paste_batches;
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err);
-gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **err);
+gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err);
 void session_save_pending(void);
 gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
                                 const gboolean has_mode, const gint64 mode,
@@ -694,7 +694,11 @@ gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
-gboolean library_write_reset_sidecar(const dt_imgid_t imgid);
+gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
+void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
+void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
+                           GBytes *dropped);
+void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid);
 extern const char *library_meta_keys[7][2];
 void library_register_lens_override(void);
 char *library_lens_override(dt_imgid_t imgid);

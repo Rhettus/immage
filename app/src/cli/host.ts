@@ -51,7 +51,7 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
   export_presets_load: () => { const text = host.__exportPresets(); return text ? JSON.parse(text) : null; },
   meta: ({ imgid }) => engine({ cmd: "meta", imgid }),
   paste_batch: (a) => engine({ cmd: "paste_batch", ...a }),
-  history_discard: ({ imgid }) => engine({ cmd: "history_discard", imgid }),
+  history_discard: ({ imgid, token, options }) => engine({ cmd: "history_discard", imgid, token: token ?? 0, ...options }),
   open_image: ({ path, imgid, editOnly }) => {
     const r = engine({ cmd: "open", path, imgid: imgid ?? -1,
       ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }) as { raw?: boolean };

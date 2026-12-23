@@ -599,7 +599,7 @@ mod tests {
         ("monochrome_pick", reads::<MonochromePickReply>),
         ("save", reads::<SaveReply>),
         ("paste_batch", reads::<PasteBatchReply>),
-        ("history_discard", reads::<SaveReply>),
+        ("history_discard", reads::<DiscardReply>),
         ("render", reads::<RenderReply>),
         ("preview", reads::<PreviewReply>),
         ("import", reads::<FolderReply>),

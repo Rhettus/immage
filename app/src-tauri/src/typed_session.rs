@@ -283,6 +283,37 @@ pub struct SaveReply {
     pub edited: bool,
 }
 
+// what Preferences adds to edited photos, as it reads on this one
+#[derive(Serialize, Deserialize, Type)]
+pub struct AutomaticMetadata {
+    pub rights: String,
+    pub creator: String,
+    pub keywords: Vec<String>,
+}
+
+// what a reset does beyond the edit: `automatic` metadata does not keep a
+// sidecar, `drop_metadata` deletes the sidecar with all it holds
+#[derive(Serialize, Deserialize, Type)]
+pub struct ResetOptions {
+    pub automatic: AutomaticMetadata,
+    pub drop_metadata: bool,
+}
+
+// `history_discard`'s reply: the metadata that went with the edit, the photo's
+// keywords, and whether a sidecar asked to go had to stay (virtual copies)
+#[derive(Serialize, Deserialize, Type)]
+pub struct DiscardReply {
+    pub edited: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_changed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidecar_kept: Option<bool>,
+}
+
 // one photo's result of a paste batch's undo or redo
 #[derive(Serialize, Deserialize, Type)]
 pub struct PasteUpdate {
@@ -295,6 +326,9 @@ pub struct PasteUpdate {
     pub metadata_changed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Map<String, serde_json::Value>>,
+    // after a reset's undo or redo, which can change them
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
 }
 
 // `paste_batch`'s reply: a token after `begin`, the photos changed after
