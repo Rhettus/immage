@@ -79,7 +79,7 @@ export function CamerasSection() {
   return (
     <section className="st-sec" id="cameras">
       <SectionHead eyebrow={t("stats.cameras.eyebrow")} title={t("stats.cameras.title")} em={t("stats.cameras.titleEm")}
-        aside={<><SmallSample n={overview?.matches.n} /><KnownFact known={cams?.known} of={overview?.photos} label={t("stats.cameras.known")} /></>}
+        aside={<><SmallSample n={overview?.matches.n} /><KnownFact known={cams?.known} of={overview?.photos} ownPicked={selMakers.size > 0 || selBodies.size > 0} label={t("stats.cameras.known")} /></>}
         lede={t("stats.cameras.lede", { threshold })} />
 
       <div className="st-era" role="group" aria-label={t("stats.cameras.era")}>

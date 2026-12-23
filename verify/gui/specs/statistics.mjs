@@ -261,6 +261,15 @@ export async function statistics(t) {
   assert(await t.driver.observe(s => !!document.querySelector(`${s}[aria-pressed="true"]`), donutSlice),
     'donut slice shows aria-pressed=true for the active maker');
   t.subcheck('cross-filter-set', true, { before, afterSet, chip: chipInfo });
+  // Cameras ignores its own maker filter, so its count is not a share of the matches and stands alone;
+  // Lenses follows the maker filter and still reads "n / matches"
+  const facts = () => t.driver.observe(() => Object.fromEntries(['cameras', 'lenses'].map(id =>
+    [id, document.querySelector(`#${id} .st-fact:has(b)`)?.textContent.trim() ?? ''])));
+  const heads = await until(async () => { const now = await facts(); return now.cameras && now.lenses && now; }, 'the section counts');
+  assert(!heads.cameras.includes('/') && /^[\d,]+ /.test(heads.cameras), `Cameras under its own filter shows its count alone: "${heads.cameras}"`);
+  const share = heads.lenses.match(/^([\d,]+) \/ ([\d,]+) /)?.slice(1).map(n => Number(n.replace(/,/g, '')));
+  assert(share && share[0] <= share[1], `Lenses reads as a share of the matches: "${heads.lenses}"`);
+  t.subcheck('section-counts', true, heads);
 
   // click the same row again to clear the filter
   const rowAgain = await reveal(t, `${makerRow}[aria-pressed="true"]`);
@@ -374,7 +383,9 @@ export async function statistics(t) {
   // offered action so the rated photos are in scope for the on-demand
   // thumbnail checks below. When the app offers neither, the wait fails
   // honestly rather than clicking blind.
-  const offered = await until(() => t.driver.observe(() => {
+  // the tab scrolls the page smoothly: aim once the button is in view and has stopped moving
+  let lastY = null;
+  const offered = await until(async () => { const now = await t.driver.observe(() => {
     const grid = document.querySelector('#top .st-top-grid');
     if (grid?.getAttribute('aria-busy') === 'true') return null; // still loading
     const buttons = [...document.querySelectorAll('#top .st-top-actions .st-btn')];
@@ -382,10 +393,16 @@ export async function statistics(t) {
       ?? buttons.find(x => /lower the threshold/i.test(x.textContent));
     if (b) {
       const r = b.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim() };
+      const s = document.querySelector('.st-scroll').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim(), inView: r.top >= s.top && r.bottom <= s.bottom };
     }
     return grid ? { cards: true } : null;
-  }), 'the Top images section settles', 30000);
+  });
+    if (!now || now.cards) return now;
+    const still = now.inView && lastY === now.y;
+    lastY = now.y;
+    return still && now;
+  }, 'the Top images section settles', 30000);
   if (offered.text) {
     t.measure({ name: 'top-images-empty-action', action: offered.text });
     await t.driver.point(offered.x, offered.y);

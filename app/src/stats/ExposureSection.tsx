@@ -53,7 +53,7 @@ export function ExposureSection() {
       <SectionHead eyebrow={t("stats.exposure.eyebrow")} title={t("stats.exposure.title")} em={t("stats.exposure.titleEm")}
         aside={<>
           {ex && m ? <span className="st-fact"><Bold parts={richParts(t("stats.exposure.median", { f: `**${fText(m.fNumber)}**`, s: `**${sText(m.shutterSec)}**`, iso: `**${m.iso != null ? nf(Math.round(m.iso)) : "–"}**` }))} /></span> : <span className="st-fact"><i className="st-sk st-sk-fact" /></span>}
-          {selA.size > 0 ? <span className="st-fact"><b>{nf(ex?.known.aperture ?? 0)}</b> {t("stats.exposure.known")}</span> : <KnownFact known={ex?.known.aperture} of={overview?.photos} label={t("stats.exposure.known")} />}
+          <KnownFact known={ex?.known.aperture} of={overview?.photos} ownPicked={selA.size > 0} label={t("stats.exposure.known")} />
         </>}
         lede={<Bold parts={richParts(t("stats.exposure.lede"))} />} />
 

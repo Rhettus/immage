@@ -44,7 +44,7 @@ export function TimeSection() {
   return (
     <section className="st-sec" id="time">
       <SectionHead eyebrow={t("stats.time.eyebrow")} title={t("stats.time.title")} em={t("stats.time.titleEm")} tail={t("stats.time.titleTail")}
-        aside={ownPicked ? <span className="st-fact"><b>{nf(tm?.known ?? 0)}</b> {t("stats.time.known")}</span> : <KnownFact known={tm?.known} of={overview?.photos} label={t("stats.time.known")} />}
+        aside={<KnownFact known={tm?.known} of={overview?.photos} ownPicked={ownPicked} label={t("stats.time.known")} />}
         lede={t("stats.time.lede")} />
 
       <div className="st-grid st-grid-time">

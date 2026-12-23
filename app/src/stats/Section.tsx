@@ -23,9 +23,10 @@ export function SectionHead({ eyebrow, title, em, tail, aside, lede }: { eyebrow
 }
 
 /** "44,602 / 46,880 photos with camera data": partial fields are never mistaken for the whole. */
-export function KnownFact({ known, of, label }: { known: number | undefined; of: number | undefined; label: string }) {
+/** `ownPicked`: a filter this section's count ignores is on, so the count is not a share of the matches and stands alone */
+export function KnownFact({ known, of, ownPicked = false, label }: { known: number | undefined; of: number | undefined; ownPicked?: boolean; label: string }) {
   if (known === undefined || of === undefined) return <span className="st-fact"><i className="st-sk st-sk-fact" /></span>;
-  return <span className="st-fact"><b>{nf(known)}</b> / {nf(of)} {label}</span>;
+  return <span className="st-fact"><b>{nf(known)}</b>{ownPicked ? "" : ` / ${nf(of)}`} {label}</span>;
 }
 
 export function SmallSample({ n }: { n: number | undefined }) {

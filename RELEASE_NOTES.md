@@ -67,6 +67,8 @@ Bug fixes
   card, and longer labels are no longer cut off.
 - **Library:** The grid returns to exactly where you left it when you quit
   while editing a photo.
+- **Statistics:** The photo counts beside **Cameras** and **Lenses** make sense
+  when you filter by a camera or lens.
 
 ## 0.52.0
 
