@@ -10,30 +10,33 @@ For sidecar compatibility and the tool-to-module mapping, see
 
 | Feature | Immage | darktable | Notes |
 | --- | :---: | :---: | --- |
-| **AI masking** | ✅ | ❌ | Subject, Sky, Background, People, and Select Object (local). |
-| **AI Denoise** | ✅ | ❌ | One RAW or a batch into new DNGs with before/after preview. |
+| **AI object masks** | ✅ | ✅ | Click an object to select it. Both run on your computer. |
+| **One-click AI masks** | ✅ | ❌ | Immage finds the subject, sky, background, people, and landscape areas for you. |
+| **AI Denoise** | ✅ | ✅ | Both denoise one RAW or a batch into new DNGs, with a before/after preview. In darktable, use the **neural restore** module. darktable’s AI features are off until you enable them in its preferences. |
+| **AI upscaling** | ✅ | ✅ | Enlarge a photo 2× or 4×. Immage does this at export. darktable uses the **neural restore** module. |
 | **Generative removal** | ✅ | ❌ | Remove AI-selected objects or brushed spots to a new DNG or JPEG. |
 | **Auto Cull** | ✅ | ❌ | Sharpness, subject focus, closed eyes, burst grouping, side-by-side review. |
 | **Smart search** | ✅ | ❌ | Local, Immage Accelerator, or Immich. |
-| **Lightroom-style panels** | ✅ | ❌ | Familiar **Basic**, **HSL / Color**, and **Color Grading** panels by default. |
+| **Simplified editing panels** | ✅ | ❌ | Familiar **Basic**, **HSL / Color**, and **Color Grading** panels by default. |
 | **53 built-in film looks** | ✅ | ❌ | Live hover previews and strength slider (t3mujinpack). |
 | **Zone System panel** | ✅ | ❌ | Dedicated B&W zone histogram and placement curve. |
 | **Guided film negative workflow** | ✅ | ❌ | Step-by-step **Negative** conversion and **Calibrate roll**. |
 | **Panorama merge** | ✅ | ❌ | Stitches overlapping RAWs into a new DNG. |
-| **Unified Heal tool** | ✅ | ❌ | Combines heal, clone, fill, and blur with multi-spot selection. |
-| **Edit In integrations** | ✅ | ❌ | Built-in presets for PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, and custom apps. |
+| **Heal, clone, fill, and blur** | ✅ | ✅ | One tool for all four in both: **Heal** in Immage, the **retouch** module in darktable. |
+| **Edit In integrations** | ✅ | ❌ | Built-in presets for PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, and custom apps. darktable needs a community Lua script to open other editors. |
 | **Folder-first browsing** | ✅ | ❌ | Open any folder without importing into a database first. |
-| **Library Index** | ✅ | ❌ | Browse folders, counts, and camera details when a drive or NAS is offline. |
+| **Offline library browsing** | ✅ | ✅ | See folders, photo counts, and camera details when a drive or NAS is offline. Immage uses the optional **Library Index**. darktable uses its library database. |
 | **Statistics** | ✅ | ❌ | Cameras, lenses, settings, shooting hours, locations, and keeper rates with click-to-filter. |
 | **Video browsing** | ✅ | ❌ | Browse, hover-preview, and play videos beside photos. |
 | **Immage Accelerator** | ✅ | ❌ | Shared index and cached previews for network shares with offline sync. |
-| **Immich integration** | ✅ | ❌ | Browse Immich libraries/albums and export directly to albums. |
+| **Immich integration** | ✅ | ❌ | Browse Immich libraries/albums and export directly to albums. darktable can upload to Immich with a community Lua script. |
 | **Auto advance & pair format** | ✅ | ❌ | Advance after rating/flagging; choose RAW or JPEG first for pairs. |
 | **Pipeline & module order** | ✅ | ✅ | Shown by default in darktable; available in **Advanced mode** in Immage. |
 | **Raster masks** | ✅ | ✅ | Immage preserves and displays darktable raster masks, but does not copy them in presets/sync. |
 | **Snapshots** | ❌ | ✅ | Save and compare named snapshots of an edit. |
 | **Lua scripting** | ❌ | ✅ | User scripts, custom workflows, and community plugins. |
-| **Map & slideshow views** | ❌ | ✅ | Built-in map and slideshow views. |
+| **Photo map** | ✅ | ✅ | Immage maps your photos in **Statistics**. darktable has a separate map view. |
+| **Slideshow view** | ❌ | ✅ | Play photos full screen, one after another. |
 | **Broad export targets** | ❌ | ✅ | Includes PFM and community export targets. |
 | **Stable release compatibility** | ✅ | ✅ | As of 0.52.0, Immage follows the latest stable darktable release (currently 5.8). |
 | **Wider translation coverage** | ❌ | ✅ | Extensive community-maintained interface languages. |
