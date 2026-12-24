@@ -737,9 +737,25 @@ pub fn restore(
     stamp: &str,
     stopped: WithEngineStopped,
 ) -> Result<Restored, String> {
-    restore_with(runtime, settings, path, ids, stamp, stopped, &LIMITS)
+    restore_with(runtime, settings, path, ids, stamp, stopped, true, &LIMITS)
 }
 
+/// `restore`, without keeping what it replaced: the copy is there while it
+/// runs, stays if it fails, and is removed when it succeeds. Copies of earlier
+/// restores are left alone. `saved_to` is empty, or the copy if it could not
+/// be removed.
+pub fn restore_over(
+    runtime: &Path,
+    settings: &Settings,
+    path: &Path,
+    ids: &[String],
+    stamp: &str,
+    stopped: WithEngineStopped,
+) -> Result<Restored, String> {
+    restore_with(runtime, settings, path, ids, stamp, stopped, false, &LIMITS)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn restore_with(
     runtime: &Path,
     settings: &Settings,
@@ -747,6 +763,7 @@ fn restore_with(
     ids: &[String],
     stamp: &str,
     stopped: WithEngineStopped,
+    keep_copy: bool,
     limits: &Limits,
 ) -> Result<Restored, String> {
     for id in ids {
@@ -800,8 +817,13 @@ fn restore_with(
         } else {
             run()?;
         }
-        prune(&backups);
-        Ok(Restored { components: chosen.clone(), engine_restarted: engine, saved_to: pre.to_string_lossy().into_owned() })
+        let saved_to = if !keep_copy && std::fs::remove_dir_all(&pre).is_ok() {
+            String::new()
+        } else {
+            prune(&backups);
+            pre.to_string_lossy().into_owned()
+        };
+        Ok(Restored { components: chosen.clone(), engine_restarted: engine, saved_to })
     })();
     let _ = std::fs::remove_dir_all(&staging);
     result
@@ -1234,6 +1256,36 @@ mod tests {
     }
 
     #[test]
+    fn restore_over_keeps_a_copy_only_when_it_fails() {
+        let (r, s) = runtime("over", "one");
+        let zip = r.join("out.zip");
+        make(&r, &s, &original_components(), &zip);
+        let ids = ["settings".to_string(), "darktable".to_string()];
+        let copies = || {
+            let mut names: Vec<String> = std::fs::read_dir(r.join("backups")).unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        for n in 1..=3 {
+            restore_all(&r, &s, &zip, &ids, &format!("20261111-00000{n}")).unwrap();
+        }
+        let before = copies();
+        assert_eq!(before.len(), 3);
+        s.set("immage.theme", "changed").unwrap();
+        let done = restore_over(&r, &s, &zip, &ids, "20261111-000004", &direct).unwrap();
+        assert_eq!(done.saved_to, "");
+        assert_eq!(s.get("immage.theme").as_deref(), Some("one"));
+        assert_eq!(copies(), before);
+
+        // fails after the swap: what was replaced is still there
+        let fail = |run: &mut dyn FnMut() -> Result<(), String>| run().and(Err("stopped".to_string()));
+        assert!(restore_over(&r, &s, &zip, &ids, "20261111-000005", &fail).is_err());
+        assert!(r.join("backups/pre-restore-20261111-000005/darktable/data.db").is_file());
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
     fn engine_is_stopped_around_the_data_swap() {
         let (r, s) = runtime("engine", "one");
         let zip = r.join("out.zip");
@@ -1301,7 +1353,7 @@ mod tests {
         let ratio = Limits { ratio_from: 1 << 20, ratio: 100, ..LIMITS };
         assert!(inspect_with(&zip, "1.0.0", &ratio).unwrap_err().contains("expands"));
         let before = snapshot_of(&r);
-        let err = restore_with(&r, &s, &zip, &["looks".into()], "20261111-000001", &direct, &ratio);
+        let err = restore_with(&r, &s, &zip, &["looks".into()], "20261111-000001", &direct, true, &ratio);
         assert!(err.is_err());
         assert_eq!(snapshot_of(&r).into_iter().filter(|(n, _)| n != "bomb.zip").collect::<Vec<_>>(),
                    before.into_iter().filter(|(n, _)| n != "bomb.zip").collect::<Vec<_>>());

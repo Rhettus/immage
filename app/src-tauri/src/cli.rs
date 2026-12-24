@@ -61,6 +61,7 @@ mcp options:
 backup options:
   --only PART,...   only these parts
   --overwrite       create: replace FILE.zip if it exists
+                    restore: as --yes, but keep no copy of the replaced data
   --yes             restore: replace the current data; without it, only show
                     what would be replaced
 
@@ -198,7 +199,7 @@ fn options(verb: &str, args: &[OsString]) -> Result<Options, Failure> {
             "--" => plain = true,
             "--json" => {}
             "--yes" if verb == "restore" => o.yes = true,
-            "--overwrite" if verb == "create" => o.overwrite = true,
+            "--overwrite" if verb != "inspect" => o.overwrite = true,
             t if verb != "inspect" && (t == "--only" || t.starts_with("--only=")) => {
                 let list = match t.strip_prefix("--only=") {
                     Some(list) => list.to_string(),
@@ -295,10 +296,11 @@ fn restore(runtime: &Path, o: &Options) -> Result<Output, Failure> {
     if ids.is_empty() {
         return Err(failed("the backup is empty"));
     }
-    if !o.yes {
+    // --overwrite says it too
+    if !o.yes && !o.overwrite {
         return Ok(Output {
             code: USAGE,
-            text: format!("{}Would replace: {}\nNothing was changed. Add --yes to restore.\n", describe(&s), ids.join(", ")),
+            text: format!("{}Would replace: {}\nNothing was changed. Add --yes to restore, or --overwrite to restore without keeping a copy of the current data.\n", describe(&s), ids.join(", ")),
             json: json!({ "ok": false, "error": "add --yes to restore", "wouldReplace": ids }),
         });
     }
@@ -315,15 +317,19 @@ fn restore(runtime: &Path, o: &Options) -> Result<Output, Failure> {
     }
     let settings = Settings::load(runtime);
     // for whoever interrupts it
-    eprintln!("Restoring. What is replaced is kept in {}", runtime.join("backups").join(format!("pre-restore-{stamp}")).display());
+    let kept = if o.overwrite { "Until this is done, what is replaced is kept" } else { "What is replaced is kept" };
+    eprintln!("Restoring. {kept} in {}", runtime.join("backups").join(format!("pre-restore-{stamp}")).display());
     // the lock already means that no engine runs
-    let done = backup::restore(runtime, &settings, &o.file, &ids, &stamp, &|run| run()).map_err(failed)?;
+    let replace = if o.overwrite { backup::restore_over } else { backup::restore };
+    let done = replace(runtime, &settings, &o.file, &ids, &stamp, &|run| run()).map_err(failed)?;
+    let saved_to = Some(done.saved_to).filter(|p| !p.is_empty());
+    let before = saved_to.as_ref().map(|p| format!("What was there before is in {p}\n")).unwrap_or_default();
     let damaged = aside.as_ref().map(|p| format!("The settings here were damaged; that file is now {}\n", p.display())).unwrap_or_default();
     let newer = if s.newer { "This backup was made by a newer Immage. Some of it may not work here.\n" } else { "" };
     Ok(Output {
         code: 0,
-        text: format!("Restored {}\nWhat was there before is in {}\n{damaged}{newer}", done.components.join(", "), done.saved_to),
-        json: json!({ "ok": true, "components": done.components, "savedTo": done.saved_to,
+        text: format!("Restored {}\n{before}{damaged}{newer}", done.components.join(", ")),
+        json: json!({ "ok": true, "components": done.components, "savedTo": saved_to,
                       "damagedSettings": aside.map(|p| p.to_string_lossy().into_owned()) }),
     })
 }
@@ -398,7 +404,7 @@ mod tests {
         let d = dir("usage");
         for a in [&["backup"][..], &["backup", "x"], &["backup", "create"], &["backup", "create", "a", "b"],
                   &["backup", "create", "a", "--yes"], &["backup", "inspect", "a", "--only", "looks"],
-                  &["backup", "restore", "a", "--overwrite"], &["backup", "create", "a", "--only"],
+                  &["backup", "inspect", "a", "--overwrite"], &["backup", "create", "a", "--only"],
                   &["backup", "create", "a", "--only", "bogus"], &["proces"]] {
             assert_eq!(call(&d, a).unwrap_err().code, USAGE, "{a:?}");
         }
@@ -430,6 +436,15 @@ mod tests {
         assert!(Path::new(done.json["savedTo"].as_str().unwrap()).join("darktable/data.db").is_file());
         call(&two, &["backup", "restore", zip, "--yes"]).unwrap();
         assert!(std::fs::read_to_string(two.join("settings.json")).unwrap().contains("one"));
+
+        // --overwrite needs no --yes and keeps no copy
+        let copies = || std::fs::read_dir(two.join("backups")).unwrap().count();
+        let before = copies();
+        std::fs::write(two.join("presets.json"), "[\"mine\"]").unwrap();
+        let over = call(&two, &["backup", "restore", zip, "--overwrite"]).unwrap();
+        assert_eq!((over.code, &over.json["savedTo"], copies()), (0, &Value::Null, before));
+        assert!(!over.text.contains("before is in"));
+        assert_eq!(std::fs::read_to_string(two.join("presets.json")).unwrap(), "[\"one\"]");
 
         // onto a computer where Immage has never run
         let fresh = d.join("fresh");

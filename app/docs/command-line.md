@@ -147,6 +147,16 @@ The reply shows the folder that holds your previous settings and data. Immage
 keeps the three newest of these copies. Enter your API keys again after you
 restore on another computer.
 
+To restore without keeping a copy, such as in a script that syncs two computers,
+use `--overwrite` in place of `--yes`:
+
+```sh
+immage backup restore ~/Backups/immage.zip --overwrite
+```
+
+You cannot undo this restore. Copies from earlier restores stay. If the restore
+fails after it starts to replace your data, Immage keeps the copy.
+
 ## Back up every night
 
 This Linux and macOS script keeps one backup for each day of the week:
@@ -171,7 +181,8 @@ Run the script from `cron` or another scheduler.
 | `backup create FILE.zip` | Saves a backup. |
 | `backup inspect FILE.zip` | Shows the parts in a backup. |
 | `backup restore FILE.zip` | Shows what a restore would replace. |
-| `backup restore FILE.zip --yes` | Restores the backup. |
+| `backup restore FILE.zip --yes` | Restores the backup and keeps a copy of the previous data. |
+| `backup restore FILE.zip --overwrite` | Restores the backup without keeping a copy. |
 | `mcp` | Serves an [AI assistant](ai-assistant.md) that opens, edits and exports photos. |
 | `mcp --allow-save` | The same, and the assistant can save its edit to the photo's XMP file. Quit Immage before the assistant saves. |
 | `--help` | Shows all commands and options. |
@@ -207,7 +218,7 @@ use needs its group or ID.
 | Option | Use |
 | --- | --- |
 | `--only PART,...` | Save or restore only these parts. |
-| `--overwrite` | Replace an existing file with `create`. |
+| `--overwrite` | With `create`, replace an existing file. With `restore`, replace your data without keeping a copy. |
 | `--yes` | Allow `restore` to replace your data. |
 | `--json` | Print the result as JSON for a script. |
 
@@ -232,7 +243,7 @@ files beside your photos.
 | --- | --- |
 | 0 | Done |
 | 1 | The command failed, or one or more photos failed. The message says why. |
-| 2 | An argument is wrong, or `restore` needs `--yes`. |
+| 2 | An argument is wrong, or `restore` needs `--yes` or `--overwrite`. |
 | 3 | Immage is open, or another backup, restore or `--save-edits` export is running. |
 
 To open a folder named `backup` from a terminal, use `immage ./backup`.

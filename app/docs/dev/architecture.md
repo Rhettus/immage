@@ -657,7 +657,9 @@ it was.
 
 Restore first keeps a copy of each chosen component's current files in
 `backups/pre-restore-<stamp>/<id>/` (a `-n` suffix if the name exists), and
-keeps only the three newest such folders. For `cull_learning`, this saves the
+keeps only the three newest such folders. `immage backup restore --overwrite`
+(`backup::restore_over`) removes its own copy once the restore succeeds and
+leaves earlier ones; a failed restore keeps it. For `cull_learning`, this saves the
 current examples file before replacement. The archive's active examples then
 replace both active and inactive local learning state; they do not inherit local
 undo history. Forget clears current examples but leaves backup and pre-restore
