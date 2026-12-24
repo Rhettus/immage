@@ -142,6 +142,8 @@ Choose what data to include:
 
 Capture date is always included.
 
+**OpenEXR** files do not include any of this data, whichever options are on.
+
 ## Which photos
 
 Choose **Current image**, **Selected (N)**, or **All shown (N)**.

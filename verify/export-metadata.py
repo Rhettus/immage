@@ -276,6 +276,30 @@ def check_jpeg_subject_distance(binary, work):
     print('JPEG SubjectDistance checked')
 
 
+def exr_problems(engine, imgid, work):
+    """An OpenEXR is written whichever fields are left out, and never holds any of them."""
+    found = []
+    values = [c.split(' ', 2)[2].encode() for c in FIXTURE
+              if re.search(r'Make|Model|SerialNumber|OwnerName|Artist|DateTimeOriginal|ImageDescription|Copyright', c.split()[1])]
+    cases = [dict.fromkeys(FLAGS, True), dict.fromkeys(FLAGS, False)]
+    cases += [dict.fromkeys(FLAGS, True) | {flag: False} for flag in FLAGS]
+    for n, asked in enumerate(cases):
+        out = work / 'export' / f'exr-{n}.exr'
+        off = [f for f in FLAGS if not asked[f]] or ['nothing']
+        try:
+            engine.call({'cmd': 'export', 'imgid': imgid, 'out': str(out), 'format': 'exr', 'color_space': 'srgb',
+                         'long_edge': 160, 'draft': True, 'keywords': [KEYWORD]} | asked)
+        except Exception as e:  # the engine's error reply
+            found.append(f'exr without {"+".join(off)}: {e}')
+            continue
+        data = out.read_bytes()
+        held = [v.decode() for v in values + [KEYWORD.encode()] if v in data]
+        if held:
+            found.append(f'exr without {"+".join(off)}: holds {held}')
+    print(f'{len(cases)} OpenEXR exports checked')
+    return found
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
@@ -318,6 +342,7 @@ def main():
                     on = [f for f in FLAGS if asked[f]] or ['nothing']
                     failures.append(f'{fmt} with {"+".join(on)}: {"; ".join(found)}')
             print(f'{len(runs)} exports checked')
+            failures += exr_problems(engine, imgid, work)
             failures += quality_problems(engine, imgid, work)
         finally:
             engine.close()

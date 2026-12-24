@@ -73,6 +73,8 @@ Bug fixes
   full-size view while a photo loads.
 - **Export:** The controls of a caption in **Frame & Captions** fit inside their
   card, and longer labels are no longer cut off.
+- **Export:** OpenEXR export now works when camera details, serial numbers,
+  captions or keywords are left out. It failed with the default settings.
 - **Library:** The grid returns to exactly where you left it when you quit
   while editing a photo.
 - **Statistics:** The photo counts beside **Cameras** and **Lenses** make sense

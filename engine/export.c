@@ -1545,7 +1545,12 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
           dt_image_cache_read_release(image);
         }
       }
-      *err = strip_metadata(out, (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION)),
+      // darktable gives an OpenEXR no photo metadata without every flag set
+      // (imageio.c, md_flags_set), and exiv2 cannot open one: only the check
+      // for a recipe is left
+      const strip_t what = !g_strcmp0(format, "exr") ? (strip_t)0
+                                                     : (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION));
+      *err = strip_metadata(out, what,
                             jpeg_camera ? detected : NULL, jpeg_camera ? override : NULL,
                             detected_distance);
     }
