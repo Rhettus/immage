@@ -17,8 +17,8 @@
 //    which this spec deliberately does not parse: whatever the DNG carries is
 //    structure-checked and measured, and the hard presence assert needs the
 //    runner to record the source's correction type (reported with the case).
-//  - b6d0efbc: both XMP sidecars are parsed. The denoised DNG's history must
-//    be the source's active stack minus the sensor-encoding modules, carried
+//  - shared DNG: both XMP sidecars are parsed. The enhanced DNG's history must
+//    carry the source's active stack, including its RAW modules, carried
 //    verbatim per module instance (params and blend/mask data equal), with nums
 //    renumbered contiguously from 0 and history_end matching the stack — the
 //    old safe-paste gaps that truncated later edits must not reappear. The
@@ -41,13 +41,23 @@ const en = JSON.parse(await readFile(new URL('../../../app/src/locales/en.json',
 const say = (key, fallback) => en[key] ?? fallback;
 const RIGHT = '\uE014'; // WebDriver right-arrow key
 
+function outgoingRequests(log) {
+  const markers = ['[engine] > ', '[engine] export ', '[engine] import ', '[engine] thumb ', '[engine] meta '];
+  return log.split('\n').flatMap(line => {
+    const found = markers.map(marker => ({ marker, at: line.indexOf(marker) })).filter(item => item.at >= 0)
+      .sort((a, b) => a.at - b.at)[0];
+    if (!found) return [];
+    try { return [JSON.parse(line.slice(found.at + found.marker.length))]; } catch { return []; }
+  });
+}
+const requestAfter = (log, offset, predicate) => outgoingRequests(log.slice(offset)).find(predicate);
+
 // ---------------------------------------------------------------------------
 // Read-only TIFF/DNG inspection of this run's own fixture copies.
 // ---------------------------------------------------------------------------
 
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
-const TAG_SUBIFDS = 330, TAG_PHOTOMETRIC = 262, TAG_ORIENTATION = 274, TAG_OPCODE_LIST3 = 51022;
-const PHOTOMETRIC_CFA = 32803, PHOTOMETRIC_LINEAR_RAW = 34892;
+const TAG_SUBIFDS = 330, TAG_ORIENTATION = 274, TAG_OPCODE_LIST3 = 51022;
 const OPCODE_WARP_RECTILINEAR = 1, OPCODE_VIGNETTE_RADIAL = 3;
 // darktable also reads opcode 9 (gain map) from OpcodeList3, but denoised_metadata
 // (engine/strip.cc) carries only warp and vignette; other ids are measured, not asserted.
@@ -143,19 +153,6 @@ export function fileOpcodeLists(buf) {
     if (bytes) found.push({ ifd: index, opcodes: parseOpcodeList(bytes) });
   });
   return { little, ifds, found };
-}
-
-// The sensor class of a written DNG from its own bytes: any IFD (the raw payload
-// IFD is a SubIFD in the canonical thumb-IFD0 layout) declaring CFA or LinearRaw.
-function sensorClass(buf) {
-  const { little, ifds } = tiffIfds(buf);
-  let cfa = false, linear = false;
-  for (const ifd of ifds) {
-    const p = tagUint(buf, ifd, TAG_PHOTOMETRIC, little);
-    if (p === PHOTOMETRIC_CFA) cfa = true;
-    if (p === PHOTOMETRIC_LINEAR_RAW) linear = true;
-  }
-  return linear ? 'linear' : cfa ? 'bayer' : 'unknown';
 }
 
 // ---------------------------------------------------------------------------
@@ -408,10 +405,10 @@ function checkLensOpcodes(t, stem, src, dng) {
   return out;
 }
 
-// b6d0efbc: the denoised sidecar's history against the source's active stack.
-function checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip) {
+// The enhanced sidecar's history must preserve the source's complete active stack.
+function checkHistoryCarryOver(t, stem, srcHistory, dstHistory) {
   const src = activeGroups(srcHistory);
-  const expected = new Map([...src].filter(([key, e]) => !strip.has(e.operation) && e.operation !== 'mask_manager'));
+  const expected = new Map(src);
   const dst = dstHistory.entries;
   // the renumbering the commit added: contiguous from 0, history_end on the stack
   assert.deepEqual(dst.map(e => e.num), dst.map((_, i) => i),
@@ -426,13 +423,10 @@ function checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip) {
     assert.equal(d.params, e.params, `${stem}: ${key} params carry over verbatim`);
     assert.equal(d.blendopParams, e.blendopParams, `${stem}: ${key} blend/mask data carries over verbatim`);
   }
-  // the drawn mask's manager entry exists only because masks_history was copied
-  if ([...src.values()].some(e => e.operation === 'mask_manager'))
-    assert(dst.some(e => e.operation === 'mask_manager'),
-      `${stem}: the drawn mask's manager entry carries over`);
-  // the sensor-encoding modules of the source RAW are stripped, not copied
-  for (const op of strip)
-    assert(!dst.some(e => e.operation === op), `${stem}: sensor module ${op} is not copied to the DNG`);
+  // The shared DNG remains a RAW-derived edit stack, including its RAW modules.
+  for (const op of ['rawprepare', 'demosaic'])
+    if ([...src.values()].some(e => e.operation === op))
+      assert(dst.some(e => e.operation === op), `${stem}: RAW module ${op} carries over`);
   // the last active edit sits below history_end (the old gap-truncation bug)
   const last = [...expected.values()].sort((a, b) => a.num - b.num).at(-1);
   if (last) {
@@ -440,7 +434,7 @@ function checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip) {
     assert(d && d.num < dstHistory.end, `${stem}: the last edit (${last.operation}) is below history_end`);
   }
   t.measure({ name: `${stem}-history`, source: [...src.keys()], denoised: dst.map(e => `${e.operation}#${e.multiPriority}`),
-    historyEnd: dstHistory.end, stripped: [...strip] });
+    historyEnd: dstHistory.end, carried: [...expected.keys()] });
   return expected;
 }
 
@@ -522,16 +516,16 @@ export async function batchDenoise(t) {
     [...document.querySelectorAll('.activity')].some(el => el.textContent.includes('AI Denoise completed for 2 of 2 photos'))),
   'successful batch outcome', 240000);
   for (const stem of ['denoise-first', 'denoise-second']) {
-    assert((await t.fixtureFiles()).includes(`${stem}_raw-denoise.dng`), `${stem} DNG written`);
+    assert((await t.fixtureFiles()).includes(`${stem}-enhanced.dng`), `${stem} DNG written`);
     await until(() => t.driver.observe(selector => !!document.querySelector(selector),
-      tile(`${stem}_raw-denoise.dng`)), `${stem} DNG in refreshed Library`);
+      tile(`${stem}-enhanced.dng`)), `${stem} DNG in refreshed Library`);
   }
 
   // --- independent file inspection of what the batch wrote ---
   let firstExpected = null;
   for (const stem of ['denoise-first', 'denoise-second']) {
     const src = sources[stem];
-    const dngName = `${stem}_raw-denoise.dng`;
+    const dngName = `${stem}-enhanced.dng`;
     const dng = await readFile(join(t.fixtureDir, dngName));
     // the marker denoised_metadata stamps into the DNG's own XMP
     assert(dng.includes('neural_restore') && dng.includes('raw-denoise'),
@@ -544,14 +538,9 @@ export async function batchDenoise(t) {
         `${stem}: the DNG keeps the source orientation tag`);
     checkLensOpcodes(t, stem, src, dng);
 
-    // the sensor-encoding modules stripped from the copy depend on the output's
-    // own sensor class (ai.c: demosaic only for a linear DNG)
-    const strip = new Set(['rawprepare', 'scalepixels', 'rotatepixels', 'gamma']);
-    if (sensorClass(dng) === 'linear') strip.add('demosaic');
-
     const dstHistory = await settledHistory(t, `${dngName}.xmp`, () => true, `${stem} denoised sidecar written`);
     if (stem === 'denoise-first') {
-      firstExpected = checkHistoryCarryOver(t, stem, srcHistory, dstHistory, strip);
+      firstExpected = checkHistoryCarryOver(t, stem, srcHistory, dstHistory);
       // the batch must not have rewritten the source's own sidecar
       const after = await sidecarText(t, `${src.name}.xmp`);
       assert(after && groupsKey(activeGroups(historyOf(after))) === groupsKey(srcActive),
@@ -559,9 +548,8 @@ export async function batchDenoise(t) {
     } else {
       // the unedited second RAW: no structural requirement beyond contiguity,
       // and none of the first photo's edits may appear
-      assert.deepEqual(dstHistory.entries.map(e => e.num), dstHistory.entries.map((_, i) => i),
-        `${stem}: the denoised history is renumbered contiguously from 0`);
-      assert.equal(dstHistory.end, dstHistory.entries.length, `${stem}: history_end matches the stack`);
+      const secondSource = await settledHistory(t, `${src.name}.xmp`, () => true, `${stem} source sidecar`);
+      checkHistoryCarryOver(t, stem, secondSource, dstHistory);
       for (const e of dstHistory.entries)
         assert(![...firstExpected.values()].some(x => x.operation === e.operation
           && x.multiPriority === e.multiPriority && x.params === e.params),
@@ -570,4 +558,257 @@ export async function batchDenoise(t) {
         historyEnd: dstHistory.end });
     }
   }
+}
+
+// One visible end-to-end check that AI Denoise and Heal share the same DNG.
+// The runner stages the pinned RawNIND and LaMa models into this case's
+// isolated profile; all edits below are made through the actual app controls.
+export async function sharedEnhanceRaw(t) {
+  if (!t.fixture.raw || !/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(t.fixture.file))
+    throw new Blocked('shared-enhance-raw requires a configured Bayer RAW fixture');
+  const source = t.fixture.file;
+  const stem = source.replace(/\.[^.]+$/, '');
+  const derivative = `${stem}-enhanced.dng`;
+  const sourceHash = (await readFile(join(t.fixtureDir, source))).toString('base64');
+  const tile = name => `.filmstrip.grid .thumb[title^="${name}"]`;
+
+  // Start in Edit and use Detail's Denoise… action. The separate batch case
+  // covers Library context-menu input; keeping a right-click out of this
+  // sequence avoids WebKitWebDriver's known stuck secondary-button state
+  // before the real Heal brush gesture below.
+  await settledPhoto(t);
+  await panel(t, 'detail');
+  await textButton(t, '.denoise-tools', 'Denoise…');
+  const amount = await reveal(t, '.modal.denoise #denoise-amount');
+  const amountAt = value => ({
+    x: amount.bounds.x + 8 + (amount.bounds.width - 16) * (value - amount.min) / (amount.max - amount.min),
+    y: amount.y,
+  });
+  await t.driver.drag(amountAt(+amount.value), amountAt(40));
+  await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value, '.modal.denoise #denoise-amount') === '40',
+    'AI Denoise Amount is 40');
+  const denoiseLog = (await t.engineLog()).length;
+  await click(t, '.modal.denoise button.primary');
+  const creationRequest = await until(async () => requestAfter(await t.engineLog(), denoiseLog,
+    request => request.cmd === 'enhance_apply'), 'the RAW enhance_apply denoise request', 60000);
+  assert.equal(creationRequest.denoise, .4, 'the selected amount reaches enhance_apply as 40 percent');
+  assert(creationRequest.target.endsWith(`/${derivative}`), `denoise creates the shared path: ${creationRequest.target}`);
+  await until(async () => (await t.fixtureFiles()).includes(derivative), 'the shared enhanced DNG is written', 240000);
+  const createdHash = (await readFile(join(t.fixtureDir, derivative))).toString('base64');
+  assert.notEqual(createdHash, sourceHash, 'AI Denoise writes real DNG pixels without changing the source RAW');
+
+  // Open the DNG, verify its saved Amount in the Denoise dialog, then return to
+  // the DNG and make a real Heal spot for the generative brush preview.
+  if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid')))
+    await click(t, '.rail .library-toggle');
+  await until(() => t.driver.observe(selector => !!document.querySelector(selector), tile(derivative)), 'the enhanced DNG appears in the Library');
+  await click(t, tile(derivative), 2);
+  await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')),
+    'the double-click opens the enhanced DNG in the editor', 60000);
+  await settledPhoto(t);
+  const sameDngIdentity = await until(() => t.driver.observe(name => {
+    const active = document.querySelector('.filmstrip .thumb.active[data-imgid]');
+    const title = active?.getAttribute('title') ?? '';
+    return active && title === name ? { imgid: Number(active.getAttribute('data-imgid')), title } : false;
+  }, derivative), `the editor opens ${derivative}`, 60000);
+  await settledPhoto(t);
+  assert.equal(sameDngIdentity.title, derivative, `the editor is on ${derivative}`);
+
+  await panel(t, 'detail');
+  await textButton(t, '.denoise-tools', 'Denoise…');
+  await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
+    '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
+  const savedAmount = await reveal(t, '.modal.denoise #denoise-amount');
+  const updateAt = value => ({
+    x: savedAmount.bounds.x + 8 + (savedAmount.bounds.width - 16) * (value - savedAmount.min) / (savedAmount.max - savedAmount.min),
+    y: savedAmount.y,
+  });
+  await t.driver.drag(updateAt(+savedAmount.value), updateAt(55));
+  await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
+    '.modal.denoise #denoise-amount') === '55', 'AI Denoise Amount changes to 55 on the shared DNG');
+  const updateDenoiseLog = (await t.engineLog()).length;
+  await click(t, '.modal.denoise button.primary');
+  const denoiseRequest = await until(async () => requestAfter(await t.engineLog(), updateDenoiseLog,
+    request => request.cmd === 'enhance_apply'), 'the existing shared DNG denoise update', 60000);
+  assert.equal(denoiseRequest.denoise, .55, 'the changed amount reaches enhance_apply as 55 percent');
+  assert.equal(denoiseRequest.target, creationRequest.target, 'the second Denoise updates the same DNG path');
+  assert.equal(denoiseRequest.imgid, sameDngIdentity.imgid, 'the second Denoise uses the enhanced DNG imgid');
+  const denoiseUpdatedText = `AI Denoise saved ${derivative}`;
+  await until(() => t.driver.observe(text => [...document.querySelectorAll('[role="status"]')]
+    .some(node => node.textContent.trim() === text), denoiseUpdatedText), 'the shared Denoise update completes', 300000);
+  const amountUpdatedHash = await until(async () => {
+    const bytes = (await readFile(join(t.fixtureDir, derivative))).toString('base64');
+    return bytes !== createdHash && bytes;
+  }, 'the Amount 55 update replaces the existing DNG pixels', 240000);
+  assert.notEqual(amountUpdatedHash, createdHash, 'changing Amount updates the existing DNG pixels');
+  const updatedPhoto = await settledPhoto(t);
+  assert(updatedPhoto.hash, 'the updated shared DNG has settled final pixels before Heal input');
+  const updatedIdentity = await until(() => t.driver.observe(name => {
+    const active = document.querySelector('.filmstrip .thumb.active[data-imgid]');
+    const title = active?.getAttribute('title') ?? '';
+    return active && title === name ? { imgid: Number(active.getAttribute('data-imgid')), title } : false;
+  }, derivative), `the Denoise update returns to ${derivative}`, 60000);
+  assert(updatedIdentity?.title === derivative && updatedIdentity.imgid === denoiseRequest.imgid,
+    'the Denoise update reopens the same DNG row and imgid');
+
+  await openTool(t, 'heal');
+  await settledPhoto(t);
+  const size = await reveal(t, '[data-control-id="spot_size"] input[type="range"]');
+  const sizeAt = value => ({
+    x: size.bounds.x + 8 + (size.bounds.width - 16) * (value - size.min) / (size.max - size.min), y: size.y,
+  });
+  await t.driver.drag(sizeAt(+size.value), sizeAt(12));
+  await until(async () => Math.abs(+(await t.driver.observe(inspect,
+    '[data-control-id="spot_size"] input[type="range"]'))?.value - 12) < .11,
+  'Heal brush size is set to 12 percent');
+  const canvas = await reveal(t, 'svg.spot-svg');
+  const spotStart = { x: canvas.bounds.x + canvas.bounds.width * .45, y: canvas.bounds.y + canvas.bounds.height * .52 };
+  const spotEnd = { x: canvas.bounds.x + canvas.bounds.width * .51, y: spotStart.y };
+  const spotHit = await t.driver.observe((start, end) => {
+    const svg = document.querySelector('svg.spot-svg');
+    const hit = p => {
+      const node = document.elementFromPoint(p.x, p.y);
+      return !!node && (node === svg || svg.contains(node));
+    };
+    return !!svg && hit(start) && hit(end);
+  }, spotStart, spotEnd);
+  t.measure({ name: 'shared-enhance-brush-hit', spotStart, spotEnd, spotHit });
+  assert(spotHit, `the short Heal brush stroke hits the photo overlay: ${JSON.stringify({ spotStart, spotEnd })}`);
+  // Record what WebKit actually delivers and whether React replaces the SVG
+  // during the gesture. This observes the real WebDriver input; it does not
+  // synthesize or modify app events.
+  const healWatch = await t.driver.observe(() => {
+    const svg = document.querySelector('svg.spot-svg');
+    const ids = new WeakMap();
+    let nextId = 1;
+    const id = node => {
+      if (!node) return null;
+      if (!ids.has(node)) ids.set(node, nextId++);
+      return ids.get(node);
+    };
+    const log = window.__sharedHealPointer = [];
+    const add = (type, detail = {}) => {
+      if (log.length < 120) log.push({ at: Math.round(performance.now()), type, ...detail });
+    };
+    const overlay = () => document.querySelector('svg.spot-svg');
+    const initialId = id(svg);
+    add('watch-start', { initialId, connected: !!svg?.isConnected });
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel',
+      'gotpointercapture', 'lostpointercapture']) {
+      window.addEventListener(type, event => add(type, {
+        pointerId: event.pointerId, pointerType: event.pointerType,
+        button: event.button, buttons: event.buttons,
+        x: Math.round(event.clientX), y: Math.round(event.clientY),
+        target: `${event.target?.tagName ?? ''}.${event.target?.getAttribute?.('class') ?? ''}`,
+        targetHasCapture: !!event.target?.hasPointerCapture?.(event.pointerId),
+        targetInOverlay: !!overlay()?.contains(event.target),
+        currentOverlayId: id(overlay()), sameOverlay: overlay() === svg,
+      }), true);
+    }
+    new MutationObserver(() => {
+      const current = overlay();
+      if (current !== svg) add('overlay-identity-change', {
+        initialId, initialConnected: !!svg?.isConnected,
+        currentId: id(current), currentConnected: !!current?.isConnected,
+      });
+    }).observe(document.body, { subtree: true, childList: true });
+    return { initialId, connected: !!svg?.isConnected };
+  });
+  await t.driver.drag(spotStart, spotEnd, 80);
+  const pointerTrace = await t.driver.observe(() => window.__sharedHealPointer ?? []);
+  t.measure({ name: 'shared-enhance-brush-pointer-events', initialOverlay: healWatch, pointer: pointerTrace });
+  try {
+    await until(() => t.driver.observe(() => document.querySelectorAll('.heal-selection-list input[type="checkbox"]').length === 1),
+      'one Heal spot on the enhanced DNG');
+  } catch (error) {
+    const pointer = await t.driver.observe(() => window.__sharedHealPointer ?? []);
+    t.measure({ name: 'shared-enhance-brush-pointer-events', pointer });
+    t.measure({ name: 'shared-enhance-brush-overlay-after', overlay: await t.driver.observe(() => {
+      const svg = document.querySelector('svg.spot-svg');
+      return svg && { connected: svg.isConnected, classes: svg.getAttribute('class'),
+        rect: (() => { const r = svg.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
+        spots: document.querySelectorAll('.heal-selection-list input[type="checkbox"]').length };
+    }) });
+    throw error;
+  }
+  const previewLog = (await t.engineLog()).length;
+  await textButton(t, '.heal-generative', 'Remove selected spots');
+  const previewRequest = await until(async () => requestAfter(await t.engineLog(), previewLog,
+    request => request.cmd === 'lama_remove'), 'the real brush LaMa preview on the enhanced DNG', 300000);
+  await until(() => t.driver.observe(selector => {
+    const node = document.querySelector(selector);
+    return node && node.width > 0 && node.height > 0;
+  }, 'canvas.lama-remove-preview'), 'the changed brush preview renders', 300000);
+  await t.evidence('shared-enhance-brush-preview');
+
+  const removalLog = (await t.engineLog()).length;
+  await textButton(t, '.heal-generative', 'Apply removal');
+  const removalRequest = await until(async () => requestAfter(await t.engineLog(), removalLog,
+    request => request.cmd === 'enhance_apply'), 'the enhanced DNG removal update', 60000);
+  assert.equal(removalRequest.imgid, previewRequest.imgid, 'removal updates the previewed DNG imgid');
+  assert.equal(removalRequest.imgid, denoiseRequest.imgid, 'both tools address the same library row');
+  assert.equal(removalRequest.target, denoiseRequest.target, 'both tools write the same enhanced path');
+  assert.deepEqual(removalRequest.mask, previewRequest.mask, 'Apply reuses the brush preview mask');
+  const updated = `Updated ${derivative}`;
+  await until(() => t.driver.observe(text => [...document.querySelectorAll('[role="status"]')]
+    .some(node => node.textContent.trim() === text), updated), `the visible ${updated} status`, 300000);
+  await settledPhoto(t);
+  await openTool(t, 'heal');
+  await until(() => t.driver.observe(() => !!document.querySelector('button[aria-label="Undo removal 1"]')),
+    'one Applied removal on the shared DNG');
+  const afterRemoval = await until(async () => {
+    const bytes = (await readFile(join(t.fixtureDir, derivative))).toString('base64');
+    return bytes !== amountUpdatedHash && bytes;
+  }, 'the removal update replaces the denoised DNG pixels', 300000);
+  assert.notEqual(afterRemoval, amountUpdatedHash, 'removal updates the existing DNG in place');
+  assert((await t.fixtureFiles()).includes(derivative), 'the shared DNG still exists after removal');
+  await t.evidence('shared-enhance-applied-removal');
+
+  const removalLabel = await reveal(t, '.heal-layer-kind', 'Removal 1');
+  await t.driver.move(removalLabel.x, removalLabel.y);
+  await until(() => t.driver.observe(() => {
+    const mask = [...document.querySelectorAll('img')].find(img => img.alt === 'Mask for removal 1');
+    const button = document.querySelector('button[aria-label="Undo removal 1"]');
+    return !!mask?.complete && mask.naturalWidth > 0 && !!button && getComputedStyle(button).visibility === 'visible';
+  }), 'the applied-removal mask and hover-only undo button are visible');
+  const undoLog = (await t.engineLog()).length;
+  await click(t, 'button[aria-label="Undo removal 1"]');
+  const undoRequest = await until(async () => requestAfter(await t.engineLog(), undoLog,
+    request => request.cmd === 'enhance_apply'), 'the shared DNG undo update', 60000);
+  assert.equal(undoRequest.target, denoiseRequest.target, 'undo updates the same enhanced DNG path');
+  assert.equal(undoRequest.imgid, denoiseRequest.imgid, 'undo keeps the same enhanced DNG imgid');
+  await until(async () => (await readFile(join(t.fixtureDir, derivative))).toString('base64') !== afterRemoval,
+    'undo rewrites the enhanced DNG without its removal', 300000);
+  await settledPhoto(t);
+  await openTool(t, 'heal');
+  await until(() => t.driver.observe(() => !document.querySelector('button[aria-label="Undo removal 1"]')),
+    'undo removes the only applied removal');
+  assert((await t.fixtureFiles()).includes(derivative), 'undo keeps the denoised shared DNG in place');
+  await panel(t, 'detail');
+  await textButton(t, '.denoise-tools', 'Denoise…');
+  await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
+    '.modal.denoise #denoise-amount') === '55', 'undo keeps the updated denoise Amount');
+  await textButton(t, '.modal.denoise', 'Cancel');
+  await panel(t, 'detail');
+  await textButton(t, '.denoise-tools', 'Denoise…');
+  await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
+    '.modal.denoise #denoise-amount') === '55', 'the restored DNG still has Amount 55');
+  // Undo Denoise is offered, but not clicked: with one enhancement left it asks
+  // in a native dialog, outside the app-only boundary. enhance-apply.py covers
+  // the engine's refusal; Cancel and the move to the Trash are a manual check.
+  const undoDenoise = await t.driver.observe(() => {
+    const button = [...document.querySelectorAll('.modal.denoise .modal-foot button')]
+      .find(node => node.textContent.trim() === 'Undo Denoise');
+    return button ? { disabled: button.disabled } : null;
+  });
+  assert.deepEqual(undoDenoise, { disabled: false }, 'Undo Denoise is offered for the saved denoise');
+  await t.evidence('shared-enhance-undo-denoise-offered', '.modal.denoise');
+  await textButton(t, '.modal.denoise', 'Cancel');
+  assert((await t.fixtureFiles()).includes(derivative), 'closing the dialog keeps the enhanced DNG');
+  assert.equal((await readFile(join(t.fixtureDir, source))).toString('base64'), sourceHash,
+    'the original Bayer RAW remains byte-identical throughout shared DNG updates');
+  await t.evidence('shared-enhance-undo-removal');
+  t.measure({ name: 'shared-enhance-raw', derivative, imgid: denoiseRequest.imgid,
+    denoiseAmount: denoiseRequest.denoise, previewRequest: previewRequest.request,
+    removalJob: removalRequest.job, undoJob: undoRequest.job });
 }

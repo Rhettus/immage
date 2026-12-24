@@ -155,7 +155,7 @@ Named searches accessible via sidebar or shortcuts. Right-click for rename, upda
 <a id="rawjpeg-pairs"></a>
 ## Browse RAW, JPEG and DNG versions as one photo
 
-A stack keeps a RAW photo, its camera JPEG or HEIF, and the files Immage made from it (**AI Denoise** and generative removal) together.
+A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer RAWs, both tools update the same enhanced DNG.
 
 - Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
 - The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.

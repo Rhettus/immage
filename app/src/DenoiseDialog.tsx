@@ -8,6 +8,7 @@
 // once (ai_denoise_preview), and Amount mixes the two here, at once. the
 // small photo beside it moves the piece, as the Navigator moves the view
 import { useEffect, useRef, useState } from "react";
+import type { EnhanceRecipe } from "./bindings";
 import { commands } from "./commands";
 import { fetchThumb, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
@@ -39,7 +40,9 @@ const TO_SRGB = (() => {
   return t;
 })();
 
-export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose }: {
+export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose, shared, onUndo }: {
+  shared?: EnhanceRecipe | null;
+  onUndo?: () => void;
   thumb?: React.RefObject<HTMLCanvasElement | null>;
   imgid: number;
   batch?: { preview: ImageEntry; count: number; skipped: number };
@@ -48,7 +51,9 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
   onRun: (amount: number) => void;
   onClose: () => void;
 }) {
-  const [amount, setAmount] = useState(loadAmount);
+  const saved = shared?.denoise ?? null;
+  const canPreview = !shared;
+  const [amount, setAmount] = useState(() => saved === null ? loadAmount() : Math.max(1, Math.round(saved * 100)));
   const [piece, setPiece] = useState<Piece | null>(null);
   const [at, setAt] = useState(center);
   const [busy, setBusy] = useState(true);
@@ -87,7 +92,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
     }
   };
   useEffect(() => {
-    void fetchPiece(center.u, center.v);
+    if (canPreview) void fetchPiece(center.u, center.v);
     return () => { ++seq.current; };
   }, []);
 
@@ -168,7 +173,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
       <div ref={dialogRef} className="modal denoise" role="dialog" aria-modal="true" aria-labelledby="denoise-title">
         <div className="modal-head"><h2 id="denoise-title">{t("dialogs.denoise.title")}</h2></div>
         <div className="modal-body denoise-body">
-          <div className="denoise-view" title={t("dialogs.denoise.holdToCompare")}
+          {canPreview && <div className="denoise-view" title={t("dialogs.denoise.holdToCompare")}
                onPointerDown={() => setHolding(true)} onPointerUp={() => setHolding(false)}
                onPointerLeave={() => setHolding(false)}>
             <canvas ref={view} />
@@ -176,9 +181,9 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
               <div className={`denoise-state${error ? " error" : ""}`}>{error ?? t("dialogs.denoise.previewing")}</div>
             )}
             {holding && piece && <div className="denoise-tag">{t("dialogs.common.before")}</div>}
-          </div>
+          </div>}
           <div className="denoise-side">
-            <div className="nav-image denoise-overview">
+            {canPreview && <><div className="nav-image denoise-overview">
               <div className="nav-pic"
                    onPointerDown={(e) => {
                      (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -202,12 +207,12 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
                 )}
               </div>
             </div>
-            <p className="note-plain">{t("dialogs.denoise.dragPreview")}</p>
+            <p className="note-plain">{t("dialogs.denoise.dragPreview")}</p></>}
             <div className="row">
-              <span className="k">{t("dialogs.denoise.amount")}</span>
-              <input type="range" min={1} max={100} step={1} value={amount}
+              <label className="k" htmlFor="denoise-amount">{t("dialogs.denoise.amount")}</label>
+              <input id="denoise-amount" type="range" disabled={shared?.base_available === false} min={1} max={100} step={1} value={amount}
                      onChange={(e) => setAmount(Number(e.target.value))} />
-              <span className="num">{amount}</span>
+              <span className="num">{formatNumber(amount)}</span>
             </div>
             {batch ? <>
               <p className="note-plain">{t("dialogs.denoise.batchCount", {
@@ -216,12 +221,15 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
               {batch.skipped > 0 && <p className="note-plain">{t("dialogs.denoise.skipped", {
                 n: batch.skipped, count: formatNumber(batch.skipped),
               })}</p>}
-            </> : <p className="note-plain">{t("dialogs.denoise.rawExplanation")}</p>}
+            </> : <p className="note-plain">{t(shared?.base_available === false ? "app.enhance.baseNeeded"
+                : shared ? "app.enhance.updateDenoise" : "app.enhance.denoiseHint")}</p>}
           </div>
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
-          <button className="btn primary" onClick={run}>{t("dialogs.denoise.action")}</button>
+          {saved !== null && <button className="btn" onClick={onUndo}
+            disabled={!shared?.base_available && !!shared?.removals.length}>{t("app.enhance.undoDenoise")}</button>}
+          <button className="btn primary" disabled={shared?.base_available === false} onClick={run}>{t("dialogs.denoise.action")}</button>
         </div>
       </div>
     </div>

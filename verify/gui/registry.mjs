@@ -20,7 +20,7 @@ import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
-import { batchDenoise } from './specs/batch-denoise.mjs';
+import { batchDenoise, sharedEnhanceRaw } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
@@ -167,6 +167,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'segmented-fit-de': segmentedFitDe, 'segmented-fit-en': segmentedFitEn, 'segmented-fit-es': segmentedFitEs,
   'segmented-fit-fr': segmentedFitFr, 'segmented-fit-it': segmentedFitIt, 'segmented-fit-ja': segmentedFitJa, 'segmented-fit-pt': segmentedFitPt,
   'batch-denoise': batchDenoise,
+  'shared-enhance-raw': sharedEnhanceRaw,
   'edit-in-choice': editInChoice,
   'edit-in-refresh': editInRefresh,
   'import-backup': importBackup,

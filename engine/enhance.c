@@ -313,7 +313,7 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err)
   // a DNG gets its raw flag only when it is first decoded, so one passes here:
   // the job decodes it and refuses what is not Bayer
   if(!raw && !_is_dng(source))
-    *err = g_strdup("only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
   else if(_resolve(source, json_object_get_int_member_with_default(req, "job", 0), &target, &recipe, err)
           && _check_change(recipe, &change, &undone, &denoises, err))
   {
@@ -1102,7 +1102,17 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     pixels_of = base_snap;
   }
   // also the check of the sensor: X-Trans, linear and monochrome stop here
-  if(lama_baseline_open(pixels_of, &baseline, err) != LAMA_BASELINE_OK) goto done;
+  const lama_baseline_result_t opened = lama_baseline_open(pixels_of, &baseline, err);
+  if(opened != LAMA_BASELINE_OK)
+  {
+    if(!update && (opened == LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR || opened == LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE))
+    {
+      char *detail = *err;
+      *err = g_strdup_printf("enhance_unsupported: %s", detail);
+      g_free(detail);
+    }
+    goto done;
+  }
   if(rebuild)
   {
     // still the recorded bytes, now that its pixels are read
@@ -1121,7 +1131,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   }
   if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_BAYER_U16)
   {
-    *err = g_strdup("only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
     goto done;
   }
   const int w = lama_baseline_width(baseline), h = lama_baseline_height(baseline);

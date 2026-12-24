@@ -101,8 +101,32 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
 - **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
-- **AI Denoise**: Click **Denoise…** to generate a denoised DNG copy beside the RAW in the background while editing. The copy goes on top of the RAW’s [stack](library.md#rawjpeg-pairs).
 - **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (raws only).
+
+### AI Denoise
+
+Reduce noise in a RAW photo and save the result beside the original.
+
+1. Open the RAW and choose **Denoise…** in **Detail**.
+2. Move the preview to a noisy area. Adjust **Amount**, then hold the
+   preview to compare it with the original.
+3. Click **Denoise**. Find the DNG beside the RAW or on top of its
+   [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
+
+For Bayer RAWs, AI Denoise and [generative removal](heal.md#generative-removal)
+use the same `<name>-enhanced.dng`. The first enhancement copies the RAW’s
+edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
+rating. Other supported RAWs keep their separate denoised DNGs.
+
+### Change or undo AI Denoise
+
+1. Open the enhanced DNG and choose **Denoise…** in **Detail**. The dialog
+   shows the saved **Amount**.
+2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
+   Immage updates the DNG and reapplies any existing removals. Keep the
+   original beside the DNG for this step.
+3. If denoise is the last enhancement, Immage offers to move the DNG and
+   its edits to the Trash. Cancel to keep the DNG as it is.
 
 ## Lens Corrections
 

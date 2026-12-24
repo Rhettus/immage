@@ -31,8 +31,9 @@ Improvements
   range sliders. Focal length can use 35 mm equivalents. The filters also take
   less space. With an updated Immage Accelerator, Smart search on the NAS uses
   these ranges too.
-- **Stacks:** Denoised and generative removal files now join their photo's
-  stack, with the finished DNG on top. Expand the stack to reach the RAW.
+- **Shared DNG:** AI Denoise and generative removal now update one DNG per
+  Bayer RAW. Open the DNG to change the denoise amount or undo a removal
+  while keeping your edits. The DNG appears on top of the RAW's stack.
 - **Liquify:** Warp and reshape parts of a photo directly on the canvas in
   **Advanced mode › Effects**.
 - **Snapshots:** Keep a moment of an edit with the camera button in the

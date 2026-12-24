@@ -2251,6 +2251,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-show { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
 .heal-show > span { color: var(--text-2); }
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
+.heal-removal-mask { display: block; max-inline-size: 100%; max-block-size: 72px; }
 .heal-generative .heal-actions { flex-wrap: wrap; }
 .heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .heal-generative-head .btn { flex: none; font-weight: 400; }

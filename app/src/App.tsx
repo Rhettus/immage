@@ -147,7 +147,7 @@ import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, ha
 import { aiRefine, type Backdrop, channelActive, dilateGrayMask, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CullUnfinished, CustomHslColor, DtPreset, MetaImage } from "./bindings";
+import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
@@ -1740,12 +1740,24 @@ export default function App() {
   }, [aiBusy]);
   const working = useWorking();
   const backgroundJobs = useJobs();
-  // AI Denoise: darktable's raw denoise writes a DNG beside the raw with its
-  // edit as it was asked for (the engine's ai_denoise), shown after it in
-  // the folder as an Edit In result. it runs in the background, one at a
-  // time, and the DNG first opens with noise reduction off, as the model
-  // did that (openFile)
-  const [denoising, setDenoising] = useState<Pick<ImageEntry, "path" | "imgid"> | null>(null);
+  const [denoising, setDenoising] = useState<(Pick<ImageEntry, "path" | "imgid"> & { recipe: EnhanceRecipe | null }) | null>(null);
+  const [enhanceRecipe, setEnhanceRecipe] = useState<{ photo: Opened; recipe: EnhanceRecipe | null } | null>(null);
+  const [enhanceRevision, setEnhanceRevision] = useState(0);
+  const sharedRecipe = enhanceRecipe && enhanceRecipe.photo === current ? enhanceRecipe.recipe : null;
+  const recipeLoading = !!current && /\.dng$/i.test(current.path) && enhanceRecipe?.photo !== current;
+  useEffect(() => {
+    if (!current || !/\.dng$/i.test(current.path) || current.imgid === null) return;
+    let active = true;
+    void commands.enhanceRecipe(current.path).then((recipe) => {
+      if (active) setEnhanceRecipe({ photo: current, recipe });
+    }).catch((error) => {
+      if (active) {
+        setEnhanceRecipe({ photo: current, recipe: null });
+        setStatus(enhanceError(error));
+      }
+    });
+    return () => { active = false; };
+  }, [current, enhanceRevision]);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
   const denoiseRunningRef = useRef(false);
   const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
@@ -1794,19 +1806,79 @@ export default function App() {
       openResult(path, imgid);
       return undefined;
     }
-    return { label: "Open", run: () => openResult(path, imgid) };
+    return { label: t("catalog.act.open"), run: () => openResult(path, imgid) };
   };
-  const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number) => {
+  const enhanceError = (error: unknown) => {
+    const message = String(error);
+    const code = message.split(":", 1)[0];
+    if (code === "cached-original") return t("app.denoise.localOnly");
+    if (code === "not-answering") return t("app.denoise.notAnswering", { dir: message.slice(14) });
+    switch (code) {
+      case "enhance_base_missing":
+      case "enhance_base_changed":
+        return t("app.enhance.baseUnavailable", { name: message.slice(code.length + 1).trim() });
+      case "enhance_recipe_changed":
+      case "enhance_no_dng":
+      case "enhance_no_removal":
+      case "enhance_no_denoise":
+        return t("app.enhance.changed");
+      case "enhance_trash_unavailable":
+        return t("app.enhance.trashUnavailable");
+      case "enhance_unsupported":
+        return t("app.enhance.unsupported");
+      default:
+        return engineText(error);
+    }
+  };
+  const refreshEnhanced = (path: string) => {
+    if (currentRef.current?.path === path) setEnhanceRevision((n) => n + 1);
+    for (const image of imagesRef.current) {
+      if (image.path === path) loader.current?.invalidate(image.imgid);
+    }
+    const folder = folderRef.current;
+    if (folder && !immichRef.current && (parentDir(path) === folder || (includeSubRef.current && within(path, folder))))
+      void showFolder(folder, true);
+  };
+  const enhancedAction = (result: EnhanceApplyReply, owner: Session | null, auto: boolean, offer = true) => {
+    if (!result.updated) return offer ? generatedAction(result.path, result.image.imgid, auto) : undefined;
+    const open = currentRef.current;
+    if (open?.path === result.path && owner && session.current === owner && auto) {
+      // A guarded reload closes the session, saving its edits before opening
+      // the updated pixels. Keep the open virtual copy if there is one.
+      void openFile(result.path, open.imgid, owner);
+      return undefined;
+    }
+    if (!offer) return undefined;
+    if (auto && open?.path === result.original && session.current === owner && loadOpenGenerated()) {
+      openResult(result.path, result.image.imgid);
+      return undefined;
+    }
+    return { label: t("catalog.act.open"), run: () => {
+      const active = session.current;
+      const photo = currentRef.current;
+      if (active && photo?.path === result.path) void openFile(result.path, photo.imgid, active);
+      else openResult(result.path, result.image.imgid);
+    } };
+  };
+  const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number, job: number, hideStop?: () => void) => {
+    const owner = session.current;
     try {
-      if (session.current?.imgid === imgid) await session.current.saveForPreview();
-      const result = await commands.aiDenoise(path, amount / 100, imgid);
-      returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
-      return result;
-    } catch (e) {
-      const code = String(e);
-      if (code === "cached-original") throw t("app.denoise.localOnly");
-      if (code.startsWith("not-answering:")) throw t("app.denoise.notAnswering", { dir: code.slice(14) });
-      throw e;
+      if (owner?.imgid === imgid) await owner.saveForPreview();
+      let result: EnhanceApplyReply;
+      try {
+        result = await commands.enhanceApply(job, imgid, path, { kind: "add", denoise: amount / 100 }, 0);
+      } catch (error) {
+        if (!String(error).startsWith("enhance_unsupported:")) throw error;
+        hideStop?.();
+        const legacy = await commands.aiDenoise(path, amount / 100, imgid);
+        returns.current.set(legacy.path, { original: legacy.original, result: legacy.path, plugin: "ai-denoise", applied: false });
+        return { result: legacy, action: (offer: boolean) => offer ? generatedAction(legacy.path, legacy.image.imgid) : undefined };
+      }
+      if (!result.updated) returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
+      refreshEnhanced(result.path);
+      return { result, action: (offer: boolean) => enhancedAction(result, owner, !lamaApplyStale(result), offer) };
+    } catch (error) {
+      throw enhanceError(error);
     }
   };
   const runDenoise = (photos: Pick<ImageEntry, "path" | "imgid">[], amount: number, batch = false) => {
@@ -1824,7 +1896,8 @@ export default function App() {
       await denoiseModel();
       for (const [index, photo] of photos.entries()) {
         try {
-          const result = await withModel("rawdenoise-nind", () => denoisePhoto(photo, amount));
+          const { result, action } = await withModel("rawdenoise-nind", () => denoisePhoto(photo, amount, nextJobId()));
+          action(false);
           dirs.add(parentDir(result.path));
         } catch (error) {
           errors.push(`${baseName(photo.path)}: ${engineText(error)}`);
@@ -1838,13 +1911,13 @@ export default function App() {
         done: formatNumber(photos.length - errors.length), total: formatNumber(photos.length),
       });
       return { text: [summary, ...errors].join(" · "), ok: !errors.length };
-    }) : runInBackground(`${title}: ${baseName(photos[0].path)}`, async () => {
+    }) : runMerge(`${title}: ${baseName(photos[0].path)}`, 1, async (job, hideStop) => {
       await denoiseModel();
-      return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount));
-    }, (result) => {
+      return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount, job, hideStop));
+    }, ({ result, action }) => {
       refresh(new Set([parentDir(result.path)]));
       return { text: t("app.denoise.wrote", { name: baseName(result.path) }), ok: true,
-               action: generatedAction(result.path, result.image.imgid) };
+               action: action(true) };
     }, title);
     void job.finally(() => {
       denoiseRunningRef.current = false;
@@ -2037,14 +2110,7 @@ export default function App() {
       endGenerative(token.run);
     }
   };
-  // Apply bakes the shown preview's removal into a new derivative beside the
-  // photo (<stem>-removed.jpg for a JPEG, <stem>-removed.dng otherwise), with
-  // the photo's complete edits kept unchanged; the source file is never
-  // modified. It runs as a merge job on the engine's export thread, so the
-  // activity line shows its progress and Stop cancels it before publication
-  // (merge_cancel). The mask is the one the preview retained, never a
-  // recomputed selection, and a photo, edit or mask change has already
-  // invalidated the retained mask and disabled the action
+  // Apply uses the mask retained by the preview and publishes on the export thread.
   const runGenerativeApply = async () => {
     const owner = session.current, photo = currentRef.current, retained = generativeApply;
     if (!owner || !photo || !retained || aiBusy || generativeActive.current) return;
@@ -2064,10 +2130,19 @@ export default function App() {
     setGenerativeApplying(true);
     let published = false;
     try {
-      const result = await runMerge(t("fields.heal.generative.apply"), 1,
-        (job) => commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request),
+      const result = await runMerge<LamaApplyReply | EnhanceApplyReply>(t("fields.heal.generative.apply"), 1,
+        async (job) => {
+          try {
+            return /\.jpe?g$/i.test(photo.path)
+              ? await commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request)
+              : await commands.enhanceApply(job, owner.imgid, photo.path, { kind: "add", mask: retained.mask }, retained.request);
+          } catch (error) {
+            throw enhanceError(error);
+          }
+        },
         (r) => {
-          returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
+          if ("updated" in r && r.updated) refreshEnhanced(r.path);
+          else returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
           if (!published && folderRef.current && !immichRef.current && parentDir(r.path) === folderRef.current)
             void showFolder(folderRef.current, true);
           // edited while the job ran: the derivative comes from the earlier
@@ -2076,9 +2151,10 @@ export default function App() {
           const stale = lamaApplyStale(r);
           const auto = !stale && session.current === owner && currentRef.current?.imgid === owner.imgid
             && currentRef.current?.path === photo.path;
-          return { text: t(stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
+          return { text: t("updated" in r && r.updated ? "app.enhance.updated"
+                           : stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
                            { name: baseName(r.path) }),
-                   ok: true, action: generatedAction(r.path, r.image.imgid, auto) };
+                   ok: true, action: "updated" in r ? enhancedAction(r, owner, auto) : generatedAction(r.path, r.image.imgid, auto) };
         },
         t("fields.heal.generative.applyFailed"),
         (path) => {
@@ -2102,6 +2178,55 @@ export default function App() {
         setGenerativeBusy(false);
         setGenerativeApplying(false);
       }
+    }
+  };
+
+  const undoEnhancement = async (change: EnhanceChange) => {
+    const owner = session.current, photo = currentRef.current;
+    if (!owner || !photo || !sharedRecipe || denoiseRunningRef.current || generativeActive.current) return;
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    setGenerativeBusy(true);
+    setGenerativeApplying(true);
+    let lastStep = false;
+    try {
+      await runMerge(t("app.enhance.undo"), 1, async (job) => {
+        try {
+          await owner.saveForPreview();
+          const apply = () => commands.enhanceApply(job, owner.imgid, photo.path, change, 0);
+          if (change.kind === "undoRemoval" && sharedRecipe.denoise !== null && sharedRecipe.removals.length > 0) {
+            await denoiseModel();
+            return await withModel("rawdenoise-nind", apply);
+          }
+          return await apply();
+        } catch (error) {
+          if (String(error).startsWith("enhance_last_step:")) {
+            lastStep = true;
+            return null;
+          }
+          throw enhanceError(error);
+        }
+      }, (result) => {
+        if (!result) return null;
+        refreshEnhanced(result.path);
+        return { text: t("app.enhance.updated", { name: baseName(result.path) }), ok: true,
+                 action: enhancedAction(result, owner, !lamaApplyStale(result)) };
+      }, t("fields.heal.generative.applyFailed"));
+    } finally {
+      if (generativeRun.current === run) {
+        generativeActive.current = false;
+        setGenerativeBusy(false);
+        setGenerativeApplying(false);
+      }
+    }
+    if (!lastStep) return;
+    // asked once the job is over, so no progress or Stop shows behind the question
+    const original = imagesRef.current.find((image) => image.path === photo.path && !image.copy);
+    try {
+      if (!original) throw t("app.enhance.trashUnavailable");
+      await deleteRejected([original], true);
+    } catch (error) {
+      setStatus(enhanceError(error));
     }
   };
 
@@ -5720,7 +5845,7 @@ export default function App() {
           void openFile(path, saved.imgid).then((opened) => {
             if (opened && openGen.current === generation + 1 && folderRef.current === destFolder
                 && currentRef.current?.path === path && session.current?.imgid === saved.imgid && !gridRef.current) {
-              setDenoising({ path, imgid: saved.imgid });
+              setDenoising({ path, imgid: saved.imgid, recipe: null });
             }
           }).catch((error) => setStatus(t("app.status.immichError", { error })));
         };
@@ -5962,17 +6087,19 @@ export default function App() {
     if (moved.size) setStatus(t("dialogs.rename.success", { n: moved.size, count: formatNumber(moved.size) }));
     return result.rows;
   };
-  const deleteRejected = async (list: ImageEntry[]) => {
+  const deleteRejected = async (list: ImageEntry[], trashOnly = false) => {
     if (!list.length) return;
     const n = list.length;
     // a network share has no Trash: those photos are deleted outright, so say so first
     const flags = await commands.onNetworkShare(list.map((i) => i.path)).catch(() => []);
+    if (trashOnly && (flags.length !== n || flags.some(Boolean))) throw t("app.enhance.trashUnavailable");
     const network = list.filter((_, k) => flags[k]).length;
     // named, so a wrong selection shows before anything moves
     const names = list.slice(0, 8).map((i) => i.filename).join("\n") + (n > 8 ? "\n" + t("app.deleteRejected.more", { n: n - 8 }) : "");
     const kind = network === 0 ? "trash" : network === n ? "allNetwork" : "someNetwork";
-    const ok = await ask(t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
-                         { title: t("app.deleteRejected.title"), kind: "warning",
+    const ok = await ask(trashOnly ? t("app.enhance.lastStep", { name: list[0].filename, trash: TRASH })
+                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
+                         { title: t(trashOnly ? "app.enhance.undo" : "app.deleteRejected.title"), kind: "warning",
                            okLabel: network === 0 ? t("app.deleteRejected.moveLabel", { trash: TRASH }) : t("app.deleteRejected.deleteLabel") });
     if (!ok) return;
     // an original takes its virtual copies with it; a copy goes alone
@@ -5984,7 +6111,7 @@ export default function App() {
     updateImages(imagesRef.current);
     try {
       if (cur && gone(cur)) await leavePhoto(gone);
-      await commands.trashFiles(list.map((i) => i.imgid));
+      await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
       const items = (count: number) => (n === 1 ? list[0].filename : t("app.status.photoCount", { count }));
       setStatus(network === 0 ? t("app.status.movedToTrash", { items: items(n), trash: TRASH })
         : network === n ? t("app.status.deletedFromNetwork", { items: items(n) })
@@ -5993,7 +6120,7 @@ export default function App() {
       // Re-read disk: a failed batch may already have moved some files.
       pendingDeletes.current.delete(gone);
       if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
-      setStatus(t("app.status.deleteError", { error: e }));
+      setStatus(t("app.status.deleteError", { error: trashOnly ? enhanceError(e) : e }));
     } finally {
       pendingDeletes.current.delete(gone);
     }
@@ -12538,6 +12665,9 @@ export default function App() {
                        onApply={() => void runGenerativeApply()}
                        canApply={!!generativeApply && !!generativePreview}
                        generativeApplying={generativeApplying}
+                       appliedRemovals={sharedRecipe?.removals}
+                       undoDisabled={denoiseRunning || aiBusy}
+                       onUndoRemoval={(id) => void undoEnhancement({ kind: "undoRemoval", id })}
                        onActiveLayer={(k) => { setActiveLayer(k); if (selectedLayer !== null && selectedLayer !== k) setSpotSel(null); }}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
@@ -12853,10 +12983,10 @@ export default function App() {
                              </div>
                          : (
                            <div className="denoise-tools">
-                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning}
+                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
                                      title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid }); }}>{t("app.denoise.action")}</button>
-                             <span className="note-plain">{t("app.denoise.sidecarHint")}</span>
+                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }}>{t("app.denoise.action")}</button>
+                             <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
                            </div>
                          )
                        ) : undefined}
@@ -13213,7 +13343,11 @@ export default function App() {
                                 onRun={(projection, crop) => runPanoMerge(panoMerging, projection, crop)}
                                 onClose={() => setPanoMerging(null)} />}
     {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid}
-      center={viewCenter()}
+      center={viewCenter()} shared={denoising.recipe}
+      onUndo={() => {
+        setDenoising(null);
+        void undoEnhancement({ kind: "denoiseOff" });
+      }}
       prepare={async () => {
         if (session.current?.imgid === denoising.imgid) await session.current.saveForPreview();
         await denoiseModel();

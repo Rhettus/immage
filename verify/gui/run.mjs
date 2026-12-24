@@ -52,7 +52,8 @@ const selectedCases = resolveCases(selected);
 const generativeRemove = selectedCases.includes('generative-remove');
 const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
-const generativeOrt = generativeCase
+const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
+const generativeOrt = generativeCase || sharedEnhanceRawCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -547,6 +548,26 @@ try {
     copiedFixture = join(fixtures, 'denoise-skip.jpg');
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
     report.batchDenoiseFixture = { extension: ext, model };
+  }
+  if (selectedCases.includes('shared-enhance-raw')) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
+      throw new Blocked('shared-enhance-raw needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
+    for (const [model, files] of Object.entries(models)) {
+      const source = join(root, 'build/ai-models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+          { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`shared-enhance-raw needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`shared-enhance-raw needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    report.sharedEnhanceRaw = { extension: ext, models: Object.keys(models), onnxRuntime: generativeOrt };
   }
   if (selectedCases.includes('pixel-mask-darktable')) {
     // a copy of the launch photo carries an XMP and .dtdata whose mask holds an object darktable made (no Immage

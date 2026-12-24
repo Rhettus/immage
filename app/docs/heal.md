@@ -60,12 +60,13 @@ Immage never downloads it automatically.
 
 ### Remove one or more objects with AI
 
-1. Open **Heal** and choose **AI object**.
+1. Open the enhanced DNG if the photo already has one. Open **Heal** and
+   choose **AI object**.
 2. Click each object or drag a box around it. Immage adds each outline to the
    selection count.
 3. Choose **Remove selected object(s)** to preview the fill.
-4. Click **Apply removal** to save a full-resolution result to a new DNG or
-   JPEG, **Hide preview** to keep adding objects, or **Cancel AI object** to
+4. Click **Apply removal** to save the full-resolution result, **Hide preview**
+   to keep adding objects, or **Cancel AI object** to
    clear the selection.
 
 ### Remove a brushed area
@@ -81,21 +82,34 @@ The model works in a limited color range. Saturated out-of-gamut colors and
 very bright specular highlights can be clamped, shifting hue or brightness in
 the filled area. This color clamp is confined to the masked fill.
 
-### Apply the removal to a new file
+### Find the saved removal
 
-1. Select one or more AI objects and choose **Remove selected objects**, or
-   select painted spots and choose **Remove selected spots**.
-2. Choose **Apply removal** and wait for the job to finish.
-3. Find the new file beside the original. A RAW photo produces
-   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. Multiple AI
-   objects are applied together in this one file, not in separate files. A name
-   suffix is added when that file already exists.
-4. Immage opens the new file so you can continue editing. Its pixels contain
-   the removal, and the original's complete edits, masks and metadata are
-   copied so they remain editable. The original file is never modified.
-5. In the Library, the new file joins the original's [stack](library.md#rawjpeg-pairs)
-   when stacking is on. A new DNG goes on top. Expand the stack to reach the
-   original.
+For a Bayer RAW, **Apply removal** creates or updates
+`<name>-enhanced.dng` beside the original. It is the same file that
+[AI Denoise](adjustments.md#ai-denoise) uses. The first enhancement copies
+the RAW’s edits, masks and metadata. Later enhancements keep the DNG’s
+own edits, masks and rating. Virtual copies of the DNG share its pixels,
+so a removal is visible in every copy.
+
+For a JPEG, **Apply removal** saves a new `<name>-removed.jpg`.
+Multiple selected objects are saved as one removal. If an unrelated file
+already has the output name, Immage adds a number to the name. Older
+`_raw-denoise.dng` and `-removed.dng` files stay as they are. Enhancing
+one starts a shared DNG based on that file.
+
+With stacking on, the enhanced DNG appears on top of the original’s
+[stack](library.md#rawjpeg-pairs). Expand the stack to reach the original.
+
+### Undo a saved removal
+
+1. Open the enhanced DNG and choose **Heal**.
+2. Find the removal under **Applied removals**. Hover over its row or focus
+   its undo button to see the mask.
+3. Click the row’s **Undo removal** button to restore the area. Keep the
+   original beside the DNG so Immage can restore its pixels. Overlapping
+   removals may be reapplied.
+4. If this is the last enhancement, Immage offers to move the DNG and its
+   edits to the Trash. Cancel to keep the DNG as it is.
 
 RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
@@ -106,9 +120,8 @@ embedded color profile and EXIF orientation.
 
 If copying the edits or masks fails after the new file is created, the error
 names that file and the failed step. Immage keeps the file for recovery and
-does not claim that Apply succeeded. If the photo is edited while Apply runs,
-Immage labels the new file as made from the earlier edit and does not open it
-over the newer photo.
+does not report a successful Apply. If you keep editing while a removal
+runs, use **Open** in the activity result to see the saved removal.
 
 ## Heal, clone, fill or blur
 

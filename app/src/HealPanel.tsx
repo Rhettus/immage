@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
+import type { EnhanceRemoval } from "./bindings";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
 import { FillSection } from "./FillSection";
@@ -29,7 +30,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
                             onGenerativeRemove, onGenerativeObjects, generativeBusy, generativePreview, modelInstalled,
                             aiObjectArmed, aiObjectCount, aiBusy,
-                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying }: {
+                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying, appliedRemovals, undoDisabled, onUndoRemoval }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -52,6 +53,9 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onOpenModelPreferences: () => void;
   onApply: () => void;                      // bakes the shown preview into a new derivative
   canApply: boolean;                        // a valid preview's retained mask is still current
+  appliedRemovals?: EnhanceRemoval[];
+  undoDisabled: boolean;
+  onUndoRemoval: (id: string) => void;
   generativeApplying: boolean;              // the Apply job is on the engine's export thread
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
@@ -70,6 +74,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onShow: (v: ShowSpots) => void;
   onVisualize: (v: number | null) => void;
 }) {
+  const [peekRemoval, setPeekRemoval] = useState<string | null>(null);
   const selected = selection.at(-1);
   const sel = selected === undefined ? undefined : spots[selected];
   // with a spot selected, the controls are its own, as in Lightroom; a
@@ -302,6 +307,29 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             </button>
           )}
         </div>
+        {!!appliedRemovals?.length && (
+          <>
+            <div className="heal-sub">{t("app.enhance.removals")}</div>
+            <div className="heal-layers">
+              {appliedRemovals.map((removal, index) => {
+                const number = formatNumber(index + 1);
+                return (
+                  <div key={removal.id} onMouseEnter={() => setPeekRemoval(removal.id)}
+                       onMouseLeave={() => setPeekRemoval(null)}
+                       onFocus={() => setPeekRemoval(removal.id)} onBlur={() => setPeekRemoval(null)}>
+                    <div className="heal-layer" tabIndex={0}>
+                      <span className="heal-layer-kind">{t("app.enhance.removal", { number })}</span>
+                      <RemoveButton label={t("app.enhance.undoRemoval", { number })}
+                                    disabled={disabled || undoDisabled} onClick={() => onUndoRemoval(removal.id)} />
+                    </div>
+                    {peekRemoval === removal.id && <img className="heal-removal-mask"
+                      src={`data:image/png;base64,${removal.mask}`} alt={t("app.enhance.removalMask", { number })} />}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
         {generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.applying")}</p>}
         {generativeBusy && !generativeApplying && <p className="note-plain" role="status">{t("fields.heal.generative.busy")}</p>}
         {generativePreview && <p className="note-plain" role="status">{t("fields.heal.generative.preview")}</p>}
