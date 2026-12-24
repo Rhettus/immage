@@ -57,6 +57,9 @@ automatically.
 
 ### Remove something with AI
 
+![The removal brush in the Heal panel, with a painted area tinted on the grille and Remove ready](images/heal-remove.png)
+<!-- screenshot: Heal mode, Generative remove Brush on, one stroke painted -->
+
 1. Open the enhanced DNG if the photo already has one. Open **Heal**.
 2. Under **Generative remove**, choose how to select what to remove:
    - **Brush:** paint over it. Set the brush with **Size** and **Feather**.

@@ -146,7 +146,7 @@ Show photos taken within a range of focal lengths.
 
 Located in right-hand **Library** panel in Grid view.
 
-![The Find column in the grid, with a rating and a file type filter on](images/library-find.png)
+![The Find card in the grid, with two filters on and the ISO range open under Exposure](images/library-find.png)
 
 ### Saved filters
 
@@ -246,7 +246,7 @@ Or drag and drop files/folders onto Immage.
 
 Review blur and look-alikes in current folder. Proposes keepers and rejects for review.
 
-![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
+![Auto Cull's result on a burst of a bird, with the review bar over the grid, one photo marked Best and the others marked Keep or Reject](images/auto-cull.png)
 <!-- screenshot: Auto Cull run on a burst, the review bar over the grid with Start review, and the grid in Folder order with keep and reject badges -->
 
 #### Resume an unfinished cull
@@ -265,6 +265,9 @@ A cull on a drive that is not connected waits until you connect the drive. A cul
 #### Review the sets
 
 Check each set of look-alikes and confirm which photos to keep. Your photos do not change until you select **Apply**.
+
+![Two sets under To review, with Reviewed and No look-alikes below, and the cull listed under Unfinished culls in the Culling card](images/auto-cull-sets.png)
+<!-- screenshot: Auto Cull arranged By set, two sets to review, Culling card open with Unfinished culls -->
 
 1. In the review bar, open **More** and select **By set**. The grid starts at the first set in **To review**.
 2. Select a set card to open its photos. Change a photo to keep or reject if you need to.

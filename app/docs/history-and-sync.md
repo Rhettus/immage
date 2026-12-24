@@ -75,7 +75,7 @@ A photo with virtual copies keeps its sidecar and metadata. The option is off
 each time the confirmation opens. If you chose not to show the confirmation,
 Immage resets the edit only.
 
-![The History card: four slider moves above the steps the photo opened with](images/history.png)
+![The History card: one snapshot at the top, then the slider moves and the steps the photo opened with](images/history.png)
 <!-- screenshot: Library panel, History card open, several steps above the opening stack -->
 
 ## Compare snapshots of an edit

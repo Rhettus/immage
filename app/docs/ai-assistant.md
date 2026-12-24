@@ -6,9 +6,11 @@ sliders. By default no Immage window opens. You can also
 [let the assistant edit the photo open in Immage](#let-the-assistant-edit-the-open-photo),
 and watch it work.
 
-You need an assistant that supports MCP servers, such as Claude Code or Claude
-Desktop. The assistant works on one photo at a time, with the same adjustments
-you see in **Adjustments** and **Advanced mode**.
+You need an assistant that can start a local MCP server, such as Claude Code,
+Claude Desktop, Codex CLI, Gemini CLI or Mistral Vibe. An assistant that runs
+only on a website cannot connect to Immage. The assistant works on one photo at
+a time, with the same adjustments you see in **Adjustments** and **Advanced
+mode**.
 
 ## Connect your assistant to Immage
 
@@ -49,8 +51,34 @@ you see in **Adjustments** and **Advanced mode**.
      }
      ```
 
+   - For Codex CLI, Gemini CLI, Mistral Vibe or another assistant, see
+     [Connect another assistant](#connect-another-assistant).
+
 3. Restart the assistant. Ask it to list the Immage tools. You should see tools
    such as **open_photo**, **set_adjustments** and **export**.
+
+### Connect another assistant
+
+Replace `COMMAND` with the command that starts Immage on your system.
+
+- **Codex CLI:** Run this command in a terminal:
+
+  ```sh
+  codex mcp add immage -- COMMAND mcp
+  ```
+
+- **Mistral Vibe:** Run this command in a terminal:
+
+  ```sh
+  vibe mcp add immage --transport stdio --command COMMAND --arg mcp
+  ```
+
+- **Gemini CLI:** Open `.gemini/settings.json` in your home folder. Add Immage
+  to `mcpServers`, as in the Claude Desktop example above.
+- **Other assistants:** Add a local MCP server, also called a stdio server.
+  Use `COMMAND` as the command and `mcp` as its argument.
+
+To check its own edits, the assistant must be able to look at images.
 
 ## Edit a photo
 
@@ -203,7 +231,8 @@ the edit, so that Immage shows it the next time you open the photo, allow
 saving when you connect the assistant:
 
 1. Add `--allow-save` after `mcp` in the command, such as
-   `claude mcp add immage -- COMMAND mcp --allow-save`.
+   `claude mcp add immage -- COMMAND mcp --allow-save`. In another assistant,
+   add `--allow-save` as a second argument after `mcp`.
 2. Quit Immage before you ask the assistant to save.
 3. Ask the assistant to save the edits.
 

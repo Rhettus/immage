@@ -11,13 +11,13 @@ Improvements
   **Face** in the Masks panel. Choose the parts, then every face or the ones
   you click in the photo.
   Download the model once in **Preferences › General › AI models**.
-- **AI assistant:** Let an assistant such as Claude Desktop or Claude Code
-  edit the photo you have open. Watch each change appear, undo it in History,
-  or stop the assistant from the toolbar. Turn it on in
-  **Preferences › General**. An assistant can also edit and export photos in
-  the background, without the Immage window. It can add masks, including AI
-  selections with models you have downloaded, adjust them, and look at a mask
-  drawn over the photo. See the
+- **AI assistant:** Let an assistant that supports local MCP servers, such as
+  Claude Code, Codex CLI or Gemini CLI, edit the photo you have open. Watch each
+  change appear, undo it in History, or stop the assistant from the toolbar.
+  Turn it on in **Preferences › General**. An assistant can also edit and export
+  photos in the background, without the Immage window. It can add masks,
+  including AI selections with models you have downloaded, adjust them, and look
+  at a mask drawn over the photo. See the
   [AI assistant guide](https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md).
 - **HDR export:** Save AVIF, HEIF, JPEG XL and PNG files with brighter
   highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export
