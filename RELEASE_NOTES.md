@@ -71,6 +71,8 @@ Bug fixes
   and flag, even when a filter or stack hides it from the filmstrip.
 - **Culling:** **Keep**, **Reject** and **Make best** stay in place in the
   full-size view while a photo loads.
+- **Auto Cull:** When a cull finishes, the grid arranged **By set** starts at
+  the first set instead of partway down.
 - **Export:** The controls of a caption in **Frame & Captions** fit inside their
   card, and longer labels are no longer cut off.
 - **Export:** OpenEXR export now works when camera details, serial numbers,

@@ -177,7 +177,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // the plain grid's first row in view, kept while By set or a review chip alters the grid
   // (which measures over gridView), so closing the review returns to it
   const flatView = useRef<{ key: string; photo: number | string; offset: number; top: number } | null>(null);
-  const wasArranged = useRef(!!arranged);
+  const setsMode = !arranged ? "" : arranged.compact ? "sets" : "filling";
+  const wasArranged = useRef(setsMode);
   const wasInReviewView = useRef(inReviewView);
   const leavingSets = useRef(false);
   const rememberView = (root: HTMLElement) => {
@@ -249,9 +250,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (wasInReviewView.current && !inReviewView) leavingSets.current = true;
     if (inReviewView) leavingSets.current = false;
     wasInReviewView.current = inReviewView;
-    // By set starts at the top, with the first set, not at the photo that was open in the plain grid
-    const enteringSets = !wasArranged.current && !!arranged;
-    wasArranged.current = !!arranged;
+    // By set starts at the top, with the first set to review: not at the photo that was open in the plain grid, nor where the
+    // grid had followed a run still measuring
+    const enteringSets = setsMode !== "" && wasArranged.current !== setsMode && (setsMode === "sets" || !wasArranged.current);
+    wasArranged.current = setsMode;
     restoredGrid.current = false;
     if (!grid) {
       restoreGrid.current = null;
