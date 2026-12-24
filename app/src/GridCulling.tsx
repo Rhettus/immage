@@ -383,13 +383,13 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
     aria-label={t("cull.lightbox.checkedBack")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.checkedBackHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={checkBlur}>
-    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
     {t("cull.lightbox.checkedBack")}
   </button> : reviewing && reviewGroup !== null && <button type="button" className="culling-set-button"
     aria-label={t("cull.lightbox.reviewedNext")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.reviewedHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={() => void reviewedNext()}>
-    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
     {t("cull.review.reviewed")} <ArrowRight className="culling-set-arrow" size={15} aria-hidden="true" />
   </button>;
   const decideCull = (d: CullDecision, status: "keep" | "reject") =>
@@ -986,8 +986,8 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
           <div className="culling-bar-end">
             {/* what comes and goes stands before the buttons, which keep their place at the end */}
             <span className="culling-status" role="status">{lbNote || (busy ? t("library.culling.loading") : "")}</span>
-            {nextSet}
             {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
+            {nextSet}
           </div>
         </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}
