@@ -168,7 +168,9 @@ The README documents the full commands and offline recovery/reference tools.
 user guide on a copied photo. It presses I to hide the photo info and skips
 any shot whose visible text includes a home, temporary or drive path. Each
 shot records the photo canvas bounds, so a before/after pair can be cropped
-to the photo. `SITE_SHOTS=masks,heal` retakes only those steps. The window
+to the photo. `SITE_SHOTS=masks,heal` retakes only those steps. `SITE_BURST`
+names a folder of raws for `auto-cull` and `auto-cull-sets`; run the second on
+its own, as it adds the bundled sample to the folder. The window
 is floated and sized from outside the runner. Like every visible case, it
 runs only with approval.
 

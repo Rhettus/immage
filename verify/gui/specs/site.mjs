@@ -14,6 +14,7 @@ import { resetAll, panel, textButton, openMaskGroup, choose } from '../support/s
 import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { revealCulling } from './culling-panel.mjs';
+import { arrange } from './auto-cull.mjs';
 import { hideInfo as hideInfoKeys, pathFree } from '../support/privacy.mjs';
 
 const canvasBounds = () => {
@@ -154,7 +155,17 @@ export async function siteShots(t) {
         else await t.driver.keys(k);
         await pause(250);
       }
-      if (i < marks.length - 1) { await t.driver.keys('\uE014'); await settledPhoto(t); } // right arrow
+      // by its thumbnail: after B&W the arrow keys belong to that control
+      if (i < marks.length - 1) {
+        const next = await t.driver.observe(() => {
+          const all = [...document.querySelectorAll('.filmstrip .thumb[data-imgid]')];
+          return all[all.findIndex(e => e.classList.contains('active')) + 1]?.dataset.imgid;
+        });
+        const a = await reveal(t, `.filmstrip .thumb[data-imgid="${next}"]`);
+        await t.driver.point(a.x, a.y);
+        await until(() => t.driver.observe(id => document.querySelector('.filmstrip .thumb.active[data-imgid]')?.dataset.imgid === id, next), 'the next photo');
+        await settledPhoto(t);
+      }
     }
     await t.driver.keys('g');
     await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
@@ -194,6 +205,9 @@ export async function siteShots(t) {
       await category(t, 'File type');
       await click(t, `${pop} .fr-editor .filter-ticks button`);
       await until(async () => await t.driver.observe(() => document.querySelectorAll('.find-pop .fr-row.on').length) >= 2, 'file type row on');
+      // then the ISO range, left open at its full range
+      await category(t, 'Exposure');
+      await until(() => present(`${pop} .fr-editor .range-thumb[data-side="max"]`), 'the ISO slider');
       const kept = await photos();
       if (kept < 3 || kept >= all) throw Error(`filters left ${kept} of ${all} photos`);
       await shot(t, 'find', pop);
@@ -203,7 +217,9 @@ export async function siteShots(t) {
   // Auto Cull on the burst the runner copies in (SITE_BURST): select the
   // burst, run, and shoot the review by set. The plan is reset and the
   // photo that was open is opened again for the steps that follow.
-  await attempt(t, 'auto-cull', async () => {
+  // `auto-cull-sets` culls the whole folder instead and shoots it By set.
+  for (const name of ['auto-cull', 'auto-cull-sets']) await attempt(t, name, async () => {
+    const bySet = name === 'auto-cull-sets';
     const grid = '.filmstrip.grid', present = s => t.driver.observe(q => !!document.querySelector(q), s);
     const tiles = () => t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')]
       .map(el => ({ id: el.dataset.imgid, name: el.title.split(',')[0], active: el.classList.contains('active') })));
@@ -234,8 +250,10 @@ export async function siteShots(t) {
     };
     try {
       const a = await tileAt(burst[0].id); await t.driver.point(a.x, a.y);
-      const b = await tileAt(burst.at(-1).id); await t.driver.modifiedPoint('\uE008', b.x, b.y);
-      await until(async () => await t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb.selected').length) === burst.length,
+      if (!bySet) {
+        const b = await tileAt(burst.at(-1).id); await t.driver.modifiedPoint('\uE008', b.x, b.y);
+      }
+      if (!bySet) await until(async () => await t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb.selected').length) === burst.length,
         'the burst is selected');
       await revealCulling(t);
       if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
@@ -250,6 +268,13 @@ export async function siteShots(t) {
       // the set's rejects are folded into one tile: unfold them so every frame shows its verdict
       if (await present('.cg-tile[aria-expanded="false"]')) { await click(t, '.cg-tile[aria-expanded="false"]'); }
       if (await present('.cull-finish-x')) await click(t, '.cull-finish-x');
+      if (bySet) {
+        await arrange(t, 'set');
+        await until(() => present('.cg-card[data-set-menu]'), 'the set cards');
+        // the Culling card again, with this cull under Unfinished culls
+        if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
+          await click(t, '.culling-card .panel-title-label');
+      }
       // selecting the burst can leave the grid scrolled part of a row: wheel it back to its top
       for (let i = 0; ; i++) {
         const g = await t.driver.observe(s => {
@@ -263,7 +288,7 @@ export async function siteShots(t) {
       }
       await t.driver.move(4, 4);
       await pause(3000); // thumbnails and the set bands
-      await shot(t, 'auto-cull');
+      await shot(t, name);
     } finally { await restore(); }
   });
 
@@ -282,6 +307,11 @@ export async function siteShots(t) {
   await attempt(t, 'history', async () => {
     if (!await t.driver.observe(() => document.querySelectorAll('.history-list li').length > 2)) await edit(t);
     await card(t, '.panel.history');
+    // one snapshot, so the card shows its list
+    if (!await t.driver.observe(() => !!document.querySelector('.panel.history .snapshot-list li[data-snapshot]'))) {
+      await click(t, '.panel.history .panel-action[aria-label="Take snapshot"]');
+      await until(() => t.driver.observe(() => !!document.querySelector('.panel.history .snapshot-list li[data-snapshot]')), 'a snapshot');
+    }
     await shot(t, 'history', '.panel.history');
   });
 
@@ -386,6 +416,24 @@ export async function siteShots(t) {
     await t.driver.point(canvas.bounds.x + canvas.bounds.width * .62, canvas.bounds.y + canvas.bounds.height * .7);
     await until(() => t.driver.observe(() => !!document.querySelector('.spot-sel')), 'spot created');
     await shot(t, 'heal');
+  });
+
+  // The removal brush: a stroke of tint over the thing to remove, not run.
+  // The runner stages the LaMa model for this step.
+  await attempt(t, 'heal-remove', async () => {
+    const section = '.heal-generative', layer = '[data-removal-shapes] svg.mask-svg.drawing';
+    if (!await t.driver.observe(s => !!document.querySelector(s), section)) await tool(t, 'heal');
+    await until(() => t.driver.observe(s => document.querySelector(s)?.dataset.modelInstalled === 'true', section), 'the removal model is installed');
+    await textButton(t, section, 'Brush');
+    const { bounds: b } = await reveal(t, layer);
+    const at = (x, y) => ({ x: b.x + b.width * x, y: b.y + b.height * y });
+    await t.driver.drag(at(.55, .8), at(.72, .8));
+    await until(() => t.driver.observe(s => [...document.querySelectorAll(`${s} button`)]
+      .some(x => x.textContent.trim() === 'Clear selection' && !x.disabled), section), 'an area is painted');
+    await panelsTop(t);
+    await shot(t, 'heal-remove');
+    await textButton(t, section, 'Clear selection');
+    await textButton(t, section, 'Brush');
   });
 
   // 4. Crop with its guides.

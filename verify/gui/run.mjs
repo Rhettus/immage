@@ -1093,7 +1093,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // the guide's Library grid shot needs a folder of photos: copies of the fixture
   const siteSteps = process.env.SITE_SHOTS?.split(',').map(s => s.trim());
-  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.includes('library-grid'))) {
+  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.some(s => ['library-grid', 'auto-cull-sets'].includes(s)))) {
     const stem = basename(copiedFixture).replace(/\.[^.]+$/, ''), ext = basename(copiedFixture).slice(stem.length);
     const m = stem.match(/^(.*?)(\d+)$/);
     report.gridFixtures = [];
@@ -1104,11 +1104,20 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // the Auto Cull shot culls a burst: SITE_BURST is a folder whose raws are
   // copied in beside the fixture (sidecars are left behind)
-  if (selectedCases.includes('site-shots') && process.env.SITE_BURST && (!siteSteps || siteSteps.includes('auto-cull'))) {
+  if (selectedCases.includes('site-shots') && process.env.SITE_BURST && (!siteSteps || siteSteps.some(s => s.startsWith('auto-cull')))) {
     report.burstFixtures = [];
     for (const name of (await readdir(process.env.SITE_BURST)).filter(n => !/\.xmp$/i.test(n)).sort()) {
       await copyFile(join(process.env.SITE_BURST, name), join(fixtures, name)); report.burstFixtures.push(name);
     }
+  }
+  // By set: the bundled sample is the photo with no look-alikes
+  if (selectedCases.includes('site-shots') && siteSteps?.includes('auto-cull-sets'))
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, 'stairs-to-mountain.jpg'));
+  // the removal brush's shot needs its models in the isolated profile
+  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.some(s => ['heal', 'heal-remove'].includes(s)))) {
+    const { cp } = await import('node:fs/promises');
+    for (const model of ['lama', 'mask-object-sam21-small'])
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
   }
   // the demo's merge segment needs several photos in the folder: DEMO_PHOTOS
   // lists copies to add (comma separated paths), never opened in place
