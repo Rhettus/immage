@@ -492,6 +492,24 @@ int files_remove_sweep(const char *dir);
 // `temp` is gone; on failure `temp` is left for the caller to remove and no
 // incomplete `target` is left behind. FALSE with a message in `err`
 gboolean files_publish_no_replace(const char *temp, const char *target, char **err);
+// what a file was when an update to it began: files_publish_replace() replaces
+// it only while all three still match. `inode` is the file index on Windows,
+// `mtime_ns` counts from the Unix epoch on every system
+typedef struct files_stamp_t
+{
+  gint64 size;
+  gint64 mtime_ns;
+  guint64 inode;
+} files_stamp_t;
+// FALSE with a message in `err` unless `path` is a regular file, a link not
+// followed
+gboolean files_stamp(const char *path, files_stamp_t *stamp, char **err);
+// publish `temp` over `target` by one atomic rename, after flushing `temp` and
+// only while `target` still matches `stamp`; the folder is flushed after. no
+// copy fallback: a copy can stop halfway. Windows retries a sharing violation
+// briefly. on FALSE, with a message in `err`, both files are left as they were
+gboolean files_publish_replace(const char *temp, const char *target, const files_stamp_t *stamp,
+                               char **err);
 gboolean masks_working_checker(_working_t *w, dt_iop_module_t *module, gboolean output, char **err);
 gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err);
 

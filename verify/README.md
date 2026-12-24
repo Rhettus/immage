@@ -76,6 +76,14 @@ python3 -I verify/lama-apply-raw-geometry.py --raw /path/to/photo.ORF
 python3 -I verify/lama-apply-dtdata.py --jpeg-only --jpeg /path/to/photo.jpg
 ```
 
+The shared DNG's recipe and replacement (`enhance-recipe.py`) need no model
+or photo; `--dng` repeats the export checks on a copy of a camera's DNG:
+
+```bash
+cmake --build build --target darktable-engine immage-recipe-check
+python3 -I verify/enhance-recipe.py --dng /path/to/photo.dng
+```
+
 `lama-apply-engine.py` compares four native CFA channels, EXIF orientation,
 JPEG ICC bytes, hold-time history and external darktable renders. Its
 `--unsupported-only` mode checks clear format refusals. A masked run takes a

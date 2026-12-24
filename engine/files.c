@@ -1111,3 +1111,168 @@ gboolean files_publish_no_replace(const char *temp, const char *target, char **e
   }
   return FALSE; // unreachable
 }
+
+// --- replacing a shared DNG (engine.h, files_publish_replace) ---
+
+gboolean files_stamp(const char *path, files_stamp_t *stamp, char **err)
+{
+#if defined(_WIN32)
+  gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+  const HANDLE file = wide
+    ? CreateFileW((const wchar_t *)wide, FILE_READ_ATTRIBUTES,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                  FILE_FLAG_OPEN_REPARSE_POINT, NULL)
+    : INVALID_HANDLE_VALUE;
+  g_free(wide);
+  BY_HANDLE_FILE_INFORMATION info;
+  const BOOL ok = file != INVALID_HANDLE_VALUE && GetFileInformationByHandle(file, &info);
+  const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+  // links only: cloud drives mark their ordinary files as reparse points too
+  FILE_ATTRIBUTE_TAG_INFO tag = { 0 };
+  const gboolean link = ok && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+    && GetFileInformationByHandleEx(file, FileAttributeTagInfo, &tag, sizeof(tag))
+    && (tag.ReparseTag == IO_REPARSE_TAG_SYMLINK || tag.ReparseTag == IO_REPARSE_TAG_MOUNT_POINT);
+  if(file != INVALID_HANDLE_VALUE) CloseHandle(file);
+  if(!ok)
+  {
+    *err = g_strdup_printf("cannot read %s: Windows error %lu", path, (unsigned long)error);
+    return FALSE;
+  }
+  if(link || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+  {
+    *err = g_strdup_printf("%s is not a regular file", path);
+    return FALSE;
+  }
+  // FILETIME counts 100 ns from 1601
+  const gint64 ticks = (gint64)info.ftLastWriteTime.dwHighDateTime << 32 | info.ftLastWriteTime.dwLowDateTime;
+  stamp->size = (gint64)info.nFileSizeHigh << 32 | info.nFileSizeLow;
+  stamp->mtime_ns = (ticks - G_GINT64_CONSTANT(116444736000000000)) * 100;
+  stamp->inode = (guint64)info.nFileIndexHigh << 32 | info.nFileIndexLow;
+#else
+  struct stat st;
+  if(lstat(path, &st))
+  {
+    *err = g_strdup_printf("cannot read %s: %s", path, g_strerror(errno));
+    return FALSE;
+  }
+  if(!S_ISREG(st.st_mode))
+  {
+    *err = g_strdup_printf("%s is not a regular file", path);
+    return FALSE;
+  }
+#if defined(__APPLE__)
+  const struct timespec when = st.st_mtimespec;
+#else
+  const struct timespec when = st.st_mtim;
+#endif
+  stamp->size = st.st_size;
+  stamp->mtime_ns = (gint64)when.tv_sec * G_GINT64_CONSTANT(1000000000) + when.tv_nsec;
+  stamp->inode = st.st_ino;
+#endif
+  return TRUE;
+}
+
+// unlike _sync_best_effort, a failed flush stops the replace: the old file
+// must not give way to one that never reached the disk, as when delayed
+// allocation finds it full. a drive that cannot flush at all is let through
+static gboolean _flush_file(const char *path, char **err)
+{
+#if defined(_WIN32)
+  gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+  const HANDLE file = wide
+    ? CreateFileW((const wchar_t *)wide, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL)
+    : INVALID_HANDLE_VALUE;
+  g_free(wide);
+  DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  if(file != INVALID_HANDLE_VALUE)
+  {
+    if(!FlushFileBuffers(file)) error = GetLastError();
+    CloseHandle(file);
+  }
+  if(error == ERROR_SUCCESS || error == ERROR_INVALID_FUNCTION || error == ERROR_NOT_SUPPORTED) return TRUE;
+  *err = g_strdup_printf("cannot flush %s: Windows error %lu", path, (unsigned long)error);
+  return FALSE;
+#else
+  const int fd = g_open(path, O_RDONLY, 0);
+  int error = fd < 0 ? errno : 0;
+  if(fd >= 0)
+  {
+    if(fsync(fd)) error = errno;
+    if(close(fd) && !error) error = errno;
+  }
+  if(!error || error == EINVAL || error == ENOSYS || error == ENOTSUP || error == EOPNOTSUPP) return TRUE;
+  *err = g_strdup_printf("cannot flush %s: %s", path, g_strerror(error));
+  return FALSE;
+#endif
+}
+
+static gboolean _unchanged(const char *target, const files_stamp_t *stamp, char **err)
+{
+  files_stamp_t now;
+  char *why = NULL;
+  if(!files_stamp(target, &now, &why))
+  {
+    *err = g_strdup_printf("not replacing %s, it was moved or removed: %s", target, why);
+    g_free(why);
+    return FALSE;
+  }
+  if(now.size != stamp->size || now.mtime_ns != stamp->mtime_ns || now.inode != stamp->inode)
+  {
+    *err = g_strdup_printf("not replacing %s, it was changed", target);
+    return FALSE;
+  }
+  return TRUE;
+}
+
+gboolean files_publish_replace(const char *temp, const char *target, const files_stamp_t *stamp,
+                               char **err)
+{
+  if(!temp || !*temp || !target || !*target || !stamp)
+  {
+    *err = g_strdup("no temp, target or stamp given to publish");
+    return FALSE;
+  }
+  files_stamp_t fresh;
+  if(!files_stamp(temp, &fresh, err)) return FALSE;
+  // before the comparison: a large file takes long to flush
+  if(!_flush_file(temp, err)) return FALSE;
+#if defined(_WIN32)
+  gunichar2 *wfrom = g_utf8_to_utf16(temp, -1, NULL, NULL, NULL);
+  gunichar2 *wto = g_utf8_to_utf16(target, -1, NULL, NULL, NULL);
+  gboolean ok = FALSE;
+  // a scanner or indexer holds a new file open for a moment
+  for(int attempt = 0; wfrom && wto && _unchanged(target, stamp, err); attempt++)
+  {
+    ok = MoveFileExW((const wchar_t *)wfrom, (const wchar_t *)wto,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if(ok) break;
+    const DWORD error = GetLastError();
+    if(attempt >= 10 || (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED))
+    {
+      *err = g_strdup_printf("cannot replace %s: Windows error %lu", target, (unsigned long)error);
+      break;
+    }
+    g_usleep(100 * 1000);
+  }
+  if(!wfrom || !wto) *err = g_strdup_printf("cannot replace %s: the path is not UTF-8", target);
+  g_free(wfrom);
+  g_free(wto);
+  return ok;
+#else
+  if(!_unchanged(target, stamp, err)) return FALSE;
+  // rename() of two names of one file succeeds and does nothing
+  if(fresh.inode == stamp->inode)
+  {
+    *err = g_strdup_printf("cannot replace %s with itself", target);
+    return FALSE;
+  }
+  if(rename(temp, target))
+  {
+    *err = g_strdup_printf("cannot replace %s: %s", target, g_strerror(errno));
+    return FALSE;
+  }
+  _sync_folder_of(target);
+  return TRUE;
+#endif
+}

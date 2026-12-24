@@ -43,6 +43,7 @@
 #pragma GCC diagnostic pop
 
 #include "common/darktable.h"
+#include "recipe.h"
 #include "strip.h"
 
 // darktable's exiv2 calls hold this lock (exif.cc's Lock): exiv2 is not
@@ -158,9 +159,28 @@ static bool _keywords_xmp(const Exiv2::Xmpdatum &d)
   return (prefix == "dc" && d.tagName() == "subject") || (prefix == "lr" && d.tagName() == "hierarchicalSubject");
 }
 
+// a shared DNG's recipe (recipe.h), which darktable copies into an export's
+// EXIF when it is small enough. it leaves every export
+static bool _recipe(const Exiv2::Exifdatum &d)
+{
+  return d.tag() == RECIPE_TAG && !Exiv2::ExifTags::isMakerGroup(d.groupName());
+}
+
+// for a format exiv2 cannot read, whether its bytes hold a recipe. TRUE too
+// when the file cannot be read to tell
+static bool _holds_recipe(const char *path)
+{
+  g_autoptr(GMappedFile) file = g_mapped_file_new(path, FALSE, NULL);
+  if(!file) return true;
+  const char *bytes = g_mapped_file_get_contents(file);
+  const size_t size = g_mapped_file_get_length(file);
+  const char *end = bytes + size, *magic = RECIPE_MAGIC;
+  return std::search(bytes, end, magic, magic + sizeof(RECIPE_MAGIC)) != end;
+}
+
 static bool _exif_out(const Exiv2::Exifdatum &d, const strip_t what)
 {
-  return ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
+  return _recipe(d) || ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
          || ((what & STRIP_DESCRIPTION) && _description_exif(d.tagName()))
          || ((what & STRIP_KEYWORDS) && _keywords_exif(d.tagName()));
 }
@@ -239,7 +259,6 @@ static bool _jpeg_subject_distance(Exiv2::ExifData &exif, const double detected_
 char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override,
                      const double detected_distance)
 {
-  if(!what && !detected_lens) return NULL;
   try
   {
     _lock lock;
@@ -281,6 +300,8 @@ char *strip_metadata(const char *path, const strip_t what, const char *detected_
   }
   catch(const std::exception &e)
   {
+    // with nothing else asked for, a format exiv2 cannot read is left as is
+    if(!what && !detected_lens && !_holds_recipe(path)) return NULL;
     return g_strdup_printf("could not update metadata in '%s': %s", path, e.what());
   }
 }
@@ -371,7 +392,6 @@ static void _jxl_xmp(std::string &payload, const strip_t what, bool &changed, bo
 
 char *strip_jxl(const char *path, const strip_t what)
 {
-  if(!what) return NULL;
   try
   {
     gchar *raw = NULL;

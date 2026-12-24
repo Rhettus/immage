@@ -7,7 +7,7 @@ find_package(PkgConfig REQUIRED)
 find_package(JPEG REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
-add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c)
+add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c recipe.cc)
 
 # Keep the compatibility repair buildable before moving the darktable pin.
 file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/blend.h" IMMAGE_STYLE_BLEND_READER
@@ -120,6 +120,16 @@ target_link_libraries(immage-lama-baseline-check PRIVATE
 set_target_properties(immage-lama-baseline-check PROPERTIES
   LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+
+# reads and writes a DNG's recipe for verify/enhance-recipe.py
+add_executable(immage-recipe-check EXCLUDE_FROM_ALL
+  "${CMAKE_CURRENT_SOURCE_DIR}/../verify/enhance-recipe.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/recipe.cc")
+target_include_directories(immage-recipe-check PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}" ${JSON_GLIB_INCLUDE_DIRS})
+target_link_directories(immage-recipe-check PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
+target_link_libraries(immage-recipe-check PRIVATE lib_darktable ${JSON_GLIB_LIBRARIES} ${Exiv2_LIBRARIES})
+set_target_properties(immage-recipe-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 
 if(IMMAGE_STYLE_BLEND_READER)
   get_target_property(IMMAGE_LOOK_CHECK_SOURCES darktable-engine SOURCES)
