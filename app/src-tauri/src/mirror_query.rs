@@ -140,7 +140,7 @@ impl Where {
         for (operator, megapixels) in [(">=", f.min_megapixels), ("<=", f.max_megapixels)] {
             if megapixels > 0.0 {
                 self.and(
-                    format!("find_megapixels({WIDTH}, {HEIGHT}) {operator} ?"),
+                    format!("CAST(find_megapixels({WIDTH}, {HEIGHT}) * 10 + 0.5 AS INTEGER) / 10.0 {operator} ?"),
                     [Value::Real(megapixels)],
                 );
             }
@@ -157,6 +157,18 @@ impl Where {
                 self.none();
             } else {
                 self.and(format!("({})", clauses.join(" OR ")), params);
+            }
+        }
+    }
+    // search_filters::in_range over a column, rounded as displayed
+    fn range(&mut self, column: &str, shown: &str, min: f64, max: f64, slack: f64) {
+        if min == 0.0 && max == 0.0 {
+            return;
+        }
+        self.and(format!("{column} > 0"), []);
+        for (operator, bound) in [(">=", min * (1.0 - slack)), ("<=", max * (1.0 + slack))] {
+            if bound > 0.0 {
+                self.and(format!("{shown} {operator} ?"), [Value::Real(bound)]);
             }
         }
     }
@@ -348,14 +360,31 @@ pub(crate) fn compile(
     w.metadata_text(&f.text_field, &f.text_query);
     w.date_range(&f.taken_from, &f.taken_to);
     w.date_range(r.taken_from.as_deref().unwrap_or(""), r.taken_to.as_deref().unwrap_or(""));
+    if f.min_focal != 0.0 || f.max_focal != 0.0 {
+        let column = if f.focal35 { EQUIVALENT_FOCAL } else { "p.focal" };
+        w.range("p.focal", &format!("CAST({column} + 0.5 AS INTEGER)"), f.min_focal, f.max_focal, 0.0);
+    }
     w.one_of("p.f_iso", &f.iso, true);
     w.one_of("p.f_aperture", &f.aperture, true);
     w.one_of("p.f_focal", &f.focal, true);
     w.one_of("p.f_shutter", &f.shutter, true);
+    w.range("p.iso", "CAST(p.iso + 0.5 AS INTEGER)", f.min_iso, f.max_iso, 0.0);
+    w.range("p.aperture", "CAST(p.aperture * 10 + 0.5 AS INTEGER) / 10.0", f.min_aperture, f.max_aperture, 0.0);
+    w.range(
+        "p.shutter_s",
+        "CASE WHEN p.shutter_s >= 0.3 THEN CAST(p.shutter_s * 10 + 0.5 AS INTEGER) / 10.0
+            ELSE 1.0 / CAST(1.0 / p.shutter_s + 0.5 AS INTEGER) END",
+        f.min_shutter, f.max_shutter, 1e-6,
+    );
     Some(w)
 }
 
 const FROM: &str = "FROM photos p JOIN versions v ON v.photo_id = p.id";
+
+// search_filters::equivalent_focal over the photo's columns, the crop factor
+// worked out as `library_image` does
+const EQUIVALENT_FOCAL: &str = "CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12
+    THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END";
 
 // ---- reading ----
 
@@ -629,7 +658,23 @@ fn column(list: List) -> Option<(&'static str, &'static str)> {
         List::Aperture => ("p.f_aperture", "MIN(p.aperture)"),
         List::Focal => ("p.f_focal", "MIN(p.focal)"),
         List::Shutter => ("p.f_shutter", "MIN(p.shutter_s)"),
+        // EQUIVALENT_FOCAL, as the value list writes it
+        List::Focal35 => (
+            "CASE WHEN p.focal > 0 THEN CAST(CAST(CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12
+                THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END + 0.5 AS INTEGER) AS TEXT) || ' mm'
+                ELSE '' END",
+            "MIN(CASE WHEN p.focal35 / p.focal BETWEEN 0.5 AND 12 THEN p.focal * (p.focal35 / p.focal) ELSE p.focal END)",
+        ),
         List::Months => ("substr(v.day, 1, 7)", "0"),
+        // the size in tenths of a megapixel, written as search_filters.rs does
+        List::Megapixels => (
+            "CASE WHEN p.original_width > 0 AND p.original_height > 0 THEN
+                CASE WHEN CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) % 10 = 0
+                THEN CAST(CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) / 10 AS TEXT)
+                ELSE printf('%.1f', CAST(find_megapixels(p.original_width, p.original_height) * 10 + 0.5 AS INTEGER) / 10.0)
+                END ELSE '' END",
+            "MIN(find_megapixels(p.original_width, p.original_height))",
+        ),
         List::Keywords => return None,
     })
 }
@@ -855,6 +900,8 @@ pub(crate) mod tests {
                     "body_serial": rng.pick(SERIALS),
                     "iso": rng.pick(ISO), "aperture": rng.pick(APERTURE),
                     "focal_length": rng.pick(FOCAL), "shutter_speed_s": rng.pick(SHUTTER),
+                    // not drawn from `rng`, which would change every photo after it
+                    "focal_length_35mm": ([None, Some(0.0), Some(35.0), Some(36.0), Some(75.0), Some(300.0), Some(1000.0)][n % 7]),
                     "versions": versions,
                 })
             })
@@ -1010,6 +1057,9 @@ pub(crate) mod tests {
             add(GridFilter { aspect_ratios: vec![ratio.into()], ..Default::default() }, SearchArgs::default());
         }
         add(GridFilter { min_megapixels: 24.0, max_megapixels: 24.0, ..Default::default() }, SearchArgs::default());
+        for (min, max) in [(24.0, 0.0), (0.0, 24.0), (0.1, 2.1), (24.1, 0.0), (0.2, 0.2)] {
+            add(GridFilter { min_megapixels: min, max_megapixels: max, ..Default::default() }, SearchArgs::default());
+        }
         add(GridFilter { width: 6000, height: 4000, ..Default::default() }, SearchArgs::default());
         add(GridFilter { height: 4000, ..Default::default() }, SearchArgs::default());
         for (field, query) in [("any", " ÉCHELLE "), ("title", "ΚόσΜΟΣ"), ("description", "%"),
@@ -1025,6 +1075,22 @@ pub(crate) mod tests {
             add(GridFilter { focal: vec![fo.into()], ..Default::default() }, SearchArgs::default());
             add(GridFilter { shutter: vec![sh.into()], ..Default::default() }, SearchArgs::default());
         }
+        let fast = 1.0 / 250.0;
+        for (min, max) in [(100.0, 0.0), (0.0, 100.0), (101.0, 101.0), (400.0, 3200.0), (6400.0, 0.0)] {
+            add(GridFilter { min_iso: min, max_iso: max, ..Default::default() }, SearchArgs::default());
+        }
+        for (min, max) in [(2.3, 2.3), (2.6, 2.6), (2.8, 0.0), (0.0, 2.5), (5.6, 11.0)] {
+            add(GridFilter { min_aperture: min, max_aperture: max, ..Default::default() }, SearchArgs::default());
+        }
+        for (min, max) in [(fast, fast), (0.3, 0.3), (0.0, fast), (0.5, 0.0), (1.0 / 8000.0, 1.0 / 80.0), (2.5, 2.6), (1.0 / 3.0, 1.0 / 3.0)] {
+            add(GridFilter { min_shutter: min, max_shutter: max, ..Default::default() }, SearchArgs::default());
+        }
+        for focal35 in [false, true] {
+            for (min, max) in [(35.0, 35.0), (36.0, 0.0), (0.0, 50.0), (50.0, 75.0), (300.0, 0.0)] {
+                add(GridFilter { min_focal: min, max_focal: max, focal35, ..Default::default() }, SearchArgs::default());
+            }
+        }
+        add(GridFilter { focal35: true, ..Default::default() }, SearchArgs::default());
         add(GridFilter::default(), SearchArgs { raw_only: true, ..Default::default() });
         add(GridFilter::default(), SearchArgs { min_rating: Some(4), ..Default::default() });
         add(GridFilter { min_rating: 2, ..Default::default() }, SearchArgs { min_rating: Some(4), ..Default::default() });
@@ -1060,6 +1126,13 @@ pub(crate) mod tests {
             if some(&mut rng, 15) { g.aperture = vec![sf::aperture_key(n(&any.exif.aperture))]; }
             if some(&mut rng, 15) { g.focal = vec![sf::focal_key(n(&any.exif.focal_length))]; }
             if some(&mut rng, 15) { g.shutter = vec![sf::shutter_key(n(&any.exif.exposure)), "1/250".into()]; }
+            if some(&mut rng, 10) { g.min_iso = n(&any.exif.iso).round(); }
+            if some(&mut rng, 10) { g.max_aperture = sf::tenths(n(&any.exif.aperture)); }
+            if some(&mut rng, 10) && n(&any.exif.exposure) > 0.0 { g.max_shutter = sf::shutter_shown(n(&any.exif.exposure)); }
+            if some(&mut rng, 10) {
+                g.focal35 = rng.chance(50);
+                g.min_focal = n(&any.exif.focal_length).round();
+            }
             if some(&mut rng, 10) { r.raw_only = true; }
             if some(&mut rng, 10) { r.min_rating = Some(rng.below(6) as u8); }
             if some(&mut rng, 5) { r.taken_to = Some("2024-06-01".into()); }
@@ -1203,7 +1276,7 @@ pub(crate) mod tests {
     fn facet_counts_match_passes_with_narrowing() {
         use crate::find_facets::List::*;
         let f = fixture(photos(300, 0xfacade));
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         let cases = vectors(&f);
         let mut checked = 0;
         for (n, (filter, remote)) in cases.iter().enumerate().step_by(7) {
@@ -1443,7 +1516,7 @@ pub(crate) mod tests {
         let ops = random_ops(&model, 31, 40);
         f.source.overrides = overrides_of(&ops);
         let reference = reference_images(&model, &ops);
-        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let lists = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         let mut checked = 0;
         for (n, (filter, remote)) in vectors(&f).iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
@@ -1493,7 +1566,7 @@ pub(crate) mod tests {
         eprintln!("(b) narrow filter, keyword + a value nobody has: {:?}", page(&rare));
         let dated = GridFilter { taken_from: "2024-05-06".into(), taken_to: "2024-05-06".into(), edited: "edited".into(), ..Default::default() };
         eprintln!("(b) narrow filter, one day + edited: {:?}", page(&dated));
-        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter];
+        let all = [Kinds, Keywords, Cameras, Bodies, Lenses, Months, Iso, Aperture, Focal, Shutter, Megapixels, Focal35];
         for (name, filter) in [("no filter", GridFilter::default()), ("narrowed by camera and rating", narrow.clone())] {
             let t = Instant::now();
             let mut tallies = Tallies::new();

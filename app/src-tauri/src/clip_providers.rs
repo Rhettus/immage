@@ -73,6 +73,8 @@ impl ImmichCoverage {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActiveProviders {
     pub morfphoto_root: Option<PathBuf>,
+    /// Its server takes Find's range filters (`morf_photo_filter_ranges`).
+    pub morfphoto_filter_ranges: bool,
     pub immich: Option<ImmichCoverage>,
     /// The configured morfPhoto folder, whether or not its server answers.
     pub morfphoto_folder: Option<PathBuf>,
@@ -147,6 +149,12 @@ pub fn morf_photo_clip_serving(metrics: &Value) -> bool {
         return false;
     }
     true
+}
+
+/// Whether the Accelerator's semantic search takes Find's range filters
+/// (`filter_ranges`). An older one answers 400 to filter keys it does not know.
+pub fn morf_photo_filter_ranges(metrics: &Value) -> bool {
+    metrics.get("clip").and_then(|clip| clip.get("filter_ranges")).and_then(Value::as_bool) == Some(true)
 }
 
 /// Whether the Accelerator takes a query vector and serves photo embeddings
@@ -478,7 +486,8 @@ impl<T> CachedProbe<T> {
 #[derive(Default)]
 struct CacheState {
     primed: bool,
-    morfphoto: Option<CachedProbe<Option<PathBuf>>>,
+    // the root it serves, and whether it takes range filters
+    morfphoto: Option<CachedProbe<(Option<PathBuf>, bool)>>,
     immich: Option<CachedProbe<Option<ImmichCoverage>>>,
     // the last values `resolve` read; plain data, no probe behind them
     morfphoto_folder: Option<PathBuf>,
@@ -509,7 +518,8 @@ impl ProbeCache {
     pub fn cached(&self) -> ActiveProviders {
         let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         ActiveProviders {
-            morfphoto_root: guard.morfphoto.as_ref().and_then(|p| p.value.clone()),
+            morfphoto_root: guard.morfphoto.as_ref().and_then(|p| p.value.0.clone()),
+            morfphoto_filter_ranges: guard.morfphoto.as_ref().is_some_and(|p| p.value.1),
             immich: guard.immich.as_ref().and_then(|p| p.value.clone()),
             morfphoto_folder: guard.morfphoto_folder.clone(),
             network_mounts: guard.network_mounts.clone(),
@@ -544,7 +554,7 @@ impl ProbeCache {
             fingerprint: fp,
             checked_at: Instant::now(),
             ttl: FAILURE_TTL,
-            value: None,
+            value: (None, false),
         });
     }
 
@@ -604,7 +614,7 @@ impl ProbeCache {
                 .filter(|p| p.fresh(&mp_fp, now))
                 .map(|p| p.value.clone())
         };
-        let morfphoto_root = match cached_mp {
+        let (morfphoto_root, morfphoto_filter_ranges) = match cached_mp {
             Some(val) => val,
             None => {
                 let (val, ttl) = probe_morfphoto(&mp_config);
@@ -671,6 +681,7 @@ impl ProbeCache {
         guard.network_mounts = network_mounts.clone();
         ActiveProviders {
             morfphoto_root,
+            morfphoto_filter_ranges,
             immich: immich_value,
             morfphoto_folder,
             network_mounts,
@@ -688,7 +699,7 @@ impl ProbeCache {
             fingerprint: "test".into(),
             checked_at: Instant::now(),
             ttl: PROBE_TTL,
-            value: active.morfphoto_root,
+            value: (active.morfphoto_root, active.morfphoto_filter_ranges),
         });
         guard.immich = Some(CachedProbe {
             fingerprint: "test".into(),
@@ -699,16 +710,16 @@ impl ProbeCache {
     }
 }
 
-fn probe_morfphoto(config: &morf_photo::Config) -> (Option<PathBuf>, Duration) {
+fn probe_morfphoto(config: &morf_photo::Config) -> ((Option<PathBuf>, bool), Duration) {
     let Some(root) = config.mapped_root() else {
-        return (None, PROBE_TTL);
+        return ((None, false), PROBE_TTL);
     };
     match config.metrics() {
         Ok(metrics) => {
             let serving = morf_photo_clip_serving(&metrics);
-            (serving.then_some(root), PROBE_TTL)
+            ((serving.then_some(root), serving && morf_photo_filter_ranges(&metrics)), PROBE_TTL)
         }
-        Err(_) => (None, FAILURE_TTL),
+        Err(_) => ((None, false), FAILURE_TTL),
     }
 }
 
@@ -844,6 +855,14 @@ mod tests {
             inverted.for_path(Path::new("/nas/sub/a.orf")),
             ClipProvider::MorfPhoto
         );
+    }
+
+    #[test]
+    fn filter_ranges_need_the_server_flag() {
+        assert!(morf_photo_filter_ranges(&json!({"clip": {"filter_ranges": true}})));
+        for metrics in [json!({}), json!({"clip": {}}), json!({"clip": {"filter_ranges": false}}), json!({"clip": {"filter_ranges": "true"}})] {
+            assert!(!morf_photo_filter_ranges(&metrics), "{metrics}");
+        }
     }
 
     #[test]

@@ -6,16 +6,17 @@
 // grid's cursor and selection where the user expects them, and says what happened in a toast and in the live
 // region. Undo, redo and a jump in the history are here too. The photos on screen are the grid's (App.tsx),
 // reached through `setBridge`, so nothing here knows about React.
+import { loadMergeConfirm } from "./cullDefaults";
 import { loadCullLearn } from "./cullLearn";
 import { commands, type CullChange, type CullDecision, type CullEdit, type CullEditResult, type CullStatus, type MoveTarget } from "./commands";
 import type { CullKey } from "./cullKeys";
 import { errorText } from "./cullError";
 import {
   alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
-  setsInOrder, undoEntry, type Stop,
+  sectionOf, setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, setWalk, showToast } from "./cullStore";
-import { t } from "./i18n";
+import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
+import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 
 // what the review needs from the grid: its selection and cursor (imgids), the photos of the arrangement, and
@@ -64,11 +65,13 @@ const changed = (r: CullEditResult) => r.decisions.length > 0 || r.sets.length >
 let held: number | null = null;
 export const holdTarget = (id: number | null) => { held = id; };
 
-// the photos an action is about: the lightbox's photo, else the selection, else the cursor photo
+// the photos an action is about: the lightbox's photo, else every photo of the picked sets, else the selection, else the cursor photo
 export function targetIds(): number[] {
   const b = bridge;
   if (!b) return [];
   if (held !== null) return [held];
+  const picked = pickedSets();
+  if (picked.length) return picked.flatMap(membersOf).flatMap((d) => b.imgidOf(d) ?? []);
   const shown = new Set(b.displayed());
   const sel = [...b.selection()].filter((id) => shown.has(id));
   const c = b.cursor();
@@ -88,6 +91,11 @@ const placeOf = (d: CullDecision | undefined): string | null => (d ? (d.group ==
 // the members of a set in frame order, from the plan
 export function membersOf(set: number): CullDecision[] {
   return [...cullState().decisions.values()].filter((d) => d.group === set).sort(compareFrameKeys);
+}
+// the sets picked together, in the order of their numbers
+export function pickedSets(): number[] {
+  const s = cullState();
+  return [...s.picked].sort((a, b) => (s.numbers.get(a) ?? a) - (s.numbers.get(b) ?? b));
 }
 export const bestOf = (set: number): CullDecision | undefined => membersOf(set).find((d) => d.best);
 
@@ -164,8 +172,9 @@ async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => vo
     if (r.changes.length) (o.onChanges ?? bridge?.onChanges)?.(r.changes);
     if (!o.quiet) {
       const { text, notes } = toastOf(r);
-      showToast({ text, notes, undo: true, error: false });
-      setCull({ live: joined(text, notes) });
+      // an edit of many sets can have a note for each: the first ones say it
+      showToast({ text, notes: notes.slice(0, 4), undo: true, error: false });
+      setCull({ live: joined(text, notes.slice(0, 4)) });
     }
     return r;
   } catch (e) {
@@ -242,6 +251,97 @@ export const keepAll = (set: number) => runEdit({ type: "keepAll", set });
 export const bestOnly = (set: number) => runEdit({ type: "bestOnly", set });
 export const markReviewed = (sets: number[], reviewed: boolean) => runEdit({ type: "review", sets, reviewed });
 
+// ---- whole sets: a set's menu and a set dragged on another ---------------------------------------------------
+// Each is one edit, so one Undo takes it back however many sets it was about.
+
+// Ctrl or Cmd on a set's card picks it with the others, or lets it go
+export function togglePicked(set: number) {
+  const next = new Set(cullState().picked);
+  if (!next.delete(set)) next.add(set);
+  pickSets(next);
+  say(t("cull.sets.selected", { n: next.size }));
+}
+// the sets an action on `set` is about: all the picked ones when it is one of them, else itself
+export const setTargets = (set: number): number[] => (cullState().picked.has(set) ? pickedSets() : [set]);
+
+const framesOf = (sets: readonly number[]) => sets.flatMap(membersOf);
+const idsOf = (ds: readonly CullDecision[]) => ds.map((d) => d.id);
+export const keepSets = (sets: number[]) => sets.length === 1 ? keepAll(sets[0]) : decide(idsOf(framesOf(sets)), "keep");
+export const bestOnlySets = (sets: number[]) => sets.length === 1 ? bestOnly(sets[0])
+  : decide(idsOf(framesOf(sets.filter(bestOf)).filter((d) => d.status === "keep" && !d.best)), "reject");
+export const rejectSets = (sets: number[]) => decide(idsOf(framesOf(sets)), "reject");
+export const dissolveSets = (sets: number[]) => moveTo(idsOf(framesOf(sets)), { type: "single" });
+export const revertSets = (sets: number[]) => revert(idsOf(framesOf(sets).filter((d) => d.edited)));
+
+// selects every photo of a set, its folded rejects too: the selection only holds photos on screen
+export function selectSet(set: number) {
+  const b = bridge;
+  if (!b) return;
+  const ids = membersOf(set).flatMap((d) => b.imgidOf(d) ?? []);
+  if (!ids.length) return;
+  const collapsed = new Set(cullState().collapsed);
+  collapsed.delete(`drawer-rej:${set}`);
+  setCull({ open: set, collapsed, picked: new Set() });
+  b.select(ids, ids[0]);
+}
+
+// how sharp a frame is: crispness, else the planner's merit
+const sharp = (d: CullDecision) => d.reading.crispness ?? d.merit ?? 0;
+// the frame a set offers as the best of a merge: its best, else its sharpest (a set whose frames are all rejected has no best)
+export const mergeCandidate = (set: number): CullDecision | undefined => bestOf(set) ?? [...membersOf(set)].sort((x, y) => sharp(y) - sharp(x))[0];
+// the sharpest of the sets' candidates; the first of equals
+export const mergeWinner = (sets: readonly number[]): CullDecision | undefined =>
+  sets.flatMap((s) => mergeCandidate(s) ?? []).reduce<CullDecision | undefined>((a, b) => (a && sharp(a) >= sharp(b) ? a : b), undefined);
+export async function mergeSets(sets: number[], best: number | null) {
+  const r = await (sets.length === 2 ? merge(sets[0], sets[1], best) : runEdit({ type: "mergeMany", sets, bestDecisionId: best }));
+  // the pick was for this merge: the set that is left is not picked
+  if (r && cullState().picked.size) pickSets([]);
+  return r;
+}
+export const askMerge = (sets: number[], drop = false) => {
+  if (sets.length > 1) openDialog({ kind: "merge", a: sets[0], b: sets[1], more: sets.slice(2), drop });
+};
+
+// where a dragged set can be dropped, as the grid's `data-drop-set`: another set (its rejects count as the set), or the singles
+export const setDropZone = (pressed: number, value: string): string | null => {
+  const to = value.replace(/^reject:/, "");
+  return to === String(pressed) ? null : to;
+};
+// a set, with the others picked, dropped on another set or on the singles
+export function dropSets(pressed: number, value: string): Promise<unknown> {
+  const s = cullState();
+  if (!s.plan || s.applying) return Promise.resolve();
+  const dragged = setTargets(pressed).filter((x) => s.sets.has(x));
+  if (!dragged.length) return Promise.resolve();
+  if (value === "single") return dissolveSets(dragged);
+  const to = Number(value);
+  if (!s.sets.has(to)) return Promise.resolve();
+  const all = [...new Set([...dragged, to])];
+  if (all.length < 2) return Promise.resolve();
+  // several sets always ask: it is a bigger change than the pair the user chose not to be asked about
+  if (all.length > 2 || loadMergeConfirm()) { askMerge(all, all.length === 2); return Promise.resolve(); }
+  return mergeSets(all, mergeWinner(all)?.id ?? null);
+}
+export const dragSetsLabel = (pressed: number): string => {
+  const sets = setTargets(pressed);
+  return sets.length > 1 ? t("cull.sets.selected", { n: sets.length }) : t("cull.group.set", { n: formatNumber(cullState().numbers.get(pressed) ?? pressed) });
+};
+
+// the menu of a set, or of every picked set when it is one of them. A right-click on a set outside the pick ends the pick
+export function openSetMenu(set: number, at: { x: number; y: number; end?: boolean; opener?: HTMLElement | null }) {
+  if (cullState().applying) return;
+  if (cullState().picked.size && !cullState().picked.has(set)) pickSets([]);
+  openMenu({ kind: "set", sets: setTargets(set), ...at });
+}
+// the keyboard's context menu on a set's card or header: under it
+export function setMenuFrom(el: Element | null): boolean {
+  const host = el?.closest<HTMLElement>("[data-set-menu]");
+  if (!host) return false;
+  const r = host.getBoundingClientRect();
+  openSetMenu(Number(host.dataset.setMenu), { x: r.left + 12, y: Math.min(r.bottom - 34, window.innerHeight - 60), opener: el as HTMLElement });
+  return true;
+}
+
 // ---- pick up and drop -------------------------------------------------------------------------------------
 
 export function pickUpTargets() {
@@ -286,8 +386,12 @@ export function focusSet(set: number) {
   const d = bestOf(set) ?? membersOf(set)[0];
   const id = d ? b.imgidOf(d) : undefined;
   openSet(set);
+  // a set in a folded section opens the section first, and is scrolled to once it is drawn
+  const s = cullState(), section = sectionOf(s.sets.get(set)?.reviewed ?? false);
+  const folded = s.view === "set" && s.collapsed.has(section);
+  if (folded) toggleFold(section);
   if (id !== undefined) b.select([id], id, false);
-  revealSet(set);
+  if (folded) setTimeout(() => revealSet(set), 0); else revealSet(set);
 }
 export const progressLine = (): string => {
   const s = cullState();
@@ -373,7 +477,9 @@ export function runKey(key: CullKey): boolean {
       return true;
     }
     case "putBack": putBackTray(); return true;
-    case "clearSelection": bridge?.select(bridge.cursor() !== null ? [bridge.cursor()!] : [], bridge.cursor()); return true;
+    case "clearSelection":
+      if (s.picked.size) { pickSets([]); say(""); return true; }
+      bridge?.select(bridge.cursor() !== null ? [bridge.cursor()!] : [], bridge.cursor()); return true;
     case "toggleSelect": {
       const c = bridge?.cursor();
       if (!bridge || c === null || c === undefined) return false;

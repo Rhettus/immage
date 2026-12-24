@@ -226,20 +226,95 @@ test('pairKey, isCompanion, isPrimaryRaw', () => {
   assert.ok(L.isPrimaryRaw('a.orf') && !L.isPrimaryRaw('a.ori') && !L.isPrimaryRaw('a.jpg'));
 });
 const e = (imgid, path, o = {}) => img({ imgid, path, filename: path.split('/').pop(), ...o });
-test('pairPartners stacks companions behind a single raw', () => {
+const partnersOf = (list, passes = () => true) => L.coverPartners(L.stackGroups(list), passes);
+const ids = (list) => list.map((x) => x.imgid);
+test('stacks: companions behind a single raw', () => {
   const raw = e(1, '/p/A.CR3'), jpg = e(2, '/p/a.jpg'), heif = e(3, '/p/A.heic'), lone = e(4, '/p/B.jpg');
-  const m = L.pairPartners([raw, jpg, heif, lone]);
+  const m = partnersOf([raw, jpg, heif, lone]);
   assert.deepEqual([...m.keys()], [1]);
-  assert.deepEqual(m.get(1).map((x) => x.imgid), [2, 3]);
+  assert.deepEqual(ids(m.get(1)), [2, 3]);
 });
-test('pairPartners: two raws, a virtual copy, .ORI, other folder and PNG pair nothing wrongly', () => {
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A.jpg')]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.jpg', { copy: true })]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/q/A.jpg')]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.png')]).size, 0);
-  const ori = L.pairPartners([e(1, '/p/A.ORF'), e(2, '/p/A.ORI')]);
-  assert.deepEqual(ori.get(1).map((x) => x.imgid), [2]);
-  assert.equal(L.pairPartners([e(1, '/p/A.ORI')]).size, 0);
+test('stacks: two raws, a virtual copy, .ORI, other folder and PNG pair nothing wrongly', () => {
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.jpg', { copy: true })]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/q/A.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.png')]).size, 0);
+  assert.deepEqual(ids(partnersOf([e(1, '/p/A.ORF'), e(2, '/p/A.ORI')]).get(1)), [2]);
+  assert.equal(partnersOf([e(1, '/p/A.ORI')]).size, 0);
+});
+test('stacks: every generated name and chain resolves to the original raw', () => {
+  const names = ['A_raw-denoise.dng', 'A_raw-denoise_1.DNG', 'A-removed.dng', 'A-removed_1.dng', 'A-removed.jpg',
+    'A-enhanced.dng', 'A-enhanced_1.dng', 'A_raw-denoise-removed.dng', 'A-removed_raw-denoise.dng', 'A-removed-removed.dng'];
+  for (const name of names) {
+    // alone beside the raw, so an intermediate file that was deleted makes no difference
+    const m = partnersOf([e(1, '/p/A.ORF'), e(2, '/p/' + name)]);
+    assert.deepEqual([...m.values()].flat().length, 1, name);
+    assert.deepEqual(L.originalPartners(L.stackGroups([e(1, '/p/A.ORF'), e(2, '/p/' + name)])).has(1), true, name);
+  }
+  const all = [e(1, '/p/A.ORF'), ...names.map((n, k) => e(k + 2, '/p/' + n))];
+  const groups = L.stackGroups(all);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].original.imgid, 1);
+  assert.equal(L.groupFiles(groups[0]).length, all.length);
+  // no original, two raws, a virtual copy or another folder: nothing is taken
+  assert.equal(partnersOf([e(1, '/p/A.jpg'), e(2, '/p/A-removed.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A-removed.dng')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A-removed.dng', { copy: true })]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/q/A-removed.dng')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A-removed.tif'), e(3, '/p/A_removed.dng')]).size, 0);
+  // a JPEG or HEIF beside a generated DNG joins the stack
+  const beside = L.stackGroups([e(1, '/p/A.ORF'), e(2, '/p/A_raw-denoise.dng'), e(3, '/p/A_raw-denoise.heic')]);
+  assert.equal(beside.length, 1);
+  assert.deepEqual(ids(beside[0].others), [3]);
+});
+test('stacks: the cover is the most finished DNG that passes the filter, else the raw', () => {
+  const list = [e(1, '/p/A.ORF'), e(2, '/p/A.jpg'), e(3, '/p/A_raw-denoise.dng'), e(4, '/p/A_raw-denoise_1.dng'),
+    e(5, '/p/A_raw-denoise-removed.dng'), e(6, '/p/A-enhanced.dng'), e(7, '/p/A-removed.jpg')];
+  const cover = (passes) => [...partnersOf(list, passes).keys()][0];
+  const without = (...gone) => cover((i) => !gone.includes(i.imgid));
+  assert.equal(cover(), 6, 'enhanced first');
+  assert.equal(without(6), 5, 'then the longer chain');
+  assert.equal(without(6, 5), 4, 'then the higher number');
+  assert.equal(without(6, 5, 4), 3);
+  assert.equal(without(6, 5, 4, 3), 1, 'then the raw');
+  assert.equal(cover((i) => i.imgid === 2 || i.imgid === 7), undefined, 'a JPEG is never the cover');
+  assert.equal(partnersOf(list, () => false).size, 0);
+  assert.equal(partnersOf(list, (i) => i.imgid === 1).get(1).length, 6, 'files the filter drops stay behind');
+  // the camera's JPEG leads the JPEGs, as the lightbox's JPEG choice takes the first
+  assert.deepEqual(ids(L.stackGroups(list)[0].others), [2, 7]);
+  // a review keeps the raw at the head, whatever the filter
+  assert.deepEqual([...L.originalPartners(L.stackGroups(list)).keys()], [1]);
+  const hidden = L.behindCover(L.stackGroups(list), () => true, true);
+  assert.equal(hidden.has(list[0]), false);
+  assert.equal(hidden.size, 6);
+});
+test('stacks: files hidden behind a cover, read and unread together', () => {
+  const raw = e(1, '/p/A.ORF'), jpg = e(2, '/p/A.jpg');
+  const dng = { path: '/p/A_raw-denoise.dng', filename: 'A_raw-denoise.dng', copy: false };
+  const groups = L.stackGroups([raw, jpg, dng]);
+  assert.deepEqual([...L.behindCover(groups, () => true)], [raw, jpg], 'an unread DNG hides the read raw');
+  assert.deepEqual([...L.behindCover(groups, (i) => i !== dng)], [dng, jpg]);
+  assert.equal(L.behindCover(groups, () => false).size, 0);
+});
+test('renamedStem keeps a generated file\'s own ending', () => {
+  assert.equal(L.renamedStem('B', 'A.ORF', 'A_raw-denoise.dng'), 'B_raw-denoise');
+  assert.equal(L.renamedStem('B', 'a.ORF', 'A-Removed_1.dng'), 'B-Removed_1');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'a.JPG'), 'B');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'A.ORF'), 'B');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'other.jpg'), 'B');
+});
+test('stacks stay linear on 140,000 photos', () => {
+  const list = [];
+  for (let n = 0; list.length < 140000; n++) {
+    for (const name of [`IMG_${n}.ORF`, `IMG_${n}.JPG`, `IMG_${n}_raw-denoise.dng`, `IMG_${n}-removed.dng`]) {
+      list.push(e(list.length + 1, '/p/' + name));
+    }
+  }
+  const start = performance.now();
+  const covers = partnersOf(list);
+  L.behindCover(L.stackGroups(list), () => true);
+  assert.equal(covers.size, 35000);
+  assert.ok(performance.now() - start < 3000);
 });
 test('Auto Cull stacks numbered denoise DNGs and JPEGs with the original RAW', async () => {
   const { scopeFor } = await import('../app/src/cullModel.ts');
@@ -385,7 +460,7 @@ test('GPS, original geometry and text filter local photos together', () => {
   });
   assert.ok(F.passes(i, criteria));
   for (const patch of [{ gps: 'none' }, { orientations: ['portrait'] }, { aspectRatios: ['4:3'] },
-    { width: 100 }, { minMegapixels: 24 }, { maxMegapixels: 23.9 }, { textField: 'creator' }]) {
+    { width: 100 }, { minMegapixels: 24.1 }, { maxMegapixels: 23.9 }, { textField: 'creator' }]) {
     assert.ok(!F.passes(i, { ...criteria, ...patch }));
   }
   assert.ok(F.passes(i, f({ textQuery: ' bw ' })));
@@ -519,39 +594,76 @@ test('spotsToMask keeps circle and brush shapes and their feather', () => {
   assert.equal(S.spotsToMask([{ ...brush, points: [] }]).shapes.length, 0);
 });
 
-const aiObject = (x0, y0, x1, y1) => ({
-  name: '', invert: false, values: {}, shapes: [{
-    type: 'object', feather: 0, mode: 'add', paths: [{ hole: false, points: [
-      [x0, y0, x0, y0, x0, y0], [x1, y0, x1, y0, x1, y0],
-      [x1, y1, x1, y1, x1, y1], [x0, y1, x0, y1, x0, y1],
-    ] }],
-  }],
+const removeObject = (x0, y0, x1, y1) => ({
+  type: 'object', feather: 0, mode: 'add', paths: [{ hole: false, points: [
+    [x0, y0, x0, y0, x0, y0], [x1, y0, x1, y0, x1, y0],
+    [x1, y1, x1, y1, x1, y1], [x0, y1, x0, y1, x0, y1],
+  ] }],
+});
+const removeStroke = (x0, x1, y, mode = 'add', size = .2) =>
+  ({ type: 'brush', points: [[x0, y], [x1, y]], size, hardness: 1, density: 1, mode });
+const grayOf = (raster) => Buffer.from(raster.gray, 'base64');
+
+test('removalRaster joins strokes and objects, and expands only the objects', () => {
+  const object = removeObject(.1, .1, .3, .3), stroke = removeStroke(.6, .8, .7);
+  const joined = S.removalRaster([object, stroke], 100, 100, 100);
+  assert.deepEqual([joined.width, joined.height], [100, 100]);
+  const one = (shape) => MA.maskGrayBase64({ name: '', shapes: [shape], invert: false, values: {} }, 100, 100, 100);
+  const objectBytes = grayOf(MA.dilateGrayMask(one(object), S.lamaObjectExpansion(100))), strokeBytes = grayOf(one(stroke));
+  const bytes = grayOf(joined);
+  for (let k = 0; k < bytes.length; k++) assert.equal(bytes[k], Math.max(objectBytes[k], strokeBytes[k]), `byte ${k}`);
+  assert.deepEqual(grayOf(S.removalRaster([stroke], 100, 100, 100)), strokeBytes, 'a stroke covers what was painted');
+  assert(bytes[20 * 100 + 20] === 255 && bytes[70 * 100 + 70] === 255 && bytes[50 * 100 + 50] === 0);
 });
 
-test('aiObjectsToMask keeps every detected outline in selection order', () => {
-  const first = aiObject(.1, .1, .3, .3), second = aiObject(.7, .6, .9, .9);
-  const combined = S.aiObjectsToMask([first, second]);
-  assert.equal(combined.shapes.length, 2);
-  assert.strictEqual(combined.shapes[0], first.shapes[0]);
-  assert.strictEqual(combined.shapes[1], second.shapes[0]);
-  assert.equal(combined.invert, false);
-  assert.deepEqual(S.aiObjectsToMask([]), { name: '', shapes: [], invert: false, values: {} });
+test('removalRaster erases in the order painted', () => {
+  const add = removeStroke(.2, .8, .5), erase = removeStroke(.5, .8, .5, 'subtract', .3);
+  const erased = grayOf(S.removalRaster([add, erase], 100, 100, 100));
+  assert.equal(erased[50 * 100 + 20], 255, 'outside the erasing stroke stays');
+  assert.equal(erased[50 * 100 + 70], 0, 'under the erasing stroke goes');
+  const again = grayOf(S.removalRaster([add, erase, removeStroke(.7, .7, .5)], 100, 100, 100));
+  assert.equal(again[50 * 100 + 70], 255, 'painting again after erasing adds it back');
+  const twice = S.removalRaster([add, erase, removeStroke(.1, .4, .5, 'subtract', .3)], 100, 100, 100);
+  assert.equal(twice, null, 'erasing it all leaves nothing to remove');
 });
 
-test('combined AI object rasters keep disjoint regions and dilation distributes over their union', () => {
-  const first = aiObject(.1, .1, .3, .3), second = aiObject(.7, .6, .9, .9);
-  const firstRaster = MA.maskGrayBase64(first, 20, 20, 20);
-  const secondRaster = MA.maskGrayBase64(second, 20, 20, 20);
-  const combined = MA.maskGrayBase64(S.aiObjectsToMask([first, second]), 20, 20, 20);
-  const bytes = Buffer.from(combined.gray, 'base64');
-  assert(bytes[4 * 20 + 4] > 0 && bytes[16 * 20 + 16] > 0, 'both disjoint objects are present');
-  assert.equal(bytes[10 * 20 + 10], 0, 'the space between objects stays unmasked');
+test('an erasing stroke alone removes nothing, in the raster and the overlay', () => {
+  const erase = removeStroke(.4, .6, .5, 'subtract');
+  assert.equal(S.removalRaster([], 100, 100, 100), null);
+  assert.equal(S.removalRaster([erase], 100, 100, 100), null);
+  for (const shapes of [[], [erase]])
+    assert.equal(MA.maskAt(S.removalMask(shapes), .1, .1, 100, 100, null), 0, 'the overlay does not tint the whole photo');
+});
 
-  const expanded = Buffer.from(MA.dilateGrayMask(combined, 1).gray, 'base64');
-  const firstExpanded = Buffer.from(MA.dilateGrayMask(firstRaster, 1).gray, 'base64');
-  const secondExpanded = Buffer.from(MA.dilateGrayMask(secondRaster, 1).gray, 'base64');
-  for (let k = 0; k < expanded.length; k++)
-    assert.equal(expanded[k], Math.max(firstExpanded[k], secondExpanded[k]), `dilation at byte ${k}`);
+test('a removal selection counts its objects and lets a click take one out', () => {
+  const a = removeObject(.1, .1, .3, .3), b = removeObject(.6, .6, .8, .8), stroke = removeStroke(.4, .5, .5);
+  const erase = removeStroke(.6, .8, .7, 'subtract', .4);
+  assert.equal(S.removalObjects([]), 0);
+  assert.equal(S.removalObjects([a, b]), 2);
+  assert.equal(S.removalObjects([a, stroke]), null, 'a painted area is not a number of objects');
+  assert.deepEqual(S.withoutObjectAt([a, stroke, b], .2, .2, 100, 100), [stroke, b]);
+  assert.equal(S.withoutObjectAt([a, b], .5, .9, 100, 100), null, 'a click elsewhere looks for a new object');
+  assert.equal(S.withoutObjectAt([a, stroke], .45, .5, 100, 100), null, 'a stroke is not an object');
+  assert.equal(S.withoutObjectAt([b, erase], .7, .7, 100, 100), null, 'an erased part is not selected');
+  assert.deepEqual(S.withoutObjectAt([a, erase], .2, .2, 100, 100), [], 'erasing strokes do not stay alone');
+});
+
+test('enhancedCopy names the file a removal is saved in', () => {
+  const names = new Set(['a.jpg', 'a-removed.jpg', 'b.ORF', 'b-enhanced.dng', 'c.ORF']);
+  assert.deepEqual(S.enhancedCopy('a.jpg', false, names), { name: 'a-removed_1.jpg', update: false });
+  assert.deepEqual(S.enhancedCopy('x.JPEG', false, names), { name: 'x-removed.jpg', update: false });
+  assert.deepEqual(S.enhancedCopy('b.ORF', false, names), { name: 'b-enhanced.dng', update: true });
+  assert.deepEqual(S.enhancedCopy('c.ORF', false, names), { name: 'c-enhanced.dng', update: false });
+  assert.deepEqual(S.enhancedCopy('c-enhanced.dng', true, names), { name: 'c-enhanced.dng', update: true });
+});
+
+test('spotsOverRemoval finds the spots that would hide the fill', () => {
+  const spot = (x, y) => ({ type: 'circle', x, y, r: .05, sx: .1, sy: .1, mode: 'heal', feather: .5, opacity: 1 });
+  const spots = [spot(.5, .5), spot(.9, .1), { type: 'brush', points: [[.2, .55], [.3, .55]], size: .1, mode: 'clone', feather: 0, opacity: 1 }];
+  const stroke = removeStroke(.3, .6, .5);
+  assert.deepEqual(S.spotsOverRemoval(spots, [stroke], 300, 200), [0, 2]);
+  assert.deepEqual(S.spotsOverRemoval(spots, [], 300, 200), []);
+  assert.deepEqual(S.spotsOverRemoval([], [stroke], 300, 200), []);
 });
 
 test('maskGrayBase64 rasterizes coverage and encodes every byte', () => {

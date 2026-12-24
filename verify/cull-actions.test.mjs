@@ -169,3 +169,97 @@ test('search needs every typed word, ignores case, and finds actions by their ot
   assert.deepEqual(ids('zzzz'), []);
   assert.deepEqual(ids('original proposal'), ['revert']);
 });
+
+// ---- a set's own menu, picked sets and a set dropped on another (setActions, dropSets) ----
+const D = await import('../app/src/cullDefaults.ts');
+const edits = (w) => w.calls.filter(([c]) => c === 'cull_edit').map(([, a]) => a.edit);
+// a third set, after set 3 in time
+function threeSets() {
+  const w = world();
+  const plan = S.cullState().plan;
+  S.updatePlan({ ...plan, sets: [...plan.sets, set(9)], decisions: [...plan.decisions,
+    d(20, { group: 9, best: true, captured: 3000, reading: { crispness: 90 } }), d(21, { group: 9, status: 'reject', captured: 3010 })] });
+  return w;
+}
+const menu = (...sets) => Object.fromEntries(A.setActions(sets).flat().map((a) => [a.id, a]));
+
+test('a set\'s menu acts on that set, wherever the cursor is', async () => {
+  const w = threeSets();
+  w.at(1);                                             // the cursor is in set 7
+  const m = menu(3);
+  assert.deepEqual(Object.keys(m), ['compare', 'review', 'selectAll', 'keepAll', 'bestOnly', 'rejectAll', 'limits', 'mergePrev', 'mergeNext', 'mergePick', 'dissolve', 'revert']);
+  assert.equal(m.keepAll.off, true, 'every frame is kept already');
+  assert.equal(m.revert.off, false);
+  for (const id of ['bestOnly', 'rejectAll', 'dissolve', 'revert', 'review']) { m[id].run(); await turn(); }
+  assert.deepEqual(edits(w), [
+    { type: 'bestOnly', set: 3 },
+    { type: 'setStatus', decisionIds: [5, 6], status: 'reject' },
+    { type: 'move', decisionIds: [5, 6], target: { type: 'single' } },
+    { type: 'revert', decisionIds: [6] },
+    { type: 'review', sets: [3], reviewed: true },
+  ]);
+  assert.ok(menu(7).unreview && !menu(7).review, 'set 7 is reviewed');
+});
+
+test('picked sets share one menu, and each action is one edit', async () => {
+  const w = threeSets();
+  w.at(1);
+  E.togglePicked(9); E.togglePicked(3);
+  assert.deepEqual(E.setTargets(9), [3, 9], 'in number order');
+  assert.deepEqual(E.setTargets(7), [7], 'a set outside the pick is on its own');
+  const m = menu(...E.setTargets(9));
+  for (const id of ['compare', 'limits', 'mergePick', 'selectAll']) assert.equal(m[id], undefined, id);
+  for (const id of ['keepAll', 'bestOnly', 'dissolve']) { m[id].run(); await turn(); }
+  assert.deepEqual(edits(w), [
+    { type: 'setStatus', decisionIds: [5, 6, 20, 21], status: 'keep' },
+    { type: 'setStatus', decisionIds: [6], status: 'reject' },
+    { type: 'move', decisionIds: [5, 6, 20, 21], target: { type: 'single' } },
+  ]);
+  assert.deepEqual(E.targetIds(), [5, 6, 20, 21], 'the keys act on the picked sets, not on the cursor photo');
+  S.mirrorSelection(new Set([2]), 2);
+  assert.equal(S.cullState().picked.size, 0, 'moving to another photo ends the pick');
+});
+
+test('a set dropped on another asks, and once told not to merges on the sharper best', async () => {
+  const w = threeSets();
+  D.storeMergeConfirm(true);
+  await E.dropSets(9, '3');
+  let dlg = S.cullState().dialog;
+  assert.deepEqual([dlg.kind, dlg.a, dlg.b, dlg.more, dlg.drop], ['merge', 9, 3, [], true]);
+  assert.equal(edits(w).length, 0);
+  S.openDialog(null);
+  D.storeMergeConfirm(false);
+  await E.dropSets(3, '9');
+  assert.equal(S.cullState().dialog, null);
+  assert.deepEqual(edits(w), [{ type: 'merge', a: 3, b: 9, bestDecisionId: 20 }]);
+  // more than two sets ask even so, and never offer to stop asking
+  S.pickSets([3, 9]);
+  await E.dropSets(3, '7');
+  dlg = S.cullState().dialog;
+  assert.deepEqual([dlg.a, dlg.b, dlg.more, dlg.drop], [3, 9, [7], false]);
+  assert.equal(edits(w).length, 1);
+  await E.mergeSets([3, 9, 7], 20);
+  assert.deepEqual(edits(w).at(-1), { type: 'mergeMany', sets: [3, 9, 7], bestDecisionId: 20 });
+  assert.equal(S.cullState().picked.size, 0, 'the pick ends with its merge');
+  D.storeMergeConfirm(true);
+});
+
+test('a set dropped on the singles dissolves; on itself or its rejects it does nothing', async () => {
+  const w = threeSets();
+  assert.equal(E.setDropZone(3, '3'), null);
+  assert.equal(E.setDropZone(3, 'reject:3'), null);
+  assert.equal(E.setDropZone(3, 'reject:9'), '9');
+  assert.equal(E.setDropZone(3, 'single'), 'single');
+  await E.dropSets(3, '3');
+  assert.equal(edits(w).length, 0);
+  await E.dropSets(3, 'single');
+  assert.deepEqual(edits(w), [{ type: 'move', decisionIds: [5, 6], target: { type: 'single' } }]);
+});
+
+test('while an Apply runs a set\'s menu is off and a drop does nothing', async () => {
+  const w = world({ applying: { session: 1, kind: 'apply', stage: 'write', done: 0, total: 6, stageStartedAt: 0 } });
+  assert.ok(A.setActions([3]).flat().every((a) => a.off));
+  await E.dropSets(3, '7');
+  E.openSetMenu(3, { x: 1, y: 1 });
+  assert.deepEqual([S.cullState().dialog, S.cullState().menu, edits(w).length], [null, null, 0]);
+});

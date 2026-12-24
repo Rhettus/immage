@@ -9,7 +9,7 @@ Advanced mode lets you work directly with darktable's underlying modules.
 - A green dot on the stacked-cards button indicates active Advanced edits that Simple cannot show. Click **N advanced edits here keep rendering** at the end of a group to open editing mode preferences.
 - Tick **Advanced modules** in Copy Settings to copy these edits to other photos ([History and sync](history-and-sync.md)).
 
-The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons (pipettes, wands, and spinners) for sampling and auto-tuning. Double-click any slider number to type an exact value.
+The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons for sampling and auto-tuning. A pipette or wand sits on the row of the setting it changes. Buttons that set a whole section sit at the end of its heading. A pipette stays lit while it waits for you to click or drag on the photo. Click it again or press **Escape** to cancel. Double-click any slider number to type an exact value.
 
 ## Search modules
 
@@ -65,7 +65,7 @@ The Basic group includes:
 ### Sample a grading color or tonal reference
 
 1. Open **Color balance rgb** in **Basic** or **Color Grading** and enable it.
-2. In **4 ways**, click the pipette under a **Hue** wheel (**Pick opposite color from photo**) and drag over a color (hold **Ctrl** / **Command** to use the color itself).
+2. In **4 ways**, click the pipette on the **Hue** row below a wheel (**Pick opposite color from photo**) and drag over a color (hold **Ctrl** / **Command** to use the color itself).
 3. In **Masks**, use the **White fulcrum** and **Contrast gray fulcrum** pipettes to sample reference areas.
 
 ### Preview a grading mask
@@ -166,11 +166,20 @@ Includes:
 - **Bloom:** Size, threshold, and strength.
 - **Soften:** Size, saturation, brightness, and mix.
 - **Blurs:** Radius, type, diaphragm, and motion controls.
+- **Liquify:** Interactive point, line, and curve warps directly on the photo with Linear, Grow, and Shrink modes.
 - **Censorize:** Blur and pixelization radii for masking.
 - **Framing:** Basis, border size, aspect ratio, offsets, and frame line colors.
 - **Watermark:** Marker selection, opacity, placement, scale, and alignment grid.
 - **Composite:** Place and blend another library photo over the current one with position and opacity controls.
 - **Dither or posterize:** Method and damping controls.
+
+### Warp an area with Liquify
+
+1. Open your photo, turn on **Advanced mode**, and expand **Effects**.
+2. Select **+ Add module** and choose **Liquify**.
+3. Choose **Point**, **Line**, or **Curve** in the **Liquify** card.
+4. Click or drag on the photo to place warps or draw paths. In **Line** or **Curve** mode, right-click, press **Escape**, or select **Finish path** to complete the path.
+5. Switch to **Edit** to drag node centers, radius rings, hardness handles, strength vectors, or Bezier control points. Right-click a node or path to delete it, or adjust **Warp**, **Node**, **Radius**, **Strength**, **Hardness inner**, and **Hardness outer** in the card. Use the scroll wheel over a node to resize its radius, **Shift+scroll** for strength, or **Ctrl+scroll** to rotate the warp direction.
 
 ## Technical modules
 
@@ -178,13 +187,26 @@ Available only in Advanced mode:
 - **Raw black/white point:** Black levels, white point, and flat field correction.
 - **Color reconstruction:** Threshold, spatial extent, range extent, and precedence.
 - **Input color profile:** Input profile, working profile, and gamut clipping.
+- **Unbreak input profile:** Gamma/logarithmic mapping and automatic optimization.
+- **External raster masks:** Select which RGB channels to read, import a PNG or
+  PFM mask into the photo's `.dtdata` sidecar, view its status, or clear it.
 - **Output color profile:** Export profile settings.
-- **Unbreak input profile:** Logarithmic or gamma settings and optimization factors.
+
+### Import an external raster mask
+
+1. Open your photo, turn on **Advanced mode**, and expand **Technical**.
+2. Select **+ Add module** and choose **External raster masks**.
+3. Choose **Mode** if you want specific RGB channels instead of all channels.
+4. Select **Import…** and choose a PNG or PFM file. The mask is stored in the
+   photo's `.dtdata` sidecar and the module enables automatically.
+5. Select **Clear** to remove the mask reference from the module.
+
+**Undo** reverses an import or brings back a cleared mask.
 
 ### Set logarithmic input levels from an area of the photo
 
 1. Open **Technical > Unbreak input profile**, enable the module, and select **Logarithmic**.
-2. Use the **Pick medium gray point from image**, **Pick black point from image**, and **Pick white point from image** pipettes on respective areas of the photo, or click the wand (**Auto tune levels**) to set all three automatically.
+2. Use the **Pick medium gray point from image**, **Pick black point from image**, and **Pick white point from image** pipettes on respective areas of the photo, or click the wand (**Auto tune levels**) on the **Optimize automatically** heading to set all three automatically.
 
 ## Instances
 
@@ -206,6 +228,10 @@ Open **Module presets** on any card to manage presets:
 - Choose **New name…** to save current settings.
 - Choose **Import darktable preset…** to load `.dtpreset` files.
 - Delete custom presets using the trash icon.
+
+The **AgX** menu also lists presets you added with
+[**Load AgX Preset**](adjustments.md#basic). To remove one, use **Delete AgX
+Preset** in **Basic › Profile**.
 
 Saved presets also appear in **Editing Presets** in the left panel.
 

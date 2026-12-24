@@ -2,11 +2,11 @@
 // Copyright (C) 2026 the Immage authors
 
 // The review's menus, one at a time (cullStore.ts `menu`): the move menu (V, the selection bar),
-// the frame menu (the keyboard's context menu, Shift+F10 or the Menu key) and a set's menu (the header's ...).
+// the frame menu (the keyboard's context menu, Shift+F10 or the Menu key) and a set's menu (a right-click on it, or its ...).
 // Each is a fixed-position list kept on screen, opened with its first item focused, Up and Down between items,
 // Escape and a click elsewhere close it and give the focus back to the control that opened it.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { actions, search, type Action } from "./cullActions";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { actions, search, setActions, type Action } from "./cullActions";
 import { FrameImage } from "./FrameImage";
 import { menuKeys } from "./cardMenu";
 import {
@@ -28,7 +28,7 @@ function Menu({ at, label, children }: { at: CullMenu; label: string; children: 
     const el = box.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect(), gap = 8;
-    const x = at.kind === "set" ? at.x - width : at.x;
+    const x = at.end ? at.x - width : at.x;
     el.style.left = `${Math.max(gap, Math.min(x, window.innerWidth - width - gap))}px`;
     el.style.top = `${Math.max(gap, Math.min(at.y + height > window.innerHeight - gap ? at.y - height - 36 : at.y, window.innerHeight - height - gap))}px`;
   });
@@ -77,7 +77,7 @@ function MoveMenu({ at }: { at: CullMenu }) {
   </Menu>;
 }
 
-// More, the frame's context menu and a set's menu are one list (cullActions.ts) with a search box on top: type to find
+// More and the frame's context menu are one list (cullActions.ts) with a search box on top: type to find
 // an operation by name ("merge", "discard"), Up and Down to choose, Enter to run it
 function ActionMenu({ at }: { at: CullMenu }) {
   const [q, setQ] = useState("");
@@ -93,8 +93,22 @@ function ActionMenu({ at }: { at: CullMenu }) {
   </Menu>;
 }
 
+// a set's menu, or the picked sets': what acts on whole sets, in groups
+function SetMenu({ at }: { at: CullMenu }) {
+  const { numbers } = useCull();
+  const sets = at.sets ?? [];
+  const title = sets.length === 1 ? t("cull.group.set", { n: formatNumber(numbers.get(sets[0]) ?? sets[0]) }) : t("cull.sets.selected", { n: sets.length });
+  return <Menu at={at} label={title}>
+    <div className="menu-head">{title}</div>
+    {setActions(sets).map((group, n) => <Fragment key={n}>
+      {n > 0 && <div className="menu-sep" />}
+      {group.map((x) => <Item key={x.id} disabled={x.off} onPick={x.run}>{x.label}</Item>)}
+    </Fragment>)}
+  </Menu>;
+}
+
 export function CullMenus() {
   const { menu } = useCull();
   if (!menu) return null;
-  return menu.kind === "move" ? <MoveMenu at={menu} /> : <ActionMenu at={menu} />;
+  return menu.kind === "move" ? <MoveMenu at={menu} /> : menu.kind === "set" ? <SetMenu at={menu} /> : <ActionMenu at={menu} />;
 }

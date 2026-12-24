@@ -105,7 +105,7 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 ## Rate, reject, and label photos
 
 - **Keys:** 1–5 (rate), 0 (clear), X (reject/un-reject), 6–9 (color labels).
-- **Mark control:** Click bottom bar or thumbnail overlay to assign stars, labels, Pick, and Reject. Rating clears rejection; Pick and rating stay independent.
+- **Mark control:** Click bottom bar or thumbnail overlay to assign stars, labels, Pick, and Reject. Rating clears rejection; Pick and rating stay independent. While you edit, the bottom bar marks the open photo, even when a filter hides it. If the open photo is one of several selected photos, the bottom bar marks all of them.
 - **Focus:** Press **F6** in grid to focus tile marking controls; **Shift+F6** focuses **Mark**.
 
 <a id="find"></a>
@@ -119,21 +119,51 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 
 Filters reflect search scope and active filters. Local metadata changes update results instantly.
 
+### Filter by a range
+
+Show photos between two values, such as 20 to 30 megapixels or ISO 100 to 400.
+
+1. Open **Image dimensions** in Find for **Megapixels**. Open **Exposure** and select **ISO**, **Aperture** or **Shutter speed** for those settings.
+2. Drag the left handle of the slider to the smallest value and the right handle to the largest. The row reads, for example, **20 – 30 MP**.
+3. To set an exact value, type it in the box under either end and press Enter. Type a shutter speed as your camera shows it, such as 1/250.
+
+To pick single values instead, open **Exact values** under the slider and tick them. A range clears that setting's ticks, and a tick clears its range.
+
+- A handle at the end of the slider leaves that side open. Double-click a handle to open its side.
+- With a handle selected, the arrow keys move to the next value your photos have. Home and End move to the ends.
+- While a range is set, photos without a recorded value are hidden.
+
+### Filter by focal length
+
+Show photos taken within a range of focal lengths.
+
+1. Open **Focal length** in Find, under **Camera**.
+2. Drag the handles of the slider, or type the lengths in the boxes under it.
+
+**35 mm equivalent** is on by default: a 23 mm lens on a camera with a smaller sensor counts as about 35 mm, so you can compare cameras. A photo whose camera recorded no equivalent counts with its real length. Turn the box off to filter by the length on the lens. You can then tick single lengths under **Exact values**.
+
 ### Where Find appears
 
 Located in right-hand **Library** panel in Grid view.
 
-![The Find column in the grid, with a rating and a file type filter on](images/library-find.png)
+![The Find card in the grid, with two filters on and the ISO range open under Exposure](images/library-find.png)
 
 ### Saved filters
 
 Named searches accessible via sidebar or shortcuts. Right-click for rename, update, reorder, or delete.
 
 <a id="rawjpeg-pairs"></a>
-## Browse RAW+JPEG pairs
+## Browse RAW, JPEG and DNG versions as one photo
 
-- Turn on **Stack RAW+JPEG pairs as one photo** in **Preferences › General**.
-- Click format badge (`ARW+JPG ▸`) to expand or collapse. Collapsed operations affect the pair; expanded operations affect individual files. Toggle all pairs via bottom toolbar button.
+A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer RAWs, both tools update the same enhanced DNG.
+
+- Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
+- The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.
+- To get back to the RAW or the JPEG, click the format badge (`DNG+ARW ▸`) and expand the stack. Click the badge again to collapse the stack.
+- A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
+- Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
+- **Auto Cull** compares the camera's RAW photos.
+- Use the bottom toolbar button to stack or unstack all photos in the view.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies
@@ -216,5 +246,64 @@ Or drag and drop files/folders onto Immage.
 
 Review blur and look-alikes in current folder. Proposes keepers and rejects for review.
 
-![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
+![Auto Cull's result on a burst of a bird, with the review bar over the grid, one photo marked Best and the others marked Keep or Reject](images/auto-cull.png)
 <!-- screenshot: Auto Cull run on a burst, the review bar over the grid with Start review, and the grid in Folder order with keep and reject badges -->
+
+#### Resume an unfinished cull
+
+Go back to a cull you have not applied yet, from any folder.
+
+1. Open the **Culling** card. **Unfinished culls** is at the top, newest first. The cull of the open folder is highlighted and comes first. To see more than four, select **Show all**. Select the **Unfinished culls** heading to fold the list. The cull of the open folder stays visible. The list also stays visible while you review a cull.
+2. Select the play button on a cull. Immage opens its folder and takes you to the first set you have not reviewed. If every set is reviewed, select **Apply** in the review bar to finish.
+
+A folder with an unfinished cull also shows a ring in the folder tree. The ring fills as you review sets.
+
+To remove a cull you no longer want, select its trash button, then **Discard cull**. Your photos and their flags do not change. If the review of that cull is open, the review closes. To see a cull's folder without the review, select the cull's name.
+
+A cull on a drive that is not connected waits until you connect the drive. A cull of photos selected from several folders cannot be resumed from this list, but you can discard it.
+
+#### Review the sets
+
+Check each set of look-alikes and confirm which photos to keep. Your photos do not change until you select **Apply**.
+
+![Two sets under To review, with Reviewed and No look-alikes below, and the cull listed under Unfinished culls in the Culling card](images/auto-cull-sets.png)
+<!-- screenshot: Auto Cull arranged By set, two sets to review, Culling card open with Unfinished culls -->
+
+1. In the review bar, open **More** and select **By set**. The grid starts at the first set in **To review**.
+2. Select a set card to open its photos. Change a photo to keep or reject if you need to.
+3. Select **Confirm, next set**. The set moves to **Reviewed**, and the next set opens.
+4. At the end of **To review**, check the photos in **Blurry, not in a set** and **Closed eyes, not in a set**. Select **Mark reviewed** for each group.
+
+The grid has three sections. Select a heading to fold or open its section. In **Focus mode**, opening a section folds the other sections. To keep the other sections open, hold **Alt** (**⌥** on a Mac) and select the heading. The headings stay in view while you scroll.
+
+- **To review:** sets you have not confirmed, and rejected photos that are not in a set.
+- **Reviewed:** sets and groups you have confirmed. To send a set back, select the green dot on its card.
+- **No look-alikes:** sharp photos with nothing similar to compare. Auto Cull keeps them all.
+
+**Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
+
+#### Merge look-alike sets
+
+Combine sets that show the same scene. Merging does not change your photo files.
+
+1. In the review, arrange the photos **By set**.
+2. Drag a set card onto another set card. The set that takes the drop is outlined.
+3. In the **Merge** window, check which photo is the best. The sharper of the two bests is already selected.
+4. Select **Merge**. The new set keeps the place of the earlier set and goes back to not reviewed. Other photos keep their keep or reject decision.
+
+To merge without the window next time, select **Don’t show this confirmation again** first. The sharper best then becomes the best. To see the window again, turn on **Confirm merging dragged sets** in **Preferences › General › Auto Cull**.
+
+To take back the merge, select **Undo** in the message or press ⌘Z (Ctrl+Z). Undo works backward, so it takes back later changes first.
+
+#### Change a whole set
+
+Right-click a set card, or select **…** on the open set. You can:
+
+- Compare the set, mark it reviewed, or send it back to review.
+- Keep or reject every frame, keep only the best, or set how many frames to keep.
+- Select every frame.
+- Merge the set with the previous set, the next set, or another set.
+- Dissolve the set. Its photos are then in no set, and keep their keep or reject decision. You can also drag the set onto **No look-alikes**.
+- Undo your changes to the set's photos. This does not separate merged sets.
+
+To change several sets together, ⌘-click (Ctrl-click) each set card, then right-click one of them or drag one of them. A merge of three or more sets always asks first. Press Esc to clear the selection.

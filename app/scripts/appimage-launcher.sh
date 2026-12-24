@@ -5,6 +5,11 @@ set -eu
 appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export APPDIR="$appdir"
 mode=${IMMAGE_WEBKIT:-auto}
+# The command line (cli.rs, wanted) opens no webview: skip the choice and its
+# message. AppRun.bundled changes the working folder, so pass on the caller's.
+cli=no
+case "${1:-}" in backup|--help|-h|--version|--json|--yes|--overwrite|--only|--only=*)
+    cli=yes; mode=bundled; export IMMAGE_CWD="$PWD";; esac
 case "$mode" in auto|system|bundled) ;; *)
     echo "Immage: IMMAGE_WEBKIT must be auto, system or bundled" >&2; exit 2;; esac
 
@@ -103,5 +108,5 @@ if [ -d "$gst" ]; then
     export GST_REGISTRY_1_0="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/immage/gstreamer-1.0-$(uname -m).bin"
 fi
 case "$backend" in x11|wayland) export GDK_BACKEND=$backend;; esac
-echo "Immage: WebKit=bundled backend=$backend NVIDIA=$nvidia" >&2
+[ "$cli" = yes ] || echo "Immage: WebKit=bundled backend=$backend NVIDIA=$nvidia" >&2
 exec "$appdir/AppRun.bundled" "$@"

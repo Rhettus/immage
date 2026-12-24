@@ -34,3 +34,44 @@ export function pushBatchStep<T extends { batch?: { token: number; recovery: boo
   if (u.past.length > UNDO_LIMIT) dropped.push(...u.past.splice(0, 1));
   return dropped;
 }
+
+// A step the window's assistant opens (assistantLive.ts): the state before its
+// first change, pushed as any step is, with the redo list taken aside rather
+// than released, so a call that turns out to change nothing can give it back.
+// A redo step can hold a batch snapshot, which cannot be had again once released.
+export type AsideStep<T> = { snap: T; future: T[] };
+
+export function pushAside<T>(u: UndoStack<T>, snap: T): { step: AsideStep<T>; dropped: T[] } {
+  const step = { snap, future: u.future };
+  u.future = [];
+  u.key = "";
+  u.past.push(snap);
+  return { step, dropped: u.past.length > UNDO_LIMIT ? u.past.splice(0, 1) : [] };
+}
+
+// How an assistant step ended: kept (the call changed the photo), undone by
+// the user (or dropped by the limit), or removed because nothing changed
+export type AsideOutcome = "kept" | "undone" | "removed";
+
+// The step's end, checked in this order: undone by the user (or dropped by the
+// limit), changed, or not. Returns the steps the caller releases, and the
+// outcome. The step is found by identity: the user's own steps may have followed it.
+export function finishAside<T extends { label: string }>(u: UndoStack<T>, step: AsideStep<T>, changed: boolean,
+                                                         label: string | null): { released: T[]; outcome: AsideOutcome } {
+  const at = u.past.indexOf(step.snap);
+  const aside = step.future;
+  step.future = [];
+  if (at < 0) return { released: aside, outcome: "undone" };
+  if (changed) {
+    if (label !== null && label !== step.snap.label) step.snap.label = label;
+    return { released: aside, outcome: "kept" };
+  }
+  u.past.splice(at, 1);
+  // on top, and nothing undone since: the redo list is as the user left it
+  if (at === u.past.length && !u.future.length) {
+    u.future = aside;
+    u.key = "";
+    return { released: [], outcome: "removed" };
+  }
+  return { released: aside, outcome: "removed" };
+}

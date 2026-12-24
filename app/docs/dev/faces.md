@@ -16,7 +16,7 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
 - `faces_models.rs`: the Faces pack (YuNet 2023mar + SFace 2021dec) and `run`, the call into the engine. The OCEC
   eye model is not in a pack: its repository is MIT licensed (copyright Katsuya Hyodo), but its weights file carries no
   separate licence statement, so Immage neither bundles nor redistributes it. It is used only if `ocec_s.onnx` (SHA-256
-  pinned) is in `<data>/faces-eyes/models/`, put there by the user or fetched by the eye model card
+  pinned) is in `<data>/models/faces-eyes/models/`, put there by the user or fetched by the eye model card
   (`eyes_model_download`, hash checked, discarded on a mismatch).
 - `faces_detect.rs`: pure maths: 640 letterbox, YuNet decode, NMS, validity filters, pose, template alignment,
   SFace and OCEC inputs.

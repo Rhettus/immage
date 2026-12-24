@@ -5,6 +5,7 @@
 """fetch_onnxruntime.py must lay NuGet's package out as darktable's build expects"""
 
 import hashlib
+import io
 import os
 import subprocess
 import sys
@@ -26,6 +27,7 @@ def pinned_version():
 
 
 VERSION = pinned_version()
+INTEL = next(line.split('"')[1] for line in SCRIPT.read_text().splitlines() if line.startswith("INTEL_VERSION = "))
 
 
 class FetchOnnxRuntime(unittest.TestCase):
@@ -46,12 +48,24 @@ class FetchOnnxRuntime(unittest.TestCase):
                 z.writestr(f"runtimes/{runtime}/native/libonnxruntime_providers_shared.so", "shared")
             z.writestr("runtimes/osx-arm64/native/libonnxruntime.dylib", "osx")
         self.sha512 = hashlib.sha512(self.nupkg.read_bytes()).hexdigest()
+        # Microsoft's Intel macOS release archive, entries under "./" as theirs are
+        self.intel = self.dir / "intel.tgz"
+        stem = f"onnxruntime-osx-x86_64-{INTEL}"
+        with tarfile.open(self.intel, "w:gz") as t:
+            for name, data in [("LICENSE", b"intel license"), ("ThirdPartyNotices.txt", b"intel notices"),
+                               (f"lib/libonnxruntime.{INTEL}.dylib", b"osx-x86_64"),
+                               ("include/onnxruntime_c_api.h", b"intel header")]:
+                info = tarfile.TarInfo(f"./{stem}/{name}")
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+        self.intel_sha256 = hashlib.sha256(self.intel.read_bytes()).hexdigest()
 
-    def run_script(self, system="Linux", machine="x86_64", sha512=None):
+    def run_script(self, system="Linux", machine="x86_64", sha512=None, intel_sha256=None):
         return subprocess.run(
             [sys.executable, "-I", str(SCRIPT), "--build", str(self.build),
              "--module", str(self.module), "--url", self.nupkg.as_uri(),
-             "--sha512", sha512 or self.sha512, "--system", system, "--machine", machine],
+             "--sha512", sha512 or self.sha512, "--system", system, "--machine", machine,
+             "--intel-url", self.intel.as_uri(), "--intel-sha256", intel_sha256 or self.intel_sha256],
             capture_output=True, text=True)
 
     def test_linux_layout(self):
@@ -70,6 +84,29 @@ class FetchOnnxRuntime(unittest.TestCase):
         lib = self.build / "_deps/onnxruntime/lib"
         self.assertEqual((lib / f"libonnxruntime.{VERSION}.dylib").read_text(), "osx")
         self.assertEqual(os.readlink(lib / "libonnxruntime.dylib"), f"libonnxruntime.{VERSION}.dylib")
+
+    def test_intel_macos_layout(self):
+        # the release's library under its own name, with its own headers (the
+        # engine asks for exactly the API it was compiled for) and licenses;
+        # NuGet is not asked: its package has no Intel macOS runtime
+        r = self.run_script("Darwin", "x86_64")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        top = self.build / "_deps/onnxruntime"
+        self.assertEqual((top / f"lib/libonnxruntime.{INTEL}.dylib").read_text(), "osx-x86_64")
+        self.assertEqual(os.readlink(top / "lib/libonnxruntime.dylib"), f"libonnxruntime.{INTEL}.dylib")
+        self.assertEqual(len(list((top / "lib").glob("libonnxruntime.*.dylib"))), 1)
+        self.assertEqual((top / "include/onnxruntime_c_api.h").read_text(), "intel header")
+        self.assertFalse(list((self.build / "_deps").glob("*.nupkg")))
+        self.assertEqual((top / "LICENSE").read_text(), "intel license")
+        stem = f"onnxruntime-osx-x86_64-{INTEL}"
+        with tarfile.open(self.build / f"_deps/{stem}.tgz") as t:
+            self.assertIn(f"{stem}/ThirdPartyNotices.txt", t.getnames())
+
+    def test_intel_macos_wrong_hash_installs_nothing(self):
+        r = self.run_script("Darwin", "x86_64", intel_sha256="0" * 64)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SHA-256", r.stderr)
+        self.assertFalse((self.build / "_deps/onnxruntime").exists())
 
     def test_archive_carries_the_licenses_where_the_bundler_reads_them(self):
         self.assertEqual(self.run_script().returncode, 0)
@@ -105,9 +142,9 @@ class FetchOnnxRuntime(unittest.TestCase):
         self.assertFalse((self.build / "_deps").exists())
 
     def test_unsupported_platform_stops_the_build(self):
-        r = self.run_script("Darwin", "x86_64")
+        r = self.run_script("FreeBSD", "amd64")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("Darwin x86_64", r.stderr)
+        self.assertIn("FreeBSD amd64", r.stderr)
 
 
 if __name__ == "__main__":

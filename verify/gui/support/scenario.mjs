@@ -150,3 +150,13 @@ export async function openMaskGroup(t, title) {
     return open();
   }, `${title} group open`);
 }
+
+// Looks and Presets start with every group folded: open the first one, so its tiles can be used
+export async function openFirstPresetGroup(t) {
+  const has = s => t.driver.observe(s => !!document.querySelector(s), s);
+  if (await has('.preset-group .tile')) return;
+  const heading = '.preset-group .group-heading > button[aria-expanded="false"]';
+  if (!await has(heading)) return;
+  await click(t, heading);
+  await until(() => has('.preset-group .tile'), 'the first preset group open');
+}

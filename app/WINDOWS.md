@@ -3,7 +3,8 @@
 The result is an x64 `.exe` installer, that runs on any 64-bit
 Windows 10 or 11 PC, and on Windows on ARM through its x64 emulation. It is
 built on Windows itself; a Windows 11 on ARM virtual machine works, building
-under the same emulation, only more slowly.
+under the same emulation, only more slowly. A native ARM64 build is
+[experimental](#native-arm64-experimental).
 
 ## One-time setup
 
@@ -104,6 +105,25 @@ user gets no prompt and installs just for themselves. Settings, AI
 models and caches stay in each user's AppData. Installing for everyone
 over a per-user install (0.31 and earlier were always per user) removes
 that copy first.
+
+## Native ARM64 (experimental)
+
+On Windows 11 on ARM, the same steps make a native installer with these
+differences:
+
+- Install the ARM64 downloads, add the *MSVC v143 - VS 2022 C++ ARM64/ARM64EC
+  build tools*, and keep rustup's default ARM toolchain
+  (`stable-aarch64-pc-windows-msvc`).
+- Install **LLVM** (the ARM64 installer from its GitHub releases) and put its
+  `bin` on `PATH`: some Rust crates compile with Clang there.
+- Use the **MSYS2 CLANGARM64** shell instead of UCRT64. Its packages are
+  `mingw-w64-clang-aarch64-` instead of `mingw-w64-ucrt-x86_64-`, with
+  `cc-libs` in place of `gcc-libs`.
+- Do not reuse a `build` folder made for x64.
+
+The installer's name ends in `_arm64-setup.exe`. GitHub Actions builds it
+with every other platform, and releases include it. To build it alone, run the
+`build` workflow with **windows_arm64** set.
 
 ## When it goes wrong
 

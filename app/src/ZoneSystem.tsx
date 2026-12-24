@@ -436,7 +436,7 @@ export function ZoneAdjust({ pinned, offsets, onPlace, zoneMasks, selected: sel,
 
 // a box dragged over the photo, or a click, for the AI to outline the object
 // in it, in shown-image units 0-1 as Select Object takes them
-export function ObjectBox({ onPrompt }: { onPrompt: (p: ObjectPrompt) => void }) {
+export function ObjectBox({ onPrompt, adding = false }: { onPrompt: (p: ObjectPrompt) => void; adding?: boolean }) {
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const start = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
   const at = (e: React.PointerEvent): [number, number] => {
@@ -445,7 +445,7 @@ export function ObjectBox({ onPrompt }: { onPrompt: (p: ObjectPrompt) => void })
     return [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)];
   };
   return (
-    <div className="zone-object-box"
+    <div className={`zone-object-box${adding ? " adding" : ""}`}
          onPointerDown={(e) => {
            // boxing, not panning the viewer underneath
            e.stopPropagation();

@@ -38,10 +38,11 @@ add to it, so they can be browsed while their drive is away.
 - [Convert a film negative](negative.md)
 - [Merge bracketed photos into an HDR DNG](library.md#hdr-merge)
 - [Stitch photos into a panorama](library.md#panorama-merge)
-- [Reduce RAW noise with AI Denoise](adjustments.md#detail)
+- [Reduce RAW noise with AI Denoise](adjustments.md#ai-denoise)
 - [Place black-and-white tones with the Zone System](zone-system.md)
 - [Save and apply editing presets or film looks](presets-and-looks.md)
 - [Review, undo, or copy edits](history-and-sync.md)
+- [Edit photos with an AI assistant](ai-assistant.md)
 
 **Sharing**
 
@@ -55,6 +56,7 @@ add to it, so they can be browsed while their drive is away.
 - [Compatibility with darktable](darktable.md)
 - [Credits and licenses](credits.md)
 - [Preferences](preferences.md)
+- [Use Immage from the command line](command-line.md)
 - [Keyboard shortcuts](shortcuts.md)
 - [Troubleshooting and reporting issues](troubleshooting.md)
 

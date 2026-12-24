@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { click, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
+import { waitSetting } from '../support/settings.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { dismissTour } from './smoke.mjs';
 
@@ -630,6 +631,9 @@ export async function savedFiltersSidebar(t) {
   await expectRows([['Second filter', false], ['Renamed filter', true]], 'Alt+2 follows the new order');
   await t.evidence('saved-filter-reordered');
   await click(t, `${pop} .find-clear`);
+  // Find's search is kept across restarts, and reaches the disk a moment later: closed before that, the
+  // app would come back with 3+ stars on and the unrated photo filtered out
+  await waitSetting(t, 'immage.immichSearch', v => JSON.parse(v ?? '{}').minRating === 0, 'the cleared filter saved');
 
   await t.restart();
   await dismissTour(t);
@@ -726,7 +730,7 @@ export async function findNoClip(t) {
   const indicator = await t.driver.observe(() => { const e = document.querySelector('.find-pop .analysis-status'); return e && { off: e.dataset.state === 'off', disabled: e.getAttribute('aria-disabled') === 'true', label: e.getAttribute('aria-label') }; });
   assert(indicator && indicator.off && indicator.disabled && /CLIP/.test(indicator.label), `the analysis indicator is dimmed and says the model is missing (${JSON.stringify(indicator)})`);
   const placeholder = await t.driver.observe(s => document.querySelector(s)?.placeholder, `${pop} .find-text`);
-  assert(placeholder && placeholder !== 'sunset on a beach' && /file name/i.test(placeholder), `the box says it searches file names (${placeholder})`);
+  assert(placeholder && placeholder !== 'e.g. sunset on a beach' && /file name/i.test(placeholder), `the box says it searches file names (${placeholder})`);
 
   // the tip appears once the status is known, with its two buttons
   await until(() => present(t, `${pop} .find-tip`), 'the CLIP tip', 30000);
@@ -818,4 +822,150 @@ export async function findNoClip(t) {
   assert(items.length > 0 && !items.some(i => /more like this/i.test(i)), `no Show more like this without the model (${items.join(' | ')})`);
   await t.driver.keys(ESC);
   t.measure({ name: 'find-no-clip', photos: all });
+}
+
+// Find's range sliders over range-01 to range-03 (support/exif-fixture.mjs):
+// ISO 100, 400 and 1600; 24, 35 and 50 mm, equivalent to 36, 52 and 75 mm.
+// The run's own photo records none of them, so every range leaves it out
+export async function findRanges(t) {
+  const HOME = '\uE011', END = '\uE010', LEFT = '\uE012', RIGHT = '\uE014';
+  const thumb = side => `${pop} .fr-editor .range-thumb[data-side="${side}"]`;
+  const box = n => `${pop} .fr-editor .range-boxes input:nth-of-type(${n})`;
+  const shown = async (n, label) => until(async () => await count(t, cells) === n, `${label}: ${n} photos`, 30000);
+  const summary = async (category, text) => until(async () => (await filtersOn(t)).find(f => f.category === category)?.text === text,
+    `${category} reads ${text}`);
+  const type = async (n, value) => {
+    await click(t, box(n));
+    await t.driver.chord(CONTROL, 'a');
+    await t.driver.keys(...value, ENTER);
+  };
+  const dragTo = async (side, fraction) => {
+    // opening a row scrolls it into view: aim once the slider has stopped moving
+    let from, last;
+    await until(async () => {
+      from = await reveal(t, thumb(side));
+      const still = last && last.x === from.x && last.y === from.y;
+      last = from;
+      return still;
+    }, `the ${side} handle at rest`);
+    const track = await rectOf(t, `${pop} .fr-editor .range-track`);
+    await t.driver.drag(from, { x: track.left + track.width * fraction, y: from.y });
+  };
+
+  await dismissTour(t);
+  await openFind(t);
+  await shown(4, 'the fixtures');
+  const pitch = await t.driver.observe(() => {
+    const [a, b] = document.querySelectorAll('.find-pop .fr-wrap');
+    return b.getBoundingClientRect().top - a.getBoundingClientRect().top;
+  });
+  assert(pitch <= 33, `the filter rows sit close together (${pitch}px)`);
+  await category(t, 'Exposure');
+  await until(() => present(t, thumb('max')), 'the ISO slider');
+
+  // both ends by dragging
+  await dragTo('min', 0.5);
+  await summary('Exposure', 'ISO from 400');
+  await shown(2, 'ISO from 400');
+  await dragTo('max', 0.5);
+  await summary('Exposure', 'ISO 400');
+  await shown(1, 'ISO 400');
+  await t.evidence('find-ranges-drag');
+
+  // keys: End opens the top, Left steps back to 400, Right opens it again, Home opens the bottom
+  await click(t, thumb('max'));
+  await t.driver.keys(END);
+  await summary('Exposure', 'ISO from 400');
+  await t.driver.keys(LEFT);
+  await summary('Exposure', 'ISO 400');
+  await t.driver.keys(RIGHT);
+  await summary('Exposure', 'ISO from 400');
+  await click(t, thumb('min'));
+  await t.driver.keys(HOME);
+  await until(async () => !await hasFilters(t), 'both ends open');
+  await shown(4, 'open ends');
+
+  // typing, and Enter stays in Find
+  await type(2, '400');
+  await summary('Exposure', 'ISO up to 400');
+  await shown(2, 'ISO up to 400');
+  assert(await present(t, pop), 'Enter keeps Find open');
+  await click(t, thumb('max'), 2);
+  await until(async () => !await hasFilters(t), 'a double-click opens the end');
+
+  // focal length: 35 mm equivalents, then the lengths on the lens
+  await category(t, 'Focal length');
+  await until(() => present(t, thumb('max')), 'the focal length slider');
+  await type(1, '52');
+  await type(2, '52');
+  await summary('Focal length', '52 mm');
+  await shown(1, '52 mm equivalent');
+  await t.evidence('find-ranges-35mm');
+  await click(t, `${pop} .fr-editor .fe-equivalent input`);
+  await shown(0, 'no lens length of 52 mm');
+  await type(1, '35');
+  await type(2, '35');
+  await shown(1, '35 mm on the lens');
+
+  // the row's button clears the range
+  await click(t, `${pop} .fr-wrap:has(#find-row-focal) .fr-x`);
+  await until(async () => !await hasFilters(t), 'the focal range cleared');
+  await shown(4, 'cleared');
+  t.measure({ name: 'find-ranges', rowPitch: pitch });
+}
+
+
+// Find's range sliders for aperture, shutter speed and megapixels over
+// support/exif-fixture.mjs exposureFixtures, the only photos in the folder:
+// f/2.8, f/4, f/8; 1/60, 1/1000, 1/250; 3, 6, 0.8 MP
+export async function findRangesExposure(t) {
+  const thumb = `${pop} .fr-editor .range-thumb[data-side="min"]`;
+  const box = n => `${pop} .fr-editor .range-boxes input:nth-of-type(${n})`;
+  const shown = async (photos, label) => until(async () => {
+    const titles = await t.driver.observe(s => [...document.querySelectorAll(s)].map(c => c.title.split('.')[0]).sort(), cells);
+    return titles.join() === photos.map(n => `exposure-0${n}`).join();
+  }, `${label}: exactly photos ${photos.join(', ')}`, 30000);
+  const summary = (title, text) => until(async () => (await filtersOn(t)).find(f => f.category === title)?.text === text,
+    `${title} reads ${text}`);
+
+  await dismissTour(t);
+  await openFind(t);
+  await shown([1, 2, 3], 'the fixtures');
+  // `at`: where the middle of the three recorded values lies on the logarithmic track
+  for (const range of [
+    { name: 'aperture', title: 'Exposure', row: 'exposure', tab: 'Aperture', at: 0.34, value: '4', bound: 'f/4', from: [2, 3], only: [2] },
+    { name: 'shutter', title: 'Exposure', row: 'exposure', tab: 'Shutter speed', at: 0.49, value: '1/250', bound: '1/250', from: [1, 3], only: [3] },
+    { name: 'megapixels', title: 'Image dimensions', row: 'geometry', at: 0.66, value: '3', bound: '3', unit: ' MP', from: [1, 2], only: [1] },
+  ]) {
+    const words = `${range.bound}${range.unit ?? ''}`;
+    await category(t, range.title);
+    if (range.tab) await textButton(t, `${pop} .fr-editor .fe-tabs`, range.tab);
+    await until(() => present(t, thumb), `the ${range.name} slider`);
+    // opening a row scrolls it into view: aim once the slider has stopped moving
+    let from, last;
+    await until(async () => {
+      from = await reveal(t, thumb);
+      const still = last && last.x === from.x && last.y === from.y;
+      last = from;
+      return still;
+    }, `the ${range.name} handle at rest`);
+    const track = await rectOf(t, `${pop} .fr-editor .range-track`);
+    await t.driver.drag(from, { x: track.left + track.width * range.at, y: from.y });
+    await summary(range.title, `from ${words}`);
+    await shown(range.from, `${range.name} from ${words}`);
+    assert.equal(await t.driver.observe(s => document.querySelector(s).value, box(1)), range.bound, `the ${range.name} minimum box`);
+    await t.evidence(`find-ranges-${range.name}-drag`);
+
+    await click(t, box(2));
+    await t.driver.chord(CONTROL, 'a');
+    await t.driver.keys(...range.value, ENTER);
+    await summary(range.title, words);
+    await shown(range.only, `${range.name} ${words}`);
+    await t.evidence(`find-ranges-${range.name}-typed`);
+
+    await click(t, `${pop} .fr-wrap:has(#find-row-${range.row}) .fr-x`);
+    await until(async () => !await hasFilters(t), `the ${range.name} range cleared`);
+    await shown([1, 2, 3], `${range.name} cleared`);
+    t.measure({ name: `find-ranges-${range.name}`, from: range.from, only: range.only });
+  }
 }

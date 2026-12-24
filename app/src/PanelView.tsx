@@ -7,7 +7,7 @@ import type { Instance } from "./commands";
 import { loadPinnedModules } from "./hiddenModules";
 import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
-import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, moduleOpFor, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, routedControl, mapOf, mapsWith, moduleOpFor, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 import { GroupHeading } from "./GroupHeading";
@@ -22,7 +22,7 @@ import { LensPicker } from "./LensPicker";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { PipetteIcon } from "./icons";
 import { PointCurve } from "./PointCurve";
-import { filmChoices, type Preset } from "./Presets";
+import type { Preset } from "./Presets";
 import { SaturationCurve } from "./SaturationCurve";
 import { Snapshot } from "./uiUpdates";
 import { type WB, WB_PRESETS } from "./wb";
@@ -37,14 +37,7 @@ import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
 
-// a preset's values but the photo's modules: the tone mapper, which presets
-// made when it was a slider may hold. a film simulation's tools go on the
-// modules it keeps (filmChoices)
-export const presetValues = (p: Preset): Values => ({
-  ...Object.fromEntries(Object.entries(p.values).filter(([id]) => !isModuleSetting(id))),
-  ...filmChoices(p.values),
-  ...(p.values.sf_on === 1 && p.values.neg_on === 1 ? { neg_on: 0 } : {}),
-});
+export { presetValues } from "./Presets";
 
 // the White Balance picker and Lightroom's presets
 export function WBTools({ values, asShot, picking, disabled, negative, onPick, onAuto, onPreset }: {

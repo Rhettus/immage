@@ -92,8 +92,8 @@ export async function advancedCurveCards(t) {
   catch (e) {
     // record how far the frame stayed from the baseline and from the edit
     const now = await t.driver.observe(read.photo);
-    t.measure({ name: `${name}-undo-photo`, now, baseline: base, edited,
-                errorToBaseline: meanError(now, base), errorToEdited: meanError(now, edited) });
+    t.measure({ name: 'levels-undo-photo', now, baseline: base, edited: bright,
+                errorToBaseline: meanError(now, base), errorToEdited: meanError(now, bright) });
     throw e;
   }
     assert(meanError(back, base) < 1, `undo of the levels: photo mean pixel error ${meanError(back, base)} exceeds 1/255`);

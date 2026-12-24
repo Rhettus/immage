@@ -58,6 +58,9 @@ pub struct ExportOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bpp: Option<i64>,
     pub color_space: String,
+    // the brightest highlight of a PQ (HDR) color space, in nits
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_peak: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_edge: Option<i64>,
     // "unique" adds -1, -2...; "overwrite"; "skip"
@@ -211,6 +214,58 @@ pub struct LamaApplyReply {
     // the history hashes as the engine prints them (decimal strings)
     pub snapshot_hash: String,
     pub current_hash: String,
+}
+
+// an enhanced DNG's job: the shared DNG it created or added to, the library
+// row for it, and whether the photo was edited while the job ran, as
+// LamaApplyReply. `updated` is FALSE for a newly created DNG
+#[derive(Serialize, Deserialize, Type)]
+pub struct EnhanceApplyReply {
+    pub path: String,
+    pub original: String,
+    pub image: LibraryImage,
+    pub updated: bool,
+    pub stale: bool,
+    pub snapshot_hash: String,
+    pub current_hash: String,
+}
+
+// what an enhance_apply job does. `add` sets the denoise amount, adds one
+// removal (its shown-image mask), or both; on an enhanced DNG a new amount
+// rebuilds it from its base
+#[derive(Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EnhanceChange {
+    Add {
+        #[serde(default)]
+        denoise: Option<Number>,
+        #[serde(default)]
+        mask: Option<LamaRemoveMask>,
+    },
+    // take one removal out again, by its id in the recipe
+    UndoRemoval { id: String },
+    // turn denoise off and keep the removals
+    DenoiseOff,
+}
+
+// one removal in a shared DNG's recipe: its box on the sensor grid
+// [x, y, width, height] and the box's mask, an 8-bit gray PNG in base64
+#[derive(Serialize, Deserialize, Type)]
+pub struct EnhanceRemoval {
+    pub id: String,
+    #[serde(rename = "box")]
+    pub bounds: [u32; 4],
+    pub mask: String,
+}
+
+// what a shared DNG was made with. `denoise` is the strength.
+// `base_available`: a file with the base's name and size is beside it, as an
+// undo or a changed amount needs; the job itself checks its contents
+#[derive(Serialize, Deserialize, Type)]
+pub struct EnhanceRecipe {
+    pub denoise: Option<Number>,
+    pub removals: Vec<EnhanceRemoval>,
+    pub base_available: bool,
 }
 
 // what a print wrote: the engine's size and resolution (a sheet's pages and

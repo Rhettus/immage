@@ -20,7 +20,7 @@ import * as read from '../support/observations.mjs';
 
 // the History card's geometry, as the page lays it out
 function geometry() {
-  const left = document.querySelector('aside.left');
+  const left = document.querySelector('aside.left .left-scroll'); // the cards' own scroller
   const card = document.querySelector('.panel.history');
   const list = card?.querySelector('.history-list');
   if (!left || !card || !list) return null;
@@ -162,9 +162,11 @@ export async function historyPaint(t) {
   await check('undone');
 
   // the column shrinks and grows around the scrolled list
-  let m = await t.driver.observe(title, 'metadata');
+  // Metadata's heading can be scrolled out of the column: bring it back before aiming at it
+  const metadata = async () => { await reveal(t, '.panel.metadata > .panel-title'); return t.driver.observe(title, 'metadata'); };
+  let m = await metadata();
   if (m?.open) { await t.driver.modifiedPoint('', m.x, m.y); await check('metadata-folded'); }
-  m = await t.driver.observe(title, 'metadata');
+  m = await metadata();
   if (m && !m.open) { await t.driver.modifiedPoint('', m.x, m.y); await check('metadata-open'); }
 
   // back to the column's end, where History's rows and buttons are on screen
@@ -173,7 +175,7 @@ export async function historyPaint(t) {
     const list = document.querySelector('.panel.history .history-list');
     if (!list) return null;
     const lr = list.getBoundingClientRect();
-    const left = list.closest('aside.left').getBoundingClientRect();
+    const left = list.closest('.left-scroll').getBoundingClientRect();
     const rows = [...list.querySelectorAll(':scope > li > button:not(:disabled)')]
       .map(b => b.getBoundingClientRect())
       .filter(r => r.top >= Math.max(lr.top, left.top) && r.bottom <= Math.min(lr.bottom, left.bottom));

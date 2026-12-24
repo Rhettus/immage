@@ -25,12 +25,16 @@ pub struct Engine {
     cache_trace: bool,
     // last request rid sent (not "id", which render uses for base cancel); ids are never reused
     last_id: u64,
+    // the startup probe given up on (started), whose late answer is expected
+    probe_id: u64,
     // set once the engine has echoed a rid; old engines never do
     echoes_ids: bool,
     // the arguments to start the engine again with
     bin: PathBuf,
     runtime: PathBuf,
     models: PathBuf,
+    // false for one started with --no-sidecars
+    sidecars: bool,
     // what the request under way is (AppState::engine), for its soft deadline
     operation: &'static str,
     #[cfg(test)]
@@ -948,16 +952,23 @@ impl Engine {
     // hold darktable's database lock, and a new one then gives up at once;
     // it is started again until the old one has gone, for a few seconds
     pub fn spawn(bin: &Path, runtime: &Path, models: &Path) -> std::io::Result<Self> {
-        Self::spawn_with(bin, runtime, models, 1, None, 0, STARTUP_PROBE_LIMIT)
+        Self::spawn_with(bin, runtime, models, 1, None, 0, STARTUP_PROBE_LIMIT, true)
+    }
+
+    /// One that writes nothing beside a photo, whatever it is asked (main.c,
+    /// --no-sidecars), for the command line's `process`.
+    pub fn spawn_without_sidecars(bin: &Path, runtime: &Path, models: &Path) -> std::io::Result<Self> {
+        Self::spawn_with(bin, runtime, models, 1, None, 0, STARTUP_PROBE_LIMIT, false)
     }
 
     // `last_id` carries request ids on across a respawn
+    #[allow(clippy::too_many_arguments)]
     fn spawn_with(bin: &Path, runtime: &Path, models: &Path, epoch: u64, link: Option<&Arc<Link>>,
-                  last_id: u64, probe_limit: Duration) -> std::io::Result<Self> {
+                  last_id: u64, probe_limit: Duration, sidecars: bool) -> std::io::Result<Self> {
         let mut link = link.cloned();
         let mut last_id = last_id;
         for attempt in 0..10 {
-            let mut engine = Self::spawn_once(bin, runtime, models, epoch, link.as_ref())?;
+            let mut engine = Self::spawn_once(bin, runtime, models, epoch, link.as_ref(), sidecars)?;
             // later attempts replace this one's Conn in the same Link
             link = Some(engine.link.clone());
             engine.last_id = last_id;
@@ -988,6 +999,8 @@ impl Engine {
             writeln!(stdin, "{req}").and_then(|_| stdin.flush()).is_ok()
         };
         if sent && self.replies.recv_timeout(limit).is_ok() { return true }
+        // its answer may still come: request() drops it without a word
+        self.probe_id = self.last_id;
         // a closed pipe comes before the exit is reaped; wait out the limit
         // for the status, as a failed start is told by it
         while Instant::now() < deadline {
@@ -997,7 +1010,8 @@ impl Engine {
         false
     }
 
-    fn spawn_once(bin: &Path, runtime: &Path, models: &Path, epoch: u64, link: Option<&Arc<Link>>) -> std::io::Result<Self> {
+    fn spawn_once(bin: &Path, runtime: &Path, models: &Path, epoch: u64, link: Option<&Arc<Link>>,
+                  sidecars: bool) -> std::io::Result<Self> {
         std::fs::create_dir_all(runtime)?;
         std::fs::create_dir_all(models)?;
         // kept across restarts, so a crash's backtrace survives the engine
@@ -1018,6 +1032,7 @@ impl Engine {
             .arg(models)
             .arg("--thumb-threads")
             .arg(thumb_threads(runtime).to_string())
+            .args((!sidecars).then_some("--no-sidecars"))
             .arg("--core")
             .arg("--configdir")
             .arg(runtime.join("config"))
@@ -1108,8 +1123,9 @@ impl Engine {
         let (reading, shared) = (conn.clone(), link.clone());
         std::thread::spawn(move || read_stdout(stdout, tx, reading, shared));
         Ok(Self {
-            conn, link, replies, perf, cache_trace: false, last_id: 0, echoes_ids: false,
+            conn, link, replies, perf, cache_trace: false, last_id: 0, probe_id: 0, echoes_ids: false,
             bin: bin.to_path_buf(), runtime: runtime.to_path_buf(), models: models.to_path_buf(),
+            sidecars,
             operation: "",
             #[cfg(test)]
             deadline_override: None,
@@ -1128,7 +1144,7 @@ impl Engine {
             let _ = child.wait();
         }
         let mut new = Self::spawn_with(&self.bin, &self.runtime, &self.models, self.conn.epoch + 1, Some(&self.link),
-                                       self.last_id, STARTUP_PROBE_LIMIT)?;
+                                       self.last_id, STARTUP_PROBE_LIMIT, self.sidecars)?;
         new.operation = self.operation;
         std::mem::swap(self, &mut new);
         // the old one has nothing left to stop, and its drop is no quit
@@ -1259,7 +1275,9 @@ impl Engine {
                 }
                 Some(got) => {
                     self.echoes_ids = true;
-                    eprintln!("engine: dropped reply with stale rid {got} (waiting for {id})");
+                    if got != self.probe_id {
+                        eprintln!("engine: dropped reply with stale rid {got} (waiting for {id})");
+                    }
                     continue;
                 }
                 // an engine that has echoed ids and now does not is out of step
@@ -1379,7 +1397,7 @@ mod tests {
         let bin = root.join("engine");
         std::fs::write(&bin, "#!/bin/sh\nexec sleep 60\n").unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let started = Instant::now();
         engine.quit();
         assert!(started.elapsed() < Duration::from_secs(8));
@@ -1398,7 +1416,7 @@ mod tests {
         let bin = root.join("engine");
         std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         (root, engine)
     }
 
@@ -1548,7 +1566,7 @@ done
     #[test]
     fn request_fails_at_exit_and_works_after_respawn() {
         let (root, bin) = script_engine("respawn", DIE_ONCE);
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let err = engine.request(serde_json::json!({ "cmd": "x" })).unwrap_err();
         assert!(err.contains("engine.log"), "{err}");
         assert!(err.contains(&root.display().to_string()), "{err}");
@@ -1574,7 +1592,7 @@ done
         let (root, bin) = script_engine("answered", DIE_ONCE);
         let probe_limit = Duration::from_secs(4);
         let t = Instant::now();
-        let mut engine = super::Engine::spawn_with(&bin, &root, &root, 1, None, 0, probe_limit).unwrap();
+        let mut engine = super::Engine::spawn_with(&bin, &root, &root, 1, None, 0, probe_limit, true).unwrap();
         // The first process exits, the retry pauses, and the second process answers.
         assert!(t.elapsed() < probe_limit, "{:?}", t.elapsed());
         engine.request(serde_json::json!({ "cmd": "x" })).unwrap();
@@ -1590,7 +1608,7 @@ done
     fn tagged_and_base_cancel_follow_a_respawn() {
         // the first run holds still until killed; later runs log what they read
         let (root, bin) = script_engine("follow", "d=$(dirname \"$0\")\necho x >> \"$d/runs\"\nif [ $(wc -l < \"$d/runs\") -eq 1 ]; then exec sleep 60; fi\nwhile read line; do echo \"$line\" >> \"$d/seen\"; case \"$line\" in *'\"tag\":'*) echo '{\"ok\":true,\"tag\":'$(echo \"$line\" | sed 's/.*\"tag\":\\([0-9]*\\).*/\\1/')'}';; esac; done");
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let (tagged, base, link) = (engine.tagged(), engine.base_cancel(), engine.link());
         let tag = tagged.tag();
         let answer = tagged.expect(tag).unwrap();
@@ -1728,7 +1746,7 @@ done
     #[test]
     fn slow_request_says_so_once_then_ready() {
         let (root, bin) = script_engine("slow", SLOW);
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let events = recording(&engine);
         engine.set_operation("set_params");
         engine.deadline_override = Some(Duration::from_millis(300));
@@ -1746,7 +1764,7 @@ done
     #[test]
     fn restart_during_a_slow_request_releases_it() {
         let (root, bin) = script_engine("slow-kill", "read line\nexec sleep 60");
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let events = recording(&engine);
         engine.deadline_override = Some(Duration::from_millis(200));
         let link = engine.link();
@@ -1952,7 +1970,7 @@ done
         let seen = root.join("args");
         std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec sleep 60\n", seen.display())).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let mut engine = super::Engine::spawn_once(&bin, &root, &root.join("models"), 1, None).unwrap();
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root.join("models"), 1, None, true).unwrap();
         let mut args = String::new();
         for _ in 0..100 {
             args = std::fs::read_to_string(&seen).unwrap_or_default();

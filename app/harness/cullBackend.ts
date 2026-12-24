@@ -185,6 +185,20 @@ export class Backend {
         notes.push(L(`cull.note.merged_${m.length === 1 ? "one" : "other"}`, { n: m.length }));
         label = L("cull.history.merge", { a: nums.get(edit.a) ?? edit.a, b: nums.get(edit.b) ?? edit.b }); break;
       }
+      case "mergeMany": {
+        const sets = edit.sets.map((g) => s.sets.find((x) => x.id === g));
+        if (sets.length < 2 || new Set(edit.sets).size !== sets.length || sets.some((x) => !x)) throw "two different sets are needed";
+        const order = [...edit.sets].sort((a, b) => compareFrameKeys(this.members(s, a)[0], this.members(s, b)[0]));
+        const keep = s.sets.find((x) => x.id === order[0])!;
+        for (const d of s.dec) if (d.group !== null && order.includes(d.group)) d.group = keep.id;
+        s.sets = s.sets.filter((x) => x === keep || !order.includes(x.id));
+        keep.origin = "merged"; keep.reviewed = false;
+        const m = this.members(s, keep.id);
+        if (edit.bestDecisionId !== null) for (const d of m) { d.best = d.id === edit.bestDecisionId; if (d.best) d.status = "keep"; }
+        this.normalize(s, [keep.id], notes, before);
+        notes.push(L("cull.note.merged_other", { n: m.length }));
+        label = L("cull.history.mergeMany", { n: order.length }); break;
+      }
       case "split": {
         const m = this.members(s, edit.set);
         const at = m.findIndex((d) => d.id === edit.atDecisionId);

@@ -52,7 +52,8 @@ const selectedCases = resolveCases(selected);
 const generativeRemove = selectedCases.includes('generative-remove');
 const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
-const generativeOrt = generativeCase
+const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
+const generativeOrt = generativeCase || sharedEnhanceRawCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -73,6 +74,7 @@ journal.checkpoint(report);
 let monitor, monitoring = false, driverStart;
 const runAbort = createRunAbort();
 let driver, processDriver, lock, logHandle, acquired = false;
+const mcpChildren = new Set(); // `immage mcp` processes this run started (t.spawnMcp)
 // morfphoto-mirror: a scratch tree on the 9p host share, and (with
 // morfphoto-prefs) a private session bus and keychain so a saved API key never
 // reaches the user's own.
@@ -168,6 +170,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
   report.status = 'failure';
   if (previousFailure) report.errors.push(previousFailure.message);
   report.errors.push(interruption.message);
+  for (const c of mcpChildren) { try { c.kill('SIGTERM'); } catch {} }
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   if (acquired) lock.stdin.end();
@@ -442,9 +445,31 @@ try {
   if (selectedCases.includes('ai-mask-paste') || pixelMask) {
     const { cp } = await import('node:fs/promises');
     const model = 'mask-object-sam21-small';
-    await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models',model),{recursive:true,dereference:true});
+    await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models','darktable',model),{recursive:true,dereference:true});
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
+  }
+  // Face masks: the portrait must be the configured fixture (calibrated to its bytes: the assertions read
+  // where the face, lips and corners are), the no-face photo is app/sample/stairs-to-mountain.jpg copied beside it
+  // and the model folder is staged like the other masks' models. face-mask-setup runs WITHOUT the model.
+  const faceCases = ['face-mask-all', 'face-mask-pick', 'face-mask-none'];
+  if (faceCases.some(c => selectedCases.includes(c))) {
+    if (selectedCases.includes('face-mask-setup')) throw Error('face-mask-setup needs a profile without the face model: run it in its own launch');
+    const portrait = '2a6402981b3568837ca029b32e72d372ab50281d41e827a864b28d1baa43fe5b';
+    if (hash(await readFile(copiedFixture)) !== portrait)
+      throw new Blocked('the face-mask cases require the calibrated portrait woman_red_hair.jpg (1024x1024, sha256 ' + portrait + ') as the configured fixture: https://raw.githubusercontent.com/yakhyo/face-parsing/main/assets/inputs/woman_red_hair.jpg');
+    const model = 'mask-face-parsing', source = join(root, 'build/ai-models', model);
+    for (const file of ['config.json', 'model.onnx', 'yunet.onnx'])
+      if (!(await stat(join(source, file)).catch(() => null))?.isFile())
+        throw new Blocked(`the face-mask cases need ${join('build/ai-models', model, file)}; fetch the face model into build/ai-models first`);
+    const { cp } = await import('node:fs/promises');
+    await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, 'no-face.jpg'));
+    // the portrait beside itself, for picking one of two faces
+    try { execFileSync('magick', [copiedFixture, copiedFixture, '+append', '-quality', '95', join(fixtures, 'two-faces.jpg')], { stdio: 'pipe' }); }
+    catch { throw new Blocked('the face-mask cases need ImageMagick (magick) to make two-faces.jpg'); }
+    report.faceMaskModel = model;
+    report.faceMaskFixtures = { portrait, noFace: 'no-face.jpg (app/sample/stairs-to-mountain.jpg)', twoFaces: 'two-faces.jpg (the portrait twice, side by side)' };
   }
   if (generativeCase) {
     // Each case is calibrated to exact fixture bytes, never an arbitrary
@@ -468,7 +493,8 @@ try {
       }
     }
 
-    // The release app reads models from its isolated app-data models folder.
+    // The release app reads darktable's models from models/darktable in its
+    // isolated app-data folder.
     // Copy both pinned/local packages into that profile; never download or use
     // the user's model directory. DT_ORT_LIBRARY defaults to this build's ORT
     // only for this case and an explicit environment selection still wins.
@@ -480,7 +506,7 @@ try {
     const models = {};
     for (const [model, files] of Object.entries(required)) {
       const source = join(root, 'build/ai-models', model);
-      const destination = join(profile, 'data', 'app.immage', 'models', model);
+      const destination = join(profile, 'data', 'app.immage', 'models', 'darktable', model);
       try {
         for (const file of files) await access(join(source, file), constants.R_OK);
         await cp(source, destination, { recursive: true, dereference: true });
@@ -494,6 +520,16 @@ try {
     report.generativeRemove = { models, onnxRuntime: generativeOrt,
       runtimeSource: process.env.DT_ORT_LIBRARY ? 'environment' : 'worktree build default' };
   }
+  // assistant-mask-ai: only the object model, so that Subject stays missing; without it the case reports Blocked
+  if (selectedCases.includes('assistant-mask-ai')) {
+    const { cp } = await import('node:fs/promises');
+    const model = 'mask-object-sam21-small', source = join(root, 'build/ai-models', model);
+    try {
+      for (const file of ['config.json', 'encoder.onnx', 'decoder.onnx']) await access(join(source, file), constants.R_OK);
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+      report.assistantAiModel = model;
+    } catch (error) { report.assistantAiModel = { missing: error.message }; }
+  }
   if (selectedCases.includes('batch-denoise')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
@@ -501,7 +537,7 @@ try {
     const { cp } = await import('node:fs/promises');
     const model = 'rawdenoise-nind';
     try {
-      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model),
         { recursive: true, dereference: true });
     } catch (error) {
       throw new Blocked(`batch-denoise needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
@@ -512,6 +548,26 @@ try {
     copiedFixture = join(fixtures, 'denoise-skip.jpg');
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
     report.batchDenoiseFixture = { extension: ext, model };
+  }
+  if (selectedCases.includes('shared-enhance-raw')) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
+      throw new Blocked('shared-enhance-raw needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
+    for (const [model, files] of Object.entries(models)) {
+      const source = join(root, 'build/ai-models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+          { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`shared-enhance-raw needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`shared-enhance-raw needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    report.sharedEnhanceRaw = { extension: ext, models: Object.keys(models), onnxRuntime: generativeOrt };
   }
   if (selectedCases.includes('pixel-mask-darktable')) {
     // a copy of the launch photo carries an XMP and .dtdata whose mask holds an object darktable made (no Immage
@@ -545,6 +601,9 @@ try {
     const { prepareLutFixture } = await import('./support/lut-fixture.mjs');
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
+  // a second photo, whose History card has no snapshots of the first's
+  if (selectedCases.includes('snapshots'))
+    await copyFile(copiedFixture, join(fixtures, `snapshots-second${extname(copiedFixture)}`));
   if (selectedCases.includes('jpeg-preset')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('jpeg-preset requires a JPEG fixture');
     for (const name of ['preset-jpeg-1.jpg', 'preset-jpeg-2.jpg']) await copyFile(copiedFixture, join(fixtures, name));
@@ -677,6 +736,32 @@ with sqlite3.connect(sys.argv[1]) as db:
     for (const name of gridPositionFillers) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridPositionFillers = gridPositionFillers.length;
   }
+  // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
+  // photo like none of them (the fixture flipped and inverted)
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-resume')) {
+    const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const ffmpeg = args => execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'pipe', timeout: 60000 });
+    try {
+      for (const { names, source } of SET_PATTERNS) {
+        const first = join(fixtures, names[0] + '.jpg');
+        ffmpeg(['-f', 'lavfi', '-i', source, '-frames:v', '1', '-q:v', '3', first]);
+        for (const name of names.slice(1)) await copyFile(first, join(fixtures, name + '.jpg'));
+      }
+      ffmpeg(['-i', copiedFixture, '-vf', 'vflip,negate', '-frames:v', '1', '-q:v', '3', join(fixtures, SET_SINGLE + '.jpg')]);
+    } catch (e) {
+      throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
+    }
+    report.autoCullSetsFixtures = { photos: SET_PHOTOS.length, patterns: SET_PATTERNS.map(p => p.names.length), single: SET_SINGLE };
+  }
+  // auto-cull-resume: those sets are folder A; folder B, a subfolder, has three copies of the photo
+  if (selectedCases.includes('auto-cull-resume')) {
+    const { RESUME_SECOND, RESUME_B } = await import('./specs/auto-cull-resume.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    await mkdir(join(fixtures, RESUME_SECOND));
+    for (const name of RESUME_B) await copyFile(copiedFixture, join(fixtures, RESUME_SECOND, name + ext));
+  }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
       || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
       || selectedCases.includes('auto-cull-leave') || selectedCases.some(name => /^segmented-fit-(de|en|es|fr|it|ja|pt)$/.test(name))) {
@@ -802,6 +887,81 @@ with sqlite3.connect(sys.argv[1]) as db:
     const { libraryIndexSearchFixtures } = await import('./specs/local-search.mjs');
     report.libraryIndexSearchFixtures = await libraryIndexSearchFixtures(fixtures, copiedFixture);
   }
+  // find-ranges: three copies of a sample that differ in exposure settings and focal length
+  if (selectedCases.includes('find-ranges')) {
+    const { rangeFixtures, writeWithExif } = await import('./support/exif-fixture.mjs');
+    for (const { name, ...settings } of rangeFixtures)
+      await writeWithExif(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, name), settings);
+    report.findRangeFixtures = rangeFixtures;
+  }
+  // find-ranges-exposure: only its own three photos are in the folder, so each range's result is exact
+  if (selectedCases.includes('find-ranges-exposure')) {
+    const { exposureFixtures, writeWithExif } = await import('./support/exif-fixture.mjs');
+    await rm(copiedFixture);
+    for (const { name, size, ...settings } of exposureFixtures) {
+      const sized = join(out, `sized-${name}`);
+      try { execFileSync('magick', [join(root, 'app/sample/stairs-to-mountain.jpg'), '-resize', `${size}!`, sized], { stdio: 'pipe' }); }
+      catch { throw new Blocked('find-ranges-exposure needs ImageMagick (magick) to size its photos'); }
+      await writeWithExif(sized, join(fixtures, name), settings);
+      await rm(sized);
+    }
+    copiedFixture = join(fixtures, exposureFixtures[0].name);
+    report.exposureRangeFixtures = exposureFixtures;
+  }
+  // marks-in-stack: a RAW+JPEG pair, with Stack RAW+JPEG pairs on
+  if (selectedCases.includes('marks-in-stack')) {
+    const isRaw = n => /\.(orf|arw|cr2|cr3|nef|raf|rw2)$/i.test(n);
+    const corpus = join(root, 'benchmarking/corpus');
+    const found = (await readdir(corpus).catch(() => [])).find(isRaw);
+    const raw = isRaw(copiedFixture) ? copiedFixture : found && join(corpus, found);
+    if (!raw) throw new Blocked('marks-in-stack needs a RAW: a configured RAW fixture or one in benchmarking/corpus/');
+    const pair = ['stack-01' + extname(raw).toUpperCase(), 'stack-01.JPG'];
+    await copyFile(raw, join(fixtures, pair[0]));
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, pair[1]));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1', 'immage.stackPairs': '1' }, null, 2));
+    report.stackMarkFixtures = { source: basename(raw), pair };
+  }
+  // dng-stacks*: RAWs, a JPEG and DNGs the headless engine made from them, with stacking on
+  if (selectedCases.some(n => n.startsWith('dng-stacks'))) {
+    const { dngStackFixtures } = await import('./specs/dng-stacks.mjs');
+    report.dngStackFixtures = await dngStackFixtures(selectedCases.find(n => n.startsWith('dng-stacks')), fixtures, root, join(out, 'dng-prep'));
+    if (report.dngStackFixtures.blocked) throw new Blocked(`dng-stacks ${report.dngStackFixtures.blocked}`);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1', 'immage.stackPairs': '1' }, null, 2));
+  }
+  // ai-models-moved: models where releases before 0.53.0 kept them, loose in `models`
+  let stagedModels;
+  if (selectedCases.includes('ai-models-moved')) {
+    const { cp } = await import('node:fs/promises');
+    const models = join(profile, 'data', 'app.immage', 'models');
+    stagedModels = {};
+    for (const [model, files] of Object.entries({ 'mask-object-sam21-small': ['config.json', 'encoder.onnx', 'decoder.onnx'],
+      lama: ['config.json', 'model.onnx'] })) {
+      try {
+        for (const file of files) await access(join(root, 'build/ai-models', model, file), constants.R_OK);
+        await cp(join(root, 'build/ai-models', model), join(models, model), { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`ai-models-moved needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+      stagedModels[model] = {};
+      for (const file of files) {
+        const { ino, size } = await stat(join(models, model, file));
+        stagedModels[model][file] = { ino, size };
+      }
+    }
+    report.movedModelsFixture = { stagedIn: 'data/app.immage/models', models: Object.keys(stagedModels) };
+  }
+  // rasterfile-loaded: the photo's sidecars already hold an imported raster mask (written by a
+  // separate headless engine in this run's own folders, before the app starts)
+  let rasterFixture;
+  if (selectedCases.includes('rasterfile-loaded')) {
+    const { prepareRasterFixture } = await import('./support/raster-fixture.mjs');
+    rasterFixture = await prepareRasterFixture({ engine, work: join(out, 'raster-prep'), photo: copiedFixture });
+    report.rasterFixture = rasterFixture;
+  }
   // find-live: copies of the fixture, one of which the case rates
   if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
@@ -852,6 +1012,16 @@ with sqlite3.connect(sys.argv[1]) as db:
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
       'immage.export': JSON.stringify({ dir: dest, conflict: 'unique', askMigrated: true }) }, null, 2));
     report.exportSubfolderFixtures = { dest, dated: ['dated-a.jpg', 'dated-b.jpg'] };
+  }
+  // export-hdr: an empty export destination seeded in the saved export settings (no native chooser)
+  if (selectedCases.includes('export-hdr')) {
+    const { exportHdrFixtures } = await import('./specs/export-hdr.mjs');
+    const dest = await exportHdrFixtures(fixtures);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.export': JSON.stringify({ dir: dest, conflict: 'unique', askMigrated: true }) }, null, 2));
+    report.exportHdrFixtures = { dest };
   }
   let crossFolderTarget = null;
   if (selectedCases.includes('move-folders')) {
@@ -923,7 +1093,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // the guide's Library grid shot needs a folder of photos: copies of the fixture
   const siteSteps = process.env.SITE_SHOTS?.split(',').map(s => s.trim());
-  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.includes('library-grid'))) {
+  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.some(s => ['library-grid', 'auto-cull-sets'].includes(s)))) {
     const stem = basename(copiedFixture).replace(/\.[^.]+$/, ''), ext = basename(copiedFixture).slice(stem.length);
     const m = stem.match(/^(.*?)(\d+)$/);
     report.gridFixtures = [];
@@ -934,11 +1104,20 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // the Auto Cull shot culls a burst: SITE_BURST is a folder whose raws are
   // copied in beside the fixture (sidecars are left behind)
-  if (selectedCases.includes('site-shots') && process.env.SITE_BURST && (!siteSteps || siteSteps.includes('auto-cull'))) {
+  if (selectedCases.includes('site-shots') && process.env.SITE_BURST && (!siteSteps || siteSteps.some(s => s.startsWith('auto-cull')))) {
     report.burstFixtures = [];
     for (const name of (await readdir(process.env.SITE_BURST)).filter(n => !/\.xmp$/i.test(n)).sort()) {
       await copyFile(join(process.env.SITE_BURST, name), join(fixtures, name)); report.burstFixtures.push(name);
     }
+  }
+  // By set: the bundled sample is the photo with no look-alikes
+  if (selectedCases.includes('site-shots') && siteSteps?.includes('auto-cull-sets'))
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(fixtures, 'stairs-to-mountain.jpg'));
+  // the removal brush's shot needs its models in the isolated profile
+  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.some(s => ['heal', 'heal-remove'].includes(s)))) {
+    const { cp } = await import('node:fs/promises');
+    for (const model of ['lama', 'mask-object-sam21-small'])
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
   }
   // the demo's merge segment needs several photos in the folder: DEMO_PHOTOS
   // lists copies to add (comma separated paths), never opened in place
@@ -997,6 +1176,13 @@ with sqlite3.connect(sys.argv[1]) as db:
       'immage.tour.done': '1', 'immage.library': JSON.stringify(library) }, null, 2));
     report.startupRestoreSeed = library;
   }
+  if (selectedCases.includes('reset-photo-sidecar')) {
+    const { RESET_KEYWORD, RESET_META } = await import('./specs/reset-photo-sidecar.mjs');
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.editedMeta': JSON.stringify(RESET_META), 'immage.editedKeywords': JSON.stringify([RESET_KEYWORD]) }, null, 2));
+  }
   if (selectedCases.includes('dng-thumbnail')) {
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });
@@ -1019,6 +1205,18 @@ with sqlite3.connect(sys.argv[1]) as db:
     const { COMPARE_COPIES } = await import('./specs/compare-pan.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of COMPARE_COPIES) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  }
+  // assistant-window cases: a second photo beside the fixture (a copy, with no sidecar), for the cases
+  // that open another photo; the sha-256 of both is in the report. The assistant switch starts off.
+  if (selectedCases.some(n => n.startsWith('assistant-'))) {
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    const second = join(fixtures, 'assistant-second' + ext);
+    await copyFile(copiedFixture, second);
+    report.assistantWindowFixtures = { first: { name: basename(copiedFixture), sha256: hash(await readFile(copiedFixture)) },
+      second: { name: basename(second), sha256: hash(await readFile(second)) } };
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
@@ -1262,9 +1460,32 @@ with sqlite3.connect(sys.argv[1]) as db:
       // plain file names in this run's own app data folder (app.immage), nothing else
       runtimeFile: file => { if (!/^[A-Za-z0-9._-]+$/.test(file) || file.startsWith('..')) throw Error(`Not a plain file name: ${file}`); return join(profile, 'data', 'app.immage', file); },
       runtimeRead: async function (file) { try { return await readFile(this.runtimeFile(file), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } },
+      stagedModels, rasterFixture, stagedPair: report.stackMarkFixtures?.pair,
+      // inode and size of each file of one model, where releases before 0.53.0 kept it and where it is now; null without the folder
+      modelFolders: async model => {
+        if (!/^[a-z0-9-]+$/.test(model)) throw Error(`Not a model name: ${model}`);
+        const read = async dir => {
+          const names = await readdir(dir).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+          return names && Object.fromEntries(await Promise.all(names.map(async file => {
+            const { ino, size } = await stat(join(dir, file)); return [file, { ino, size }];
+          })));
+        };
+        const models = join(profile, 'data', 'app.immage', 'models');
+        return { old: await read(join(models, model)), moved: await read(join(models, 'darktable', model)) };
+      },
       engineExportFormats: async () => JSON.parse(await readFile(join(out, 'export-formats-reply.json'), 'utf8')),
       // move one such file into this case's evidence folder (the profile is on the same filesystem)
       runtimeAside: async function (file, to) { const dest = join(caseDir, to); await rename(this.runtimeFile(file), dest); journal.event('runtime-file-moved', { case: name, file, to: dest }); return dest; },
+      // `immage mcp` of this same binary, with this run's isolated XDG folders (the app's own `env`), so the
+      // only window.json it can find is the test app's. It is the assistant's side of the link, not UI input;
+      // the runner ends every one it started when the run ends.
+      spawnMcp: (args = []) => {
+        const child = spawn(binary, ['mcp', ...args], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+        mcpChildren.add(child); child.once('exit', () => mcpChildren.delete(child));
+        journal.event('mcp-spawned', { case: name, pid: child.pid, args });
+        return child;
+      },
+      mcpEnvironment: () => Object.fromEntries(Object.entries(env).filter(([k]) => /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k))),
       // this run's own copied fixture folder and darktable config folder, for cases that add files to them
       fixtureDir: fixtures, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
       isolatedHome,
@@ -1352,6 +1573,7 @@ with sqlite3.connect(sys.argv[1]) as db:
 } finally {
   if (monitor) clearInterval(monitor);
   if (driver?.session) { try { await driver.close(); } catch (e) { report.errors.push(`Session cleanup: ${e.message}`); if (report.status === 'pass') report.status = 'failure'; } }
+  for (const c of mcpChildren) { try { c.kill('SIGTERM'); } catch {} }
   if (processDriver?.pid) { try { process.kill(-processDriver.pid, 'SIGTERM'); } catch {} }
   await cleanupMirror();
   // Content security policy violations (main.rs, csp_violation) fail the run,

@@ -215,7 +215,10 @@ export async function lensOtherMount(t) {
     return [...document.querySelectorAll(o)].filter(b => b.dataset.lensOther === '1'
       && (head.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)).map(b => b.textContent.trim());
   }, options, '[data-lens-other-heading]');
-  assert(!smallerSensorListed.some(n => /Nikkor/i.test(n)),
+  // Nikkors for DX, FX and Z bodies cover this sensor and belong in the list; only the 1" ones must not be there
+  assert(smallerSensorListed.some(n => /Nikkor/i.test(n) && !/^1 Nikkor/i.test(n)),
+    `the search lists the Nikkors that cover the sensor: ${JSON.stringify(smallerSensorListed)}`);
+  assert(!smallerSensorListed.some(n => /^1 Nikkor/i.test(n)),
     `a smaller-sensor lens ("${verified.lens.model}", crop ${verified.lens.cropfactor}, verified in the ${verified.label} DB) ` +
     `is absent from Other mounts on a crop-${MFT_CROP} body: ${JSON.stringify(smallerSensorListed)}`);
   await t.evidence('lens-other-mount-smaller-sensor-absent');

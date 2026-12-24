@@ -28,7 +28,7 @@ registerHooks({
 
 const { settings } = await import('../app/src/settings.ts');
 const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
-const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
+const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, colorOptionsFor, colorSpaces, canHdr, withHdrMode, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
   assert.deepEqual(bitDepths('jxl'), [8, 10, 12, 16]);
@@ -149,4 +149,34 @@ test('a format the engine cannot write shows as JPEG without touching the saved 
   assert.equal(withSupport({ format: 'avif', bpp: 12 }, support).bpp, 8);
   assert.equal(withSupport({ format: 'exr', bpp: 32 }, support).format, 'exr');
   assert.equal(withSupport(saved, null), saved);
+});
+
+test('HDR color spaces: AVIF, HEIF, JPEG XL and PNG at 10 bits or more, not upscaled', () => {
+  for (const format of ['avif', 'heif', 'jxl', 'png']) assert.ok(canHdr(format), format);
+  for (const format of ['jpeg', 'tiff', 'webp', 'exr', 'dng']) {
+    assert.ok(!canHdr(format), format);
+    assert.deepEqual(colorSpaces(format), ['srgb', 'adobergb', 'displayp3', 'prophoto'], format);
+  }
+  assert.ok(!canHdr('avif', null, 2), 'not with AI upscale');
+  assert.ok(!canHdr('avif', { avif: [8], heif: [], exr: [] }), 'not when the engine writes only 8-bit AVIF');
+  assert.deepEqual(colorSpaces('png').slice(4), ['pq_rec2020', 'hlg_rec2020', 'pq_p3', 'hlg_p3']);
+  // 8 bit is raised: 10 for AVIF, HEIF and JPEG XL, 16 for PNG
+  assert.deepEqual(bitDepths('avif', null, true), [10, 12]);
+  assert.deepEqual(exportOptionsFor({ format: 'avif', quality: 80, bpp: 8, colorSpace: 'pq_rec2020' }), { quality: 80, bpp: 10 });
+  assert.deepEqual(exportOptionsFor({ format: 'png', quality: 80, bpp: 8, colorSpace: 'hlg_p3' }), { quality: null, bpp: 16 });
+  assert.deepEqual(exportOptionsFor({ format: 'jxl', quality: 80, bpp: 12, colorSpace: 'pq_p3' }), { quality: 80, bpp: 12 });
+  // the peak goes with PQ only, kept within darktable's limits
+  const s = { format: 'avif', bpp: 10, colorSpace: 'pq_p3', pqPeak: 20000, upscale: 0 };
+  assert.deepEqual(colorOptionsFor(s), { colorSpace: 'pq_p3', pqPeak: 10000 });
+  assert.deepEqual(colorOptionsFor({ ...s, colorSpace: 'hlg_rec2020' }), { colorSpace: 'hlg_rec2020', pqPeak: null });
+  // a format that cannot be HDR keeps the primaries where an SDR space has them
+  assert.deepEqual(colorOptionsFor({ ...s, format: 'jpeg' }), { colorSpace: 'displayp3', pqPeak: null });
+  assert.deepEqual(colorOptionsFor({ ...s, colorSpace: 'pq_rec2020', upscale: 2 }), { colorSpace: 'srgb', pqPeak: null });
+  // the HDR row: on keeps Display P3 primaries, off returns to them
+  assert.equal(withHdrMode('displayp3', 'pq'), 'pq_p3');
+  assert.equal(withHdrMode('adobergb', 'hlg'), 'hlg_rec2020');
+  assert.equal(withHdrMode('pq_p3', 'hlg'), 'hlg_p3');
+  assert.equal(withHdrMode('hlg_rec2020', 'off'), 'srgb');
+  assert.equal(withHdrMode('prophoto', 'off'), 'prophoto');
+  assert.equal(DEFAULTS.pqPeak, 1000);
 });

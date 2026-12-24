@@ -8,6 +8,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { PointCurve } from "./PointCurve";
 import { SAT_CHANNELS, SATCURVE_NEUTRAL, satPointsOf, satPointValues, type SatChannel, type Values } from "./manifest";
 import { PipetteIcon } from "./icons";
+import { RowAction } from "./Controls";
 import { t } from "./i18n";
 
 export type PickedSatSample = { mean: number; min: number; max: number };
@@ -33,17 +34,14 @@ export function SaturationCurve({ values, disabled, enabled = true, picked = nul
       <div className="module-curve-bar">
         {tabs}
         <div className="module-curve-pickers">
-          <button
-            type="button"
-            className="btn ch-pick-btn"
+          <RowAction
             data-control-id="adv:pick-satcurvergb"
             disabled={!enabled}
-            title={t("darktable.pick.saturation.from.image.5cb632dda6")}
-            aria-label={t("darktable.pick.saturation.from.image.5cb632dda6")}
+            label={t("darktable.pick.saturation.from.image.5cb632dda6")}
             onClick={onPick}
           >
             <PipetteIcon />
-          </button>
+          </RowAction>
         </div>
       </div>
     ) : tabs}

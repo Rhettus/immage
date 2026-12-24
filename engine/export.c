@@ -126,6 +126,10 @@ static const struct { const char *name; dt_colorspaces_color_profile_type_t type
   { "adobergb", DT_COLORSPACE_ADOBERGB },
   { "displayp3", DT_COLORSPACE_DISPLAY_P3 },
   { "prophoto", DT_COLORSPACE_PROPHOTO_RGB },
+  { "pq_rec2020", DT_COLORSPACE_PQ_REC2020 },
+  { "hlg_rec2020", DT_COLORSPACE_HLG_REC2020 },
+  { "pq_p3", DT_COLORSPACE_PQ_P3 },
+  { "hlg_p3", DT_COLORSPACE_HLG_P3 },
 };
 
 // a frame for an export, as LRMogrify draws one: `borders` are darktable's
@@ -1333,6 +1337,23 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   for(size_t k = 0; k < G_N_ELEMENTS(_spaces); k++)
     if(!g_strcmp0(space, _spaces[k].name)) icc = _spaces[k].type;
 
+  // HDR: the AI upscaler renders SDR light, so the pipe would tone map for
+  // SDR and the file only carry it in a PQ or HLG container
+  const gboolean hdr = dt_colorspaces_hdr_transfer(icc) != DT_HDR_NONE;
+  if(hdr && (upscale > 1 || dng || positive || transient))
+  {
+    *err = g_strdup("an HDR color space cannot be used for this export");
+    if(framed) _frame_done(frame_id, frame_svg);
+    fmt->free_params(fmt, fdata);
+    return FALSE;
+  }
+  // the PQ peak this export's tone mappers and colorout map white to. per
+  // thread (iop_profile.c), so a concurrent export keeps its own; 0 is
+  // darktable's export setting, 1000 nits by default
+  const int pq_peak = (int)CLAMP(json_object_get_int_member_with_default(req, "pq_peak", 0), 0, 10000);
+  dt_ioppr_set_thread_pq_peak_nits(pq_peak && pq_peak < DT_HDR_REFERENCE_WHITE_NITS
+                                   ? (int)DT_HDR_REFERENCE_WHITE_NITS : pq_peak);
+
   dt_imageio_module_format_t proxy = *fmt;
   _flags_of = fmt;
   proxy.flags = _no_tmpfile_flags;
@@ -1464,6 +1485,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
       !transient /*copy_metadata*/, FALSE /*export_masks*/,
       render_icc, NULL, DT_INTENT_PERCEPTUAL, NULL, NULL, 1, 1, &metadata,
       transient && json_object_get_boolean_member_with_default(req, "analysis_original", FALSE) ? 0 : -1);
+  dt_ioppr_set_thread_pq_peak_nits(0);
   for(GList *t = added; t; t = g_list_next(t))
     dt_tag_detach(GPOINTER_TO_UINT(t->data), imgid, FALSE, FALSE);
   g_list_free(added);
@@ -1523,7 +1545,12 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
           dt_image_cache_read_release(image);
         }
       }
-      *err = strip_metadata(out, (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION)),
+      // darktable gives an OpenEXR no photo metadata without every flag set
+      // (imageio.c, md_flags_set), and exiv2 cannot open one: only the check
+      // for a recipe is left
+      const strip_t what = !g_strcmp0(format, "exr") ? (strip_t)0
+                                                     : (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION));
+      *err = strip_metadata(out, what,
                             jpeg_camera ? detected : NULL, jpeg_camera ? override : NULL,
                             detected_distance);
     }
@@ -2191,7 +2218,15 @@ void export_run(gpointer data, gpointer user_data)
   json_builder_set_member_name(b, "tag");
   json_builder_add_int_value(b, json_object_get_int_member(req, "tag"));
   if(!g_strcmp0(cmd, "export_release"))
+  {
     session_hold_release(job);
+#ifdef HAVE_AI
+    // of a job that was held and never ran
+    ai_denoise_release(job);
+#endif
+  }
+  else if(!g_strcmp0(cmd, "enhance_check"))
+    ok = enhance_check_run(req, b, &err);
   else if(!g_strcmp0(cmd, "hdr_merge"))
     ok = export_hdr_merge(req, b, out, &err);
   else if(!g_strcmp0(cmd, "roundtrip_test"))
@@ -2249,6 +2284,36 @@ void export_run(gpointer data, gpointer user_data)
       fprintf(stderr, "[engine] lama snapshot float cache evicted\n");
       library_snapshot_remove(snap);
     }
+    engine_trim_memory();
+    lama_remove_activity();
+  }
+  else if(!g_strcmp0(cmd, "enhance_apply"))
+  {
+    lama_remove_activity();
+    // the job's snapshot of the photo, as lama_apply
+    engine_background_yield();
+    const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+    library_refresh_changed(imgid);
+    const dt_imgid_t snap = session_hold_take(job, imgid);
+    if(dt_is_valid_imgid(snap))
+    {
+      json_object_set_int_member(req, "source_imgid", imgid);
+      json_object_set_int_member(req, "imgid", snap);
+      ok = enhance_apply_run(req, b, out, &err);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+      library_snapshot_remove(snap);
+    }
+    else
+    {
+      err = g_strdup("the enhanced DNG was not asked for this photo");
+      ok = FALSE;
+    }
+    // every way out of the job passes here; before the reply, so that a
+    // preview asked for on seeing it is not refused
+#ifdef HAVE_AI
+    ai_denoise_release(job);
+#endif
     engine_trim_memory();
     lama_remove_activity();
   }
@@ -2350,6 +2415,10 @@ void export_wait(void)
   export_pool = NULL;
   eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
   if(pool) g_thread_pool_free(pool, TRUE, TRUE);
+#ifdef HAVE_AI
+  // the queued jobs were dropped without running
+  ai_denoise_release_jobs();
+#endif
   // The pool drain waits for the active tagged owner and any idle sentinel.
   // Defensive cleanup covers a sentinel dropped while waiting, plus the cached
   // context that successful requests intentionally keep (B6).

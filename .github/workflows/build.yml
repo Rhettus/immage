@@ -17,8 +17,8 @@ on:
         description: Build only Linux x86_64 plus checks for a native diagnostic run
         type: boolean
         default: false
-      launcher_experiment:
-        description: Repack only the released x86_64 AppImage with the experimental launcher
+      windows_arm64:
+        description: Build only the experimental native Windows ARM64 installer
         type: boolean
         default: false
       appimagehub_check:
@@ -46,16 +46,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  launcher-experiment:
-    if: ${{ inputs.launcher_experiment && !inputs.checks_only }}
-    uses: $/.github/workflows/launcher-experiment.yml
-
   appimagehub-check:
     if: ${{ inputs.appimagehub_check }}
     uses: $/.github/workflows/appimagehub-check.yml
 
   checks:
-    if: ${{ !inputs.launcher_experiment }}
+    if: ${{ !inputs.windows_arm64 }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +114,10 @@ jobs:
         run: |
           node --test \
             verify/agx-profiles.test.mjs \
+            verify/snapshots-state.test.mjs \
             verify/ai-packs.test.mjs \
+            verify/mcp-film.test.mjs \
+            verify/mcp-masks.test.mjs \
             verify/catalog-ui.test.mjs \
             verify/stats-catalog.test.mjs \
             verify/stats-degenerate.test.mjs \
@@ -169,6 +168,7 @@ jobs:
             verify/filter-rejected.test.mjs \
             verify/find-model.test.mjs \
             verify/find-facets.test.mjs \
+            verify/find-range.test.mjs \
             verify/saved-filters.test.mjs \
             verify/stacking.test.mjs \
             verify/film-window.test.mjs \
@@ -271,9 +271,20 @@ jobs:
           "$RUNNER_TEMP/cargo-audit" audit
 
   macos:
-    if: ${{ !inputs.launcher_experiment && !inputs.diagnostic_x64 && !inputs.checks_only }}
-    runs-on: macos-15
-    timeout-minutes: 120
+    if: ${{ !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only }}
+    # each architecture is built natively: Apple silicon on macos-15, Intel on
+    # macos-15-intel. scripts/build.sh picks the CPU flags and ONNX Runtime for
+    # the machine it runs on
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -288,14 +299,34 @@ jobs:
           persist-credentials: false
       - name: Select Xcode 26.3
         # the pinned darktable's rawspeed requires Xcode 26.3+ (apple clang
-        # 17.0.0.17000604); the macos-15 image defaults to Xcode 16.4
+        # 17.0.0.17000604); the macos-15 images default to Xcode 16.4
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - name: pin Homebrew to its last Intel packages
+        # Homebrew stopped building Intel packages in September 2026: with
+        # today's recipes gtk+3, llvm and rust all compile from source, for
+        # hours. the recipes of 2026-08-30 still name Intel packages for
+        # everything in the Brewfile but exiv2, which compiles in minutes
+        if: ${{ matrix.arch == 'x64' }}
+        env:
+          CORE_COMMIT: f8083419a4aaf95d9693b68422e3e98d6e2e83ba
+        run: |
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          rm -rf "$core"
+          git init -q "$core"
+          git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core
+          git -C "$core" fetch -q --depth 1 origin "$CORE_COMMIT"
+          git -C "$core" checkout -q FETCH_HEAD
+          {
+            echo HOMEBREW_NO_INSTALL_FROM_API=1
+            echo HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            echo HOMEBREW_BUNDLE_NO_UPGRADE=1
+          } >> "$GITHUB_ENV"
       - name: homebrew packages
         run: brew bundle install --file .github/Brewfile
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           save: ${{ github.event_name != 'pull_request' && !inputs.release }}
-          key: macos-arm64
+          key: macos-${{ matrix.arch }}
           max-size: 2G
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -318,17 +349,28 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - name: the command line runs its presets script
+        run: |
+          # embedded by the build (cli_js.rs) and run in QuickJS
+          list=$(app/src-tauri/target/release/immage presets list)
+          echo "$list" | grep -q 'builtin:Default' || { echo "presets list: $list"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: immage-macos-arm64
+          name: immage-macos-${{ matrix.arch }}
           path: |
             build/dmg/*.dmg
             app/src-tauri/target/release/bundle/macos/*.app.tar.gz*
           if-no-files-found: error
 
+  # each architecture natively; windows_arm64 builds that one alone
   windows:
-    if: ${{ !inputs.launcher_experiment && !inputs.diagnostic_x64 && !inputs.checks_only }}
-    runs-on: windows-2025
+    if: ${{ !inputs.diagnostic_x64 && !inputs.checks_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.windows_arm64 && '[{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64"}]' || '[{"arch":"x64","runner":"windows-2025","msystem":"UCRT64"},{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64"}]') }}
+    name: windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
@@ -345,31 +387,25 @@ jobs:
       # the packages app/WINDOWS.md lists, plus ccache
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.msystem }}
           update: true
           install: >-
             git intltool po4a
-            mingw-w64-ucrt-x86_64-cc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-ccache mingw-w64-ucrt-x86_64-libxslt
-            mingw-w64-ucrt-x86_64-python-jsonschema mingw-w64-ucrt-x86_64-curl
-            mingw-w64-ucrt-x86_64-drmingw mingw-w64-ucrt-x86_64-exiv2 mingw-w64-ucrt-x86_64-gcc-libs
-            mingw-w64-ucrt-x86_64-gettext mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-imath
-            mingw-w64-ucrt-x86_64-iso-codes mingw-w64-ucrt-x86_64-lcms2 mingw-w64-ucrt-x86_64-lensfun
-            mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-libavif mingw-w64-ucrt-x86_64-libheif
-            mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libjxl mingw-w64-ucrt-x86_64-libpng
-            mingw-w64-ucrt-x86_64-libraw mingw-w64-ucrt-x86_64-librsvg mingw-w64-ucrt-x86_64-libtiff
-            mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-libxml2 mingw-w64-ucrt-x86_64-omp
-            mingw-w64-ucrt-x86_64-openexr mingw-w64-ucrt-x86_64-openjpeg2 mingw-w64-ucrt-x86_64-potrace
-            mingw-w64-ucrt-x86_64-pugixml mingw-w64-ucrt-x86_64-sqlite3 mingw-w64-ucrt-x86_64-zlib
-            mingw-w64-ucrt-x86_64-json-glib
+          # each for the matrix's own toolchain
+          pacboy: >-
+            cc:p cmake:p ninja:p ccache:p libxslt:p python-jsonschema:p curl:p drmingw:p exiv2:p
+            cc-libs:p gettext:p gtk3:p imath:p iso-codes:p lcms2:p lensfun:p libarchive:p
+            libavif:p libheif:p libjpeg-turbo:p libjxl:p libpng:p libraw:p librsvg:p libtiff:p
+            libwebp:p libxml2:p omp:p openexr:p openjpeg2:p potrace:p pugixml:p sqlite3:p zlib:p
+            json-glib:p
       # restore and save as separate steps: actions/cache only saves when the
       # job succeeds, and a failed engine build is when the cache helps most
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: webkit-cache
         with:
           path: .ccache
-          key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ccache-windows-x64-
+          key: ccache-windows-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-${{ matrix.arch }}-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
@@ -392,7 +428,7 @@ jobs:
         if: ${{ always() && github.event_name != 'pull_request' && !inputs.release }}
         with:
           path: .ccache
-          key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-windows-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: the app and its installers
         run: |
           cd immporter; npm ci
@@ -404,15 +440,31 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      # the Windows pipe code has no other test; x64 only. --release reuses what
+      # the build above compiled
+      - name: the assistant link's tests
+        if: ${{ matrix.arch == 'x64' }}
+        working-directory: app/src-tauri
+        run: cargo test --release --locked assistant_link
+      - name: the command line answers through its console program
+        run: |
+          $said = & app\src-tauri\target\release\immage-cli.exe --version
+          if ($LASTEXITCODE -ne 0 -or "$said" -notmatch '^Immage \d') { throw "immage-cli --version: $LASTEXITCODE $said" }
+          & app\src-tauri\target\release\immage-cli.exe backup bogus
+          if ($LASTEXITCODE -ne 2) { throw "immage-cli gave $LASTEXITCODE, not 2" }
+          # the presets script runs (QuickJS, cli_js.rs) and was embedded
+          $list = & app\src-tauri\target\release\immage-cli.exe presets list
+          if ($LASTEXITCODE -ne 0 -or "$list" -notmatch 'builtin:Default') { throw "immage-cli presets list: $LASTEXITCODE $list" }
+          exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: immage-windows-x64
+          name: immage-windows-${{ matrix.arch }}
           path: |
             app/src-tauri/target/release/bundle/nsis/*.exe*
           if-no-files-found: error
 
   linux:
-    if: ${{ !inputs.launcher_experiment && !inputs.checks_only }}
+    if: ${{ !inputs.windows_arm64 && !inputs.checks_only }}
     name: Linux (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -506,6 +558,11 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - name: the command line runs its presets script
+        run: |
+          # embedded by the build (cli_js.rs) and run in QuickJS, with no display
+          list=$(env -u DISPLAY -u WAYLAND_DISPLAY app/src-tauri/target/release/immage presets list)
+          echo "$list" | grep -q 'builtin:Default' || { echo "presets list: $list"; exit 1; }
       - name: test WebKit packaging checks
         run: |
           python3 -I scripts/test_webkit_bundle.py

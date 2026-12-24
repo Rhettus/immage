@@ -5,13 +5,34 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import { PROFILE_GROUPS } from "./manifest";
 import { loadNewPhotosProfile } from "./profileDefault";
-import { addAgxProfiles, deleteAgxProfiles, findAgxPresets, DELETE_AGX_PRESET_EVENT, LOAD_AGX_PRESET_EVENT, useAgxProfiles, userProfiles,
-         type FoundPreset } from "./agxProfiles";
+import { addAgxProfiles, deleteAgxProfiles, findAgxPresets, importedProfiles, syncOwnAgxPresets, DELETE_AGX_PRESET_EVENT,
+         LOAD_AGX_PRESET_EVENT, useAgxProfiles, type FoundPreset } from "./agxProfiles";
 
 // Profile > Load AgX Preset: pick AgX presets from darktable's own presets or from
-// a preset (.dtpreset) or style (.dtstyle) file, to keep in the Profile menu
-export function AgxPresetLoader({ ready, onPick }: { ready: boolean; onPick: (value: number) => void }) {
+// a preset (.dtpreset) or style (.dtstyle) file, to keep in the Profile menu.
+// also keeps the menu's presets saved in Advanced mode in step with Immage's
+// own presets, once a photo is open (the engine converts them) and after
+// each change to a module preset
+// `photo` changes as a photo starts opening and again once it is open; the
+// first sync that succeeds is enough until a preset changes
+let synced = false;
+export function AgxPresetLoader({ ready, photo, onPick, onStatus }: {
+  ready: boolean; photo: object | null; onPick: (value: number) => void; onStatus: (message: string) => void;
+}) {
   const [mode, setMode] = useState<"load" | "delete" | null>(null);
+  const status = useRef(onStatus);
+  status.current = onStatus;
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    const sync = () => void syncOwnAgxPresets().then((lost) => {
+      synced = true;
+      if (live && lost.length) status.current(t("dialogs.agx.defaultReset", { name: lost.join(", ") }));
+    }, (e) => { if (synced) console.error("AgX presets:", e); });
+    if (!synced) sync();
+    window.addEventListener("immage:module-presets-changed", sync);
+    return () => { live = false; window.removeEventListener("immage:module-presets-changed", sync); };
+  }, [ready, photo]);
   useEffect(() => {
     const load = () => setMode("load"), remove = () => setMode("delete");
     window.addEventListener(LOAD_AGX_PRESET_EVENT, load);
@@ -33,9 +54,9 @@ function AgxPresetDialog({ mode, ready, onPick, onClose }: { mode: "load" | "del
   const [busy, setBusy] = useState(false);
   const [replacement, setReplacement] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const listed = removing ? userProfiles().map((p) => ({ name: p.label, params: p.params })) : found ?? [];
+  const listed = removing ? importedProfiles().map((p) => ({ name: p.label, params: p.params })) : found ?? [];
 
-  const deleting = userProfiles().filter((_, i) => chosen.has(i)).map((p) => p.value);
+  const deleting = importedProfiles().filter((_, i) => chosen.has(i)).map((p) => p.value);
   const needsReplacement = removing && deleting.includes(loadNewPhotosProfile());
   const replacements = PROFILE_GROUPS.map(([name, options]) =>
     [name, options.filter(([, value]) => !deleting.includes(value))] as [string, [string, number][]]);

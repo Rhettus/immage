@@ -14,7 +14,7 @@ import ja from '../../../app/src/locales/ja.json' with { type: 'json' };
 import pt from '../../../app/src/locales/pt.json' with { type: 'json' };
 import { click, openTool, reveal } from '../support/controls.mjs';
 import { Blocked, choose, openStep, panel, textButton } from '../support/scenario.mjs';
-import { exerciseSegmentedFit } from '../support/segmented-fit.mjs';
+import { exerciseSegmentedFit, observeSegmentedFit } from '../support/segmented-fit.mjs';
 import { openCard, pick, turnOn } from '../support/cards.mjs';
 import { until } from '../support/webdriver.mjs';
 import { waitSettings } from '../support/settings.mjs';
@@ -138,6 +138,84 @@ async function openCompactSort(t) {
   await until(() => exists(t, '.cg-drawer-head .cg-sort'), 'compact drawer Quality/Time selector');
 }
 
+// Find's Smart/Filename row (`.find-modewhere`) with its "Search in" label and
+// folder select, at the default right-panel width (360) and the narrowest (280).
+// Smart is only dimmed when the CLIP model is missing, so its button is not
+// required to be enabled, and the e.g. placeholder is not required either.
+const FIND_ROW = '.find-pop .find-modewhere';
+const FIND_WIDTHS = [360, 280];
+async function openFindInGrid(t) {
+  if (!await exists(t, '.filmstrip.grid')) await click(t, '.rail .library-toggle');
+  await until(() => exists(t, '.filmstrip.grid'), 'grid view');
+  await until(() => t.driver.observe(s => document.querySelectorAll(s).length > 0, '.filmstrip .thumb[data-imgid]'), 'a photo in the grid', 120000);
+  if (!await exists(t, '.find-pop')) await click(t, '.view-tools button[data-panel-toggle="find"]');
+  await until(() => exists(t, FIND_ROW), 'Find mode row');
+}
+async function findWidth(t) {
+  return t.driver.observe(() => document.querySelector('.right-slot aside.right')?.getBoundingClientRect().width ?? null);
+}
+async function resizeFind(t, width) {
+  const before = await findWidth(t);
+  const handle = await reveal(t, '.splitter.x:has(+ .right-slot)');
+  const from = { x: Math.round(handle.x), y: Math.round(handle.y) };
+  await t.driver.drag(from, { x: from.x + Math.round(before - width), y: from.y });
+  await until(() => t.driver.observe(w => Math.abs((document.querySelector('.right-slot aside.right')?.getBoundingClientRect().width ?? 0) - w) <= 1, width),
+    `Find panel at ${width}px`);
+}
+// read-only geometry of the row, its selector, label and select
+function observeFindRow(selector, rowSelector) {
+  const rect = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+  const row = document.querySelector(rowSelector);
+  if (!row) return null;
+  const seg = row.querySelector(selector), label = row.querySelector('.find-where-label'), sel = row.querySelector('.find-where select');
+  const rowRect = rect(row);
+  const parts = { selector: seg && rect(seg), label: label && rect(label), select: sel && rect(sel) };
+  const inside = r => !!r && r.left >= rowRect.left - 1 && r.right <= rowRect.right + 1 && r.top >= rowRect.top - 1 && r.bottom <= rowRect.bottom + 1;
+  const meets = (a, b) => !!a && !!b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  const buttons = seg ? [...seg.querySelectorAll(':scope > button')].map(b => ({
+    label: b.textContent.trim(), disabled: b.getAttribute('aria-disabled') === 'true', active: b.classList.contains('active'),
+    clipped: b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1,
+    rect: rect(b),
+  })) : [];
+  return {
+    row: rowRect, ...parts,
+    intersections: { selectorLabel: meets(parts.selector, parts.label), selectorSelect: meets(parts.selector, parts.select), labelSelect: meets(parts.label, parts.select) },
+    outside: { selector: !inside(parts.selector), label: !inside(parts.label), select: !inside(parts.select) },
+    buttons,
+    placeholder: document.querySelector('.find-pop .find-text')?.placeholder ?? null,
+  };
+}
+async function findModeWhere(t, dict, code) {
+  await openFindInGrid(t);
+  const original = await findWidth(t);
+  const results = [];
+  try {
+    for (const width of FIND_WIDTHS) {
+      await resizeFind(t, width);
+      const id = `find-mode-where-${width}`;
+      const g = await t.driver.observe(observeFindRow, '.segmented', FIND_ROW);
+      const observed = await t.driver.observe(observeSegmentedFit, '.find-pop .find-modewhere .segmented', FIND_ROW);
+      const label = `${code} ${id}`;
+      const detail = JSON.stringify({ g, clipped: observed?.buttons.map(b => ({ text: b.label, textRects: b.textRects.filter(r => r.outsideButton) })) });
+      assert(g && g.selector && g.label && g.select, `${label}: selector, label and select are rendered (${detail})`);
+      assert.equal(g.buttons.length, 2, `${label}: Smart and Filename options (${detail})`);
+      assert.deepEqual(g.buttons.map(b => b.label), [dict['library.search.smart'], dict['library.search.filename']].map(s => s.replace(/\s+/g, ' ').trim()), `${label}: catalog labels`);
+      assert(!g.intersections.selectorLabel && !g.intersections.selectorSelect && !g.intersections.labelSelect, `${label}: selector, label and select do not intersect (${detail})`);
+      for (const part of ['selector', 'label', 'select']) assert(!g.outside[part], `${label}: ${part} extends outside .find-modewhere (${detail})`);
+      for (const b of g.buttons) assert(!b.clipped, `${label}: "${b.label}" has clipped text (${detail})`);
+      for (const b of observed.buttons) for (const r of b.textRects) assert(!r.outsideButton, `${label}: text "${r.text}" spills outside its button (${detail})`);
+      assert(g.select.width >= 50, `${label}: folder select is at least 50px wide (${g.select.width})`);
+      results.push({ width, panel: await findWidth(t), ...g });
+      t.measure({ name: `segmented-fit-${id}`, id, language: code, status: 'pass', geometry: g, panelWidth: results.at(-1).panel });
+      await t.evidence(`segmented-fit-${id}-${code}`);
+    }
+  } finally {
+    // restore the width the grid's Find column had before this attempt
+    if (original !== null) await resizeFind(t, Math.round(original)).catch(error => t.measure({ name: 'find-mode-where-restore-failed', error: error.message }));
+  }
+  return results;
+}
+
 export async function segmentedFit(t, code) {
   const dict = CATALOGS[code];
   assert(dict, `catalog ${code}`);
@@ -224,6 +302,10 @@ export async function segmentedFit(t, code) {
       labels: [dict['interface.perf.now'], dict['interface.perf.session']] });
     await click(t, '.perf-close');
     await until(() => t.driver.observe(() => !document.querySelector('.perf-hud')), 'Performance HUD closed');
+  });
+
+  await attempt('find-mode-where', async () => {
+    await findModeWhere(t, dict, code);
   });
 
   await attempt('advanced-inline-choices', async () => {

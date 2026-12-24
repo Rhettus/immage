@@ -48,8 +48,10 @@ export type Range = LuminanceRange | ColorRange | ParametricRange;
 export type ObjectPath = { hole: boolean; points: number[][] };
 export type Backdrop = { range: [number, number, number, number]; paths: ObjectPath[]; plain?: ObjectPath[];
                          off?: boolean };
+// a face mask's recipe (kind "face") names its `parts`; its `points` are the
+// clicks that picked its faces, none for all of them
 export type AiRecipe = { kind: string; points?: [number, number, number][];
-                         box?: [number, number, number, number]; inset: boolean; backdrop: boolean };
+                         box?: [number, number, number, number]; inset: boolean; backdrop: boolean; parts?: string[] };
 // a mask stored in the photo's .dtdata sidecar as a darktable pixel form, which
 // the engine writes when the model runs (ai.c, _pixels_json): its soft edge
 // (hair, fur) is kept where traced paths would round it. `paths` is then only
@@ -64,6 +66,21 @@ export type ObjectShape = { type: "object"; paths: ObjectPath[]; ai?: AiRecipe; 
 export type PixelShape = { type: "pixel" | "raster"; id: number; name?: string } & Mode;
 export type Shape = Ellipse | Gradient | Brush | Range | ObjectShape | PixelShape;
 export type Drawn = Exclude<Shape, Range | PixelShape>;
+// a face the engine found, as [x, y, w, h] in fractions of the shown image,
+// and the one a click at (x, y) is on: the nearest whose box, half as large
+// again, holds it, as the engine picks (engine/facemask.c, facemask_pick)
+export type FaceBox = [number, number, number, number];
+export const faceCenter = ([x, y, w, h]: FaceBox): [number, number] => [x + w / 2, y + h / 2];
+export function faceAt(faces: FaceBox[], x: number, y: number, aspect: number): number {
+  let best = -1, dist = Infinity;
+  faces.forEach((f, k) => {
+    const [cx, cy] = faceCenter(f), dx = Math.abs(x - cx), dy = Math.abs(y - cy);
+    if (dx > 0.75 * f[2] || dy > 0.75 * f[3]) return;
+    const d = Math.hypot(dx * aspect, dy);
+    if (d < dist) { dist = d; best = k; }
+  });
+  return best;
+}
 export const isPixel = (s: Shape): s is PixelShape => s.type === "pixel" || s.type === "raster";
 export const isRange = (s: Shape): s is Range => s.type === "luminance" || s.type === "color" || s.type === "parametric";
 
@@ -103,6 +120,25 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
   }
   const cmin = Math.max(0, r.chroma);
   return { hz, Cz: channel([cmin * 0.5, cmin, 1e3, 1e3], false) };
+}
+
+// a range around what the engine's `sample` read, as the range tools' click
+// takes it: `half` EV either side of the point's luminance, or a narrow band
+// of its hue
+export const sampledRange = (kind: "luminance" | "color", v: { ev: number; hue: number; chroma: number },
+                             half = 1): LuminanceRange | ColorRange => kind === "luminance"
+  ? { type: "luminance", lo: v.ev - half, hi: v.ev + half, feather: 1 }
+  : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+
+// the selected mask after someone else changed the list: a renamed one keeps
+// its place, so a name gone from a place where a new one stands is followed;
+// a deleted one gives way to the first
+export function followMaskSelection(before: Mask[], after: Mask[], selected: string | null): string | null {
+  if (selected === null || after.some((m) => m.name === selected)) return selected;
+  const at = before.findIndex((m) => m.name === selected);
+  const renamed = after.length >= before.length ? after[at]?.name : undefined;
+  if (at >= 0 && renamed !== undefined && !before.some((m) => m.name === renamed)) return renamed;
+  return after[0]?.name ?? null;
 }
 
 // darktable's mask refinements, as its blend parameters hold them: feather

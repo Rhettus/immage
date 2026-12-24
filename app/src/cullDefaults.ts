@@ -67,3 +67,21 @@ export function clearGenreDefaults(genre: CullGenre) {
     settings.set(CULL_GENRE_DEFAULTS_KEY, JSON.stringify(map));
   } catch { /* not kept */ }
 }
+
+// whether the Culling card's Unfinished culls are open (until folded)
+const UNFINISHED_OPEN_KEY = "immage.cullUnfinishedOpen";
+export function loadUnfinishedOpen(): boolean {
+  try { return settings.get(UNFINISHED_OPEN_KEY) !== "0"; } catch { return true; }
+}
+export function storeUnfinishedOpen(on: boolean) {
+  try { settings.set(UNFINISHED_OPEN_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
+
+// whether dropping one set on another asks first (on until "Don't show this confirmation again")
+const MERGE_CONFIRM_KEY = "immage.cullMergeConfirm";
+export function loadMergeConfirm(): boolean {
+  try { return settings.get(MERGE_CONFIRM_KEY) !== "0"; } catch { return true; }
+}
+export function storeMergeConfirm(on: boolean) {
+  try { settings.set(MERGE_CONFIRM_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}

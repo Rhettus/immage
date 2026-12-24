@@ -8,24 +8,32 @@ import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mj
 import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
+import { exportHdr } from './specs/export-hdr.mjs';
+import { assistantOff, assistantLive, assistantNoop, assistantStopUser, assistantUndoDuring, assistantDialog, assistantTurnOff, assistantHidden, assistantAdvanced, assistantNewPhoto, assistantRender, assistantGrid, assistantSwitchPhoto, assistantEngineRestart, assistantQuit } from './specs/assistant-window.mjs';
 import { exportCaptionFit } from './specs/export-caption-fit.mjs';
 import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
+import { aiModelsMoved } from './specs/ai-models-moved.mjs';
+import { marksInStack } from './specs/marks-in-stack.mjs';
+import { dngStacks, dngStacksRename, dngStacksView, dngStacksCull, dngStacksMove } from './specs/dng-stacks.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
-import { batchDenoise } from './specs/batch-denoise.mjs';
+import { batchDenoise, sharedEnhanceRaw } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
 import { overlayOvershoot } from './specs/overlay-overshoot.mjs';
 import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
-import { maskMenu } from './specs/mask-menu.mjs';
+import { maskMenu, maskResetSliders } from './specs/mask-menu.mjs';
+import { assistantMask, assistantMaskRefused, assistantMaskAi } from './specs/assistant-masks.mjs';
 import { maskInvertRange } from './specs/mask-invert-range.mjs';
 import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
 import { negativeSteps } from './specs/negative-steps.mjs';
 import { negativeRoll } from './specs/negative-roll.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
+import { agxOwnPresets } from './specs/agx-own-presets.mjs';
 import { resetAllProfile } from './specs/reset-all-profile.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { photoMarks } from './specs/photo-marks.mjs';
@@ -77,7 +85,11 @@ import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-
 import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers, colorHarmonizer, graduatedDensity, vignetteOverlay, splitToning, colorizeCard, bordersPickers, tonecurvePicker, rgbcurvePickers, watermarkPicker, colorzonesControls, satcurvergbControls } from './specs/level-area-pickers.mjs';
 import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, colorcalibrationCat, colorcorrectionGrid, lowlightCurve } from './specs/lab-cards.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
+import { modulePickActive } from './specs/module-pick-active.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
+import { rawOverexposed } from './specs/raw-overexposed.mjs';
+import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
+import { liquifyCard } from './specs/liquify-card.mjs';
 import { healFill } from './specs/heal-fill.mjs';
 import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
 import { generativeRemoveRaw } from './specs/generative-remove-raw.mjs';
@@ -121,7 +133,7 @@ import { jpegCrop } from './specs/jpeg-crop.mjs';
 import { comparePan } from './specs/compare-pan.mjs';
 import { compareZoom } from './specs/compare-zoom.mjs';
 import { compareZoomSizes } from './specs/compare-zoom-sizes.mjs';
-import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
+import { findLive, findNoClip, findPanelMemory, findRanges, findRangesExposure, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
 import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
@@ -134,6 +146,11 @@ import { autoCull, autoCullLearning } from './specs/auto-cull.mjs';
 import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
 import { autoCullLeave } from './specs/auto-cull-leave.mjs';
+import { autoCullSets } from './specs/auto-cull-sets.mjs';
+import { autoCullSections } from './specs/auto-cull-sections.mjs';
+import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
+import { snapshots } from './specs/snapshots.mjs';
+import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
@@ -152,6 +169,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'segmented-fit-de': segmentedFitDe, 'segmented-fit-en': segmentedFitEn, 'segmented-fit-es': segmentedFitEs,
   'segmented-fit-fr': segmentedFitFr, 'segmented-fit-it': segmentedFitIt, 'segmented-fit-ja': segmentedFitJa, 'segmented-fit-pt': segmentedFitPt,
   'batch-denoise': batchDenoise,
+  'shared-enhance-raw': sharedEnhanceRaw,
   'edit-in-choice': editInChoice,
   'edit-in-refresh': editInRefresh,
   'import-backup': importBackup,
@@ -160,9 +178,35 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'japanese-screens': japaneseScreens,
   'portuguese-screens': portugueseScreens,
   'export-dng': exportDng,
+  'export-hdr': exportHdr,
+  'assistant-off': assistantOff,
+  'assistant-live': assistantLive,
+  'assistant-noop': assistantNoop,
+  'assistant-stop-user': assistantStopUser,
+  'assistant-undo-during': assistantUndoDuring,
+  'assistant-dialog': assistantDialog,
+  'assistant-turn-off': assistantTurnOff,
+  'assistant-hidden': assistantHidden,
+  'assistant-advanced': assistantAdvanced,
+  'assistant-new-photo': assistantNewPhoto,
+  'assistant-render': assistantRender,
+  'assistant-grid': assistantGrid,
+  'assistant-switch-photo': assistantSwitchPhoto,
+  'assistant-engine-restart': assistantEngineRestart,
+  'assistant-quit': assistantQuit,
+  'assistant-mask': assistantMask,
+  'assistant-mask-refused': assistantMaskRefused,
+  'assistant-mask-ai': assistantMaskAi,
   'export-caption-fit': exportCaptionFit,
   'preset-tile-menu': presetTileMenu,
   'ai-models-page': aiModelsPage,
+  'ai-models-moved': aiModelsMoved,
+  'marks-in-stack': marksInStack,
+  'dng-stacks': dngStacks,
+  'dng-stacks-rename': dngStacksRename,
+  'dng-stacks-view': dngStacksView,
+  'dng-stacks-cull': dngStacksCull,
+  'dng-stacks-move': dngStacksMove,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,
@@ -189,6 +233,11 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-apply': autoCullApply,
   'auto-cull-grid-position': autoCullGridPosition,
   'auto-cull-leave': autoCullLeave,
+  'auto-cull-resume': autoCullResume,
+  'reset-photo-sidecar': resetPhotoSidecar,
+  snapshots,
+  'auto-cull-sets': autoCullSets,
+  'auto-cull-sections': autoCullSections,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'culling-auto-advance': cullingAutoAdvance,
@@ -211,6 +260,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'find-sizes': findSizes,
   'find-panel-memory': findPanelMemory,
   'find-saved': findSaved,
+  'find-ranges': findRanges,
+  'find-ranges-exposure': findRangesExposure,
   'saved-filters-sidebar': savedFiltersSidebar,
   'pick-flag': pickFlag,
   'photo-marks': photoMarks,
@@ -240,15 +291,21 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'morfphoto-mirror': morfphotoMirror,
   'detail-group': detailGroup,
   'agx-presets': agxPresets,
+  'agx-own-presets': agxOwnPresets,
   'reset-all-profile': resetAllProfile,
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,
+  'face-mask-setup': faceMaskSetup,
+  'face-mask-all': faceMaskAll,
+  'face-mask-pick': faceMaskPick,
+  'face-mask-none': faceMaskNone,
   'pixel-mask-select': pixelMaskSelect,
   'pixel-mask-subtract': pixelMaskSubtract,
   'pixel-mask-persist': pixelMaskPersist,
   'pixel-mask-darktable': pixelMaskDarktable,
   'mask-menu': maskMenu,
+  'mask-reset-sliders': maskResetSliders,
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,
@@ -325,6 +382,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'exposure-area-mapping': exposureAreaMapping,
   'wb-picker': wbPicker,
   'color-harmonizer': colorHarmonizer,
+  'module-pick-active': modulePickActive,
   'graduated-density': graduatedDensity,
   'vignette': vignetteOverlay,
   'splittoning': splitToning,
@@ -343,6 +401,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'colorbalance-controls': colorbalanceControls,
   'advanced-file-cards': advancedFileCards,
   'colorzones-curves': colorzonesCurves,
+  'raw-overexposed': rawOverexposed,
+  'rasterfile-card': rasterfileCard,
+  'rasterfile-loaded': rasterfileLoaded,
+  'liquify-card': liquifyCard,
   'heal-fill': healFill,
   'generative-remove': generativeRemove,
   'generative-remove-raw': generativeRemoveRaw,

@@ -25,6 +25,7 @@ import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { AssistantPrefs } from "./AssistantPrefs";
 import { SegmentedControl } from "./SegmentedControl";
 import { useDialogFocus } from "./useDialogFocus";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
@@ -37,55 +38,15 @@ import { loadScreenScale, screenScale, storeScreenScale, loadSettledScale, store
 import { checkForUpdate, lastChecked, loadAutoCheck, storeAutoCheck, useUpdate, type UpdateState } from "./updates";
 
 import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod, loadNewPhotosJpegCrop, storeNewPhotosJpegCrop } from "./profileDefault";
-import { settings } from "./settings";
+import { FOCUS_MODE_KEY, settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
-
-// EV a new raw's exposure gets on an instance of its own (manifest.ts,
-// exp_comp), so Exposure still starts at 0; off unless set. the amount is
-// kept apart from the switch, so switching it off and on keeps it
-const EXP_COMP_KEY = "immage.exposureCompNew";
-const EXP_COMP_EV_KEY = "immage.exposureCompNewEv";
-export const EXP_COMP_LIMIT = 3;
-function loadExposureCompEv(): number {
-  try {
-    const v = Number(settings.get(EXP_COMP_EV_KEY) ?? 1);
-    return Number.isFinite(v) ? Math.max(-EXP_COMP_LIMIT, Math.min(EXP_COMP_LIMIT, v)) : 1;
-  } catch { return 1; }
-}
-function loadExposureCompOn(): boolean {
-  try { return settings.get(EXP_COMP_KEY) === "1"; } catch { return false; }
-}
-// the EV a new raw gets, 0 when off
-export function loadExposureCompNew(): number {
-  return loadExposureCompOn() ? loadExposureCompEv() : 0;
-}
-function storeExposureComp(on: boolean, ev: number) {
-  try {
-    settings.set(EXP_COMP_KEY, on ? "1" : "0");
-    settings.set(EXP_COMP_EV_KEY, String(ev));
-  } catch { /* not kept */ }
-}
-
-// Basic's Auto on a new raw, as Lightroom's "apply auto tone"; off unless set
-const AUTO_TONE_KEY = "immage.autoToneNew";
-export function loadAutoToneNew(): boolean {
-  try { return settings.get(AUTO_TONE_KEY) === "1"; } catch { return false; }
-}
-// the new-photos preset on JPEGs and other non-raw photos too; off by default
-const PRESET_NON_RAW_KEY = "immage.newPhotosNonRaw";
-export function loadNewPhotosNonRaw(): boolean {
-  try { return settings.get(PRESET_NON_RAW_KEY) === "1"; } catch { return false; }
-}
-function storeNewPhotosNonRaw(on: boolean) {
-  try { settings.set(PRESET_NON_RAW_KEY, on ? "1" : "0"); } catch { /* not kept */ }
-}
-function storeAutoToneNew(on: boolean) {
-  try { settings.set(AUTO_TONE_KEY, on ? "1" : "0"); } catch { /* not kept */ }
-}
+export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw } from "./profileDefault";
+import { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompEv, loadExposureCompOn, loadNewPhotosNonRaw, storeAutoToneNew, storeExposureComp,
+         storeNewPhotosNonRaw } from "./profileDefault";
 
 // the warning on opening the Negative panel, which says what converting
 // turns off; its own "don't warn me again" box sets the same thing
@@ -153,6 +114,13 @@ export function loadEditedMeta(): EditedMeta {
              creator: typeof v?.creator === "string" ? v.creator : "" };
   } catch { return { rights: "", creator: "" }; }
 }
+// as they read on a photo taken at `datetime` (EXIF's "YYYY:MM:DD ...")
+export function editedMetaFor(datetime: string | undefined): EditedMeta {
+  const wanted = loadEditedMeta();
+  const year = /^\d{4}/.exec(datetime ?? "")?.[0] ?? String(new Date().getFullYear());
+  const read = (text: string) => text.trim().replace(/\{year\}/g, year);
+  return { rights: read(wanted.rights), creator: read(wanted.creator) };
+}
 function storeEditedMeta(v: EditedMeta) {
   try { settings.set(EDITED_META_KEY, JSON.stringify(v)); } catch { /* not kept */ }
 }
@@ -180,7 +148,6 @@ export function storeLoupe(on: boolean) {
   try { settings.set(LOUPE_KEY, on ? "1" : "0"); } catch { /* not kept */ }
 }
 const CANVAS_KEY = "immage.canvas";
-const FOCUS_MODE_KEY = "immage.focusMode";
 export function loadCanvas(): Canvas {
   try {
     const v = settings.get(CANVAS_KEY);
@@ -983,6 +950,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />
                 </PrefRow>
               </PrefCard>
+              <AssistantPrefs />
               <CatalogPrefs />
               <PrefCard title={t("prefs.card.backup")}>
                 <PrefRow id="Backup" label={t("prefs.row.backup")} summary={t("prefs.row.backup.summary")}

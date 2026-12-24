@@ -36,7 +36,7 @@ static lfDatabase *_db()
     g_object_unref(parent);
     g_object_unref(file);
 #ifdef LF_MAX_DATABASE_VERSION
-    gchar *versioned = g_build_filename(path, "lensfun", "version_" LENSES_STR(LF_MAX_DATABASE_VERSION), NULL);
+    gchar *versioned = g_build_filename(path, "lensfun", "version_" LENSES_STR(LF_MAX_DATABASE_VERSION), nullptr);
     g_free(db->HomeDataDir);
     db->HomeDataDir = g_strdup(versioned);
     g_free(versioned);
@@ -47,7 +47,7 @@ static lfDatabase *_db()
     }
 #endif
     g_free(db->HomeDataDir);
-    db->HomeDataDir = g_build_filename(path, "lensfun", NULL);
+    db->HomeDataDir = g_build_filename(path, "lensfun", nullptr);
     db->Load();
     g_free(path);
   });

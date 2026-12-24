@@ -172,9 +172,9 @@ static gboolean _agx_preset_fields(dt_iop_module_t *m, const void *blob, const i
   return ok;
 }
 
-// the AgX presets of a darktable `data.db` (read only), a `.dtpreset` or a
-// `.dtstyle`, as { presets: [{ name, params: { field: number } }] }. the
-// params are converted to this darktable's AgX version here, so the app
+// the AgX presets of a darktable `data.db` (read only), a `.dtpreset`, a
+// `.dtstyle` or, with `own`, this engine's own presets, as
+// { presets: [{ name, params: { field: number } }] }. the params are converted to this darktable's AgX version here, so the app
 // never sees a blob or a version. one that cannot convert has incomplete
 // params, which the app leaves out
 gboolean looks_agx_presets(JsonObject *req, JsonBuilder *b, char **err)
@@ -253,6 +253,31 @@ gboolean looks_agx_presets(JsonObject *req, JsonBuilder *b, char **err)
     g_free(name);
     g_free(op);
     g_free(hex);
+  }
+  else if(json_object_get_boolean_member_with_default(req, "own", FALSE))
+  {
+    // the AgX presets saved in this engine's own presets (the module card's
+    // menu), newest version first when one name has several
+    sqlite3 *h = dt_database_get(darktable.db);
+    sqlite3_stmt *st = NULL;
+    if(sqlite3_prepare_v2(h, "SELECT name, op_version, op_params FROM data.presets "
+                             "WHERE operation = 'agx' AND writeprotect = 0 ORDER BY name, op_version DESC",
+                          -1, &st, NULL) != SQLITE_OK)
+    {
+      *err = g_strdup(sqlite3_errmsg(h));
+      return FALSE;
+    }
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "name");
+      json_builder_add_string_value(b, (const char *)sqlite3_column_text(st, 0));
+      json_builder_set_member_name(b, "params");
+      _agx_preset_fields(m, sqlite3_column_blob(st, 2), sqlite3_column_bytes(st, 2),
+                         sqlite3_column_int(st, 1), fields, b);
+      json_builder_end_object(b);
+    }
+    sqlite3_finalize(st);
   }
   else
   {

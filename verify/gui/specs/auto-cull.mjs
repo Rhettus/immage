@@ -10,7 +10,7 @@
 // so this case exercises genuine 3/4/5/6-pane layouts. The sibling cases keep
 // the original three-copy SHARP fixture; they import SHARP/SOFT from here.
 import assert from 'node:assert/strict';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import { click, inspect, reveal, tabTo, assertSegmented } from '../support/controls.mjs';
 import { revealCulling } from './culling-panel.mjs';
 
@@ -480,9 +480,20 @@ export async function autoCull(t) {
   // the kept photo's Keep button is the cull green in Single view
   await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar');
   // the bar's Reject rejects; Compare is chosen again for the reject, and Single shows the bar again for Keep
-  await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
+  const barReject = '.culling-bottom-bar .cull-decide button:nth-child(2)';
+  const rejectAt = await click(t, barReject);
   await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)')
     .catch(async e => {
+      // say where a click goes: what is under the pointer, which events a second click makes, and whether it works
+      const under = await t.driver.observe(p => { const x = document.elementFromPoint(p.x, p.y);
+        return { under: x && `${x.tagName}.${x.className}`, focus: `${document.activeElement?.tagName}.${document.activeElement?.className}` }; }, { x: rejectAt.x, y: rejectAt.y });
+      await t.driver.observe(() => { window.__clicks = [];
+        for (const k of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'pointercancel', 'click'])
+          window.addEventListener(k, ev => window.__clicks.push(`${k}:${ev.target?.tagName}.${ev.target?.className}`), { capture: true }); });
+      await click(t, barReject).catch(() => {});
+      await pause(1500);
+      const again = await t.driver.observe(() => window.__clicks);
+      t.measure({ name: 'reject-click', at: { x: rejectAt.x, y: rejectAt.y }, ...under, again, verdictAfterSecondClick: await verdict() });
       const seen = await t.driver.observe(() => ({
         problems: [...document.querySelectorAll('.culling-backdrop .cull-note.warn, [role=alert], .status')].map(x => `${x.className}: ${x.title || x.textContent}`.slice(0, 300)),
         buttons: [...document.querySelectorAll('.culling-bottom-bar .cull-decide button')].map(b => `${b.className} disabled=${b.disabled} pressed=${b.getAttribute('aria-pressed')}`),
@@ -608,7 +619,7 @@ export async function autoCull(t) {
   await t.evidence('auto-cull-h-made-best');
   const nextButton = await t.driver.observe(() => {
     // 526edd36: the button is a .culling-set-button at the end of .lbc-review (the footer's last block);
-    // Compare omits the check mark that Single's button has (GridCulling.tsx nextSet)
+    // Compare has the same check mark as Single's button since 585420f2 (GridCulling.tsx nextSet)
     const button = document.querySelector('.lbc-actions .lbc-review .culling-set-button');
     return { label: button?.textContent.trim(), shortcut: button?.title,
       check: !!button?.querySelector('.culling-next-check'), arrow: !!button?.querySelector('.culling-set-arrow'),
@@ -617,7 +628,7 @@ export async function autoCull(t) {
   });
   assert.equal(nextButton.label, 'Reviewed');
   assert.match(nextButton.shortcut, /Ctrl\+Enter/);
-  assert(!nextButton.check && nextButton.arrow && nextButton.atEnd, `the advance button is at the end of the Compare footer, with an arrow and no check mark (${JSON.stringify(nextButton)})`);
+  assert(nextButton.check && nextButton.arrow && nextButton.atEnd, `the advance button is at the end of the Compare footer, with a check mark and an arrow (${JSON.stringify(nextButton)})`);
   // every frame of Compare's strip shows its photo
   const frames = await until(async () => {
     const r = await t.driver.observe(() => [...document.querySelectorAll('.lbc-strip canvas')].map(c => {
@@ -679,6 +690,26 @@ export async function autoCull(t) {
     if (want < n) t.measure({ name: `auto-cull-splits-${n}`, status: 'capped', panes: want, slider: n, members: members.length,
       reason: `the set has ${members.length} members, so Compare shows ${want} panes at Splits ${n}; ${n} distinct panes need a set of ${n} members (central fixture support: more identical sharp copies)` });
     await t.evidence(`auto-cull-h-splits-${n}`);
+    // a pane can pass the drawn check and still be black in the screenshot: capture again a moment later
+    if (n === 6) {
+      await pause(1500);
+      const later = await t.driver.observe(compareState);
+      console.log('SPLITS-6 later', JSON.stringify(later.panes.map(p => `${p.name}:${p.loaded ? 'drawn' : 'blank'}`)));
+      await t.evidence('auto-cull-h-splits-6-later');
+      // read only: the brightest color and the box of each pane's canvas (alpha alone counts a black bitmap as drawn)
+      console.log('SPLITS-6 canvases', JSON.stringify(await t.driver.observe(() => [...document.querySelectorAll('.lbc-pane')].map(p => ({
+        name: p.getAttribute('aria-label')?.split(' \u00b7 ')[0],
+        canvases: [...p.querySelectorAll('.lbc-view canvas')].map(c => {
+          let max = 0;
+          if (c.width > 1 && c.height > 1) {
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            for (let k = 0; k < d.length; k += 4 * 97) max = Math.max(max, d[k], d[k + 1], d[k + 2]);
+          }
+          const r = c.getBoundingClientRect(), v = c.closest('.lbc-view');
+          return { pixels: [c.width, c.height], css: [Math.round(r.width), Math.round(r.height)], at: [Math.round(r.x), Math.round(r.y)], scroll: [v.scrollLeft, v.scrollTop], opacity: getComputedStyle(c).opacity, visibility: getComputedStyle(c).visibility, max };
+        }),
+      })))));
+    }
   }
   // restore the two-pane Compare the following steps expect, with the best frame still leading
   await setSplits(t, 2);
@@ -823,7 +854,8 @@ export async function autoCullLearning(t) {
   await arrange(t, 'set');
   await until(() => t.driver.observe(s => !!document.querySelector(s), dot), 'set review control');
   await click(t, dot);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', dot), 'set marked reviewed');
+  // a reviewed set leaves To review for the folded Reviewed section
+  await until(() => t.driver.observe(() => !!document.querySelector('.cg-section[data-section="done"] button[aria-expanded="false"]')), 'set marked reviewed');
   await click(t, prefs);
   await status('learned from 49 reviewed sets');
   await closePrefs();

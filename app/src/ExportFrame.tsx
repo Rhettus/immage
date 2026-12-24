@@ -175,7 +175,7 @@ function CaptionCard({ t, set, fonts }: { t: TextItem; set: (p: Partial<TextItem
           ))}
         </div>
       </div>
-      <div className="row">
+      <div className="row row-controls">
         <select className="token-menu" value="" onChange={(e) => { if (e.target.value) insert(e.target.value); }}>
           <option value="">{tr("interface.frame.insert")}</option>
           {TEXT_TOKENS.map(([group, list]) => (

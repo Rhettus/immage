@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The review's dialogs: merge two sets (which frame is the best, the sharper one preselected), how many frames a
+// The review's dialogs: merge sets (which frame is the best, the sharper one preselected), how many frames a
 // set keeps, what Apply is about to flag and do with the user's changes, and the keyboard sheet. Each is a modal over a
 // backdrop with its primary button focused on open, Escape to cancel, and the focus handed back to the control
 // that opened it (the cursor's tile is not focusable, so a key that opened it leaves focus on the page). They
@@ -9,9 +9,9 @@
 // their own.
 import { useEffect, useId, useRef, useState } from "react";
 import { FrameImage } from "./FrameImage";
-import { bestOf, labelText, membersOf, merge, reviewBridge, setLimits, setLimitsAll } from "./cullEdits";
+import { labelText, membersOf, mergeCandidate, mergeSets, mergeWinner, reviewBridge, setLimits, setLimitsAll } from "./cullEdits";
 import { KEY_SHEET } from "./cullKeys";
-import { loadCullDefaults } from "./cullDefaults";
+import { loadCullDefaults, storeMergeConfirm } from "./cullDefaults";
 import { applyBreakdown, editSummary, limitsPreview, type EditSummary } from "./cullModel";
 import { openCheat, openDialog, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
@@ -43,29 +43,25 @@ function Modal({ title, onClose, children, wide = false }: { title: string; onCl
   </div>;
 }
 
-// the sharper of two frames: crispness, else the planner's merit
-const sharp = (d: { reading: { crispness?: number | null }; merit: number | null }) => d.reading.crispness ?? d.merit ?? 0;
-
-function MergeDialog({ a, b: asked }: { a: number; b: number | null }) {
-  const { plan, numbers, sets } = useCull();
-  const [other, setOther] = useState<number | null>(asked);
+function MergeDialog({ a, b: asked, more, drop }: { a: number; b: number | null; more: number[]; drop: boolean }) {
+  const { plan, numbers } = useCull();
+  const [b, setOther] = useState<number | null>(asked);
+  const [skip, setSkip] = useState(false);
   const ids = [...numbers.keys()].filter((s) => s !== a).sort((x, y) => numbers.get(x)! - numbers.get(y)!);
-  const b = other;
-  // the two candidates: each set's best, else its sharpest frame (a set whose frames are all rejected has no best)
-  const pick = (set: number) => bestOf(set) ?? [...membersOf(set)].sort((x, y) => sharp(y) - sharp(x))[0];
-  const ca = pick(a), cb = b !== null ? pick(b) : undefined;
-  const sharper = ca && cb ? (sharp(cb) > sharp(ca) ? cb : ca) : ca;
+  const merged = [a, ...(b !== null ? [b] : []), ...more];
+  const sharper = mergeWinner(merged);
   const [chosen, setChosen] = useState<number | null>(null);
   useEffect(() => setChosen(null), [b]);
   const winner = chosen ?? sharper?.id ?? null;
-  if (!plan || !ca) return null;
+  if (!plan || !mergeCandidate(a)) return null;
   const n = (s: number) => formatNumber(numbers.get(s) ?? s);
-  const total = membersOf(a).length + (b !== null ? membersOf(b).length : 0);
+  const total = merged.reduce((sum, s) => sum + membersOf(s).length, 0);
+  const many = merged.length > 2;
+  const title = many ? t("cull.merge.titleMany", { n: formatNumber(merged.length) }) : t("cull.merge.title", { a: n(a), b: b !== null ? n(b) : "?" });
   const bridge = reviewBridge();
   const onClose = () => openDialog(null);
-  const go = async () => { if (b === null) return; openDialog(null); await merge(a, b, winner); };
-  void sets;
-  return <Modal title={t("cull.merge.title", { a: n(a), b: b !== null ? n(b) : "?" })} onClose={onClose} wide>
+  const go = async () => { if (b === null) return; if (skip) storeMergeConfirm(false); openDialog(null); await mergeSets(merged, winner); };
+  return <Modal title={title} onClose={onClose} wide>
     <div className="modal-body">
       {asked === null && <label className="cg-field">{t("cull.menu.mergePick")}
         <select value={b ?? ""} onChange={(e) => setOther(e.target.value === "" ? null : Number(e.target.value))}>
@@ -74,15 +70,19 @@ function MergeDialog({ a, b: asked }: { a: number; b: number | null }) {
         </select></label>}
       {b !== null && <>
         <p>{t("cull.merge.body", { n: formatNumber(total) })}</p>
-        <div className="cg-pick" role="radiogroup" aria-label={t("cull.merge.title", { a: n(a), b: n(b) })}>
-          {[{ set: a, d: ca }, { set: b, d: cb }].map(({ set, d }) => d && <label key={set} className={`cg-pick-card${winner === d.id ? " on" : ""}`}>
+        <div className={`cg-pick${many ? " many" : ""}`} role="radiogroup" aria-label={title}>
+          {merged.map((set) => ({ set, d: mergeCandidate(set) })).map(({ set, d }) => d && <label key={set} className={`cg-pick-card${winner === d.id ? " on" : ""}`}>
             <input type="radio" name="merge-best" checked={winner === d.id} onChange={() => setChosen(d.id)} />
             <FrameImage photo={bridge?.entry?.(d)} edge={260} className="cg-pick-img" label={d.path.split(/[\\/]/).pop() ?? ""} />
             <span className="cg-pick-text">{t("cull.merge.bestOf", { set: n(set), crispness: formatNumber(Math.round(d.reading.crispness ?? 0)) })}
-              {d.id === sharper?.id && cb ? ` ${t("cull.merge.sharper")}` : ""}</span>
+              {d.id === sharper?.id ? ` ${t(many ? "cull.merge.sharpest" : "cull.merge.sharper")}` : ""}</span>
           </label>)}
         </div>
       </>}
+      {drop && <label className="row check">
+        <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
+        {t("app.resetPhotos.skipConfirmation")}
+      </label>}
     </div>
     <div className="modal-foot">
       <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
@@ -194,7 +194,7 @@ export function CullDialogs() {
   const { dialog, cheat, plan } = useCull();
   if (!plan) return null;
   return <>
-    {dialog?.kind === "merge" && <MergeDialog key={`${dialog.a}:${dialog.b}`} a={dialog.a} b={dialog.b} />}
+    {dialog?.kind === "merge" && <MergeDialog key={[dialog.a, dialog.b, ...(dialog.more ?? [])].join(":")} a={dialog.a} b={dialog.b} more={dialog.more ?? []} drop={!!dialog.drop} />}
     {dialog?.kind === "limits" && <LimitsDialog key={dialog.set ?? "all"} set={dialog.set} />}
     {cheat && <CheatSheet />}
   </>;

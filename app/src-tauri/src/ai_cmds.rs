@@ -197,18 +197,18 @@ struct ModelRelease {
 // BEGIN scripts/pin_models.py
 const MODEL_RELEASES: &[ModelRelease] = &[ModelRelease {
     darktable: "5.8.0",
-    tag: "nightly-5.7.0",
+    tag: "release-5.8.0",
     models: &[
-        ModelPin { id: "denoise-nafnet", sha256: "a21b7ae98a71d0faa7b033414f242fe4fcff1c831ddc2bc7d5624ba10ebc17a6", size: 108413592 },
-        ModelPin { id: "denoise-nind", sha256: "e5de1f541a3b429599444e4b99b505bd984f44d7cb9ed1e23d1187bd910eb988", size: 55008210 },
-        ModelPin { id: "mask-object-sam21-base-plus", sha256: "e0f6d00f8e868a7782a7d6454b13449ad777bb81551a62d21a3a8fed424cd7d3", size: 308511140 },
-        ModelPin { id: "mask-object-sam21-small", sha256: "cc06374f8aa59956e1677b71aa735ffb4d6cc99be744e0833012bdf98dad44ea", size: 169639526 },
-        ModelPin { id: "mask-object-sam21-tiny", sha256: "e40f82db61bdbdbf37e8b043cd90c520a79a7792bcc40f0921ae575b7a154bfe", size: 143293697 },
-        ModelPin { id: "mask-object-segnext-b2hq", sha256: "2c2031eb37833747de3915d8b542b91feaaa804d819ba6d812c9d7f8c46d58df", size: 422711159 },
-        ModelPin { id: "rawdenoise-nind", sha256: "445e009ba9664ff65cf9d57f44a2a93272c6fcf3b876498b50c8bddc432940e8", size: 57700134 },
-        ModelPin { id: "rawdenoise-okeinla", sha256: "a2d2714daf51941764c4d7197f1ee30ed3ebd1f5cd16929f98863e191217def5", size: 108762386 },
-        ModelPin { id: "upscale-bsrgan", sha256: "6534f10a242867f67d6d7425eef29ab93326d938fe7eec9224c3ff0cf27be542", size: 124072128 },
-        ModelPin { id: "upscale-realplksr", sha256: "175898960bfe32bb0b6d9f44aee031ef55457d5b28a66f9e33849c25e838e06e", size: 54935127 },
+        ModelPin { id: "denoise-nafnet", sha256: "a418e4971d79a6be09b0423a664b4f6b4ceb601538ed75c8164a65d58b20eac6", size: 108413592 },
+        ModelPin { id: "denoise-nind", sha256: "c03fdab9297bcf5e50053f9a3e2460bb6b1de0cc2d776c1159ede49a3fe91426", size: 55008210 },
+        ModelPin { id: "mask-object-sam21-base-plus", sha256: "7c605466a596ce708e7eab07c2f2696796bc79837e524094c95a366e8bb5f63b", size: 308511140 },
+        ModelPin { id: "mask-object-sam21-small", sha256: "b2de3a3902b1690eedcfa4e73303bfc471ce127ca3512b5df87307a7ab3fab5b", size: 169639526 },
+        ModelPin { id: "mask-object-sam21-tiny", sha256: "c0a4652d8c122710320adee2e5b0610316c1c87130fe06b623f3d379226bfba2", size: 143293697 },
+        ModelPin { id: "mask-object-segnext-b2hq", sha256: "b61ecd756cde0535dc2bc4675badb8297254ea2f372860aad5f7b93006ccfbf6", size: 422711159 },
+        ModelPin { id: "rawdenoise-nind", sha256: "53161dc2ecde1e89228b9a3d58b89141862d0654843cadb46690127fadd357e7", size: 57700134 },
+        ModelPin { id: "rawdenoise-okeinla", sha256: "57ff0cd566b0e4e9bd820c0772727388a9af85dcb4cc10c7597cf4600d3d23c8", size: 108762386 },
+        ModelPin { id: "upscale-bsrgan", sha256: "c109302b5e6a445f9fb36039db33e6d5a8d792c24f9cae5249ba7982642d3dbf", size: 124072128 },
+        ModelPin { id: "upscale-realplksr", sha256: "430debce60de90d5328af4f294145a0fe91cb8fd4da66b88fafe34e4cf0fd8c8", size: 54935127 },
     ],
 }];
 // END scripts/pin_models.py
@@ -317,8 +317,24 @@ struct ExtraModel {
     url: &'static str,
     sha256: &'static str,
     size: u64,
+    /// the whole download, `also` included
     mb: u64,
     config: &'static str,
+    /// other files the model needs in its folder, fetched first
+    also: &'static [ExtraFile],
+}
+
+struct ExtraFile {
+    name: &'static str,
+    url: &'static str,
+    sha256: &'static str,
+    size: u64,
+}
+
+impl ExtraModel {
+    fn bytes(&self) -> u64 {
+        self.size + self.also.iter().map(|f| f.size).sum::<u64>()
+    }
 }
 
 const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
@@ -332,6 +348,7 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
     config: r#"{ "id": "mask-subject-birefnet-lite", "name": "mask birefnet lite",
   "description": "BiRefNet lite salient object segmentation, for Select Subject and Background",
   "task": "mask", "arch": "birefnet", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
 }, ExtraModel {
     id: "lama",
     // Big-LaMa fp32, as exported to ONNX by Carve. The code is Apache-2.0;
@@ -344,6 +361,7 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
     config: r#"{ "id": "lama", "name": "LaMa inpainting",
   "description": "Big-LaMa fp32 ONNX for generative object removal (non-commercial research and educational weights)",
   "task": "inpaint", "backend": "onnx" }"#,
+    also: &[],
 }, ExtraModel {
 
     id: "mask-scene-segformer-b2",
@@ -356,6 +374,7 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
     config: r#"{ "id": "mask-scene-segformer-b2", "name": "mask segformer b2 ade20k",
   "description": "SegFormer B2 scene segmentation (ADE20K, 150 classes), for Select Sky and Landscape",
   "task": "mask", "arch": "segformer", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
 }, ExtraModel {
     id: "mask-depth-da2-small",
     // Depth Anything V2 Small, Apache 2.0
@@ -368,12 +387,43 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
     config: r#"{ "id": "mask-depth-da2-small", "name": "mask depth anything v2 small",
   "description": "Depth Anything V2 Small relative depth, for Depth Range",
   "task": "mask", "arch": "depthanything", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
+}, ExtraModel {
+    id: "mask-face-parsing",
+    // SegFormer-B1 face parsing by yakhyo (code MIT), from its release. The
+    // weights are trained on CelebAMask-HQ (non-commercial research only)
+    // from NVIDIA's MiT weights (non-commercial), so the Preferences card
+    // requires explicit consent, as LaMa's does. engine/facemask.c
+    url: "https://github.com/yakhyo/face-parsing/releases/download/weights/segformer_b1.onnx",
+    sha256: "aa065c4d67b15159cb76c43599af392a7497b2665365d3945875950292c14a03",
+    size: 55560903,
+    mb: 56,
+    config: r#"{ "id": "mask-face-parsing", "name": "mask face parsing segformer b1",
+  "description": "SegFormer-B1 face parsing (CelebAMask-HQ, 19 classes) with YuNet face detection, for Face masks",
+  "task": "mask", "arch": "segformer", "backend": "onnx", "version": "1.0" }"#,
+    // YuNet 2023mar, MIT, the file and commit the Faces pack pins
+    // (faces_models.rs), which finds the faces to parse
+    also: &[ExtraFile {
+        name: "yunet.onnx",
+        url: "https://media.githubusercontent.com/media/opencv/opencv_zoo/47534e27c9851bb1128ccc0102f1145e27f23f98/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+        sha256: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        size: 232589,
+    }],
 }];
 
 fn install_extra(progress: &dyn Fn(Value), dir: &Path, m: &ExtraModel) -> Result<(), String> {
     let dest = dir.join(m.id);
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     progress(json!({ "id": m.id, "stage": "downloading", "mb": m.mb }));
+    for f in m.also {
+        let part = dest.join(format!("{}.part", f.name));
+        fetch(f.url, &part, Some(f.size))?;
+        if sha256_file(&part)? != f.sha256 {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("the downloaded file '{}' of the model '{}' failed its checksum", f.name, m.id));
+        }
+        std::fs::rename(&part, dest.join(f.name)).map_err(|e| format!("{}: {e}", part.display()))?;
+    }
     let part = dest.join("model.onnx.part");
     fetch(m.url, &part, Some(m.size))?;
     if sha256_file(&part)? != m.sha256 {
@@ -393,7 +443,7 @@ fn install_extra(progress: &dyn Fn(Value), dir: &Path, m: &ExtraModel) -> Result
 // directory"). the one waiting finds the model installed by the first
 static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn installed(dir: &Path, id: &str) -> bool {
+pub(crate) fn installed(dir: &Path, id: &str) -> bool {
     dir.join(id).join("config.json").exists()
 }
 
@@ -483,7 +533,7 @@ pub(crate) async fn ai_model_status(state: State<'_, AppState>, id: String) -> R
         return Err(format!("not a model id: {id}"));
     }
     let dir = state.models_dir.clone();
-    let download_bytes = EXTRA_MODELS.iter().find(|m| m.id == id).map(|m| m.size).unwrap_or(0);
+    let download_bytes = EXTRA_MODELS.iter().find(|m| m.id == id).map(|m| m.bytes()).unwrap_or(0);
     tauri::async_runtime::spawn_blocking(move || AiModelStatus {
         installed: installed(&dir, &id),
         bytes: folder_bytes(&dir.join(&id)),
@@ -529,6 +579,33 @@ pub(crate) async fn ai_mask(state: State<'_, AppState>, kind: String, range: Opt
     ai_outline(&state, req, backdrop, pixels).await
 }
 
+// a face mask (engine/facemask.c): the `parts` of every face, or of the
+// faces clicked at `points` ([x, y] in shown-image units). replies as ai_mask
+// does; the engine's errors "no-face", "face-too-small" and "no-face-here"
+// are codes the page translates
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_face(state: State<'_, AppState>, parts: Vec<String>, points: Option<Vec<[Number; 2]>>,
+                            inset: Option<bool>, pixels: Option<bool>) -> Result<Value, String> {
+    let mut req = json!({ "cmd": "ai_mask", "kind": "face", "parts": parts });
+    if let Some(p) = points.filter(|p| !p.is_empty()) {
+        req["points"] = json!(p.iter().map(|[x, y]| json!([x, y, 1])).collect::<Vec<_>>());
+    }
+    if let Some(i) = inset {
+        req["inset"] = json!(i);
+    }
+    ai_outline(&state, req, None, pixels).await
+}
+
+// the faces a face mask can take, as [x, y, w, h] boxes in shown-image units,
+// for the page to outline before a mask is made. fails with ai_face's codes
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_faces(state: State<'_, AppState>) -> Result<Vec<[Number; 4]>, String> {
+    let reply = on_engine_thread(&state, json!({ "cmd": "ai_mask", "kind": "face", "find": true })).await?;
+    serde_json::from_value(reply["faces"].clone()).map_err(|e| format!("ai_faces: unexpected reply: {e}"))
+}
+
 // the depth map, about `size` across: { width, height, data } with data
 // 0 (nearest) to 255 by rows
 #[tauri::command]
@@ -549,7 +626,7 @@ pub(crate) async fn dtdata_sweep(state: State<'_, AppState>, imgid: i64) -> Resu
 // the DNG goes beside the raw, so a raw in the Immich download cache (evicted
 // later, never sent back) is refused, and so is a folder that does not answer.
 // the page shows these two codes as translated text (runDenoise in App.tsx)
-fn denoise_destination(path: &str, cache: &Path) -> Result<(), String> {
+pub(crate) fn denoise_destination(path: &str, cache: &Path) -> Result<(), String> {
     let path = Path::new(path);
     if path.starts_with(cache) {
         return Err("cached-original".into());
@@ -888,13 +965,27 @@ mod tests {
 
     #[test]
     fn extra_models_are_pinned_to_a_commit() {
+        // a commit of the repository, or a release of the model's own, whose
+        // file the checksum pins
+        let pinned = |url: &str| {
+            let commit = url.split("/resolve/").nth(1)
+                .or_else(|| url.strip_prefix("https://media.githubusercontent.com/media/").and_then(|r| r.splitn(3, '/').nth(2)))
+                .map(|r| r.split('/').next().unwrap());
+            commit.is_some_and(|c| c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+                || (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
+        };
+        let hex = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
         for m in EXTRA_MODELS {
-            let rest = m.url.split("/resolve/").nth(1).unwrap_or_else(|| panic!("{}: no /resolve/", m.id));
-            let commit = rest.split('/').next().unwrap();
-            assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()), "{}: {}", m.id, m.url);
+            assert!(pinned(m.url), "{}: {}", m.id, m.url);
             assert!(m.size > 0, "{}", m.id);
-            assert!(m.sha256.len() == 64 && m.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", m.id);
+            assert!(hex(m.sha256), "{}", m.id);
+            for f in m.also {
+                assert!(pinned(f.url) && f.size > 0 && hex(f.sha256), "{}: {}", m.id, f.name);
+            }
+            assert_eq!(m.mb, (m.bytes() as f64 / 1e6).round() as u64, "{}: mb is the whole download", m.id);
         }
+        let face = EXTRA_MODELS.iter().find(|m| m.id == "mask-face-parsing").unwrap();
+        assert_eq!((face.size, face.also[0].size), (55560903, 232589));
         let lama = EXTRA_MODELS.iter().find(|m| m.id == "lama").unwrap();
         assert_eq!(lama.size, 208044816);
         assert_eq!(lama.sha256, "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6");
@@ -948,7 +1039,7 @@ mod tests {
             install_extra(&log, &dir, m).expect(m.id);
         }
         for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite", "lama",
-                   "mask-scene-segformer-b2", "mask-depth-da2-small"] {
+                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing"] {
             assert!(dir.join(id).join("config.json").exists(), "{id} has no config.json");
         }
         // a 404 is not tried again, and leaves no file

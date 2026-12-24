@@ -1310,6 +1310,11 @@ impl Config {
                 "taken_from": f.taken_from, "taken_to": f.taken_to,
             }
         });
+        // sent only when set: the caller asks a server that lacks them nothing
+        // with a range on (`supports_morfphoto_filters`)
+        if let Some(filters) = payload["filters"].as_object_mut() {
+            filters.extend(range_filters(f));
+        }
         if let Some(seed) = seed {
             payload.as_object_mut().map(|p| p.remove("text"));
             payload["vector"] = json!(seed.vector);
@@ -1771,6 +1776,8 @@ pub(crate) struct ExifFields {
     pub(crate) aperture: f64,
     pub(crate) iso: f64,
     pub(crate) focal: f64,
+    /// The 35 mm equivalent the camera recorded, 0 when it did not.
+    pub(crate) focal35: f64,
     pub(crate) bias: f64,
     pub(crate) mtime: Option<i64>,
     pub(crate) size: Option<i64>,
@@ -1795,6 +1802,7 @@ impl ExifFields {
             aperture: number("aperture"),
             iso: number("iso"),
             focal: number("focal_length"),
+            focal35: number("focal_length_35mm"),
             bias: number("exposure_compensation"),
             mtime: exif.get("mtime").and_then(Value::as_i64),
             size: exif.get("size").and_then(Value::as_i64),
@@ -1915,6 +1923,25 @@ pub(crate) fn exif_datetime(capture: &str) -> String {
     )
 }
 
+// Find's ranges under the Accelerator's names, the open bounds left out
+fn range_filters(f: &crate::search_filters::GridFilter) -> serde_json::Map<String, Value> {
+    let mut out: serde_json::Map<String, Value> = [
+        ("iso_min", f.min_iso), ("iso_max", f.max_iso),
+        ("aperture_min", f.min_aperture), ("aperture_max", f.max_aperture),
+        ("focal_min", f.min_focal), ("focal_max", f.max_focal),
+        ("shutter_min", f.min_shutter), ("shutter_max", f.max_shutter),
+        ("megapixels_min", f.min_megapixels), ("megapixels_max", f.max_megapixels),
+    ]
+    .into_iter()
+    .filter(|(_, v)| *v > 0.0)
+    .map(|(key, v)| (key.to_owned(), json!(v)))
+    .collect();
+    if f.min_focal > 0.0 || f.max_focal > 0.0 {
+        out.insert("focal_35mm".into(), json!(f.focal35));
+    }
+    out
+}
+
 pub(crate) fn library_image(
     path: &Path,
     filename: &str,
@@ -1945,6 +1972,7 @@ pub(crate) fn library_image(
     // ExifTool's spelling of the camera and lens, as darktable spells them
     let (maker, model) = crate::camera_names::make_model(&exif.maker, &exif.model);
     let lens = crate::camera_names::lens(&exif.lens);
+    let crop = if exif.focal > 0.0 && exif.focal35 > 0.0 { exif.focal35 / exif.focal } else { 0.0 };
     let video = crate::typed_library::video_candidate(path);
     let fingerprint = if video { exif.mtime.zip(exif.size).map(|(time, size)| format!("{time}:{size}")) } else { None };
     serde_json::from_value(json!({
@@ -1960,7 +1988,7 @@ pub(crate) fn library_image(
         "exif": {
             "maker": maker, "model": model, "lens": lens,
             "body_serial": exif.body_serial, "exposure": exif.shutter,
-            "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal,
+            "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal, "crop_factor": crop,
             "exposure_bias": exif.bias, "focus_distance": 0,
             "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
             "file_width": exif.width, "file_height": exif.height
@@ -2339,6 +2367,54 @@ mod tests {
             assert_eq!(page.next.as_deref(), Some("morfphoto:second"));
             assert_eq!((indexed, eligible), (10, 12));
         }
+    }
+
+    #[test]
+    fn range_filters_name_only_the_set_bounds() {
+        let mut f = crate::search_filters::GridFilter { focal35: true, ..Default::default() };
+        assert!(range_filters(&f).is_empty(), "the switch alone is not sent");
+        f.min_iso = 100.0;
+        f.max_focal = 50.0;
+        assert_eq!(Value::Object(range_filters(&f)), json!({"iso_min": 100.0, "focal_max": 50.0, "focal_35mm": true}));
+    }
+
+    #[test]
+    fn semantic_sends_ranges_to_a_server_that_announces_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        for flag in [true, false] {
+            let status = server
+                .mock("GET", "/api/v1/index/status")
+                .with_body(json!({"clip": {"state": "idle", "filter_ranges": flag}}).to_string())
+                .create();
+            let metrics = config.metrics_with_api(&mut api).unwrap();
+            status.assert();
+            status.remove();
+            assert_eq!(crate::clip_providers::morf_photo_filter_ranges(&metrics), flag);
+        }
+        let request = server
+            .mock("POST", "/api/v1/search/semantic")
+            .match_body(mockito::Matcher::PartialJson(json!({"filters": {
+                "iso_min": 100.0, "iso_max": 400.0, "aperture_min": 2.8, "aperture_max": 4.0,
+                "focal_min": 35.0, "focal_max": 50.0, "focal_35mm": false, "shutter_min": 0.004, "shutter_max": 0.5,
+                "megapixels_min": 20.0, "megapixels_max": 30.0,
+            }})))
+            .with_body(r#"{"items":[],"next":null,"revision":"rev","indexed":1,"eligible":1}"#)
+            .create();
+        let mut args = crate::local_search::LocalSearchArgs { text: "mountains".into(), ..Default::default() };
+        let f = &mut args.filters;
+        (f.min_iso, f.max_iso, f.min_aperture, f.max_aperture) = (100.0, 400.0, 2.8, 4.0);
+        (f.min_focal, f.max_focal, f.min_shutter, f.max_shutter) = (35.0, 50.0, 0.004, 0.5);
+        (f.min_megapixels, f.max_megapixels) = (20.0, 30.0);
+        config.semantic_with_api(folder.path(), &args, &mut api).unwrap();
+        request.assert();
     }
 
     fn unit_vector() -> Vec<f32> {

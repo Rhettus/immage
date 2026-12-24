@@ -23,7 +23,7 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
 `memory.py --compare`, `export-metadata.py`, `sidecar-safety.py` and
-`reject-stars.py`, each with
+`reject-stars.py`, and `new-photo-reopen.test.mjs` under Node, each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).
@@ -32,6 +32,9 @@ a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 The report goes to `verify/results/<date>_<sha>/report.md`, with every
 measurement in `report.json`. Both, and `verify/references/`, are your
 machine's own and stay out of git.
+
+`python3 -I verify/snapshots.py [photo]` checks the engine's History snapshots
+on a copy of a RAW photo (default `~/Pictures/2EM10375.ORF`).
 
 The headless persistent database lock check uses temporary state and the actual
 engine executable from a selected build:
@@ -65,12 +68,21 @@ real inference needs the optional LaMa package in `build/ai-models/`, and the
 raster-mask check also needs Select Object:
 
 ```bash
-./build/bin/immage-lama-baseline-check       # 42 color/ICC/mask/tiling checks
+./build/bin/immage-lama-baseline-check       # 45 color/ICC/mask/tiling checks
+python3 verify/lama-fill-match.py            # the preview shows the saved fill
 python3 -I verify/lama-apply-foundation.py  # publication/inheritance/failures
 python3 -I verify/lama-apply-engine.py --strict --require-cli --require-cfa --require-exif
 python3 -I verify/lama-apply-geometry.py --jpeg /path/to/photo.jpg --require-exif
 python3 -I verify/lama-apply-raw-geometry.py --raw /path/to/photo.ORF
 python3 -I verify/lama-apply-dtdata.py --jpeg-only --jpeg /path/to/photo.jpg
+```
+
+The shared DNG's recipe and replacement (`enhance-recipe.py`) need no model
+or photo; `--dng` repeats the export checks on a copy of a camera's DNG:
+
+```bash
+cmake --build build --target darktable-engine immage-recipe-check
+python3 -I verify/enhance-recipe.py --dng /path/to/photo.dng
 ```
 
 `lama-apply-engine.py` compares four native CFA channels, EXIF orientation,

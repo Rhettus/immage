@@ -89,18 +89,18 @@ test('visibleCategories', () => {
   const hidden = ['place', 'people', 'albums', 'favorites'];
   const local = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true));
   for (const k of hidden) assert.ok(!local.includes(k));
-  assert.equal(local.length, 12);
+  assert.equal(local.length, 13);
   assert.equal(local[local.indexOf('rating') + 1], 'edits');
   assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true)).includes('edits'));
   const im = keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true));
-  assert.ok(!im.includes('bodies') && !im.includes('exposure'));
+  assert.ok(!im.includes('bodies') && !im.includes('exposure') && !im.includes('focal'));
   for (const k of ['gps', 'geometry', 'metadata']) {
     assert.ok(local.includes(k));
     assert.ok(!im.includes(k));
   }
   for (const k of hidden) assert.ok(im.includes(k));
   const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true);
-  assert.equal(both.length, 16);
+  assert.equal(both.length, 17);
   assert.deepEqual(both, CATEGORIES);
 });
 

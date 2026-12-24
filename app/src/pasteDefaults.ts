@@ -6,11 +6,20 @@ import type { Session } from "./session";
 import { agxRuns, controlById, isColorBalanceProfile, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
+import { presetValues, type Preset } from "./Presets";
+import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile } from "./profileDefault";
 
 export type PasteDefaults = {
   profile: number; compensation: number; auto: boolean; lensMethod?: number;
   preset: { values: Values; customHsl?: CustomHslColor[]; rawOnly?: boolean; nonRaw?: boolean } | null;
 };
+// what Preferences gives a new photo, with `preset` its new-photos preset;
+// the app's paste and the command line both start a photo from it
+export function newPhotoDefaults(preset: Preset | undefined): PasteDefaults {
+  return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
+    preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
+}
+
 // Controls that only apply to a scene-referred tone mapper (AgX/Sigmoid)
 const TM_ONLY_IDS = new Set(["tm_mode", "agx_black", "agx_white", "whites_brilliance"]);
 

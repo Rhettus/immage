@@ -40,10 +40,13 @@ async function checkWheel(t, selector, name) {
   } finally {
     await t.driver.dropAt(last, first);
   }
-  const ending = await handle();
   assert(halfway && !samePosition(halfway, initial), `${name} wheel moves while held`);
-  assert(ending && !samePosition(ending, halfway) && !samePosition(ending, initial), `${name} wheel moves again after the pause`);
   const edited = await settledPhoto(t, photo => photo.hash !== before.hash);
+  // read where the drag ended once the wheel rests: Advanced can still be painting an earlier position after the drop
+  let ending;
+  await until(async () => { const last = ending; ending = await handle(); await pause(200); return last && samePosition(last, ending); },
+    `${name} wheel at rest after the drop`, 10000);
+  assert(ending && !samePosition(ending, halfway) && !samePosition(ending, initial), `${name} wheel moves again after the pause`);
   await t.evidence(`${name}-dragged`);
 
   for (const [action, want, frame] of [['undo', initial, before], ['redo', ending, edited], ['undo', initial, before]]) {

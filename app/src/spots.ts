@@ -8,7 +8,7 @@
 // a blur of its own, and the settings its photo's fill and blur spots share
 // the types come from the Rust layer's (spots, spot_source)
 import type { FillSettings, LamaRemoveReply, NewSpot as NewSpotShape, Spot } from "./commands";
-import type { Mask, Shape } from "./masks";
+import { bytesToBase64, dilateGrayMask, maskAt, maskGrayBase64, type Brush, type GrayMask, type Mask, type ObjectShape, type Shape } from "./masks";
 export type { Spot };
 
 // whether a spot copies from a source: heal and clone do, fill and blur
@@ -97,8 +97,7 @@ export function lamaApplyStale(reply: { stale: boolean; snapshot_hash: string; c
 // masks.ts, so a circle keeps rx == ry == r; its normalized y extent is
 // handled by the rasterizer's image aspect.
 export function spotsToMask(spots: Spot[]): Mask {
-  // This is a full-strength removal preview. Retouch opacity controls the
-  // normal Heal edit, not the shape or feather of this temporary mask.
+  // where the spot reaches, whatever its opacity
   const shapes: Shape[] = [];
   for (const spot of spots) {
     if (spot.type === "circle") {
@@ -112,11 +111,95 @@ export function spotsToMask(spots: Spot[]): Mask {
   return { name: "", shapes, invert: false, values: {} };
 }
 
-// Accumulated AI detections are independent additive outlines. Keeping them
-// as shapes until Remove lets the overlay and the preview/Apply raster share
-// exactly the same selection without creating a saved retouch mask.
-export function aiObjectsToMask(objects: Mask[]): Mask {
-  return { name: "", shapes: objects.flatMap((object) => object.shapes), invert: false, values: {} };
+// What Generative remove will fill: brush strokes, erasing strokes and AI
+// objects, in the order they were made. It is never a retouch edit, so no
+// heal spot is rendered over the fill.
+export type RemovalShape = Brush | ObjectShape;
+
+// A shape that covers nothing. maskAt starts a mask whose first shape takes
+// away from the whole image; this keeps an erasing stroke from doing so.
+const NOTHING: Brush = { type: "brush", points: [[0, 0]], size: 0.001, hardness: 1, density: 0, mode: "add" };
+
+const shapesMask = (shapes: Shape[]): Mask => ({ name: "", shapes, invert: false, values: {} });
+
+// the selection as the overlay draws it
+export const removalMask = (shapes: RemovalShape[]): Mask => shapesMask([NOTHING, ...shapes]);
+
+// nothing selected, always the same array, so effects on it rest
+export const NO_REMOVAL: RemovalShape[] = [];
+
+// how many AI objects the selection is made of, or null when it was painted
+// too: strokes are not things that can be counted
+export const removalObjects = (shapes: RemovalShape[]): number | null =>
+  shapes.every((s) => s.type === "object") ? shapes.length : null;
+
+// The selection without the last object covering a point, or null when the
+// point is not on a selected object. Erasing strokes left with nothing before
+// them to erase go too.
+export function withoutObjectAt(shapes: RemovalShape[], u: number, v: number, W: number, H: number): RemovalShape[] | null {
+  if (maskAt(removalMask(shapes), u, v, W, H, null) < 0.5) return null;
+  const index = shapes
+    .map((s) => s.type === "object" && maskAt(shapesMask([s]), u, v, W, H, null) >= 0.5).lastIndexOf(true);
+  if (index < 0) return null;
+  const left = shapes.filter((_, i) => i !== index);
+  const first = left.findIndex((s) => s.mode !== "subtract");
+  return first < 0 ? [] : left.slice(first);
+}
+
+// The file a removal is saved in, as the engine and lama_remove_target
+// (export_cmds.rs) name it: an open enhanced DNG and a RAW's own are updated,
+// a JPEG gets a new copy each time. `names` are the files in its folder.
+export function enhancedCopy(name: string, shared: boolean, names: ReadonlySet<string>): { name: string; update: boolean } {
+  if (shared) return { name, update: true };
+  const stem = name.replace(/\.[^.]*$/, "");
+  if (!/\.jpe?g$/i.test(name)) {
+    const dng = `${stem}-enhanced.dng`;
+    return { name: dng, update: names.has(dng) };
+  }
+  for (let n = 0; ; n++) {
+    const copy = `${stem}-removed${n ? `_${n}` : ""}.jpg`;
+    if (!names.has(copy)) return { name: copy, update: false };
+  }
+}
+
+const grayBytes = (mask: GrayMask) => Uint8Array.from(atob(mask.gray), (c) => c.charCodeAt(0));
+
+// The selection as the gray mask the engine takes, or null when it covers
+// nothing. Only AI objects are expanded (lamaObjectExpansion): a stroke covers
+// what was painted. Neighbors of one kind are rasterized together, and the
+// kinds are combined in order, so erasing trims an expanded object too.
+export function removalRaster(shapes: RemovalShape[], maxEdge: number, W: number, H: number): GrayMask | null {
+  const kind = (s: RemovalShape) => (s.mode === "subtract" ? "erase" : s.type);
+  let out: { bytes: Uint8Array; width: number; height: number } | null = null;
+  for (let from = 0, to; from < shapes.length; from = to) {
+    const run = kind(shapes[from]);
+    to = from + 1;
+    while (to < shapes.length && kind(shapes[to]) === run) to++;
+    if (run === "erase" && !out) continue;
+    // erasing strokes alone are the share of the image they leave
+    const drawn = maskGrayBase64(shapesMask(shapes.slice(from, to)), maxEdge, W, H);
+    const raster = run === "object" ? dilateGrayMask(drawn, lamaObjectExpansion(maxEdge)) : drawn;
+    const bytes = grayBytes(raster);
+    if (!out) { out = { bytes, width: raster.width, height: raster.height }; continue; }
+    for (let k = 0; k < bytes.length; k++)
+      out.bytes[k] = run === "erase" ? Math.round((out.bytes[k] * bytes[k]) / 255) : Math.max(out.bytes[k], bytes[k]);
+  }
+  if (!out || !out.bytes.some((v) => v > 0)) return null;
+  return { gray: bytesToBase64(out.bytes), width: out.width, height: out.height };
+}
+
+// The spots that would show over the fill: the photo's edit, retouch included,
+// is rendered on top of the filled pixels.
+export function spotsOverRemoval(spots: Spot[], shapes: RemovalShape[], W: number, H: number): number[] {
+  if (!spots.length || !shapes.length) return [];
+  const EDGE = 512;
+  const raster = removalRaster(shapes, EDGE, W, H);
+  if (!raster) return [];
+  const removed = grayBytes(raster);
+  return spots.flatMap((spot, index) => {
+    const own = grayBytes(maskGrayBase64(spotsToMask([spot]), EDGE, W, H));
+    return own.some((v, k) => v > 0 && removed[k] > 0) ? [index] : [];
+  });
 }
 
 // the settings a fill and blur layer's spots share (one retouch instance in

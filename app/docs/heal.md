@@ -48,64 +48,107 @@ linked to the spot.
 
 ## Generative removal
 
-Fill AI-selected objects or brushed areas using the optional
-**Generative removal (LaMa)** model. When missing, click **Set up in Preferences**
-beside **Generative remove** to open **Preferences › General › AI models**.
-Accept the non-commercial research/educational license before downloading;
-Immage never downloads it automatically.
+Remove something from a photo and let AI fill the space it leaves. Generative
+removal uses the optional **Generative removal (LaMa)** model. When the model is
+missing, click **Set up in Preferences** beside **Generative remove** to open
+**Preferences › General › AI models**. Accept the non-commercial
+research/educational license before downloading. Immage never downloads the model
+automatically.
 
-- **AI object:** combines clicked/boxed object outlines, slightly expanded to
-  cover edges, and matches surrounding color.
-- **Remove selected spots:** keeps the painted brush shapes and feather.
+### Remove something with AI
 
-### Remove one or more objects with AI
+![The removal brush in the Heal panel, with a painted area tinted on the grille and Remove selection ready](images/heal-remove.png)
+<!-- screenshot: Heal mode, Generative remove Brush on, one stroke painted -->
 
-1. Open **Heal** and choose **AI object**.
-2. Click each object or drag a box around it. Immage adds each outline to the
-   selection count.
-3. Choose **Remove selected object(s)** to preview the fill.
-4. Click **Apply removal** to save a full-resolution result to a new DNG or
-   JPEG, **Hide preview** to keep adding objects, or **Cancel AI object** to
-   clear the selection.
+1. Open the enhanced DNG if the photo already has one. Open **Heal**.
+2. Under **Generative remove**, choose how to select what to remove:
+   - **AI object:** click each object, or drag a box around it. Click a selected
+     object to take it away.
+   - **Brush:** paint over it. Set the brush with **Size** and **Feather**.
+     Choose **Erase**, or hold Alt (⌥ on a Mac), to take part of the area away.
 
-### Remove a brushed area
+   The selected area is tinted. You can use both tools in one selection.
+3. Click the bright button below the tools. The button says what it will remove,
+   such as **Remove 3 objects** or **Remove selection**. The photo shows a
+   preview, marked **Preview, not saved**.
+4. Click **Save enhanced copy** to save the full-resolution result in a new file.
+   Your original does not change. The button is **Update enhanced copy** when the
+   photo already has an enhanced DNG. Click **Back to selection** to change the
+   selection instead.
 
-1. Paint spots with the Heal brush and select them under **Select spots**.
-2. Click **Remove selected spots** to preview.
-3. Click **Apply removal** to save, or **Hide preview** to cancel.
+Undo takes back the last change to the selection while a removal tool is in use.
+The **Clear selection** button beside the **Generative remove** title starts
+again. Click the tool again, or press Esc, to return to the normal Heal brush.
 
-Previews run up to 2048 px on the long edge and never modify your saved edit,
-sidecar, or original. Changing the selection or edit clears the preview.
+The removal brush does not make a Heal spot. Previews run up to 2048 px on the
+long edge and never modify your saved edit, sidecar, or original. Changing the
+photo's edit clears the preview.
+
+### Large areas
+
+The saved photo has the same fill as the preview. AI fills a large area at a
+lower resolution, so that it can follow the photo around the area. At 100% zoom,
+a large fill can look softer than the rest of the photo. A small spot or a thin
+line, such as a wire, keeps full detail. The saved detail of a long, thin line
+can differ slightly from its preview.
+
+If you select a large object and small objects together, all of them are filled
+at the lower resolution. Remove the small objects on their own to keep their
+detail.
+
+### If a spot covers the area
+
+Heal, Clone, Fill and Blur spots are drawn over a removal, so a spot in the same
+place hides it. Immage tells you when a spot covers part of the selected area.
+Click **Delete the spot** or **Delete these spots** below that message, then
+remove the selection.
+
+### Color limits
 
 The model works in a limited color range. Saturated out-of-gamut colors and
 very bright specular highlights can be clamped, shifting hue or brightness in
 the filled area. This color clamp is confined to the masked fill.
 
-### Apply the removal to a new file
+### Find the saved removal
 
-1. Select one or more AI objects and choose **Remove selected objects**, or
-   select painted spots and choose **Remove selected spots**.
-2. Choose **Apply removal** and wait for the job to finish.
-3. Find the new file beside the original. A RAW photo produces
-   `<name>-removed.dng`; a JPEG produces `<name>-removed.jpg`. Multiple AI
-   objects are applied together in this one file, not in separate files. A name
-   suffix is added when that file already exists.
-4. Immage opens the new file so you can continue editing. Its pixels contain
-   the removal, and the original's complete edits, masks and metadata are
-   copied so they remain editable. The original file is never modified.
+For a Bayer RAW, Immage creates or updates
+`<name>-enhanced.dng` beside the original. It is the same file that
+[AI Denoise](adjustments.md#ai-denoise) uses. The first enhancement copies
+the RAW’s edits, masks and metadata. Later enhancements keep the DNG’s
+own edits, masks and rating. Virtual copies of the DNG share its pixels,
+so a removal is visible in every copy.
+
+For a JPEG, **Save enhanced copy** saves a new `<name>-removed.jpg`.
+Multiple selected objects are saved as one removal. If an unrelated file
+already has the output name, Immage adds a number to the name. Older
+`_raw-denoise.dng` and `-removed.dng` files stay as they are. Enhancing
+one starts a shared DNG based on that file.
+
+With stacking on, the enhanced DNG appears on top of the original’s
+[stack](library.md#rawjpeg-pairs). Expand the stack to reach the original.
+
+### Undo a saved removal
+
+1. Open the enhanced DNG and choose **Heal**.
+2. Find the removal under **Applied removals**. Hover over its row or focus
+   its undo button to see the mask.
+3. Click the row’s **Undo removal** button to restore the area. Keep the
+   original beside the DNG so Immage can restore its pixels. Overlapping
+   removals may be reapplied.
+4. If this is the last enhancement, Immage offers to move the DNG and its
+   edits to the Trash. Cancel to keep the DNG as it is.
 
 RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
-are not supported. Apply also refuses RAW photos using **Flat field
+are not supported. Immage also refuses RAW photos using **Flat field
 correction**, rather than risking an incorrect fill. Immage reports the
 unsupported format or edit before creating a file. JPEG output preserves the
 embedded color profile and EXIF orientation.
 
 If copying the edits or masks fails after the new file is created, the error
 names that file and the failed step. Immage keeps the file for recovery and
-does not claim that Apply succeeded. If the photo is edited while Apply runs,
-Immage labels the new file as made from the earlier edit and does not open it
-over the newer photo.
+does not report a successful Apply. If you keep editing while a removal
+runs, use **Open** in the activity result to see the saved removal.
 
 ## Heal, clone, fill or blur
 

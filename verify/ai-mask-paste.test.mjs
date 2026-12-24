@@ -99,3 +99,27 @@ test('legacy rejection, no-op clips, empty selections and inference errors',asyn
   globalThis.aiInvoke=async cmd=>{if(cmd==='ai_mask')throw Error('inference failed');};
   await assert.rejects(recalculateAiMasks(clip),/renamed.*inference failed/);
 });
+test('a face mask takes its parts to every face of the target and never downloads its model',async()=>{
+  const pixels={entry:'mask-face.png',width:64,height:48,bpc:8,producer:'mask-face-parsing'};
+  const ai={kind:'face',parts:['skin','lips'],points:[[.4,.3,1]],inset:true,backdrop:false};
+  const calls=[];globalThis.aiInvoke=async(cmd,args)=>{calls.push({cmd,args});
+    return cmd==='ai_model_status'?{installed:true,bytes:1,download_bytes:0}:cmd==='ai_face'?{paths,backdrop:null,pixels}:undefined;};
+  const shape=(await recalculateAiMasks(make({type:'object',paths:[],ai,pixels:null,feather:0}))).masks[0].shapes[0];
+  assert.deepEqual(calls.map(c=>c.cmd),['ai_model_status','ai_face']);
+  assert.deepEqual(calls[1].args,{parts:['skin','lips'],points:null,inset:true,pixels:true},'all faces of the target');
+  assert.equal(shape.ai.points,undefined,'the source\'s picked faces are not the target\'s');
+  assert.deepEqual(shape.ai.parts,['skin','lips']);assert.deepEqual(shape.pixels,pixels);
+  calls.length=0;globalThis.aiInvoke=async(cmd,args)=>{calls.push({cmd,args});return cmd==='ai_model_status'?{installed:false,bytes:0,download_bytes:1}:undefined;};
+  await assert.rejects(recalculateAiMasks(make({type:'object',paths:[],ai})),/app\.status\.faceModelMissing/);
+  assert.deepEqual(calls.map(c=>c.cmd),['ai_model_status'],'no ai_model_ensure, no ai_face');
+});
+test('a click picks the nearest face whose enlarged box holds it, as the engine does',async()=>{
+  const {faceAt,faceCenter}=await import('../app/src/masks.ts');
+  const faces=[[.1,.2,.2,.3],[.35,.2,.2,.3],[.8,.7,.05,.05]];
+  faces.forEach((f,k)=>assert.equal(faceAt(faces,...faceCenter(f),1.5),k,'its own center'));
+  assert.equal(faceAt(faces,.32,.35,1.5),0,'between two, the nearer');
+  assert.equal(faceAt(faces,.34,.35,1.5),1,'between two, the nearer');
+  assert.equal(faceAt(faces,.86,.72,1.5),2,'just outside the box');
+  assert.equal(faceAt(faces,.6,.9,1.5),-1,'off every face');
+  assert.equal(faceAt([],.5,.5,1.5),-1);
+});

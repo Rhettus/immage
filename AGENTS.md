@@ -150,6 +150,35 @@ inherited until a pin move brings the fix. Workarounds in Immage's own engine
 code are fine. Read the rendering policy in `app/docs/dev/darktable-pin.md`
 before moving the pin or changing how a module renders.
 
+# Basic shows part of a module
+
+A Basic control describes only some of its darktable module's settings. The
+Advanced card, a preset or an imported edit can hold others. Any feature that
+reads an edit from Basic's values and writes it elsewhere (copy, paste,
+presets, sync, reset, undo, export of settings) must account for the rest:
+
+- Never treat Basic's values as the whole module, or "Basic has a control for
+  it" as "Basic covers it". Compare the module's real settings with what Basic
+  would write (`Session.moduleEdit`), and carry the difference.
+- Take the list of settings from darktable's schema (`module_schema`), not from
+  a list kept by hand, so new modules and settings are included.
+- Keep what belongs to one photo with that photo: camera, lens, white balance
+  and framing data. Name each such setting in `photoField`
+  (`advancedEdits.ts`) with the reason.
+- Put every Basic control in a Copy Settings group (`COPY_GROUPS`), including
+  one dragged on the photo rather than shown as a slider.
+- Never drop a setting silently. If it cannot be carried, tell the user or
+  document it in the user guide.
+- Test the round trip on the real engine: start from an edit Basic cannot
+  describe, and compare the module's settings, not Basic's values. Cover a
+  target that already holds such an edit, and undo.
+
+`Session.copyAdvanced` and `copyAgx` are the pattern to follow. When adding or
+changing a Basic control, a module or anything that carries edits, run
+`node --test verify/copy-advanced.test.mjs verify/batch-paste.test.mjs`. `COPY_SHARD=1/3` (2/3, 3/3) splits the first file's long test between
+processes. An exception added to those tests needs a reason beside it. When briefing an agent
+on such a change, include this section in its brief.
+
 # External APIs
 
 Before designing or changing code that depends on an external service's API

@@ -53,6 +53,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | C | Compare with another photo (← → step it, Esc leaves) |
 | Middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
 | J | Show or hide shadow and highlight clipping |
+| ⇧O | Show or hide raw overexposure indicator |
 | H | Next scope: histogram, waveform, RGB parade, vectorscope, waveform + vectorscope (⇧H back) |
 | I | Cycle the info over the photo: file and capture, exposure and lens, none |
 
@@ -68,10 +69,9 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | ↑ ↓ | Previous or next set |
 | ] [ | Skip to the next or previous set; with Shift, the next or previous section |
 | C | Compare the set |
-| A | Keep the selection, or the frame at the cursor |
-| D | Reject |
+| K | Keep the selection, or the frame at the cursor |
+| X | Reject, or keep again when all are already rejected |
 | B | Make best |
-| T | Flip keep and reject |
 | Space | Select or deselect the frame at the cursor |
 | ⇧← ⇧→ | Extend the selection |
 | Esc | Put picked-up frames back, else clear the selection |
@@ -84,7 +84,8 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | ⌘↩ | Confirm the set, go to the next set to review |
 | ⇧⌘↩ | Back to review |
 | ⌘Z ⇧⌘Z | Undo or redo a review change; when there is none, the editor's own |
-| Shift+F10 or the Menu key | The frame menu |
+| Shift+F10 or the Menu key | The frame menu, or the set menu when a set card has the keyboard |
+| ⌘-click a set card | Select several sets; the keys then act on all their photos |
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 

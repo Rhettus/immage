@@ -8,7 +8,7 @@
 import type { CullDecision } from "./commands";
 import {
   bestOf, bestOnly, confirmNext, decide, flipOrReject, isFirstFrame, keepAll, makeBest, neighbor, newSetFrom, pickUpTargets, redoEdit, removeFromSet, revert,
-  setReviewed, splitAt, targetDecisions, undoEdit,
+  askMerge, bestOnlySets, dissolveSets, keepSets, markReviewed, membersOf, rejectSets, revertSets, selectSet, setReviewed, splitAt, targetDecisions, undoEdit,
 } from "./cullEdits";
 import { canRedoEdit, canUndoEdit } from "./cullModel";
 import { cullState, openCheat, openDialog, openMenu } from "./cullStore";
@@ -67,6 +67,47 @@ export function actions(cursor: CullDecision | undefined, anchor?: { x: number; 
     a("undo", t("cull.edit.undo"), "back", () => void undoEdit(), { key: "⌘Z", off: !canUndoEdit(s.history) }),
     a("redo", t("cull.edit.redo"), "again", () => void redoEdit(), { key: "⇧⌘Z", off: !canRedoEdit(s.history) }),
     a("keys", t("cull.keys.help"), "help shortcuts", () => openCheat(true), { key: "?" }),
+  ];
+}
+
+// A set's own menu (its card's or header's right-click, and its ... button), for one set or every picked one, in groups.
+// Only what acts on whole sets: the photos' operations are in the list above
+export function setActions(sets: readonly number[]): Action[][] {
+  const s = cullState();
+  const list = sets.filter((x) => s.sets.has(x));
+  const one = list.length === 1 ? list[0] : null;
+  const num = (id: number) => formatNumber(s.numbers.get(id) ?? id);
+  const frames = list.flatMap(membersOf);
+  const a = (id: string, label: string, run: () => void, off = false): Action => ({ id, label, words: label.toLowerCase(), run, off: off || !list.length || !!s.applying });
+  const reviewed = list.filter((x) => s.sets.get(x)?.reviewed).length;
+  const prev = one !== null ? neighbor(one, -1) : null, next = one !== null ? neighbor(one, 1) : null;
+  const lead = one !== null ? bestOf(one) ?? membersOf(one)[0] : undefined;
+  return [
+    [
+      ...(one !== null ? [a("compare", t("cull.group.compare"), () => {
+        const id = lead ? cullBridgeId(lead) : -1;
+        if (id >= 0) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: id, compare: true } }));
+      })] : []),
+      ...(reviewed < list.length ? [a("review", t("cull.review.mark"), () => void markReviewed([...list], true))] : []),
+      ...(reviewed > 0 ? [a("unreview", t("cull.keys.rowUnreview"), () => void markReviewed([...list], false))] : []),
+      ...(one !== null ? [a("selectAll", t("cull.menu.selectAll"), () => selectSet(one))] : []),
+    ],
+    [
+      a("keepAll", t("cull.menu.keepAll"), () => void keepSets([...list]), frames.every((d) => d.status === "keep")),
+      a("bestOnly", t("cull.menu.bestOnly"), () => void bestOnlySets([...list]), !list.some((x) => bestOf(x))),
+      a("rejectAll", t("cull.menu.rejectAll"), () => void rejectSets([...list]), frames.every((d) => d.status === "reject")),
+      ...(one !== null ? [a("limits", t("cull.menu.limits"), () => openDialog({ kind: "limits", set: one }))] : []),
+    ],
+    [
+      ...(one === null ? [a("mergeSets", t("cull.menu.mergeSets", { n: formatNumber(list.length) }), () => askMerge([...list]))]
+        : prev === null && next === null ? [a("mergeNone", t("cull.menu.mergeNone"), () => {}, true)] : [
+          ...(prev !== null ? [a("mergePrev", t("cull.menu.mergeWith", { n: num(prev) }), () => openDialog({ kind: "merge", a: one, b: prev }))] : []),
+          ...(next !== null ? [a("mergeNext", t("cull.menu.mergeWith", { n: num(next) }), () => openDialog({ kind: "merge", a: one, b: next }))] : []),
+          a("mergePick", t("cull.menu.mergePick"), () => openDialog({ kind: "merge", a: one, b: null })),
+        ]),
+      a("dissolve", t("cull.menu.dissolve", { n: list.length }), () => void dissolveSets([...list])),
+    ],
+    [a("revert", t("cull.menu.undoSet"), () => void revertSets([...list]), !frames.some((d) => d.edited))],
   ];
 }
 

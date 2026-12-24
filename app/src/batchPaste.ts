@@ -4,9 +4,9 @@ import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
 import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
-import { withModel } from "./aiModel";
+import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
-import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type Value } from "./commands";
+import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
 import { usableLensLabel } from "./library";
 import { captureMillis } from "./captureTime";
@@ -105,6 +105,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });
   }
+  if (values.profile !== undefined && values.tm_mode === TM_AGX) s.replaceAgxLook();
   s.setMany(Object.entries(values), false, undefined,
     SF_PACK_FIELDS.every((field) => sfId(field) in values));
   if (converts.length) {
@@ -142,13 +143,18 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
     const recipe = shape.ai;
     const kind = shape.depth ? "depth" : recipe!.kind;
     const model = kind === "depth" ? "mask-depth-da2-small" : kind === "object" ? "mask-object-sam21-small"
+      : kind === "face" ? FACE_MODEL
       : kind === "subject" || kind === "background" ? "mask-subject-birefnet-lite" : "mask-scene-segformer-b2";
     try {
+      // a face mask takes the same parts of every face of this photo: the
+      // faces its source picked are not this photo's
       const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null, null)
         : kind === "object"
           ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop, true)
+          : kind === "face" ? commands.aiFace(recipe!.parts ?? [], null, recipe!.inset, true)
           : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop, true);
-      const reply = await withModel(model, select) as ObjectShape["paths"]
+      // its model downloads only from Preferences
+      const reply = await (kind === "face" ? withInstalledModel(model, FACE_MODEL_MISSING, select) : withModel(model, select)) as ObjectShape["paths"]
         | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
       if (!paths.length) throw Error("nothing found");
@@ -156,6 +162,7 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       // photo's own (its `.dtdata`, written while the target is open), with
       // the backdrop it found there, if any
       const { backdrop: oldBackdrop, pixels: _pixels, missing: _missing, ...rest } = shape;
+      if (kind === "face" && rest.ai) rest.ai = { ...rest.ai, points: undefined };
       const backdrop = Array.isArray(reply) ? null : reply.backdrop;
       const pixels = Array.isArray(reply) ? null : reply.pixels;
       if (_pixels !== undefined || pixels) delete rest.feather;
@@ -163,7 +170,12 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       // source's is a path border, which a pixel mask does not take
       m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }),
         ...(pixels && { pixels, feather: _pixels !== undefined ? shape.feather ?? 0 : 0 }) };
-    } catch (e) { throw Error(`AI mask "${m.name}": ${e}`); }
+    } catch (e) {
+      const face = kind === "face" ? String(e) : "";
+      const said = face.includes(FACE_MODEL_MISSING) ? t("app.status.faceModelMissing")
+        : face.includes("face-too-small") ? t("app.status.faceTooSmall") : face.includes("no-face") ? t("app.status.noFace") : e;
+      throw Error(`AI mask "${m.name}": ${said}`);
+    }
   }
   return result;
 }
@@ -237,7 +249,7 @@ const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#b
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
-  if (c.masks || c.customHsl?.length || c.advanced?.length || c.autoWB) return null;
+  if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
@@ -304,6 +316,12 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
+        // a negative or a film simulation on the target keeps AgX off
+        if (c.agx && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
+          s.setFields("agx", 0, c.agx);
+          await s.settled();
+          if (failure) throw Error(failure);
+        }
         if (c.autoWB && negative && s.values.neg_on === 1) {
           const nwb = await estimatePasteNegativeWB(s);
           if (nwb === "uncropped") unbalanced++;
@@ -354,24 +372,29 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
 
 // Discards saved history for each target in a pasteBatch transaction without
 // running preparePastePhoto, leaving targets genuinely unedited until reopened.
+// `kept` counts the sidecars that were to be deleted but belong to virtual
+// copies. The batch records metadata, which a reset can take along.
 export async function runReset(
   targets: PasteTarget[],
   progress: (done: number, total: number) => void,
   saved: (update: PasteUpdate) => void,
+  options: (target: PasteTarget) => Promise<ResetOptions>,
 ) {
-  const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
+  const { token } = await commands.pasteBatch("begin-metadata", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
+  let kept = 0;
   try {
     for (const [n, target] of targets.entries()) {
       progress(n, targets.length);
-      const r = await commands.historyDiscard(target.imgid);
-      saved({ imgid: target.imgid, edited: r.edited, error: null });
+      const { sidecar_kept, ...r } = await commands.historyDiscard(target.imgid, token, await options(target));
+      if (sidecar_kept) kept++;
+      saved({ imgid: target.imgid, error: null, ...r });
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false };
+    return { token, error: null as string | null, recovery: false, kept };
   } catch (e) {
-    return rollbackBatch(token, e, saved);
+    return { ...await rollbackBatch(token, e, saved), kept: 0 };
   }
 }
 

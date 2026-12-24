@@ -355,8 +355,8 @@ static gboolean _cmd_open(JsonObject *req, JsonBuilder *b, char **err)
 // whether its history holds anything yet, here or in darktable
   json_builder_set_member_name(b, "edited");
   json_builder_add_boolean_value(b, dt_image_altered(_s.imgid));
-// no history at all before this open: the client's new-photo defaults
-// apply. a photo stamped with them reads unedited, so "edited" cannot say
+// nothing but darktable's automatic history before this open: the client's
+// new-photo defaults apply. a photo stamped with them reads unedited, so "edited" cannot say
   json_builder_set_member_name(b, "fresh");
   json_builder_add_boolean_value(b, _s.fresh);
   return TRUE;
@@ -399,6 +399,12 @@ static gboolean _cmd_import(JsonObject *req, JsonBuilder *b, char **err)
 {
   library_import_files(req, b, FALSE);
   return TRUE;
+}
+
+static gboolean _cmd_xmp_read(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return library_xmp_read(json_object_get_int_member_with_default(req, "imgid", NO_IMGID),
+                          json_object_get_string_member_with_default(req, "path", NULL), err);
 }
 
 static gboolean _cmd_analysis_preview(JsonObject *req, JsonBuilder *b, char **err)
@@ -585,10 +591,83 @@ static gboolean _cmd_softproof(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_rawoverexposed(JsonObject *req, JsonBuilder *b, char **err)
+{
+  gboolean has_enabled = FALSE, enabled = FALSE;
+  gboolean has_mode = FALSE, has_colorscheme = FALSE, has_threshold = FALSE;
+  gint64 mode = 0, colorscheme = 0;
+  double threshold = 1.0;
+
+  if(json_object_has_member(req, "enabled") && !json_object_get_null_member(req, "enabled"))
+  {
+    JsonNode *n = json_object_get_member(req, "enabled");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_BOOLEAN)
+    {
+      *err = g_strdup("invalid rawoverexposed enabled");
+      return FALSE;
+    }
+    has_enabled = TRUE;
+    enabled = json_node_get_boolean(n);
+  }
+  if(json_object_has_member(req, "mode") && !json_object_get_null_member(req, "mode"))
+  {
+    JsonNode *n = json_object_get_member(req, "mode");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed mode");
+      return FALSE;
+    }
+    has_mode = TRUE;
+    mode = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "colorscheme") && !json_object_get_null_member(req, "colorscheme"))
+  {
+    JsonNode *n = json_object_get_member(req, "colorscheme");
+    if(!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed colorscheme");
+      return FALSE;
+    }
+    has_colorscheme = TRUE;
+    colorscheme = json_node_get_int(n);
+  }
+  if(json_object_has_member(req, "threshold") && !json_object_get_null_member(req, "threshold"))
+  {
+    JsonNode *n = json_object_get_member(req, "threshold");
+    const GType t = JSON_NODE_HOLDS_VALUE(n) ? json_node_get_value_type(n) : G_TYPE_INVALID;
+    if(t != G_TYPE_DOUBLE && t != G_TYPE_INT64)
+    {
+      *err = g_strdup("invalid rawoverexposed threshold");
+      return FALSE;
+    }
+    has_threshold = TRUE;
+    threshold = json_node_get_double(n);
+  }
+
+  return session_rawoverexposed(has_enabled, enabled, has_mode, mode,
+                                has_colorscheme, colorscheme, has_threshold, threshold, b, err);
+}
+
 // the photos a background export (tagged `export`s of this `job`) is to
 // render, each as its edit is now
 static gboolean _cmd_export_hold(JsonObject *req, JsonBuilder *b, char **err)
 {
+  // an enhance_apply that denoises takes the model here, on the main loop,
+  // with its snapshot: claimed later on the export thread it would race a
+  // preview
+  if(json_object_get_boolean_member_with_default(req, "denoise", FALSE))
+  {
+#ifdef HAVE_AI
+    if(!ai_denoise_claim(json_object_get_int_member_with_default(req, "job", 0)))
+    {
+      *err = g_strdup("AI Denoise is still writing a DNG");
+      return FALSE;
+    }
+#else
+    *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+    return FALSE;
+#endif
+  }
   if(_s.open && !_s.before) dt_dev_write_history_ext(&_s.dev, _s.imgid);
   session_hold(json_object_get_int_member_with_default(req, "job", 0),
         json_object_has_member(req, "imgids") ? json_object_get_array_member(req, "imgids") : NULL,
@@ -713,6 +792,16 @@ static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
   return FALSE;
 }
 
+// enhance_check and enhance_apply run on the export thread only, and
+// enhance_recipe on a thumbnail thread
+static gboolean _cmd_enhance(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)b;
+  *err = g_strdup_printf("%s requires a tagged export request",
+                         json_object_get_string_member_with_default(req, "cmd", ""));
+  return FALSE;
+}
+
 // Candidate availability reads the library on the tagged export owner too.
 static gboolean _cmd_lama_apply_check(JsonObject *req, JsonBuilder *b, char **err)
 {
@@ -752,9 +841,14 @@ static gboolean _cmd_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_snapshot(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return session_snapshot(req, b, err);
+}
+
 static gboolean _cmd_history_discard(JsonObject *req, JsonBuilder *b, char **err)
 {
-  return session_history_discard(json_object_get_int_member_with_default(req, "imgid", 0), b, err);
+  return session_history_discard(req, b, err);
 }
 
 static gboolean _cmd_set(JsonObject *req, JsonBuilder *b, char **err)
@@ -827,6 +921,32 @@ static gboolean _cmd_thumb_threads(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_watermarks(JsonObject *req, JsonBuilder *b, char **err)
 {
   return files_watermarks(b, err);
+}
+
+static gboolean _cmd_rasterfile_info(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_info((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_rasterfile_import(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_import((int)json_object_get_int_member_with_default(req, "priority", 0),
+                                 json_object_get_string_member_with_default(req, "path", NULL), b, err);
+}
+
+static gboolean _cmd_rasterfile_clear(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return files_rasterfile_clear((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_liquify_get(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return liquify_get((int)json_object_get_int_member_with_default(req, "priority", 0), b, err);
+}
+
+static gboolean _cmd_liquify_set(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return liquify_set(req, b, err);
 }
 
 static gboolean _cmd_lenses(JsonObject *req, JsonBuilder *b, char **err)
@@ -2038,12 +2158,18 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");
   json_builder_add_int_value(b, h);
+  // the photo this frame is of: the assistant link checks it against the
+  // photo the page reported, so a window that changed photos is noticed
+  json_builder_set_member_name(b, "imgid");
+  json_builder_add_int_value(b, _s.imgid);
   return TRUE;
 }
 
 static gboolean _cmd_save(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(!session_save(err)) return FALSE;
+  // `sidecar`: write the XMP although this engine runs without sidecars
+  const gboolean force = json_object_has_member(req, "sidecar") && json_object_get_boolean_member(req, "sidecar");
+  if(!session_save_ex(err, force)) return FALSE;
   json_builder_set_member_name(b, "edited");
   json_builder_add_boolean_value(b, _s.open && dt_image_altered(_s.imgid));
   return TRUE;
@@ -2096,6 +2222,7 @@ static const eng_cmd_t _commands[] =
   { "history", _cmd_history, 0 },
   { "folder", _cmd_folder, 0 },
   { "import", _cmd_import, 0 },
+  { "xmp_read", _cmd_xmp_read, 0 },
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
@@ -2115,6 +2242,7 @@ static const eng_cmd_t _commands[] =
   { "printers", _cmd_printers, 0 },
   { "printer", _cmd_printer, 0 },
   { "softproof", _cmd_softproof, 0 },
+  { "rawoverexposed", _cmd_rawoverexposed, 0 },
   { "export_hold", _cmd_export_hold, 0 },
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
@@ -2132,6 +2260,9 @@ static const eng_cmd_t _commands[] =
   { "lama_identity_check", _cmd_lama_identity_check, 0 },
   { "lama_apply", _cmd_lama_apply, 0 },
   { "lama_apply_check", _cmd_lama_apply_check, 0 },
+  { "enhance_check", _cmd_enhance, 0 },
+  { "enhance_apply", _cmd_enhance, 0 },
+  { "enhance_recipe", _cmd_enhance, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2140,6 +2271,7 @@ static const eng_cmd_t _commands[] =
   { "style_forget", _cmd_style_forget, 0 },
   { "paste_batch", _cmd_paste_batch, 0 },
   { "history_discard", _cmd_history_discard, 0 },
+  { "snapshot", _cmd_snapshot, 0 },
   { "set", _cmd_set, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "color_profiles", _cmd_color_profiles, _CMD_NEEDS_OPEN },
   { "wb_presets", _cmd_wb_presets, _CMD_NEEDS_OPEN },
@@ -2149,6 +2281,11 @@ static const eng_cmd_t _commands[] =
   { "lut_folder", _cmd_lut_folder, 0 },
   { "thumb_threads", _cmd_thumb_threads, 0 },
   { "watermarks", _cmd_watermarks, 0 },
+  { "rasterfile_info", _cmd_rasterfile_info, _CMD_NEEDS_OPEN },
+  { "rasterfile_import", _cmd_rasterfile_import, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "rasterfile_clear", _cmd_rasterfile_clear, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "liquify_get", _cmd_liquify_get, _CMD_NEEDS_OPEN },
+  { "liquify_set", _cmd_liquify_set, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "lenses", _cmd_lenses, _CMD_NEEDS_OPEN },
   { "module_state", _cmd_module_state, _CMD_NEEDS_OPEN },
   { "presets", _cmd_presets, 0 },
@@ -2236,7 +2373,13 @@ static gboolean _pipeless_serves(const eng_cmd_t *entry)
   // (Session.disableOtherToneMappers); close ends the last target's session
   static const char *const edits[] = { "set", "get", "save", "baseline_end", "look", "look_amount",
                                        "module_state", "close" };
-  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")) return FALSE;
+  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")
+     || !g_strcmp0(entry->name, "rawoverexposed")
+     || !g_strcmp0(entry->name, "rasterfile_info")
+     || !g_strcmp0(entry->name, "rasterfile_import")
+     || !g_strcmp0(entry->name, "rasterfile_clear")
+     || !g_strcmp0(entry->name, "liquify_get")
+     || !g_strcmp0(entry->name, "liquify_set")) return FALSE;
   if(!(entry->flags & _CMD_NEEDS_OPEN)) return TRUE;
   for(size_t k = 0; k < G_N_ELEMENTS(edits); k++)
     if(!g_strcmp0(entry->name, edits[k])) return TRUE;
@@ -2435,8 +2578,8 @@ static void _trim(const gboolean pressure)
 // client while it waits on a base's reply) stops that base at once, and a
 // `merge_cancel` a merge before its next photo. neither gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
-// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview` or
-// `roundtrip_test` to the export thread (export_run), a tagged `import` to
+// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview`,
+// `enhance_check`, `enhance_apply` or `roundtrip_test` to the export thread (export_run), a tagged `import` to
 // the import thread (library_import_run); every other line goes to the main
 // loop, in order. a tagged `ai_denoise`,
 // `ai_object`, `ai_mask` or `ai_depth` is among them: the main loop
@@ -2491,7 +2634,8 @@ static gpointer _read_requests(gpointer data)
           faces_queue(parser); parser = NULL; taken = TRUE;
         }
         else if((!g_strcmp0(cmd, "thumb") || !g_strcmp0(cmd, "analysis_preview")
-                 || !g_strcmp0(cmd, "meta")) && json_object_has_member(req, "tag"))
+                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe"))
+                && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] %s %.*s\n", cmd, (int)strcspn(line->str, "\r\n"), line->str);
           JsonBuilder *b = json_builder_new();
@@ -2506,13 +2650,16 @@ static gpointer _read_requests(gpointer data)
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
                  || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
                  || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
-                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check"))
+                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check")
+                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           if(export_queue(parser))
           {
-            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")) lama_remove_activity();
+            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")
+               || !g_strcmp0(cmd, "enhance_apply"))
+              lama_remove_activity();
             parser = NULL;
           }
           taken = TRUE;
@@ -2568,6 +2715,7 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
     if(!g_strcmp0(argv[i], "--models") && i + 1 < argc) ai_models_dir = argv[++i];
@@ -2737,6 +2885,7 @@ int main(int argc, char **argv)
   session_close_session();
   library_prefetch_wait();
   if(session_paste_batches) g_hash_table_destroy(session_paste_batches);
+  session_snapshots_clear();
   // Detached metadata workers are opt-in and may still be inside Exiv2 or a
   // filesystem read. Avoid tearing down darktable globals they could touch;
   // the default serial import path has no pending metadata workers.

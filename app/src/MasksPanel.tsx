@@ -12,11 +12,12 @@ import type { ImageEntry } from "./library";
 // Lightroom's Masks panel: a menu to create a mask, the image's masks with
 // the selected one opened to its shapes, and that mask's settings and own
 // adjustment sliders
-import { BANDS, choiceShows, detailControlIds, HSL_TABS, localControlById, MASK_MODULE_CHOICES, preferredChoice, RANGES, type Control,
+import { BANDS, choiceShows, HSL_TABS, localControlById, MASK_MODULE_CHOICES, preferredChoice, RANGES, type Control,
          type ModuleChoice, type Values } from "./manifest";
+import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "./maskSliders";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
-import { isPixel, isRange, maskThumb, NO_REFINE, neutralLocal, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
+import { isPixel, isRange, maskThumb, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
@@ -29,12 +30,12 @@ import { bandWeights, useProbe } from "./probe";
 import type { BrushSettings, MaskTool } from "./MaskOverlay";
 import { t } from "./i18n";
 import { SegmentedControl } from "./SegmentedControl";
+import { FaceMaskCard, type FaceCard } from "./FaceMaskCard";
 import { fieldText } from "./fieldText";
 
 export type ToolTarget = "new" | "add" | "subtract";
 export type LandscapeKind = "sky" | "water" | "vegetation" | "mountains" | "ground" | "architecture" | "artificial_ground";
 export type AiKind = "subject" | "background" | "people" | LandscapeKind;
-
 // Lightroom's Landscape choices, all from the one scene model
 const LANDSCAPE: [LandscapeKind, string][] = [
   ["sky", "Sky"], ["water", "Water"], ["vegetation", "Vegetation"], ["mountains", "Mountains"],
@@ -54,24 +55,6 @@ const RANGE_TOOLS: [MaskTool, string, string][] = [
   ["color", "Color Range", "⇧J"], ["luminance", "Luminance Range", "⇧Q"], ["parametric", "Parametric", ""],
 ];
 
-// the adjustments in the main panel's groups and order: Basic's, then Detail
-const LOCAL_GROUPS: [string, string[]][] = [
-  ["White Balance", ["l_temp", "l_tint"]],
-  ["Tone", ["l_exposure", "l_contrast", "l_highlights", "l_shadows", "l_whites", "l_blacks"]],
-  ["Presence", ["l_texture", ...detailControlIds("l_detail_texture"), "l_clarity", ...detailControlIds("l_detail_clarity"), "l_dehaze", "l_hue", "l_saturation"]],
-  ["HSL", BANDS.flatMap(([b]) => [`l_hsl_hue_${b}`, `l_hsl_sat_${b}`, `l_hsl_lum_${b}`])],
-  ["Color Grading", RANGES.flatMap(([r]) => [`l_cg_${r}_hue`, `l_cg_${r}_sat`, `l_cg_${r}_lum`])],
-  // Sharpening as this mask's module has it
-  ["Detail", ["l_sharpness", "l_usm", "l_noise", "l_defringe"]],
-];
-// in black and white a mask's modules run after the conversion (the
-// engine's _named_instance() puts them after the mask anchor), so these
-// find only gray: hue, saturation and HSL do nothing, and white balance
-// only tints, which the mask's Color Grading does better
-const MONO_HIDDEN = new Set(["l_temp", "l_tint", "l_hue", "l_saturation",
-                             ...BANDS.flatMap(([b]) => [`l_hsl_hue_${b}`, `l_hsl_sat_${b}`, `l_hsl_lum_${b}`])]);
-const MONO_GROUPS = LOCAL_GROUPS.map(([t, ids]) => [t, ids.filter((id) => !MONO_HIDDEN.has(id))] as [string, string[]])
-  .filter(([, ids]) => ids.length > 0);
 const OPACITY: Control = { id: "m_opacity", label: "Opacity", min: 0, max: 100, step: 1, neutral: 100,
                            format: (v) => `${Math.round(v)}%` };
 // darktable's mask refinements, as sliders: [refine field, control, to the
@@ -99,6 +82,9 @@ const AI_ICONS = {
   people: svg(<><circle cx="9" cy="8" r="2.6" /><path d="M3.8 19c.5-3.2 2.5-5 5.2-5s4.7 1.8 5.2 5" />
                 <circle cx="16.5" cy="8.8" r="2.1" /><path d="M15.6 13.2c.3 0 .6-.1.9-.1 2.2 0 3.9 1.5 4.3 4.4" /></>),
   landscape: svg(<><path d="M2.5 19.5l6-9 4 6 2.5-3.5 6.5 6.5z" /><circle cx="17" cy="6.5" r="2" /></>),
+  face: svg(<><path d="M12 3.5c-4 0-6.5 3-6.5 7.2 0 4.8 3 9.8 6.5 9.8s6.5-5 6.5-9.8c0-4.2-2.5-7.2-6.5-7.2z" />
+                <circle cx="9.4" cy="10.6" r="1" fill="currentColor" /><circle cx="14.6" cy="10.6" r="1" fill="currentColor" />
+                <path d="M9.6 15.4c1.4 1.1 3.4 1.1 4.8 0" /></>),
   background: svg(<><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" fillOpacity="0.45" />
                     <circle cx="12" cy="10" r="2.6" fill="#181818" stroke="none" />
                     <path d="M7.5 18.5c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4z" fill="#181818" stroke="none" /></>),
@@ -124,6 +110,7 @@ export const TOOL_ICONS: Record<MaskTool, React.ReactNode> = {
   parametric: svg(<><path d="M3 8h18M3 16h18" /><path d="M7 5l2 3H5zM15 5l2 3h-4z" fill="currentColor" />
                     <path d="M5 19l2-3 2 3zM17 19l2-3 2 3z" /></>),
   picker: DROPPER,
+  face: AI_ICONS.face,
   luminance: svg(<><circle cx="12" cy="12" r="4" />
                    <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></>),
 };
@@ -131,7 +118,7 @@ export const TOOL_ICONS: Record<MaskTool, React.ReactNode> = {
 export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, target, brush, overlay, disabled, raw, image, thumbMaps,
                              renderSlider, onTool, onSelect, onShape, onShapeMode, onShapeDelete,
                              onInvert, onOpacity, onRefine, onHidden, onDuplicate, onResetAdjustments, onDelete, onRename, onPeek, onRangeHover,
-                             onBrush, onOverlay, onLocal, onLocalMany, onRange, onDepth, onFeather, onAi, aiBusy, focusMode,
+                             onBrush, onOverlay, onLocal, onLocalMany, onRange, onDepth, onFeather, onAi, face, aiBusy, focusMode,
                              picked, pickShow, pickSet, onParametric, onPickShow, onPickSet, onPickTab, fresh, mono, photo,
                              onHslShown, presenceLoupe, advancedMode = false, session, sessionRevision = 0, pick, onPicked, onAdvancedEdit, onAdvancedEdits, photos, customHsl }: {
   fold?: { open: boolean; n: number };
@@ -168,6 +155,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   onDepth: (k: number, depth: [number, number], feather: number) => void;
   onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, or its fit to the background
   onAi: (kind: AiKind, target: ToolTarget) => void;  // one click, no tool
+  face: FaceCard;                            // shown while the face tool is in hand
   aiBusy: boolean;
   focusMode: boolean;
   picked: Picked | null;                     // the parametric show picker's reading
@@ -352,9 +340,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
     ...(ch.id === "contrast" ? ["l_contrast"] : ch.id === "saturation" ? ["l_saturation"] : (ch.covers ?? []).filter((id) => id.startsWith("l_"))),
   ]);
   if (m) {
-    const shown = (mono ? MONO_GROUPS : LOCAL_GROUPS).flatMap(([, ids]) => ids)
-      .filter((id) => choiceShows(id, { ...photo, ...m.values })
-        && !(id === "l_contrast" && m.values.mod_contrast === 2) && !(id === "l_saturation" && m.values.mod_saturation === 2));
+    const shown = maskSliderIds(mono, photo, m.values);
     for (const ch of MASK_MODULE_CHOICES) {
       if (ch.options.length < 2) continue;
       const covers = switchSet(ch);
@@ -445,6 +431,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
         </PanelHead>
         <section>
           {menu("new")}
+          {tool === "face" && <FaceMaskCard face={face} target={m ? target : "new"} busy={aiBusy} />}
           {masks.length > 0 && (
             <ul className="mask-list">
               {masks.map((x) => (
@@ -491,7 +478,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
               ))}
             </ul>
           )}
-          {!masks.length && <div className="note-plain">{t("fields.masks.empty")}</div>}
+          {!masks.length && tool !== "face" && <div className="note-plain">{t("fields.masks.empty")}</div>}
         </section>
         {m && (
           // what the mask is: the selected one's own settings
@@ -691,14 +678,6 @@ const eyeIcon = (open: boolean) => svg(<>
   <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
   {!open && <path d="m3 3 18 18" />}</>);
 
-// whether any of the mask's adjustments is off neutral; its tool choices
-// are not adjustments
-const maskHasAdjustments = (m: Mask) => {
-  const neutral = neutralLocal();
-  const choices = new Set(MASK_MODULE_CHOICES.map((c) => c.control));
-  return !!m.extra?.length || !!m.customHsl?.length || Object.entries(neutral).some(([id, v]) => !choices.has(id) && (m.values[id] ?? v) !== v);
-};
-
 // a mask row's "…": what else can be done with it
 function MaskMenu({ onDuplicate, onRename, onReset, adjusted, onDelete }: {
   onDuplicate: (invert: boolean, adjustments: boolean) => void; onRename: () => void; onReset: () => void;
@@ -786,6 +765,9 @@ function ShapeMenu({ target, tool, disabled, aiBusy, onTool, onAi }: {
           {ai("sky", "Sky", AI_ICONS.sky)}
           {ai("background", "Background", AI_ICONS.background)}
           {ai("people", "People", AI_ICONS.people)}
+          <button className={`ai${tool === "face" ? " on" : ""}`} disabled={aiBusy} data-face-menu
+                  onClick={() => { close(); onTool(tool === "face" ? null : "face"); }}>
+            {AI_ICONS.face}<span>{t("fields.masks.face")}</span></button>
           <button className={`ai${landscape ? " on" : ""}`} disabled={aiBusy} onClick={() => setLandscape(!landscape)}>
             {AI_ICONS.landscape}<span>{fieldText("Landscape")}</span><span className="more">{landscape ? "▾" : "▸"}</span></button>
           {landscape && LANDSCAPE.map(([k, label]) => (
@@ -817,10 +799,10 @@ function MaskName({ name, editing, onEditing, onRename }: {
   return <NameEdit shown={shown} onDone={(to) => { onEditing(false); if (to && to !== shown) onRename(to); }} />;
 }
 
-export function NameEdit({ shown, onDone }: { shown: string; onDone: (to: string | null) => void }) {
+export function NameEdit({ shown, label, onDone }: { shown: string; label?: string; onDone: (to: string | null) => void }) {
   const [draft, setDraft] = useState(shown);
   return (
-    <input className="name-edit" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
+    <input className="name-edit" autoFocus value={draft} aria-label={label} onChange={(e) => setDraft(e.target.value)}
            onClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()}
            onBlur={() => onDone(draft.trim())}
            onKeyDown={(e) => {

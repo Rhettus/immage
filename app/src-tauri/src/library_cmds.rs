@@ -650,7 +650,11 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     }
     let (target, source) = (&mut image.exif, &cached.exif);
     target.focus_distance = source.focus_distance.clone();
-    target.crop_factor = source.crop_factor.clone();
+    // one worked out from the camera's own 35 mm length stays, as the search
+    // that found the photo compared it
+    if target.crop_factor.as_f64().unwrap_or(0.0) <= 0.0 && source.crop_factor.as_f64().unwrap_or(0.0) > 0.0 {
+        target.crop_factor = source.crop_factor.clone();
+    }
     target.white_balance.clone_from(&source.white_balance);
     target.flash.clone_from(&source.flash);
     target.exposure_program.clone_from(&source.exposure_program);
@@ -1325,22 +1329,36 @@ pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Resu
 
 // rejected photos to the system's Trash. the engine, not the client, says
 // whether each is rejected and where it is: if any is not rejected, nothing
-// moves. a virtual copy takes only its own sidecars, leaving the file to
+// moves. the last enhancement confirmation allows one enhanced DNG into the
+// local Trash. a virtual copy takes only its own sidecars, leaving the file to
 // the other versions; an original takes the file and every version's
 // sidecars, as darktable deletes them. returns the trashed files' paths
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>) -> Result<Vec<String>, String> {
+pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, enhanced: Option<bool>) -> Result<Vec<String>, String> {
+    let enhanced = enhanced.unwrap_or(false);
+    if enhanced && imgids.len() != 1 {
+        return Err("enhance_recipe_changed".into());
+    }
     let mut checked = Vec::new();
     for id in imgids {
         let reply = state.request("trash_files", json!({ "cmd": "meta", "imgid": id }))?;
         let image = &reply["image"];
         let path = image["path"].as_str().unwrap_or_default().to_string();
-        if image["rejected"].as_bool() != Some(true) || path.is_empty() {
+        let copy = image["copy"].as_bool() == Some(true);
+        if enhanced {
+            if path.is_empty() || copy {
+                return Err("enhance_recipe_changed".into());
+            }
+            let recipe = crate::export_cmds::enhance_recipe(state.clone(), path.clone()).await?;
+            if !recipe.is_some_and(|r| usize::from(r.denoise.is_some()) + r.removals.len() == 1) {
+                return Err("enhance_recipe_changed".into());
+            }
+        } else if image["rejected"].as_bool() != Some(true) || path.is_empty() {
             let name = image["filename"].as_str().unwrap_or("a photo");
             return Err(format!("{name} is not rejected; nothing was deleted"));
         }
-        checked.push((id, path, image["copy"].as_bool() == Some(true), image["version"].as_i64().unwrap_or(0)));
+        checked.push((id, path, copy, image["version"].as_i64().unwrap_or(0)));
     }
     let mut items: Vec<PathBuf> = Vec::new();
     let mut gone = Vec::new();
@@ -1358,7 +1376,7 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>) ->
         }
         items.extend(reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from));
     }
-    trash_existing(items).await?;
+    trash_existing_with_mode(items, enhanced).await?;
     // the local copy of the catalog shows them gone at once, not when the server re-indexes
     crate::mirror_notes::gone(&state, gone.clone());
     for photo in copies { crate::mirror_notes::copy_removed(&state, Some(photo)); }
@@ -1383,15 +1401,18 @@ fn split_network(items: Vec<PathBuf>, on_network: impl Fn(&Path) -> bool) -> (Ve
 // share have no Trash to go to, so they are deleted outright, and only
 // once every share involved answers: a stuck share fails the batch
 // before anything is removed
-async fn trash_existing(mut items: Vec<PathBuf>) -> Result<(), String> {
+async fn trash_existing(items: Vec<PathBuf>) -> Result<(), String> {
+    trash_existing_with_mode(items, false).await
+}
+
+async fn trash_existing_with_mode(mut items: Vec<PathBuf>, local_only: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         items.sort();
         items.dedup();
-        items.retain(|p| p.is_file());
-        if items.is_empty() {
-            return Ok(());
+        let (mut network, mut local) = split_network(items, volumes::on_network);
+        if local_only && !network.is_empty() {
+            return Err("enhance_trash_unavailable".into());
         }
-        let (network, local) = split_network(items, volumes::on_network);
         let mut folders: Vec<&Path> = network.iter().filter_map(|p| p.parent()).collect();
         folders.dedup();
         for folder in folders {
@@ -1399,6 +1420,8 @@ async fn trash_existing(mut items: Vec<PathBuf>) -> Result<(), String> {
                 return Err(format!("{} is on a network drive that is not answering; nothing was deleted", folder.display()));
             }
         }
+        network.retain(|p| p.is_file());
+        local.retain(|p| p.is_file());
         let mut failed = Vec::new();
         for file in &network {
             match std::fs::remove_file(file) {

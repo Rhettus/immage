@@ -43,6 +43,7 @@
 #pragma GCC diagnostic pop
 
 #include "common/darktable.h"
+#include "recipe.h"
 #include "strip.h"
 
 // darktable's exiv2 calls hold this lock (exif.cc's Lock): exiv2 is not
@@ -158,9 +159,28 @@ static bool _keywords_xmp(const Exiv2::Xmpdatum &d)
   return (prefix == "dc" && d.tagName() == "subject") || (prefix == "lr" && d.tagName() == "hierarchicalSubject");
 }
 
+// a shared DNG's recipe (recipe.h), which darktable copies into an export's
+// EXIF when it is small enough. it leaves every export
+static bool _recipe(const Exiv2::Exifdatum &d)
+{
+  return d.tag() == RECIPE_TAG && !Exiv2::ExifTags::isMakerGroup(d.groupName());
+}
+
+// for a format exiv2 cannot read, whether its bytes hold a recipe. TRUE too
+// when the file cannot be read to tell
+static bool _holds_recipe(const char *path)
+{
+  g_autoptr(GMappedFile) file = g_mapped_file_new(path, FALSE, NULL);
+  if(!file) return true;
+  const char *bytes = g_mapped_file_get_contents(file);
+  const size_t size = g_mapped_file_get_length(file);
+  const char *end = bytes + size, *magic = RECIPE_MAGIC;
+  return std::search(bytes, end, magic, magic + sizeof(RECIPE_MAGIC)) != end;
+}
+
 static bool _exif_out(const Exiv2::Exifdatum &d, const strip_t what)
 {
-  return ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
+  return _recipe(d) || ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
          || ((what & STRIP_DESCRIPTION) && _description_exif(d.tagName()))
          || ((what & STRIP_KEYWORDS) && _keywords_exif(d.tagName()));
 }
@@ -239,7 +259,6 @@ static bool _jpeg_subject_distance(Exiv2::ExifData &exif, const double detected_
 char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override,
                      const double detected_distance)
 {
-  if(!what && !detected_lens) return NULL;
   try
   {
     _lock lock;
@@ -281,6 +300,8 @@ char *strip_metadata(const char *path, const strip_t what, const char *detected_
   }
   catch(const std::exception &e)
   {
+    // with nothing else asked for, a format exiv2 cannot read is left as is
+    if(!what && !detected_lens && !_holds_recipe(path)) return NULL;
     return g_strdup_printf("could not update metadata in '%s': %s", path, e.what());
   }
 }
@@ -371,7 +392,6 @@ static void _jxl_xmp(std::string &payload, const strip_t what, bool &changed, bo
 
 char *strip_jxl(const char *path, const strip_t what)
 {
-  if(!what) return NULL;
   try
   {
     gchar *raw = NULL;
@@ -497,7 +517,9 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
     auto &dest = image->exifData();
     for(const auto &d : source)
     {
-      // The output owns its layout, color calibration and orientation.
+      // The output owns its layout, color calibration and orientation, and
+      // no file made from a shared DNG is that DNG: its recipe stays behind
+      if(_recipe(d)) continue;
       if(d.groupName() == "Image"
          && (d.tag() >= 50706 || d.tag() == 34675 || d.tagName() == "Orientation"
              || d.tagName() == "Software" || (dng && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
@@ -662,7 +684,8 @@ int _fuji_knots(const dt_image_correction_data_t *cd, double kn[12], double dist
   }
   for(int i = 0; i < f.nc && i < 11; i++, n++)
   {
-    kn[n] = f.cropf * f.knots[i];
+    const float knot = f.cropf * f.knots[i]; // a float product, as in lens.cc
+    kn[n] = knot;
     dist[n] = f.distortion[i] / 100.0 + 1;
     car[n] = f.ca_r[i];
     cab[n] = f.ca_b[i];
@@ -868,6 +891,81 @@ gboolean generative_remove_metadata(const char *path, const int orientation, con
 {
   return _generated_metadata(path, orientation, src, "Xmp.immage.generativeRemove", "generative-remove")
          && _generated_camera_ids(path, blob, size);
+}
+
+// a shared DNG made from `source` (enhance.c): as the writers above leave a
+// generated DNG, with the camera's own Make and Model. a `source` denoised
+// before stays marked so, whatever the recipe adds
+gboolean enhance_metadata(const char *path, const int orientation, const dt_image_t *src, const char *source,
+                          const void *blob, const int size, const gboolean removed)
+{
+  bool denoised = false;
+  try
+  {
+    _lock lock;
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+    gunichar2 *wide = g_utf8_to_utf16(source, -1, NULL, NULL, NULL);
+    auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+    g_free(wide);
+#else
+    auto image = Exiv2::ImageFactory::open(source);
+#endif
+    image->readMetadata();
+    const auto &xmp = image->xmpData();
+    denoised = xmp.findKey(Exiv2::XmpKey("Xmp.darktable.neural_restore")) != xmp.end();
+  }
+  catch(const std::exception &) {}
+  return _generated_metadata(path, orientation, src, removed ? "Xmp.immage.generativeRemove" : NULL,
+                             "generative-remove")
+         && (!denoised || _generated_metadata(path, orientation, src, "Xmp.darktable.neural_restore",
+                                              "raw-denoise"))
+         && _generated_camera_ids(path, blob, size);
+}
+
+static auto _open_image(const char *path)
+{
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+  gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+  auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+  g_free(wide);
+#else
+  auto image = Exiv2::ImageFactory::open(path);
+#endif
+  image->readMetadata();
+  return image;
+}
+
+gboolean enhance_marks(const char *path, const char *base, const gboolean denoised, const gboolean removed)
+{
+  try
+  {
+    _lock lock;
+    const struct { const char *key, *value; gboolean set; } marks[] = {
+      { "Xmp.darktable.neural_restore", "raw-denoise", denoised },
+      { "Xmp.immage.generativeRemove", "generative-remove", removed },
+    };
+    auto image = _open_image(path);
+    Exiv2::XmpData &xmp = image->xmpData();
+    Exiv2::XmpData inherited;
+    if(base) inherited = _open_image(base)->xmpData();
+    bool changed = false;
+    for(const auto &mark : marks)
+    {
+      const Exiv2::XmpKey key(mark.key);
+      const auto found = xmp.findKey(key);
+      const bool wanted = mark.set || (base && inherited.findKey(key) != inherited.end());
+      if(wanted && found == xmp.end())
+        xmp[mark.key] = mark.value;
+      else if(!wanted && base && found != xmp.end())
+        xmp.erase(found);
+      else
+        continue;
+      changed = true;
+    }
+    if(changed) image->writeMetadata();
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
 }
 
 // XMP has no standard deletion value for GPS. Mark Immage sidecars as

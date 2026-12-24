@@ -495,9 +495,15 @@ export async function cropRatingKeys(t) {
   await settledPhoto(t);
   const editStars = () => t.driver.observe(s =>
     document.querySelector(s)?.querySelectorAll('.thumb-stars button.on').length ?? -1, active);
+  // the bottom bar's stars; -1 while its buttons are disabled
+  const barStars = () => t.driver.observe(() => {
+    const all = [...document.querySelectorAll('.mark-selection .mark-star')];
+    return !all.length || all.some(b => b.disabled) ? -1 : all.filter(b => b.classList.contains('on')).length;
+  });
   for (const n of [1, 2, 3, 4, 5]) {
     await t.driver.keys(String(n));
     await until(async () => await editStars() === n, `editor key ${n} gives ${n} stars`);
+    await until(async () => await barStars() === n, `the bottom bar shows ${n} stars`);
   }
   await click(t, 'button[data-tour="crop"]');
   await until(() => present(t, '.crop-overlay'), 'Crop is active in the editor');
@@ -519,8 +525,10 @@ export async function cropRatingKeys(t) {
   await settledPhoto(t);
   await t.driver.keys('2');
   await until(async () => await activeTitle() === null, 'the open photo drops out of the filtered strip');
+  await until(async () => await barStars() === 2, 'the bottom bar shows the filtered-out photo\'s 2 stars');
   await t.driver.keys('3');
   await until(async () => await activeTitle() === middle && await editStars() === 3, '3 rates the open photo even while it is filtered out');
+  await until(async () => await barStars() === 3, 'the bottom bar shows 3 stars once the photo is listed again');
   await t.driver.keys('2');
   await until(async () => await activeTitle() === null, 'the open photo is filtered out again');
   await t.driver.keys('');

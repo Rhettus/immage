@@ -5,6 +5,7 @@ import { LayoutList } from "lucide-react";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 import { commands, type ModuleSchema } from "./commands";
+import { importedProfiles } from "./agxProfiles";
 import { ModuleCard } from "./ModuleCard";
 import type { InstanceChoice } from "./InstanceMenu";
 import type { Instance } from "./commands";
@@ -16,7 +17,7 @@ import { clusterPaths } from "./colormapping";
 import { LAYOUTS, editOf, groupLayouts, layoutPaths, layoutFor, layoutRank, shows } from "./advancedLayout";
 import { searchModules, type SearchHit } from "./advancedSearch";
 import { familyOf } from "./advancedJump";
-import { MASK_MODULES, TONE_MAPPER_OPS, localMaps, panels } from "./manifest";
+import { AGX_FIELDS, MASK_MODULES, TONE_MAPPER_OPS, localMaps, panels } from "./manifest";
 import { useDismiss } from "./MasksPanel";
 import { AddModuleMenu } from "./AddModuleMenu";
 import { GRAPHS } from "./graphMaps";
@@ -291,6 +292,19 @@ export function subscribeActiveVignette(fn: (inst: Instance | null) => void): ()
   return () => { vignetteListeners.delete(fn); };
 }
 
+let activeLiquify: Instance | null = null;
+const liquifyListeners = new Set<(inst: Instance | null) => void>();
+export function setActiveLiquify(inst: Instance | null, onlyIf?: Instance) {
+  if (onlyIf && (!activeLiquify || activeLiquify.op !== onlyIf.op || activeLiquify.priority !== onlyIf.priority)) return;
+  activeLiquify = inst;
+  for (const fn of liquifyListeners) fn(inst);
+}
+export function subscribeActiveLiquify(fn: (inst: Instance | null) => void): () => void {
+  liquifyListeners.add(fn);
+  fn(activeLiquify);
+  return () => { liquifyListeners.delete(fn); };
+}
+
 export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos, onGraduatedndActive }: {
   id: string; title: string; open: boolean; onToggle: (solo: boolean) => void;
   session?: Session | null; revision?: number; record?: AdvancedEdit;
@@ -483,6 +497,22 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
               }
               runInstance();
             };
+            const pickPreset = (apply: () => void) => {
+              if (!state.enabled && !tmAllowed(i.op)) return;
+              const doPreset = () => {
+                record?.([`adv:${key}:preset:${performance.now()}`], `Preset: ${layout.title}`);
+                apply();
+              };
+              if (!state.enabled && TONE_MAPPER_OPS.has(i.op)) {
+                guardToneMapper(i.op, i.priority, layout.title, doPreset, () => {
+                  record?.([`adv:${key}:switch:${performance.now()}`], `Switch tone mapper: ${layout.title}`);
+                  session!.disableOtherToneMappers({ op: i.op, priority: i.priority });
+                  apply();
+                });
+                return;
+              }
+              doPreset();
+            };
             const applyFieldEdit = (edit: Record<string, number>, coalesce: boolean, editId: string, gesture?: number) => {
               if (!state.enabled && !tmAllowed(i.op)) return;
               const doEdit = () => {
@@ -518,7 +548,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   const f = familyOf(i.op);
                   return f && familyOptions(f, i.op).length > 1 ? { label: f.label, options: familyOptions(f, i.op), onPick: (to: string) => switchTo(cards.find((c) => c.i === i)!, f, to) } : undefined;
                 })()}
-                photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)} settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
+                photo={session} photos={photos} onSettled={() => void session!.reloadAdvanced(i.op, i.priority)}
+                onRasterEdit={i.op === "rasterfile" ? (action) => session!.rasterfileEdit(i.priority, action, () => record?.([`adv:${key}:raster:${performance.now()}`], layout.title)) : undefined}
+                settle={() => session!.settled()} wbInModule={session?.wbInModule} wbLocked={session?.wbLocked} trouble={i.op === "temperature" ? session?.wbTrouble : i.op === "channelmixerrgb" ? session?.catTrouble.get(i.priority) : 0} siblings={sib.length} index={index} fresh={session!.lastAdded === key} focus={focused?.key === key ? focused.nonce : undefined} onInstance={onInstance} onTurn={onTurn}
                 readExposureInfo={i.op === "exposure" ? () => session!.exposureInfo(i) : undefined}
                 onExposurePick={i.op === "exposure" ? (target, apply) => session!.exposurePick(i, target, apply) : undefined}
                 onMonochromePick={i.op === "monochrome" ? () => session!.monochromePick(i, (edit) =>
@@ -549,6 +581,17 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                   onGraduatedndActive?.(isOpen ? i : null);
                 } : i.op === "vignette" ? (isOpen) => {
                   setActiveVignette(isOpen ? i : null, isOpen ? undefined : i);
+                } : i.op === "liquify" ? (isOpen) => {
+                  setActiveLiquify(isOpen ? i : null, isOpen ? undefined : i);
+                } : undefined}
+                liquifyState={i.op === "liquify" ? session!.liquify.get(i.priority) ?? null : undefined}
+                liquifyImageSize={i.op === "liquify" ? (() => {
+                  const c = session!.context;
+                  return (c.orientation & 4) ? { w: c.sensorHeight, h: c.sensorWidth } : { w: c.sensorWidth, h: c.sensorHeight };
+                })() : undefined}
+                onLiquifyChange={i.op === "liquify" ? (paths, enabled, coalesce, editId, gesture) => {
+                  record?.([`adv:${key}:${editId}`], layout.title, gesture);
+                  session!.setLiquify(i.priority, paths, enabled, coalesce);
                 } : undefined}
                 onHuePick={i.op === "colorequal" ? (apply) => session!.colorequalHuePick(i, apply) : undefined}
                 onLevelPick={["profile_gamma", "agx", "colorequal", "colorbalancergb", "filmicrgb"].includes(i.op) ? (field) => {
@@ -624,21 +667,12 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
                 }}
                 loadPresets={(change) => session!.loadPresets(i.op, i.priority, change)}
                 importPreset={(xml) => session!.importModulePreset(i.op, i.priority, xml)}
-                onPreset={(name) => {
-                  if (!state.enabled && !tmAllowed(i.op)) return;
-                  const doPreset = () => {
-                    record?.([`adv:${key}:preset:${performance.now()}`], `Preset: ${layout.title}`);
-                    session!.applyPreset(i.op, i.priority, name);
-                  };
-                  if (!state.enabled && TONE_MAPPER_OPS.has(i.op)) {
-                    guardToneMapper(i.op, i.priority, layout.title, doPreset, () => {
-                      record?.([`adv:${key}:switch:${performance.now()}`], `Switch tone mapper: ${layout.title}`);
-                      session!.disableOtherToneMappers({ op: i.op, priority: i.priority });
-                      session!.applyPreset(i.op, i.priority, name);
-                    });
-                    return;
-                  }
-                  doPreset();
+                onPreset={(name) => pickPreset(() => session!.applyPreset(i.op, i.priority, name))}
+                loadedPresets={i.op === "agx" ? importedProfiles().map((p) => ({ value: p.value, label: p.label,
+                  active: AGX_FIELDS.every((f) => state.params[f] === undefined || Math.abs(state.params[f] - p.params[f]) < 1e-4) })) : undefined}
+                onLoadedPreset={(value) => {
+                  const p = importedProfiles().find((x) => x.value === value);
+                  if (p) pickPreset(() => session!.setFields(i.op, i.priority, p.params));
                 }}
                 onReset={() => { record?.([`adv:${key}:reset`], layout.title); session!.resetAdvanced(i.op, i.priority); }} />
             );
@@ -730,7 +764,9 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
       return <ModuleCard key={`${mask}:${key}`} maskOwned simple={localMaps.some((m) => m.op === i.op)}
         instance={i} layout={layout} schema={schema} state={state} siblings={siblings.length} index={siblingIndex}
         focus={focused?.key === key ? focused.nonce : undefined}
-        photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
+        photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)}
+        onRasterEdit={i.op === "rasterfile" ? (action) => s.rasterfileEdit(i.priority, action, () => record?.([`mask:${mask}:${key}:raster:${performance.now()}`], layout.title)) : undefined}
+        settle={() => s.settled()}
         readExposureInfo={i.op === "exposure" ? () => s.exposureInfo(i) : undefined}
         onExposurePick={i.op === "exposure" ? (target, apply) => s.exposurePick(i, target, apply) : undefined}
         onHarmonizerAuto={i.op === "colorharmonizer" ? () => s.colorharmonizerAuto(i) : undefined}

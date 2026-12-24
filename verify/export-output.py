@@ -10,6 +10,10 @@ ImageMagick (identify, magick), jxlinfo and a small ICC reader:
   - each format and bit depth the Export dialog offers (JPEG, PNG 8 and 16,
     TIFF 8 and 16, WebP, JPEG XL 8, 10, 12 and 16) opens, has the asked pixel
     size and depth, and carries the profile of the chosen color space
+  - an HDR color space (PQ or HLG, Rec. 2020 or Display P3) marks a 16-bit PNG
+    with its cICP chunk, a higher PQ peak gives brighter highlights through a
+    tone mapper that follows the output, and an HDR space is refused for a
+    DNG
   - quality changes the file (JPEG, WebP, JPEG XL; JPEG XL 100 is lossless)
   - `long_edge` (the one resize the dialog has; AI upscaling needs a model and
     is not run here): fitted, never enlarged, portrait, rotated and extreme
@@ -81,6 +85,18 @@ class Report:
 # ------------------------------------------------------------ reading files
 def run(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def cicp_of(path):
+    """A PNG's cICP chunk: (primaries, transfer), or None."""
+    data = Path(path).read_bytes()
+    at = 8
+    while at + 8 <= len(data):
+        size, kind = struct.unpack('>I4s', data[at:at + 8])
+        if kind == b'cICP':
+            return data[at + 8], data[at + 9]
+        at += 12 + size
+    return None
 
 
 def facts(path):
@@ -162,7 +178,7 @@ def profile_name(blob):
 # what each color space's profile is called
 SPACE_NAME = {'srgb': 'srgb', 'adobergb': 'adobe', 'displayp3': 'p3', 'prophoto': 'prophoto'}
 EXT = {'jpeg': 'jpg', 'png': 'png', 'tiff': 'tif', 'webp': 'webp', 'jxl': 'jxl', 'avif': 'avif', 'heif': 'heic',
-       'exr': 'exr'}
+       'exr': 'exr', 'dng': 'dng'}
 
 
 def _tool_depth(tool, pattern, path, scale=lambda v: v):
@@ -300,6 +316,32 @@ class Run:
         self.r.check(not missing, 'every export carries its ICC profile',
                      'no embedded profile in ' + ', '.join(missing))
         print('ok   profiles checked for every format in all four spaces')
+
+    def hdr(self, path):
+        """HDR output: PNG's cICP chunk names primaries and transfer; the PQ peak
+        reaches the file through sigmoid's Follow output peak."""
+        e = self.engine
+        e.call({'cmd': 'open', 'path': str(path)})
+        e.call({'cmd': 'set', 'op': 'exposure', 'params': {'exposure': 3.0}, 'enabled': True})
+        e.call({'cmd': 'set', 'op': 'sigmoid', 'params': {}, 'enabled': True})
+        e.call({'cmd': 'save'})
+        imgid = self.imgid(path)
+        # CICP code points: primaries 9 Rec. 2020, 12 P3; transfer 16 PQ, 18 HLG
+        for space, want in (('pq_rec2020', (9, 16)), ('hlg_rec2020', (9, 18)), ('pq_p3', (12, 16)),
+                            ('hlg_p3', (12, 18)), ('srgb', (1, 13))):
+            out = self.export(imgid, 'png', f'hdr-{space}', long_edge=96, bpp=16, color_space=space)
+            self.r.check(cicp_of(out) == want, f'png {space} cICP', f'{cicp_of(out)}, wanted {want}')
+        brightest = {}
+        for peak in (1000, 4000):
+            out = self.export(imgid, 'png', f'hdr-peak-{peak}', long_edge=96, bpp=16, color_space='pq_rec2020',
+                              pq_peak=peak)
+            brightest[peak] = float(run('magick', str(out), '-format', '%[fx:maxima]', 'info:').stdout or 0)
+        self.r.check(brightest[4000] > brightest[1000] + 0.02, 'a higher PQ peak brightens the highlights',
+                     f'{brightest}')
+        reply = self.export(imgid, 'dng', 'hdr-dng', expect_ok=False, color_space='pq_rec2020')
+        self.r.check(reply.get('ok') is not True, 'an HDR color space is refused for DNG', reply)
+        e.call({'cmd': 'close'})
+        print(f'ok   HDR: cICP for PQ and HLG, PQ peak 1000 -> 4000 nits brightens {brightest[1000]:.3f} -> {brightest[4000]:.3f}')
 
     def adobe_tagged(self, source):
         """A camera set to Adobe RGB (EXIF InteroperabilityIndex R03): an sRGB export
@@ -584,6 +626,7 @@ def main():
             run_.formats(shapes[0][1], 320, 240, 'land', 160)
             run_.formats(shapes[1][1], 200, 300, 'port', 0)
             run_.spaces(shapes[0][1])
+            run_.hdr(run_.photo('hdr.tif', background.tiff(320, 240)))
             if sample:
                 sid = run_.imgid(sample)
                 run_.formats(sid, 5184, 2916, 'sample', 640)

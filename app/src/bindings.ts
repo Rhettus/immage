@@ -115,6 +115,28 @@ export const commands = {
 	/**  Cheap and polled while indexing: library-wide counts without building the index. */
 	statsCoverage: () => __TAURI_INVOKE<Coverage>("stats_coverage"),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
+	/**  The state of the link. Reads memory only. */
+	assistantWindow: () => __TAURI_INVOKE<AssistantInfo>("assistant_window"),
+	/**
+	 *  Turns assistant control on or off: the supervisor acts, writes the
+	 *  setting (an fsync) and acks, all off the event loop. The switch stays on
+	 *  when another window owns the link; the link retries once a minute.
+	 */
+	assistantWindowSet: (on: boolean) => __TAURI_INVOKE<AssistantInfo>("assistant_window_set", { on }),
+	/**
+	 *  Immage's program as the setup command names it, quoted for a terminal: the
+	 *  AppImage's own file rather than its mount, `immage-cli.exe` on Windows.
+	 *  None when it has no lasting path (macOS runs a quarantined app from a
+	 *  random one) or is not there.
+	 */
+	assistantProgram: () => __TAURI_INVOKE<string | null>("assistant_program"),
+	/**  The page's listeners are in place (`true`), or it is leaving. */
+	assistantReady: (ready: boolean) => __TAURI_INVOKE<void>("assistant_ready", { ready }),
+	/**
+	 *  The page's answer to an `assistant-call`: `{ content: [...], isError }`,
+	 *  or for `settle` `{ imgid, epoch }`.
+	 */
+	assistantReply: (id: number, reply: Value) => __TAURI_INVOKE<void>("assistant_reply", { id, reply }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
@@ -169,9 +191,11 @@ export const commands = {
 	save: () => __TAURI_INVOKE<SaveReply>("save"),
 	baselineEnd: () => __TAURI_INVOKE<null>("baseline_end"),
 	beforeView: (on: boolean) => __TAURI_INVOKE<null>("before_view", { on }),
+	rawoverexposed: (enabled: boolean | null, mode: number | null, colorscheme: number | null, threshold: number | null) => __TAURI_INVOKE<RawOverexposedReply>("rawoverexposed", { enabled, mode, colorscheme, threshold }),
 	preview: (size: number, edits: ModuleEdit[], withLook: boolean, look: string | null) => __TAURI_INVOKE<ArrayBuffer>("preview", { size, edits, withLook, look }),
 	pasteBatch: (action: string, token: number | null, imgids: number[] | null) => __TAURI_INVOKE<PasteBatchReply>("paste_batch", { action, token, imgids }),
-	historyDiscard: (imgid: number) => __TAURI_INVOKE<SaveReply>("history_discard", { imgid }),
+	historyDiscard: (imgid: number, token: number | null, options: ResetOptions | null) => __TAURI_INVOKE<DiscardReply>("history_discard", { imgid, token, options }),
+	snapshot: (action: string, imgid: number | null, id: number | null) => __TAURI_INVOKE<SnapshotReply>("snapshot", { action, imgid, id }),
 	openFolder: (path: string, recursive: boolean | null, skip: string[] | null, token: number) => __TAURI_INVOKE<FolderReply>("open_folder", { path, recursive, skip, token }),
 	registerCapture: (path: string, checkOrf: boolean | null) => __TAURI_INVOKE<FolderReply>("register_capture", { path, checkOrf }),
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
@@ -211,7 +235,7 @@ export const commands = {
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
 	captureTimes: (entries: CaptureTimeEntry[]) => __TAURI_INVOKE<CaptureTimesReply>("capture_times", { entries }),
 	sampleFolder: () => __TAURI_INVOKE<string>("sample_folder"),
-	trashFiles: (imgids: number[]) => __TAURI_INVOKE<string[]>("trash_files", { imgids }),
+	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<string[]>("trash_files", { imgids, enhanced }),
 	onNetworkShare: (paths: string[]) => __TAURI_INVOKE<boolean[]>("on_network_share", { paths }),
 	createVirtualCopy: (imgid: number) => __TAURI_INVOKE<LibraryImage>("create_virtual_copy", { imgid }),
 	removeVirtualCopy: (imgid: number) => __TAURI_INVOKE<string | null>("remove_virtual_copy", { imgid }),
@@ -258,6 +282,8 @@ export const commands = {
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
 	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
+	enhanceApply: (job: number, imgid: number, path: string, change: EnhanceChange, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, change, request }),
+	enhanceRecipe: (path: string) => __TAURI_INVOKE<EnhanceRecipe | null>("enhance_recipe", { path }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
@@ -272,6 +298,8 @@ export const commands = {
 	/**  The OCEC license (MIT, with its copyright holder), shown on the card as the packs show theirs. */
 	eyesModelLicense: () => __TAURI_INVOKE<string>("eyes_model_license"),
 	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop, pixels }),
+	aiFace: (parts: string[], points: ([number, number])[] | null, inset: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_face", { parts, points, inset, pixels }),
+	aiFaces: () => __TAURI_INVOKE<([number, number, number, number])[]>("ai_faces"),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
 	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),
@@ -299,6 +327,7 @@ export const commands = {
 	lookAmount: (amount: number) => __TAURI_INVOKE<null>("look_amount", { amount }),
 	agxPresets: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply>("agx_presets", { fields }),
 	agxPresetsPick: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply | null>("agx_presets_pick", { fields }),
+	agxOwnPresets: (fields: string[]) => __TAURI_INVOKE<AgxPresetsReply>("agx_own_presets", { fields }),
 	agxProfilesLoad: () => __TAURI_INVOKE<AgxProfile[]>("agx_profiles_load"),
 	agxProfilesSave: (profiles: AgxProfile[]) => __TAURI_INVOKE<null>("agx_profiles_save", { profiles }),
 	positiveExport: (imgid: number, original: string, format: string, kind: string) => __TAURI_INVOKE<GeneratedReply>("positive_export", { imgid, original, format, kind }),
@@ -312,6 +341,11 @@ export const commands = {
 	lutFolder: (folder: string) => __TAURI_INVOKE<null>("lut_folder", { folder }),
 	pickFolder: (start: string) => __TAURI_INVOKE<string | null>("pick_folder", { start }),
 	watermarks: () => __TAURI_INVOKE<Watermarks>("watermarks"),
+	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
+	rasterfileImport: (priority: number) => __TAURI_INVOKE<RasterfileInfo | null>("rasterfile_import", { priority }),
+	rasterfileClear: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_clear", { priority }),
+	liquifyGet: (priority: number) => __TAURI_INVOKE<LiquifyState>("liquify_get", { priority }),
+	liquifySet: (priority: number, paths: LiquifyNode[][], enabled: boolean | null) => __TAURI_INVOKE<LiquifyState>("liquify_set", { priority, paths, enabled }),
 	moduleSchema: (op: string) => __TAURI_INVOKE<ModuleSchema>("module_schema", { op }),
 	instances: () => __TAURI_INVOKE<Instance[]>("instances"),
 	presets: (op: string, priority: number, action: string | null, name: string | null, version: number | null, imgid: number | null) => __TAURI_INVOKE<PresetsReply>("presets", { op, priority, action, name, version, imgid }),
@@ -365,6 +399,8 @@ export const commands = {
 	cullClipMissing: (items: CullScopeItem[]) => __TAURI_INVOKE<number>("cull_clip_missing", { items }),
 	/**  Past sessions, newest first, without their decisions. */
 	cullSessions: () => __TAURI_INVOKE<CullSession[]>("cull_sessions"),
+	/**  The culls not applied yet, newest first, with the folder each is opened in. */
+	cullUnfinished: () => __TAURI_INVOKE<CullUnfinished[]>("cull_unfinished"),
 	/**  One session with its decisions, to review it again. */
 	cullSession: (sessionId: number) => __TAURI_INVOKE<CullPlan | null>("cull_session", { sessionId }),
 	/**  Forgets a session. An applied one is refused (its records are the Undo): undo it first. */
@@ -523,6 +559,7 @@ export type AgxProfile = {
 	label: string,
 	params: { [key in string]: number },
 	deleted?: boolean | null,
+	preset?: string | null,
 };
 
 /**
@@ -622,6 +659,27 @@ export type AssetExif = {
 	exposure: string | null,
 	focal: number | null,
 	datetime: string | null,
+};
+
+/**  What the page shows of the link, and the payload of `assistant-state`. */
+export type AssistantInfo = {
+	on: boolean,
+	status: LinkStatus,
+	error: string | null,
+	/**  The connected assistant's own name for itself: show it as plain text. */
+	client: string | null,
+	running: boolean,
+	/**
+	 *  Why the last switch could not be written: `on` holds until Immage
+	 *  closes, and the next start reads the old one.
+	 */
+	unsaved: string | null,
+};
+
+export type AutomaticMetadata = {
+	rights: string,
+	creator: string,
+	keywords: string[],
 };
 
 export type Availability = 
@@ -999,7 +1057,9 @@ export type CullDecision = {
 };
 
 /**  One edit of the review: ids are decision ids and set ids. */
-export type CullEdit = { type: "setStatus"; decisionIds: number[]; status: CullStatus } | { type: "flip"; decisionIds: number[] } | { type: "makeBest"; decisionId: number } | { type: "move"; decisionIds: number[]; target: MoveTarget } | { type: "merge"; a: number; b: number; bestDecisionId: number | null } | { type: "split"; set: number; atDecisionId: number } | { type: "review"; sets: number[]; reviewed: boolean } | { type: "limits"; set: number; min: number | null; max: number | null } | 
+export type CullEdit = { type: "setStatus"; decisionIds: number[]; status: CullStatus } | { type: "flip"; decisionIds: number[] } | { type: "makeBest"; decisionId: number } | { type: "move"; decisionIds: number[]; target: MoveTarget } | { type: "merge"; a: number; b: number; bestDecisionId: number | null } | 
+/**  several sets into one (sets picked together in the grid), one history entry */
+{ type: "mergeMany"; sets: number[]; bestDecisionId: number | null } | { type: "split"; set: number; atDecisionId: number } | { type: "review"; sets: number[]; reviewed: boolean } | { type: "limits"; set: number; min: number | null; max: number | null } | 
 /**  the same limits for every set (the rules dialog before a pass), one history entry */
 { type: "limitsAll"; min: number | null; max: number | null } | { type: "keepAll"; set: number } | { type: "bestOnly"; set: number } | { type: "revert"; decisionIds: number[] };
 
@@ -1218,6 +1278,25 @@ export type CullTarget = {
 	version?: number,
 };
 
+/**  A cull that can be resumed: one row of the Culling card's "Unfinished culls" and of the folder tree's rings. */
+export type CullUnfinished = {
+	id: number,
+	label: string,
+	key: string,
+	/**
+	 *  the folder to open to review it: a folder cull's own, else the deepest one holding all its photos
+	 *  (None when there is none but a filesystem root)
+	 */
+	folder: string | null,
+	/**  some photo is in a subfolder of `folder`, not directly in it */
+	nested: boolean,
+	setCount: number,
+	reviewedCount: number,
+	editCount: number,
+	photoCount: number,
+	updatedAt: number,
+};
+
 export type CustomHslColor = {
 	id: number,
 	ucsHue: number,
@@ -1242,6 +1321,14 @@ export type DepthMap = {
 	data: number[],
 };
 
+export type DiscardReply = {
+	edited: boolean,
+	metadata_changed?: boolean | null,
+	metadata?: { [key in string]: Value } | null,
+	keywords?: string[] | null,
+	sidecar_kept?: boolean | null,
+};
+
 export type DtPreset = {
 	op: string | null,
 	name: string,
@@ -1258,6 +1345,30 @@ export type DtPreset = {
  *  frame that differs clearly from every frame already kept, Less one that differs a little.
  */
 export type DuplicateRatio = "more" | "moderate" | "less";
+
+export type EnhanceApplyReply = {
+	path: string,
+	original: string,
+	image: LibraryImage,
+	updated: boolean,
+	stale: boolean,
+	snapshot_hash: string,
+	current_hash: string,
+};
+
+export type EnhanceChange = { kind: "add"; denoise?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
+
+export type EnhanceRecipe = {
+	denoise: number | null,
+	removals: EnhanceRemoval[],
+	base_available: boolean,
+};
+
+export type EnhanceRemoval = {
+	id: string,
+	box: [number, number, number, number],
+	mask: string,
+};
 
 export type ExistingFile = {
 	path: string,
@@ -1290,6 +1401,7 @@ export type ExportOptions = {
 	quality?: number | null,
 	bpp?: number | null,
 	colorSpace: string,
+	pqPeak?: number | null,
 	longEdge?: number | null,
 	conflict: string,
 	immichAlbum?: string | null,
@@ -1370,6 +1482,8 @@ export type FacetReply = {
 	aperture: ([string, number])[],
 	focal: ([string, number])[],
 	shutter: ([string, number])[],
+	megapixels: ([string, number])[],
+	focal35: ([string, number])[],
 };
 
 export type FavouriteFocal = {
@@ -1626,6 +1740,17 @@ export type GridFilter = {
 	height?: number,
 	minMegapixels?: number | null,
 	maxMegapixels?: number | null,
+	/**  Exposure ranges, inclusive, 0 open; shutter in seconds. */
+	minIso?: number | null,
+	maxIso?: number | null,
+	minAperture?: number | null,
+	maxAperture?: number | null,
+	minShutter?: number | null,
+	maxShutter?: number | null,
+	/**  The focal range, in 35 mm equivalent lengths when `focal35` is set. */
+	minFocal?: number | null,
+	maxFocal?: number | null,
+	focal35?: boolean,
 };
 
 export type GridIds = {
@@ -1815,6 +1940,33 @@ export type Licenses = {
 
 export type Limits = {
 	total: number,
+};
+
+export type LinkStatus = "off" | "serving" | 
+/**  Another Immage window owns the link; this one retries once a minute. */
+"otherWindow" | "error";
+
+export type LiquifyNode = {
+	type: LiquifyNodeKind,
+	node_type: number,
+	point: [number, number],
+	strength: [number, number],
+	radius: [number, number],
+	ctrl1: [number, number],
+	ctrl2: [number, number],
+	control1: number,
+	control2: number,
+	warp_type: number,
+};
+
+export type LiquifyNodeKind = "move" | "line" | "curve";
+
+export type LiquifyState = {
+	priority: number,
+	enabled: boolean,
+	max_nodes: number,
+	node_count: number,
+	paths: LiquifyNode[][],
 };
 
 export type LocalHit = {
@@ -2423,6 +2575,7 @@ export type PasteUpdate = {
 	lens_override?: string | null,
 	metadata_changed?: boolean | null,
 	metadata?: { [key in string]: Value } | null,
+	keywords?: string[] | null,
 };
 
 /**  a rectangle in normalized coordinates of the analyzed image */
@@ -2750,6 +2903,26 @@ export type Progress = {
 	paused: boolean,
 };
 
+export type RasterfileInfo = {
+	has_source: boolean,
+	kind: string,
+	entry: string,
+	width: number,
+	height: number,
+	bpc: number,
+	producer: string,
+	present: boolean,
+	folder_file: string,
+};
+
+export type RawOverexposedReply = {
+	enabled: boolean,
+	mode: number,
+	colorscheme: number,
+	threshold: number | null,
+	changed: boolean,
+};
+
 export type Refine = {
 	feather: number,
 	blur: number,
@@ -2809,6 +2982,11 @@ export type RenderRequest = {
 	have?: string[] | null,
 	edits?: ModuleEdit[] | null,
 	diagnosticRequest?: number | null,
+};
+
+export type ResetOptions = {
+	automatic: AutomaticMetadata,
+	drop_metadata: boolean,
 };
 
 export type Resolved = {
@@ -3003,6 +3181,19 @@ export type SlowCall = {
 	name: string,
 	ms: number,
 	failed: boolean,
+};
+
+export type SnapshotEntry = {
+	id: number,
+	snap: number,
+};
+
+export type SnapshotReply = {
+	id?: number | null,
+	snap?: number | null,
+	imgid?: number | null,
+	edited?: boolean | null,
+	snapshots?: SnapshotEntry[] | null,
 };
 
 export type Source = {

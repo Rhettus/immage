@@ -62,7 +62,7 @@ Select **Apply** in Auto Cull before switching computers to save ratings and lab
 | **Overlay color** | Mask overlays and heal brush strokes. |
 | **Overlay opacity** | Fully selected area opacity (10%–100%, default 55%). |
 | **Guide color** | Crop, straighten, Transform, vignette, and mask guide lines. |
-| **Focus mode** | Open one panel/card at a time (default on; hold Option/Alt for multiple). |
+| **Focus mode** | Open one panel, card or Auto Cull section at a time (default on; hold Option/Alt for multiple). |
 | **Auto-hide panels** | Hide panels when pointer moves away (pin to keep open). |
 | **Scroll adjusts sliders** | Use mouse wheel on sliders (off by default). **Scroll amount** sets step size. |
 
@@ -76,7 +76,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 
 ### Stack photos or search the map
 
-- **Stack RAW+JPEG pairs as one photo**: Groups RAW with JPEG, HEIF, or OM System ORI. Click format badge in grid/filmstrip to expand/collapse.
+- **Stack RAW, JPEG and DNG versions as one photo**: Groups a RAW with its JPEG, HEIF or OM System ORI and its denoised and removal files, with the finished DNG on top. Click the format badge in the grid or filmstrip to expand or collapse. See [Stacks](library.md#rawjpeg-pairs).
 - **Place search**: Enables place names on the Location map (requires Geoapify key). Place pin and select **Apply** to save. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio).
 
 ### Set up Smart search
@@ -96,13 +96,32 @@ Download optional models as needed:
 | **Faces (YuNet + SFace)** | ~39 MB | Finds faces for **Subject focus** and **Closed eyes**. |
 | **Select Subject (BiRefNet lite)** | ~224 MB | Finds main subject for masks and **Subject focus**. |
 | **Generative removal (LaMa)** | ~208 MB | Fills objects/brushes in **Heal** (non-commercial/educational use only). |
+| **Face masks (face parsing)** | ~56 MB | Selects faces and face parts for **Face** masks (non-commercial use only). |
 | **Eye state (OCEC)** | ~0.5 MB | Checks eye state for **Closed eyes** (requires Faces pack). |
 
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.
+All downloaded models are kept in the `models` folder inside Immage's data folder.
+
+### Auto Cull merge confirmation
+
+**Confirm merging dragged sets** (on by default) asks before merging when you drop one Auto Cull set on another. When it is off, the sharper of the two bests becomes the best. A merge of three or more sets always asks.
 
 ### Auto Cull learning (experimental)
 
 Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (keeps numbers only, no photos/names/paths). After 40 reviewed sets, learned ranking applies within look-alike sets to propose **Best**. Select **Forget** to clear history.
+
+### Let an AI assistant edit the open photo
+
+Turn on **Let an assistant edit the open photo** in the **AI assistant** card to
+let an assistant that supports MCP, such as Claude Code, change the photo open
+in the Immage window. The switch is off by default. Below it, the setup command
+adds Immage to Claude Code: select **Copy**, change the path to where Immage is
+on your computer, and run it in a terminal. For other assistants, see [Connect
+another assistant](ai-assistant.md#connect-another-assistant). While an
+assistant is connected, the card shows its name. Another Immage window may
+already serve assistants. The card then says so, and you can turn the switch off
+there. See [Let the assistant edit the open
+photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
 
 ## Backup
 
@@ -111,6 +130,8 @@ Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (kee
 3. Save the ZIP file.
 
 To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
+
+To save or restore backups in a script, see [Use Immage from the command line](command-line.md#save-a-backup).
 
 ## Performance
 

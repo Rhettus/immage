@@ -134,32 +134,33 @@ stages pristine `generative-remove-stale.jpg` for its photo-switch check.
 The initial panel must contain no instruction paragraph. The shared Masks
 object-selection and brush icons must appear beside their visible labels, with
 decorative SVG accessibility state and the label positioned next to the icon.
-Real pointer hovers over **AI object** and **Remove selected spots** must expose distinct nonempty
-button titles: each explains its own workflow and explicitly says that the
-preview is not saved or that the photo and saved edits are unchanged.
+Real pointer hovers over **AI object**, **Brush** and **Remove** must expose button
+titles: the two tools explain their own workflow, and **Remove** says that the
+preview is not saved.
 
-The case uses real pointer input to paint/select a normal Heal spot and choose
-**Remove selected spots**. It requires the actual `.lama-remove-preview` canvas
+The case paints a normal Heal spot, which must not select anything to remove. A
+**Brush** stroke over that spot must report the covering spot, and Undo must take
+the stroke back without changing the spot or History. It then paints a clear
+stroke, erases part of it and chooses **Remove**. It requires the actual `.lama-remove-preview` canvas
 to be opaque, nonblank and meaningfully different from the ordinary sharp
-canvas, then checks **Hide preview**. Across preview, hide and invalidation it
+canvas, then checks **Back to selection**. Across preview, back and invalidation it
 requires the ordinary final render, spot/list geometry, History, engine edit
 requests and saved XMP to remain unchanged. A second LaMa request is
 interrupted by switching to the staged photo; its release is observed and the
 stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
-the bundled photo's foreground stone, requires a counted pending outline and no
-LaMa request, then chooses **Remove selected object** and verifies real
-SAM+LaMa preview pixels. **Hide preview** must retain the pending outline and
-enable **Remove selected object** to recreate the preview without another
-detection. It then changes spot selection to invalidate that preview and clear
-the pending outline without creating a mask or retouch edit, before disarming
-**AI object**. Full-window and preview-canvas
+the bundled photo's foreground stone, requires one selected shape and no LaMa
+request, then chooses **Remove** and verifies real SAM+LaMa preview pixels.
+**Back to selection** must keep the selection so that **Remove** recreates the
+preview without another detection. A click on the selected object must take it
+out without a detection, Undo must put it back, and **Clear selection** drops it
+without creating a mask or retouch edit. Full-window and preview-canvas
 screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
 
 The calibrated RAW case clicks two isolated birds through the real object
 picker. Each detection must increase the pending count without sending
-`lama_remove`. **Remove selected objects (2)** then sends exactly one combined
-request; region-specific mask and pixel checks cover both birds. One **Apply
-removal** must reuse that exact raster, report success and create exactly one
+`lama_remove`. **Remove** then sends exactly one combined
+request; region-specific mask and pixel checks cover both birds. One **Save
+enhanced copy** must reuse that exact raster, report success and create exactly one
 `PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.
 The derivative must open automatically, clear the temporary preview, and pass
 nonblank interior-versus-local-ring RGB checks within the same strict 12-level
@@ -213,7 +214,17 @@ recipe, as darktable's own tool leaves it). The engine half is
 The `batch-denoise` case uses a configured Bayer RAW and the installed model in
 `build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
 previews a RAW through the Library menu, and checks that batch progress and both
-generated DNGs appear in the Library while the JPEG is skipped.
+`<stem>-enhanced.dng` files appear in the Library while the JPEG is skipped.
+The enhanced DNGs keep the RAW history, including the first photo's drawn mask,
+and carry the denoise marker.
+
+The `shared-enhance-raw` case uses one configured Bayer RAW. It creates the
+enhanced DNG with AI Denoise, checks the saved Amount in the Denoise dialog,
+changes that Amount on the same DNG, then applies a real Heal brush removal and
+undoes it. The denoised DNG stays in place after the removal is undone.
+**Undo Denoise** is checked but not clicked: with one enhancement left it asks
+in a native dialog, which is a manual check. The runner stages the pinned
+RawNIND and LaMa models in the isolated test profile.
 
 Exposure includes startup as its prerequisite. A comma list runs several cases
 in one launch, after startup. The runner launches a new driver and app, dismisses
@@ -279,13 +290,19 @@ language into the isolated profile's settings, so run one language per launch.
 
 ## Export format, caption fit, preset menus and AI models
 
-Four cases cover 0.51.0 interface changes. None needs a native chooser, and
-none has been run live yet (`liveValidated: false`).
+Four cases cover 0.51.0 interface changes and `export-hdr` covers 0.53.0. None
+needs a native chooser. `export-hdr` has passed live; the other four have not (`liveValidated: false`).
 
 - `export-dng`: in the Export dialog, Format and size lists DNG, and choosing
   it hides Quality, Bit depth and Color space and puts `.dng` on the file name
   example. The other formats show their own options and JPEG gets its own back.
   Nothing is exported, because a destination needs a native folder chooser.
+- `export-hdr` (5a249973, passed live in run 2026-12-22T05-28-08.177Z_4ce5f458_8b958637; runs alone): in Export > Format and
+  size, PNG shows an HDR row (Off, PQ, HLG) that JPEG lacks. PQ offers only
+  Rec. 2020 and Display P3, a peak field (typed 2000 is kept) and no 8-bit depth;
+  HLG hides the peak; JPEG restores the four SDR color spaces. It exports one PQ
+  Rec. 2020 PNG into a destination seeded by the runner and parses the file
+  in Node for 16 bits and a cICP chunk of primaries 9, transfer 16.
 - `export-caption-fit`: adds a caption in Frame & Captions and checks that
   every control stays inside the caption card with More open and with a long
   caption typed. It removes the caption afterwards.
@@ -301,6 +318,38 @@ none has been run live yet (`liveValidated: false`).
   dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
   then follows Auto Cull's Set up link to the page. It never confirms a
   download; the Auto Cull part is blocked if the models are installed.
+
+## 0.53.0 follow-up cases
+
+Run on 0.53.0: all pass. Each seeds its own launch, so each runs alone.
+
+- `find-ranges-exposure`: Find's Aperture, Shutter speed and Megapixels range
+  sliders, dragged and typed, keep exactly the expected photos.
+- `ai-models-moved`: SAM 2.1 and LaMa staged loose in the profile's `models`
+  folder are moved to `models/darktable` as the same files, and the app takes
+  them as installed.
+- `marks-in-stack`: the bottom bar keeps the open JPEG's marks when its RAW+JPEG
+  stack collapses around it. It needs a RAW: a configured RAW fixture or one in
+  `benchmarking/corpus/`.
+- `rasterfile-loaded`: External raster masks with a mask imported before launch
+  by a headless engine; Clear and Undo.
+
+## Reset Photo case
+
+Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a creator and a keyword for edited photos.
+It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
+redo.
+
+## Snapshots case
+
+Run `--case snapshots` on its own with a RAW fixture. The runner adds a copy of it as a second photo. It takes a
+History snapshot, compares it while editing, renames, restores, undoes, switches photos and deletes it.
+
+## Unfinished culls case
+
+Run `--case auto-cull-resume` on its own with a photo ffmpeg can read. It culls the fixture folder and a selection in
+a subfolder, then checks the Culling card's Unfinished culls and the folder tree's ring: resume from either folder,
+Show folder without the review, and Discard with its confirmation, leaving sidecars unchanged.
 
 ## Video playback case
 
@@ -462,7 +511,7 @@ filter right-click menu: Rename, Update from current Find, Move up and down,
 Delete with its confirmation, and the hover-only delete cross.
 `crop-rating-keys` checks grid ratings after leaving Crop, arrows after
 double-clicking a middle photo, and editor ratings with Crop active or the
-photo filtered out. It uses copies `cr-1` to `cr-3`.
+photo filtered out, on the thumbnail and in the bottom bar. It uses copies `cr-1` to `cr-3`.
 Right-click cases may affect later drags in the same launch.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
@@ -1012,6 +1061,16 @@ reject and skip no photo. The case requires a RAW and a valid DNG in
 Passed in run 2026-12-13T21-35-35.114Z_30df88ae_e636c1e3 on Linux ARM64
 with system WebKitGTK 2.54.2, maximized on workspace 9 at 1706×915.
 
+`auto-cull-sets` makes three sets of look-alikes (copies of the fixture and of
+two generated patterns) and one single photo. Arranged By set, it drags a set
+card onto another (target mark, Cancel, Escape, Merge, toast Undo, Ctrl+Z, do
+not show again and the Preferences switch), drops a card on Not in a set, opens
+a set's menu by right-click and by its ... button, and picks sets with
+Ctrl+click to drag or merge them together. It also checks that picked cards are
+outlined and that a right-click does not open the set, while Enter on the card
+afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
+Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
+
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
 never leaves the web view's own menu (Reload) unblocked: a right-click without
 moving leaves Exposure unchanged, and a right-drag moves it. WebKit's menu is native, so a listener added after the app's reads
@@ -1208,6 +1267,41 @@ checks that deletion requires an explicit surviving replacement, verifies that
 cancel leaves the old default intact, and verifies the chosen replacement after
 restart. Deleting the last user preset explicitly selects AgX Default.
 
+## Assistant edits the open window
+
+The `assistant-window` suite (specs/assistant-window.mjs) checks the MCP assistant editing the photo
+open in the test window. Run `--suite assistant-window` or one `assistant-*` case. Every case runs
+alone: it turns the Preferences switch on through the real control, then starts `immage mcp` of the
+same binary through the runner's `t.spawnMcp`. That child gets the test app's isolated XDG folders,
+so the only `window.json` it can find is the test app's, and the first call checks that
+`photo_info` names this run's copied fixture. `support/mcp-client.mjs` speaks MCP over its stdio
+(`mcp-client.test.mjs` tests it against a stand-in server, without Immage). The cases assert on the
+webview: the Exposure slider, History rows labelled "Assistant: ..." and "(stopped)", the toolbar
+indicator and the switch. The runner copies the configured fixture twice (a second photo,
+`assistant-second.*`) and ends every `immage mcp` child it started. Cases that act while a call runs
+(Auto tone) wait for the assistant's own History row, then act, and are Blocked if the call always
+finishes first. `assistant-hidden` uses WebDriver's Minimize Window and is Blocked when the
+compositor does not hide the window. COVERAGE.md lists what stays manual.
+
+`assistant-mask`, `assistant-mask-refused` and `assistant-mask-ai` (specs/assistant-masks.mjs, in the
+same suite) check the mask tools. The last needs
+`build/ai-models/mask-object-sam21-small`, which the runner copies into the test profile, and is
+Blocked without it. `mask-reset-sliders` (specs/mask-menu.mjs, no assistant) moves a mask's sliders
+again after Reset Mask Adjustments; it has not passed yet (its Undo check fails).
+
+## AgX presets saved in Advanced mode
+
+`node verify/gui/run.mjs --config <config with a RAW fixture> --case agx-own-presets`
+checks issue #161 in the visible app. It saves an AgX preset (Contrast 4) from
+the AgX card's preset menu in Advanced mode, then in Simple mode checks that
+**Basic › Profile** lists it under **My Presets** with a user value and that
+**Delete AgX Preset** stays disabled for it. It picks **AgX Default** and then
+the preset, and compares the render with the look the preset was saved from.
+Last, it deletes the preset from the card's menu and checks that the Profile
+menu drops it, while the photo keeps its look and shows the preset as deleted.
+The reset of a new-photos default whose preset was deleted is covered by
+`verify/agx-profiles.test.mjs`.
+
 ## Running the whole registry
 
 A full clean run is many launches, not one. Cases that leave app state behind
@@ -1239,7 +1333,7 @@ another case in the same launch is an ordering effect, so rerun it alone:
 - 0.52.0 cases that must run alone (after startup): `edit-in-refresh`,
   `edit-in-plugin-prefs`, `edit-in-plugin-add`, `edit-in-program-choosers`,
   `library-index`, `local-search-index`, `thumbnail-backgrounds`,
-  `preset-error-copy`, `job-notices`, `heal-native-forms` and `export-dng` —
+  `preset-error-copy`, `job-notices`, `heal-native-forms`, `export-dng` and `export-hdr` —
   each seeds profile state, its own fixtures or time-dependent notices that
   other cases would disturb.
 - Each launch writes about 8 MB per case; after confirming no test process is
@@ -1273,7 +1367,7 @@ Run them with `node verify/gui/run.mjs --config verify/gui/local.json --case
 verification text in `suites.mjs` record only retained passes; see `COVERAGE.md`
 for current status and the retained 2026-12-19 app-side failures. The following
 focused cases have passed: `edit-in-plugin-add`
-(2026-12-19T05-22-35.111Z_70ec8fa1_881250ad), `local-search-index`
+(2026-12-23T01-05-39.647Z_4dc69a89_f34dc78e), `local-search-index`
 (2026-12-19T05-21-56.361Z_70ec8fa1_4dee71b7), `preset-error-copy`
 (2026-12-19T05-20-33.717Z_70ec8fa1_7ccfaef0), and `job-notices`
 (2026-12-19T05-21-11.469Z_70ec8fa1_91d4a7a1). These focused passes are not a
@@ -1294,7 +1388,7 @@ full-matrix result.
   the XDG overrides), and the case fills `.local/bin` and `.local/share/applications`
   with a recognized `photocraft` executable and `.desktop` recorder candidates.
   Linux discovery only; without the isolated HOME the case reports Blocked.
-  Passed in run 2026-12-19T05-22-35.111Z_70ec8fa1_881250ad.
+  Passed in run 2026-12-23T01-05-39.647Z_4dc69a89_f34dc78e.
 - `--case edit-in-program-choosers` runs alone: the runner calls
   `programChooserFixtures` (exported from the spec), which copies three
   distinct corpus RAWs plus a layered TIFF, writes four launch recorders and

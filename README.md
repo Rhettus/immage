@@ -37,6 +37,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Go further** with [film simulation](app/docs/film-simulation.md),
   [film looks and presets](app/docs/presets-and-looks.md), negative conversion,
   HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
+  AI Denoise and generative removal share one enhanced DNG per Bayer RAW.
 - **Organize in folders**: browse, [import](app/docs/import.md), rate, tag,
   rename, move, and [find](app/docs/library.md#find) photos and videos, with
   optional Smart search, [Library Index](app/docs/library-index.md), and
@@ -48,9 +49,12 @@ and Linux. **All builds are alpha; bugs are expected.**
   [Immich integration](app/docs/immich.md).
 - **Share your work**: [export](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or open photos in other editors with
-  [Edit In](app/docs/edit-in.md).
+  [Edit In](app/docs/edit-in.md). Export with your presets from a script with
+  the [command line](app/docs/command-line.md), or
+  [edit photos with an AI assistant](app/docs/ai-assistant.md), also on the
+  photo open in Immage.
 - **Make it yours** with built-in themes, seven languages, and one-file settings
-  backup.
+  backup, also from the [command line](app/docs/command-line.md).
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. For a full comparison of what each app offers, see
@@ -69,8 +73,8 @@ Choose your platform on the [Releases page](https://github.com/Rhettus/immage/re
 
 | Platform | Requirements | Download |
 | --- | --- | --- |
-| macOS | Apple silicon, macOS 15 or newer | `.dmg` |
-| Windows | Windows 10 or 11, x64; Windows on ARM through x64 emulation | `-setup.exe` installer |
+| macOS | Apple silicon or Intel, macOS 15 or newer | `.dmg` (`arm64` for Apple silicon, `x64` for Intel) |
+| Windows | Windows 10 or 11, x64; Windows 11 on ARM, natively (experimental) or through x64 emulation | `-setup.exe` installer (`x64`, or `arm64` for native ARM) |
 | Linux | x86-64 or ARM64, glibc 2.35 or newer (Ubuntu 22.04 and later, including Linux Mint 22.x) | AppImage |
 
 Immage needs at least 8 GB of memory; 16 GB and a GPU with OpenCL are
@@ -91,8 +95,8 @@ system WebKitGTK dependencies when the system webview is selected.
 
 ## Learn more
 
-- [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and guided reference setup for automatic conversion of tethered film scans. The OM-1 Mark II also has an unvalidated Windows 11 USB prototype that requires WinUSB. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
+- [User guide](app/docs/README.md) for getting started, editing tools, and settings. See the [Culling Preview keys](app/docs/shortcuts.md).
+- [Experimental tethering](app/docs/tethering.md): live view, focus and remote capture for OM cameras, and for other USB cameras on macOS and Linux.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

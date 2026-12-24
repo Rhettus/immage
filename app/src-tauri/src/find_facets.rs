@@ -58,9 +58,11 @@ pub(crate) enum List {
     Aperture,
     Focal,
     Shutter,
+    Megapixels,
+    Focal35,
 }
 
-const ALL: [List; 10] = [
+const ALL: [List; 12] = [
     List::Kinds,
     List::Keywords,
     List::Cameras,
@@ -71,6 +73,8 @@ const ALL: [List; 10] = [
     List::Aperture,
     List::Focal,
     List::Shutter,
+    List::Megapixels,
+    List::Focal35,
 ];
 
 impl List {
@@ -86,6 +90,8 @@ impl List {
             "aperture" => List::Aperture,
             "focal" => List::Focal,
             "shutter" => List::Shutter,
+            "megapixels" => List::Megapixels,
+            "focal35" => List::Focal35,
             _ => return None,
         })
     }
@@ -160,10 +166,23 @@ pub(crate) fn without(list: List, f: &GridFilter, r: &SearchArgs) -> (GridFilter
             r.taken_from = None;
             r.taken_to = None;
         }
-        List::Iso => f.iso.clear(),
-        List::Aperture => f.aperture.clear(),
-        List::Focal => f.focal.clear(),
-        List::Shutter => f.shutter.clear(),
+        List::Iso => {
+            f.iso.clear();
+            (f.min_iso, f.max_iso) = (0.0, 0.0);
+        }
+        List::Aperture => {
+            f.aperture.clear();
+            (f.min_aperture, f.max_aperture) = (0.0, 0.0);
+        }
+        List::Focal | List::Focal35 => {
+            f.focal.clear();
+            (f.min_focal, f.max_focal) = (0.0, 0.0);
+        }
+        List::Shutter => {
+            f.shutter.clear();
+            (f.min_shutter, f.max_shutter) = (0.0, 0.0);
+        }
+        List::Megapixels => (f.min_megapixels, f.max_megapixels) = (0.0, 0.0),
     }
     (f, r)
 }
@@ -182,6 +201,8 @@ pub struct FacetReply {
     pub aperture: Counted,
     pub focal: Counted,
     pub shutter: Counted,
+    pub megapixels: Counted,
+    pub focal35: Counted,
 }
 
 impl Tallies {
@@ -240,6 +261,8 @@ impl Tallies {
             aperture: if has(List::Aperture) { self.by_value(List::Aperture) } else { Vec::new() },
             focal: if has(List::Focal) { self.by_value(List::Focal) } else { Vec::new() },
             shutter: if has(List::Shutter) { self.by_value(List::Shutter) } else { Vec::new() },
+            megapixels: if has(List::Megapixels) { self.by_value(List::Megapixels) } else { Vec::new() },
+            focal35: if has(List::Focal35) { self.by_value(List::Focal35) } else { Vec::new() },
         }
     }
 }
@@ -284,6 +307,19 @@ pub(crate) fn tally_image(t: &mut Tallies, list: List, i: &LibraryImage, capture
         }
         List::Shutter => {
             t.bump(list, &sf::shutter_key(number(&i.exif.exposure)), number(&i.exif.exposure));
+        }
+        List::Focal35 => {
+            let mm = sf::equivalent_focal(number(&i.exif.focal_length), number(&i.exif.crop_factor));
+            if mm.is_finite() && mm > 0.0 {
+                t.bump(list, &format!("{} mm", sf::whole(mm)), mm);
+            }
+        }
+        List::Megapixels => {
+            let (w, h) = (i.exif.file_width, i.exif.file_height);
+            if w > 0 && h > 0 {
+                let size = (u64::from(w) * u64::from(h)) as f64 / 1_000_000.0;
+                t.bump(list, &sf::tenths(size).to_string(), size);
+            }
         }
     }
 }
@@ -528,7 +564,8 @@ mod tests {
         let names = [
             ("kinds", List::Kinds), ("keywords", List::Keywords), ("cameras", List::Cameras), ("bodies", List::Bodies),
             ("lenses", List::Lenses), ("months", List::Months), ("iso", List::Iso), ("aperture", List::Aperture),
-            ("focal", List::Focal), ("shutter", List::Shutter),
+            ("focal", List::Focal), ("shutter", List::Shutter), ("megapixels", List::Megapixels),
+            ("focal35", List::Focal35),
         ];
         let cases = fixture["cases"].as_array().unwrap();
         assert!(cases.len() >= 30);
@@ -550,7 +587,8 @@ mod tests {
                     List::Kinds => got.kinds, List::Keywords => got.keywords, List::Cameras => got.cameras,
                     List::Bodies => got.bodies, List::Lenses => got.lenses, List::Months => got.months,
                     List::Iso => got.iso, List::Aperture => got.aperture, List::Focal => got.focal,
-                    List::Shutter => got.shutter,
+                    List::Shutter => got.shutter, List::Megapixels => got.megapixels,
+                    List::Focal35 => got.focal35,
                 };
                 let want: Vec<(String, u32)> = serde_json::from_value(case["lists"][name].clone()).unwrap();
                 assert_eq!(got, want, "case {n} list {name}: {}", case["filter"]);

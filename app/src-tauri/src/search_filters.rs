@@ -53,6 +53,17 @@ pub struct GridFilter {
     pub height: u32,
     pub min_megapixels: f64,
     pub max_megapixels: f64,
+    /// Exposure ranges, inclusive, 0 open; shutter in seconds.
+    pub min_iso: f64,
+    pub max_iso: f64,
+    pub min_aperture: f64,
+    pub max_aperture: f64,
+    pub min_shutter: f64,
+    pub max_shutter: f64,
+    /// The focal range, in 35 mm equivalent lengths when `focal35` is set.
+    pub min_focal: f64,
+    pub max_focal: f64,
+    pub focal35: bool,
 }
 
 pub(crate) const PICK_KEYWORD: &str = "Pick";
@@ -77,6 +88,36 @@ pub(crate) fn ratio_parts(value: &str) -> Option<(u64, u64)> {
     ((1..=1000).contains(&a) && (1..=1000).contains(&b)).then_some((a.max(b), a.min(b)))
 }
 
+// A range compares values as they are displayed (rangeModel.ts `roundAs`; the
+// mirror's SQL and the Accelerator round the same way). A bound of 0 is open.
+pub(crate) fn tenths(v: f64) -> f64 {
+    (v * 10.0 + 0.5).floor() / 10.0
+}
+pub(crate) fn whole(v: f64) -> f64 {
+    (v + 0.5).floor()
+}
+/// A shutter speed as it is shown: tenths of a second from 0.3 s, else 1/n.
+pub(crate) fn shutter_shown(v: f64) -> f64 {
+    if v >= 0.3 { tenths(v) } else { 1.0 / whole(1.0 / v) }
+}
+/// The 35 mm equivalent of the length used, or the real one where no crop factor
+/// is recorded, or one no camera has (filter.ts `equivalentFocal`).
+pub(crate) fn equivalent_focal(focal: f64, crop: f64) -> f64 {
+    if focal > 0.0 && (0.5..=12.0).contains(&crop) { focal * crop } else { focal }
+}
+/// Whether `value`, rounded by `shown`, lies within the inclusive bounds. A value
+/// that is not recorded fails a range that is on. `slack` is relative.
+pub(crate) fn in_range(value: f64, min: f64, max: f64, shown: fn(f64) -> f64, slack: f64) -> bool {
+    if min == 0.0 && max == 0.0 {
+        return true;
+    }
+    if !(value.is_finite() && value > 0.0) {
+        return false;
+    }
+    let v = shown(value);
+    (min == 0.0 || v >= min * (1.0 - slack)) && (max == 0.0 || v <= max * (1.0 + slack))
+}
+
 fn geometry_matches(width: u32, height: u32, filter: &GridFilter) -> bool {
     if filter.orientations.is_empty() && filter.aspect_ratios.is_empty()
         && filter.width == 0 && filter.height == 0
@@ -98,8 +139,7 @@ fn geometry_matches(width: u32, height: u32, filter: &GridFilter) -> bool {
     selected(&filter.orientations, orientation)
         && (filter.width == 0 || filter.width == width)
         && (filter.height == 0 || filter.height == height)
-        && (filter.min_megapixels == 0.0 || megapixels >= filter.min_megapixels)
-        && (filter.max_megapixels == 0.0 || megapixels <= filter.max_megapixels)
+        && in_range(megapixels, filter.min_megapixels, filter.max_megapixels, tenths, 0.0)
         && (filter.aspect_ratios.is_empty()
             || filter.aspect_ratios.iter().filter_map(|v| ratio_parts(v)).any(|(a, b)| {
                 (long * b).abs_diff(short * a) * 100 <= short * a
@@ -195,6 +235,13 @@ fn date_range(value: Option<&str>, from: &str, to: &str) -> bool {
         && (to.is_empty() || compare(to).is_some_and(|order| order.is_le()))
 }
 pub fn validate(f: &GridFilter, r: &SearchArgs) -> Result<(), String> {
+    if ![f.min_iso, f.max_iso, f.min_aperture, f.max_aperture, f.min_shutter, f.max_shutter,
+        f.min_focal, f.max_focal]
+        .iter()
+        .all(|v| v.is_finite() && *v >= 0.0)
+    {
+        return Err("Invalid exposure filter".into());
+    }
     if !f.orientations.iter().all(|v| matches!(v.as_str(), "landscape" | "portrait" | "square"))
         || !f.aspect_ratios.iter().all(|v| ratio_parts(v).is_some())
         || ![f.min_megapixels, f.max_megapixels].iter().all(|v| v.is_finite() && *v >= 0.0)
@@ -449,6 +496,17 @@ pub fn passes(i: &LibraryImage, capture: Option<&str>, f: &GridFilter, r: &Searc
         && selected(&f.aperture, &aperture)
         && selected(&f.focal, &focal)
         && selected(&f.shutter, &shutter)
+        && in_range(number(&i.exif.iso), f.min_iso, f.max_iso, whole, 0.0)
+        && in_range(number(&i.exif.aperture), f.min_aperture, f.max_aperture, tenths, 0.0)
+        && in_range(number(&i.exif.exposure), f.min_shutter, f.max_shutter, shutter_shown, 1e-6)
+        && in_range(
+            if f.focal35 {
+                equivalent_focal(number(&i.exif.focal_length), number(&i.exif.crop_factor))
+            } else {
+                number(&i.exif.focal_length)
+            },
+            f.min_focal, f.max_focal, whole, 0.0,
+        )
 }
 #[cfg(test)]
 mod tests {
@@ -484,6 +542,39 @@ mod tests {
         assert!(geometry_matches(6000, 3990, &ratio));
         assert!(!geometry_matches(6000, 3950, &ratio));
     }
+    #[test]
+    fn ranges_compare_values_as_displayed() {
+        let within = |v, min, max, shown| in_range(v, min, max, shown, 0.0);
+        assert!(within(49.6, 50.0, 50.0, whole));
+        assert!(!within(49.4, 50.0, 50.0, whole));
+        assert!(within(2.79, 2.8, 2.8, tenths));
+        assert!(within(24.24, 24.2, 24.2, tenths));
+        let fast = 1.0 / 250.0;
+        for (v, want) in [(0.004, true), (0.003998, true), (0.00401, false)] {
+            assert_eq!(in_range(v, fast, fast, shutter_shown, 1e-6), want, "{v}");
+        }
+        assert!(in_range(0.5, 0.5, 0.5, shutter_shown, 1e-6));
+        for v in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(!within(v, 1.0, 0.0, whole) && !within(v, 0.0, 1.0, whole));
+            assert!(within(v, 0.0, 0.0, whole));
+        }
+        assert!(within(400.0, 400.0, 0.0, whole) && !within(200.0, 400.0, 0.0, whole));
+        assert!(within(400.0, 0.0, 400.0, whole) && !within(800.0, 0.0, 400.0, whole));
+        let bad = GridFilter { min_iso: -1.0, ..Default::default() };
+        assert!(validate(&bad, &SearchArgs::default()).is_err());
+        let bad = GridFilter { max_shutter: f64::NAN, ..Default::default() };
+        assert!(validate(&bad, &SearchArgs::default()).is_err());
+    }
+
+    #[test]
+    fn the_equivalent_length_falls_back_to_the_real_one() {
+        let at = |focal, crop, want| in_range(equivalent_focal(focal, crop), want, want, whole, 0.0);
+        assert!(at(23.0, 35.0 / 23.0, 35.0));
+        assert!(!at(23.0, 0.0, 35.0) && at(23.0, 0.0, 23.0));
+        assert!(at(5.0, 20.0, 5.0));
+        assert!(!at(0.0, 2.0, 35.0));
+    }
+
     #[test]
     fn decimal_matches_camera_filter_rounding() {
         assert_eq!(decimal(2.55, 1).as_deref(), Some("2.5"));

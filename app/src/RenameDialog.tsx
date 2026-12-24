@@ -6,7 +6,7 @@ import { commands, type RenameItem, type RenameRow } from "./commands";
 import { DATE_FORMATS, EMPTY_META, TOKENS, expand, fileTokenNames, type Meta } from "./exportTokens";
 import { loadSettings } from "./exportSettings";
 import { formatNumber, t } from "./i18n";
-import type { ImageEntry } from "./library";
+import { renamedStem, type ImageEntry } from "./library";
 import { baseName } from "./paths";
 
 const extension = (name: string) => name.match(/\.[^.]+$/)?.[0] ?? "";
@@ -81,11 +81,14 @@ export function RenameDialog({ groups, onApply, onClose }: {
     const stem = templated
       ? expand(pattern.replace(/\{originalname(?=[:}])/g, "{filename"), photo, metadata?.get(photo.imgid) ?? EMPTY_META, n + 1, groups.length, dateFormat)
       : pattern;
-    return [photo, ...companions].map((i) => ({
-      item: { imgid: i.imgid, path: i.path, stem },
-      oldName: i.filename,
-      newName: stem + extension(i.filename),
-    }));
+    return [photo, ...companions].map((i) => {
+      const own = renamedStem(stem, photo.filename, i.filename);
+      return {
+        item: { imgid: i.imgid, path: i.path, stem: own },
+        oldName: i.filename,
+        newName: own + extension(i.filename),
+      };
+    });
   }), [groups, templated, pattern, dateFormat, metadata]);
   const items = useMemo(() => candidates.map((c) => c.item), [candidates]);
   const ready = !!pattern.trim() && (!needsMetadata || !!metadata);

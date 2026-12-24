@@ -3,75 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createRequire, registerHooks } from 'node:module';
-import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, cpSync, utimesSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(new URL('../app/package.json', import.meta.url));
-const { transformSync } = await import(require.resolve('rolldown/experimental'));
-const shim = new URL('./shim.mjs', import.meta.url).href;
-registerHooks({
-  load(url, ctx, next) {
-    if (!url.startsWith('file:') || !/\.tsx?$/.test(url)) return next(url, ctx);
-    const path = fileURLToPath(url);
-    let source = readFileSync(path, 'utf8');
-    if (path === join(root, 'app/src/i18n.ts')) {
-      const english = readFileSync(join(root, 'app/src/locales/en.json'), 'utf8');
-      source = source.replace('import.meta.glob<Dict>("./locales/*.json", { eager: true, import: "default" })',
-        `{ "./locales/en.json": ${english} }`);
-    }
-    return { format: 'module', source: transformSync(path, source, { jsx: { runtime: 'automatic' } }).code, shortCircuit: true };
-  },
-  resolve(spec, ctx, next) {
-    if (spec.startsWith('@tauri-apps/') || spec === '@immporter/api') return next(shim, ctx);
-    if (/^\.\.?\//.test(spec) && !/\.[cm]?[jt]sx?$/.test(spec))
-      for (const ext of ['.ts', '.tsx']) {
-        const u = new URL(spec + ext, ctx.parentURL);
-        if (existsSync(fileURLToPath(u))) return next(u.href, ctx);
-      }
-    return next(spec, ctx);
-  },
-});
-process.env.OMP_NUM_THREADS = '2';
-globalThis.window = globalThis;
-const store = new Map();
-globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k,v) => store.set(k,String(v)), removeItem: k => store.delete(k) };
-globalThis.addEventListener ??= () => {};
-globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0);
-globalThis.cancelAnimationFrame = clearTimeout;
-const { Session } = await import('../app/src/session.ts');
-const { applyClip, pasteTargets, runPaste, runReset, restorePaste } = await import('../app/src/batchPaste.ts');
-const { makeClip } = await import('../app/src/CopySettings.tsx');
-const { AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID } = await import('../app/src/manifest.ts');
-const { commands } = await import('../app/src/commands.ts');
-const { startEngine, stopEngine, request, requestTagged, sent } = await import('./shim.mjs');
-const batch = (action, token, imgids) => request({ cmd:'paste_batch', action, token, imgids });
-const view = () => ({ width:64,height:64 });
-async function open(i) {
-  let failure;
-  const s = await Session.open(i.path, i.imgid, view, () => {}, e => { failure=e; }, true);
-  await s.settled(); assert.equal(failure, undefined);
-  return s;
-}
-async function fixture(fn, ai = false) {
-  const dir = mkdtempSync(join(tmpdir(), 'immage-batch-'));
-  const paths = ['source','one','two','untouched'].map(n => join(dir,n+'.jpg'));
-  paths.forEach(p => copyFileSync(join(root,'app/sample/stairs-to-mountain.jpg'),p));
-  const modelDir = ai ? join(dir,'models') : null;
-  if(ai) cpSync(join(root,'build/ai-models/mask-object-sam21-small'),join(modelDir,'mask-object-sam21-small'),{recursive:true});
-  startEngine(join(root,'build/bin/darktable-engine'),join(dir,'runtime'),modelDir);
-  try {
-    const images=[];
-    for (const path of paths) {
-      const r = await request({cmd:'open',path});
-      const i = {path,imgid:r.imgid};
-      const s=await open(i); s.endBaseline(); s.setMany([['exposure',images.length*.2],['vibrance',images.length*5]]); await s.close(); images.push(i);
-    }
-    await fn({dir, images, paths});
-  } finally { await stopEngine(); rmSync(dir,{recursive:true,force:true}); }
-}
+import { Session, applyClip, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
 
 test('paste targets are exactly selected local versions, including a single non-active target', () => {
   const images=[{imgid:1,path:'a'}, {imgid:2,path:'b'}, {imgid:3,path:'a'}, {imgid:-4,path:'remote'}];
@@ -219,6 +154,77 @@ test('Profile alone pastes a custom AgX profile and range onto a Sigmoid RAW', {
     assert.equal(s.values.tm_mode, TM_NONE);
     assert.notEqual(s.values.profile, 100);
     await s.close();
+  } finally {
+    setUserProfiles([]);
+  }
+}));
+
+// every way a photo can hold an AgX look, pasted onto every kind of target:
+// the target must end with the source's AgX settings, all of them, whether or
+// not Basic's Profile can name the look (#161)
+test('AgX looks survive copy and paste, listed in Profile or not', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
+  let made = 0;
+  const photo = async () => {
+    const path = join(dir, `agx-${made++}.dng`);
+    await promisify(execFile)('python3', [join(root, 'verify/gui/hotpixels-fixture.py'), '--output', path]);
+    return { path, imgid: (await request({ cmd: 'open', path })).imgid };
+  };
+  const agxOf = async () => {
+    const { enabled, params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+    return { enabled, params };
+  };
+  const make = async (edit) => {
+    const i = await photo(), s = await open(i);
+    s.endBaseline(); s.setMany([['tm_mode', TM_AGX], ['exposure', 0.5]]); await s.settled();
+    await edit(s); await s.settled(); await s.close();
+    return i;
+  };
+  const probe = await photo(), first = await open(probe);
+  const { defaults } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+  await first.close();
+  const look = { red_inset: 0.31, look_saturation: 1.4, curve_contrast_around_pivot: 3.1 };
+  const listed = [{ value: 100, label: 'Mine', params: { ...defaults, ...look } }];
+  const card = (params) => async (s) => { s.setFields('agx', 0, params); };
+  const sources = [
+    ['AgX Default', async () => {}, []],
+    ['a listed preset', card(look), listed],
+    ['a listed preset and a Basic slider', async (s) => { s.setFields('agx', 0, look); await s.settled(); s.setMany([['contrast', 20]]); }, listed],
+    ['a preset not in Profile', card(look), []],
+    ['a listed preset edited since', card({ ...look, green_inset: 0.4 }), listed],
+    ['a listed preset with another pivot', card({ ...look, curve_pivot_x: 0.55 }), listed],
+    ['a preset changed since it was applied', card(look), [{ ...listed[0], params: { ...listed[0].params, red_inset: 0.1 } }]],
+    ['a deleted preset', card(look), [{ ...listed[0], deleted: true }]],
+  ];
+  const targets = [
+    ['a plain photo', async () => {}],
+    ['an unlisted AgX look', card({ red_inset: 0.2, curve_gamma: 2.6, curve_contrast_around_pivot: 4 })],
+    ['Sigmoid', async (s) => { s.setMany([['tm_mode', TM_SIGMOID]]); }],
+  ];
+  const groups = new Set(['basic:Profile', 'basic:Tone', 'basic:Presence']);
+  try {
+    for (const [name, edit, profiles] of sources) {
+      setUserProfiles(profiles);
+      const source = await make(edit);
+      let s = await open(source);
+      const want = await agxOf();
+      const clip = makeClip(groups, s.values, undefined, [], undefined, undefined, await s.copyAgx());
+      const without = makeClip(new Set(['basic:Tone']), s.values, undefined, [], undefined, undefined, await s.copyAgx());
+      assert.equal(without.agx, undefined, 'AgX settings travel only with Profile');
+      await s.close();
+      for (const [onto, prior] of targets) {
+        const target = await make(prior);
+        const result = await runPaste([target], clip, () => {}, () => {});
+        assert.equal(result.error, null, `${name} onto ${onto}`);
+        s = await open(target);
+        const got = await agxOf();
+        assert.equal(got.enabled, true, `${name} onto ${onto}`);
+        for (const f of AGX_FIELDS)
+          assert.ok(Math.abs(got.params[f] - want.params[f]) < 1e-4, `${name} onto ${onto}: ${f} is ${got.params[f]}, not ${want.params[f]}`);
+        assert.deepEqual(s.activeToneMappers().map(({ op }) => op), ['agx'], `${name} onto ${onto}`);
+        await s.close();
+        await batch('release', result.token, null);
+      }
+    }
   } finally {
     setUserProfiles([]);
   }
@@ -652,6 +658,48 @@ test('paste carries Advanced instances Simple cannot show, once', {timeout:12000
   }
 }));
 
+test('an Advanced instance is pasted onto a photo whose mask has the module\'s last instance', {timeout:240000}, async () => fixture(async ({images}) => {
+  const ellipse=[{type:'ellipse',x:.5,y:.5,rx:.2,ry:.2,angle:0,feather:.2}];
+  const exposures=async()=>(await request({cmd:'instances'})).instances.filter(x=>x.op==='exposure');
+  for (const name of ['lift','']) for (const withMasks of [false,true]) {
+    const label=`${name||'unnamed'}, masks ${withMasks?'pasted':'kept'}`;
+    const [src,dst]=withMasks?[images[0],images[1]]:[images[2],images[3]];
+    let s=await open(src);
+    for (const x of await exposures()) if (x.owner===null&&x.priority>0) await request({cmd:'instance',action:'delete',op:'exposure',priority:x.priority});
+    const p=(await request({cmd:'instance',action:'new',op:'exposure',priority:0})).priority;
+    if (name) await request({cmd:'instance',action:'rename',op:'exposure',priority:p,name});
+    await request({cmd:'set',op:'exposure',priority:p,params:{exposure:-0.25}});
+    const advanced=(await s.copyAdvanced()).filter(c=>c.op==='exposure'&&!c.fields);
+    assert.equal(advanced.length,1,label);
+    await s.close();
+    s=await open(dst);
+    if (!s.masks.some(m=>m.name==='spot')) { s.addMask('spot',ellipse); s.setLocal('spot','l_exposure',.7); }
+    await s.settled();
+    const before=await exposures(); await s.close();
+    assert.ok(before.some(x=>x.owner==='mask'),label);
+    const own=before.filter(x=>x.owner===null).length;
+    const masks=withMasks?[{name:'copied',invert:false,shapes:ellipse,values:{l_exposure:.4}}]:undefined;
+    const tokens=[];
+    for (let round=0; round<2; round++) {
+      const r=await runPaste([dst],{values:{},masks,advanced},()=>{},()=>{});
+      assert.equal(r.error,null,`${label}, round ${round}`);
+      tokens.push(r.token);
+      s=await open(dst);
+      const list=await exposures(), mine=list.filter(x=>x.owner===null);
+      assert.equal(mine.length,own+1,`${label}, round ${round}: instances`);
+      const got=(await request({cmd:'get',modules:{[`exposure@${mine.at(-1).priority}`]:['exposure']}})).modules;
+      assert.ok(Math.abs(Object.values(got)[0].params.exposure+0.25)<1e-6,label);
+      const mask=s.masks.find(m=>m.name===(withMasks?'copied':'spot'));
+      assert.ok(Math.abs(mask.values.l_exposure-(withMasks?.4:.7))<1e-3,`${label}: the mask keeps its own exposure`);
+      await s.close();
+    }
+    for (const token of tokens.reverse()) assert.ok((await restorePaste(token,'undo')).every(i=>!i.error),label);
+    s=await open(dst);
+    assert.equal((await exposures()).filter(x=>x.owner===null).length,own,`${label}: undone`);
+    await s.close();
+  }
+}));
+
 test('batch reset closes the active photo in the engine before discarding history, and supports undo/redo', {timeout:120000}, async () => fixture(async ({images}) => {
   const targets = [images[1], images[2]];
   // Edit both targets, leaving the second one open in the engine (as after editing
@@ -663,7 +711,8 @@ test('batch reset closes the active photo in the engine before discarding histor
   }
   // Session.close() only flushes saves; without closeImage(), discarding the open
   // photo fails and rolls back the whole batch.
-  const withoutClose = await runReset(targets, () => {}, () => {});
+  const options = (drop_metadata) => async () => ({ automatic: { rights: '', creator: '', keywords: [] }, drop_metadata });
+  const withoutClose = await runReset(targets, () => {}, () => {}, options(false));
   assert.equal(withoutClose.token, null);
   assert.match(withoutClose.error, /close the photo first/);
   assert.match(withoutClose.error, /batch rolled back/);
@@ -674,10 +723,10 @@ test('batch reset closes the active photo in the engine before discarding histor
   await commands.closeImage();
   await commands.closeImage();
   const saved = [];
-  const reset = await runReset(targets, () => {}, (u) => saved.push(u));
+  const reset = await runReset(targets, () => {}, (u) => saved.push(u), options(false));
   assert.equal(reset.error, null);
   assert(reset.token > 0);
-  assert.deepEqual(saved, targets.map((i) => ({ imgid: i.imgid, edited: false, error: null })));
+  assert.deepEqual(saved, targets.map((i) => ({ imgid: i.imgid, edited: false, error: null, keywords: [] })));
   for (const i of targets) assert.equal((await commands.meta(i.imgid)).image.edited, false);
 
   const undone = await restorePaste(reset.token, 'undo');
@@ -688,7 +737,22 @@ test('batch reset closes the active photo in the engine before discarding histor
   assert(redone.every((u) => !u.error));
   for (const i of targets) assert.equal((await commands.meta(i.imgid)).image.edited, false);
 
+  await batch('undo', reset.token);
   await batch('release', reset.token);
+
+  // With the sidecar deleted too, the rating goes and undo brings it back.
+  const rated = targets[0];
+  await commands.metaSet(rated.imgid, { rating: 4 });
+  const dropped = await runReset([rated], () => {}, () => {}, options(true));
+  assert.equal(dropped.error, null);
+  assert.equal(dropped.kept, 0);
+  assert.equal((await commands.meta(rated.imgid)).image.rating, 0);
+  assert(!existsSync(rated.path + '.xmp'));
+  await restorePaste(dropped.token, 'undo');
+  const back = (await commands.meta(rated.imgid)).image;
+  assert.deepEqual([back.rating, back.edited], [4, true]);
+  assert(existsSync(rated.path + '.xmp'));
+  await batch('release', dropped.token);
 }));
 
 // A photo already edited is pasted onto without its raw decoded or a pipe

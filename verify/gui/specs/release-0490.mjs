@@ -469,7 +469,7 @@ export async function findMissing(t) {
     const changed = async (from, label) => {
       await until(async () => {
         const now = (await titles()).join('\n');
-        return now !== from ? now : null;
+        return now !== from; // not the list itself: an empty one is falsy and would never count
       }, `${label} changes the results`, 60000);
       await waitFindSettled(t, label);
       return titles();
@@ -521,6 +521,11 @@ export async function findMissing(t) {
     await segment(t, 'GPS coordinates', 'Without GPS');
     await until(async () => await rowOn(t, 'GPS coordinates'), 'Without GPS turns the row on');
     now = await changed(from, 'Without GPS');
+    // the runner's own JPEG has a readable header with no GPS in it: known to have none, so listed here
+    if (t.fixture.file.endsWith('stairs-to-mountain.jpg')) {
+      await until(async () => (await titles()).includes(names.good), 'Without GPS lists the indexed copy that has none', 20000);
+      now = await titles();
+    }
     assert(!now.includes(names.rated), 'no GPS is not asserted of a photo whose header cannot be read');
     assert(!now.includes(names.unknown), 'no GPS is not asserted of a photo whose header cannot be read');
     const goodWithout = now.includes(names.good);

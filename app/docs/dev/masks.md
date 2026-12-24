@@ -456,6 +456,13 @@ normalized object prompts, and the outline/backdrop options. Depth components
 already carry their near/far range. The engine converts object prompts to input
 coordinates when storing recipes and back to shown coordinates when reading them.
 
+A face mask's recipe has kind `face`, its `parts`, and the `points` of the
+faces picked in the Face card (their boxes' centers; none for all faces). Those points are shown-image
+coordinates converted like an object's, but they are not darktable object
+prompts. On paste the points are dropped and the parts are applied to every
+face of the destination; its model is never downloaded there
+(`withInstalledModel`).
+
 Recipes live in disabled, marker-only mask groups named `immage-ai-v1:`, with
 base64 JSON split into bounded name chunks by component and chunk number. These
 groups have no rendered shapes; ordinary darktable mask history and XMP preserve
@@ -473,3 +480,56 @@ editable mask names; legacy depth components remain regenerable.
 Preset previews restore module topology after rendering, including removing
 instances created only for a preview. This keeps module order out of the saved
 edit and prevents preview tiles from invalidating paste snapshot hashes.
+
+## Assistant mask tools
+
+The MCP server's `list_masks`, `add_mask`, `edit_mask` and `delete_mask`
+([mcp/masks.ts](../../src/mcp/masks.ts)) run on both hosts and change masks
+only through the Session methods the Masks panel uses. So the engine sees the
+same `mask`, `set` and `mask_delete` requests as from the panel.
+
+- A call is checked in full before its first change, including the engine
+  `sample` calls of a range picked at a point (`sampledRange`, as the range
+  tools' click). One fault refuses the whole call. A call that changes nothing
+  does not end the photo's baseline or open a History step.
+- Component modes are given and reported as shown (`flipMode` on an inverted
+  mask). `add_mask` builds the components, then inverts.
+- `edit_mask` applies `duplicate_as`, then components, then the mask's
+  settings and Reset, then sliders and the new name. It waits for the engine
+  after a copy and after a Reset, as those are sent after slider edits.
+- Existing components other than radial, linear, brush, luminance and color are
+  kept as they are (the same objects go back), and can only be removed. Sliders are
+  written with `setLocalMany`, which sends only the changed fields, so Advanced
+  settings on the mask stay.
+- A module the user switched off on the mask stays off, as in the panel. Its
+  sliders are listed with `module_off`.
+- `render` with `mask` draws the engine's `mask_map` over the preview frame as
+  red at half strength (`tint_mask` in `mcp.rs`). The page supplies the name
+  and Invert, which the map needs for a mask with no adjustment yet. In the
+  window, the preview and the map are asked under one hold of the engine lock,
+  in the epoch the page settled in.
+- In the window, each call is one History step, and the panel's selection
+  follows a renamed mask (`followMaskSelection`).
+
+
+### AI components
+
+`add_mask` and `edit_mask` also take AI components. [aiSelect.ts](../../src/aiSelect.ts)
+holds what the panel and the tools share: model and engine kind per choice, the
+recipe and shape a result is kept as, the depth band, and the AI commands.
+
+- The host passes `Ctx.ai` (`AiHost`). The window runs the commands with
+  `pixels`, as the panel does. `immage mcp` runs them without: cli/host.ts
+  builds each request from named fields, so it carries no `pixels` and no tag,
+  the engine runs the model on its main loop, traces paths and writes nothing.
+  A face mask needs a tagged request, so it is window only.
+- Nothing downloads a model. Every model a call needs is checked first
+  (`ai_model_status` in the window, `__model_installed` headless).
+- Order: all other checks, then the model runs, then the first change. An empty
+  result, a face error or a model that does not load refuses the call.
+- The recipe, inset, backdrop (only on the component that starts a new mask),
+  feather and a new mask's edge refinement follow the panel. Background is the
+  engine's `background` kind as an ordinary component.
+- In the window, a call that outlives the link's 120 s limit, or is cancelled,
+  is answered at once; the model finishes, and the guard in `mutate` drops the
+  result. A headless call has no limit, and a cancel is read only after it.

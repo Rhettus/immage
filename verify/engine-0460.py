@@ -10,7 +10,9 @@
    and its sidecar's history, refuses an open photo, and a paste_batch
    snapshot taken around it undoes and redoes it. The sidecar goes when only
    the edit was in it, and stays for a rating, label, keyword, text, place,
-   capture time, another program's data, or a virtual copy.
+   capture time, another program's data, or a virtual copy. What Preferences
+   adds to edited photos does not keep it, and `drop_metadata` removes it with
+   all it holds; undo brings back both.
 
     python3 -I verify/engine-0460.py [--engine build/bin/darktable-engine]"""
 import argparse
@@ -91,7 +93,7 @@ def reset_sidecar_cases(e, work):
     """Each case edits its own copy of a photo, resets it, and looks for the sidecar."""
     foreign = 'xmlns:other="http://example.com/other/" other:note="keep me"'
 
-    def case(name, kept, prepare=None, source=None):
+    def case(name, kept, prepare=None, source=None, **options):
         photo = work / f'{name}.jpg'
         shutil.copy(source or ROOT / 'app/sample/stairs-to-mountain.jpg', photo)
         xmp = Path(str(photo) + '.xmp')
@@ -104,7 +106,7 @@ def reset_sidecar_cases(e, work):
         if prepare:
             r = prepare(imgid, photo, xmp)
             check(r is None or r.get('ok'), f'{name}: prepared: {str(r)[:200]}')
-        r = e.ask(cmd='history_discard', imgid=imgid)
+        r = e.ask(cmd='history_discard', imgid=imgid, **options)
         check(r.get('ok') and r.get('edited') is False, f'{name}: reset')
         check(xmp.exists() == kept, f'{name}: sidecar {"kept" if kept else "removed"}')
         check(not sidecar_has_history(xmp), f'{name}: no edit left')
@@ -141,6 +143,133 @@ def reset_sidecar_cases(e, work):
     r = e.ask(cmd='history_discard', imgid=copies[0])
     check(r.get('ok') and (work / 'copied_01.jpg.xmp').exists(), 'copied: the virtual copy keeps its sidecar')
 
+    # Preferences' copyright, creator and keywords for edited photos
+    automatic = {'rights': '(c) 2024 Me', 'creator': 'Me', 'keywords': ['edited here']}
+    def filled(**fields):
+        def fill(imgid, photo, xmp):
+            e.ask(cmd='keywords_set', imgid=imgid, add=['edited here'])
+            return e.ask(cmd='meta_set', imgid=imgid, **{'rights': '(c) 2024 Me', 'creator': 'Me', **fields})
+        return fill
+    def image(imgid):
+        return e.ask(cmd='meta', imgid=imgid)['image']
+    imgid, _, _ = case('automatic', False, filled(), automatic=automatic)
+    check(image(imgid)['metadata']['rights'] == '' and image(imgid)['keywords'] == [], 'automatic: none left on the photo')
+    case('automatic-one', False, filled(creator=''), automatic=automatic)
+    case('automatic-other', True, filled(rights='Someone else'), automatic=automatic)
+    imgid, _, _ = case('automatic-rated', True, filled(rating=2), automatic=automatic)
+    check(image(imgid)['metadata']['rights'] == '(c) 2024 Me', 'automatic-rated: the copyright stays with the rating')
+    case('not-automatic', True, filled(), automatic={'rights': '', 'creator': '', 'keywords': []})
+
+    def everything(imgid, photo, xmp):
+        e.ask(cmd='keywords_set', imgid=imgid, add=['holiday'])
+        r = e.ask(cmd='meta_set', imgid=imgid, rating=3, labels=2, title='A title', rights='Mine',
+                  location={'latitude': 48.5, 'longitude': 2.25})
+        add_foreign(imgid, photo, xmp)
+        return r
+    imgid, _, _ = case('dropped', False, everything, drop_metadata=True)
+    now = image(imgid)
+    check(now['rating'] == 0 and now['labels'] == 0 and now['location'] is None and now['keywords'] == []
+          and not any(now['metadata'].values()), f'dropped: nothing left on the photo: {now}')
+    _, photo, _ = case('dropped-copied', True, copy, drop_metadata=True)
+    r = e.ask(cmd='history_discard', imgid=copies[-1], drop_metadata=True)
+    check(r.get('sidecar_kept') is True, 'dropped-copied: a virtual copy keeps its sidecar and says so')
+
+    def batch(name, prepare, **options):
+        """Reset inside a batch, then undo, redo, undo; the photo and sidecar as they were each time."""
+        photo = work / f'{name}.jpg'
+        shutil.copy(ROOT / 'app/sample/stairs-to-mountain.jpg', photo)
+        xmp = Path(str(photo) + '.xmp')
+        imgid = e.ask(cmd='open', path=str(photo))['imgid']
+        e.ask(cmd='baseline_end')
+        e.ask(cmd='set', op='exposure', enabled=True, params={'exposure': 0.8})
+        e.ask(cmd='save')
+        e.ask(cmd='close')
+        prepare(imgid, photo, xmp)
+        def state():
+            now = image(imgid)
+            return {k: now[k] for k in ('rating', 'rejected', 'labels', 'location', 'keywords', 'metadata', 'edited')}
+        before = state()
+        token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+        r = e.ask(cmd='history_discard', imgid=imgid, token=token, **options)
+        check(r.get('ok') and r.get('metadata_changed') is True, f'{name}: reset in a batch: {r}')
+        check(not xmp.exists(), f'{name}: sidecar removed')
+        after = state()
+        check(e.ask(cmd='paste_batch', action='commit', token=token).get('ok'), f'{name}: commit')
+        for action in ('undo', 'redo', 'undo'):
+            r = e.ask(cmd='paste_batch', action=action, token=token)
+            update = r.get('updates', [{}])[0]
+            check(r.get('ok') and update.get('error', '') is None, f'{name}: {action}: {r}')
+            want = before if action == 'undo' else after
+            check(state() == want, f'{name}: {action} gives the photo back: {state()} {want}')
+            check(update.get('keywords') == want['keywords'], f'{name}: {action} names the keywords')
+            check(sidecar_has_history(xmp) if action == 'undo' else not xmp.exists(), f'{name}: {action}: sidecar')
+        return imgid, xmp, token, before
+    _, xmp, _, _ = batch('batch-dropped', everything, drop_metadata=True)
+    check('keep me' in xmp.read_text(), 'batch-dropped: undo restores the other program\'s entry')
+    batch('batch-automatic', filled(), automatic=automatic)
+
+    # an edit to other metadata after the reset survives its undo
+    imgid, xmp, token, before = batch('batch-later', filled(title='First'), automatic=automatic, drop_metadata=True)
+    e.ask(cmd='paste_batch', action='release', token=token)
+    token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+    e.ask(cmd='history_discard', imgid=imgid, token=token, automatic=automatic)
+    e.ask(cmd='paste_batch', action='commit', token=token)
+    e.ask(cmd='meta_set', imgid=imgid, title='')
+    e.ask(cmd='keywords_set', imgid=imgid, add=['later'])
+    r = e.ask(cmd='paste_batch', action='undo', token=token)
+    now = image(imgid)
+    check(r.get('ok') and now['edited'] and now['metadata']['title'] == '' and sorted(now['keywords']) == ['edited here', 'later'],
+          f'batch-later: later metadata survives undo: {now["metadata"]} {now["keywords"]}')
+
+    # the app opens the photo again after a reset, which must not end its undo; an edit made since must
+    def reopened(name, change, allowed):
+        photo = work / f'{name}.jpg'
+        shutil.copy(ROOT / 'app/sample/stairs-to-mountain.jpg', photo)
+        xmp = Path(str(photo) + '.xmp')
+        imgid = e.ask(cmd='open', path=str(photo))['imgid']
+        e.ask(cmd='baseline_end')
+        e.ask(cmd='set', op='exposure', enabled=True, params={'exposure': 0.8})
+        e.ask(cmd='save')
+        e.ask(cmd='close')
+        e.ask(cmd='meta_set', imgid=imgid, rating=4)
+        token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+        e.ask(cmd='history_discard', imgid=imgid, token=token, drop_metadata=True)
+        e.ask(cmd='paste_batch', action='commit', token=token)
+        for round in (1, 2) if allowed else (1,):
+            e.ask(cmd='open', path=str(photo), imgid=imgid)
+            change()
+            e.ask(cmd='close')
+            r = e.ask(cmd='paste_batch', action='undo', token=token)
+            if not allowed:
+                check(not r.get('ok') and 'changed since' in r.get('error', ''), f'{name}: undo is refused: {r}')
+                check(e.ask(cmd='meta', imgid=imgid)['image']['edited'] is True, f'{name}: the new edit stays')
+                return
+            now = image(imgid)
+            check(r.get('ok') and now['rating'] == 4 and now['edited'] and sidecar_has_history(xmp),
+                  f'{name}: undo {round} brings back the edit, the rating and the sidecar: {r}')
+            e.ask(cmd='open', path=str(photo), imgid=imgid)
+            e.ask(cmd='close')
+            r = e.ask(cmd='paste_batch', action='redo', token=token)
+            check(r.get('ok') and image(imgid)['rating'] == 0 and not xmp.exists(), f'{name}: redo {round} resets again: {r}')
+    def edit():
+        e.ask(cmd='baseline_end')
+        e.ask(cmd='set', op='exposure', enabled=True, params={'exposure': -0.5})
+        e.ask(cmd='save')
+    reopened('reopened', lambda: None, True)
+    reopened('reopened-defaults', lambda: e.ask(cmd='set', op='sharpen', enabled=True, params={}), True)
+    reopened('reopened-edited', edit, False)
+
+    # an abort before the commit puts everything back
+    imgid, xmp, token, before = batch('batch-abort', everything, drop_metadata=True)
+    e.ask(cmd='paste_batch', action='release', token=token)
+    token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+    e.ask(cmd='history_discard', imgid=imgid, token=token, drop_metadata=True)
+    r = e.ask(cmd='paste_batch', action='abort', token=token)
+    now = image(imgid)
+    check(r.get('ok') and all(now[k] == v for k, v in before.items()) and sidecar_has_history(xmp), 'batch-abort: all back')
+    r = e.ask(cmd='history_discard', imgid=imgid, token=999)
+    check(not r.get('ok'), f'a reset with an unknown token is refused: {r}')
+
     if shutil.which('exiftool'):
         # what the camera wrote is in the photo; the sidecar only repeats it
         tagged = work / 'source.jpg'
@@ -150,6 +279,11 @@ def reset_sidecar_cases(e, work):
                         '-GPSLongitude=2.25', '-GPSLongitudeRef=E', '-XMP:Rating=4', '-XMP:Subject=camera word',
                         str(tagged)], check=True)
         case('camera', False, source=tagged)
+        imgid, _, _ = case('camera-dropped', False, meta(rating=1, title='Mine'), tagged, drop_metadata=True)
+        now = image(imgid)
+        check(now['rating'] == 4 and now['metadata']['title'] == '' and now['metadata']['rights'] == 'Somebody'
+              and now['keywords'] == ['camera word'], f'camera-dropped: the camera\'s own metadata is back: {now}')
+        case('camera-automatic', False, source=tagged, automatic={'rights': 'Somebody', 'creator': 'Me', 'keywords': []})
         case('camera-rating-cleared', True, meta(rating=0), tagged)
         case('camera-place-cleared', True, meta(location=None), tagged)
         case('camera-word-removed', True, lambda i, p, x: e.ask(cmd='keywords_set', imgid=i, remove=['camera word']), tagged)

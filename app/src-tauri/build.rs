@@ -38,5 +38,16 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=ImageCaptureCore");
         println!("cargo:rustc-link-lib=framework=Foundation");
     }
+    // the command line's script (app/cli.rolldown.config.mjs, `npm run build`).
+    // without it presets are unavailable on the command line (cli_js.rs)
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist-cli/immage-cli.js");
+    println!("cargo:rerun-if-changed={}", script.display());
+    println!("cargo::rustc-check-cfg=cfg(cli_script)");
+    if script.is_file() {
+        println!("cargo:rustc-cfg=cli_script");
+        println!("cargo:rustc-env=IMMAGE_CLI_SCRIPT={}", script.display());
+    } else if std::env::var("PROFILE").as_deref() == Ok("release") {
+        println!("cargo:warning=no {}: the command line will have no presets; run npm run build", script.display());
+    }
     tauri_build::build()
 }

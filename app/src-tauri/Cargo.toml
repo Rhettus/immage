@@ -1,8 +1,23 @@
 [package]
 name = "immage"
-version = "0.52.0"
+version = "0.53.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
+default-run = "immage"
+
+[[bin]]
+name = "immage"
+path = "src/main.rs"
+
+# Windows only: the app there has no console, so this small program runs its
+# command line in one (tauri.windows.conf.json turns the feature on)
+[[bin]]
+name = "immage-cli"
+path = "src/bin/immage-cli.rs"
+required-features = ["console-cli"]
+
+[features]
+console-cli = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -43,6 +58,8 @@ trash = "5"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "tiff"] }
 tiff = { version = "0.11.3", default-features = false }
 sysinfo = "0.39.6"
+# the command line runs the page's preset code (cli_js.rs)
+rquickjs = { version = "0.15", features = ["array-buffer"] }
 # the support bundle scrubber (scrub.rs); already in the tree via other crates
 regex = "1"
 # Tauri's async runtime, built with more workers than cores (async_workers
@@ -100,7 +117,9 @@ libloading = "0.9"
 # wry uses (already in the tree, via tauri)
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Storage_FileSystem"] }
+# the assistant link's named pipe (assistant_link/windows.rs): pipes, overlapped I/O,
+# events, and the current user's security descriptor
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
 mockito = "1.7.2"

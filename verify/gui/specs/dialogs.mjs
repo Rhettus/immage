@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import { click,reveal,inspect, openTool } from '../support/controls.mjs';
-import { resetAll, textButton,choose,panel,Blocked } from '../support/scenario.mjs';
+import { openFirstPresetGroup,resetAll, textButton,choose,panel,Blocked } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
 
@@ -24,7 +24,10 @@ export async function preferencesMatrix(t) {
       if(checkbox){
         const selector=`${row} input[type=checkbox]`,before=await reveal(t,selector);
         if(before.disabled){t.measure({name:label,status:'blocked',reason:'disabled prerequisite'});continue;}
-        await click(t,selector);assert.equal((await t.driver.observe(inspect,selector)).checked,!before.checked);await t.evidence(`${tab}-${labels.indexOf(label)}-toggle`);await click(t,selector);
+        // a switch that asks the app first (AI assistant) settles a moment later
+        const settled=on=>until(async()=>{const c=await t.driver.observe(inspect,selector);return c.checked===on&&!c.disabled;},`${label} ${on?'on':'off'}`,10000);
+        await click(t,selector);await settled(!before.checked);await t.evidence(`${tab}-${labels.indexOf(label)}-toggle`);
+        await click(t,selector);await settled(before.checked);
       }else if(select){
         const selector=`${row} select`,before=await reveal(t,selector);
         if(before.disabled)continue;
@@ -176,7 +179,7 @@ export async function filters(t) {
 export async function presets(t) {
   // the baseline is the photo's defaults: Reset All clears the New Photos preset by design
   await openTool(t,'adjust');await resetAll(t);await pause(300);
-  const baseline=await settledPhoto(t);await openTool(t,'presets');
+  const baseline=await settledPhoto(t);await openTool(t,'presets');await openFirstPresetGroup(t);
   const tiles=await t.driver.observe(()=>[...document.querySelectorAll('.tile')].map(e=>e.title));
   if(!tiles.length)throw new Blocked('No expanded preset tiles; requires a preset fixture/group');
   let last;

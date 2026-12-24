@@ -15,10 +15,19 @@ import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 const SECTION = '.heal-generative';
+// the one button whose label is the next step, and the selection's reset
+const REMOVE = `${SECTION} [data-heal-go="remove"]`;
+const CLEAR = `${SECTION} button[aria-label="Clear selection"]`;
+const press = async (t, selector) => {
+  await until(async () => (await t.driver.observe(inspect, selector))?.disabled === false, `${selector} is enabled`);
+  await click(t, selector);
+};
 const PREVIEW = 'canvas.lama-remove-preview';
 const STALE_PHOTO = 'generative-remove-stale.jpg';
 const BRUSH_AT = [.36, .36];
 const OBJECT_AT = [.58, .82]; // the large, distinct foreground stone
+const REMOVE_FROM = [.55, .82], REMOVE_TO = [.61, .82]; // a removal stroke across that stone, clear of the Heal spot
+const BRUSH_LAYER = '[data-removal-shapes] svg.mask-svg.drawing';
 const INFERENCE_TIMEOUT = 300000;
 const APPLY_TIMEOUT = 900000;
 const EXPOSURE = rangeSelector('exposure');
@@ -53,22 +62,35 @@ async function assertGenerativeCleared(t, label) {
   return until(async () => {
     const state = await t.driver.observe(sectionState);
     const canvas = await t.driver.observe(selector => !!document.querySelector(selector), PREVIEW);
-    const pending = await t.driver.observe(() => !!document.querySelector('[data-generative-object-count]'));
+    const pending = await t.driver.observe(() => !!document.querySelector('[data-removal-shapes]'));
     return state && !canvas && !pending && !state.busy && !state.buttons.some(button =>
-      button.text === 'Hide preview' || (button.text === 'Cancel AI object' && button.on)) ? state : false;
-  }, `${label}: preview, pending objects, busy and armed state are cleared`, 10000);
+      button.text === 'Back to selection' || (['Brush', 'AI object'].includes(button.text) && button.on)) ? state : false;
+  }, `${label}: preview, removal selection, busy and armed state are cleared`, 10000);
 }
 
-function objectSelectionState() {
-  const overlay = document.querySelector('[data-generative-object-count]');
-  const button = [...document.querySelectorAll('.heal-generative button')]
-    .find(button => /^Remove selected objects?/.test(button.textContent.trim()));
+function removalState() {
+  const overlay = document.querySelector('[data-removal-shapes]');
+  const remove = document.querySelector('.heal-generative [data-heal-go="remove"]');
+  const clear = document.querySelector('.heal-generative button[aria-label="Clear selection"]');
   return {
-    count: overlay ? Number(overlay.getAttribute('data-generative-object-count')) : 0,
-    label: button?.textContent.trim() ?? '',
-    disabled: button?.disabled ?? true,
-    icon: button?.querySelector('.icon-label-icon')?.getAttribute('data-icon') ?? null,
+    count: overlay ? Number(overlay.getAttribute('data-removal-shapes')) : 0,
+    label: remove?.textContent.trim() ?? null,
+    canRemove: remove?.disabled === false,
+    canClear: clear?.disabled === false,
+    covering: document.querySelector('.heal-covering [role="status"]')?.textContent.trim() ?? null,
   };
+}
+
+const armed = (t, name) => until(async () => (await t.driver.observe(sectionState))
+  .buttons.some(button => button.text === name && button.on), `${name} is the removal tool in hand`);
+
+// a real stroke with the removal brush, already in hand
+async function paintRemoval(t, from, to, count) {
+  await t.driver.drag(await photoOverlay(t, from, BRUSH_LAYER), await photoOverlay(t, to, BRUSH_LAYER));
+  return until(async () => {
+    const state = await t.driver.observe(removalState);
+    return state.count === count ? state : false;
+  }, `${count} shape(s) in the removal selection`);
 }
 
 function sectionState() {
@@ -85,7 +107,7 @@ function sectionState() {
       const labelBox = label?.getBoundingClientRect();
       return {
         text: button.textContent.trim(), title: button.getAttribute('title')?.trim() ?? '',
-        disabled: button.disabled, on: button.classList.contains('on'),
+        disabled: button.disabled, on: button.classList.contains('active'),
         label: label?.textContent.trim() ?? '', icon: icon?.getAttribute('data-icon') ?? null,
         iconHidden: icon?.getAttribute('aria-hidden') === 'true',
         iconSvg: !!icon?.querySelector('svg.icon'),
@@ -332,10 +354,11 @@ export async function generativeRemove(t) {
   assert.equal(section.title, 'Generative remove');
   assert.deepEqual(section.paragraphs, [], 'the initial panel has no instruction paragraph');
   const aiOffered = section.buttons.find(button => button.text === 'AI object');
-  const brushOffered = section.buttons.find(button => button.text === 'Remove selected spots');
+  const brushOffered = section.buttons.find(button => button.text === 'Brush');
+  const removeOffered = section.buttons.find(button => button.text === 'Remove');
   assert(aiOffered && !aiOffered.disabled, 'AI object is offered');
-  assert(brushOffered?.disabled, 'Remove selected spots starts disabled without a selection');
-  assert(aiOffered && brushOffered, 'both generative actions are present');
+  assert(brushOffered && !brushOffered.disabled, 'Brush is offered');
+  assert(removeOffered?.disabled, 'Remove starts disabled with nothing selected');
   for (const [button, icon] of [[aiOffered, 'object'], [brushOffered, 'brush']]) {
     assert.equal(button.icon, icon, `${button.text} uses the shared ${icon} icon`);
     assert(button.iconHidden && button.iconSvg, `${button.text} has a decorative SVG icon`);
@@ -344,24 +367,18 @@ export async function generativeRemove(t) {
   }
 
   // The workflows live in the buttons' own hover titles, not in a panel
-  // paragraph. Hover each real control and require distinct instructions and
-  // an explicit not-saved/unchanged explanation in both titles.
-  const notSaved = /not saved|unchanged|without saving|does not save/i;
-  const aiControl = await reveal(t, `${SECTION} button`, 'AI object');
-  await t.driver.move(aiControl.x, aiControl.y);
-  const aiTitle = (await t.driver.observe(sectionState)).buttons.find(button => button.text === 'AI object')?.title ?? '';
-  assert(aiTitle.length > 0, 'AI object has a nonempty hover title');
+  // paragraph. Hover each real control.
+  const titleOf = async name => {
+    const control = await reveal(t, `${SECTION} button`, name);
+    await t.driver.move(control.x, control.y);
+    return (await t.driver.observe(sectionState)).buttons.find(button => button.text === name)?.title ?? '';
+  };
+  const aiTitle = await titleOf('AI object'), brushTitle = await titleOf('Brush'), removeTitle = await titleOf('Remove');
   assert(/object/i.test(aiTitle) && /click|drag/i.test(aiTitle), `AI object title explains its own workflow: ${aiTitle}`);
-  assert(notSaved.test(aiTitle), `AI object title explains that the preview is not saved: ${aiTitle}`);
-  const brushControl = await reveal(t, `${SECTION} button`, 'Remove selected spots');
-  await t.driver.move(brushControl.x, brushControl.y);
-  const brushTitle = (await t.driver.observe(sectionState)).buttons.find(button => button.text === 'Remove selected spots')?.title ?? '';
-  assert(brushTitle.length > 0, 'Remove selected spots has a nonempty hover title');
-  assert(/spot/i.test(brushTitle) && /paint|brush|select/i.test(brushTitle) && /remov/i.test(brushTitle),
-    `Remove selected spots title explains its own workflow: ${brushTitle}`);
-  assert(notSaved.test(brushTitle), `Remove selected spots title explains that the preview is not saved: ${brushTitle}`);
-  assert.notEqual(aiTitle, brushTitle, 'the two buttons have distinct workflow instructions');
-  t.measure({ name: 'generative-tooltips', initialParagraphs: section.paragraphs, aiTitle, brushTitle });
+  assert(/paint/i.test(brushTitle) && /remov/i.test(brushTitle), `Brush title explains its own workflow: ${brushTitle}`);
+  assert(/not saved/i.test(removeTitle), `Remove title says the preview is not saved: ${removeTitle}`);
+  assert.notEqual(aiTitle, brushTitle, 'the two tools have distinct workflow instructions');
+  t.measure({ name: 'generative-tooltips', initialParagraphs: section.paragraphs, aiTitle, brushTitle, removeTitle });
   await t.evidence('generative-section', SECTION);
 
   // The runner staged LaMa, so the setup action is unnecessary and stays
@@ -377,7 +394,7 @@ export async function generativeRemove(t) {
   const unspotted = await settledPhoto(t);
 
   // Set a useful brush size through the real slider, then paint a normal Heal
-  // spot. Its automatic selection enables the generative brush action.
+  // spot, so the removal has a real retouch edit to leave alone.
   const size = await reveal(t, '[data-control-id="spot_size"] input[type="range"]');
   const sizeAt = value => ({
     x: size.bounds.x + 8 + (size.bounds.width - 16) * (value - size.min) / (size.max - size.min), y: size.y,
@@ -395,30 +412,52 @@ export async function generativeRemove(t) {
   const baseline = { state: await t.driver.observe(retouchState), sidecar: saved, photo: spotted };
   assert(baseline.state.history.length > 0, 'baseline History is nonempty, so preservation cannot pass vacuously');
   assert.deepEqual(baseline.state.selection, [true], 'the new normal Heal spot is selected');
-  const removeEnabled = await t.driver.observe(() => [...document.querySelectorAll('.heal-generative button')]
-    .find(button => button.textContent.trim() === 'Remove selected spots')?.disabled === false);
-  assert(removeEnabled, 'Remove selected spots is enabled by the normal spot selection');
+  assert(!(await t.driver.observe(removalState)).canRemove, 'a Heal spot does not select anything to remove');
+
+  // The removal brush only marks an area: no spot, no History row, no engine
+  // edit. A stroke over the Heal spot says the spot would hide the fill; Undo
+  // takes back the stroke, not the spot.
+  let logOffset = (await t.engineLog()).length;
+  await textButton(t, SECTION, 'Brush');
+  await armed(t, 'Brush');
+  const covered = await paintRemoval(t, BRUSH_AT, [BRUSH_AT[0] + .04, BRUSH_AT[1]], 1);
+  assert(/1 spot covers/.test(covered.covering ?? ''), `the covering Heal spot is reported: ${covered.covering}`);
+  await t.evidence('removal-stroke-over-heal-spot');
+  await pickMenu(t, 'Edit', 'undo');
+  await until(async () => (await t.driver.observe(removalState)).count === 0, 'Undo takes back the removal stroke');
+  await assertRetouchUnchanged(t, baseline, 'removal stroke and its Undo', { selection: [false], logOffset, overlay: false });
+
+  const painted = await paintRemoval(t, REMOVE_FROM, REMOVE_TO, 1);
+  assert(painted.canRemove && painted.canClear && painted.covering === null, 'a clear stroke enables Remove without a warning');
+  assert(!requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'lama_remove'),
+    'painting alone does not start LaMa');
+  await textButton(t, SECTION, 'Erase');
+  await paintRemoval(t, [.61, .82], [.63, .82], 2);
+  await textButton(t, SECTION, 'Add');
 
   // Successful brushed removal: actual nonblank/changed preview pixels, while
   // the ordinary render, retouch state, history and sidecar stay untouched.
-  let logOffset = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Remove selected spots');
+  logOffset = (await t.engineLog()).length;
+  await press(t, REMOVE);
   await waitPreview(t, 'brush-preview');
   await ordinaryUnchanged(t, spotted, 'brush preview');
-  await assertRetouchUnchanged(t, baseline, 'brush preview', { selection: [true], logOffset });
-  assert((await t.driver.observe(sectionState)).status.includes('Preview only — the photo and its saved edits are unchanged.'),
+  await assertRetouchUnchanged(t, baseline, 'brush preview', { selection: [false], logOffset, overlay: false });
+  assert((await t.driver.observe(sectionState)).status.includes('Preview only, not saved yet. Check the result on the photo.'),
     'the preview-only status is visible');
-  await textButton(t, SECTION, 'Hide preview');
-  await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW), 'Hide preview removes the canvas');
-  await ordinaryUnchanged(t, spotted, 'Hide preview');
-  await assertRetouchUnchanged(t, baseline, 'Hide preview', { selection: [true], logOffset });
+  assert.equal(await t.driver.observe(() => document.querySelector('.removal-badge')?.textContent.trim()), 'Preview, not saved',
+    'the photo itself says the preview is not saved');
+  await textButton(t, SECTION, 'Back to selection');
+  await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW), 'Back to selection removes the canvas');
+  await ordinaryUnchanged(t, spotted, 'Back to selection');
+  await assertRetouchUnchanged(t, baseline, 'Back to selection', { selection: [false], logOffset, overlay: false });
   await t.evidence('brush-preview-hidden');
 
   // Start another real inference and switch photos after lama_remove has been
   // sent but before its release. The old reply must not paint the new photo or
   // reappear when the original photo returns.
   logOffset = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Remove selected spots');
+  assert.equal((await t.driver.observe(removalState)).count, 2, 'Back to selection keeps the painted selection');
+  await press(t, REMOVE);
   const lama = await until(async () => requestAfter(await t.engineLog(), logOffset,
     request => request.cmd === 'lama_remove'), 'the second lama_remove request', INFERENCE_TIMEOUT);
   assert(Number.isInteger(lama.job), 'the in-flight removal has a job identity');
@@ -445,91 +484,92 @@ export async function generativeRemove(t) {
   await openTool(t, 'heal');
   assert(!await t.driver.observe(selector => !!document.querySelector(selector), PREVIEW),
     'the stale reply does not reappear on the original photo');
-  // Opening a photo intentionally clears selection. Reselect the preserved
-  // spot through its real checkbox before the AI-object phase.
+  await assertGenerativeCleared(t, 'another photo clears the painted selection');
   await until(async () => (await t.driver.observe(retouchState)).pins.length === 1, 'the original Heal spot returns');
-  await click(t, '.heal-selection-list input[type="checkbox"]');
-  await until(async () => {
-    const state = await t.driver.observe(retouchState);
-    return state.selection.length === 1 && state.selection[0] && state;
-  }, 'the preserved Heal spot is selected again');
   await assertRetouchUnchanged(t, baseline, 'return after stale reply',
-    { selection: [true], logOffset, historyLabels: false });
+    { selection: [false], logOffset, historyLabels: false });
   t.measure({ name: 'stale-reply', job: lama.job, imgid: lama.imgid, released: true });
   // Subsequent same-session comparisons use the reopened base-stack labels.
   baseline.state = await t.driver.observe(retouchState);
 
   // Real SAM object segmentation is accumulated first; the explicit Remove
-  // action then sends one LaMa request. Changing the spot selection invalidates
-  // this completed preview without changing the retouch itself.
+  // action then sends one LaMa request. Clearing the selection drops this
+  // completed preview without changing the retouch itself.
   logOffset = (await t.engineLog()).length;
   await textButton(t, SECTION, 'AI object');
-  await until(async () => {
-    const state = await t.driver.observe(sectionState);
-    return state.buttons.some(button => button.text === 'Cancel AI object' && button.on) && state;
-  }, 'AI object is armed');
+  await armed(t, 'AI object');
   const objectAt = await photoOverlay(t, OBJECT_AT, '.zone-object-box');
   await t.driver.point(objectAt.x, objectAt.y);
   await until(async () => requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'ai_object'),
     'real AI object inference was requested', INFERENCE_TIMEOUT);
   await until(async () => {
-    const state = await t.driver.observe(objectSelectionState);
-    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled
-      && state.icon === 'object' ? state : false;
+    const state = await t.driver.observe(removalState);
+    return state.count === 1 && state.canRemove ? state : false;
   }, 'one detected object is pending with an enabled combined Remove action', INFERENCE_TIMEOUT);
   assert(!requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'lama_remove'),
     'object detection alone does not start LaMa');
-  await textButton(t, SECTION, 'Remove selected object (1)');
+  await press(t, REMOVE);
   await until(async () => requestAfter(await t.engineLog(), logOffset, request => request.cmd === 'lama_remove'),
     'the explicit AI object Remove action reached lama_remove', INFERENCE_TIMEOUT);
   await waitPreview(t, 'ai-object-preview');
   await ordinaryUnchanged(t, spotted, 'AI object preview');
-  await assertRetouchUnchanged(t, baseline, 'AI object preview', { selection: [true], logOffset, overlay: false });
+  await assertRetouchUnchanged(t, baseline, 'AI object preview', { selection: [false], logOffset, overlay: false });
   assert(!(await t.fixtureFiles()).includes(`${t.fixture.file}.dtdata`),
     'AI object removal creates no pixel-mask sidecar');
 
-  // Hide keeps the pending vector outline, so Remove can recreate the preview
-  // without detecting the object again. A later spot edit still clears it.
-  await textButton(t, SECTION, 'Hide preview');
+  // Back keeps the pending vector outline, so Remove can recreate the preview
+  // without detecting the object again.
+  await textButton(t, SECTION, 'Back to selection');
   await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW),
-    'Hide preview removes the AI canvas');
+    'Back to selection removes the AI canvas');
   const retained = await until(async () => {
-    const state = await t.driver.observe(objectSelectionState);
-    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled ? state : false;
-  }, 'Hide preview retains the pending AI object and enables Remove again');
+    const state = await t.driver.observe(removalState);
+    return state.count === 1 && state.canRemove ? state : false;
+  }, 'Back to selection retains the pending AI object and enables Remove again');
   t.measure({ name: 'ai-object-hide-retains-selection', retained });
-  await ordinaryUnchanged(t, spotted, 'AI object Hide preview');
-  await textButton(t, SECTION, 'Remove selected object (1)');
+  await ordinaryUnchanged(t, spotted, 'AI object Back to selection');
+  await press(t, REMOVE);
   await waitPreview(t, 'ai-object-preview-restored');
   await ordinaryUnchanged(t, spotted, 'AI object restored preview');
-  await assertRetouchUnchanged(t, baseline, 'AI object restored preview', { selection: [true], logOffset, overlay: false });
+  await assertRetouchUnchanged(t, baseline, 'AI object restored preview', { selection: [false], logOffset, overlay: false });
 
-  await click(t, '.heal-selection-list input[type="checkbox"]');
-  await until(() => t.driver.observe(selector => !document.querySelector(selector), PREVIEW),
-    'changing spot selection invalidates the AI preview');
-  await until(() => t.driver.observe(() => !document.querySelector('[data-generative-object-count]')),
-    'changing spot selection also clears the pending AI object');
+  // The selection is locked while its preview shows. Back in the selection, a
+  // click on the selected object takes it out without another detection, and
+  // Undo puts it back.
+  assert(!await t.driver.observe(() => !!document.querySelector('.zone-object-box')), 'the preview takes no object clicks');
+  await textButton(t, SECTION, 'Back to selection');
+  await until(async () => (await t.driver.observe(removalState)).label === 'Remove 1 object', 'the button counts the object');
+  assert((await t.driver.observe(sectionState)).status.some(text => /^1 object selected\. Click more objects/.test(text)),
+    'the panel says more objects can be added');
+  await t.evidence('ai-object-selected');
+  const detections = async () => outgoingRequests((await t.engineLog()).slice(logOffset)).filter(request => request.cmd === 'ai_object').length;
+  const detected = await detections();
+  const again = await photoOverlay(t, OBJECT_AT, '.zone-object-box');
+  await t.driver.point(again.x, again.y);
+  await until(async () => (await t.driver.observe(removalState)).count === 0, 'a click on the selected object takes it out');
+  assert.equal(await detections(), detected, 'taking an object out runs no detection');
+  await pickMenu(t, 'Edit', 'undo');
+  await until(async () => (await t.driver.observe(removalState)).count === 1, 'Undo puts the object back');
+  await press(t, CLEAR);
+  await until(() => t.driver.observe(() => !document.querySelector('[data-removal-shapes]')),
+    'Clear selection drops the pending AI object');
   await ordinaryUnchanged(t, spotted, 'AI preview invalidation');
   await assertRetouchUnchanged(t, baseline, 'AI preview invalidation', { selection: [false], logOffset, overlay: false });
   await t.evidence('ai-preview-invalidated');
-  await textButton(t, SECTION, 'Cancel AI object');
-  await until(async () => {
-    const state = await t.driver.observe(sectionState);
-    return state.buttons.some(button => button.text === 'AI object' && !button.on) && state;
-  }, 'AI object is disarmed');
-  assert(!await t.driver.observe(() => !!document.querySelector('.zone-object-box')), 'Cancel AI object removes the object picker');
+  await textButton(t, SECTION, 'AI object');
+  await until(async () => (await t.driver.observe(sectionState))
+    .buttons.some(button => button.text === 'AI object' && !button.on), 'AI object is put away');
+  assert(!await t.driver.observe(() => !!document.querySelector('.zone-object-box')), 'putting AI object away removes the object picker');
   assert(!(await t.fixtureFiles()).includes(`${STALE_PHOTO}.dtdata`), 'the stale photo gains no pixel-mask sidecar');
 
   // Apply a fresh real brush preview. The derivative must reuse the exact
   // retained mask, preserve the source bytes/history, open for editing, and
   // report success through the visible activity summary.
-  await click(t, '.heal-selection-list input[type="checkbox"]');
-  await until(async () => {
-    const state = await t.driver.observe(retouchState);
-    return state.selection.length === 1 && state.selection[0] && state;
-  }, 'the preserved Heal spot is selected for Apply');
+  await textButton(t, SECTION, 'Brush');
+  await armed(t, 'Brush');
+  await paintRemoval(t, REMOVE_FROM, REMOVE_TO, 1);
   const applyPreviewLog = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Remove selected spots');
+  await press(t, REMOVE);
   await waitPreview(t, 'apply-brush-preview');
   const previewRequest = await until(async () => requestAfter(await t.engineLog(), applyPreviewLog,
     request => request.cmd === 'lama_remove'), 'the Apply preview request', INFERENCE_TIMEOUT);
@@ -537,15 +577,19 @@ export async function generativeRemove(t) {
   assert.notEqual(derivative, t.fixture.file, 'the JPEG derivative has a distinct -removed name');
   const sourceHash = await fixtureHash(t, t.fixture.file);
   const sourceSidecar = await sidecar(t);
-  const sourceState = await t.driver.observe(retouchState);
+  const sourceState = { ...await t.driver.observe(retouchState), pins: baseline.state.pins }; // no pins show under the removal brush
   assert(sourceSidecar && sourceState.history.length > 0,
     'Apply starts with a saved source sidecar and nonempty history');
 
   const applyLog = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Apply removal');
+  assert.deepEqual(await t.driver.observe(selector => {
+    const section = document.querySelector(selector);
+    return section.querySelector('.heal-copy')?.innerText.trim().split(/\n+/);
+  }, SECTION), [`Creates ${derivative}.`, 'Your original is unchanged.'], 'the panel names the file it will create');
+  await textButton(t, SECTION, 'Save enhanced copy');
   await until(async () => {
     const state = await t.driver.observe(sectionState);
-    return state?.busy && state.status.includes('Applying removal…') && state;
+    return state?.busy && state.buttons.some(button => button.text === 'Saving…' && button.disabled) && state;
   }, 'Apply paints its busy status before waiting for the engine', 10000);
   const applyRequest = await until(async () => requestAfter(await t.engineLog(), applyLog,
     request => request.cmd === 'lama_apply'), 'the real lama_apply request', 60000);
@@ -584,6 +628,8 @@ export async function generativeRemove(t) {
     'the generated derivative opens automatically', 60000);
   const derivativePhoto = await settledPhoto(t);
   await openTool(t, 'heal');
+  assert((await t.driver.observe(sectionState)).status.includes(`Saved in ${derivative}`),
+    'the panel says which file the removal was saved in');
   const derivativeState = await t.driver.observe(retouchState);
   assert.deepEqual(derivativeState.spots, sourceState.spots,
     'the derivative keeps the source Heal spot list');
@@ -654,18 +700,14 @@ export async function generativeRemoveVirtualCopy(t) {
   const state = await t.driver.observe(retouchState);
   assert(state.history.length > 0, 'baseline History is nonempty, so preservation cannot pass vacuously');
   assert.deepEqual(state.selection, [true], 'the new normal Heal spot is selected');
-  const removeEnabled = await t.driver.observe(() => [...document.querySelectorAll('.heal-generative button')]
-    .find(button => button.textContent.trim() === 'Remove selected spots')?.disabled === false);
-  assert(removeEnabled, 'Remove selected spots is enabled by the normal spot selection');
+  await textButton(t, SECTION, 'Brush');
+  await armed(t, 'Brush');
+  await paintRemoval(t, REMOVE_FROM, REMOVE_TO, 1);
 
   // Virtual copies share a path but not an imgid. A completed preview from the
   // source must not paint on the copy or reappear when the source returns.
-  await until(async () => {
-    const state = await t.driver.observe(retouchState);
-    return state.selection.length === 1 && state.selection[0] && state;
-  }, 'the source spot is selected for the virtual-copy preview');
   const sourcePreviewLog = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Remove selected spots');
+  await press(t, REMOVE);
   await waitPreview(t, 'virtual-copy-source-preview');
   const sourceIdentity = await t.driver.observe(activeIdentity);
   assert(sourceIdentity && Number.isInteger(sourceIdentity.imgid), 'the source has an imgid identity');
@@ -719,19 +761,16 @@ export async function generativeRemoveVirtualCopy(t) {
 
   const aiLog = (await t.engineLog()).length;
   await textButton(t, SECTION, 'AI object');
-  await until(async () => {
-    const state = await t.driver.observe(sectionState);
-    return state.buttons.some(button => button.text === 'Cancel AI object' && button.on) && state;
-  }, 'AI object is armed on the edited copy');
+  await armed(t, 'AI object');
   const aiObjectAt = await photoOverlay(t, OBJECT_AT, '.zone-object-box');
   await t.driver.point(aiObjectAt.x, aiObjectAt.y);
   await until(async () => {
-    const state = await t.driver.observe(objectSelectionState);
-    return state.count === 1 && state.label === 'Remove selected object (1)' && !state.disabled ? state : false;
+    const state = await t.driver.observe(removalState);
+    return state.count === 1 && state.canRemove ? state : false;
   }, 'the copy has one pending AI object', INFERENCE_TIMEOUT);
   assert(!requestAfter(await t.engineLog(), aiLog, request => request.cmd === 'lama_remove'),
     'the copy detection waits for the explicit Remove action');
-  await textButton(t, SECTION, 'Remove selected object (1)');
+  await press(t, REMOVE);
   const copyLama = await until(async () => requestAfter(await t.engineLog(), aiLog,
     request => request.cmd === 'lama_remove'), 'the copy AI removal reaches LaMa', INFERENCE_TIMEOUT);
   assert(Number.isInteger(copyLama.job), 'the copy AI removal has a job identity');

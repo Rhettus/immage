@@ -146,7 +146,7 @@ enum FileChange {
     // deleted, or moved away
     Gone,
     // moved or copied in, as the mirror row of its source
-    Added(PhotoRow),
+    Added(Box<PhotoRow>),
 }
 
 #[derive(Clone, Debug)]
@@ -270,7 +270,7 @@ impl Overrides {
 
     pub(crate) fn note_added(&mut self, path: &str, row: PhotoRow, now: Instant) {
         self.versions.remove(path);
-        self.files.insert(path.to_owned(), FileEntry { change: FileChange::Added(row), made: now });
+        self.files.insert(path.to_owned(), FileEntry { change: FileChange::Added(Box::new(row)), made: now });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -283,7 +283,7 @@ impl Overrides {
     pub(crate) fn effective(&self, path: &str, base: Option<PhotoRow>) -> Option<PhotoRow> {
         let mut photo = match self.files.get(path) {
             Some(FileEntry { change: FileChange::Gone, .. }) => return None,
-            Some(FileEntry { change: FileChange::Added(row), .. }) => row.clone(),
+            Some(FileEntry { change: FileChange::Added(row), .. }) => PhotoRow::clone(row),
             None => base?,
         };
         if let Some(changes) = self.versions.get(path) {
@@ -383,6 +383,7 @@ pub(crate) mod tests {
             aperture: 0.0,
             iso: 0.0,
             focal: 0.0,
+            focal35: 0.0,
             bias: 0.0,
             mtime: None,
             size: None,

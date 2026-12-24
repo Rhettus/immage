@@ -11,11 +11,16 @@ import { presetLabel } from "./presetName";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 
-export function PresetMenu({ name, load, importPreset, onPick }: {
+export type LoadedPreset = { value: number; label: string; active: boolean };
+
+export function PresetMenu({ name, load, importPreset, onPick, loaded = [], onLoaded }: {
   name: string;
   load: (change?: ModulePresetChange) => Promise<DtPreset[]>;
   importPreset: (xml: string) => Promise<DtPreset[]>;
   onPick: (rawName: string) => void;
+  // presets kept outside the module's own (Profile > Load AgX Preset)
+  loaded?: LoadedPreset[];
+  onLoaded?: (value: number) => void;
 }) {
   const [list, setList] = useState<DtPreset[] | null>(null);
   const [dialog, setDialog] = useState<ModulePresetChange | null>(null);
@@ -113,8 +118,15 @@ export function PresetMenu({ name, load, importPreset, onPick }: {
           {builtin.map(item)}
           {builtin.length > 0 && own.length > 0 && <div className="menu-sep" />}
           {own.map(item)}
-          {list && <>
+          {list && loaded.length > 0 && <>
             {list.length > 0 && <div className="menu-sep" />}
+            {loaded.map((p) => <button key={p.value} type="button" role="menuitemradio" aria-checked={p.active} data-loaded-preset={p.label}
+              disabled={busy} onClick={(e) => { e.stopPropagation(); close(); onLoaded?.(p.value); }}>
+              <span className="check">{p.active ? "✓" : ""}</span><span className="name">{p.label}</span>
+            </button>)}
+          </>}
+          {list && <>
+            {list.length + loaded.length > 0 && <div className="menu-sep" />}
             <input ref={fileInput} type="file" accept=".dtpreset" hidden onChange={readFile}
                    onClick={(e) => e.stopPropagation()} />
             <button type="button" role="menuitem" disabled={busy}

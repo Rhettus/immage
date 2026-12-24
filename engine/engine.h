@@ -56,6 +56,7 @@
 #include "develop/masks.h"
 #include "develop/pixelpipe_cache.h"
 #include "hdrmerge.h"
+#include "lama_baseline.h"
 #include "dng.h"
 #ifdef HAVE_PANO
 #include "pano.h"
@@ -453,6 +454,9 @@ gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, c
 void files_set_lut_folder(const char *folder);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
+gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
+gboolean files_rasterfile_import(const int priority, const char *path, JsonBuilder *b, char **err);
+gboolean files_rasterfile_clear(const int priority, JsonBuilder *b, char **err);
 
 // --- generative removal Apply (notes/lama-apply-editable-design.md rev 4) ---
 // the fixed-length hidden names beside a target: `.immage-remove-<hash>.reserve`
@@ -489,6 +493,24 @@ int files_remove_sweep(const char *dir);
 // `temp` is gone; on failure `temp` is left for the caller to remove and no
 // incomplete `target` is left behind. FALSE with a message in `err`
 gboolean files_publish_no_replace(const char *temp, const char *target, char **err);
+// what a file was when an update to it began: files_publish_replace() replaces
+// it only while all three still match. `inode` is the file index on Windows,
+// `mtime_ns` counts from the Unix epoch on every system
+typedef struct files_stamp_t
+{
+  gint64 size;
+  gint64 mtime_ns;
+  guint64 inode;
+} files_stamp_t;
+// FALSE with a message in `err` unless `path` is a regular file, a link not
+// followed
+gboolean files_stamp(const char *path, files_stamp_t *stamp, char **err);
+// publish `temp` over `target` by one atomic rename, after flushing `temp` and
+// only while `target` still matches `stamp`; the folder is flushed after. no
+// copy fallback: a copy can stop halfway. Windows retries a sharing violation
+// briefly. on FALSE, with a message in `err`, both files are left as they were
+gboolean files_publish_replace(const char *temp, const char *target, const files_stamp_t *stamp,
+                               char **err);
 gboolean masks_working_checker(_working_t *w, dt_iop_module_t *module, gboolean output, char **err);
 gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err);
 
@@ -502,6 +524,10 @@ gboolean cmap_read(dt_iop_module_t *mod, const char *name, const gboolean from_d
                    char **err);
 gboolean cmap_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
 gboolean cmap_acquire(JsonObject *req, JsonBuilder *b, char **err);
+
+// liquify.c: liquify paths and warps in shown-image [0..1] coordinates
+gboolean liquify_get(const int priority, JsonBuilder *b, char **err);
+gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);
@@ -545,10 +571,22 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+// `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
+// library_no_sidecars is on (the MCP server's save_edits)
+gboolean session_save_ex(char **err, const gboolean force_sidecar);
 extern GHashTable *session_paste_batches;
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err);
-gboolean session_history_discard(const dt_imgid_t imgid, JsonBuilder *b, char **err);
+gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err);
+gboolean session_snapshot(JsonObject *req, JsonBuilder *b, char **err);
+void session_snapshots_forget(const dt_imgid_t imgid);
+void session_snapshots_clear(void);
+gboolean session_snapshot_data(const char *path);
 void session_save_pending(void);
+gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabled,
+                                const gboolean has_mode, const gint64 mode,
+                                const gboolean has_colorscheme, const gint64 colorscheme,
+                                const gboolean has_threshold, const double threshold,
+                                JsonBuilder *b, char **err);
 
 // masks.c
 const char *masks_mask_name(const char *full);
@@ -641,6 +679,12 @@ extern gchar *library_sidecar_error;
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
+// the same; `force` writes although library_no_sidecars is on, for this call only
+gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean force);
+// --no-sidecars: nothing beside a photo is written (the command line's `process`).
+// set before the first request, then only read
+extern gboolean library_no_sidecars;
+gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err);
 dt_imgid_t library_import(const char *path);
 // --- generative removal Apply (design rev 4), library side ---
 // TRUE when a library row with the same film folder and filename as `path`
@@ -673,7 +717,11 @@ gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
-gboolean library_write_reset_sidecar(const dt_imgid_t imgid);
+gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
+void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
+void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
+                           GBytes *dropped);
+void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid);
 extern const char *library_meta_keys[7][2];
 void library_register_lens_override(void);
 char *library_lens_override(dt_imgid_t imgid);
@@ -727,9 +775,27 @@ int ort_lama_run(ort_lama_context_t *context, const float *image,
                  const float *mask, float *output);
 void ort_lama_unload(ort_lama_context_t *context);
 
+// inference and composite under `native_mask` (the baseline's own size, the
+// feathered alpha on the native grid), as lama_remove_fill() does once it has
+// reprojected a shown-image mask
+gboolean lama_remove_fill_native(lama_baseline_t *b, const dt_imgid_t snap, const uint8_t *native_mask,
+                                 const int max_edge, const gboolean identity_check,
+                                 lama_baseline_progress_fn progress_fn, void *progress_data, double *infer_ms,
+                                 int *tiles, char **err);
 // lama_remove.c: generative removal preview and editable-derivative Apply,
 // both confined to the tagged export owner.
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean lama_remove_fill(JsonObject *req, lama_baseline_t *b, const dt_imgid_t snap, const int max_edge,
+                          const gboolean identity_check, lama_baseline_progress_fn progress_fn,
+                          void *progress_data, uint8_t **native_mask, double *infer_ms, int *tiles,
+                          char **err);
+
+// enhance.c: the shared DNG of AI denoise and generative removal, on the
+// export thread
+gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
+// a shared DNG's recipe for the page; reads files only, for a thumbnail thread
+gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err);
 // Headless known-pixel identity-inference probe; not a production edit path.
 gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
@@ -775,6 +841,18 @@ void ai_sweep(const dt_imgid_t imgid);
 void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
                      void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
+// the denoise model's claim for an enhance_apply `job` (ai.c, _dn_busy):
+// taken on the main loop only, dropped by the export thread. FALSE while a
+// denoise holds it
+gboolean ai_denoise_claim(const gint64 job);
+// whether `job` holds the claim: the model is run for no other
+gboolean ai_denoise_held(const gint64 job);
+void ai_denoise_release(const gint64 job);
+// after the export thread has stopped: drop a claim whose job never ran
+void ai_denoise_release_jobs(void);
+// the Bayer raw `meta` denoised at `strength`, by the holder of the claim.
+// g_free() it; NULL with a message in `err`
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err);
@@ -782,6 +860,27 @@ extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
 gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+
+// facemask.c: face masks' detection and parsing, run by ai.c on its thread
+#define FACEMASK_SIZE 512
+#define FACEMASK_CLASSES 19
+// a face on the AI guide, in its pixels: the box, and YuNet's five points as
+// x, y pairs (the image-left eye, the image-right eye, the nose tip, the
+// image-left and image-right mouth corners)
+typedef struct facemask_face_t
+{
+  float x, y, w, h, score;
+  float lm[10];
+} facemask_face_t;
+int facemask_detect(dt_ai_context_t *ctx, const uint8_t *rgb, const int W, const int H, facemask_face_t *out,
+                    const int max, char **err);
+void facemask_crop(const facemask_face_t *f, float c[2], float x[2], float y[2]);
+uint8_t *facemask_parse(dt_ai_context_t *ctx, const uint8_t *rgb, const int W, const int H,
+                        const facemask_face_t *f, char **err);
+uint32_t facemask_classes(const char *part);
+void facemask_paint(float *p, const int w, const int h, const uint8_t *probs, const facemask_face_t *f,
+                    const uint32_t classes);
+int facemask_pick(const facemask_face_t *faces, const int n, const float px, const float py);
 #endif
 
 // device.c

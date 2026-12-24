@@ -50,6 +50,10 @@ export const formatNumber = (value: number, options?: Intl.NumberFormatOptions) 
   if (!f) numberFormats.set(key, f = new Intl.NumberFormat(language, options));
   return f.format(value);
 };
+let relativeDays: Intl.RelativeTimeFormat | null = null;
+// "today", "yesterday"
+export const formatRelativeDay = (days: number) =>
+  (relativeDays ??= new Intl.RelativeTimeFormat(language, { numeric: "auto" })).format(days, "day");
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 export const formatDate = (value: Date | number, options?: Intl.DateTimeFormatOptions) => {
   const key = options ? JSON.stringify(options) : "";

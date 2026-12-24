@@ -2259,6 +2259,7 @@ mod tests {
         assert!(recovered.failed.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn exclusive_publish_preserves_existing_files_and_cleans_up_failed_copies() {
         let d = test_dir("exclusive-publish");

@@ -225,7 +225,7 @@ function Pane({ entry, tag, decision, active, onActivate, zoom, anchor, offsets,
 
 function paneTag(view: CompareView<ImageEntry>, entry: ImageEntry, decision: CullDecision | undefined, idx: number): string {
   if (view.kind === "set") {
-    if (idx === 0) return decision?.best ? t("cull.lightbox.bestOfSet") : t("cull.lightbox.keep");
+    if (idx === 0 && decision?.status !== "reject") return decision?.best ? t("cull.lightbox.bestOfSet") : t("cull.lightbox.keep");
     if (decision?.status === "reject") {
       const rejAt = view.rejects.findIndex((r) => r.imgid === entry.imgid);
       if (rejAt >= 0) return t("cull.lightbox.suggestedReject", { at: formatNumber(rejAt + 1), total: formatNumber(view.total) });

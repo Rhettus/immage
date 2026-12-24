@@ -25,6 +25,10 @@
 #include "common/color_harmony.h"
 #include "common/color_ryb.h"
 #include "common/colorspaces_inline_conversions.h"
+// not static in its header (checker.c)
+#define pair_min masks_pair_min
+#include "common/illuminants.h"
+#undef pair_min
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
 static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
@@ -3380,6 +3384,11 @@ static gboolean _mask_instance_extra(dt_iop_module_t *mod, JsonArray *want)
 {
   // No local field list means there is no Simple representation for this op.
   if(!want) return TRUE;
+  // an instance read from the history has the module's plain defaults, not
+  // those for this image and instance that masks_named_instance() gave it, so
+  // settings nobody made would read as edits (exposure's compensation, denoise's
+  // noise profile). only default_params is written
+  if(mod->reload_defaults) mod->reload_defaults(mod);
   if(!mod->params_size || !memcmp(mod->params, mod->default_params, mod->params_size)) return FALSE;
   const dt_introspection_t *intro = mod->so->have_introspection ? mod->get_introspection() : NULL;
   if(!intro || !intro->field) return TRUE;
@@ -3398,6 +3407,20 @@ static gboolean _mask_instance_extra(dt_iop_module_t *mod, JsonArray *want)
     if(at < 0 || (size_t)at >= mod->params_size) continue;
     const size_t end = MIN(mod->params_size, (size_t)at + f->header.size);
     for(size_t j = (size_t)at; j < end; j++) covered[j] = TRUE;
+  }
+  // with a custom illuminant the temperature follows x and y
+  // (wb_illuminant_custom_changed()) and nothing renders from it
+  if(!g_strcmp0(mod->op, "channelmixerrgb"))
+  {
+    dt_introspection_field_t *f = NULL;
+    char *err = NULL;
+    const int *illuminant = session_field_in(mod, mod->params, "illuminant", &f, &err);
+    g_free(err);
+    err = NULL;
+    const uint8_t *temperature = session_field_in(mod, mod->params, "temperature", &f, &err);
+    g_free(err);
+    if(illuminant && temperature && *illuminant == DT_ILLUMINANT_CUSTOM)
+      for(size_t j = 0; j < sizeof(float); j++) covered[temperature - (const uint8_t *)mod->params + j] = TRUE;
   }
   gboolean extra = FALSE;
   const uint8_t *params = mod->params, *defaults = mod->default_params;
@@ -4870,7 +4893,8 @@ gboolean masks_profilegamma_auto(dt_iop_module_t *target, const char *field, con
   const float safety = 1.f + (float)security / 100.f;
   const float black = max3f(pick[DT_PICK_MIN]);
   const float white = max3f(pick[DT_PICK_MAX]);
-  double shadows = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  const float black_ev = Log2Thres(black / ((float)gray / 100.f), noise) * safety;
+  double shadows = black_ev;
   if(!pick_black && !session_read_field(target, "shadows_range", FALSE, &shadows, err)) return FALSE;
   const float dynamic_range = Log2Thres(white / ((float)gray / 100.f), noise) * safety - (float)shadows;
   if(!isfinite(shadows) || (pick_black && !isfinite(black))

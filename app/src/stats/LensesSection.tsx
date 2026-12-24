@@ -68,7 +68,7 @@ export function LensesSection() {
     <section className="st-sec" id="lenses">
       <SectionHead eyebrow={t("stats.lenses.eyebrow")} title={t("stats.lenses.title")} em={t("stats.lenses.titleEm")}
         aside={<>
-          <KnownFact known={lenses?.known} of={overview?.photos} label={t("stats.lenses.known")} />
+          <KnownFact known={lenses?.known} of={overview?.photos} ownPicked={selLenses.size > 0} label={t("stats.lenses.known")} />
           <Seg<Group> value={group} label={t("stats.lenses.group")} disabled={loading} onChange={setGroup}
                options={[{ id: "exact", label: t("stats.lenses.exact") }, { id: "grouped", label: t("stats.lenses.grouped") }]} />
         </>}

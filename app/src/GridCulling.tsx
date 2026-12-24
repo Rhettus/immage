@@ -35,8 +35,10 @@ const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
 const reviewShortcut = IS_MAC ? "Meta+Enter" : "Control+Enter";
 
-export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
-  images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
+export function GridCulling({ images: gridImages, allImages, covers, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
+  images: ImageEntry[]; allImages: ImageEntry[];
+  // the grid's collapsed stacks: cover -> the files behind it
+  covers: ReadonlyMap<number, ImageEntry[]>; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
   // bumped when a paste, reset, undo or redo saves the photo
@@ -125,7 +127,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const backing = d ? d.backing.flatMap((p) => {
       const member = entriesByKey.get(decisionKey(p.path, p.version));
       return member ? [member] : [];
-    }) : stacks.get(entry.imgid) ?? [];
+    }) : covers.get(entry.imgid) ?? stacks.get(entry.imgid) ?? [];
     return [entry, ...backing];
   };
   const hasPairs = useMemo(() => {
@@ -381,13 +383,13 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     aria-label={t("cull.lightbox.checkedBack")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.checkedBackHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={checkBlur}>
-    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
     {t("cull.lightbox.checkedBack")}
   </button> : reviewing && reviewGroup !== null && <button type="button" className="culling-set-button"
     aria-label={t("cull.lightbox.reviewedNext")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.reviewedHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={() => void reviewedNext()}>
-    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
     {t("cull.review.reviewed")} <ArrowRight className="culling-set-arrow" size={15} aria-hidden="true" />
   </button>;
   const decideCull = (d: CullDecision, status: "keep" | "reject") =>
@@ -982,8 +984,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           </div>}
           {!video && !remotePhoto && zoomBar}
           <div className="culling-bar-end">
-            {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
+            {/* what comes and goes stands before the buttons, which keep their place at the end */}
             <span className="culling-status" role="status">{lbNote || (busy ? t("library.culling.loading") : "")}</span>
+            {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
             {nextSet}
           </div>
         </div></>}

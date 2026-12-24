@@ -8,8 +8,8 @@
 // calls and the screens are CullOptions.tsx, CullCard.tsx, CullInspector.tsx
 // and cullStore.ts.
 import type {
-  CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, DuplicateRatio, Label,
-  SimilarityMode, SubjectFocus,
+  CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, CullUnfinished,
+  DuplicateRatio, Label, SimilarityMode, SubjectFocus,
 } from "./bindings";
 import type { ImageEntry } from "./library";
 
@@ -265,15 +265,9 @@ export function chipsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes
     && ((c !== "duplicateOf" && c !== "duplicates") || s.groupLookAlikes !== false));
 }
 
-// the rows the review card's Show list draws: the plan's rows without the look-alike sets row, and, while
-// reviewing by set, "Sets to review" after All (it filters the sets, not the photos)
-export type ShowRow = CullChip | "todo";
-export function showRowsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes"> & { rejectClosedEyes?: boolean }, review: boolean): ShowRow[] {
-  const rows: ShowRow[] = chipsFor(s).filter((c) => c !== "duplicates");
-  return review ? ["all", "todo", ...rows.slice(1)] : rows;
-}
-// the row that is on: Sets to review while only unreviewed sets are shown, else the chip
-export const rowOn = (chip: CullChip, show: ReviewShow, review: boolean): ShowRow => review && show === "todo" && chip === "all" ? "todo" : chip;
+// the rows the review bar's Show list draws: the plan's rows without the look-alike sets row
+export const showRowsFor = (s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes"> & { rejectClosedEyes?: boolean }): CullChip[] =>
+  chipsFor(s).filter((c) => c !== "duplicates");
 
 // the row an arrow key, Home or End moves to: the next one with photos in it
 // (All is always usable), staying at the end of the list
@@ -478,6 +472,62 @@ export function restorable(sessions: CullSession[], folder: string): CullSession
   return sessions.find((s) => s.scopeKey === key) ?? sessions.find((s) => !s.scopeKey && s.scopeLabel === name) ?? null;
 }
 
+// ---------------------------------------------------------------------------
+// The culls not applied yet (the card's "Unfinished culls" and the folder tree's rings)
+
+export const UNFINISHED_SHOWN = 4;
+// a folder as a `folder:` key names it: without trailing separators
+export const folderKeyPath = (p: string): string => p.replace(/[\\/]+$/, "");
+
+// how far a cull got, counting sets only (the Blurry photos check is not on disk, so it must not make a finished
+// cull look unfinished); `share` is the bar's and the ring's, null for no bar
+export type UnfinishedState = "ready" | "new" | "sets" | "progress";
+export function unfinishedState(c: Pick<CullUnfinished, "setCount" | "reviewedCount" | "editCount">): { state: UnfinishedState; share: number | null } {
+  if (c.setCount > 0 && c.reviewedCount >= c.setCount) return { state: "ready", share: 1 };
+  if (c.reviewedCount === 0 && c.editCount === 0) return { state: "new", share: null };
+  if (c.setCount === 0) return { state: "progress", share: null };
+  return { state: "sets", share: c.reviewedCount / c.setCount };
+}
+
+// the rows as listed: the shown folder's own cull first, so it is never behind "Show all"; the rest newest first, as they come
+export function orderUnfinished<T extends Pick<CullUnfinished, "id" | "key">>(list: readonly T[], folder: string | null): { rows: T[]; current: number | null } {
+  const own = folder === null ? undefined : list.find((c) => c.key === `folder:${folderKeyPath(folder)}`);
+  return own ? { rows: [own, ...list.filter((c) => c !== own)], current: own.id } : { rows: [...list], current: null };
+}
+// folded, only the shown folder's own cull stays: its Resume is not hidden
+export const shownUnfinished = <T extends { id: number }>(rows: readonly T[], all: boolean, open = true, current: number | null = null): readonly T[] =>
+  !open ? rows.filter((r) => r.id === current) : all ? rows : rows.slice(0, UNFINISHED_SHOWN);
+
+// whether a cull's photos can all be shown by opening its folder: a folder's cull always; a selection's when they are
+// all directly in one folder, or below it with Include Subfolders on and the folder in the library
+export function canOpenCull(c: Pick<CullUnfinished, "key" | "folder" | "nested">, includeSub: boolean, roots: readonly string[]): boolean {
+  if (c.folder === null) return false;
+  if (c.key.startsWith("folder:") || !c.nested) return true;
+  const folder = folderKeyPath(c.folder);
+  return includeSub && roots.some((r) => {
+    const root = folderKeyPath(r);
+    return folder === root || (folder.startsWith(root) && /[\\/]/.test(folder.charAt(root.length)));
+  });
+}
+
+// the folder tree's rings: each folder whose own cull is unfinished, its newest one
+export function unfinishedRings<T extends Pick<CullUnfinished, "key">>(list: readonly T[]): Map<string, T> {
+  const rings = new Map<string, T>();
+  for (const c of list) {
+    if (!c.key.startsWith("folder:")) continue;
+    const folder = folderKeyPath(c.key.slice("folder:".length));
+    if (!rings.has(folder)) rings.set(folder, c);
+  }
+  return rings;
+}
+export const ringOf = <T>(rings: ReadonlyMap<string, T>, path: string): T | undefined => rings.get(folderKeyPath(path));
+
+// whole local calendar days from `at` to `now` (both ms)
+export function daysAgo(at: number, now: number): number {
+  const day = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  return Math.round((day(now) - day(at)) / 86_400_000);
+}
+
 // whether a plan's photos are all in `folder`: a label is only a name, so two
 // folders called alike do not swap plans
 // (paths.ts's `within`, written out so node tests can load this file alone)
@@ -557,7 +607,7 @@ export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "
 // the sizes of what is not a photo, in CSS pixels; constant, so no text can move the grid
 export const BAND_HEIGHT = { header: 44, label: 28, join: 36 } as const;
 
-export type HeaderId = "sets" | "set" | "singles" | "blurrySingles" | "eyesSingles";
+export type HeaderId = "sets" | "todo" | "done" | "set" | "singles" | "blurrySingles" | "eyesSingles";
 export type LabelId = "dups" | "blurry" | "eyes" | "highlights" | "others" | "added";
 export type SetTag = "merged" | "split" | "large" | "limits";
 // a set with this many photos or more is a "Large set"
@@ -572,7 +622,9 @@ export type Row =
       // a set's capture times, wall-clock seconds, from the photos that have one (never a guess); null when none does
       span?: Span | null;
       // a set's rejects, folded or open, on the header's own line
-      rejects?: { key: string; open: boolean; ids: number[] } }
+      rejects?: { key: string; open: boolean; ids: number[] };
+      // a folded section's first photos, drawn small on its header
+      peek?: number[] }
   | { kind: "label"; key: string; id: LabelId; h: number }
   // the merge band between two adjacent set headers
   | { kind: "join"; key: string; a: number; b: number; h: number }
@@ -633,15 +685,30 @@ export function setAll(collapsed: ReadonlySet<string>, groups: readonly number[]
   return next;
 }
 
-// what the review adds to an arrangement: which set is open (its frames' rings), which sets show (the card's
-// All / To review / Reviewed), and the sets' own records. `numbers` are the display numbers (setNumbers)
-export type ReviewShow = "all" | "todo" | "done";
+// what the review adds to an arrangement: which set is open (its frames' rings) and the sets' own records. `numbers` are the
+// display numbers (setNumbers). `sections` (arrangeCompact only, until the cull is applied) splits the sets into To review and
+// Reviewed; it says whether the blurry and the closed-eyes photos in no set were checked, which puts them in one or the other
 export type ReviewArg = {
-  open: number | null; show: ReviewShow;
+  open: number | null;
   sets: ReadonlyMap<number, CullSet>;
   numbers?: ReadonlyMap<number, number>;
+  sections?: { blurChecked: boolean; eyesChecked: boolean };
 };
-export const REVIEW_NONE: ReviewArg = { open: null, show: "all", sets: new Map() };
+export const REVIEW_NONE: ReviewArg = { open: null, sets: new Map() };
+// the sections a review starts with folded: the user's work is in To review
+export const SECTIONS_FOLDED: readonly string[] = ["sec:done", "sec:singles"];
+export const SECTIONS: readonly string[] = ["sec:todo", ...SECTIONS_FOLDED];
+// a click on a section's header, by the panels' rule (App.tsx togglePanel): in Focus mode opening one folds the others and
+// Alt leaves them; without it Alt opens one alone
+export function toggleSection(collapsed: ReadonlySet<string>, key: string, focus: boolean, alt: boolean): Set<string> {
+  const isOpen = !collapsed.has(key);
+  if (!(focus ? !alt && !isOpen : alt)) return toggleCollapsed(collapsed, key);
+  const others = SECTIONS.filter((s) => s !== key), alone = isOpen && others.every((s) => collapsed.has(s));
+  const next = new Set([...collapsed, ...others]);
+  if (alone) next.add(key); else next.delete(key);
+  return next;
+}
+export const sectionOf = (reviewed: boolean) => (reviewed ? "sec:done" : "sec:todo");
 
 // a frame's place in time: when it was taken, else when the file was written; ties by path then version
 // (the backend's order, cull_review.rs `frame_key`)
@@ -662,9 +729,7 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   const zero: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
   const out: Row[] = [];
   const plain = { reviewed: false, edited: 0, tags: [] as SetTag[], limits: null };
-  const show = review?.show ?? "all";
-  // a set whose reviewed flag the filter does not want is left out, with its photos
-  const wanted = s.sets.filter((x) => show === "all" || (review?.sets.get(x.group)?.reviewed ?? false) === (show === "done"));
+  const wanted = s.sets;
   const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
   if (wanted.length) {
     const all = wanted.map((x) => sectionSummary(x, decisions));
@@ -683,7 +748,7 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
       if (limits) tags.push("limits");
       const span = time ? spanOf([...x.best, ...x.kept, ...x.dups, ...x.blurry, ...x.eyes].map(time)) : null;
       // a previous set of the list gets a merge band, only when the whole list shows (a filter hides neighbors)
-      if (review && n > 0 && chip === "all" && show === "all") {
+      if (review && n > 0 && chip === "all") {
         const a = wanted[n - 1].group;
         out.push({ kind: "join", key: `join:${a}:${x.group}`, a, b: x.group, h: BAND_HEIGHT.join });
       }
@@ -768,16 +833,9 @@ export function arrangeCompact<T extends Item>(items: readonly T[], decisions: M
     collapsed: ReadonlySet<string>, time?: (i: T) => number | null, review?: ReviewArg,
     sort: "quality" | "time" = "quality"): Row[] {
   const sections = setsOf(items, decisions, chip);
-  const show = review?.show ?? "all";
-  const wanted = sections.sets.filter((s) => show === "all" || (review?.sets.get(s.group)?.reviewed ?? false) === (show === "done"));
   const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
   const rows: Row[] = [];
-  if (wanted.length) {
-    const zero: SectionCounts = { photos: wanted.reduce((n, s) => n + sectionSummary(s, decisions).photos, 0), best: 0, kept: 0,
-      rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
-    rows.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, counts: zero, sets: wanted.length,
-      collapsed: false, collapsible: false, noKeeper: false, reviewed: false, edited: 0, tags: [], limits: null });
-    const cards = wanted.map((s): { header: SetHeader; image: number; ids: number[] } | null => {
+  const cardsOf = (wanted: SetBuckets<T>[]) => wanted.map((s): { header: SetHeader; image: number; ids: number[] } | null => {
       const summary = sectionSummary(s, decisions), groupKey = `set:${s.group}`;
       const rejects = [...s.dups, ...s.blurry, ...s.eyes];
       const frames = [...s.best, ...s.kept, ...rejects];
@@ -809,10 +867,81 @@ export function arrangeCompact<T extends Item>(items: readonly T[], decisions: M
         : [...s.best, ...s.kept.slice().sort(byQuality), ...visibleRejects.sort(byQuality)];
       return { header, image: best.imgid, ids: visible.map((i) => i.imgid) };
     }).filter((x): x is NonNullable<typeof x> => !!x);
-    rows.push({ kind: "cards", key: "compact:sets", cards });
+  const none: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
+  const plain = { noKeeper: false, edited: 0, tags: [] as SetTag[], limits: null };
+  if (!review?.sections) {
+    if (sections.sets.length) {
+      rows.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, sets: sections.sets.length,
+        counts: { ...none, photos: sections.sets.reduce((n, s) => n + sectionSummary(s, decisions).photos, 0) },
+        collapsed: false, collapsible: false, reviewed: false, ...plain });
+      rows.push({ kind: "cards", key: "compact:sets", cards: cardsOf(sections.sets) });
+    }
+    rows.push(...arrangeSingles(sections, decisions, collapsed, OPENS_REJECTS.includes(chip)));
+    return rows;
   }
-  rows.push(...arrangeSingles(sections, decisions, collapsed, OPENS_REJECTS.includes(chip)));
+
+  // To review, Reviewed, No look-alikes. A Show chip asks for photos wherever they are, so it opens every section
+  const { blurChecked, eyesChecked } = review.sections, whole = chip === "all";
+  const isDone = (s: SetBuckets<T>) => review.sets.get(s.group)?.reviewed ?? false;
+  const allReviewed = [...review.sets.values()].every((s) => s.reviewed);
+  const idsOf = (list: T[]) => list.map((i) => i.imgid);
+  for (const done of [false, true]) {
+    const key = sectionOf(done), sets = sections.sets.filter((s) => isDone(s) === done);
+    const loose = ([["blurrySingles", sections.blurrySingles, blurChecked], ["eyesSingles", sections.eyesSingles, eyesChecked]] as const)
+      .filter(([, list, checked]) => list.length > 0 && checked === done);
+    const size = sets.length + loose.length;
+    // an empty section still says where the sets go, or that the review is over; not when a filter emptied it
+    if (!size && (!whole || !sections.sets.length || (!done && !allReviewed))) continue;
+    const cards = cardsOf(sets), folded = whole && size > 0 && collapsed.has(key);
+    const count = (id: "blurrySingles" | "eyesSingles") => loose.find(([x]) => x === id)?.[1].length ?? 0;
+    rows.push({ kind: "header", key, id: done ? "done" : "todo", level: 1, h: BAND_HEIGHT.header, sets: sets.length,
+      counts: { ...none, blurry: count("blurrySingles"), eyes: count("eyesSingles") }, collapsed: folded, collapsible: whole && size > 0, reviewed: done, ...plain,
+      ...(folded ? { peek: [...cards.map((c) => c.image), ...loose.flatMap(([, list]) => idsOf(list))].slice(0, PEEKS) } : {}) });
+    if (folded) continue;
+    if (cards.length) rows.push({ kind: "cards", key: `compact:${done ? "done" : "todo"}`, cards });
+    for (const [id, list] of loose) {
+      const looseKey = `${key}:${id}`, shut = whole && collapsed.has(looseKey);
+      rows.push({ kind: "header", key: looseKey, id, level: 2, h: BAND_HEIGHT.header, collapsed: shut, collapsible: whole, reviewed: done, ...plain,
+        counts: { ...none, photos: list.length, rejected: list.length, [id === "blurrySingles" ? "blurry" : "eyes"]: list.length } });
+      if (!shut) rows.push({ kind: "photos", key: `${looseKey}:photos`, ids: idsOf(list), dim: true });
+    }
+  }
+  const [head, ...singles] = arrangeSingles({ ...sections, blurrySingles: [], eyesSingles: [], added: [] }, decisions, collapsed, false);
+  if (head?.kind === "header") {
+    const folded = whole && collapsed.has(head.key);
+    rows.push({ ...head, collapsible: whole, collapsed: folded, ...(folded ? { peek: idsOf(sections.singles.slice(0, PEEKS)) } : {}) });
+    if (!folded) rows.push(...singles);
+  }
+  rows.push(...arrangeSingles({ ...sections, singles: [], blurrySingles: [], eyesSingles: [] }, decisions, collapsed, false));
   return rows;
+}
+const PEEKS = 4;
+
+// the section headers that stay in view: the rows of the three sections, when the arrangement has them
+export const dockedRows = (rows: readonly Row[]): number[] =>
+  rows.some((r) => r.kind === "header" && (r.id === "todo" || r.id === "done"))
+    ? rows.flatMap((r, n) => (r.kind === "header" && (r.id === "todo" || r.id === "done" || r.id === "singles") ? [n] : [])) : [];
+// what the bar and the messages under the grid must leave free, as the CSS variables they are placed by: the bar has a strip of
+// its own below the grid, and the messages lie above it and above the headings docked at the bottom
+export const underGrid = (rows: readonly Row[], bar: boolean) => ({
+  "--cg-bar-space": bar ? "72px" : "0px", "--cg-docks": `${Math.max(0, dockedRows(rows).length - 1) * BAND_HEIGHT.header}px` });
+// how much of the grid's top and bottom those headers cover for a row: one at the top (the row's own section's, or an earlier
+// one), and every later section's at the bottom
+export function dockInsets(rows: readonly Row[], row: number): { top: number; bottom: number } {
+  const docks = dockedRows(rows);
+  return { top: docks.some((n) => n < row) ? BAND_HEIGHT.header : 0, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
+}
+
+// the scroll after the user folded or opened the section whose header is row `n`, both in content pixels: a header docked at an
+// edge, away from its own place, is put at the top of the grid, so an opened section shows its photos and a folded one does not
+// leave the grid inside a later section. Folded headers right above it stay in view with it. null: the header is already in the upper half of the grid, or folded below it
+export function sectionScroll(g: Pick<GroupedGeometry, "rows" | "rowTops">, n: number, scrollTop: number, view: number): number | null {
+  const r = g.rows[n], docks = dockedRows(g.rows);
+  let lead = n;
+  while (lead > 0 && docks.includes(lead - 1)) lead--;
+  const top = g.rowTops[lead];
+  if (top < scrollTop) return top;
+  return r.kind === "header" && !r.collapsed && top > scrollTop + view / 2 ? top : null;
 }
 
 export function compactRows(blocks: readonly Row[], cols: number): Row[] {
@@ -1140,8 +1269,6 @@ export function applyBreakdown(ds: Iterable<CullDecision>): ApplyBreakdown {
   }
   return n;
 }
-export const reviewChips = (p: { done: number; total: number }): { id: ReviewShow; n: number }[] =>
-  [{ id: "all", n: p.total }, { id: "todo", n: p.total - p.done }, { id: "done", n: p.done }];
 
 // the photos the user decided differently from Auto Cull's proposal (the "You" tag, rule R12)
 export const isEdited = (d: CullDecision): boolean => d.edited === true;

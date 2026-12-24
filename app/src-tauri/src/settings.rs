@@ -19,6 +19,10 @@ const NATIVE: &str = "native.";
 pub const RESOURCES: &str = "native.darktable-resources";
 pub const GPU_EDITS: &str = "native.gpu-edits";
 pub const RENDERER: &str = "native.webview-renderer";
+// Preferences > General > AI assistant: "on" lets an assistant edit the open
+// photo through assistant_window.rs; only assistant_window_set writes it, and
+// setup reads it from memory
+pub const ASSISTANT_WINDOW: &str = "native.assistant-window";
 // Preferences > Modules > 3D LUT folder, written by the page; the engine takes
 // it as darktable's plugins/darkroom/lut3d/def_path
 pub const LUT_FOLDER: &str = "immage.lutFolder";
@@ -102,6 +106,23 @@ impl Settings {
             }
         };
         Settings { runtime: runtime.to_path_buf(), map: Mutex::new(map) }
+    }
+
+    // the store as it is on disk, for a reader beside a running app
+    // (cli.rs): nothing is moved or written, and a damaged file is an error
+    pub fn read_only(runtime: &Path) -> Result<Settings, String> {
+        let path = runtime.join(FILE);
+        let mut map = match std::fs::read_to_string(&path) {
+            Ok(text) => parse(&text).ok_or_else(|| format!("{} is damaged", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        for (key, name) in LOOSE {
+            if let (false, Ok(text)) = (map.contains_key(key), std::fs::read_to_string(runtime.join(name))) {
+                map.insert(key.to_string(), text.trim().to_string());
+            }
+        }
+        Ok(Settings { runtime: runtime.to_path_buf(), map: Mutex::new(map) })
     }
 
     // moves the loose files of the native keys into the store, once. a key
@@ -266,6 +287,18 @@ mod tests {
             assert_eq!(Settings::load(&d).get("k").as_deref(), Some("v"));
             std::fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn read_only_changes_nothing() {
+        let d = dir("read-only");
+        std::fs::write(d.join("gpu-edits"), "off\n").unwrap();
+        assert_eq!(Settings::read_only(&d).unwrap().get(GPU_EDITS).as_deref(), Some("off"));
+        assert!(d.join("gpu-edits").exists() && !d.join(FILE).exists());
+        std::fs::write(d.join(FILE), "{damaged").unwrap();
+        assert!(Settings::read_only(&d).is_err());
+        assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), "{damaged");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

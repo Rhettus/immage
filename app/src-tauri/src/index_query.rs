@@ -92,6 +92,10 @@ impl<'a> Judge<'a> {
 fn names_only(f: &GridFilter, r: &SearchArgs) -> bool {
     let mut f = f.clone();
     f.kinds.clear();
+    // the 35 mm switch alone filters nothing
+    if f.min_focal == 0.0 && f.max_focal == 0.0 {
+        f.focal35 = false;
+    }
     for (value, off) in [(&mut f.rejected, ["all", "hide"]), (&mut f.edited, ["all", ""]), (&mut f.gps, ["any", ""])] {
         if off.contains(&value.as_str()) {
             value.clear();
@@ -234,7 +238,7 @@ impl Source {
 // would sort the whole source again for every batch.
 const SELECT: &str = "SELECT p.id, p.source_id, p.rel_path, p.name, p.meta_state, p.make, p.model, p.lens, p.body_serial,
         p.rating, p.rejected, p.label, p.edited, p.width, p.height, p.focal, p.aperture, p.exposure, p.iso,
-        p.exposure_bias, p.taken_at, p.gps_lat, p.gps_lon, p.mtime_ns, p.size
+        p.exposure_bias, p.taken_at, p.gps_lat, p.gps_lon, p.mtime_ns, p.size, p.focal35
     FROM photos p NOT INDEXED WHERE p.status = 'present'";
 
 // only conditions that a photo `passes` takes always meets: it stays the judge
@@ -283,6 +287,7 @@ struct Stored {
     width: Option<i64>,
     height: Option<i64>,
     focal: Option<f64>,
+    focal35: Option<f64>,
     aperture: Option<f64>,
     exposure: Option<f64>,
     iso: Option<f64>,
@@ -319,6 +324,7 @@ impl Stored {
             width: r.get(13)?,
             height: r.get(14)?,
             focal: r.get(15)?,
+            focal35: r.get(25)?,
             aperture: r.get(16)?,
             exposure: r.get(17)?,
             iso: r.get(18)?,
@@ -379,6 +385,7 @@ impl Stored {
             aperture: positive(self.aperture),
             iso: positive(self.iso),
             focal: positive(self.focal),
+            focal35: positive(self.focal35),
             bias: self.bias.filter(|v| v.is_finite()).unwrap_or(0.0),
             mtime: Some(self.mtime_ns / 1_000_000_000),
             size: Some(self.size),

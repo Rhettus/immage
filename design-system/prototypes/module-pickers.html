@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: pickers in Advanced module cards</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/tokens.css">
+<!-- the app's own stylesheet, so Today is drawn with the production rules -->
+<link rel="stylesheet" href="../../app/src/styles.css">
+<style>
+/* page layout */
+html, body { height: auto; }
+body { overflow: auto; }
+.mp-main { max-width: 1180px; margin: 0 auto; padding: 16px 24px 48px; }
+.mp-top { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
+.mp-top a { color: var(--text-2); }
+.mp-opts { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--text-2); }
+.mp-opts label { display: flex; align-items: center; gap: 6px; }
+.mp-main h1 { font-size: 22px; margin: 10px 0 4px; }
+.mp-main p { max-width: 76ch; margin: 0 0 8px; color: var(--text-2); }
+.mp-module { margin-top: 26px; }
+.mp-module h2 { font-size: var(--fs-card); margin: 0 0 8px; }
+.mp-pair { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-start; }
+.mp-col { width: 360px; }
+.mp-cap { display: flex; justify-content: space-between; margin: 0 10px 6px; color: var(--text-2); font-size: var(--fs-small); }
+.mp-col .panel { padding: 10px 0 4px; }
+
+/* proposed: the action slot */
+.slider.has-action { grid-template-columns: minmax(0, 1fr) auto auto; }
+.slider.has-action > label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one width for the number, so the icons above and below each other line up */
+.slider.has-action > .value { min-width: 66px; }
+.adjust .slider.compact.has-action { grid-template-columns: 82px 1fr auto auto; }
+.adjust .slider.compact.has-action > .row-action { grid-area: 1 / 3; margin-inline-end: -8px; }
+.adjust .slider.compact.has-action > .value { grid-area: 1 / 4; }
+.row-action {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 20px; padding: 0; border: none; border-radius: 4px; background: none;
+  color: var(--text-3); cursor: pointer;
+}
+.row-action::before { content: ""; position: absolute; inset: -2px 0; }
+.row-action svg { width: 15px; height: 15px; }
+:is(.slider, .choice-row, .section-row):hover .row-action, .row-action:focus-visible { color: var(--text); }
+.row-action:hover { background: var(--hover); }
+.row-action.on { background: var(--accent); color: var(--on-accent); }
+.mp-bright .row-action:not(.on) { color: var(--text); }
+.section-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.section-row > span:first-child::first-letter { text-transform: uppercase; }
+.section-row > span:first-child { display: block; }
+.section-row .actions, .swatch-action { display: inline-flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+<main class="mp-main">
+  <div class="mp-top">
+    <a href="../index.html">Design system</a>
+    <div class="mp-opts">
+      <label><input type="checkbox" id="bright"> Icons always bright</label>
+      <label>Theme <select data-theme-select aria-label="Theme"></select></label>
+    </div>
+  </div>
+  <h1>Pickers in Advanced module cards</h1>
+  <p>Proposed, not in the app. A picker sits on the row it sets, just before the value. Actions for a whole
+     section sit at the end of its heading. Select a picker to see its active state; the values do not follow the sliders here. Graphs and fields
+     without pickers are left out where noted, on both sides.</p>
+  <div id="modules"></div>
+</main>
+<script src="../js/themes.js"></script>
+<script src="../js/components.js"></script>
+<script>
+// after components.js has set up its own sliders, which would rewrite these values
+window.addEventListener("load", function () {
+  "use strict";
+  // icons: the pipettes are icons.tsx's; sun, droplet and camera are placeholders for the pick of icon
+  var PIP = '<path d="m12 9-8.4 8.4a2 2 0 0 0-.6 1.4V21h2.2a2 2 0 0 0 1.4-.6L15 12"/><path d="m18 9 1.4-1.4a2.1 2.1 0 1 0-3-3L15 6"/><path d="m9 6 9 9"/>';
+  function svg(body) {
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + "</svg>";
+  }
+  function dot(fill) {
+    return svg('<g transform="translate(-1.2 -1.2) scale(0.9)">' + PIP + '</g><circle cx="18.6" cy="18.6" r="4.4" stroke-width="1.6" fill="' + fill + '"/>');
+  }
+  var ICON = {
+    pick: svg(PIP), black: dot("#000000"), gray: dot("#808080"), white: dot("#ffffff"),
+    wand: svg('<path d="m4 20 11-11"/><path d="m14 6 4 4"/><path d="M19 3v4M17 5h4M8 3v3M6.500 4.500h3M19 15v3M17.500 16.500h3"/>'),
+    camera: svg('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600 19 19M5 19l1.400-1.400M17.600 6.400 19 5"/>'),
+    drop: svg('<path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>')
+  };
+  var HUE = "linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)";
+
+  // rows. a slider's action is [icon, tooltip]; `now` buttons follow it on their own line today
+  function S(label, value, pos, action, track) { return { t: "s", label: label, value: value, pos: pos, action: action, track: track }; }
+  function H(label, actions) { return { t: "h", label: label, actions: actions }; }
+  function now(actions) { return { t: "now", actions: actions }; }           // today only
+  function next(row) { return { t: "next", row: row }; }                     // proposed only
+  function swatch(color, action) { return { t: "sw", color: color, action: action }; }
+
+  var P = "Pick color from image";
+  function block(title, hue) {
+    return [H(title), S("Factor", "0.00%", 50, ["pick", P]), S("Hue", "0.00°", 0, ["pick", P], HUE),
+      S("Saturation", "0.00%", 0, null, "linear-gradient(to right,#808080," + hue + ")"),
+      S("Red", "0.00000", 50), S("Green", "0.00000", 50), S("Blue", "0.00000", 50)];
+  }
+  var optimizers = [["sun", "Optimize luma"], ["drop", "Neutralize colors"]];
+  var auto = ["wand", "Auto tune levels"];
+  var agxAuto = [["camera", "Read exposure"], auto];
+  var MODULES = [
+    { name: "Filmic rgb", sub: "Scene tab, custom middle gray on, graph left out", rows: [
+      S("Middle gray luminance", "18.45%", 51, ["gray", "Pick medium gray point from image"]),
+      S("White relative exposure", "4.00 EV", 33, ["white", "Pick the white point"]),
+      S("Black relative exposure", "-8.00 EV", 55, ["black", "Pick the black point"]),
+      S("Dynamic range scaling", "0.00%", 50),
+      now([auto]), next({ t: "row", label: "Auto tune levels", actions: [auto] })] },
+    { name: "AgX", sub: "Settings tab, graph and the later sections left out", rows: [
+      H("Input exposure range", agxAuto),
+      S("White relative exposure", "6.50 EV", 61, ["white", "Pick the white point"]),
+      S("Black relative exposure", "-10.00 EV", 53, ["black", "Pick the black point"]),
+      S("Dynamic range scaling", "10.00%", 60), now([["wand", "Read exposure"], auto]),
+      H("Basic curve parameters"),
+      S("Pivot relative exposure", "0.00 EV", 61, ["pick", "Pick the pivot"]),
+      S("Pivot target output", "18.00%", 18, ["pick", "Pick the pivot and its output"]),
+      S("Contrast", "2.80", 55), S("Shoulder power", "1.50", 13), S("Toe power", "1.50", 13)] },
+    { name: "Split-toning", sub: "Whole card", rows: [
+      H("Shadows"), S("Hue", "210.00°", 58, null, HUE), now([["pick", P]]),
+      S("Saturation", "0.50", 50, null, "linear-gradient(to right,#808080,#0080ff)"), swatch("#4080bf", ["pick", P]),
+      H("Highlights"), S("Hue", "38.00°", 11, null, HUE), now([["pick", P]]),
+      S("Saturation", "0.50", 50, null, "linear-gradient(to right,#808080,#ffa200)"), swatch("#bf9040", ["pick", P]),
+      H("Properties"), S("Balance", "0.0000", 50, null, "linear-gradient(to right,#4080bf,#bf9040)"), S("Compress", "33.00%", 33)] },
+    { name: "Color balance", sub: "Slope, offset, power mode with both slider sets; the two choices at the top left out", rows: [].concat(
+      [H("Master"), S("Input saturation", "0.00%", 50), S("Output saturation", "0.00%", 50),
+       S("Contrast fulcrum", "18.00%", 18, ["pick", "Adjust to match a neutral tone"]), S("Contrast", "0.00%", 50)],
+      block("Shadows: lift / offset", "#f00"), block("Mid-tones: gamma / power", "#f00"), block("Highlights: gain / slope", "#f00"),
+      [H("Auto optimizers", optimizers), { t: "now", actions: [["pick", "Optimize luma"], ["pick", "Neutralize colors"]] }]) }
+  ];
+
+  function button(a, cls) {
+    return '<button type="button" class="' + cls + '" data-act aria-pressed="false" title="' + a[1] + '" aria-label="' + a[1] + '">' + ICON[a[0]] + "</button>";
+  }
+  function old(actions) { return actions.map(function (a) { return button(a, "btn module-action-btn"); }).join("\n"); }
+  function acts(actions) { return actions.map(function (a) { return button(a, "row-action"); }).join(""); }
+
+  function draw(r, proposed) {
+    if (r.t === "now") return proposed ? "" : old(r.actions);
+    if (r.t === "next") return proposed ? draw(r.row, true) : "";
+    if (r.t === "row") return '<div class="choice-row"><span>' + r.label + "</span>" + acts(r.actions) + "</div>";
+    if (r.t === "h") {
+      var on = proposed && r.actions;
+      return '<div class="module-card-section' + (on ? " section-row" : "") + '">' + (on ? "<span>" + r.label + '</span><span class="actions">' + acts(r.actions) + "</span>" : r.label) + "</div>";
+    }
+    if (r.t === "sw") {
+      return '<div class="choice-row"><span>Select tone color</span><span class="swatch-action"><input type="color" class="color-pick" aria-label="Select tone color" value="' + r.color + '">' + (proposed ? acts([r.action]) : "") + "</span></div>";
+    }
+    var compact = !r.track && r.label.length <= 11, slot = proposed && r.action;
+    return '<div class="slider' + (compact ? " compact" : "") + (slot ? " has-action" : "") + '"><label>' + r.label + "</label>" +
+      (slot ? acts([r.action]) : "") + '<span class="value">' + r.value + '</span><input type="range" aria-label="' + r.label + '" min="0" max="100" value="' + r.pos + '"' +
+      (r.track ? ' class="custom-track" style="--track:' + r.track + '"' : "") + "></div>" + (!proposed && r.action ? old([r.action]) : "");
+  }
+  function card(m, proposed) {
+    return '<div class="mp-col"><div class="mp-cap"><span>' + (proposed ? "Proposed" : "Today") + '</span><span class="mp-h"></span></div>' +
+      '<div class="adjust"><div class="panel"><div class="module-card"><div class="module-card-head"><span class="module-card-title">' + m.name +
+      '</span></div><div class="module-card-body">' + m.rows.map(function (r) { return draw(r, proposed); }).join("") + "</div></div></div></div></div>";
+  }
+  var host = document.getElementById("modules");
+  host.innerHTML = MODULES.map(function (m) {
+    return '<section class="mp-module"><h2>' + m.name + "</h2><p>" + m.sub + '</p><div class="mp-pair">' + card(m, false) + card(m, true) + "</div></section>";
+  }).join("");
+
+  function measure() {
+    host.querySelectorAll(".mp-pair").forEach(function (pair) {
+      var h = [].map.call(pair.querySelectorAll(".module-card"), function (c) { return Math.round(c.getBoundingClientRect().height); });
+      var out = pair.querySelectorAll(".mp-h");
+      out[0].textContent = h[0] + " px";
+      out[1].textContent = h[1] + " px (" + (h[0] - h[1]) + " px shorter)";
+    });
+  }
+  host.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-act]");
+    if (!b) return;
+    var on = !b.classList.contains("on");
+    host.querySelectorAll("[data-act].on").forEach(function (x) { x.classList.remove("on"); x.setAttribute("aria-pressed", "false"); });
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+  });
+  document.getElementById("bright").addEventListener("change", function (e) { document.body.classList.toggle("mp-bright", e.target.checked); });
+  measure();
+  if (document.fonts) document.fonts.ready.then(measure);
+});
+</script>
+</body>
+</html>

@@ -43,6 +43,19 @@ test('a set without rejects shows another of its frames on the right, tagged kee
   assert.deepEqual([v.right.imgid, v.tag, v.at, v.total], [4, 'keep', 0, 0]);
 });
 
+test('a set with every photo rejected stays in Compare view anchored on the first frame', () => {
+  const allRejected = plan(
+    d('a', { group: 1, status: 'reject', reason: 'duplicate' }),
+    d('b', { group: 1, status: 'reject', reason: 'duplicate' }),
+    d('c', { group: 1, status: 'reject', reason: 'duplicate' }),
+  );
+  const v = compareView(a, [a, b, c], [a, b, c], allRejected);
+  assert.deepEqual([v.kind, v.left.imgid, v.right.imgid, v.tag, v.at, v.total], ['set', 1, 2, 'reject', 2, 3]);
+  assert.deepEqual(v.panes.map((i) => i.imgid), [1, 2]);
+  const v2 = compareView(c, [a, b, c], [a, b, c], allRejected);
+  assert.deepEqual([v2.kind, v2.left.imgid, v2.right.imgid, v2.tag, v2.at, v2.total], ['set', 1, 3, 'reject', 3, 3]);
+});
+
 test('a set of one frame has no right-hand photo', () => {
   const one = plan(d('a', { group: 1, best: true }));
   const v = compareView(a, [a], [a], one);

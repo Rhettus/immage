@@ -8,7 +8,7 @@
 import { Check, Hand, Move, Scissors, Undo2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cursorMenuAt, decide, dropTray, newSetFrom, pickUpTargets, putBackTray, removeFromSet, runKey, targetDecisions, undoEdit } from "./cullEdits";
-import { clearToast, useCull } from "./cullStore";
+import { barShown, clearToast, useCull } from "./cullStore";
 import { t } from "./i18n";
 import { keys } from "./keys";
 
@@ -16,7 +16,8 @@ import { keys } from "./keys";
 export const TOAST_MS = 9000;
 
 export function ReviewOverlays() {
-  const { toast, tray, sel, open, live, applying, plan } = useCull();
+  const cull = useCull();
+  const { toast, tray, sel, open, live, applying, plan } = cull;
   const hold = useRef(false);
   useEffect(() => {
     if (!toast) return;
@@ -25,7 +26,7 @@ export function ReviewOverlays() {
   }, [toast?.id]);
   if (!plan) return null;
   const off = !!applying;
-  const many = sel.size >= 2;
+  const many = barShown(cull) === "selection";
   const ds = many ? targetDecisions() : [];
   return <div className="cg-overlays">
     <div key={toast?.id ?? 0} className="sr-only" role="status" aria-live="polite">{live}</div>

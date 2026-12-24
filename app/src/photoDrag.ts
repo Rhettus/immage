@@ -45,6 +45,9 @@ export type DragStart = {
   // photos dragged in a cull's By-set review drop on a set: a header, its tiles or its rejects (`data-drop-set`),
   // else on a folder as ever; `zone` is called with the zone's value
   zone?: (value: string) => void;
+  // sets dragged in the review (CullGroups.tsx): only its zones take them, each asked by `accepts` for the zone it
+  // stands for (null: none), and the ghost says `name`
+  sets?: { accepts: (value: string) => string | null; name: () => string };
   folder?: { path: string; name: string };
   count: () => number;          // asked when the drag begins: the photos it takes
   from: () => string[];
@@ -73,11 +76,12 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
   // a set of the review under the pointer: "set:" and its value, so it never reads as a folder
   const zoneAt = (x: number, y: number) => {
     const value = start.zone ? document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-set]")?.dataset.dropSet : undefined;
-    return value ? `set:${value}` : null;
+    const zone = value && start.sets ? start.sets.accepts(value) : value;
+    return zone ? `set:${zone}` : null;
   };
   const target = (x: number, y: number) => {
     const zone = zoneAt(x, y);
-    if (zone) return zone;
+    if (zone || start.sets) return zone;
     const row = rowAt(x, y);
     const path = row?.dataset.folderPath;
     if (!row || !path || row.dataset.folderRefuse) return null;
@@ -102,7 +106,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     }
     const badge = document.createElement("span");
     badge.className = "count";
-    badge.textContent = start.folder?.name ?? formatNumber(count);
+    badge.textContent = start.sets?.name() ?? start.folder?.name ?? formatNumber(count);
     ghost.appendChild(badge);
     document.body.appendChild(ghost);
     document.body.classList.add("dragging-photos");
@@ -125,7 +129,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     ghost!.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     ghost!.classList.toggle("copy", copy);
     const over = target(ev.clientX, ev.clientY);
-    const rest = start.folder ? over : rowAt(ev.clientX, ev.clientY)?.dataset.folderPath ?? null;
+    const rest = start.sets ? null : start.folder ? over : rowAt(ev.clientX, ev.clientY)?.dataset.folderPath ?? null;
     if (drag && (drag.over !== over || drag.rest !== rest || drag.copy !== copy)) set({ ...drag, over, rest, copy });
   };
   const end = () => {

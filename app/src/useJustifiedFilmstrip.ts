@@ -13,6 +13,14 @@ const idFor = (image: ImageEntry | Known) => "imgid" in image ? image.imgid : kn
 const JUSTIFIED_DECORATIONS = 42;
 const JUSTIFIED_GAP = 6;
 
+// the width the grid's rows have, inside its padding. 0 while the window is
+// still hidden at startup: rows laid out in no width are not the ones a saved
+// scroll position belongs to, and taking it then would lose it
+export const gridRoom = (node: HTMLElement) => {
+  const css = getComputedStyle(node);
+  return Math.max(0, Math.floor(node.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)));
+};
+
 export type LibraryNavigation = { move: (id: number | null, code: string) => number | null };
 
 export function useJustifiedFilmstrip(
@@ -23,11 +31,7 @@ export function useJustifiedFilmstrip(
   useLayoutEffect(() => {
     const node = root.current;
     if (!enabled || !node) return;
-    const measure = () => {
-      const css = getComputedStyle(node);
-      const padding = parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
-      setWidth(Math.max(1, Math.floor(node.clientWidth - padding)));
-    };
+    const measure = () => setWidth(gridRoom(node));
     measure();
     let frame = 0;
     const observer = new ResizeObserver(() => {

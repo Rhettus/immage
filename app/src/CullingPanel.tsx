@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands } from "./commands";
 import { CullingIcon, ResetIcon } from "./icons";
+import { CullUnfinishedList, type CullLeftHooks } from "./CullUnfinishedList";
 import { PanelAction, PanelHead } from "./PanelCard";
 import type { CullSettings } from "./bindings";
 import { clearGenreDefaults, loadCullDefaults, loadGenreDefaults, storeCullSetup } from "./cullDefaults";
@@ -12,14 +13,15 @@ import { BlurOptions, DuplicateOptions, EyesOptions, GenreOptions, Highlights, S
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
 import { GENRE_DEFAULTS, canReset, canReview, changesToLose, genreOf, genreVisibility, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullGenre, type CullProgress, type Finish } from "./cullModel";
-import { clearedSessions, endFinish, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
+import { clearedSessions, endFinish, loadUnfinished, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 // `autoCull` is given only where the grid's photos are (the Library column);
 // without it the options are there but Run cannot be used
 export type AutoCullHooks = {
   enabled: boolean; onReview: () => void;
-  saved: { done: number; total: number } | null;   // a review closed with Keep for later, to resume
+  saved: { done: number; total: number } | null;   // the folder's applied cull, its review closed: back to it (and its Undo)
+  left: CullLeftHooks;                       // the culls not applied yet
   onResume: () => void;
   ask: CullAsk | null;                       // the photos a run would look at, as App last read them
   refresh: () => void;                       // read them again (the panel opened, the selection changed)
@@ -188,7 +190,7 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     clearGenreDefaults(genre);
     if (!session) return;
     if (session.state === "applied") clearedSessions.add(session.id);
-    else void commands.cullDeleteSession(session.id).catch(() => false);
+    else void commands.cullDeleteSession(session.id).catch(() => false).then(() => loadUnfinished(commands.cullUnfinished));
   };
   const common = (id: string) => ({ idp: `cull-${id}`, v, set });
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
@@ -204,6 +206,8 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     {expanded && <div className="culling-panel">
     {/* the finished cull is said once to a screen reader, wherever the card is open */}
     <div className="cull-live" role="status">{autoCull && cull.plan && !cull.running ? t("cull.job.done", { total: formatNumber(cull.plan.session.totalCount), reject: formatNumber(cull.plan.session.rejectCount) }) : ""}</div>
+    {/* also over an open review and during a run: leaving Compare keeps the review, and the list must not go with it */}
+    {autoCull && <CullUnfinishedList hooks={autoCull.left} />}
     <div className="cull-genre-section">
       <GenreOptions idp="cull-genre" genre={genre} onSelect={switchGenre} />
     </div>

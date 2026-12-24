@@ -1,0 +1,40 @@
+[
+ {
+  "label": "14 Snapshots / snapshot take",
+  "reply": {
+   "id": 1,
+   "ms": 0.0,
+   "ok": true,
+   "snap": 56
+  }
+ },
+ {
+  "label": "14 Snapshots / snapshot list",
+  "reply": {
+   "ms": 0.0,
+   "ok": true,
+   "snapshots": [
+    {
+     "id": 1,
+     "snap": 56
+    }
+   ]
+  }
+ },
+ {
+  "label": "14 Snapshots / snapshot restore",
+  "reply": {
+   "edited": false,
+   "imgid": 55,
+   "ms": 0.0,
+   "ok": true
+  }
+ },
+ {
+  "label": "14 Snapshots / snapshot delete",
+  "reply": {
+   "ms": 0.0,
+   "ok": true
+  }
+ }
+]

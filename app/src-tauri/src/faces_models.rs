@@ -24,7 +24,7 @@ pub const REVISION: &str = "47534e27c9851bb1128ccc0102f1145e27f23f98";
 pub const MODEL_VERSION: &str = "yunet-2023mar+sface-2021dec";
 /// Which network makes the embeddings. SFace is the default and the only one that ships; ArcFace
 /// (InsightFace w600k_r50, non-commercial weights) is for local testing, used only when `faces.recognizer`
-/// is "arcface" AND the user put the exact file in `<data>/faces-arcface/models/`.
+/// is "arcface" AND the user put the exact file in `<data>/models/faces-arcface/models/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recognizer {
     Sface,
@@ -570,17 +570,17 @@ mod tests {
         let runtime = dir.path().join("rt");
         std::fs::create_dir_all(&runtime).unwrap();
         let settings = crate::settings::Settings::load(&runtime);
-        let mut models = Models::new(runtime.join("faces-models"), runtime.join("faces-eyes"));
+        let mut models = Models::new(crate::model_dirs::faces(&runtime), crate::model_dirs::faces_eyes(&runtime));
         assert!(models.choose_recognizer(&runtime, &settings, "other").is_err());
         let e = models.choose_recognizer(&runtime, &settings, "arcface").unwrap_err();
         assert!(e.contains("not installed") && e.contains(ARCFACE_FILE), "{e}");
         assert_eq!(models.recognizer(&runtime), Recognizer::Sface, "a refused switch changes nothing");
         // a file with another hash
-        std::fs::create_dir_all(runtime.join("faces-arcface/models")).unwrap();
-        std::fs::write(runtime.join("faces-arcface/models").join(ARCFACE_FILE), b"a stand-in model").unwrap();
+        std::fs::create_dir_all(crate::model_dirs::root(&runtime).join("faces-arcface/models")).unwrap();
+        std::fs::write(crate::model_dirs::root(&runtime).join("faces-arcface/models").join(ARCFACE_FILE), b"a stand-in model").unwrap();
         assert!(models.choose_recognizer(&runtime, &settings, "arcface").unwrap_err().contains("SHA-256"));
         // the right hash (the test names the stand-in's)
-        let real = sha256_file(&runtime.join("faces-arcface/models").join(ARCFACE_FILE)).unwrap();
+        let real = sha256_file(&crate::model_dirs::root(&runtime).join("faces-arcface/models").join(ARCFACE_FILE)).unwrap();
         models.arcface_digest = Box::leak(real.into_boxed_str());
         *models.arcface_ok.lock().unwrap() = None;
         let before = version_for(&runtime, models.recognizer(&runtime));
@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(models.recognizer(&runtime), Recognizer::Arcface);
         let after = version_for(&runtime, models.recognizer(&runtime));
         assert_ne!(before, after, "photos made by the other network are stale");
-        assert!(runtime.join("faces-arcface/engine/arcface/config.json").is_file(), "the engine can find the model");
+        assert!(crate::model_dirs::root(&runtime).join("faces-arcface/engine/arcface/config.json").is_file(), "the engine can find the model");
         assert_eq!(thresholds_for(Recognizer::Arcface, Strictness::Balanced), Thresholds { suggest: 0.40, cluster: 0.35, attach: 0.30, merge: 0.55 });
         assert_eq!(models.choose_recognizer(&runtime, &settings, "sface"), Ok(Recognizer::Sface));
         assert_eq!(version_for(&runtime, models.recognizer(&runtime)), before);
@@ -630,13 +630,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let runtime = dir.path().join("rt");
         std::fs::create_dir_all(&runtime).unwrap();
-        let models = Models::new(runtime.join("faces-models"), runtime.join("faces-eyes"));
+        let models = Models::new(crate::model_dirs::faces(&runtime), crate::model_dirs::faces_eyes(&runtime));
         assert_eq!(models.recognizer(&runtime), Recognizer::Sface);
         crate::settings::Settings::load(&runtime).set("faces.recognizer", "arcface").unwrap();
         assert_eq!(wanted_recognizer(&runtime), Recognizer::Arcface);
         assert_eq!(models.recognizer(&runtime), Recognizer::Sface, "no file, no ArcFace");
-        std::fs::create_dir_all(runtime.join("faces-arcface/models")).unwrap();
-        std::fs::write(runtime.join("faces-arcface/models").join(ARCFACE_FILE), b"another file").unwrap();
+        std::fs::create_dir_all(crate::model_dirs::root(&runtime).join("faces-arcface/models")).unwrap();
+        std::fs::write(crate::model_dirs::root(&runtime).join("faces-arcface/models").join(ARCFACE_FILE), b"another file").unwrap();
         assert_eq!(models.recognizer(&runtime), Recognizer::Sface, "a file with another hash is refused");
         assert_ne!(model_version(Recognizer::Sface), model_version(Recognizer::Arcface));
         assert!(thresholds(Recognizer::Arcface).suggest < thresholds(Recognizer::Sface).suggest);

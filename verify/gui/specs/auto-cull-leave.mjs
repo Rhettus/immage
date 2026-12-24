@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Leaving an Auto Cull review: opening the Find card, or going from the grid to editing, puts the review away as Keep for
-// later does. The bar and the review's badges go, the grid is the plain grid again, and the Culling card's Resume review
+// later does. The bar and the review's badges go, the grid is the plain grid again, and the cull's row in the Culling card
 // brings the same review back.
 import assert from 'node:assert/strict';
 import { until, pause } from '../support/webdriver.mjs';
@@ -9,7 +9,8 @@ import { SHARP, SOFT, openCulling } from './auto-cull.mjs';
 
 const RUN_MS = 300000;
 const go = '.culling-card .cull-go';
-const resume = '.culling-card .cull-saved .btn.primary';
+// the open folder's own row of the card's Unfinished culls
+const resume = '.culling-card .cull-left-row.current .cull-left-go';
 const findFolded = '.find-pop .panel-title-label[aria-expanded="false"]';
 const ran = () => document.querySelector('.cull-pill-main') ? false : !!document.querySelector('.cull-bar');
 const failedNow = () => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn');
@@ -21,10 +22,16 @@ const gone = r => r.grid && !r.bar && r.marks === 0;
 
 async function resumeReview(t, label) {
   await openCulling(t);
-  await until(() => t.driver.observe(s => !!document.querySelector(s), resume), `${label}: the Culling card offers Resume review`, 30000);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), resume), `${label}: the Culling card lists the cull`, 30000);
   await t.evidence(`leave-${label}-saved`);
   await click(t, resume);
-  await until(() => t.driver.observe(review).then(r => r.bar), `${label}: Resume review brings the bar back`);
+  await until(() => t.driver.observe(review).then(r => r.bar), `${label}: Resume brings the bar back`);
+  // Resume goes on to the first set not reviewed, in Compare; Escape leaves it over the review
+  const compare = '.culling-backdrop .lbc-panes';
+  await until(() => t.driver.observe(s => !!document.querySelector(s), compare), `${label}: Resume opens the first set not reviewed`, 30000);
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), `${label}: Escape closes Compare`);
+  assert((await t.driver.observe(review)).bar, `${label}: the review stays when Compare closes`);
 }
 
 export async function autoCullLeave(t) {

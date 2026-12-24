@@ -11,8 +11,11 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, subscribeActiveGraduatednd, subscribeActiveLiquify, subscribeActiveVignette, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import { GraduatedNdOverlay, type GraduatedNdPoints } from "./GraduatedNdOverlay";
+import { LiquifyOverlay } from "./LiquifyOverlay";
+import { finishLiquifyPath, getLiquifyUi, resetLiquifyUi, setLiquifyTool } from "./liquify";
+import type { LiquifyState } from "./commands";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
@@ -24,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -47,6 +50,7 @@ import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModul
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
+import { pickEnded, pickStarted } from "./modulePicking";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
 import { FilmPanel, filmAdvancedIds } from "./FilmPanel";
 
@@ -68,7 +72,8 @@ import { PixelCadence, PixelWorker } from "./pixelWorker";
 import { CanvasFrames, FrameGeneration, layerStyle, placeCanvas, resizeCanvas } from "./canvasLayers";
 import { easeZoom, ZOOM_EASE, KEY_ZOOMS, type Placement, type Zoom } from "./zoom";
 import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View } from "./session";
-import { editGroup, pushBatchStep, startsEditStep, truncateRedo } from "./undoStack";
+import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
+import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
@@ -77,28 +82,31 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
-import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
+import { buildStackView, movedCompanions, selectionAfterCollapse, stackGroupKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
+import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf, MAX_SNAPSHOTS,
+         type PhotoSnapshot, type Snapshots } from "./snapshots";
 import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
 import { ReviewOverlays } from "./CullTray";
 import type { Arranged } from "./CullGroups";
-import { withModel } from "./aiModel";
+import { FACE_MODEL, FACE_MODEL_MISSING as FACE_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
 import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
 import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTemperature, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
@@ -115,7 +123,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -126,19 +134,21 @@ import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
 import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt } from "./MaskOverlay";
 import { MasksPanel, type AiKind, type ToolTarget } from "./MasksPanel";
+import { AI_KINDS, aiShape, DEPTH_MODEL, depthBandAt, depthShape, FACE_PARTS, faceFault, faceRecipe, OBJECT_MODEL, objectRecipe,
+         outlineReply, takesBackdrop, type FacePart, type Outline } from "./aiSelect";
 
-import { HealPanel } from "./HealPanel";
+import { HealPanel, type RemoveTool } from "./HealPanel";
 import { LOCAL_TRANSITION, ObjectBox, ZoneAdjust, ZoneSystem, type ZoneMaskInfo } from "./ZoneSystem";
 import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange, paintWeights, parseZones, placeIds,
          placeTable, nextObjectKind, partLabel,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaObjectExpansion, lamaPreviewEdge, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, dilateGrayMask, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
-         type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
+import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaPreviewEdge, layerFor, removalMask, removalObjects, withoutObjectAt, enhancedCopy, NO_REMOVAL, removalRaster, spotsOverRemoval, type RemovalShape, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
+import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
+         type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
+import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
@@ -146,6 +156,7 @@ import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPreset
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
+import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
@@ -167,7 +178,7 @@ import { PerfHud } from "./PerfHud";
 import { GridCulling } from "./GridCulling";
 import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
-import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
+import { markEdits, markScope, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
 import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
@@ -182,7 +193,7 @@ import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarg
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
-import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode, pairedRaws } from "./Filmstrip";
+import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
@@ -200,7 +211,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -226,6 +237,8 @@ const placed = (f: Frame): Placed => ({ x: f.x, y: f.y, view: f.view, fullWidth:
 
 // the before/after views, in the order the button and Y step through them
 type BaMode = "off" | "side" | "vsplit" | "hsplit" | "overlay";
+// a modal is open: the menus' actions wait, and the window's assistant edits nothing
+const MODAL_OPEN = ".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
 const BA_MODES: BaMode[] = ["off", "side", "vsplit", "hsplit", "overlay"];
 const BA_NAMES: Record<BaMode, string> = {
   off: t("app.beforeAfter.off"), side: t("app.beforeAfter.side"), vsplit: t("app.beforeAfter.vertical"),
@@ -251,6 +264,8 @@ type MoveAsk = { all: ImageEntry[]; companions: ImageEntry[]; withCompanions: bo
                  pattern: string | null; map: MoveRequest["map"]; denoiseSource?: Session };
 // the confirmation's subfolder choice, kept for the next one
 const MOVE_SUBFOLDERS = "immage.moveSubfolders", MOVE_PATTERN = "immage.movePattern";
+// the face parts last chosen for a face mask, comma separated
+const FACE_PARTS_KEY = "immage.faceParts";
 const loadMovePattern = () => {
   try { return settings.get(MOVE_PATTERN) || FOLDER_PATTERN; } catch { return FOLDER_PATTERN; }
 };
@@ -273,7 +288,7 @@ const openCulling = (imgid: number, compare = false) =>
 const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
 export default function App() {
-  useAgxProfiles();
+  const agxRevision = useAgxProfiles();
   perf.count("react.appRenderAttempts");
   const [folder, setFolder] = useState<string | null>(null);
   const [saveFolderPosition, setSaveFolderPosition] = useState(true);
@@ -284,11 +299,17 @@ export default function App() {
   const [folderSource, setFolderSource] = useState<FolderSource | null>(null);
   const folderSourceRef = useRef(folderSource);
   folderSourceRef.current = folderSource;
-  // with pairs stacked, each raw's partners (set at render); every rating,
+  // with versions stacked, each cover's partners (set at render); every rating,
   // reject, label and delete of a photo takes its partners too
   const partnersRef = useRef(new Map<number, ImageEntry[]>());
   const withPartners = (list: ImageEntry[]) =>
     [...new Set(list.flatMap((i) => [i, ...(partnersRef.current.get(i.imgid) ?? [])]))];
+  // the camera original of a collapsed stack: what works from the raw takes it,
+  // so a DNG cover is never denoised twice
+  const originalOf = (photo: ImageEntry) => {
+    const members = partnersRef.current.get(photo.imgid);
+    return (members && stackGroups([photo, ...members])[0]?.original) || photo;
+  };
   const [folders, setFolders] = useState<string[]>(() => loadLibrary().folders);
   const foldersRef = useRef(folders);
   foldersRef.current = folders;
@@ -663,6 +684,11 @@ export default function App() {
   const [pasting, setPasting] = useState<{ label: string; done: number; total: number; onStop?: () => void } | null>(null);
   const rollCancelRef = useRef(false);
   const pastingRef = useRef(false);
+  // every edit, undo, redo, History jump and engine restore of the user's
+  // bumps this; an assistant call in the window (assistantLive.ts) stops at its
+  // next change when it moved. bumped where the change starts, before
+  // record's early return under holdRecord
+  const userEdits = useRef(0);
   const menuActionsRef = useRef<Partial<Record<ActionId, () => void>>>({});
   const [supportBundle, setSupportBundle] = useState<SupportValues | null>(null);
   const openSupportBundleRef = useRef<() => Promise<void>>(async () => {});
@@ -800,13 +826,12 @@ export default function App() {
   // the photos a thumbnail drags, as its menu takes them: the selection it
   // is in, or itself, with its stacked partners
   const dragSet = (i: ImageEntry) => {
-    const sel = selectionRef.current;
-    return withPartners(sel.size > 1 && sel.has(i.imgid) ? imagesRef.current.filter((p) => sel.has(p.imgid)) : [i]);
+    return withPartners(markScope(i, imagesRef.current, selectionRef.current));
   };
   // photos dropped on a folder, waiting for the confirmation (MoveDialog).
   // `all` is what was dropped, stacked companions included; `list` is what
   // the request sends, without the companions when they are left out
-  const [resetConfirmation, setResetConfirmation] = useState<{ run: () => void; count?: number } | null>(null);
+  const [resetConfirmation, setResetConfirmation] = useState<{ run: (deleteSidecar: boolean) => void; count?: number; sidecar?: boolean } | null>(null);
   const [moveDialog, setMoveDialog] = useState<(MoveAsk & { list: ImageEntry[]; req: MoveRequest;
                                                  plan: MovePlan | null; error: string | null }) | null>(null);
   const [folderMoveDialog, setFolderMoveDialog] = useState<{
@@ -1029,6 +1054,7 @@ export default function App() {
     refineTimer.current = window.setTimeout(() => { if (!rangeInteracting.current) setRefining(false); }, 1500);
   };
   const maskBox = useRef<HTMLDivElement>(null);
+  const liquifyBox = useRef<HTMLDivElement>(null);
   const masksMode = rightMode === "masks";
   useEffect(() => {
     rangeInteracting.current = false;
@@ -1144,11 +1170,34 @@ export default function App() {
     refresh();
     return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
   }, [healMode, prefsOpen]);
-  const [aiObjectArmed, setAiObjectArmed] = useState(false);
-  // Detector outlines accumulate until Remove; none is a saved retouch mask.
-  // The memo keeps the read-only overlay stable across unrelated page renders.
-  const [aiObjectMasks, setAiObjectMasks] = useState<Mask[]>([]);
-  const aiObjectMask = useMemo(() => aiObjectsToMask(aiObjectMasks), [aiObjectMasks]);
+  // What to remove: strokes and AI objects gather here until Remove, and none
+  // is a retouch edit. The tool in hand adds to it; null leaves the Heal brush.
+  const [removeTool, setRemoveToolState] = useState<RemoveTool | null>(null);
+  const [removeErase, setRemoveErase] = useState(false);
+  // every selection so far, so Undo also brings back an object clicked away
+  // or a cleared selection
+  const [removeSteps, setRemoveSteps] = useState<RemovalShape[][]>([]);
+  const removeShapes = removeSteps.at(-1) ?? NO_REMOVAL;
+  const stepRemoval = (change: (shapes: RemovalShape[]) => RemovalShape[]) => {
+    setRemoveSaved(null);
+    setRemoveSteps((steps) => [...steps, change(steps.at(-1) ?? NO_REMOVAL)]);
+  };
+  // an object is being looked for, so the busy state is not a removal's
+  const [removeFinding, setRemoveFinding] = useState(false);
+  // the last saved removal, named in the panel until another selection starts
+  // or a third photo opens. Opening the copy leaves Heal, so it outlasts that
+  const [removeSaved, setRemoveSaved] = useState<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    setRemoveSaved((saved) => (saved && current && current.path !== saved.from && current.path !== saved.to ? null : saved));
+  }, [current?.path]);
+  // The memo keeps the overlay stable across unrelated page renders. With the
+  // preview up only a stroke being painted is tinted.
+  const removeOverlay = useMemo(() => removalMask(generativePreview ? [] : removeShapes), [removeShapes, generativePreview]);
+  const setRemoveTool = (tool: RemoveTool | null) => {
+    setRemoveToolState(tool);
+    // the brush sliders are the tool's, not a selected spot's
+    if (tool) { setSpotSel(null); setSpotPick(null); }
+  };
   const generativeRequest = useRef(0);
   const generativeRun = useRef(0);
   const generativeActive = useRef(false);
@@ -1173,19 +1222,22 @@ export default function App() {
     setGenerativePreview(null);
     setGenerativeApply(null);
     setGenerativeApplying(false);
-    setAiObjectArmed(false);
-    setAiObjectMasks([]);
+    setRemoveToolState(null);
+    setRemoveErase(false);
+    setRemoveFinding(false);
+    setRemoveSteps([]);
   }, [current?.imgid, current?.path, healMode]);
   useEffect(() => {
-    // Spot, selection and photo-edit changes make an in-flight mask stale.
+    // Spot, removal-selection and photo-edit changes make a preview stale.
     // Keep its run ownership and busy state until the worker actually returns;
     // only its reply is invalidated, so no second inference or ObjectBox prompt
-    // can start behind it. Pending detector outlines are stale for the same reason.
+    // can start behind it.
     generativeRequest.current++;
     setGenerativePreview(null);
     setGenerativeApply(null);
-    setAiObjectMasks([]);
-  }, [spots, spotSelection, values]);
+  }, [spots, removeShapes, values]);
+  // a photo edit may move the image under the selection; a spot edit does not
+  useEffect(() => setRemoveSteps([]), [values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
   const syncSpots = () => {
@@ -1367,6 +1419,9 @@ export default function App() {
         // a layer of its own mode; a new one when the active layer holds the
         // other mode
         let layer = layerFor(s.spots, s.layers.length, activeLayer, spot.mode);
+        // a new layer is a change before this step records (after the sample
+        // below): an assistant call running now stops at its next change
+        if (layer === null && s.layers.length < FILL_LAYERS) userEdits.current++;
         if (layer === null) layer = s.layers.length < FILL_LAYERS ? s.addLayer() : activeLayer;
         setActiveLayer(layer);
         // no source: a fill takes the color the photo has where it is made,
@@ -1475,7 +1530,7 @@ export default function App() {
     const step = customHslUndoStep(prev, next, mask, explicit);
     if (!step) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     setAmount(null);
     baseStale.current = true;
     record([step.id], step.label);
@@ -1556,12 +1611,11 @@ export default function App() {
   const pickRange = async (x: number, y: number) => {
     const s = session.current, tool = maskTool;
     if (tool === "depth") { pickDepth(x, y); return; }
+    if (tool === "face") { pickFaceAt(x, y); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
-      const r: Range = tool === "luminance"
-        ? { type: "luminance", lo: v.ev - 1, hi: v.ev + 1, feather: 1 }
-        : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+      const r: Range = sampledRange(tool, v);
       const m = s.masks.find((q) => q.name === maskSel);
       // on a mask with a Parametric component, the pick sets its channels
       const par = m && toolTarget !== "new" ? m.shapes.findIndex((q) => q.type === "parametric") : -1;
@@ -1671,13 +1725,19 @@ export default function App() {
   // the AI object tool: the engine segments the photo (a few seconds the
   // first time, while it reads the photo) and replies with an outline
   const [aiBusy, setAiBusy] = useState(false);
+  // for the window's assistant, which reads it between renders
+  const aiBusyRef = useRef(false);
+  aiBusyRef.current = aiBusy;
   // an AI selection: its model installed first (downloaded on first use,
   // with the Rust side reporting progress), then run, then the outline
   // added as an object shape. the engine runs the model beside editing,
   // so the photo may have been left by the time it answers: the outline
   // is then dropped
+  // `consent`: a model that downloads only from Preferences (Face masks), whose
+  // errors `describe` may say in the page's words
   const runAi = async (model: string, working: string, run: () => Promise<ObjectShape["paths"]>,
-                       done: (paths: ObjectShape["paths"]) => void) => {
+                       done: (paths: ObjectShape["paths"]) => void,
+                       consent?: { missing: string; describe: (e: unknown) => string | null }) => {
     const s = session.current;
     if (!s || aiBusy) return;
     setAiBusy(true);
@@ -1687,12 +1747,13 @@ export default function App() {
               : p.stage === "installing" ? t("app.status.modelInstall") : working);
     });
     try {
-      const paths = await withModel(model, () => { setStatus(working); return run(); });
+      const paths = consent ? await withInstalledModel(model, consent.missing, () => { setStatus(working); return run(); })
+        : await withModel(model, () => { setStatus(working); return run(); });
       if (session.current !== s) setStatus("");
       else if (!paths.length) setStatus(t("app.status.nothingFound"));
       else { done(paths); setStatus(""); }
     } catch (e) {
-      setStatus(session.current === s ? t("app.status.aiMaskError", { error: e }) : "");
+      setStatus(session.current === s ? consent?.describe(e) ?? t("app.status.aiMaskError", { error: e }) : "");
     } finally {
       stop();
       setAiBusy(false);
@@ -1706,12 +1767,31 @@ export default function App() {
   }, [aiBusy]);
   const working = useWorking();
   const backgroundJobs = useJobs();
-  // AI Denoise: darktable's raw denoise writes a DNG beside the raw with its
-  // edit as it was asked for (the engine's ai_denoise), shown after it in
-  // the folder as an Edit In result. it runs in the background, one at a
-  // time, and the DNG first opens with noise reduction off, as the model
-  // did that (openFile)
-  const [denoising, setDenoising] = useState<Pick<ImageEntry, "path" | "imgid"> | null>(null);
+  const [denoising, setDenoising] = useState<(Pick<ImageEntry, "path" | "imgid"> & { recipe: EnhanceRecipe | null }) | null>(null);
+  const [enhanceRecipe, setEnhanceRecipe] = useState<{ photo: Opened; recipe: EnhanceRecipe | null } | null>(null);
+  const [enhanceRevision, setEnhanceRevision] = useState(0);
+  const sharedRecipe = enhanceRecipe && enhanceRecipe.photo === current ? enhanceRecipe.recipe : null;
+  // the file a shown removal preview would be saved in
+  const removalCopy = useMemo(() => {
+    if (!generativePreview || !current) return null;
+    const dir = parentDir(current.path);
+    return enhancedCopy(baseName(current.path), !!sharedRecipe,
+                        new Set(images.filter((i) => parentDir(i.path) === dir).map((i) => baseName(i.path))));
+  }, [generativePreview, current, sharedRecipe, images]);
+  const recipeLoading = !!current && /\.dng$/i.test(current.path) && enhanceRecipe?.photo !== current;
+  useEffect(() => {
+    if (!current || !/\.dng$/i.test(current.path) || current.imgid === null) return;
+    let active = true;
+    void commands.enhanceRecipe(current.path).then((recipe) => {
+      if (active) setEnhanceRecipe({ photo: current, recipe });
+    }).catch((error) => {
+      if (active) {
+        setEnhanceRecipe({ photo: current, recipe: null });
+        setStatus(enhanceError(error));
+      }
+    });
+    return () => { active = false; };
+  }, [current, enhanceRevision]);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
   const denoiseRunningRef = useRef(false);
   const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
@@ -1760,19 +1840,79 @@ export default function App() {
       openResult(path, imgid);
       return undefined;
     }
-    return { label: "Open", run: () => openResult(path, imgid) };
+    return { label: t("catalog.act.open"), run: () => openResult(path, imgid) };
   };
-  const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number) => {
+  const enhanceError = (error: unknown) => {
+    const message = String(error);
+    const code = message.split(":", 1)[0];
+    if (code === "cached-original") return t("app.denoise.localOnly");
+    if (code === "not-answering") return t("app.denoise.notAnswering", { dir: message.slice(14) });
+    switch (code) {
+      case "enhance_base_missing":
+      case "enhance_base_changed":
+        return t("app.enhance.baseUnavailable", { name: message.slice(code.length + 1).trim() });
+      case "enhance_recipe_changed":
+      case "enhance_no_dng":
+      case "enhance_no_removal":
+      case "enhance_no_denoise":
+        return t("app.enhance.changed");
+      case "enhance_trash_unavailable":
+        return t("app.enhance.trashUnavailable");
+      case "enhance_unsupported":
+        return t("app.enhance.unsupported");
+      default:
+        return engineText(error);
+    }
+  };
+  const refreshEnhanced = (path: string) => {
+    if (currentRef.current?.path === path) setEnhanceRevision((n) => n + 1);
+    for (const image of imagesRef.current) {
+      if (image.path === path) loader.current?.invalidate(image.imgid);
+    }
+    const folder = folderRef.current;
+    if (folder && !immichRef.current && (parentDir(path) === folder || (includeSubRef.current && within(path, folder))))
+      void showFolder(folder, true);
+  };
+  const enhancedAction = (result: EnhanceApplyReply, owner: Session | null, auto: boolean, offer = true) => {
+    if (!result.updated) return offer ? generatedAction(result.path, result.image.imgid, auto) : undefined;
+    const open = currentRef.current;
+    if (open?.path === result.path && owner && session.current === owner && auto) {
+      // A guarded reload closes the session, saving its edits before opening
+      // the updated pixels. Keep the open virtual copy if there is one.
+      void openFile(result.path, open.imgid, owner);
+      return undefined;
+    }
+    if (!offer) return undefined;
+    if (auto && open?.path === result.original && session.current === owner && loadOpenGenerated()) {
+      openResult(result.path, result.image.imgid);
+      return undefined;
+    }
+    return { label: t("catalog.act.open"), run: () => {
+      const active = session.current;
+      const photo = currentRef.current;
+      if (active && photo?.path === result.path) void openFile(result.path, photo.imgid, active);
+      else openResult(result.path, result.image.imgid);
+    } };
+  };
+  const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number, job: number, hideStop?: () => void) => {
+    const owner = session.current;
     try {
-      if (session.current?.imgid === imgid) await session.current.saveForPreview();
-      const result = await commands.aiDenoise(path, amount / 100, imgid);
-      returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
-      return result;
-    } catch (e) {
-      const code = String(e);
-      if (code === "cached-original") throw t("app.denoise.localOnly");
-      if (code.startsWith("not-answering:")) throw t("app.denoise.notAnswering", { dir: code.slice(14) });
-      throw e;
+      if (owner?.imgid === imgid) await owner.saveForPreview();
+      let result: EnhanceApplyReply;
+      try {
+        result = await commands.enhanceApply(job, imgid, path, { kind: "add", denoise: amount / 100 }, 0);
+      } catch (error) {
+        if (!String(error).startsWith("enhance_unsupported:")) throw error;
+        hideStop?.();
+        const legacy = await commands.aiDenoise(path, amount / 100, imgid);
+        returns.current.set(legacy.path, { original: legacy.original, result: legacy.path, plugin: "ai-denoise", applied: false });
+        return { result: legacy, action: (offer: boolean) => offer ? generatedAction(legacy.path, legacy.image.imgid) : undefined };
+      }
+      if (!result.updated) returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
+      refreshEnhanced(result.path);
+      return { result, action: (offer: boolean) => enhancedAction(result, owner, !lamaApplyStale(result), offer) };
+    } catch (error) {
+      throw enhanceError(error);
     }
   };
   const runDenoise = (photos: Pick<ImageEntry, "path" | "imgid">[], amount: number, batch = false) => {
@@ -1790,7 +1930,8 @@ export default function App() {
       await denoiseModel();
       for (const [index, photo] of photos.entries()) {
         try {
-          const result = await withModel("rawdenoise-nind", () => denoisePhoto(photo, amount));
+          const { result, action } = await withModel("rawdenoise-nind", () => denoisePhoto(photo, amount, nextJobId()));
+          action(false);
           dirs.add(parentDir(result.path));
         } catch (error) {
           errors.push(`${baseName(photo.path)}: ${engineText(error)}`);
@@ -1804,13 +1945,13 @@ export default function App() {
         done: formatNumber(photos.length - errors.length), total: formatNumber(photos.length),
       });
       return { text: [summary, ...errors].join(" · "), ok: !errors.length };
-    }) : runInBackground(`${title}: ${baseName(photos[0].path)}`, async () => {
+    }) : runMerge(`${title}: ${baseName(photos[0].path)}`, 1, async (job, hideStop) => {
       await denoiseModel();
-      return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount));
-    }, (result) => {
+      return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount, job, hideStop));
+    }, ({ result, action }) => {
       refresh(new Set([parentDir(result.path)]));
       return { text: t("app.denoise.wrote", { name: baseName(result.path) }), ok: true,
-               action: generatedAction(result.path, result.image.imgid) };
+               action: action(true) };
     }, title);
     void job.finally(() => {
       denoiseRunningRef.current = false;
@@ -1889,20 +2030,18 @@ export default function App() {
   // the engine stores the mask as pixels in the photo's sidecar (`pixels`),
   // with any backdrop it found beside them (ai.c, _trace_json)
   const outline = async (select: (backdrop: boolean | null) => Promise<Value>, backdrop: boolean,
-                         got: (b: Backdrop | undefined, pixels: PixelRef | undefined) => void) => {
-    const r = await select(backdrop ? true : null) as ObjectShape["paths"]
-      | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels: PixelRef | null };
-    if (Array.isArray(r)) return r;
-    got(r.backdrop ? { range: r.backdrop.range, paths: r.backdrop.paths, plain: r.backdrop.plain } : undefined,
-        r.pixels ?? undefined);
-    return r.paths;
+                         got: (o: Omit<Outline, "paths">) => void) => {
+    const { paths, ...rest } = outlineReply(await select(backdrop ? true : null));
+    got(rest);
+    return paths;
   };
   const selectObject = (prompt: ObjectPrompt) => {
-    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
-    return runAi("mask-object-sam21-small", "finding the object…",
+    let got: Omit<Outline, "paths"> = {};
+    return runAi(OBJECT_MODEL, "finding the object…",
       () => outline((bd) => commands.aiObject(prompt.points ?? [], prompt.box ?? null, toolTarget !== "subtract", bd, true),
-                    startsMask(toolTarget), (b, p) => { backdrop = b; pixels = p; }),
-      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "object", ...structuredClone(prompt), inset: toolTarget !== "subtract", backdrop: startsMask(toolTarget) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) })));
+                    startsMask(toolTarget), (o) => { got = o; }),
+      (paths) => aiShown(createShape(aiShape({ paths, ...got },
+        objectRecipe(prompt, toolTarget !== "subtract", startsMask(toolTarget))))));
   };
   // Generative removal shares the existing AI model path and tagged engine
   // command. It only keeps a temporary canvas preview; it never creates a
@@ -1920,20 +2059,18 @@ export default function App() {
     if (generativeRun.current !== run) return;
     generativeActive.current = false;
     setGenerativeBusy(false);
+    setRemoveFinding(false);
   };
-  const runGenerativeMask = async (mask: Mask, owner: Session, photo: Opened,
-                                   image: { w: number; h: number }, replyToken: number, expand = false) => {
+  const runGenerativeMask = async (shapes: RemovalShape[], owner: Session, photo: Opened,
+                                   image: { w: number; h: number }, replyToken: number) => {
     try {
       // Paint the busy state before rasterizing and waiting on the engine.
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       if (generativeRequest.current !== replyToken || session.current !== owner) return;
       const maxEdge = lamaPreviewEdge(image, viewZ.current);
-      let raster = maskGrayBase64(mask, maxEdge, image.w, image.h);
-      // An outline can stop just inside a small object's high-contrast edge.
-      // Expand AI objects by 0.5% of the long edge so the model does not rebuild
-      // the object from its own leftover pixels. The retained raster, and thus
-      // Apply, uses this same expansion; ordinary brush spots are unchanged.
-      if (expand) raster = dilateGrayMask(raster, lamaObjectExpansion(maxEdge));
+      // The retained raster, and thus Apply, is this same one.
+      const raster = removalRaster(shapes, maxEdge, image.w, image.h);
+      if (!raster) { setStatus(t("fields.heal.generative.nothing")); return; }
       const reply = await track(commands.lamaRemove(nextJobId(), owner.imgid, photo.path, [], maxEdge, raster));
       if (generativeRequest.current !== replyToken || session.current !== owner
           || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
@@ -1953,24 +2090,41 @@ export default function App() {
       }
     }
   };
-  const runGenerativeBrush = async () => {
+  const runGenerativeRemove = async () => {
     const owner = session.current, photo = currentRef.current, image = full.current;
-    if (!owner || !photo || !image || aiBusy || aiObjectArmed || !spotSelection.length) return;
-    const mask = spotsToMask(spotSelection.map((i) => spots[i]).filter((s): s is Spot => !!s));
-    if (!mask.shapes.length) return;
+    if (!owner || !photo || !image || aiBusy || !removeShapes.length) return;
     const token = beginGenerative();
     if (token === null) return;
     try {
-      await runGenerativeMask(mask, owner, photo, image, token.replyToken);
+      await runGenerativeMask(removeShapes, owner, photo, image, token.replyToken);
     } finally {
       endGenerative(token.run);
     }
   };
+  // Undo with a removal tool in hand takes back the last change to its
+  // selection before any photo edit; true when it did
+  const undoRemovalStepRef = useRef<() => boolean>(() => false);
+  const undoRemovalStep = () => {
+    if (!healMode || !removeTool || !removeSteps.length) return false;
+    if (!generativeActive.current) setRemoveSteps(removeSteps.slice(0, -1));
+    return true;
+  };
+  undoRemovalStepRef.current = undoRemovalStep;
+  // a painted stroke joins the selection; erasing nothing leaves nothing
+  const addRemovalStroke = (shape: Shape) => {
+    if (shape.type !== "brush" || (shape.mode === "subtract" && !removeShapes.length)) return;
+    stepRemoval((shapes) => [...shapes, shape]);
+  };
   const runGenerativeObject = async (prompt: ObjectPrompt) => {
     const owner = session.current, photo = currentRef.current, image = full.current;
     if (!owner || !photo || !image || aiBusy || generativeActive.current) return;
+    // a click on a selected object takes it out of the selection
+    const at = !prompt.box && prompt.points?.[0];
+    const left = at ? withoutObjectAt(removeShapes, at[0], at[1], image.w, image.h) : null;
+    if (left) { stepRemoval(() => left); return; }
     const token = beginGenerative();
     if (token === null) return;
+    setRemoveFinding(true);
     try {
       await runAi("mask-object-sam21-small", t("fields.heal.generative.finding"),
         // Removal needs the whole object, not the inset used to keep an
@@ -1983,36 +2137,13 @@ export default function App() {
         (paths) => {
           if (generativeRequest.current !== token.replyToken || session.current !== owner
               || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
-          const mask: Mask = { name: "", shapes: [{ type: "object", paths, feather: 0, mode: "add" }],
-                               invert: false, values: {} };
-          setAiObjectMasks((current) => [...current, mask]);
+          stepRemoval((shapes) => [...shapes, { type: "object", paths, feather: 0, mode: "add" }]);
         });
     } finally {
       endGenerative(token.run);
     }
   };
-  const runGenerativeObjects = async () => {
-    const owner = session.current, photo = currentRef.current, image = full.current;
-    const objects = aiObjectMasks;
-    if (!owner || !photo || !image || aiBusy || !aiObjectArmed || !objects.length) return;
-    const mask = aiObjectsToMask(objects);
-    if (!mask.shapes.length) return;
-    const token = beginGenerative();
-    if (token === null) return;
-    try {
-      await runGenerativeMask(mask, owner, photo, image, token.replyToken, true);
-    } finally {
-      endGenerative(token.run);
-    }
-  };
-  // Apply bakes the shown preview's removal into a new derivative beside the
-  // photo (<stem>-removed.jpg for a JPEG, <stem>-removed.dng otherwise), with
-  // the photo's complete edits kept unchanged; the source file is never
-  // modified. It runs as a merge job on the engine's export thread, so the
-  // activity line shows its progress and Stop cancels it before publication
-  // (merge_cancel). The mask is the one the preview retained, never a
-  // recomputed selection, and a photo, edit or mask change has already
-  // invalidated the retained mask and disabled the action
+  // Apply uses the mask retained by the preview and publishes on the export thread.
   const runGenerativeApply = async () => {
     const owner = session.current, photo = currentRef.current, retained = generativeApply;
     if (!owner || !photo || !retained || aiBusy || generativeActive.current) return;
@@ -2032,10 +2163,19 @@ export default function App() {
     setGenerativeApplying(true);
     let published = false;
     try {
-      const result = await runMerge(t("fields.heal.generative.apply"), 1,
-        (job) => commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request),
+      const result = await runMerge<LamaApplyReply | EnhanceApplyReply>(t("fields.heal.generative.save"), 1,
+        async (job) => {
+          try {
+            return /\.jpe?g$/i.test(photo.path)
+              ? await commands.lamaApply(job, owner.imgid, photo.path, retained.mask, retained.request)
+              : await commands.enhanceApply(job, owner.imgid, photo.path, { kind: "add", mask: retained.mask }, retained.request);
+          } catch (error) {
+            throw enhanceError(error);
+          }
+        },
         (r) => {
-          returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
+          if ("updated" in r && r.updated) refreshEnhanced(r.path);
+          else returns.current.set(r.path, { original: r.original, result: r.path, plugin: "generative-remove", applied: true });
           if (!published && folderRef.current && !immichRef.current && parentDir(r.path) === folderRef.current)
             void showFolder(folderRef.current, true);
           // edited while the job ran: the derivative comes from the earlier
@@ -2044,9 +2184,10 @@ export default function App() {
           const stale = lamaApplyStale(r);
           const auto = !stale && session.current === owner && currentRef.current?.imgid === owner.imgid
             && currentRef.current?.path === photo.path;
-          return { text: t(stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
+          return { text: t("updated" in r && r.updated ? "app.enhance.updated"
+                           : stale ? "fields.heal.generative.appliedStale" : "fields.heal.generative.applied",
                            { name: baseName(r.path) }),
-                   ok: true, action: generatedAction(r.path, r.image.imgid, auto) };
+                   ok: true, action: "updated" in r ? enhancedAction(r, owner, auto) : generatedAction(r.path, r.image.imgid, auto) };
         },
         t("fields.heal.generative.applyFailed"),
         (path) => {
@@ -2057,12 +2198,13 @@ export default function App() {
           if (folderRef.current && !immichRef.current && parentDir(path) === folderRef.current)
             void showFolder(folderRef.current, true);
         });
+      if (result) setRemoveSaved({ from: photo.path, to: result.path });
       // the derivative is summarized by the job either way; a photo change
       // during it has already reset the panel's generative state
       if (result && session.current === owner && generativeRun.current === run) {
         setGenerativePreview(null);
         setGenerativeApply(null);
-        setAiObjectMasks([]);
+        setRemoveSteps([]);
       }
     } finally {
       if (generativeRun.current === run) {
@@ -2073,37 +2215,71 @@ export default function App() {
     }
   };
 
-  // the one-click selections: Subject, Background, which is the subject's
-  // outline in a new mask, inverted, and everything but the subject added
-  // to or taken from one (the engine's "background" kind), and People and
-  // the parts of a landscape, which all come from the one scene model
-  const scene = (what: string) => ({ model: "mask-scene-segformer-b2", working: `finding ${what}…` });
-  const AI_KINDS: Record<AiKind, { model: string; kind: string; working: string; label: string }> = {
-    subject: { model: "mask-subject-birefnet-lite", kind: "subject", working: "finding the subject…", label: "Subject" },
-    background: { model: "mask-subject-birefnet-lite", kind: "subject", working: "finding the background…",
-                  label: "Background" },
-    people: { kind: "people", ...scene("people"), label: "People" },
-    sky: { kind: "sky", ...scene("the sky"), label: "Sky" },
-    water: { kind: "water", ...scene("water"), label: "Water" },
-    vegetation: { kind: "vegetation", ...scene("vegetation"), label: "Vegetation" },
-    mountains: { kind: "mountains", ...scene("mountains"), label: "Mountains" },
-    ground: { kind: "ground", ...scene("natural ground"), label: "Natural Ground" },
-    architecture: { kind: "architecture", ...scene("architecture"), label: "Architecture" },
-    artificial_ground: { kind: "artificial_ground", ...scene("artificial ground"), label: "Artificial Ground" },
+  const undoEnhancement = async (change: EnhanceChange) => {
+    const owner = session.current, photo = currentRef.current;
+    if (!owner || !photo || !sharedRecipe || denoiseRunningRef.current || generativeActive.current) return;
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    setGenerativeBusy(true);
+    setGenerativeApplying(true);
+    let lastStep = false;
+    try {
+      await runMerge(t("app.enhance.undo"), 1, async (job) => {
+        try {
+          await owner.saveForPreview();
+          const apply = () => commands.enhanceApply(job, owner.imgid, photo.path, change, 0);
+          if (change.kind === "undoRemoval" && sharedRecipe.denoise !== null && sharedRecipe.removals.length > 0) {
+            await denoiseModel();
+            return await withModel("rawdenoise-nind", apply);
+          }
+          return await apply();
+        } catch (error) {
+          if (String(error).startsWith("enhance_last_step:")) {
+            lastStep = true;
+            return null;
+          }
+          throw enhanceError(error);
+        }
+      }, (result) => {
+        if (!result) return null;
+        refreshEnhanced(result.path);
+        return { text: t("app.enhance.updated", { name: baseName(result.path) }), ok: true,
+                 action: enhancedAction(result, owner, !lamaApplyStale(result)) };
+      }, t("fields.heal.generative.applyFailed"));
+    } finally {
+      if (generativeRun.current === run) {
+        generativeActive.current = false;
+        setGenerativeBusy(false);
+        setGenerativeApplying(false);
+      }
+    }
+    if (!lastStep) return;
+    // asked once the job is over, so no progress or Stop shows behind the question
+    const original = imagesRef.current.find((image) => image.path === photo.path && !image.copy);
+    try {
+      if (!original) throw t("app.enhance.trashUnavailable");
+      await deleteRejected([original], true);
+    } catch (error) {
+      setStatus(enhanceError(error));
+    }
   };
+
+  // the one-click selections (aiSelect.ts, AI_KINDS): Background is the
+  // subject's outline in a new mask, inverted, and everything but the subject
+  // added to or taken from one (the engine's "background" kind)
   // Subject and People only: the Landscape kinds are the background
   const selectAi = (k: AiKind, target: ToolTarget) => {
     const a = AI_KINDS[k];
     const inverted = k === "background" && target === "new";
     const kind = k === "background" && !inverted ? "background" : a.kind;
     const inset = !inverted && target !== "subtract";
-    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
+    let got: Omit<Outline, "paths"> = {};
     return runAi(a.model, a.working,
       () => outline((bd) => commands.aiMask(kind, null, inset, bd, true),
-                    (k === "subject" || k === "people") && startsMask(target), (b, p) => { backdrop = b; pixels = p; }),
+                    takesBackdrop(k) && startsMask(target), (o) => { got = o; }),
       (paths) => {
         const had = new Set(session.current?.masks.map((m) => m.name));
-        const name = createShape({ type: "object", paths, ai: { kind, inset, backdrop: (k === "subject" || k === "people") && startsMask(target) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) },
+        const name = createShape(aiShape({ paths, ...got }, { kind, inset, backdrop: takesBackdrop(k) && startsMask(target) }),
                                  target, a.label);
         if (inverted && name) session.current?.setInvert(name, true);
         const refine = aiRefine(k);
@@ -2112,18 +2288,75 @@ export default function App() {
         aiShown(name);
       });
   };
+  // Face: the chosen parts of every face, or of the picked ones
+  // (engine/facemask.c), as one pixel mask. its model downloads only
+  // from Preferences, after the user agrees to its terms
+  const [faceParts, setFaceParts] = useState<FacePart[]>(() => {
+    const saved = (settings.get(FACE_PARTS_KEY) ?? "face").split(",");
+    return FACE_PARTS.filter((p) => saved.includes(p));
+  });
+  const chooseFaceParts = (parts: FacePart[]) => {
+    setFaceParts(parts);
+    settings.set(FACE_PARTS_KEY, parts.join(","));
+  };
+  const [faceModelInstalled, setFaceModelInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (rightMode !== "masks" || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void commands.aiModelStatus(FACE_MODEL).then((m) => {
+        if (id === request) setFaceModelInstalled(m.installed);
+      }, () => {
+        if (id === request) setFaceModelInstalled(false);
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [rightMode, prefsOpen]);
+  const faceError = (e: unknown) => {
+    const fault = faceFault(e);
+    return fault === "noFaceHere" ? t("app.status.noFaceHere") : fault === "tooSmall" ? t("app.status.faceTooSmall")
+      : fault === "noFace" ? t("app.status.noFace") : fault === "missing" ? t("app.status.faceModelMissing") : null;
+  };
+  // the Face card, open while the face tool is in hand: the faces found (null
+  // until they are), why none were, and those picked when not all are masked
+  const faceOpen = maskTool === "face";
+  const [faceBoxes, setFaceBoxes] = useState<FaceBox[] | null>(null);
+  const [faceFail, setFaceFail] = useState<string | null>(null);
+  const [facePick, setFacePick] = useState(false);
+  const [facePicked, setFacePicked] = useState<number[]>([]);
+  const facePicking = facePick && !!faceBoxes && faceBoxes.length > 1;
+  useEffect(() => {
+    if (faceOpen) setFacePick(false);
+  }, [faceOpen]);
+  const toggleFace = (k: number) => setFacePicked((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]));
+  const pickFaceAt = (x: number, y: number) => {
+    if (!facePicking) return;
+    const k = faceAt(faceBoxes!, x, y, full.current ? full.current.w / full.current.h : 1);
+    setStatus(k < 0 ? t("app.status.noFaceHere") : "");
+    if (k >= 0) toggleFace(k);
+  };
+  const createFaceMask = () => {
+    const parts = faceParts, target = toolTarget;
+    if (!parts.length || !faceBoxes?.length || (facePicking && !facePicked.length)) return;
+    const points = facePicking ? facePicked.map((k) => faceCenter(faceBoxes[k])) : null;
+    const inset = target !== "subtract";
+    let got: Omit<Outline, "paths"> = {};
+    void runAi(FACE_MODEL, t("app.status.makingFaceMask"),
+      () => outline(() => commands.aiFace(parts, points, inset, true), false, (o) => { got = o; }),
+      (paths) => aiShown(createShape(aiShape({ paths, ...got }, faceRecipe(parts, points, inset)), target, t("fields.masks.face"))),
+      { missing: FACE_MISSING, describe: faceError });
+  };
   // Depth Range: the depth where the image was clicked, give or take, as a
   // shape traced by the engine around that band of its depth map
-  const DEPTH_MODEL = "mask-depth-da2-small";
   const pickDepth = (x: number, y: number) => {
     let depth: [number, number] = [0, 1];
     void runAi(DEPTH_MODEL, "finding depth…", async () => {
-      const map = await track(commands.aiDepth(256));
-      const i = Math.min(map.width - 1, Math.floor(x * map.width)), j = Math.min(map.height - 1, Math.floor(y * map.height));
-      const d = map.data[j * map.width + i] / 255;
-      depth = [Math.max(0, d - 0.15), Math.min(1, d + 0.15)];
+      depth = depthBandAt(await track(commands.aiDepth(256)), x, y);
       return commands.aiMask("depth", depth, null, null, null).then((r) => r as ObjectShape["paths"]);
-    }, (paths) => aiShown(createShape({ type: "object", paths, depth, feather: 0.01 })));
+    }, (paths) => aiShown(createShape(depthShape(paths, depth))));
   };
   // a Depth Range's sliders: the band traced again (a few ms once the
   // depth map is made); a reply overtaken by a newer move is dropped
@@ -2185,9 +2418,11 @@ export default function App() {
     setMaskTool(t);
     setToolTarget(maskSel ? "add" : "new");
   };
-  const requestReset = (run: () => void, count?: number) => {
-    if (settings.get("immage.skipResetConfirmation") === "1") run();
-    else setResetConfirmation({ run, count });
+  // `sidecar` offers to delete the sidecar too, false when virtual copies need
+  // it. a reset without the dialog never deletes it
+  const requestReset = (run: (deleteSidecar: boolean) => void, count?: number, sidecar?: boolean) => {
+    if (settings.get("immage.skipResetConfirmation") === "1") run(false);
+    else setResetConfirmation({ run, count, sidecar });
   };
   const requestResetAll = () => {
     const activeSession = session.current;
@@ -2546,6 +2781,7 @@ export default function App() {
       return true;
     }
     if (e.key === "Escape" && spotPick) { setSpotPick(null); return true; }
+    if (e.key === "Escape" && removeTool) { setRemoveTool(null); return true; }
     if (e.key === "Escape" && spotSel !== null) { setSpotSel(null); return true; }
     if ((e.key === "Delete" || e.key === "Backspace") && spotSel !== null) { deleteSpot(); return true; }
     if (e.key === "a" || e.key === "A") { setVisualize((v) => (v === null ? 50 : null)); return true; }
@@ -2868,11 +3104,24 @@ export default function App() {
     histograms.set(null);
   }, [current]);
   const updateHistogram = (f: Frame) => {
+    if (rawOverexposedRef.current.enabled && session.current?.raw) return;
     const generation = frameGenerations.histogram.next();
     histogramUpdates.submit({ frame: f, owner: session.current, generation }, dragging.current);
   };
   const placementRef = useRef<Placement | null>(null);
   const session = useRef<Session | null>(null);
+  // a preset saved on the AgX card joins Basic › Profile after the open
+  // photo's values were read: match the photo's profile again
+  const agxRevisionSeen = useRef(agxRevision);
+  useEffect(() => {
+    if (agxRevisionSeen.current === agxRevision) return;
+    agxRevisionSeen.current = agxRevision;
+    const s = session.current;
+    if (!s) return;
+    void s.rereadAgxProfile().then((read) => {
+      if (read && session.current === s) setValues({ ...s.values });
+    }, (e) => console.error("AgX profile:", e));
+  }, [agxRevision]);
   // the grid keeps the edited photo open, so no close queues its culling
   // preview: queue it here once its edits are saved (editedPreviews.ts)
   useEffect(() => {
@@ -2905,6 +3154,25 @@ export default function App() {
   const center = useRef({ x: 0.5, y: 0.5 });
   const viewZ = useRef(0); // 0 until the first frame
   const full = useRef<{ w: number; h: number } | null>(null);
+  // existing spots that would hide the fill; the panel offers to delete them
+  const coveringSpots = useMemo(() => {
+    const image = full.current;
+    return image ? spotsOverRemoval(spots, removeShapes, image.w, image.h) : [];
+  }, [spots, removeShapes]);
+  const shownW = full.current?.w, shownH = full.current?.h;
+  // found again when a crop or a turn changes the shown image under them
+  useEffect(() => {
+    setFaceBoxes(null);
+    setFaceFail(null);
+    setFacePicked([]);
+    if (!faceOpen || !faceModelInstalled) return;
+    let left = false;
+    track(commands.aiFaces()).then((boxes) => {
+      // left to right, as their numbers read
+      if (!left) setFaceBoxes(boxes.sort((p, q) => p[0] - q[0]));
+    }, (e) => { if (!left) setFaceFail(faceError(e) ?? t("app.status.aiMaskError", { error: e })); });
+    return () => { left = true; };
+  }, [faceOpen, faceModelInstalled, shownW, shownH]);
   // `b`: the drag is on the Compare candidate, with its centre and the pane's own pixels; `solo`: it moves that pane alone
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; space?: boolean; b?: boolean; bx?: number; by?: number; solo?: boolean } | null>(null);
   // Compare: B follows A's view. `alignOffset` is B's centre less A's, `candGeom` B as placed, `candPlace` places it
@@ -3156,6 +3424,14 @@ export default function App() {
   useEffect(() => subscribeActiveGraduatednd(setGndActive), []);
   const [vigActive, setVigActive] = useState<import("./commands").Instance | null>(null);
   useEffect(() => subscribeActiveVignette(setVigActive), []);
+  const [liqActive, setLiqActive] = useState<import("./commands").Instance | null>(null);
+  useEffect(() => subscribeActiveLiquify(setLiqActive), []);
+  useEffect(() => { resetLiquifyUi(); }, [liqActive?.op, liqActive?.priority, current]);
+  const liqState = liqActive && session.current ? session.current.liquify.get(liqActive.priority) ?? null : null;
+  const liqOverlayShown = !!(liqActive && liqState && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
+  const liqOverlayRef = useRef(false);
+  liqOverlayRef.current = liqOverlayShown;
+  const liquifyWheelRef = useRef<((e: WheelEvent) => boolean) | null>(null);
   const vigAdvState = vigActive && session.current ? session.current.advanced.get(`${vigActive.op}#${vigActive.priority}`) : undefined;
   const vigAdvancedGuides = !!(vigActive && vigAdvState?.enabled && full.current && session.current && !cropping && !preview && (rightMode === "adjust" || rightMode === "masks") && editMode === "advanced");
   const gndState = gndActive && session.current ? session.current.advanced.get(`${gndActive.op}#${gndActive.priority}`) : undefined;
@@ -3176,7 +3452,7 @@ export default function App() {
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -3516,6 +3792,11 @@ export default function App() {
       const bx = ox + ((f.w - bm.fullWidth * k) * z) / 2, by = oy + ((f.h - bm.fullHeight * k) * z) / 2;
       const sx = bx + (bm.x / bm.scale) * k * z, sy = by + (bm.y / bm.scale) * k * z;
       placeCanvas(bcv, bm.width, bm.height, { x: sx, y: sy, k: (z * k) / bm.scale }, dpr);
+      // a snapshot drawn larger than its pixels: the full render, once
+      if (snapRef.current && !snapFullRef.current && (z * k) / bm.scale > 1.02) {
+        snapFullRef.current = true;
+        setSnapFull(true);
+      }
     }
     zoomShow.current?.(z, Math.abs(z / fitScale() - 1) < 0.001);
     candPlace.current?.();
@@ -3527,7 +3808,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -3559,6 +3840,8 @@ export default function App() {
     // the split view's before side: drawn on its own layer, and the session
     // goes back to the edit at once
     if (f.before && baModeRef.current !== "off") {
+      // a late Before frame must not replace the snapshot being compared
+      if (snapRef.current) { session.current?.showBefore(null); return; }
       const bc = beforeCanvas.current;
       if (bc) {
         resizeCanvas(bc, f.width, f.height);
@@ -3920,6 +4203,8 @@ export default function App() {
     if (!on) { moduleAreaPick.current = null; modulePointPick.current = false; }
     wbPickingRef.current = on;
     setWbPickingState(on);
+    if (on) pickStarted(() => { wbDrag.current = null; setWbBox(null); setWbPicking(false); });
+    else pickEnded();
   };
   const wbDrag = useRef<{ ix: number; iy: number; x: number; y: number } | null>(null);
   const [wbBox, setWbBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -4929,12 +5214,11 @@ export default function App() {
       const match = findTargetEntry(list, target.path, target.version);
       if (!match) return;
       if (stackPairs) {
-        const listPartners = pairPartners(list);
-        const isStackedCompanion = [...listPartners.values()].some((companions) =>
-          companions.some((p) => p.imgid === match.imgid),
-        );
-        if (isStackedCompanion) {
-          const key = stackKey(match.path);
+        const files = stackGroups(list).map(groupFiles)
+          .find((group) => group.some((p) => p.imgid === match.imgid));
+        // behind the cover, the filters being clear
+        if (files && files[0].imgid !== match.imgid) {
+          const key = stackGroupKey(files);
           setExpandedStacks((prev) => (prev.has(key) ? prev : new Set([...prev, key])));
         }
       }
@@ -5102,7 +5386,7 @@ export default function App() {
         return;
       }
     }
-    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
+    if (document.querySelector(MODAL_OPEN) && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
     if (statsOpenRef.current && !STATS_ACTIONS.has(id)) return;
     const last = lastKeyActionRef.current;
@@ -5128,7 +5412,7 @@ export default function App() {
   useEffect(() => { if (engineNotice?.kind !== "failed") setFailedHidden(false); }, [engineNotice?.kind]);
   // what the page had open when the engine went down, until a restore is done
   const lost = useRef<{ path: string | null; copy: number | null; before: boolean; proof: Proof;
-                        folder: string | null; search: ImmichSearch | null } | null>(null);
+                        rawOverexposed: RawOverexposedState; folder: string | null; search: ImmichSearch | null } | null>(null);
   const restoreGen = useRef(0);
   const engineEventRef = useRef<(e: EngineEvent) => void>(() => {});
   engineEventRef.current = (e) => {
@@ -5139,12 +5423,20 @@ export default function App() {
       lost.current ??= {
         path: cur?.path ?? null,
         copy: cur && imagesRef.current.find((i) => isOpen(i, cur))?.copy ? imagesRef.current.find((i) => isOpen(i, cur))?.version ?? null : null,
-        before: beforeRef.current, proof: proofRef.current, folder: folderRef.current, search: immichRef.current?.search ?? null,
+        before: beforeRef.current, proof: proofRef.current, rawOverexposed: rawOverexposedRef.current,
+        folder: folderRef.current, search: immichRef.current?.search ?? null,
       };
       // nothing more goes to an engine that is gone
       session.current?.abandon();
       gridPresetUndo.current = { past: [], future: [] };
+      // the engine's hidden rows went with it, and the snapshots with them
+      endSnapCompare();
+      if (snapsRef.current.size) {
+        setSnaps(() => new Map());
+        snapsCleared.current = true;
+      }
       restoreGen.current++;
+      userEdits.current++;
       setStatus(t("app.status.engineRestarting"));
     }
     if (e.state === "failed") quietUntil.current = 0;
@@ -5155,10 +5447,16 @@ export default function App() {
   };
   const restoreEngine = async () => {
     const gen = ++restoreGen.current;
+    userEdits.current++;
     const l = lost.current;
     // a newer death or restart took over
     const stale = () => gen !== restoreGen.current;
-    if (!l) { quietUntil.current = performance.now() + 3000; return; }
+    const saySnapshotsCleared = () => {
+      if (!snapsCleared.current) return;
+      snapsCleared.current = false;
+      setStatus(t("app.snapshots.cleared"));
+    };
+    if (!l) { saySnapshotsCleared(); quietUntil.current = performance.now() + 3000; return; }
     setStatus(t("app.status.engineRestarting"));
     // every image id the page holds is of the old library
     setSelection(new Set());
@@ -5176,6 +5474,10 @@ export default function App() {
         await applyProof(l.proof);
         if (stale()) return;
         setProofApplied(`${l.proof.mode}|${l.proof.profile}|${l.proof.intent}`);
+      }
+      if (l.rawOverexposed.enabled) {
+        await commands.rawoverexposed(true, l.rawOverexposed.mode, l.rawOverexposed.colorscheme, l.rawOverexposed.threshold);
+        if (stale()) return;
       }
       const plan = reopenPlan(engine.current, l.path);
       let reopened = false;
@@ -5197,6 +5499,7 @@ export default function App() {
       if (plan.reopen) {
         if (reopened) setStatus(t("app.status.engineRestartedReopened"));
       } else if (!plan.refused) setStatus(t("app.status.engineRestarted"));
+      saySnapshotsCleared();
     } catch (e) {
       if (stale()) return;
       setStatus(t("app.status.engineRestartLibraryError", { error: e }));
@@ -5341,9 +5644,7 @@ export default function App() {
   const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>) => {
     // an Immich result keeps Immich's rating until it is opened
     if (!canMark(from)) return;
-    const sel = selectionRef.current;
-    const targets = withPartners(sel.size > 1 && sel.has(from.imgid)
-      ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [from]).filter(canMark);
+    const targets = withPartners(markScope(from, imagesRef.current, selectionRef.current)).filter(canMark);
     for (const i of targets) {
       if (fields.labels !== undefined) {
         const bit = fields.labels, on = !targets.every((photo) => photo.labels & bit);
@@ -5478,7 +5779,8 @@ export default function App() {
     all = all.filter(photoOnly);
     if (!all.length || moveDialog || folderMoveDialog) return;
     const kinds = filterRef.current.kinds;
-    const { companions, include } = movedCompanions(all, partnersRef.current, (c) => kindsInclude(kinds, c.filename));
+    const { companions, include } = movedCompanions(all, partnersRef.current,
+      (c) => kindsInclude(kinds, c.filename), (c) => isCompanion(c.filename));
     // Immich's path map is read once here, so a plan made again from the
     // open confirmation has nothing to wait for and no old plan to confirm
     const map = all.some(isRemote) ? await pathMap() : null;
@@ -5585,7 +5887,7 @@ export default function App() {
           void openFile(path, saved.imgid).then((opened) => {
             if (opened && openGen.current === generation + 1 && folderRef.current === destFolder
                 && currentRef.current?.path === path && session.current?.imgid === saved.imgid && !gridRef.current) {
-              setDenoising({ path, imgid: saved.imgid });
+              setDenoising({ path, imgid: saved.imgid, recipe: null });
             }
           }).catch((error) => setStatus(t("app.status.immichError", { error })));
         };
@@ -5745,9 +6047,12 @@ export default function App() {
     const stacks = new Map<string, ImageEntry[]>();
     const byId = new Map(imagesRef.current.map((photo) => [photo.imgid, photo]));
     for (const [id, companions] of partnersRef.current) {
-      const raw = byId.get(id);
-      if (!raw || isRemote(raw)) continue;
-      const group = [raw, ...companions.filter((i) => !isRemote(i))];
+      const cover = byId.get(id);
+      if (!cover) continue;
+      // the original leads: its name and details fill in the pattern
+      const original = originalOf(cover);
+      if (isRemote(original)) continue;
+      const group = [original, ...[cover, ...companions].filter((i) => i !== original && !isRemote(i))];
       for (const photo of group) stacks.set(photo.path, group);
     }
     const order = new Map(shownRef.current.map((photo, n) => [photo.imgid, n]));
@@ -5824,17 +6129,19 @@ export default function App() {
     if (moved.size) setStatus(t("dialogs.rename.success", { n: moved.size, count: formatNumber(moved.size) }));
     return result.rows;
   };
-  const deleteRejected = async (list: ImageEntry[]) => {
+  const deleteRejected = async (list: ImageEntry[], trashOnly = false) => {
     if (!list.length) return;
     const n = list.length;
     // a network share has no Trash: those photos are deleted outright, so say so first
     const flags = await commands.onNetworkShare(list.map((i) => i.path)).catch(() => []);
+    if (trashOnly && (flags.length !== n || flags.some(Boolean))) throw t("app.enhance.trashUnavailable");
     const network = list.filter((_, k) => flags[k]).length;
     // named, so a wrong selection shows before anything moves
     const names = list.slice(0, 8).map((i) => i.filename).join("\n") + (n > 8 ? "\n" + t("app.deleteRejected.more", { n: n - 8 }) : "");
     const kind = network === 0 ? "trash" : network === n ? "allNetwork" : "someNetwork";
-    const ok = await ask(t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
-                         { title: t("app.deleteRejected.title"), kind: "warning",
+    const ok = await ask(trashOnly ? t("app.enhance.lastStep", { name: list[0].filename, trash: TRASH })
+                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
+                         { title: t(trashOnly ? "app.enhance.undo" : "app.deleteRejected.title"), kind: "warning",
                            okLabel: network === 0 ? t("app.deleteRejected.moveLabel", { trash: TRASH }) : t("app.deleteRejected.deleteLabel") });
     if (!ok) return;
     // an original takes its virtual copies with it; a copy goes alone
@@ -5846,7 +6153,7 @@ export default function App() {
     updateImages(imagesRef.current);
     try {
       if (cur && gone(cur)) await leavePhoto(gone);
-      await commands.trashFiles(list.map((i) => i.imgid));
+      await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
       const items = (count: number) => (n === 1 ? list[0].filename : t("app.status.photoCount", { count }));
       setStatus(network === 0 ? t("app.status.movedToTrash", { items: items(n), trash: TRASH })
         : network === n ? t("app.status.deletedFromNetwork", { items: items(n) })
@@ -5855,7 +6162,7 @@ export default function App() {
       // Re-read disk: a failed batch may already have moved some files.
       pendingDeletes.current.delete(gone);
       if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
-      setStatus(t("app.status.deleteError", { error: e }));
+      setStatus(t("app.status.deleteError", { error: trashOnly ? enhanceError(e) : e }));
     } finally {
       pendingDeletes.current.delete(gone);
     }
@@ -6042,7 +6349,8 @@ export default function App() {
     });
   };
   const pureRawSources = (targets: ImageEntry[]) =>
-    [...new Map(targets.map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
+    // PureRAW denoises the camera original itself, not a DNG made from it
+    [...new Map(targets.map(originalOf).map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
   const editInTargets = (targets: ImageEntry[]) => {
     const behindRaw = new Set([...partnersRef.current.values()].flat().map(photo => photo.imgid));
     return targets.filter(photo => localPhoto(photo) && !behindRaw.has(photo.imgid));
@@ -6704,10 +7012,11 @@ export default function App() {
           // Advanced modules only when Copy Settings ticks them: one more
           // engine read on the way to the next photo
           const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          const agx = await o.copyAgx().catch(() => undefined);
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
           previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
-                               masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
+                               masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced, agx };
           await o.close();
           closed = true;
           // the save is on disk: render its culling preview ahead, behind everything else
@@ -6900,6 +7209,7 @@ export default function App() {
       baModeRef.current = "off";
       setBaModeState("off");
       setHolding(false);
+      forgetSnapCompare();
       beforeMeta.current = null;
       setBeforeState(false);
       // a photo never edited starts from the new-photos preset, as with
@@ -7054,11 +7364,11 @@ export default function App() {
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
                 // Advanced cards' instances, as their fields stood, and the
                 // user's instances (null before Advanced mode listed them)
-                advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
+                advanced: Map<string, AdvancedState>; liquify: Map<number, LiquifyState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     spotsRevision: s.spotsRevision, spotPresence: s.spotPresence, layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
-    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(),
+    modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: s.historyAdvanced(), liquify: s.historyLiquify(),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
   const undo = useRef<{ past: Snap[]; future: Snap[]; key: string; at: number }>(
@@ -7071,6 +7381,11 @@ export default function App() {
       void commands.pasteBatch("release", token, null).catch(() => {});
   };
   const holdRecord = useRef(false);
+  // the History step an assistant call in the window has open, with the redo
+  // list it holds aside (undoStack.ts, pushAside)
+  const assistantStep = useRef<(AsideStep<Snap> & { s: Session }) | null>(null);
+  // the masks as the assistant's call last left them, to follow a selection
+  const assistantMasks = useRef<Mask[]>([]);
   // the History panel follows the stack, which is kept outside React
   const [historyRev, setHistoryRev] = useState(0);
   const [historyBase, setHistoryBase] = useState<HistoryItem[]>([]);
@@ -7096,6 +7411,7 @@ export default function App() {
     ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
+    userEdits.current++;
     // A newer edit wins: invalidate the earlier pick's remaining rounds before
     // this edit changes values or Undo grouping, including quiet automatic rounds.
     if (wbTarget.current && !wbRefinementWrite.current) wbTarget.current = null;
@@ -7118,6 +7434,7 @@ export default function App() {
   };
   // jump to a recorded state: only what differs is sent
   const restore = (target: Snap) => {
+    userEdits.current++;
     // Undo/redo replaces the values a refinement would refine from.
     wbTarget.current = null;
     const s = session.current;
@@ -7154,7 +7471,8 @@ export default function App() {
       const h = s.history.find((x) => instanceKey(x) === key) ?? s.advanced.get(key);
       if (h) s.setModuleState(h, { restore: want ?? "opened" });
     }
-    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined);
+    s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined, target.liquify);
+    s.restoreLiquify(target.liquify);
     s.deleted = new Set(target.deleted);
     if (target.spotsRevision !== s.spotsRevision) {
       s.setSpots(target.spots, { revision: target.spotsRevision, presence: target.spotPresence });
@@ -7212,8 +7530,9 @@ export default function App() {
       try {
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+        const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
+        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -7225,15 +7544,16 @@ export default function App() {
     }
     const s = session.current;
     if (!s) return;
-    let advanced;
+    let advanced, agx;
     try {
       advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+      agx = await s.copyAgx();
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
       if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
-    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
+    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -7263,8 +7583,15 @@ export default function App() {
     loader.current?.invalidate(i.imgid);
     pasteRevisions.current.set(i.imgid, (pasteRevisions.current.get(i.imgid) ?? 0) + 1);
     patchImage(i.imgid, { edited: i.edited });
-    void syncEditedKeywords(i.imgid, i.edited);
-    if (i.edited) void fillEditedMeta(i.imgid);
+    // a reset, its undo and its redo settle the metadata Preferences adds in the
+    // engine, and name the keywords
+    if (i.keywords) {
+      patchImage(i.imgid, { keywords: i.keywords });
+      if (inspectedIdRef.current === i.imgid) setKeywords(i.keywords);
+    } else {
+      void syncEditedKeywords(i.imgid, i.edited);
+      if (i.edited) void fillEditedMeta(i.imgid);
+    }
     const entry = imagesRef.current.find((e) => e.imgid === i.imgid);
     if (entry) editedPreviews.schedule(entry);
   };
@@ -7280,11 +7607,8 @@ export default function App() {
     session.current = null;
   };
   // what Preferences gives a new photo, for a photo set up without the viewer
-  const newPhotoDefaults = () => {
-    const preset = [...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current);
-    return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
-      preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
-  };
+  const newPhotoDefaults = () =>
+    newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
   const pasteSettings = async (previousClip?: Clip, editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
@@ -7451,7 +7775,7 @@ export default function App() {
   // has ticked
   const pastePrevious = () => {
     const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl));
+    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx));
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo
@@ -7469,11 +7793,11 @@ export default function App() {
     let message = "";
     try {
       await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin", null, [target.imgid]);
+      const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
       if (token == null) throw Error(t("app.status.historyEngineNoToken"));
       try {
-        const r = await commands.historyDiscard(target.imgid);
-        pasteSaved({ imgid: target.imgid, edited: r.edited, error: null });
+        const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
+        pasteSaved({ imgid: target.imgid, error: null, ...r });
         const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         try { await preparePastePhoto(s, defaults); }
         finally { await s.close(); }
@@ -7500,9 +7824,20 @@ export default function App() {
   };
   const requestResetPhotos = (targets: ImageEntry[]) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    requestReset(() => void resetPhotos(targets), targets.length);
+    // a file with virtual copies needs all its sidecars
+    const versions = new Map<string, number>();
+    for (const image of imagesRef.current) versions.set(image.path, (versions.get(image.path) ?? 0) + 1);
+    requestReset((deleteSidecar) => void resetPhotos(targets, deleteSidecar), targets.length,
+      targets.some((image) => !image.copy && (versions.get(image.path) ?? 0) < 2));
   };
-  const resetPhotos = async (targets: ImageEntry[]) => {
+  // what a reset tells the engine of the metadata Preferences added, so that
+  // alone does not keep the sidecar
+  const resetOptions = async (imgid: number, deleteSidecar: boolean): Promise<ResetOptions> => {
+    let datetime = imagesRef.current.find((i) => i.imgid === imgid)?.exif?.datetime;
+    if (!datetime && loadEditedMeta().rights) datetime = (await commands.meta(imgid)).image.exif?.datetime;
+    return { automatic: { ...editedMetaFor(datetime), keywords: loadEditedKeywords() }, drop_metadata: deleteSidecar };
+  };
+  const resetPhotos = async (targets: ImageEntry[], deleteSidecar: boolean) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
     const active = currentRef.current;
     const hadSession = !!session.current && !!active;
@@ -7513,13 +7848,15 @@ export default function App() {
     try {
       if (hadSession) await pauseForPaste();
       else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved);
+      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
+        (target) => resetOptions(target.imgid, deleteSidecar));
       if (result.token !== null) {
         if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
         else void commands.pasteBatch("release", result.token, null).catch(() => {});
       }
       message = result.error ? t("app.status.resetError", { error: result.error })
-        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) });
+        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
+          + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
     } catch (e) { message = t("app.status.resetError", { error: e }); }
     finally {
       if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
@@ -7571,6 +7908,8 @@ export default function App() {
     if (!session.current || pastingRef.current) return;
     const u = undo.current, from = back ? u.past : u.future, to = back ? u.future : u.past;
     if (!from.length) return;
+    // a pasted step is undone by reopening the photo, without restore
+    userEdits.current++;
     wbTarget.current = null;
     leaveBefore();
     for (let k = 0; k < steps && from.length; k++) {
@@ -7646,6 +7985,7 @@ export default function App() {
     const s = session.current;
     if (!s || croppingRef.current) return;
     leaveBefore();
+    userEdits.current++;
     try {
       const base = await s.compressHistory();
       if (session.current !== s) return;
@@ -7664,6 +8004,8 @@ export default function App() {
   // one go, and those below can still be undone
   const truncateHistory = () => {
     const u = undo.current;
+    // the redo list an assistant call holds aside goes too
+    if (assistantStep.current) discardPastes(assistantStep.current.future.splice(0));
     if (!u.future.length) return;
     discardPastes(truncateRedo(u));
     setHistoryRev((n) => n + 1);
@@ -7696,7 +8038,7 @@ export default function App() {
           next: fieldText(h.name),
           onSwitch: () => {
             leaveBefore();
-            setBaMode("off");
+            editLeavesBefore();
             record([`history:${key}:switch`], `Switch tone mapper: ${h.name}`);
             baseStale.current = true;
             s.disableOtherToneMappers({ op: h.op, priority: h.priority! });
@@ -7705,7 +8047,7 @@ export default function App() {
           },
           onEnableAnyway: () => {
             leaveBefore();
-            setBaMode("off");
+            editLeavesBefore();
             record([`history:${key}`], `Switch on ${h.name}`);
             baseStale.current = true;
             s.setModuleState(h, { enabled: true });
@@ -7716,7 +8058,7 @@ export default function App() {
       }
     }
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     record([`history:${key}`], how === "toggle" ? `${on ? "Switch off" : "Switch on"} ${h.name}`
       : how === "reset" ? `Reset ${h.name}` : `Delete ${h.name}`);
     baseStale.current = true;
@@ -8263,6 +8605,30 @@ export default function App() {
                               fullWidth: number; fullHeight: number; edit: string } | null>(null);
   // the last edit frame's placement, which the before side is captured for
   const editKey = useRef("");
+  // the History panel's snapshots (snapshots.ts), and the one the Before side shows in place of the original
+  const [snaps, setSnapsState] = useState<Snapshots>(() => new Map());
+  const snapsRef = useRef(snaps);
+  const setSnaps = (change: (all: Snapshots) => Snapshots) => {
+    snapsRef.current = change(snapsRef.current);
+    setSnapsState(snapsRef.current);
+  };
+  type Compared = { imgid: number; id: number; snap: number };
+  const [compared, setCompared] = useState<Compared | null>(null);
+  const snapRef = useRef<Compared | null>(null);
+  // whether the compared snapshot is wanted at full resolution (zoomed past what was loaded)
+  const [snapFull, setSnapFull] = useState(false);
+  const snapFullRef = useRef(false);
+  const lastSplit = useRef<BaMode>("side");
+  const takingRef = useRef(false);
+  const [taking, setTaking] = useState<number | null>(null);
+  const snapsCleared = useRef(false);
+  const forgetSnapCompare = () => {
+    if (!snapRef.current) return;
+    snapRef.current = null;
+    setCompared(null);
+    beforeMeta.current = null;
+    if (beforeCanvas.current) beforeCanvas.current.width = 0;
+  };
   // the Print panel (PrintPanel.tsx) and the soft proof, which stays on in
   // the other panels until turned off (print.ts)
   const [printSettings, setPrintSettingsState] = useState<PrintSettings>(loadPrintSettings);
@@ -8300,6 +8666,48 @@ export default function App() {
       session.current?.redraw();
       if (baModeRef.current !== "off") captureBefore();
     }).catch((e) => setStatus(t("app.status.softProofError", { error: e })));
+  };
+  const [rawOverexposed, setRawOverexposed] = useState<RawOverexposedState>(loadRawOverexposedSettings);
+  const rawOverexposedRef = useRef(rawOverexposed);
+  rawOverexposedRef.current = rawOverexposed;
+  const rawOverexposedInFlight = useRef(false);
+  const rawOverexposedPending = useRef(false);
+  const syncRawOverexposed = (next: RawOverexposedState) => {
+    rawOverexposedRef.current = next;
+    setRawOverexposed(next);
+    saveRawOverexposedSettings(next);
+    if (rawOverexposedInFlight.current) {
+      rawOverexposedPending.current = true;
+      return;
+    }
+    const send = async () => {
+      rawOverexposedInFlight.current = true;
+      try {
+        do {
+          rawOverexposedPending.current = false;
+          const target = rawOverexposedRef.current;
+          const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
+          if (r.changed && session.current) {
+            session.current.redraw();
+            if (baModeRef.current !== "off") captureBefore();
+          }
+        } while (rawOverexposedPending.current);
+      } catch (e) {
+        setStatus(t("app.status.rawOverexposedError", { error: String(e) }));
+      } finally {
+        rawOverexposedInFlight.current = false;
+      }
+    };
+    void send();
+  };
+  const toggleRawOverexposedRef = useRef(() => {});
+  toggleRawOverexposedRef.current = () => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, enabled: !rawOverexposedRef.current.enabled });
+  };
+  const changeRawOverexposed = (patch: Partial<Omit<RawOverexposedState, "enabled">>) => {
+    if (!session.current?.raw) return;
+    syncRawOverexposed({ ...rawOverexposedRef.current, ...patch, enabled: true });
   };
   const toggleProofRef = useRef(() => {});
   toggleProofRef.current = () => {
@@ -8442,7 +8850,8 @@ export default function App() {
   const captureBefore = (delay = 0) => {
     window.clearTimeout(captureTimer.current);
     captureTimer.current = window.setTimeout(() => {
-      if (baModeRef.current !== "off") session.current?.showBefore(keptBefore);
+      // not over a snapshot, nor while one is being taken (its save needs the edit)
+      if (baModeRef.current !== "off" && !snapRef.current && !takingRef.current) session.current?.showBefore(keptBefore);
     }, delay);
   };
   const setBaMode = (mode: BaMode) => {
@@ -8453,12 +8862,15 @@ export default function App() {
     baModeRef.current = mode;
     setBaModeState(mode);
     setHolding(false);
+    if (mode === "side" || mode === "vsplit" || mode === "hsplit") lastSplit.current = mode;
     window.clearTimeout(hintTimer.current);
     setHoldHint(false);
     if (mode === "off") {
       window.clearTimeout(captureTimer.current);
       beforeMeta.current = null;
-      session.current.showBefore(null);
+      // a snapshot comparison never put the session in the Before view
+      if (snapRef.current) forgetSnapCompare();
+      else session.current.showBefore(null);
       return;
     }
     window.clearTimeout(flashTimer.current);
@@ -8592,6 +9004,177 @@ export default function App() {
     baseStale.current = true;
     session.current.peek(ids && new Set(ids));
   }, []);
+  const endSnapCompare = () => {
+    if (!snapRef.current) return;
+    if (session.current) setBaMode("off");
+    else {
+      forgetSnapCompare();
+      baModeRef.current = "off";
+      setBaModeState("off");
+    }
+  };
+  // a change to the edit leaves the Before view, but not a snapshot comparison, where editing stays live
+  const editLeavesBefore = () => {
+    if (!snapRef.current) setBaMode("off");
+  };
+  const snapshotGone = (imgid: number, id: number) => {
+    if (snapRef.current?.id === id) endSnapCompare();
+    setSnaps((all) => removeSnapshot(all, imgid, id));
+    setStatus(t("app.snapshots.gone"));
+  };
+  // the engine's words for a snapshot it no longer holds (session.c)
+  const isGone = (e: unknown) => String(e).includes("the snapshot is no longer available");
+  // the snapshot renders under way: a delete waits for them, as it removes the row they read
+  const snapRender = useRef<Promise<unknown>>(Promise.resolve());
+  const compareSnapshot = (item: PhotoSnapshot) => {
+    const s = session.current;
+    if (!s || croppingRef.current || gridRef.current || pastingRef.current || printOpen) return;
+    if (snapRef.current?.id === item.id) { endSnapCompare(); return; }
+    leaveBefore();
+    s.peek(null);
+    window.clearTimeout(captureTimer.current);
+    const next = { imgid: s.imgid, id: item.id, snap: item.snap };
+    snapRef.current = next;
+    // the ordinary Before may be on screen or on its way: neither stays under the snapshot's name
+    if (s.showingBefore) s.showBefore(null);
+    beforeMeta.current = null;
+    if (beforeCanvas.current) beforeCanvas.current.width = 0;
+    snapFullRef.current = false;
+    setSnapFull(false);
+    setCompared(next);
+    if (baModeRef.current === "off") setBaMode(lastSplit.current);
+  };
+  // the compared snapshot's picture, rendered from its hidden row once the editor is idle, and again only when
+  // zoomed past it or the soft proof changes: edits leave it alone. no `entry`, so nothing of it is kept on disk
+  useEffect(() => {
+    const c = compared, s = session.current;
+    if (!c || !s) return;
+    let stale = false;
+    const gone = () => stale || snapRef.current !== c || session.current !== s;
+    void (async () => {
+      try {
+        await candGate(gone);
+        const el = viewer.current;
+        if (gone() || !el) return;
+        const size = snapFull ? 0
+          : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
+        const render = fetchThumb(c.snap, size, undefined, proofRef.current.mode !== "off", true);
+        const done = render.then(() => {}, () => {});
+        snapRender.current = Promise.all([snapRender.current, done]);
+        const bitmap = await render;
+        const canvas = beforeCanvas.current;
+        if (gone() || !canvas) { bitmap.close(); return; }
+        const { width, height } = bitmap;
+        resizeCanvas(canvas, width, height);
+        const context = canvas.getContext("2d")!;
+        context.clearRect(0, 0, width, height);
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        // the whole image at whatever size: placeLayers fits it into the edit's
+        beforeMeta.current = { x: 0, y: 0, scale: 1, width, height, fullWidth: width, fullHeight: height, edit: "" };
+        placeLayers();
+      } catch (e) {
+        if (!gone()) setStatus(t("app.snapshots.loadError", { error: e }));
+      }
+    })();
+    return () => { stale = true; };
+  }, [compared, snapFull, proofApplied]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (snapRef.current && (grid || snapRef.current.imgid !== current?.imgid)) endSnapCompare();
+  }, [grid, current]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the engine drops a photo's snapshots when it leaves the library (remove, move, rename)
+  useEffect(() => {
+    const imgid = current?.imgid;
+    if (!imgid) return;
+    const known = snapshotsOf(snapsRef.current, imgid).map((x) => x.id);
+    if (!known.length) return;
+    void commands.snapshot("list", imgid, null)
+      .then((r) => setSnaps((all) => keepSnapshots(all, imgid, known, (r.snapshots ?? []).map((x) => x.id))))
+      .catch(() => {});
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
+  const takeSnapshot = async () => {
+    const s = session.current;
+    if (!s || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    const imgid = s.imgid;
+    if (snapshotsOf(snapsRef.current, imgid).length >= MAX_SNAPSHOTS) return;
+    // named after the History step the photo is at
+    const step = undo.current.past[undo.current.past.length - 1];
+    const name = step ? fieldText(step.label) : t("fields.history.original");
+    takingRef.current = true;
+    setTaking(imgid);
+    leaveBefore();
+    s.peek(null);
+    window.clearTimeout(captureTimer.current);
+    if (s.showingBefore) s.showBefore(null);
+    try {
+      await s.saveForSnapshot();
+      if (session.current !== s) return;
+      const r = await commands.snapshot("take", imgid, null);
+      setSnaps((all) => addSnapshot(all, imgid, { id: r.id!, snap: r.snap!, name, time: Date.now() }));
+    } catch (e) {
+      setStatus(t("app.snapshots.takeError", { error: e }));
+    } finally {
+      takingRef.current = false;
+      setTaking(null);
+      // an ordinary Before view that waited for the save
+      if (baModeRef.current !== "off" && !beforeMeta.current) captureBefore();
+    }
+  };
+  // one History step, kept as Discard history's is: the photo's history before and after
+  const restoreSnapshot = async (item: PhotoSnapshot) => {
+    const active = currentRef.current;
+    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    const imgid = session.current.imgid;
+    endSnapCompare();
+    leaveBefore();
+    const before = snapshot(session.current, t("app.snapshots.restoreStep"));
+    pastingRef.current = true;
+    setPasting({ label: t("app.snapshots.restoring"), done: 0, total: 0 });
+    let message = "", lost = false;
+    try {
+      await pauseForPaste();
+      const { token } = await commands.pasteBatch("begin", null, [imgid]);
+      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+      try {
+        const r = await commands.snapshot("restore", null, item.id);
+        await commands.pasteBatch("commit", token, null);
+        pasteSaved({ imgid, edited: !!r.edited, error: null });
+      } catch (e) {
+        const updates = await restorePaste(token, "abort").catch(() => []);
+        updates.forEach(pasteSaved);
+        await commands.pasteBatch("release", token, null).catch(() => {});
+        throw e;
+      }
+      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+      message = t("app.snapshots.restored");
+    } catch (e) {
+      lost = isGone(e);
+      message = t("app.snapshots.restoreError", { error: e });
+    } finally {
+      if (!session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenPhotoError");
+      pastingRef.current = false;
+      setPasting(null);
+      setHistoryRev(n => n + 1);
+      setStatus(message);
+      if (lost) snapshotGone(imgid, item.id);
+    }
+  };
+  const renameTaken = (item: PhotoSnapshot, name: string) => {
+    const imgid = currentRef.current?.imgid;
+    if (imgid) setSnaps((all) => renameSnapshot(all, imgid, item.id, name));
+  };
+  const deleteSnapshot = (item: PhotoSnapshot) => {
+    const imgid = currentRef.current?.imgid;
+    if (!imgid) return;
+    if (snapRef.current?.id === item.id) endSnapCompare();
+    setSnaps((all) => removeSnapshot(all, imgid, item.id));
+    void snapRender.current.then(() => commands.snapshot("delete", null, item.id))
+      .catch((e) => { if (!isGone(e)) setStatus(t("app.status.error", { error: e })); });
+  };
+  const photoSnapshots = current?.imgid ? snapshotsOf(snaps, current.imgid) : [];
+  const comparedId = compared && compared.imgid === current?.imgid ? compared.id : null;
+  const beforeName = photoSnapshots.find((x) => x.id === comparedId)?.name;
   // the key handler is installed once; it reaches the latest of this
   const setBaModeRef = useRef<(mode: BaMode) => void>(() => {});
   const cycleBaModeRef = useRef(() => {});
@@ -8613,7 +9196,7 @@ export default function App() {
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     if (entries.some(([id]) => id.startsWith("grain_"))) setGrainLast(true);
     else if (entries.some(([id]) => id.startsWith("vig_"))) {
       setGrainLast(false);
@@ -8626,6 +9209,112 @@ export default function App() {
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
     session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
   };
+
+  // the bridge to the window's assistant (assistantLive.ts). Renewed every
+  // render, so the host reads this render's state; the host itself is started
+  // once. An assistant step is pushed here, never through record: record
+  // returns early under holdRecord, groups steps, and releases the redo list
+  const assistantBridge = useRef<AssistantBridge<AsideStep<Snap> & { s: Session }>>(null!);
+  assistantBridge.current = {
+    session: () => (gridRef.current ? null : session.current),
+    epoch: () => session.current?.readoutEpoch() ?? null,
+    userEdits: () => userEdits.current,
+    busy: (ignore) => {
+      const s = gridRef.current ? null : session.current;
+      const notice = engine.current.notice?.kind;
+      const reasons: [BusyReason, () => boolean][] = [
+        ["noPhoto", () => !s || (s.closed && !lost.current)],
+        // the old session stays in place until the next photo is open
+        ["switching", () => !!s?.closing],
+        ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
+        // the user's Auto, white-balance refinement rounds and preset apply run quietly
+        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
+        ["userDrag", () => dragging.current],
+        ["paste", () => pastingRef.current],
+        ["ai", () => aiBusyRef.current],
+        ["crop", () => croppingRef.current],
+        // the menus' own test for a modal (runMenuAction), Preferences included
+        ["dialog", () => !!document.querySelector(MODAL_OPEN)],
+      ];
+      return reasons.find(([r, holds]) => !ignore?.has(r) && holds())?.[0] ?? null;
+    },
+    pushStep: (label) => {
+      const s = session.current!;
+      // the change is the edit, not the Before view
+      leaveBefore();
+      editLeavesBefore();
+      const { step, dropped } = pushAside(undo.current, snapshot(s, label));
+      discardPastes(dropped);
+      assistantMasks.current = s.masks;
+      // the baseline is left to the tool's first real change: a call that
+      // changes nothing leaves a new photo unedited
+      const own = Object.assign(step, { s });
+      assistantStep.current = own;
+      setHistoryRev((n) => n + 1);
+      return own;
+    },
+    finishStep: (step, label, touched) => {
+      const s = session.current;
+      // another photo (or the same one opened again): the step went with the old stack
+      const lost = s !== step.s;
+      let changed = touched || lost;
+      if (!changed && s) {
+        const a = step.snap, b = snapshot(s);
+        const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+        changed = !same(a.values, b.values) || !same(a.look, b.look) || a.lookAmount !== b.lookAmount
+          || !same(a.masks, b.masks)
+          || !same(a.customHsl, b.customHsl) || !same([...a.modules], [...b.modules])
+          // a card the call read is listed now; only the ones listed before compare
+          || [...a.advanced].some(([key, card]) => {
+            const now = b.advanced.get(key);
+            return !now || now.enabled !== card.enabled || !same(now.params, card.params);
+          });
+      }
+      const { released, outcome } = finishAside(undo.current, step, changed, label);
+      discardPastes(released);
+      if (assistantStep.current === step) assistantStep.current = null;
+      setHistoryRev((n) => n + 1);
+      if (!lost && outcome !== "kept") return outcome;
+      // a photo being left takes its History with it once the next one is
+      // open; one whose engine died is opened again from its last save
+      if (step.s.closing) return "photo";
+      if (step.s.closed) return "engine";
+      return lost ? "photo" : outcome;
+    },
+    // what changeMany does around setMany, from the ids that changed
+    sync: (s, ids) => {
+      if (session.current !== s) return;
+      leaveBefore();
+      editLeavesBefore();
+      baseStale.current = true;
+      setAmount(null);
+      if (ids?.some((id) => id.startsWith("grain_"))) setGrainLast(true);
+      else if (ids?.some((id) => id.startsWith("vig_"))) {
+        setGrainLast(false);
+        if (ids.some((id) => id.startsWith("vig_") && id !== "vig_amount")) vigMoved();
+      }
+      if (ids?.some((id) => id.startsWith("tf_") && id !== "tf_constrain")) tfMoved();
+      setValues({ ...s.values });
+      setLookState(s.look);
+      setLookAmount(s.lookAmount);
+      setCustomHsl([...s.customHsl]);
+      setCustomHslIndex((idx) => (s.customHsl.length ? Math.min(idx, s.customHsl.length - 1) : 0));
+      // masks the call added, renamed, reshaped or deleted: the selection
+      // and the component with handles must still exist
+      const before = assistantMasks.current, after = s.masks;
+      assistantMasks.current = after;
+      if (before !== after) {
+        syncMasks();
+        setMaskSel((sel) => followMaskSelection(before, after, sel));
+        // a tool in hand was for a mask that is gone under that name, and a
+        // component handle for one that may be
+        if (!after.some((m) => m.name === maskSel)) setMaskTool(null);
+        if (before.some((m, i) => (after[i]?.shapes.length ?? 0) < m.shapes.length)) setShapeSel(0);
+      }
+      setHistoryRev((n) => n + 1);
+    },
+  };
+  useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
   const change = (c: Control, v: number) => perf.time("slider.handler", () => {
     if (c.id === "profile") {
@@ -8641,7 +9330,7 @@ export default function App() {
         const sel = profileSelection(v, true);
         const entries: [string, number][] = Object.entries(s.values.tm_mode === TM_AGX ? sel : { ...sel, tm_mode: TM_AGX });
         leaveBefore();
-        setBaMode("off");
+        editLeavesBefore();
         setAmount(null);
         record(["profile"], "Profile");
         baseStale.current = true;
@@ -8653,7 +9342,7 @@ export default function App() {
     }
     if (session.current?.values[c.id] === v) return;
     leaveBefore();
-    setBaMode("off");
+    editLeavesBefore();
     if (c.id.startsWith("grain_")) setGrainLast(true);
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
     if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
@@ -9177,6 +9866,7 @@ export default function App() {
       if ((e.target as Element).closest(".om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
+      if (liquifyWheelRef.current?.(e)) return;
       const a = anim.current;
       const from = a.raf ? a.target : viewZ.current;
       // about 4% per wheel notch; one event's delta is capped because macOS
@@ -9590,7 +10280,7 @@ export default function App() {
       },
       "hdr-merge": () => {
         const sel = selectionRef.current;
-        const list = hdrBrackets(imagesRef.current.filter((i) => sel.has(i.imgid)));
+        const list = hdrBrackets(imagesRef.current.filter((i) => sel.has(i.imgid)).map(originalOf));
         if (list.length > 1) setHdrMerging(list);
         else setStatus(t("app.status.hdrNeedsRaws"));
       },
@@ -9602,7 +10292,7 @@ export default function App() {
       },
       "preferences": () => { setPrefsOpen(true); },
       "import": openImport,
-      "undo": () => { if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else void stepHistory(true); },
+      "undo": () => { if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
       "redo": () => { if (gridRef.current && gridPresetUndo.current.future.length) void stepGridPreset(false); else void stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
@@ -9645,6 +10335,7 @@ export default function App() {
         setScope((s) => ({ mode: SCOPE_MODES[(SCOPE_MODES.findIndex(([m]) => m === s.mode) + 1) % n][0] }));
       },
       "soft-proof": () => { if (session.current) toggleProofRef.current(); },
+      "raw-overexposed": () => { toggleRawOverexposedRef.current(); },
       "clipping": () => {
         setClipOn((o) => (o.low && o.high ? { low: false, high: false } : { low: true, high: true }));
       },
@@ -9779,6 +10470,11 @@ export default function App() {
       }
       if ((e.key === "y" || e.key === "Y") && !croppingRef.current) { run("before-after"); return; }
       if ((e.key === "c" || e.key === "C") && !croppingRef.current) { run("compare"); return; }
+      // a snapshot's menu takes its own Escape
+      if (e.key === "Escape" && snapRef.current && !(t instanceof HTMLElement && t.closest("[role=menu]"))) {
+        setBaModeRef.current("off");
+        return;
+      }
       if (e.key === "Escape" && compareRef.current !== null) { setCompareRef.current(null); return; }
       if ((straighteningRef.current || lineRef.current) && e.key === "Escape") { clearStraighten(); return; }
       if (guidingRef.current && e.key === "Escape") { setGuiding(false); return; }
@@ -9803,6 +10499,11 @@ export default function App() {
       // O shows or hides the pinned zones' overlay, as it does a mask's
       if (zoneBoxingRef.current && e.key === "Escape") { setZoneBoxing(false); return; }
       if (negPickRef.current && e.key === "Escape") { setNegPick(null); return; }
+      if (e.code === "Escape" && liqOverlayRef.current) {
+        const ui = getLiquifyUi();
+        if (ui.drawingPathIndex !== null) { finishLiquifyPath(); return; }
+        if (ui.tool !== "edit") { setLiquifyTool("edit"); return; }
+      }
       if (zonesModeRef.current && (e.key === "o" || e.key === "O")) {
         setZoneOverlayState((o) => { const next = { ...o, show: !o.show }; saveZoneOverlay(next); return next; });
         return;
@@ -9810,7 +10511,11 @@ export default function App() {
       if (masksModeRef.current) {
         if (e.key === "Escape") { setMaskTool(null); return; }
         if (e.code === "KeyO") {
-          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            if (hslRangeKeyRef.current(!e.repeat)) return;
+            if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+            return;
+          }
           if (!e.repeat) maskToggleRef.current();
           return;
         }
@@ -9819,7 +10524,11 @@ export default function App() {
           return;
         }
       }
-      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (hslRangeKeyRef.current(!e.repeat)) return;
+        if (!e.repeat && session.current?.raw && !gridRef.current && !croppingRef.current) run("raw-overexposed");
+        return;
+      }
       if (e.shiftKey && (e.key === "j" || e.key === "J")) { pickToolRef.current("color"); return; }
       // H steps the scope as its corner menu lists them, ⇧H back
       if ((e.key === "h" || e.key === "H") && !cmd(e) && !e.altKey && session.current) {
@@ -9964,12 +10673,25 @@ export default function App() {
   const overridingGridStacks = grid && gridStackOverride !== null;
   const stackViewEnabled = overridingGridStacks ? gridStackOverride : stackPairs;
   const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
-  const allPartners = useMemo(() => stackViewEnabled ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackViewEnabled, images]);
+  const versionGroups = useMemo(() => stackViewEnabled ? stackGroups(images) : [], [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
     return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
   }, [images, immich, find, immichBase, filter]);
+  // an Auto Cull under review: the chip's photos only, a set's together with its best first
+  const cull = useCull();
+  const reviewing = grid && cull.plan !== null;
+  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  // the cover is the finished DNG, but a cull works on the original: its review
+  // drops a set's other files, which would take a whole stack under a DNG
+  const originalHeaded = reviewing || filling;
+  const allPartners = useMemo(() => {
+    if (originalHeaded) return originalPartners(versionGroups);
+    const shownFiles = new Set(passing);
+    return coverPartners(versionGroups, (i) => shownFiles.has(i));
+  }, [versionGroups, passing, originalHeaded]);
   // the photos the folder's last read found that this one has not reached:
   // shown as they were, through the filters, until they are read. once the
   // folder is listed, those no longer in it go
@@ -9980,15 +10702,12 @@ export default function App() {
     return {
       knownPaths,
       listedPaths: knownPaths && reading!.listed ? new Set(reading!.files) : null,
-      rawNames: stackViewEnabled && reading ? pairedRaws(reading.files) : null,
+      behindNames: stackViewEnabled && reading
+        ? new Set([...behindCover(stackGroups(reading.files.map((p) => ({ path: p, filename: p }))), () => true)].map((i) => i.path))
+        : null,
     };
   }, [reading, stackViewEnabled]);
   const { knownPaths, listedPaths } = readingSets;
-  // an Auto Cull under review: the chip's photos only, a set's together with its best first
-  const cull = useCull();
-  const reviewing = grid && cull.plan !== null;
-  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
-  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
   // By set: compact set previews and an inline drawer, whatever the Library layout is
   const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
   const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
@@ -9996,12 +10715,16 @@ export default function App() {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
-    const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
-    const unreadRaws = stackViewEnabled ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
-    const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
-    const view = buildStackView(passing, allPartners, viewExpandedStacks, stacked);
-    const passingRaws = stackViewEnabled ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
-    const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
+    // what a stack's cover hides, over the photos read and unread together, so
+    // tiles don't show up only to disappear when their DNG is read
+    let behind: Set<ImageEntry | Known> | null = null;
+    if (stackViewEnabled && readPaths) {
+      const later = reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)));
+      const onShow = new Set<ImageEntry | Known>([...passing, ...unread]);
+      if (later.length) behind = behindCover(stackGroups<ImageEntry | Known>([...images, ...later]), (i) => onShow.has(i), originalHeaded);
+    }
+    const view = buildStackView(passing, allPartners, viewExpandedStacks, (i) => !!behind?.has(i));
+    const provisional = behind ? unread.filter((k) => !behind.has(k)) : unread;
     if (filling) {
       const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
       const blocks = arrangeProvisional(base, (i) => exifSeconds(i.exif?.datetime));
@@ -10016,7 +10739,8 @@ export default function App() {
       const base = view.shown.filter((i) => !backing.has(decisionKey(i.path, i.version)));
       if (bySet) {
         const blocks = arrangeCompact(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
-          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }, cullSort);
+          { open: cull.open, sets: cull.sets, numbers: cull.numbers,
+            sections: cull.plan!.session.state === "applied" ? undefined : { blurChecked: cull.blurChecked, eyesChecked: cull.eyesChecked } }, cullSort);
         const byId = new Map(base.map((i) => [i.imgid, i]));
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
         return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
@@ -10027,7 +10751,7 @@ export default function App() {
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
     return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
+  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -10041,11 +10765,9 @@ export default function App() {
   const toggleGridStacking = () => {
     const nextEnabled = !stackViewEnabled;
     if (nextEnabled) {
-      const pairMap = pairPartners(images);
-      const visibleHeads = new Set(passing.filter((i) => isPrimaryRaw(i.filename)).map((i) => i.imgid));
+      const shownFiles = new Set(passing);
       const heads = new Map<number, number>();
-      for (const [head, companions] of pairMap) {
-        if (!visibleHeads.has(head)) continue;
+      for (const [head, companions] of coverPartners(stackGroups(images), (i) => shownFiles.has(i))) {
         for (const companion of companions) heads.set(companion.imgid, head);
       }
       const nextSelection = new Set<number>();
@@ -10109,12 +10831,11 @@ export default function App() {
     const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
     return {
       blocks, announce: cullAnnounce, compact: bySet, sort: cullSort, onSort: setCullSort,
-      onToggle: (key) => {
+      onToggle: (key, alt) => {
         if (bySet && key.startsWith("set:")) {
           const group = Number(key.slice(4));
           if (cullState().open === group) { openSet(null); return; }
-          const cards = blocks.find((r) => r.kind === "cards");
-          const card = cards?.kind === "cards" ? cards.cards.find((c) => c.header.set === group) : undefined;
+          const card = blocks.flatMap((r) => r.kind === "cards" ? r.cards : []).find((c) => c.header.set === group);
           if (!card) return;
           openSet(group);
           keyboardFocus.current = card.image;
@@ -10126,7 +10847,7 @@ export default function App() {
         const row = headers.find((r) => r.rejects?.key === key);
         if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
           : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
-        toggleFold(key);
+        toggleFold(key, alt);
       },
       onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
       onCompare: (g) => {
@@ -10141,9 +10862,11 @@ export default function App() {
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
   }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
+  const gridUnder = (bySet && blocks ? underGrid(blocks, barShown(cull) !== null) : undefined) as React.CSSProperties | undefined;
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
-  const canCull = grid && shown.some((i) => !isRemote(i));
+  // (every photo of the review, not the ones on screen: folding its sections leaves none)
+  const canCull = grid && (reviewList ?? shown).some((i) => !isRemote(i));
   // Auto Cull: the options in the Culling card over the selection, else the listed photos, then the
   // analysis as a background job and, when it is done, the review in the Culling card
   const [cullAsk, setCullAsk] = useState<CullAsk | null>(null);
@@ -10275,10 +10998,92 @@ export default function App() {
     }
   };
   cullChangesRef.current = applyCullChanges;
+  // the culls not applied yet: read at startup, and again when a review opens, changes or closes and when a run, an
+  // Apply or an Undo ends. `cull.sets` is replaced by each review edit, so an open review's row keeps its progress
+  const reloadUnfinished = () => loadUnfinished(commands.cullUnfinished);
+  const cullBusy = cull.running || cull.applying !== null;
+  useEffect(() => { if (!cullBusy) void reloadUnfinished(); }, [cull.plan?.session.id, cull.plan?.session.state, cull.sets, cullBusy]);
+  // a folder being opened from that list: `id` the cull to show over it, null to show the folder alone
+  const pendingResume = useRef<{ id: number | null; folder: string } | null>(null);
+  const [resuming, setResuming] = useState<number | null>(null);
+  // opens a folder in the grid, as a click in the folder tree does; false when it did not come up
+  const openCullFolder = async (dir: string) => {
+    if (statsOpenRef.current) { statsOpenRef.current = false; setStatsOpen(false); }
+    setGrid(true);
+    if (folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) && !immichRef.current && !statsResultRef.current) return true;
+    return !!(await showFolderRef.current(dir));
+  };
+  const resumeCull = async (left: CullUnfinished) => {
+    const dir = left.folder;
+    if (dir === null || pendingResume.current || cullState().running || cullState().applying) return;
+    // the folder on show is kept as it is spelled, so it is not read again
+    const shown = folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) ? folderRef.current : dir;
+    // its review is already over the grid: go on with it as it is
+    if (cullState().plan?.session.id === left.id && folderRef.current === shown && gridRef.current
+      && !immichRef.current && !statsOpenRef.current && !statsResultRef.current) {
+      showCullingRef.current();
+      return;
+    }
+    const pending = { id: left.id, folder: shown };
+    pendingResume.current = pending;
+    setResuming(left.id);
+    try {
+      const plan = await commands.cullSession(left.id);
+      if (pendingResume.current !== pending) return;
+      if (!plan) {
+        setStatus(t("cull.left.gone"));
+        void reloadUnfinished();
+        return;
+      }
+      if (!(await openCullFolder(shown))) return;
+      // the listing is on show and its RAW and JPEG partners are paired a render later
+      await new Promise((r) => window.setTimeout(r, 100));
+      // the user went elsewhere in the meantime: the plan is never shown over another folder
+      if (pendingResume.current !== pending || folderRef.current !== shown || immichRef.current || statsOpenRef.current
+        || statsResultRef.current || !gridRef.current || cullState().running || !planIsOf(plan, shown)) return;
+      clearedSessions.delete(left.id);
+      cullRestoreTried.current = shown;
+      showPlan(plan);
+      // the review's first set is opened once the grid has the plan
+      await new Promise((r) => window.setTimeout(r, 100));
+      if (cullState().plan?.session.id === left.id) showCullingRef.current();
+    } catch (e) {
+      setStatus(errorText(e));
+    } finally {
+      if (pendingResume.current === pending) pendingResume.current = null;
+      setResuming(null);
+    }
+  };
+  const showCullFolder = async (dir: string) => {
+    if (folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) && !immichRef.current && !statsResultRef.current) {
+      setGrid(true);
+      return;
+    }
+    const pending = { id: null, folder: dir };
+    pendingResume.current = pending;
+    try { await openCullFolder(dir); }
+    finally { if (pendingResume.current === pending) pendingResume.current = null; }
+  };
+  const discardUnfinished = async (id: number) => {
+    // the review on show closes with its cull, as the review bar's Discard does
+    if (cullState().plan?.session.id === id) {
+      closeReview(true);
+      return;
+    }
+    try {
+      await commands.cullDeleteSession(id);
+      clearedSessions.add(id);
+      void refreshCullScopeRef.current();
+    } catch (e) {
+      setStatus(errorText(e));
+    }
+    void reloadUnfinished();
+  };
   // another folder is another shoot: the review ends with the folder it was of
   const cullRestoreTried = useRef<string | null>(null);
   useEffect(() => {
     cullRestoreTried.current = null;
+    if (pendingResume.current && pendingResume.current.folder !== folder) pendingResume.current = null;
     if (cullState().plan) showPlan(null);
   }, [folder]);
   // into editing: the review is put away, so the grid comes back without it
@@ -10289,15 +11094,18 @@ export default function App() {
     const dir = folder;
     if (!dir || !grid || !cullingExpanded || immichRef.current || cullRestoreTried.current === dir) return;
     cullRestoreTried.current = dir;
+    // opened from the list of unfinished culls, which says what is shown over it
+    if (pendingResume.current?.folder === dir) return;
     void (async () => {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
         const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
-        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) showPlan(plan);
+        if (folderRef.current === dir && !pendingResume.current && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) showPlan(plan);
       } catch { /* no earlier cull to show */ }
     })();
   }, [folder, grid, cullingExpanded]);
-  // a review closed with Keep for later: the Culling card offers it back (the folder's latest cull, not yet shown)
+  // the folder's latest cull, applied and not on show: the Culling card offers it back, as its Undo is reached there
+  // (one not applied is in the list of unfinished culls)
   const [savedReview, setSavedReview] = useState<{ plan: CullPlan; done: number; total: number } | null>(null);
   useEffect(() => {
     const dir = folder;
@@ -10307,7 +11115,7 @@ export default function App() {
     void (async () => {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
-        const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
+        const plan = earlier?.state === "applied" && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
         if (live && plan && planIsOf(plan, dir)) setSavedReview({ plan, ...reviewProgress(plan.sets, blurStopState(plan.decisions, blurCheckedFor(plan.session.id))) });
       } catch { /* no earlier cull to resume */ }
     })();
@@ -10319,7 +11127,7 @@ export default function App() {
     // back to the grid: the lightbox, when it is open over the review, closes with it
     setLightboxClose((n) => n + 1);
     cullRestoreTried.current = folderRef.current;
-    if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id));
+    if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id).finally(() => void reloadUnfinished()));
     else showPlan(null);
     if (focusMode || !findPanelExpanded) findReopenQuiet.current = true;
     showCullRun();
@@ -10334,12 +11142,12 @@ export default function App() {
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
-  const { rawNames } = readingSets;
+  const { behindNames } = readingSets;
   const pending = useMemo(() => !reading || needsRead(filter) ? []
     : reading.files.slice(reading.done).filter((p) => grid || fileKind(p) !== "VIDEO").filter((p) => kindsInclude(filter.kinds, p))
         .filter((p) => !knownPaths?.has(p))
-        // a raw's companions, stacked behind it
-        .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
+        // stacked behind another file
+        .filter((p) => !behindNames?.has(p)), [reading, filter, grid, knownPaths, behindNames]);
   shownRef.current = shown;
   editorCellsRef.current = cells;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
@@ -10408,11 +11216,12 @@ export default function App() {
   };
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   const hasPhoto = current !== null;
+  const isRaw = !!current && (session.current?.raw ?? false);
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
     () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
-      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop),
-    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop],
+      : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop, isRaw),
+    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -10522,7 +11331,8 @@ export default function App() {
   const metaTextRef = useRef<{ imgid: number; text: TextFields } | null>(null);
   metaTextRef.current = metaText && inspectedId !== undefined ? { imgid: inspectedId, text: metaText } : null;
   // Preferences' copyright and creator, into an edited photo's empty fields
-  // only, so the camera's own copyright stays; a reset leaves them
+  // only, so the camera's own copyright stays; a reset takes them away again when
+  // the sidecar holds nothing else (resetOptions)
   const fillEditedMeta = async (imgid: number) => {
     const wanted = loadEditedMeta();
     if (!wanted.rights.trim() && !wanted.creator.trim()) return;
@@ -10535,10 +11345,10 @@ export default function App() {
         datetime ??= r.image.exif?.datetime;
       }
       if (!text) return;
-      const year = /^\d{4}/.exec(datetime ?? "")?.[0] ?? String(new Date().getFullYear());
+      const filled = editedMetaFor(datetime);
       const fields: Partial<TextFields> = {};
       for (const k of ["rights", "creator"] as const)
-        if (wanted[k].trim() && !text[k].trim()) fields[k] = wanted[k].trim().replace(/\{year\}/g, year);
+        if (filled[k] && !text[k].trim()) fields[k] = filled[k];
       if (!Object.keys(fields).length) return;
       await commands.metaSet(imgid, fields);
       const metadata = imagesRef.current.find((i) => i.imgid === imgid)?.metadata ?? text;
@@ -10608,7 +11418,10 @@ export default function App() {
     patchImages(new Map(edits.map(({ imgid, fields }) => [imgid, fields])));
     for (const { imgid, fields } of edits) void setMeta(imgid, fields, null);
   };
-  const selectedMarkTargets = selection.size ? markTargets(shown.filter((photo) => selection.has(photo.imgid)), partners) : [];
+  // the bottom bar's photos: the grid's selection, and in the editor those the
+  // rating keys take, so the open photo counts even when a filter or a stack hides it
+  const barMarkTargets = markTargets(!grid && currentEntry ? markScope(currentEntry, images, selection)
+    : shown.filter((photo) => selection.has(photo.imgid)), partners);
 
   // which side panels float (auto-hide) and which take their space
   const floating: Pins = {
@@ -10619,9 +11432,10 @@ export default function App() {
   floatingRef.current = floating;
   const folderTotal = useMemo(() => {
     if (immich || reading) return null;
-    if (!allPartners.size) return images.length;
-    return buildStackView(images, allPartners, viewExpandedStacks).shown.length;
-  }, [immich, reading, allPartners, viewExpandedStacks, images]);
+    if (!versionGroups.length) return images.length;
+    // the whole folder's stacks, whatever the filters show
+    return buildStackView(images, originalPartners(versionGroups), viewExpandedStacks).shown.length;
+  }, [immich, reading, versionGroups, viewExpandedStacks, images]);
   const renderFind = () => <>
     <div className="panel-head">
       <h1>{t("app.library.title")}</h1>
@@ -10644,6 +11458,12 @@ export default function App() {
           enabled: canCull, onReview: () => showCullingRef.current(),
           saved: savedReview ? { done: savedReview.done, total: savedReview.total } : null,
           onResume: () => { if (savedReview) { showPlan(savedReview.plan); setSavedReview(null); } },
+          left: {
+            folder: immich || statsResult || statsOpen ? null : folder, includeSub, roots: indexUi.roots, resuming,
+            busy: cullBusy || resuming !== null,
+            onResume: (c) => { void resumeCull(c); }, onShowFolder: (d) => { void showCullFolder(d); },
+            onDiscard: (id) => { void discardUnfinished(id); },
+          },
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
@@ -10881,7 +11701,7 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
+    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} covers={partners} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -11063,7 +11883,11 @@ export default function App() {
                         if (d) stepHistory(d < 0, Math.abs(d));
                       }}
                       onCompress={() => void compressHistory()} onTruncate={truncateHistory}
-                      onStartOver={() => void startOver()} />}
+                      onStartOver={() => void startOver()}
+                      snapshots={photoSnapshots} taking={!!current && taking === current.imgid} comparedId={comparedId}
+                      onTake={() => void takeSnapshot()}
+                      snapshotActions={{ onCompare: compareSnapshot, onRestore: (x) => void restoreSnapshot(x),
+                                         onRename: renameTaken, onDelete: deleteSnapshot }} />}
         </div>
       </aside>
       </div>
@@ -11180,7 +12004,11 @@ export default function App() {
                              })()}
                              overlayColor={maskOverlayRgb(overlayColor)}
                              onHoverPick={pickShow && selMask?.shapes[shapeSel]?.type === "parametric" ? hoverPick : null}
-                             tool={maskTool} brush={brush} showOverlay={(maskShown && !adjusting) || maskEditingShown} adding={addingTo} shaping={refining} selected={shapeSel}
+                             // all the faces need no click, so the photo pans as without a tool
+                             tool={faceOpen && !facePicking ? null : maskTool}
+                             faces={faceOpen && faceBoxes ? { boxes: faceBoxes, on: (k) => !facePicking || facePicked.includes(k),
+                                                              onToggle: facePicking ? toggleFace : null } : null}
+                             brush={brush} showOverlay={(maskShown && !adjusting) || maskEditingShown} adding={addingTo} shaping={refining} selected={shapeSel}
                              newMask={toolTarget === "new" && !!maskTool}
                              subtract={toolTarget === "subtract" && !!maskTool}
                              onSelect={setShapeSel}
@@ -11247,19 +12075,21 @@ export default function App() {
                   && generativePreview.path === current.path && (
                   <canvas ref={generativeCanvasRef} className="mask-tint lama-remove-preview" aria-hidden="true" />
                 )}
-                {aiObjectArmed && aiObjectMasks.length > 0 && !generativePreview && (
-                  <div className="mask-box" style={{ inset: 0 }} data-generative-object-count={aiObjectMasks.length}>
+                {!generativePreview && (removeTool === "brush" || removeShapes.length > 0) && (
+                  <div className="mask-box" style={{ inset: 0 }} data-removal-shapes={removeShapes.length}>
                     <MaskOverlay boxRef={maskBox} image={full.current} region={shownRegion}
-                                 mask={aiObjectMask} peek={null} ranges={null} final={null} awaitFinal={false}
-                                 shaping={false} tool={null} brush={brush} showOverlay adding={false}
-                                 newMask={false} subtract={false} selected={-1}
-                                 onSelect={() => {}} onChange={() => {}} onCreate={() => {}}
+                                 mask={removeOverlay} peek={null} ranges={null} final={null} awaitFinal={false}
+                                 shaping={false} tool={removeTool === "brush" && !generativeBusy ? "brush" : null}
+                                 brush={{ size: spotTool.size, hardness: 1 - spotTool.feather, density: 1, erase: removeErase }}
+                                 showOverlay adding={false} newMask={false} subtract={false} selected={-1}
+                                 onSelect={() => {}} onChange={() => {}} onCreate={addRemovalStroke}
                                  onPick={() => {}} onObject={() => {}} onPickArea={() => {}}
                                  onHoverPick={null} color={null} overlayColor={maskOverlayRgb(overlayColor)} />
                   </div>
                 )}
-                {!generativeBusy && (aiObjectArmed && spotPick === null ? (
-                  <ObjectBox onPrompt={(p) => void runGenerativeObject(p)} />
+                {/* a preview is for looking at: the selection changes after Back to selection */}
+                {!generativeBusy && removeTool !== "brush" && !(removeTool && generativePreview) && (removeTool === "object" ? (
+                  <ObjectBox adding={removeShapes.length > 0} onPrompt={(p) => void runGenerativeObject(p)} />
                 ) : (
                   <SpotOverlay boxRef={maskBox} image={full.current} region={shownRegion} spots={spots} selected={spotSel} selection={spotSelection} tool={spotTool}
                                show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
@@ -11340,6 +12170,8 @@ export default function App() {
                         if (!res) return;
                         const edit: Record<string, number> = { offset: res.offset };
                         if (!preserveRotation) edit.rotation = res.rotation;
+                        // the drag records only at onCommit, and this can land after pointerup
+                        userEdits.current++;
                         s.setFields(gndActive.op, gndActive.priority, edit, true);
                       });
                     }}
@@ -11349,6 +12181,22 @@ export default function App() {
                     onWheelAdjust={(field, val) => {
                       record([`${gndActive.op}#${gndActive.priority}:${field}`], "Graduated density");
                       s.setFields(gndActive.op, gndActive.priority, { [field]: val }, true);
+                    }}
+                  />
+                </div>
+              );
+            })()}
+            {liqOverlayShown && liqActive && liqState && full.current && session.current && (() => {
+              const s = session.current!;
+              return (
+                <div className="mask-box" ref={liquifyBox}>
+                  <LiquifyOverlay
+                    image={full.current}
+                    state={liqState}
+                    onRegisterWheel={(fn) => { liquifyWheelRef.current = fn; }}
+                    onChange={(paths, enabled, coalesce, editId, gesture) => {
+                      record([`adv:${liqActive.op}#${liqActive.priority}:${editId}`], "Liquify", gesture);
+                      s.setLiquify(liqActive.priority, paths, enabled, coalesce);
                     }}
                   />
                 </div>
@@ -11396,7 +12244,7 @@ export default function App() {
               )}
               {baMode === "side" && <div className="side-gap" />}
               {baMode !== "overlay" && <>
-                <div className="split-label left">{t("app.beforeAfter.before")}</div>
+                <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>
                 <div className={`split-label ${baMode === "hsplit" ? "bottom" : baMode === "side" ? "pane-left" : "right"}`}>{t("app.beforeAfter.after")}</div>
               </>}
             </>
@@ -11431,13 +12279,17 @@ export default function App() {
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
                          grid={cropGrid} />
           )}
-          {(before || holding) && <div className="split-label left">{t("app.beforeAfter.before")}</div>}
+          {(before || holding) && <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
             <div className="proof-badge" data-proof-badge>
               {t("app.print.softProof")}: {printProfiles.find((p) => p.file === proof.profile)?.name ?? t("app.print.printerProfile")}
               {proof.mode === "gamut" ? t("app.print.gamutWarning") : ""}</div>
           )}
           {modeFlash && <div className="mode-flash">{modeFlash}</div>}
+          {healMode && !cropping && !preview && generativePreview && generativePreview.imgid === current?.imgid
+            && generativePreview.path === current.path && (
+            <div className="proof-badge removal-badge">{t("fields.heal.generative.previewBadge")}</div>
+          )}
           {holdHint && <div className="hold-hint">{t("app.beforeAfter.holdHint")}</div>}
           {line && (
             <svg className="straighten-line">
@@ -11455,12 +12307,13 @@ export default function App() {
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
-          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`}>
+          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`} style={gridUnder}>
           {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
           {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
             indeterminate={!pasting.total} onStop={pasting.onStop} />}
           {/* in the grid the cull's own line, with Pause, Live and Review, stands for its job line */}
-          {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
+          {/* By set the review bar and the headings say what the finished run found */}
+          {grid && (cull.progress || !bySet || cull.notice?.kind !== "done") && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
           {backgroundJobs.filter((j) => !(grid && j.cancel === "cull")).map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">
@@ -11521,14 +12374,14 @@ export default function App() {
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
-          {/* the review bar is outside the cull area: its buttons are not the grid's, so the grid's review keys do not reach them */}
+          {/* the review bar is outside the cull area, but a press on it leaves the review's keys on (useCullKeys.ts, BAR) */}
           {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
             <RemoveButton label={t("stats.closeGrid")} onClick={clearStatsResult} />
           </section>}
-          <div data-cull-area={arranged ? "" : undefined}>
+          <div data-cull-area={arranged ? "" : undefined} style={gridUnder}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}
                         onChange={(v) => setLayout((l) => ({ ...l, stripHeight: v }))} />
@@ -11597,8 +12450,8 @@ export default function App() {
           </Suspense>
         </div>}
         <Toolbar rightPanel={rightPanel}
-                 marking={<MarkSelection summary={summarizeMarks(selectedMarkTargets)}
-                   onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
+                 marking={<MarkSelection summary={summarizeMarks(barMarkTargets)}
+                   onMark={(mark) => applyMark(barMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
                  viewTools={<>
                    {grid && !reviewing && !filling && <>
@@ -11614,6 +12467,9 @@ export default function App() {
                    <button className={`tool view${compare !== null ? " on" : ""}`} disabled={(!current && !grid) || cropping}
                            title={t("app.compare.hint")}
                            onClick={toggleCompare}><CompareIcon /></button>
+                   <RawOverexposedButton state={rawOverexposed} disabled={!current || grid || cropping || !isRaw}
+                                         onToggle={() => toggleRawOverexposedRef.current()}
+                                         onChange={changeRawOverexposed} />
                  </>}
                  grid={grid}
                  // in the grid the zoom bar sizes the thumbnails; the photo's
@@ -11750,6 +12606,10 @@ export default function App() {
                           setMaskTool(t); setToolTarget(target);
                         }}
                         onAi={(kind, target) => void selectAi(kind, target)}
+                        face={{ parts: faceParts, installed: faceModelInstalled, onParts: chooseFaceParts,
+                                count: faceBoxes?.length ?? null, error: faceFail, pick: facePick, picked: facePicked.length,
+                                onPick: setFacePick, onCreate: createFaceMask, onClose: () => setMaskTool(null),
+                                onSetUp: () => { setPrefsCard("ai-models/face"); setPrefsOpen("general"); } }}
                         aiBusy={aiBusy} focusMode={focusMode} presenceLoupe={renderLoupe("mask-presence")}
                         onSelect={(name) => { setMaskSel(name); setShapeSel(0); }}
                         onShape={setShapeSel}
@@ -11832,20 +12692,22 @@ export default function App() {
                         }} />
           )}
           {healMode && !cropping && (
-            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current || generativeBusy}
-                       fill={spotFill} picking={spotPick} onFill={editFill} onPick={setSpotPick}
+            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={(index) => { setRemoveToolState(null); toggleSpotSelection(index); }} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current || generativeBusy}
+                       fill={spotFill} picking={spotPick} onFill={editFill} onPick={(pick) => { setRemoveToolState(null); setSpotPick(pick); }}
                        layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
-                       onGenerativeRemove={() => void runGenerativeBrush()}
-                       onGenerativeObjects={() => void runGenerativeObjects()}
+                       onGenerativeRemove={() => void runGenerativeRemove()}
                        generativeBusy={generativeBusy} generativePreview={!!generativePreview}
-                       modelInstalled={lamaModelInstalled}
-                       aiObjectArmed={aiObjectArmed} aiObjectCount={aiObjectMasks.length} aiBusy={aiBusy}
-                       onAiObjectToggle={() => {
-                         generativeRequest.current++;
-                         if (aiObjectArmed) setAiObjectMasks([]);
-                         setAiObjectArmed(!aiObjectArmed);
-                         setGenerativePreview(null);
-                         setGenerativeApply(null);
+                       modelInstalled={lamaModelInstalled} aiBusy={aiBusy}
+                       removeTool={removeTool} onRemoveTool={setRemoveTool}
+                       removeErase={removeErase} onRemoveErase={setRemoveErase}
+                       removalObjects={removalObjects(removeShapes)} removeFinding={removeFinding}
+                       removalCopy={removalCopy} removalSaved={removeSaved && (current?.path === removeSaved.from || current?.path === removeSaved.to) ? baseName(removeSaved.to) : null}
+                       hasRemoval={removeShapes.length > 0} onClearRemoval={() => stepRemoval(() => [])}
+                       coveringSpots={coveringSpots.length}
+                       onDeleteCovering={() => {
+                         const covering = new Set(coveringSpots);
+                         editSpots(spots.filter((_, i) => !covering.has(i)), "spot:delete");
+                         setSpotSel(null);
                        }}
                        onDismissGenerative={() => {
                          generativeRequest.current++;
@@ -11856,6 +12718,9 @@ export default function App() {
                        onApply={() => void runGenerativeApply()}
                        canApply={!!generativeApply && !!generativePreview}
                        generativeApplying={generativeApplying}
+                       appliedRemovals={sharedRecipe?.removals}
+                       undoDisabled={denoiseRunning || aiBusy}
+                       onUndoRemoval={(id) => void undoEnhancement({ kind: "undoRemoval", id })}
                        onActiveLayer={(k) => { setActiveLayer(k); if (selectedLayer !== null && selectedLayer !== k) setSpotSel(null); }}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
@@ -12171,10 +13036,10 @@ export default function App() {
                              </div>
                          : (
                            <div className="denoise-tools">
-                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning}
+                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
                                      title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid }); }}>{t("app.denoise.action")}</button>
-                             <span className="note-plain">{t("app.denoise.sidecarHint")}</span>
+                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }}>{t("app.denoise.action")}</button>
+                             <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
                            </div>
                          )
                        ) : undefined}
@@ -12298,11 +13163,11 @@ export default function App() {
       </nav>
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-    {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count}
-      onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation) => {
+    {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count} sidecar={resetConfirmation.sidecar}
+      onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation, deleteSidecar) => {
         setResetConfirmation(null);
         if (skipConfirmation) settings.set("immage.skipResetConfirmation", "1");
-        resetConfirmation.run();
+        resetConfirmation.run(deleteSidecar);
       }} />}
     {supportBundle && <SupportBundleDialog values={supportBundle} onClose={() => setSupportBundle(null)} />}
     {folderMoveDialog && <FolderMoveDialog key={folderMoveDialog.job} {...folderMoveDialog}
@@ -12341,8 +13206,10 @@ export default function App() {
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
-      const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
-      const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
+      const denoiseTargets = [...new Map(fileMenu.selected.map(originalOf)
+        .filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW").map((i) => [i.imgid, i])).values()];
+      const hitOriginal = hit && originalOf(hit);
+      const denoisePreview = denoiseTargets.find((i) => i.imgid === hitOriginal?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
       const transformable = grid ? transformTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
@@ -12392,7 +13259,8 @@ export default function App() {
                   onReset={resettable.length ? () => requestResetPhotos(resettable) : undefined}
                   copyable={sources.length} copies={copies.length === local.length ? copies.length : 0}
                   onCopy={() => void createCopies(sources)} onRemoveCopies={() => void removeCopies(copies)}
-                  mergeable={hdrBrackets(local).length} onMergeHdr={() => setHdrMerging(hdrBrackets(local))}
+                  mergeable={hdrBrackets(sources.map(originalOf)).length}
+                  onMergeHdr={() => setHdrMerging(hdrBrackets(sources.map(originalOf)))}
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
                   onDenoise={grid && denoisePreview ? () => setBatchDenoise({
                     preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
@@ -12431,7 +13299,7 @@ export default function App() {
                   onClose={() => { setFileMenu(null); setEditInMenuOpened(null); setEditInMenu(undefined); }} />
       );
     })()}
-    <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
+    <AgxPresetLoader ready={!!current} photo={current} onPick={(v) => change(controlById.get("profile")!, v)} onStatus={setStatus} />
     {prefsOpen && (
       <PreferencesDialog tethering={tethering} omCamera={omCamera}
                          omTransport={omTransport}
@@ -12528,7 +13396,11 @@ export default function App() {
                                 onRun={(projection, crop) => runPanoMerge(panoMerging, projection, crop)}
                                 onClose={() => setPanoMerging(null)} />}
     {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid}
-      center={viewCenter()}
+      center={viewCenter()} shared={denoising.recipe}
+      onUndo={() => {
+        setDenoising(null);
+        void undoEnhancement({ kind: "denoiseOff" });
+      }}
       prepare={async () => {
         if (session.current?.imgid === denoising.imgid) await session.current.saveForPreview();
         await denoiseModel();

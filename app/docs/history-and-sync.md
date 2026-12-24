@@ -17,6 +17,12 @@ not in the Library grid. Click a session step to return to it.
 Later steps turn gray; use redo to restore them. The eye button hides modules
 that are switched off.
 
+When an [AI assistant edits the open photo](ai-assistant.md#let-the-assistant-edit-the-open-photo),
+each of its changes is one step labeled **Assistant:** and the name of the
+change, such as **Assistant: Exposure**. If you or Immage stop it before it
+finishes, the label ends with **(stopped)**. Undo and redo work on these steps
+as on your own.
+
 Hover over an opening-history row to see its controls. Use **switch** to turn
 an unfamiliar module on or off, **delete** to remove it, or **reset** to return
 a module controlled by Immage sliders to its starting values. Some required
@@ -47,11 +53,67 @@ again**. Unedited photos in a mixed selection are skipped.
 
 **Start over** and **Reset Photo** keep the photo's rating, color labels,
 keywords and other metadata. If the XMP sidecar held only the edit, Immage
-removes the sidecar. Immage keeps the sidecar when it holds anything else, or
-when the photo has virtual copies. Undo writes the sidecar again.
+removes the sidecar. The **Copyright**, **Creator** and keywords that Immage
+adds to edited photos from **Preferences** do not keep the sidecar. Immage keeps
+the sidecar when it holds anything else, or when the photo has virtual copies.
+Undo writes the sidecar again.
 
-![The History card: four slider moves above the steps the photo opened with](images/history.png)
+### Reset a photo and delete its sidecar
+
+Return a photo to how it came from the camera, without your ratings or
+keywords.
+
+1. In Library Grid view, right-click the edited photo and choose **Reset
+   Photo**. For several photos, choose **Reset N Photos…**.
+2. Check **Also delete the sidecar**. This also deletes the rating, color
+   labels, keywords and other metadata you added. Metadata from the camera
+   stays.
+3. Select **Reset**. The photo is unedited and its sidecar is gone. Undo
+   restores the edit, the metadata and the sidecar.
+
+A photo with virtual copies keeps its sidecar and metadata. The option is off
+each time the confirmation opens. If you chose not to show the confirmation,
+Immage resets the edit only.
+
+![The History card: one snapshot at the top, then the slider moves and the steps the photo opened with](images/history.png)
 <!-- screenshot: Library panel, History card open, several steps above the opening stack -->
+
+## Compare snapshots of an edit
+
+Try another look and compare it with an earlier stage of the same edit.
+
+1. Open your photo and edit it to a stage you want to remember.
+2. In the **History** card, select the camera button, **Take snapshot**. A row
+   appears under **Snapshots**, named after the current History step.
+3. Keep editing.
+4. Select the snapshot. The before/after view opens. The snapshot is on the
+   before side, labeled with its name. The after side is your current edit.
+5. Move a slider to see your edit change. The snapshot stays as it was.
+6. Press **Y** to change the layout. To stop comparing, select the snapshot
+   again or press **Esc**.
+
+To manage a snapshot, select the **⋯** button on its row, or right-click the
+row:
+
+- **Restore** brings the snapshot's edit back. It is one History step, so undo
+  returns the edit you had before.
+- **Rename** changes its name.
+- **Delete** removes it. Immage does not ask first.
+
+Snapshots last until Immage closes. They are not written to the XMP sidecar.
+Each photo can have 10. They stay with the photo when you open other photos,
+undo, **Compress history**, **Start over** or reset it. Removing, moving or
+renaming the photo discards them. So does a restart of the editing engine, and
+Immage tells you when that happens.
+
+A snapshot with a different crop or rotation does not line up with your current
+edit.
+
+### Snapshot or virtual copy
+
+Use a snapshot to compare or go back while you work. Use a
+[virtual copy](library.md#create-virtual-copies) to keep a version: it stays after you close Immage,
+has its own place in the Library, and can be exported.
 
 ## Reset all
 
@@ -76,7 +138,8 @@ curves, color, detail, lens corrections, transform, effects, crop, look, masks
 and advanced modules. **Crop** and **Masks** start unchecked. Your choices are
 remembered. Only checked groups change; other edits stay as they are.
 
-- **Profile** copies the Basic profile and tone mapper where supported.
+- **Profile** copies the Basic profile and tone mapper where supported. If you
+  changed AgX in Advanced mode, all of its settings are copied.
 - **White Balance › Auto on Paste** calculates temperature and tint for each
   target. It skips black-and-white photos and photos without usable colors.
 - **Negative** copies the conversion. If combined with Auto on Paste, each
@@ -87,6 +150,10 @@ remembered. Only checked groups change; other edits stay as they are.
 - **Masks** replaces the target's masks and recalculates AI selections for
   each photo. See [Copying AI masks](masks.md#copying-ai-masks-between-photos).
 - **Advanced modules** copies changed module instances and their on/off state.
+  For modules that Basic also controls, it copies the settings that Basic does
+  not show. Transform settings also need **Transform** checked. Sigmoid settings
+  also need **Profile** checked. Lens data and white balance stay with each
+  photo.
   Camera-specific settings and modules with drawn masks are not copied.
 
 A photo without an edit gets its New Photos defaults before the copied settings

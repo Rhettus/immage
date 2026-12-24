@@ -15,6 +15,7 @@ export type Exif = {
   body_serial?: string; // absent in older cached entries and Immich search results
   exposure: number; aperture: number; iso: number; focal_length: number;
   exposure_bias: number; focus_distance: number; datetime: string;
+  crop_factor?: number; // 0 or absent when not recorded
   // the file's modified time, sent only when there is no capture time
   file_datetime?: string;
   capture_time_raw?: string;
@@ -229,53 +230,124 @@ export const isCompanion = (name: string) => {
 // a raw that others can stack behind
 export const isPrimaryRaw = (name: string) => fileKind(name) === "RAW" && !/\.ori$/i.test(name);
 
-// with pairs stacked: each raw that has companions of the same name, by
-// imgid, with those companions. a name with two raws stacks nothing
-export function pairPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
-  const groups = new Map<string, ImageEntry[]>();
+// the name endings Immage gives the files it makes from a raw: AI Denoise,
+// generative removal and both in one, numbered when the name was taken
+const GENERATED_SUFFIX = /(?:_raw-denoise|-removed|-enhanced)(?:_([1-9]\d*))?$/;
+
+export type StackFile = { path: string; filename: string; copy?: boolean };
+// one photo's files: the camera original, the DNGs Immage made from it (the
+// most finished first) and the rest (JPEG, HEIF, .ORI)
+export type StackGroup<T> = { original: T; finished: T[]; others: T[] };
+
+// the stacks of a list, each with more than one file. linear: folders reach
+// 140,000 photos
+export function stackGroups<T extends StackFile>(images: readonly T[]): StackGroup<T>[] {
+  // a name's only primary raw; null when it has several, which stack nothing
+  const raws = new Map<string, T | null>();
+  for (const i of images) {
+    if (i.copy || !isPrimaryRaw(i.filename)) continue;
+    const k = pairKey(i.path);
+    raws.set(k, raws.has(k) ? null : i);
+  }
+  // the original a generated file's name leads back to: the shortest stem with
+  // a raw, so a chain resolves to the root even with a step of it deleted
+  const rootOf = (i: T, key: string) => {
+    if (!/\.(dng|jpe?g)$/i.test(i.filename)) return null;
+    let found: { original: T; steps: number; enhanced: boolean; number: number } | null = null;
+    let stem = key, steps = 0, enhanced = false, number = 0;
+    for (let m; (m = GENERATED_SUFFIX.exec(stem));) {
+      if (!steps) number = Number(m[1] ?? 0);
+      enhanced ||= m[0].startsWith("-enhanced");
+      stem = stem.slice(0, m.index);
+      steps++;
+      const original = raws.get(stem);
+      if (original) found = { original, steps, enhanced, number };
+    }
+    return found;
+  };
+  type Ranked = { file: T; steps: number; enhanced: boolean; number: number };
+  const groups = new Map<T, { ranked: Ranked[]; others: T[] }>();
   for (const i of images) {
     // a virtual copy stands alone, as Lightroom shows one
-    if (i.copy || (!isPrimaryRaw(i.filename) && !isCompanion(i.filename))) continue;
-    const k = pairKey(i.path);
-    groups.set(k, [...(groups.get(k) ?? []), i]);
+    const primary = isPrimaryRaw(i.filename);
+    if (i.copy || (!primary && !isCompanion(i.filename))) continue;
+    const key = pairKey(i.path);
+    const root = rootOf(i, key);
+    let original = root?.original ?? (primary ? i : null);
+    if (!original) {
+      const beside = raws.get(key);
+      original = beside ? rootOf(beside, key)?.original ?? beside : null;
+    }
+    if (!original) continue;
+    let group = groups.get(original);
+    if (!group) groups.set(original, group = { ranked: [], others: [] });
+    if (i === original) continue;
+    if (primary && root) group.ranked.push({ file: i, ...root });
+    else group.others.push(i);
   }
-  const out = new Map<number, ImageEntry[]>();
-  for (const g of groups.values()) {
-    const raws = g.filter((i) => isPrimaryRaw(i.filename));
-    if (raws.length === 1 && g.length > 1) out.set(raws[0].imgid, g.filter((i) => i !== raws[0]));
+  const out: StackGroup<T>[] = [];
+  for (const [original, { ranked, others }] of groups) {
+    if (!ranked.length && !others.length) continue;
+    ranked.sort((a, b) => Number(b.enhanced) - Number(a.enhanced) || b.steps - a.steps || b.number - a.number);
+    // the camera's own JPEG before one made from the raw
+    others.sort((a, b) => pairKey(a.path).length - pairKey(b.path).length);
+    out.push({ original, finished: ranked.map((r) => r.file), others });
   }
   return out;
 }
 
-// Auto Cull also treats Immage's numbered AI Denoise outputs as companions.
+export const groupFiles = <T>(g: StackGroup<T>): T[] => [...g.finished, g.original, ...g.others];
+
+// the file a collapsed stack shows: the most finished DNG that passes, else the
+// original; a JPEG or HEIF never. `originalOnly`: an Auto Cull, which works on
+// the original
+function coverOf<T>(g: StackGroup<T>, passes: (i: T) => boolean, originalOnly: boolean): T | undefined {
+  return originalOnly ? (passes(g.original) ? g.original : undefined) : [...g.finished, g.original].find(passes);
+}
+
+// with versions stacked: cover -> the files behind it. a stack none of whose
+// raw or DNG passes is left out, so its files show alone
+export function coverPartners<T extends StackFile & { imgid: number }>(
+  groups: readonly StackGroup<T>[], passes: (i: T) => boolean,
+): Map<number, T[]> {
+  const out = new Map<number, T[]>();
+  for (const g of groups) {
+    const cover = coverOf(g, passes, false);
+    if (cover) out.set(cover.imgid, groupFiles(g).filter((i) => i !== cover));
+  }
+  return out;
+}
+
+// original -> every other file of its stack, whatever the filters say
+export function originalPartners<T extends StackFile & { imgid: number }>(
+  groups: readonly StackGroup<T>[],
+): Map<number, T[]> {
+  return new Map(groups.map((g) => [g.original.imgid, [...g.finished, ...g.others]]));
+}
+
+// the files a stack's cover hides
+export function behindCover<T extends StackFile>(
+  groups: readonly StackGroup<T>[], passes: (i: T) => boolean, originalOnly = false,
+): Set<T> {
+  const out = new Set<T>();
+  for (const g of groups) {
+    const cover = coverOf(g, passes, originalOnly);
+    if (cover) for (const i of groupFiles(g)) if (i !== cover) out.add(i);
+  }
+  return out;
+}
+
+// Auto Cull stacks the local files behind the original
 export function cullStackPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
-  const local = images.filter((i) => !i.remote);
-  const partners = pairPartners(local);
-  const raws = new Map<string, ImageEntry[]>();
-  const originals = local.filter((i) => !i.copy && isPrimaryRaw(i.filename));
-  for (const raw of originals) {
-    const key = pairKey(raw.path);
-    raws.set(key, [...(raws.get(key) ?? []), raw]);
-  }
-  const parent = new Map<number, ImageEntry>();
-  for (const raw of originals) {
-    if (!/\.dng$/i.test(raw.filename)) continue;
-    const stem = pairKey(raw.path);
-    const source = stem.replace(/_raw-denoise(?:_[1-9]\d*)?$/, "");
-    if (source === stem) continue;
-    const candidates = raws.get(source);
-    if (candidates?.length === 1) parent.set(raw.imgid, candidates[0]);
-  }
-  for (const raw of originals) {
-    let head = parent.get(raw.imgid);
-    if (!head) continue;
-    // Denoising a DNG made by AI Denoise still belongs to the original stack.
-    while (parent.has(head.imgid)) head = parent.get(head.imgid)!;
-    const members = partners.get(raw.imgid) ?? [];
-    partners.delete(raw.imgid);
-    partners.set(head.imgid, [...(partners.get(head.imgid) ?? []), raw, ...members]);
-  }
-  return partners;
+  return originalPartners(stackGroups(images.filter((i) => !i.remote)));
+}
+
+// the stem a stacked file takes when its original is renamed to `stem`: its own
+// ending after the original's name stays, so it stays in the stack
+export function renamedStem(stem: string, originalName: string, filename: string): string {
+  const bare = (name: string) => name.replace(/\.[^.]+$/, "");
+  const from = bare(originalName), own = bare(filename);
+  return own.toLowerCase().startsWith(from.toLowerCase()) ? stem + own.slice(from.length) : stem;
 }
 
 const SUBFOLDERS_KEY = "immage.includeSubfolders";

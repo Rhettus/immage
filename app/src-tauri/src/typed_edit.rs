@@ -361,6 +361,21 @@ pub struct Watermarks {
     pub dirs: Vec<String>,
 }
 
+// `rasterfile_info` / `rasterfile_import` / `rasterfile_clear`: the raster
+// mask source attached to an External raster masks instance
+#[derive(Serialize, Deserialize, Type)]
+pub struct RasterfileInfo {
+    pub has_source: bool,
+    pub kind: String,
+    pub entry: String,
+    pub width: i64,
+    pub height: i64,
+    pub bpc: i64,
+    pub producer: String,
+    pub present: bool,
+    pub folder_file: String,
+}
+
 // `look`'s reply: the look in use, by name
 #[derive(Deserialize)]
 pub struct LookReply {
@@ -388,6 +403,10 @@ pub struct AgxProfile {
     pub params: BTreeMap<String, Number>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<bool>,
+    // the name of the preset in Immage's own presets this entry follows;
+    // none for one loaded from darktable or a file
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 // a film or paper of the spektrafilm data pack
@@ -614,4 +633,36 @@ pub struct DtPreset {
     pub builtin: bool,
     pub applicable: bool,
     pub active: bool,
+}
+
+#[derive(Serialize, Deserialize, Type, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum LiquifyNodeKind {
+    Move,
+    Line,
+    Curve,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct LiquifyNode {
+    #[serde(rename = "type")]
+    pub kind: LiquifyNodeKind,
+    pub node_type: i32,
+    pub point: (Number, Number),
+    pub strength: (Number, Number),
+    pub radius: (Number, Number),
+    pub ctrl1: (Number, Number),
+    pub ctrl2: (Number, Number),
+    pub control1: Number,
+    pub control2: Number,
+    pub warp_type: i32,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct LiquifyState {
+    pub priority: i32,
+    pub enabled: bool,
+    pub max_nodes: u32,
+    pub node_count: u32,
+    pub paths: Vec<Vec<LiquifyNode>>,
 }

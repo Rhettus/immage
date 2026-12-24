@@ -11,7 +11,7 @@
 // `search` is what the server and the local index are asked. A row that
 // means the same on both (rating, capture date, RAW) writes both, so the
 // server narrows its pages and `passes` still checks what comes back.
-import { dateOfBound, EXPOSURE, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, type Filter } from "./filter";
+import { dateOfBound, EXPOSURE_TABS, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, rangeOf, settingCleared, type Filter } from "./filter";
 import { fileKind, PICK_KEYWORD } from "./library";
 import { NO_SEARCH, type ImmichSearch } from "./immich";
 
@@ -102,7 +102,7 @@ export function needsSearch(st: FindState, immichAvailable: boolean): boolean {
 export type Group = "photo" | "camera" | "when" | "immich";
 export const GROUPS: Group[] = ["photo", "camera", "when", "immich"];
 
-export type CategoryKey = "rating" | "edits" | "kinds" | "keywords" | "cameras" | "bodies" | "lenses" | "exposure"
+export type CategoryKey = "rating" | "edits" | "kinds" | "keywords" | "cameras" | "bodies" | "lenses" | "focal" | "exposure"
   | "taken" | "gps" | "geometry" | "metadata" | "place" | "people" | "albums" | "favorites";
 
 // `local`: needs this computer's photos (hidden for Immich-only searches);
@@ -122,6 +122,7 @@ export const CATEGORIES: Category[] = [
   { key: "cameras", group: "camera", only: null },
   { key: "bodies", group: "camera", only: "local" },
   { key: "lenses", group: "camera", only: null },
+  { key: "focal", group: "camera", only: "local" },
   { key: "exposure", group: "camera", only: "local" },
   { key: "taken", group: "when", only: null },
   { key: "gps", group: "when", only: "local" },
@@ -208,8 +209,16 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
     case "lenses":
       if (server) return s.lens ? { lens: s.lens } : null;
       return f.lenses.length ? { values: f.lenses } : null;
+    case "focal": {
+      const { minFocal: min, maxFocal: max } = f;
+      const values = [...f.focal, ...(min || max ? [`${min}-${max}${f.focal35 ? "-35" : ""}`] : [])];
+      return values.length ? { values } : null;
+    }
     case "exposure": {
-      const values = EXPOSURE.flatMap((k) => f[k].map((v) => `${k}:${v}`));
+      const values = EXPOSURE_TABS.flatMap((k) => {
+        const { min, max } = rangeOf(f, k);
+        return [...f[k].map((v) => `${k}:${v}`), ...(min || max ? [`${k}:${min}-${max}`] : [])];
+      });
       return values.length ? { values } : null;
     }
     case "taken": {
@@ -249,7 +258,8 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
     case "cameras": return { search: { ...s, make: "", model: "", lens: "" }, filter: { ...f, cameras: [] } };
     case "bodies": return { search: s, filter: { ...f, bodies: [] } };
     case "lenses": return { search: { ...s, lens: "" }, filter: { ...f, lenses: [] } };
-    case "exposure": return { search: s, filter: { ...f, ...Object.fromEntries(EXPOSURE.map((k) => [k, []])) } };
+    case "focal": return { search: s, filter: { ...f, ...settingCleared("focal"), focal35: true } };
+    case "exposure": return { search: s, filter: EXPOSURE_TABS.reduce((x, k) => ({ ...x, ...settingCleared(k) }), f) };
     case "taken": return { search: { ...s, takenFrom: "", takenTo: "" }, filter: { ...f, takenFrom: "", takenTo: "" } };
     case "gps": return { search: s, filter: { ...f, gps: "any" } };
     case "geometry": return { search: s, filter: { ...f, orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0 } };
@@ -351,7 +361,9 @@ function canonical(st: FindState): unknown {
   const textQuery = (st.filter.textQuery ?? "").trim().toLowerCase();
   return {
     search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim() }),
-    filter: sort({ ...NO_FILTER, ...st.filter, textQuery, textField: textQuery ? st.filter.textField : "any" }),
+    filter: sort({ ...NO_FILTER, ...st.filter, textQuery, textField: textQuery ? st.filter.textField : "any",
+                   // the 35 mm switch alone filters nothing
+                   focal35: st.filter.minFocal || st.filter.maxFocal ? st.filter.focal35 : true }),
   };
 }
 
@@ -361,5 +373,9 @@ export const sameFind = (a: FindState, b: FindState) => JSON.stringify(canonical
 // older version still opens
 export function normalizeFind(v: unknown): FindState {
   const o = (v && typeof v === "object" ? v : {}) as Partial<FindState>;
-  return { search: { ...NO_SEARCH, ...(o.search ?? {}) }, filter: { ...NO_FILTER, ...(o.filter ?? {}) } };
+  const filter = { ...NO_FILTER, ...(o.filter ?? {}) };
+  // focal lengths ticked before there was a 35 mm switch are real ones, and
+  // are listed only with it off
+  if (o.filter?.focal?.length && o.filter.focal35 === undefined) filter.focal35 = false;
+  return { search: { ...NO_SEARCH, ...(o.search ?? {}) }, filter };
 }

@@ -1,0 +1,14 @@
+[
+ {
+  "label": "1 empty / rawoverexposed default",
+  "reply": {
+   "changed": false,
+   "colorscheme": 0,
+   "enabled": false,
+   "mode": 0,
+   "ms": 0.0,
+   "ok": true,
+   "threshold": 1.0
+  }
+ }
+]

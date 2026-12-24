@@ -23,7 +23,7 @@ use crate::cull_features::{features_of, Features, SimilarityMode};
 use crate::cull_apply::{self, CullApplyOptions, CullApplyResult, CullChange, Library};
 use crate::cull_plan::{self, CullGrouping, CullSettings, CullStatus, SubjectFocus};
 use crate::cull_review::{CarryReport, CullEdit, CullEditResult, CullHistory, CullSet};
-use crate::cull_store::{Cached, CullDecision, CullFailure, CullLibraryState, CullSession, CullTarget, Item, Store};
+use crate::cull_store::{Cached, CullDecision, CullFailure, CullLibraryState, CullSession, CullUnfinished, CullTarget, Item, Store};
 use crate::frame_output::FrameOutput;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -808,6 +808,14 @@ pub(crate) async fn cull_sessions(state: State<'_, AppState>) -> Result<Vec<Cull
     blocking(move || Store::open(&path)?.sessions()).await
 }
 
+/// The culls not applied yet, newest first, with the folder each is opened in.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cull_unfinished(state: State<'_, AppState>) -> Result<Vec<CullUnfinished>, String> {
+    let path = store_path(&state);
+    blocking(move || Store::open(&path)?.unfinished()).await
+}
+
 /// One session with its decisions, to review it again.
 #[tauri::command]
 #[specta::specta]
@@ -1372,7 +1380,7 @@ mod tests {
         let (Ok(dir), Ok(bin), Ok(models), Ok(yunet)) = (std::env::var("IMMAGE_FACE_CORPUS"), std::env::var("DT_ENGINE_BIN"), std::env::var("IMMAGE_MODELS"), std::env::var("IMMAGE_YUNET")) else { return };
         let runtime = std::env::temp_dir().join(format!("immage-faces-test-{}", std::process::id()));
         // a stand-in for the Faces pack's folder: the model file where the pack puts it, and its engine manifest
-        let pack = runtime.join("faces-models");
+        let pack = crate::model_dirs::faces(&runtime);
         let placed = pack.join("models/face_detection_yunet");
         std::fs::create_dir_all(&placed).unwrap();
         std::fs::copy(&yunet, placed.join("face_detection_yunet_2023mar.onnx")).unwrap();

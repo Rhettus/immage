@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 the Immage authors
 
-# Windows, in MSYS2's UCRT64 shell: copy the installed engine (build/install)
-# into the app's resources and make it self-contained. Windows looks for a
+# Windows, in MSYS2's UCRT64 shell (x64) or CLANGARM64 shell (ARM64):
+# copy the installed engine (build/install) into the app's resources and make it self-contained. Windows looks for a
 # program's DLLs beside it first, so every DLL it or darktable's modules
 # need from MSYS2 (or the build, as ONNX Runtime) goes into bin/. what each
 # file needs is read from its import table with objdump, not ldd: ldd loads
@@ -13,6 +13,10 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src="$root/build/install"
 dst="$root/app/src-tauri/resources/darktable"
+# the shell's toolchain: /ucrt64 and mingw-w64-ucrt-x86_64, or /clangarm64 and
+# mingw-w64-clang-aarch64
+prefix=${MINGW_PREFIX:?run this from the MSYS2 UCRT64 or CLANGARM64 shell}
+pkg_prefix=${MINGW_PACKAGE_PREFIX:?run this from the MSYS2 UCRT64 or CLANGARM64 shell}
 
 rm -rf "$dst"
 mkdir -p "$dst/bin" "$dst/lib" "$dst/share"
@@ -23,7 +27,7 @@ cp -r "$src/share/darktable" "$dst/share/darktable"
 # darktable's libcurl setup looks for the CA bundle beside its data directory.
 # MSYS2's default certificate path is outside the installed Immage bundle.
 mkdir -p "$dst/share/curl"
-cp /ucrt64/etc/ssl/certs/ca-bundle.crt "$dst/share/curl/curl-ca-bundle.crt"
+cp "$prefix"/etc/ssl/certs/ca-bundle.crt "$dst/share/curl/curl-ca-bundle.crt"
 # darktable falls back to share/lensfun beside its own data when lensfun's
 # built-in location (inside MSYS2) is missing, as on a user's machine. the
 # current snapshot from lensfun's site, not the package's from the 0.3.4
@@ -42,7 +46,7 @@ done
 [ -z "$unexported" ] || { echo "darktable modules that export no dt_module_dt_version:$unexported"; exit 1; }
 
 # where a needed DLL may come from, after the bundle itself
-dirs="/ucrt64/bin $(find "$root/build" -iname 'onnxruntime*.dll' -exec dirname {} \; 2>/dev/null | sort -u | tr '\n' ' ')"
+dirs="$prefix/bin $(find "$root/build" -iname 'onnxruntime*.dll' -exec dirname {} \; 2>/dev/null | sort -u | tr '\n' ' ')"
 queue=$(mktemp -p "$root/build"); next=$(mktemp -p "$root/build"); missing=$(mktemp -p "$root/build")
 find "$dst" \( -iname '*.exe' -o -iname '*.dll' \) > "$queue"
 while [ -s "$queue" ]; do
@@ -126,11 +130,11 @@ if grep -q 'USE_OPENCV:BOOL=ON' "$root/build/CMakeCache.txt" && [ -f "$cv/info" 
 fi
 # from MSYS2: the package that owns each bundled DLL, and lensfun's data
 pkgs=$(for f in "$dst"/bin/*.dll; do
-         [ -e "/ucrt64/bin/$(basename "$f")" ] && echo "/ucrt64/bin/$(basename "$f")"
-       done | xargs pacman -Qqo 2>/dev/null; pacman -Qqo /ucrt64/share/lensfun 2>/dev/null || true)
+         [ -e "$prefix/bin/$(basename "$f")" ] && echo "$prefix/bin/$(basename "$f")"
+       done | xargs pacman -Qqo 2>/dev/null; pacman -Qqo "$prefix"/share/lensfun 2>/dev/null || true)
 bare=""
 for pkg in $(echo "$pkgs" | sort -u); do
-  name=${pkg#mingw-w64-ucrt-x86_64-}
+  name=${pkg#"$pkg_prefix"-}
   texts=""
   for f in $(pacman -Qlq "$pkg" | grep '/share/licenses/.' | grep -v '/$'); do
     mkdir -p "$lic/$name"; cp "$f" "$lic/$name/"; texts="$texts${texts:+, }$name/$(basename "$f")"

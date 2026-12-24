@@ -7,7 +7,9 @@ import {createRequire} from 'node:module';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const {transformSync} = await import(require.resolve('rolldown/experimental'));
 const source = readFileSync(new URL('../app/src/profileDefault.ts', import.meta.url), 'utf8');
-const {code} = transformSync('jpegCrop.ts', source.slice(source.indexOf('export function jpegCrop(')).replace(/^export /, ''));
+// jpegCrop alone: what follows it in the file needs the page's settings
+const start = source.indexOf('export function jpegCrop(');
+const {code} = transformSync('jpegCrop.ts', source.slice(start, source.indexOf('\n}\n', start) + 3).replace(/^export /, ''));
 const jpegCrop = new Function(`${code}; return jpegCrop;`)();
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);

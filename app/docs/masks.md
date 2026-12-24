@@ -6,7 +6,7 @@ row in the Masks panel whose darktable module is active opens, scrolls to, and
 highlights that mask module card in Advanced mode.
 
 **If you've used another editor:** Immage includes AI selections (Subject,
-Sky, Background, People, Select Object), shapes (brush, linear and radial
+Sky, Background, People, Face, Select Object), shapes (brush, linear and radial
 gradients), and ranges (color, luminance, depth). Keys: `K` brush, `M` linear,
 `⇧M` radial, `⇧J` color range, `⇧Q` luminance range, `O` overlay.
 
@@ -25,13 +25,14 @@ Open **Masks** on the rail or press a tool key.
 
 | Group | Tools |
 | --- | --- |
-| AI | **Subject**, **Sky**, **Background**, **People**, **Landscape** ▸ (**Sky**, **Water**, **Vegetation**, **Mountains**, **Natural Ground**, **Architecture**, **Artificial Ground**), **Select Object** |
+| AI | **Subject**, **Sky**, **Background**, **People**, **Face** (parts of all faces, or of the faces you pick), **Landscape** ▸ (**Sky**, **Water**, **Vegetation**, **Mountains**, **Natural Ground**, **Architecture**, **Artificial Ground**), **Select Object** |
 | Shapes | **Brush** (`K`), **Linear Gradient** (`M`), **Radial Gradient** (`⇧M`) |
 | Ranges | **Color Range** (`⇧J`), **Luminance Range** (`⇧Q`), **Parametric**, **Depth Range** |
 
-- **AI**: automated selections. First use downloads models. **Select Object**:
-  click or drag a box over the object. **Background**: inverted subject
-  outline.
+- **AI**: automated selections. First use downloads models, except **Face**,
+  which needs its model from Preferences (see [Mask faces](#mask-faces)).
+  **Select Object**: click or drag a box over the object. **Background**:
+  inverted subject outline.
 - **Brush**: paint; hold `⌥` to erase.
 - **Linear Gradient**: drag across the photo.
 - **Radial Gradient**: drag an ellipse or click for a circle.
@@ -39,11 +40,46 @@ Open **Masks** on the rail or press a tool key.
 
 New masks are named by kind (e.g., **Sky**, **Radial 1**, **Radial 2**).
 
+## Mask faces
+
+Select the skin, eyes, lips, hair or other parts of the faces in a photo.
+
+1. Open **Preferences › General › AI models**. Under **Face masks**, read the
+   license and select **Download**, then **Agree and download**. You only do
+   this once.
+2. Open **Masks** and select **Create New Mask**, then **Face**. The **Face
+   mask** card opens, and Immage outlines the faces it finds in the photo.
+3. Under **Parts**, select the parts you want, for example **Facial skin**. You
+   can select more than one part.
+4. Under **Faces**, keep **All faces**. To mask only some people, select **Pick
+   faces**, then click those faces in the photo. Click a face again to leave it
+   out. If the photo has one face, there is nothing to choose.
+5. Select **Create mask**. The overlay shows the parts on the faces you chose.
+
+Press `Esc` to close the card without making a mask. To add a face to a mask you
+already have, select **Add** on that mask, then **Face**.
+
+| Part | What it selects |
+| --- | --- |
+| **Whole face** | Skin, eyebrows, eyes, nose, lips, mouth, ears and glasses, without hair and neck |
+| **Facial skin** | The skin of the face, without eyebrows, eyes, nose and lips |
+| **Eyebrows**, **Eyes**, **Nose**, **Lips**, **Ears**, **Hair**, **Neck** | That part only |
+| **Inner mouth** | Teeth and the inside of the mouth, between the lips |
+
+Faces must be large enough in the photo: a face less than about 1% of the
+photo's long edge is left out. Eyes behind glasses are often not selected,
+because the model sees the glasses there. If no face is found, the **Face
+mask** card tells you.
+
+When you copy a face mask to other photos, the same parts are selected on
+every face of each destination photo. The model is not downloaded during a
+paste.
+
 ## Copying AI masks between photos
 
 When **Masks** is ticked in **Copy Settings**, Paste and Previous settings
 recalculate AI selections from each destination photo. Subject, Background,
-People, and landscape selections find matching areas; Select Object uses
+People, Face, and landscape selections find matching areas; Select Object uses
 relative positions. Depth Range recalculates its near/far band. Each
 destination keeps its own soft edges in a `.dtdata` file beside the photo.
 

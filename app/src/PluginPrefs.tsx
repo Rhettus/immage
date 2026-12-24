@@ -180,6 +180,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     if (picked?.fromDisk) {
       panel.current?.querySelector<HTMLButtonElement>('.plugin-apps button[aria-pressed="true"]')?.focus();
     }
+    if (picked) panel.current?.querySelector(".plugin-detect")?.scrollIntoView({ block: "nearest" });
   }, [picked?.path, picked?.fromDisk]);
   const jumpToCard = (program: PluginConfig) => {
     const index = plugins.filter(plugin => plugin.kind === program.kind).findIndex(plugin => plugin.id === program.id);

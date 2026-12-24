@@ -75,6 +75,18 @@ printf 'libwebkit2gtk-4.1.so.0 => %s/libwebkit2gtk-4.1.so.0 (0x123)\\n' "$TEST_H
         self.assertIn('ARG=<photo with spaces.jpg>', result.stdout)
         self.assertIn('ARG=<--flag>', result.stdout)
 
+    def test_command_line_is_quiet_and_keeps_the_working_folder(self):
+        self.write(self.app / 'AppRun.bundled', '#!/bin/sh\nprintf "CWD=<%s>\\n" "${IMMAGE_CWD-unset}"\nprintf "ARG=<%s>\\n" "$@"\n')
+        def run(*args, **env):
+            return subprocess.run([str(self.app / 'AppRun'), *args], env=self.env | env, cwd=self.tools,
+                                  text=True, capture_output=True)
+        for env in ({}, {'IMMAGE_WEBKIT': 'system'}):
+            result = run('backup', 'create', 'my backup.zip', **env)
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            self.assertIn(f'CWD=<{self.tools}>', result.stdout)
+            self.assertIn('ARG=<my backup.zip>', result.stdout)
+        self.assertIn('CWD=<unset>', run('photo.jpg', IMMAGE_WEBKIT='bundled').stdout)
+
     def test_wayland_with_display_keeps_bundle(self):
         result = self.run_launcher(XDG_SESSION_TYPE='wayland', DISPLAY=':0', WAYLAND_DISPLAY='wayland-0')
         self.assertIn('SELECTED=bundled GDK=wayland', result.stdout)

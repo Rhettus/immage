@@ -3,6 +3,123 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.53.0
+
+Improvements
+
+- **Face masks:** Mask skin, eyes, lips, hair and other parts of a face with
+  **Face** in the Masks panel. Choose the parts, then every face or the ones
+  you click in the photo.
+  Download the model once in **Preferences › General › AI models**.
+- **AI assistant:** Let an assistant that supports local MCP servers, such as
+  Claude Code, Codex CLI or Gemini CLI, edit the photo you have open. Watch each
+  change appear, undo it in History, or stop the assistant from the toolbar.
+  Turn it on in **Preferences › General**. An assistant can also edit and export
+  photos in the background, without the Immage window. It can add masks,
+  including AI selections with models you have downloaded, adjust them, and look
+  at a mask drawn over the photo. See the
+  [AI assistant guide](https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md).
+- **HDR export:** Save AVIF, HEIF, JPEG XL and PNG files with brighter
+  highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export
+  dialog.
+- **Auto Cull:** Resume or discard unfinished culls from the **Culling** card.
+  Drag one set onto another to merge them, or right-click a set for more
+  actions. **Ctrl-click** (**⌘-click** on a Mac) to change several sets at once.
+  **By set** now has three sections: **To review**, **Reviewed** and
+  **No look-alikes**. Sets move to **Reviewed** as you confirm them.
+- **Find:** Set ISO, aperture, shutter speed, focal length and megapixels with
+  range sliders. Focal length can use 35 mm equivalents. The filters also take
+  less space. With an updated Immage Accelerator, Smart search on the NAS uses
+  these ranges too.
+- **Generative removal:** Paint over what you want to remove with its own brush,
+  or click one or more objects with AI. Click a selected object to take it away.
+  One button leads you from **Remove** to **Save enhanced copy**, and the photo is
+  marked while the preview is not saved. You no longer need to make Heal spots
+  first.
+- **Shared DNG:** AI Denoise and generative removal now update one DNG per
+  Bayer RAW. Open the DNG to change the denoise amount or undo a removal
+  while keeping your edits. The DNG appears on top of the RAW's stack.
+- **Liquify:** Warp and reshape parts of a photo directly on the canvas in
+  **Advanced mode › Effects**.
+- **Snapshots:** Keep a moment of an edit with the camera button in the
+  **History** card. Select a snapshot to compare it with your current edit, or
+  restore it. Snapshots last until Immage closes. See
+  [Compare snapshots of an edit](https://github.com/Rhettus/immage/blob/main/app/docs/history-and-sync.md#compare-snapshots-of-an-edit).
+- **Raw Overexposed:** See which areas of a RAW photo are clipped in the
+  original sensor data. Use the toolbar button or **Shift+O**, and right-click
+  the button for display options.
+- **More computers:** Immage now runs on Intel Macs with macOS 15 or newer
+  (`macOS-x64.dmg`), thanks to @ssarangi (#160). An experimental version for
+  Windows 11 on ARM is also available (`Windows-arm64-setup.exe`).
+- **AgX presets:** Presets you save in Advanced mode now appear in
+  **Basic › Profile › My Presets**, and presets you load from darktable appear
+  in the **AgX** module in Advanced mode. Requested by @fourdogslong (#161).
+- **Reset Photo:** Check **Also delete the sidecar** to remove ratings,
+  keywords and other added metadata along with the edit. Undo restores
+  everything. Requested by @cjoliprsf (#143).
+- **External raster masks:** Import PNG or PFM masks in
+  **Advanced mode › Technical**.
+- **Advanced mode:** Pickers and auto buttons now sit on the row of the
+  setting they change, or on its section heading, so module cards are shorter.
+  A picker stays lit while it waits for the photo; click it again to cancel.
+- **Command line:** Export photos with your presets, and save or restore
+  Immage backups, from a script. See the
+  [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).
+- **AI models:** All downloaded models are now kept in one folder. Models you
+  already have are moved there, so you do not need to download them again.
+
+Bug fixes
+
+- **New Photos:** A photo you open and leave without editing keeps your starting
+  settings from **Preferences › New Photos** when you open it again. Before, it
+  could lose its lens corrections, profile and starting preset. Photos already
+  affected get them back the next time you open them. Reported by @cjoliprsf (#167).
+- **Generative removal:** Fixed brushed removals showing an ordinary heal instead
+  of the AI fill. A message now tells you when an existing spot would hide a
+  removal, and lets you delete it.
+- **Generative removal:** Fixed large removals being saved as a gray smudge
+  although the preview looked right. The saved photo now matches its preview. To
+  repair a photo saved before, remove the object again from the original.
+- **Auto Cull:** Review shortcuts such as **X** and **K** now always change the
+  cull's decision for the selected photos. Before, after you used a filter in
+  the review bar, **X** could change the photo's reject flag instead.
+- **Auto Cull:** The bar for selected photos no longer covers photos, and
+  messages no longer cover the bar or its buttons.
+- **Heal:** Fixed the spot names under **Select spots**, which showed curly
+  braces around the tool and number.
+- **Copy and paste:** AgX settings changed in Advanced mode are now pasted in
+  full, and pasting a profile replaces them on the other photo. Before, the
+  photo could get **AgX Default** or keep its old look. **Advanced modules**
+  also copies the settings Basic does not show, such as Tone equalizer bands
+  and Exposure options, and a vignette keeps its center. Reported by @fourdogslong (#161).
+- **Copy and paste:** Pasting **Advanced modules** onto a photo with masks no
+  longer fails with a "belongs to mask" message, and pasting twice does not add
+  the same module again. Reported by @fourdogslong (#161).
+- **Masks:** Sliders work again after **Reset Mask Adjustments**. Before, moving
+  one could leave the photo unchanged.
+- **Masks:** A mask whose sliders are all back at 0 stays visible when you open
+  the photo again. Before, it could come back hidden, with sliders that did
+  nothing. Masks no longer report advanced edits you did not make.
+- **Find:** Search buttons no longer overlap in French and other languages
+  with longer words, and the sample search text is clearly marked as an
+  example. Reported by @cjoliprsf (#157).
+- **Edit In:** The **Add** button in **Preferences › Plugins** stays in view
+  when many programs are installed. Reported by @charlie-84 (#162).
+- **Ratings:** The bottom bar always shows the open photo's stars, color label
+  and flag, even when a filter or stack hides it from the filmstrip.
+- **Culling:** **Keep**, **Reject** and **Make best** stay in place in the
+  full-size view while a photo loads.
+- **Auto Cull:** When a cull finishes, the grid arranged **By set** starts at
+  the first set instead of partway down.
+- **Export:** The controls of a caption in **Frame & Captions** fit inside their
+  card, and longer labels are no longer cut off.
+- **Export:** OpenEXR export now works when camera details, serial numbers,
+  captions or keywords are left out. It failed with the default settings.
+- **Library:** The grid returns to exactly where you left it when you quit
+  while editing a photo.
+- **Statistics:** The photo counts beside **Cameras** and **Lenses** make sense
+  when you filter by a camera or lens.
+
 ## 0.52.0
 
 Improvements
@@ -68,8 +185,11 @@ Bug fixes
 
 - **Find:** Saved rating, date, and RAW filters now apply to local folders
   after restart. Thanks to @jmalm (#154).
-- **Reset Photo** and **Start over** now remove empty edit-only XMP
-  sidecars. Reported by @cjoliprsf (#143).
+- **Reset Photo** and **Start over** now remove XMP sidecars that held only
+  the edit, also when Immage added your copyright, creator or keywords from
+  **Preferences**. Reported by @cjoliprsf (#143).
+- Undo works again after **Reset Photo** in the grid. It could refuse because
+  the photo had changed.
 - **Compare:** More consistent zoom, Fit scaling, panning limits, and 100%
   RAW sharpness. Thanks to @J-GMann and @cjoliprsf (#143).
 - **AI Denoise:** Denoised DNGs now keep all edits, masks, and camera lens

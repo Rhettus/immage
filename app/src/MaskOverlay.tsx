@@ -5,20 +5,25 @@
 // the container is placed over the whole image by the viewer (App's
 // placeLayers), so a point here is simply a fraction of the image
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n";
 import { flipMode, isRange, mapPixels, overlayPixels, type Rgb, type Brush, type Ellipse, type Gradient, type Mask, type RangeMap,
-         isPixel, type Region, type Shape } from "./masks";
+         isPixel, type FaceBox, type Region, type Shape } from "./masks";
 
 // parametric is made from the menu at once; picker is its set range picker
+// face opens the Face card, and picks its faces by a click on each
 export type MaskTool = "ellipse" | "gradient" | "brush" | "color" | "luminance" | "parametric" | "object" | "depth"
-  | "picker";
+  | "picker" | "face";
 // what the AI object tool asks for: a click, or a box dragged around it
 export type ObjectPrompt = { points?: [number, number, number][]; box?: [number, number, number, number] };
+// the faces the Face card outlines, those it masks marked; onToggle while
+// they are picked one by one
+export type FaceOutlines = { boxes: FaceBox[]; on: (k: number) => boolean; onToggle: ((k: number) => void) | null };
 export type BrushSettings = { size: number; hardness: number; density: number; erase: boolean };
 
 const HANDLE = 6; // CSS pixels
 
 export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, awaitFinal, shaping, tool, brush, showOverlay, adding, newMask, subtract, selected,
-                              onSelect, onChange, onCreate, onPick, onObject, onPickArea, onHoverPick, color, overlayColor }: {
+                              onSelect, onChange, onCreate, onPick, onObject, onPickArea, onHoverPick, color, overlayColor, faces }: {
   boxRef: React.RefObject<HTMLDivElement | null>;
   image: { w: number; h: number };       // the shown image at 100%, for its aspect
   region: Region | null;                 // zoomed in, the part of the image the sharp render shows
@@ -44,6 +49,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   onHoverPick: ((at: [number, number] | null) => void) | null;  // the show picker: the pointer over the image, or off it
   color: Rgb | null;                     // the selected mask's overlay in another color than its own
   overlayColor: Rgb;                     // the overlay's color, from Preferences
+  faces?: FaceOutlines | null;           // the Face card is open
 }) {
   const W = image.w, H = image.h, diag = Math.hypot(W, H);
   const svg = useRef<SVGSVGElement>(null);
@@ -269,7 +275,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   const painting = tool === "brush";
   const boxing = tool === "object" || tool === "picker";
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
-  const picking = tool === "color" || tool === "luminance" || tool === "depth";
+  const picking = tool === "color" || tool === "luminance" || tool === "depth" || tool === "face";
   return (
     <>
       <canvas ref={overlay} className="mask-tint" />
@@ -372,13 +378,29 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
         {tool && <rect className="mask-catch" x={0} y={0} width={W} height={H} />}
         {/* the overlay shows the mask; guides only while the pointer is
             near, for the feather and edges the handles move */}
-        {!tool && sel && (viewerHovered || pressed) && !isRange(sel) && guides(sel)}
-        {!tool && sel && (viewerHovered || pressed) && handles(sel, selected)}
+        {!tool && !faces && sel && (viewerHovered || pressed) && !isRange(sel) && guides(sel)}
+        {!tool && !faces && sel && (viewerHovered || pressed) && handles(sel, selected)}
         {/* a gradient being dragged out shows its guides and handles as it
             grows, for show only: the drag is still drawing it */}
         {tool && !painting && draft && (draft.type === "gradient" || draft.type === "ellipse") && (
           <g className="draft-handles">{guides(draft)}{handles(draft, -1)}</g>
         )}
+        {/* a click on one goes to onPick, which takes one near a face too */}
+        {faces?.boxes.map(([x, y, w, h], k) => {
+          const on = faces.on(k), toggle = faces.onToggle;
+          return (
+            <rect key={k} className={`face-box${on ? " on" : ""}`} x={x * W} y={y * H} width={w * W} height={h * H}
+                  data-face-box={k} {...(toggle ? {
+                    role: "checkbox", tabIndex: 0, "aria-checked": on, "aria-label": t("fields.masks.faceNth", { n: k + 1 }),
+                    onKeyDown: (e: React.KeyboardEvent) => {
+                      if (e.code !== "Space" && e.code !== "Enter") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggle(k);
+                    },
+                  } : { "aria-hidden": true })} />
+          );
+        })}
         {box && (
           <rect className="object-box" x={Math.min(box[0], box[2]) * W} y={Math.min(box[1], box[3]) * H}
                 width={Math.abs(box[2] - box[0]) * W} height={Math.abs(box[3] - box[1]) * H} />

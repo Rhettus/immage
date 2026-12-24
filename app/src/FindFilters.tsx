@@ -7,9 +7,9 @@
 // is open and the scrolling
 import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
-import { bodyLabel, EXPOSURE } from "./filter";
+import { bodyLabel, EXPOSURE_TABS, rangeOf, settingOn } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
-import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, gpsLabel, keyword, orientationLabel, ratioLabel, textFieldLabel } from "./FindEditors";
+import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, SETTING_RANGE, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
 
@@ -27,6 +27,7 @@ export function categoryTitle(key: CategoryKey): string {
     case "cameras": return t("library.filters.camera");
     case "bodies": return t("library.filters.cameraBody");
     case "lenses": return t("library.filters.lens");
+    case "focal": return t("library.filters.focalLength");
     case "exposure": return t("library.filters.exposure");
     case "taken": return t("library.filters.captured");
     case "gps": return t("library.filters.gps");
@@ -65,9 +66,14 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "cameras": return list.length ? chosen(list) : [v.make, v.model].filter(Boolean).join(" ");
     case "bodies": return chosen(list, bodyLabel);
     case "lenses": return list.length ? chosen(list) : v.lens ?? "";
+    case "focal": return f.minFocal || f.maxFocal
+      ? rangeText(f.minFocal, f.maxFocal, SETTING_RANGE.focal.bare, SETTING_RANGE.focal.unit) : chosen(f.focal);
     case "exposure": {
-      const set = EXPOSURE.filter((k) => f[k].length);
-      return set.length === 1 && f[set[0]].length === 1 ? `${set[0] === "iso" ? "ISO " : ""}${f[set[0]][0]}` : set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
+      const set = EXPOSURE_TABS.filter((k) => settingOn(f, k));
+      if (set.length !== 1) return set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
+      const k = set[0], { min, max } = rangeOf(f, k);
+      if (min || max) return rangeText(min, max, SETTING_RANGE[k].bare, SETTING_RANGE[k].unit);
+      return f[k].length === 1 ? `${k === "iso" ? "ISO " : ""}${f[k][0]}` : EXPOSURE_LABEL[k];
     }
     case "taken": return dates(v.from ?? "", v.to ?? "");
     case "gps": return v.gps ? gpsLabel(v.gps) : "";
@@ -76,9 +82,9 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
       return [
         ...g.orientations.map(orientationLabel),
         ...g.aspectRatios.map(ratioLabel),
-        ...(["width", "height", "minMegapixels", "maxMegapixels"] as const).filter((k) => g[k])
-          .map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
-      ].join(" · ");
+        ...(["width", "height"] as const).filter((k) => g[k]).map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
+        rangeText(g.minMegapixels, g.maxMegapixels, megapixelNumber, (value) => t("library.filters.megapixelsValue", { value })),
+      ].filter(Boolean).join(" · ");
     }
     case "metadata": return v.noMetadataText ? t("library.find.noMetadataText") : v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
     case "place": return [v.city, v.country].filter(Boolean).join(", ");

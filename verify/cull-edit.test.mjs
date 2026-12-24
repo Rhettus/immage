@@ -80,9 +80,9 @@ test('set numbers are the rank by first frame time, not the id', () => {
   assert.deepEqual([...M.setNumbers(loose)], [[7, 1], [9, 2], [3, 3]]);
 });
 
-test('arrange with a review: join bands, the open set, the Show filter', () => {
+test('arrange with a review: join bands, the open set', () => {
   const { items, map, sets } = fixture();
-  const review = { open: null, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
+  const review = { open: null, sets: new Map(sets.map((s) => [s.id, s])) };
   const plain = M.arrange(items, map, 'all', new Set(), undefined, review);
   assert.deepEqual(kinds(plain).filter((k) => k.startsWith('join')), ['join:join:7:3', 'join:join:3:9']);
   const h = plain.filter((r) => r.kind === 'header' && r.id === 'set');
@@ -91,21 +91,11 @@ test('arrange with a review: join bands, the open set, the Show filter', () => {
   assert.ok(!kinds(M.arrange(items, map, 'all', new Set())).some((k) => k.startsWith('join')));
   // a Show chip hides the join bands (a filter hides neighbors)
   assert.ok(!kinds(M.arrange(items, map, 'keep', new Set(), undefined, review)).some((k) => k.startsWith('join')));
-  // To review leaves the reviewed set out, with its photos
-  const todo = M.arrange(items, map, 'all', new Set(), undefined, { ...review, show: 'todo' });
-  assert.deepEqual(todo.filter((r) => r.kind === 'header' && r.id === 'set').map((r) => r.set), [7, 3]);
-  assert.ok(!M.displayedIds(todo).includes(7) || true);
-  assert.ok(!M.displayedIds(todo).includes(8), 'set 9 and its photos are left out');
-  assert.ok(!kinds(todo).some((k) => k.startsWith('join')));
-  const done = M.arrange(items, map, 'all', new Set(), undefined, { ...review, show: 'done' });
-  assert.deepEqual(done.filter((r) => r.kind === 'header' && r.id === 'set').map((r) => r.set), [9]);
-  // every set filtered out: no Sets heading either
-  assert.equal(M.arrange(items, map, 'all', new Set(), undefined, { ...review, show: 'done', sets: new Map([[9, set(9)]]) }).some((r) => r.id === 'sets'), false);
 });
 
 test('the open set changes nothing in the arrangement: no viewer row, its rejects folded as the others', () => {
   const { items, map, sets } = fixture();
-  const review = { open: 7, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
+  const review = { open: 7, sets: new Map(sets.map((s) => [s.id, s])) };
   const closed = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, { ...review, open: null });
   const rows = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, review);
   assert.deepEqual(kinds(rows), kinds(closed));
@@ -121,7 +111,7 @@ test('header rows carry the reviewed flag, edited count, tags and limits', () =>
   const all = [...items, ...many.map((x) => img(x.id, x.path))];
   const dm = new Map([...map, ...M.byKey({ decisions: many })]);
   const sets = new Map([[40, set(40, { origin: 'merged', min: 2, max: null, edited: 3 })], [7, set(7, { origin: 'split' })]]);
-  const rows = M.arrange(all, dm, 'all', new Set(), undefined, { open: null, show: 'all', sets });
+  const rows = M.arrange(all, dm, 'all', new Set(), undefined, { open: null, sets });
   const h40 = rows.find((r) => r.key === 'set:40'), h7 = rows.find((r) => r.key === 'set:7');
   assert.deepEqual(h40.tags, ['merged', 'large', 'limits']);
   assert.deepEqual([h40.edited, h40.limits], [3, { min: 2, max: null }]);
@@ -131,12 +121,12 @@ test('header rows carry the reviewed flag, edited count, tags and limits', () =>
 
 test('the review arrangement keeps every band height constant and sums to the grid geometry', () => {
   const { items, map, sets } = fixture();
-  const review = { open: 9, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
+  const review = { open: 9, sets: new Map(sets.map((s) => [s.id, s])) };
   const g = M.groupedGeometry(M.groupedRows(items, map, 'all', new Set(), 3, review), { cols: 3, cell: 100, column: 100, gap: 6, width: 400 });
   for (const n of g.bands) assert.ok([44, 28, 36].includes(g.rowHeights[n]), String(g.rowHeights[n]));
 });
 
-test('review progress, next to review (wraps, null when none) and the chips', () => {
+test('review progress, next to review (wraps, null when none)', () => {
   const { decisions, sets } = fixture();
   const ordered = M.setsInOrder(decisions, sets);
   assert.deepEqual(ordered.map((s) => s.id), [7, 3, 9]);
@@ -147,7 +137,6 @@ test('review progress, next to review (wraps, null when none) and the chips', ()
   assert.equal(M.nextToReview(ordered.map((s) => ({ ...s, reviewed: true })), 7), null);
   assert.equal(M.nextToReview([], null), null);
   assert.equal(M.nextToReview(ordered.map((s) => (s.id === 7 ? s : { ...s, reviewed: true })), 7), null, 'only the current one is left');
-  assert.deepEqual(M.reviewChips({ done: 1, total: 3 }), [{ id: 'all', n: 3 }, { id: 'todo', n: 2 }, { id: 'done', n: 1 }]);
 });
 
 test('edited photos, isEdited and the Apply summary', () => {
@@ -265,7 +254,7 @@ test('5,000 photos in 600 sets arrange in under 20 ms', () => {
   for (let k = 0; decisions.length < 5000; k++) decisions.push(d(100000 + k, `/p/s${k}.jpg`));
   for (const x of decisions) items.push(img(x.id, x.path));
   const map = M.byKey({ decisions });
-  const review = { open: 300, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
+  const review = { open: 300, sets: new Map(sets.map((s) => [s.id, s])) };
   const folded = M.defaultCollapsed(decisions);
   const run = () => { const t0 = performance.now(); const rows = M.arrange(items, map, 'all', folded, undefined, review); return [performance.now() - t0, rows.length]; };
   run();
@@ -542,21 +531,15 @@ test('Confirm with every set reviewed says so', async () => {
   assert.equal(S.cullState().toast.text, 'Every set is reviewed.');
 });
 
-test('the store: the open set moves to the nearest remaining one when it vanishes, and shows follow the filter', () => {
+test('the store: the open set moves to the nearest remaining one when it vanishes', () => {
   world({ reply: () => reply() });
   S.openSet(9);
   // set 9 merges into set 7
   S.applyEdit(reply({ decisions: S.cullState().plan.decisions.filter((x) => x.group === 9).map((x) => ({ ...x, group: 7 })), removedSets: [9], history: hist(1) }));
   assert.equal(S.cullState().open, 3, 'by index in the numbered order: [7, 9, 3] without 9 puts index 1 on 3');
   assert.deepEqual([...S.cullState().numbers], [[7, 1], [3, 2]]);
-  S.showPlan(fixture().plan);
-  S.openSet(9);
-  S.setShow('todo');
-  assert.equal(S.cullState().open, 3, 'set 9 is reviewed, so To review opens the nearest set');
-  S.setShow('all');
-  assert.equal(S.cullState().open, 3);
   S.showPlan(null);
-  assert.deepEqual([S.cullState().open, S.cullState().show, S.cullState().sel.size, S.cullState().tray.length], [null, 'all', 0, 0]);
+  assert.deepEqual([S.cullState().open, S.cullState().sel.size, S.cullState().tray.length], [null, 0, 0]);
 });
 
 test('Left and Right stop at the ends of the open set; Home and End go to its first and last frame', () => {
@@ -732,4 +715,18 @@ test('mirrorSelection: a fresh empty selection is no change (outside By set the 
   S.mirrorSelection(new Set([3]), 3);
   assert.notEqual(S.cullState(), before, 'a real change still notifies');
   S.mirrorSelection(new Set(), null);
+});
+
+test('the store: a review starts on To review, and going to a set in a folded section opens the section', () => {
+  const { grid } = world({ reply: () => reply() });
+  S.showPlan(fixture().plan);
+  S.setCull({ view: 'set' });
+  assert.ok(S.cullState().collapsed.has('sec:done') && S.cullState().collapsed.has('sec:singles'));
+  assert.ok(!S.cullState().collapsed.has('sec:todo'));
+  E.focusSet(7);
+  assert.ok(S.cullState().collapsed.has('sec:done'), 'a set to review leaves Reviewed folded');
+  E.focusSet(9);
+  assert.ok(!S.cullState().collapsed.has('sec:done'), 'set 9 is reviewed: its section opens');
+  assert.equal(S.cullState().open, 9);
+  S.showPlan(null);
 });

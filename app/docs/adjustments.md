@@ -37,8 +37,11 @@ Adjust mode lets you change main sliders via keyboard and mouse wheel while view
 4. Set **Treatment** to **B&W** for monochrome or adjust **Presets** / **Presence** for color.
 
 **Profile**: Sets the raw starting look. AgX looks (**AgX Default**, **Unmodified Primaries**, **Blender**, **Blender Punchy**, **Sigmoid-like**, **Sigmoid-like Smooth**, **Smooth**) manage tone curves and bright color rendering. Color Balance RGB looks (**Standard**, **Natural Skin**, **Vibrant Colors**, **Legacy**) add colorfulness. Non-raw files (JPEGs, TIFFs) show Color Balance RGB looks only.
-- **Load AgX Preset**: Import custom `.dtpreset` or `.dtstyle` AgX presets from darktable or file.
-- **Delete AgX Preset**: Remove imported presets.
+- **My Presets**: Your own AgX presets. A preset you save from the **AgX** module's preset menu in Advanced mode appears here automatically after you open a photo. If you change or delete that preset in Advanced mode, **My Presets** follows.
+- **Load AgX Preset**: Import custom `.dtpreset` or `.dtstyle` AgX presets from darktable or file. They also appear in the **AgX** module's preset menu in Advanced mode.
+- **Delete AgX Preset**: Remove presets you loaded with **Load AgX Preset**. Delete a preset saved in Advanced mode from the **AgX** module's preset menu.
+
+If you delete the preset that new raw photos use, new raw photos go back to **AgX Default**. Photos already edited with a deleted preset keep their look.
 
 **Treatment**: **Color** or **B&W** (swaps HSL for **B&W Mix**).
 
@@ -98,8 +101,32 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
 - **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
-- **AI Denoise**: Click **Denoise…** to generate a denoised DNG copy beside the RAW in the background while editing.
 - **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (raws only).
+
+### AI Denoise
+
+Reduce noise in a RAW photo and save the result beside the original.
+
+1. Open the RAW and choose **Denoise…** in **Detail**.
+2. Move the preview to a noisy area. Adjust **Amount**, then hold the
+   preview to compare it with the original.
+3. Click **Denoise**. Find the DNG beside the RAW or on top of its
+   [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
+
+For Bayer RAWs, AI Denoise and [generative removal](heal.md#generative-removal)
+use the same `<name>-enhanced.dng`. The first enhancement copies the RAW’s
+edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
+rating. Other supported RAWs keep their separate denoised DNGs.
+
+### Change or undo AI Denoise
+
+1. Open the enhanced DNG and choose **Denoise…** in **Detail**. The dialog
+   shows the saved **Amount**.
+2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
+   Immage updates the DNG and reapplies any existing removals. Keep the
+   original beside the DNG for this step.
+3. If denoise is the last enhancement, Immage offers to move the DNG and
+   its edits to the Trash. Cancel to keep the DNG as it is.
 
 ## Lens Corrections
 

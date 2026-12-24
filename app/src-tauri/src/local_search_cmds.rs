@@ -127,8 +127,12 @@ pub(crate) fn provider_scopes(
     distinct
 }
 
-fn supports_morfphoto_filters(args: &LocalSearchArgs) -> bool {
+// `ranges`: the server takes the range filters (megapixels, exposure, focal)
+fn supports_morfphoto_filters(args: &LocalSearchArgs, ranges: bool) -> bool {
     let remote = &args.remote;
+    let f = &args.filters;
+    let ranged = [f.min_megapixels, f.max_megapixels, f.min_iso, f.max_iso, f.min_aperture, f.max_aperture,
+        f.min_shutter, f.max_shutter, f.min_focal, f.max_focal].iter().any(|v| *v != 0.0);
     !args.filters.unrated
         && !args.filters.no_keywords
         && !args.filters.no_metadata_text
@@ -141,8 +145,7 @@ fn supports_morfphoto_filters(args: &LocalSearchArgs) -> bool {
         && args.filters.aspect_ratios.is_empty()
         && args.filters.width == 0
         && args.filters.height == 0
-        && args.filters.min_megapixels == 0.0
-        && args.filters.max_megapixels == 0.0
+        && (ranges || !ranged)
         && remote.taken_from.is_none()
         && remote.taken_to.is_none()
         && !remote.favorites
@@ -594,7 +597,7 @@ fn run_library_smart_search(
     let edited_only = args.filters.edited == "edited";
     let effective_providers = if edited_only {
         ActiveProviders::default()
-    } else if !supports_morfphoto_filters(args) {
+    } else if !supports_morfphoto_filters(args, providers.morfphoto_filter_ranges) {
         ActiveProviders {
             morfphoto_root: None,
             immich: providers.immich.clone(),
@@ -926,7 +929,7 @@ fn run_seeded_folder(
     let mut last_error = None;
     if in_library {
         let morf_cursor = args.next.as_deref().is_some_and(|c| c.starts_with("morfphoto:"));
-        let try_morf = supports_morfphoto_filters(args)
+        let try_morf = supports_morfphoto_filters(args, providers.morfphoto_filter_ranges)
             && morf_config.covers(folder)
             && !hidden
                 .iter()
@@ -1095,7 +1098,7 @@ pub async fn local_search(
                                     .next
                                     .as_deref()
                                     .is_some_and(|c| c.starts_with("morfphoto:"));
-                                let try_morf = supports_morfphoto_filters(&args)
+                                let try_morf = supports_morfphoto_filters(&args, providers.morfphoto_filter_ranges)
                                     && morf_config.covers(folder)
                                     && !hidden.iter().any(|root| {
                                         folder.starts_with(root)
@@ -1345,12 +1348,32 @@ mod tests {
         args.filters.min_rating = 3;
         args.remote.min_rating = Some(3);
 
-        assert!(supports_morfphoto_filters(&args));
+        assert!(supports_morfphoto_filters(&args, false));
         assert!(providers.for_path(&root) == ClipProvider::MorfPhoto);
         let plan = clip_providers::plan_library_scopes(std::slice::from_ref(&root), &[], &providers, false);
         assert_eq!(plan.morfphoto, vec![root]);
         assert!(plan.immich.is_empty());
         assert!(!plan.has_local_scope);
+    }
+
+    #[test]
+    fn ranges_go_to_the_accelerator_only_when_it_takes_them() {
+        for set in [
+            |f: &mut crate::search_filters::GridFilter| f.min_megapixels = 20.0,
+            |f: &mut crate::search_filters::GridFilter| f.max_iso = 400.0,
+            |f: &mut crate::search_filters::GridFilter| f.min_aperture = 2.8,
+            |f: &mut crate::search_filters::GridFilter| f.max_shutter = 0.5,
+            |f: &mut crate::search_filters::GridFilter| f.min_focal = 35.0,
+        ] {
+            let mut args = LocalSearchArgs::default();
+            set(&mut args.filters);
+            assert!(!supports_morfphoto_filters(&args, false));
+            assert!(supports_morfphoto_filters(&args, true));
+        }
+        // the 35 mm switch alone is no range
+        let mut args = LocalSearchArgs::default();
+        args.filters.focal35 = true;
+        assert!(supports_morfphoto_filters(&args, false));
     }
 
     #[test]

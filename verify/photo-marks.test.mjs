@@ -30,7 +30,7 @@ const bundle = await rolldown({
 });
 const { output } = await bundle.generate({ format: 'esm' });
 await bundle.close();
-const { markEdits, markTargets, summarizeMarks, NO_FILTER, passes, NO_FIND, findCount, clearAll, clearCategory, chips, withSearchIn } =
+const { markEdits, markScope, markTargets, summarizeMarks, NO_FILTER, passes, NO_FIND, findCount, clearAll, clearCategory, chips, withSearchIn } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 
 const photo = (imgid, filename = `photo-${imgid}.JPG`, fields = {}) => ({
@@ -126,4 +126,13 @@ test('a click on a star reads a rejected photo as unrated, so the same star as i
   assert.deepEqual(starMeta(rejected, 3), { rating: 3, rejected: false }, 'a rejected photo: star 3 rates it 3 and un-rejects');
   assert.deepEqual(starMeta(rejected, 2), { rating: 2, rejected: false });
   assert.equal(rejected.rating === 3 ? 0 : 3, 0, 'negative control: the old comparison cleared the stars of a rejected 3-star photo');
+});
+
+test('a mark takes the selection its photo is part of, else that photo alone', () => {
+  const photos = [photo(1), photo(2), photo(3)];
+  const scope = (from, ids) => markScope(from, photos, new Set(ids)).map((p) => p.imgid);
+  assert.deepEqual(scope(photos[0], [1, 2]), [1, 2]);
+  assert.deepEqual(scope(photos[0], [2, 3]), [1], 'the open photo was taken out of the selection');
+  assert.deepEqual(scope(photos[0], []), [1], 'a filter took the open photo out of the selection');
+  assert.deepEqual(scope(photo(9), [1, 2]), [9], 'the open photo is not in the listed folder');
 });

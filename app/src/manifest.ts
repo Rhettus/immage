@@ -881,7 +881,7 @@ export const profileLabel = (v: number, toneMappable = true) => {
       ? `${AGX_PROFILES.find((p) => p.value === v)!.label} (deleted)` : "AgX Default");
 };
 
-// AgX presets the user loaded from darktable (agxProfiles.ts), after the
+// AgX presets the user loaded or saved in Advanced mode (agxProfiles.ts), after the
 // built-in ones in AGX_PROFILES and as a last Profile group; the list is
 // replaced in place, as the menu, the photo's profile match (the AgX map's
 // read) and the sliders' bases (agxBase) all look at these arrays
@@ -890,7 +890,7 @@ export const AGX_FIELDS = [...AGX_PROFILE_FIELDS, "look_lift", "look_slope", "dy
   "range_black_relative_ev", "range_white_relative_ev", "curve_pivot_x", "curve_pivot_y_linear_output",
   "curve_linear_ratio_below_pivot", "curve_linear_ratio_above_pivot", "auto_gamma",
   "curve_target_display_black_ratio", "curve_target_display_white_ratio", "target_white_from_output", "hdr_purity"];
-export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean };
+export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean; preset?: string };
 const AGX_BUILTIN = AGX_PROFILES.length;
 export function setUserProfiles(list: UserProfile[]) {
   AGX_PROFILES.length = AGX_BUILTIN;
@@ -2525,7 +2525,8 @@ export const localMaps: ModuleMap[] = [
     op: "denoiseprofile", keepOn: false, merge: true,
     controls: ["l_noise"],
     fields: ["strength"],
-    read: (p) => ({ l_noise: p.strength * 50 }),
+    // the module's least strength is what write() sends for 0
+    read: (p) => ({ l_noise: p.strength <= 0.0011 ? 0 : p.strength * 50 }),
     write: (v) => ({ strength: Math.max(0.001, v.l_noise / 50) }),
   },
   {
@@ -2544,9 +2545,11 @@ export const localMaps: ModuleMap[] = [
     op: "diffuse#sharpen", keepOn: false, choice: { control: "mod_sharpening", value: MOD_DIFFUSE },
     controls: ["l_sharpness"],
     fields: [...Object.keys(SHARPEN_FIXED), "iterations", "radius", "regularization"],
-    read: (p) => ({ l_sharpness: p.iterations }),
+    // the module is off at 0, but holds 1 iteration at least: no sensitivity
+    // tells that from an amount of 1 when the photo is opened again
+    read: (p) => ({ l_sharpness: p.regularization === 0 ? 0 : p.iterations }),
     write: (v) => ({ ...SHARPEN_FIXED, iterations: Math.max(1, v.l_sharpness), radius: SHARPEN_RADIUS,
-                     regularization: SHARPEN_SENSITIVITY }),
+                     regularization: v.l_sharpness > 0 ? SHARPEN_SENSITIVITY : 0 }),
   },
   {
     // or on sharpen, when the photo's Sharpening is, at its default radius

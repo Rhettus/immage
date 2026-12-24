@@ -177,6 +177,11 @@ gboolean lama_baseline_working_info(const lama_baseline_t *b,
                                     int *work_width, int *work_height,
                                     int *work_crop_x, int *work_crop_y);
 
+// Replace the native sensor data a RAW baseline was opened with by another
+// grid of the same size (a denoised one, or an enhanced DNG's), which the
+// next apply then works from. FALSE for a JPEG baseline
+gboolean lama_baseline_set_native(lama_baseline_t *b, const void *pixels);
+
 // Native pixel access for the Apply writer. For RAW: uint16_t*, row-major,
 // width*height samples. For JPEG: uint8_t*, 4 channels interleaved,
 // width*height*4 bytes. Returns the patched copy after apply, else the
@@ -297,7 +302,8 @@ lama_baseline_result_t lama_baseline_reproject_mask(
 // Non-RGB profiles (CMYK etc.) fail with
 // LAMA_BASELINE_ERR_COLOR_UNSUPPORTED.
 //
-// max_edge: 0 for full-resolution Apply, >0 for reduced-resolution preview.
+// max_edge: the long edge to fill at, 0 for the native size. Preview and Apply
+// both take lama_baseline_fill_edge(), or their fills differ.
 // infer_fn: required. progress_fn: optional cancellation between tiles;
 // tiles_total passed to progress_fn is the count of tiles that actually
 // intersect the mask.
@@ -426,6 +432,13 @@ gboolean lama_baseline_single_crop_bounds(int bbox_x0, int bbox_y0,
                                           int w, int h, int pw, int ph, float scale,
                                           int *crop_x, int *crop_y,
                                           int *crop_w, int *crop_h);
+
+// The side of the largest all-mask square, and the long edge to fill a mask at
+// (0 for the native size). max_edge is the preview's size, 0 for Apply; only a
+// thin mask over many tiles takes it.
+int lama_baseline_mask_thickness(const uint8_t *mask, const int w, const int h);
+int lama_baseline_fill_edge(const lama_baseline_t *b, const uint8_t *native_mask,
+                            const int max_edge);
 
 // Blend working RGB by alpha: out = orig*(1-alpha) + gen*alpha.
 void lama_baseline_blend_rgb(const float orig[3], const float gen[3],

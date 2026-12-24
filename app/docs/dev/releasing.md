@@ -2,7 +2,7 @@
 
 A release is a tag. Pushing `v<version>` runs
 [release.yml](../../../.github/workflows/release.yml), which builds
-macOS, Windows and Linux (x86-64 and ARM64), reuses dependency caches, signs the
+macOS (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86-64 and ARM64), reuses dependency caches, signs the
 updater's bundles, makes the source archive, and leaves a **draft** release
 with all of it attached. Nothing
 reaches users until you publish that draft.
@@ -12,10 +12,12 @@ the version bump, the checks and the tag. Nothing is pushed or committed
 to `main` directly; `main` takes the branch through its pull request once
 the release is published.
 
-Windows builds produce only the NSIS `-setup.exe` installer, configured in
+Windows builds produce only NSIS `-setup.exe` installers, x64 and ARM64, configured in
 `app/src-tauri/tauri.windows.conf.json`. The build uploads its `.exe` and updater
-signature; `scripts/release_assets.py` requires that installer and publishes
-`windows-x86_64` and `windows-x86_64-nsis` feed entries. It does not require or
+signature; `scripts/release_assets.py` requires both installers and publishes
+`windows-x86_64` and `windows-x86_64-nsis` feed entries for x64, and
+`windows-aarch64` and `windows-aarch64-nsis` for ARM64. An x64 copy running
+under emulation on ARM keeps updating to x64. It does not require or
 publish MSI artifacts. The generic key remains available to the updater's
 fallback lookup from older MSI-installed copies; the updater detects the
 installer format from the downloaded bytes. Test assembly without an MSI using
@@ -114,7 +116,7 @@ uninstaller. Verify that transition separately from updates between new builds.
    30 minutes). The release run fails early when the tag and a version
    disagree or the notes section is missing, and at the end when a
    platform's bundle has no signature.
-7. **Try the draft.** Download the macOS `.dmg`, the Windows installer and
+7. **Try the draft.** Download both macOS `.dmg` files, both Windows installers and
    both Linux AppImages from the draft release, and open each one. Check
    the release text, and edit it on GitHub if it needs it (that edit does not
    reach the banner, which reads `latest.json`; fix RELEASE_NOTES.md too).

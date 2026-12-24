@@ -18,15 +18,15 @@ import { errorText } from "./cullError";
 import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
 import {
-  applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, rowOn, setsInOrder,
-  showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView, type ShowRow,
+  applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, setsInOrder,
+  showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView,
 } from "./cullModel";
-import { openDialog, setCull, setShow, setView, updatePlan, useCull } from "./cullStore";
+import { openDialog, setCull, setView, updatePlan, useCull } from "./cullStore";
 import { CullSetStrip } from "./CullSetStrip";
 import { formatNumber, t } from "./i18n";
 
 // Blurry and Duplicates are chips of their own after Reject; the rarer reasons live under the Reject chip's menu
-const REASONS: readonly ShowRow[] = ["closedEyes"];
+const REASONS: readonly CullChip[] = ["closedEyes"];
 
 // the line while an Apply or Undo runs: the stage and count (hidden from screen readers, which hear the stage and the bar's value
 // text), and the time left
@@ -51,7 +51,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
   onRunAgain: () => void;                       // opens the Culling card to run again
   onClose: (discard: boolean) => void;          // ends the review: kept for later, or forgotten
 }) {
-  const { plan, chip, applying, view, show, history, blurChecked } = useCull();
+  const { plan, chip, applying, view, history, blurChecked } = useCull();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   // the time left is a clock: it moves between the backend's reports too
@@ -163,29 +163,19 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
   const error = !byRun && note?.kind === "error" ? note.text : "";
 
   // ---- the Show chips ----
-  // the row Sets to review shows the unreviewed sets; every other row shows all of them
-  const pick = (c: ShowRow) => {
-    if (c === "todo") { setCull({ chip: "all" }); setShow("todo"); return; }
-    if (show !== "all") setShow("all");
-    if (c !== chip) setCull({ chip: c });
-  };
-  const bySet = sets && arranged === "set";
-  // once applied, nothing is left to review
-  const rows = showRowsFor(session.settings, bySet).filter((c) => !(applied && c === "todo"));
+  const pick = (c: CullChip) => { if (c !== chip) setCull({ chip: c }); };
+  const rows = showRowsFor(session.settings);
   const top = rows.filter((c) => !REASONS.includes(c));
   const reasonRows = rows.filter((c) => REASONS.includes(c));
-  const rowCounts = { ...counts, todo: setProgress.total - setProgress.done } as Record<ShowRow, number>;
-  const shown = rowOn(chip, show, bySet);
-  const on: ShowRow = applied && shown === "todo" ? "all" : shown;
-  const topOn: ShowRow = REASONS.includes(on) ? "rejected" : on;
+  const topOn: CullChip = REASONS.includes(chip) ? "rejected" : chip;
   const keys = (e: React.KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    const to = nextChip(top, rowCounts, topOn, e.key);
+    const to = nextChip(top, counts, topOn, e.key);
     pick(to);
     chips.current?.querySelector<HTMLElement>(`[data-chip="${to}"]`)?.focus();
   };
-  const rejectName = REASONS.includes(on) ? `${t("cull.chip.rejected")} · ${t(`cull.chip.${on}`)}` : t("cull.chip.rejected");
+  const rejectName = REASONS.includes(chip) ? `${t("cull.chip.rejected")} · ${t(`cull.chip.${chip}`)}` : t("cull.chip.rejected");
 
   // ---- More ----
   const canHistory = sets;
@@ -213,15 +203,15 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
         {byRun ? <><span aria-hidden="true">{byRun.line}</span><span className="sr-only">{byRun.name}</span></> : sub}</span>}
       <div className="cull-chips" ref={chips} role="radiogroup" aria-label={t("cull.panel.show")} onKeyDown={keys}>
         {top.map((c) => {
-          const n = rowCounts[c], isOn = topOn === c, empty = c !== "all" && n === 0;
+          const n = counts[c], isOn = topOn === c, empty = c !== "all" && n === 0;
           const name = c === "rejected" ? rejectName : t(`cull.chip.${c}`);
           return <span key={c} className="cull-chip-wrap">
             <button type="button" role="radio" data-chip={c} aria-checked={isOn} aria-disabled={empty && !isOn ? true : undefined}
               tabIndex={isOn ? 0 : -1} className={`cull-chip${isOn ? " on" : ""}${empty ? " empty" : ""}${c === "rejected" && reasonRows.length ? " has-menu" : ""}`}
               onClick={() => { if (!empty || isOn) pick(c); }}>
-              {c !== "all" && c !== "todo" && <span className={`cull-mark ${c}`} aria-hidden="true">{c === "highlights" ? "★" : ""}</span>}
+              {c !== "all" && <span className={`cull-mark ${c}`} aria-hidden="true">{c === "highlights" ? "★" : ""}</span>}
               <span className="cull-name">{name}</span>
-              <span className="cull-count">{formatNumber(c === "rejected" && REASONS.includes(on) ? rowCounts[on] : n)}</span>
+              <span className="cull-count">{formatNumber(c === "rejected" && REASONS.includes(chip) ? counts[chip] : n)}</span>
             </button>
             {c === "rejected" && reasonRows.length > 0 && <span className="cull-chip-menu" ref={reasons.box}>
               <button type="button" className={`cull-chip-more${isOn ? " on" : ""}${reasons.at ? " open" : ""}`} aria-haspopup="menu" aria-expanded={!!reasons.at}
@@ -252,10 +242,10 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
       <ul className="cull-reasons">{note.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
     {reasons.at && createPortal(<div ref={reasons.menu} className="context-menu cull-bar-menu" role="menu" aria-label={t("cull.bar.rejectReasons")}
       style={menuAt(reasons)} onKeyDown={keysOf(reasons)}>
-      {(["rejected", ...reasonRows] as ShowRow[]).map((c) => <button key={c} type="button" role="menuitemradio" aria-checked={on === c} disabled={c !== "rejected" && rowCounts[c] === 0 && on !== c}
+      {(["rejected", ...reasonRows] as CullChip[]).map((c) => <button key={c} type="button" role="menuitemradio" aria-checked={chip === c} disabled={c !== "rejected" && counts[c] === 0 && chip !== c}
         onClick={() => { reasons.close(); pick(c); }}>
-        <span className="check" aria-hidden="true">{on === c ? <Check size={12} /> : null}</span>
-        <span className="name">{t(`cull.chip.${c}`)}</span><span className="cull-count">{formatNumber(rowCounts[c])}</span></button>)}
+        <span className="check" aria-hidden="true">{chip === c ? <Check size={12} /> : null}</span>
+        <span className="name">{t(`cull.chip.${c}`)}</span><span className="cull-count">{formatNumber(counts[c])}</span></button>)}
     </div>, document.body)}
     {more.at && createPortal(<div ref={more.menu} className="context-menu cull-bar-menu" role="menu" aria-label={t("cull.bar.more")} style={menuAt(more)} onKeyDown={keysOf(more)}>
       {canHistory && <>

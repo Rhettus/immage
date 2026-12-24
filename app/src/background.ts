@@ -121,14 +121,20 @@ const mergeCreated = new Map<number, (path: string, imgid?: number, request?: nu
 // count as the engine reads them, then the
 // merge's own stages, which the engine names and counts (main.c,
 // _merge_report). past its last stop it can no longer be stopped
-export async function runMerge<R>(what: string, total: number, run: (job: number) => Promise<R>,
+export async function runMerge<R>(what: string, total: number, run: (job: number, hideStop: () => void) => Promise<R>,
                                   summarize: (r: R) => Outcome | null, failed: string,
                                   created?: (path: string, imgid?: number, request?: number) => void): Promise<R | null> {
   merging ??= listen<{ job: number; done: number; total: number; stage: string; last: boolean;
                        path?: string; imgid?: number; request?: number }>("merge-progress",
     (e) => {
       const { job, done, total, stage, last, path, imgid, request } = e.payload;
-      update(job, { done, total, stage: stage === "photos" || stage === "created" ? null : stage,
+      const progressLabel =
+        stage === "baseline" ? t("dialogs.common.preparing")
+        : stage === "denoise" ? t("dialogs.denoise.title")
+        : stage === "inference" ? t("fields.heal.generative.busy")
+        : stage === "write" || stage === "publish" || stage === "import" || stage === "inherit" ? t("dialogs.common.saving")
+        : stage === "photos" || stage === "created" ? null : stage;
+      update(job, { done, total, stage: progressLabel?.replace(/…$/, "") ?? null,
                     ...(last || stage === "created" ? { cancel: null } : {}) });
       // A generated file becomes visible at publication, before import and
       // history inheritance finish. The optional callback is per job: the
@@ -139,7 +145,7 @@ export async function runMerge<R>(what: string, total: number, run: (job: number
   const id = start(what, total, "merge");
   if (created) mergeCreated.set(id, created);
   try {
-    return await track(id, () => run(id), summarize, failed);
+    return await track(id, () => run(id, () => update(id, { cancel: null })), summarize, failed);
   } finally {
     mergeCreated.delete(id);
   }

@@ -33,6 +33,12 @@ license terms and full notices, see [License](#license).
   from the [OpenCV model zoo](https://github.com/opencv/opencv_zoo): the
   optional Faces model, whose detector Auto Cull's face and closed-eyes checks
   use. MIT and Apache-2.0.
+- [**face-parsing**](https://github.com/yakhyo/face-parsing) by Yakhyokhuja
+  Valikhujaev: the optional Face masks model, SegFormer-B1 trained on
+  [CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ). Code MIT.
+  The weights are limited to non-commercial use: CelebAMask-HQ is for
+  non-commercial research, and the training starts from NVIDIA's MiT weights
+  (NVIDIA Source Code License). It downloads with the YuNet detector above.
 - [**OCEC**](https://github.com/PINTO0309/OCEC) by Katsuya Hyodo: the optional
   eye state model behind Auto Cull's Closed eyes check. MIT.
 - [**SegFormer**](https://github.com/NVlabs/SegFormer) by NVIDIA,

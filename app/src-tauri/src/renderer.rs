@@ -49,15 +49,7 @@ fn external(value: Option<&OsStr>, marker: Option<&OsStr>) -> bool {
 }
 
 pub fn init(identifier: &str) -> Result<(), String> {
-    let runtime = if cfg!(debug_assertions) {
-        crate::repo_root().join("build/app-runtime")
-    } else {
-        // the same Linux data directory as Tauri's app_data_dir
-        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
-            .ok_or("cannot find the app data directory")?;
-        data.join(identifier)
-    };
+    let runtime = crate::runtime_dir(identifier).ok_or("cannot find the app data directory")?;
     // read_key also finds a choice still in the old loose file, as the
     // store's migration only runs once Tauri has started
     let mode = load(&runtime);

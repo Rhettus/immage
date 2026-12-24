@@ -167,13 +167,13 @@ assert.ok(saveMethod, 'finds the Session.saveForPreview method');
 const saveForPreview = new Function('traced', 'commands', 'window',
   `return async function saveForPreview() {\n${saveMethod[1]}};`)((_, fn) => fn(), {save: async () => ({edited:true})}, {clearTimeout(){}});
 test('an unchanged editor never delays preview waiting for its background rendering', async () => {
-  const owner = {unsaved:false, dirty:new Set(), modulePending:[],
+  const owner = {unsaved:false, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
     settled() { throw Error('must not wait for unrelated rendering'); }};
   await saveForPreview.call(owner);
 });
 test('pending edits are flushed and saved before their processed preview', async () => {
   const calls = [];
-  const owner = {unsaved:true, dirty:new Set(), modulePending:[],
+  const owner = {unsaved:true, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
     flushEdits() { calls.push('flush'); }, async settled() { calls.push('settle'); },
     onSaved(edited) { calls.push(edited); }};
   await saveForPreview.call(owner);

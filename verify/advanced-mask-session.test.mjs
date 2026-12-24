@@ -276,6 +276,148 @@ test("Advanced mask Session lifecycle", { timeout: 300000 }, async (t) => {
   }
 });
 
+// a slider moved after Reset Mask Adjustments does what it does on a new mask:
+// the same settings in the engine, and the same picture. alone, and beside a
+// mask it shares its instance with; at once after the reset, and later
+test("mask sliders work after Reset Mask Adjustments", { timeout: 300000 }, async (t) => {
+  if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
+  const dir = mkdtempSync(join(tmpdir(), "immage-mask-reset-"));
+  const errors = [];
+  startEngine(engine, join(dir, "runtime"));
+  try {
+    const path = join(dir, "photo.jpg");
+    copyFileSync(join(root, "app/sample/stairs-to-mountain.jpg"), path);
+    const s = await Session.open(path, null, view, () => {}, (e) => errors.push(String(e)), true);
+    await s.settled();
+    await s.loadInstances();
+    s.endBaseline();
+    const settle = async () => { await s.settled(); assert.deepEqual(errors, []); };
+    const held = async (name) => Object.fromEntries(Object.entries((await request({ cmd: "masks", fields: localFields() })).masks
+      .find((m) => m.name === name).instances).map(([op, i]) => [op, i.params]));
+    const picture = async () => Buffer.from((await s.preview(256, {})).pixels);
+    const apart = (a, b) => a.reduce((most, v, k) => Math.max(most, Math.abs(v - b[k])), 0);
+    const shape = (x) => [{ type: "ellipse", x, y: .5, rx: .3, ry: .3, angle: 0, feather: .2 }];
+    const SLIDERS = [["l_temp", 60], ["l_exposure", 1.5], ["l_contrast", 40], ["l_dehaze", 50]];
+    for (const beside of [false, true]) {
+      if (beside) { s.addMask("Other", shape(.7)); s.setLocalMany("Other", SLIDERS); await settle(); }
+      for (const [id, value] of SLIDERS) {
+        // a name of its own: the engine keeps a deleted mask's modules, off
+        const name = `${id} ${beside}`;
+        s.addMask(name, shape(.4)); await settle();
+        const start = await picture();
+        s.setLocal(name, id, value); await settle();
+        const fresh = await picture(), params = await held(name);
+        assert.ok(apart(start, fresh) > 3, `${id} changes the photo`);
+        for (const wait of [true, false]) {
+          const at = `${id}${beside ? ", beside another mask" : ""}${wait ? "" : ", moved at once"}`;
+          s.resetMaskAdjustments(name);
+          if (wait) { await settle(); assert.ok(apart(start, await picture()) <= 1, `${at}: the reset takes the change away`); }
+          s.setLocal(name, id, value); await settle();
+          assert.deepEqual(await held(name), params, `${at}: the modules' settings`);
+          assert.ok(apart(fresh, await picture()) <= 1, `${at}: the picture`);
+        }
+        s.deleteMask(name); await settle();
+      }
+    }
+    await s.close();
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// undo restores a mask's module states, which say the modules are off when
+// they date from the reset
+test("undo after Reset Mask Adjustments keeps the sliders moved before it", { timeout: 120000 }, async (t) => {
+  if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
+  const dir = mkdtempSync(join(tmpdir(), "immage-mask-undo-"));
+  const errors = [];
+  startEngine(engine, join(dir, "runtime"));
+  try {
+    const path = join(dir, "photo.jpg");
+    copyFileSync(join(root, "app/sample/stairs-to-mountain.jpg"), path);
+    const s = await Session.open(path, null, view, () => {}, (e) => errors.push(String(e)), true);
+    await s.settled();
+    await s.loadInstances();
+    s.endBaseline();
+    const settle = async () => { await s.settled(); assert.deepEqual(errors, []); };
+    const picture = async () => Buffer.from((await s.preview(256, {})).pixels);
+    const apart = (a, b) => a.reduce((most, v, k) => Math.max(most, Math.abs(v - b[k])), 0);
+    s.addMask("A", [{ type: "ellipse", x: .4, y: .5, rx: .3, ry: .3, angle: 0, feather: .2 }]);
+    s.setLocalMany("A", [["l_exposure", .5], ["l_temp", 40]]); await settle();
+    s.resetMaskAdjustments("A"); await settle();
+    const steps = [[await picture(), structuredClone(s.masks)]];
+    for (const [id, v] of [["l_exposure", 1.5], ["l_temp", 60]]) {
+      s.setLocal("A", id, v); await settle();
+      steps.push([await picture(), structuredClone(s.masks)]);
+    }
+    assert.ok(apart(steps[1][0], steps[0][0]) > 3 && apart(steps[2][0], steps[1][0]) > 3);
+    for (const k of [1, 0, 1, 2]) {
+      replaceMasks(s, structuredClone(steps[k][1])); await settle();
+      assert.ok(apart(steps[k][0], await picture()) <= 1, `step ${k}`);
+    }
+    // a module the user switched off stays off through undo
+    s.setMaskModuleFlags("A", ["exposure"], []); await settle();
+    const off = [await picture(), structuredClone(s.masks)];
+    assert.ok(apart(off[0], steps[2][0]) > 3);
+    replaceMasks(s, structuredClone(steps[2][1])); await settle();
+    replaceMasks(s, off[1]); await settle();
+    assert.ok(apart(off[0], await picture()) <= 1, "a module switched off");
+    await s.close();
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// what Immage itself writes to a mask's modules is no Advanced edit, so a mask
+// whose sliders are back at zero is not taken for a hidden one
+test("a reopened mask shows its sliders' edits as its only ones", { timeout: 180000 }, async (t) => {
+  if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
+  const dir = mkdtempSync(join(tmpdir(), "immage-mask-reopen-"));
+  const errors = [];
+  startEngine(engine, join(dir, "runtime"));
+  try {
+    const path = join(dir, "photo.jpg");
+    copyFileSync(join(root, "app/sample/stairs-to-mountain.jpg"), path);
+    const open = async () => {
+      const s = await Session.open(path, null, view, () => {}, (e) => errors.push(String(e)), true);
+      await s.settled(); await s.loadInstances(); s.endBaseline();
+      return s;
+    };
+    const settle = async (s) => { await s.settled(); assert.deepEqual(errors, []); };
+    const picture = async (s) => Buffer.from((await s.preview(256, {})).pixels);
+    const apart = (a, b) => a.reduce((most, v, k) => Math.max(most, Math.abs(v - b[k])), 0);
+    const SLIDERS = [["l_exposure", 1], ["l_temp", 40], ["l_contrast", 20], ["l_dehaze", 20], ["l_highlights", -20],
+                     ["l_texture", 20], ["l_noise", 20], ["l_sharpness", 1]];
+    let s = await open();
+    const plain = await picture(s);
+    s.addMask("A", [{ type: "ellipse", x: .4, y: .5, rx: .3, ry: .3, angle: 0, feather: .2 }]);
+    for (const [id] of SLIDERS) assert.ok(id in s.masks[0].values, id);
+    s.setLocalMany("A", SLIDERS); await settle(s);
+    await s.close(); s = await open();
+    assert.deepEqual([s.masks[0].extra, s.masks[0].hidden, s.masks[0].values.l_exposure], [undefined, undefined, 1]);
+    for (const how of ["zeroed", "reset"]) {
+      if (how === "reset") s.resetMaskAdjustments("A"); else s.setLocalMany("A", SLIDERS.map(([id]) => [id, 0]));
+      await settle(s);
+      await s.close(); s = await open();
+      assert.deepEqual([s.masks[0].extra, s.masks[0].hidden], [undefined, undefined], how);
+      assert.ok(apart(plain, await picture(s)) <= 1, how);
+      s.setLocalMany("A", SLIDERS); await settle(s);
+      assert.ok(apart(plain, await picture(s)) > 3, `${how}: the sliders work after reopening`);
+    }
+    // an edit of the user's own in one of those modules still counts, on or off
+    const i = (await request({ cmd: "instances" })).instances.find((x) => x.op === "exposure" && x.mask === "A");
+    await request({ cmd: "set", op: "exposure", priority: i.priority, params: { compensate_hilite_pres: 1 } });
+    await s.close(); s = await open();
+    assert.deepEqual(s.masks[0].extra, ["exposure"]);
+    await s.close();
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("abandoned Session ignores teardown calls without touching the engine", async () => {
   const s = new Session(view, () => {}, () => {}, true);
   assert.equal(s.abandoned, false);

@@ -9,12 +9,16 @@
 import { ChevronDown, Flag } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
-import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, ORIENTATIONS, rejectedOptions, TEXT_FIELDS, timeOfBound,
-         type ExposureKey, type Facets, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
+import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE_TABS, facetsWithin, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
+         settingCleared, settingOn, TEXT_FIELDS, timeOfBound,
+         type ExposureKey, type Facets, type RangedKey, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
 import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
 import { BanIcon, StarIcon } from "./icons";
 import { fileKind, LABEL_COLORS, PICK_KEYWORD, type ImageEntry } from "./library";
+import { parseIso, parseValue, scaleOf } from "./rangeModel";
+import { shutter } from "./exportTokens";
+import { RangeSlider } from "./RangeSlider";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
 
@@ -67,24 +71,84 @@ export const keyword = (k: string) => k.split("|").join(" › ");
 
 type List = (key: keyof Facets, clear: Partial<Filter>) => [string, number][];
 
-// the exposure settings as tabs, and the values of the one chosen under them
+// how each setting's bounds are typed and shown in their boxes, and in the
+// row's words (`bare`, with the unit around the whole range)
+export const SETTING_RANGE = {
+  iso: { parse: parseIso, format: String, bare: String, unit: (s: string) => `ISO ${s}` },
+  aperture: { parse: parseValue, format: (v: number) => `f/${v}`, bare: (v: number) => `f/${v}`, unit: (s: string) => s },
+  focal: { parse: parseValue, format: (v: number) => `${v} mm`, bare: String, unit: (s: string) => `${s} mm` },
+  shutter: { parse: parseValue, format: shutter, bare: shutter, unit: (s: string) => s },
+};
+
+// the exposure settings as tabs, and the range and values of the one chosen under them
 function Exposure({ v, set, list, byName, busy }: {
-  v: Filter; set: (p: Partial<Filter>) => void; list: List; byName: boolean; busy: boolean;
+  v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; list: List; byName: boolean; busy: boolean;
 }) {
-  const [shown, setShown] = useState<ExposureKey>("iso");
+  const [shown, setShown] = useState<typeof EXPOSURE_TABS[number]>("iso");
   return (
     <>
       <div className="segmented small fe-tabs" role="group" aria-label={t("library.filters.exposure")}>
-        {EXPOSURE.map((k) => (
+        {EXPOSURE_TABS.map((k) => (
           <button key={k} className={shown === k ? "active" : ""} aria-pressed={shown === k}
-                  aria-label={v[k].length ? t("library.find.tabSet", { name: EXPOSURE_LABEL[k] }) : undefined}
+                  aria-label={settingOn(v, k) ? t("library.find.tabSet", { name: EXPOSURE_LABEL[k] }) : undefined}
                   onClick={() => setShown(k)}>
-            {EXPOSURE_LABEL[k]}{v[k].length > 0 && <span className="fe-mark" aria-hidden="true" />}
+            {EXPOSURE_LABEL[k]}{settingOn(v, k) && <span className="fe-mark" aria-hidden="true" />}
           </button>
         ))}
       </div>
-      <Ticks key={shown} items={list(shown, { [shown]: [] })} chosen={v[shown]} onChange={(x) => set({ [shown]: x })}
-             empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />
+      <SettingRange key={shown} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} />
+      <ExactValues key={`exact-${shown}`} k={shown} v={v} set={set} items={list(shown, settingCleared(shown))} byName={byName} busy={busy} />
+    </>
+  );
+}
+
+// one setting's range slider, over the values recorded. A range clears the ticks
+function SettingRange({ k, v, set, items }: {
+  k: ExposureKey & RangedKey; v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; items: [string, number][];
+}) {
+  const { min, max } = rangeOf(v, k);
+  return (
+    <RangeSlider name={EXPOSURE_LABEL[k]} values={scaleOf(items.map(([x]) => x))} min={min} max={max}
+                 parse={SETTING_RANGE[k].parse} format={SETTING_RANGE[k].format}
+                 onChange={(next, now) => set({ ...(next.min || next.max ? { [k]: [] } : {}), ...rangePatch(k, next.min, next.max) }, now)} />
+  );
+}
+
+// the values to tick, behind "Exact values"; open where some are ticked. A
+// tick clears the range
+function ExactValues({ k, v, set, items, byName, busy }: {
+  k: ExposureKey & RangedKey; v: Filter; set: (p: Partial<Filter>) => void; items: [string, number][]; byName: boolean; busy: boolean;
+}) {
+  const [exact, setExact] = useState(v[k].length > 0);
+  const id = useId();
+  return (
+    <>
+      <button type="button" className="fe-exact" aria-expanded={exact} aria-controls={id} onClick={() => setExact(!exact)}>
+        <ChevronDown aria-hidden="true" />{t("library.find.exactValues")}
+      </button>
+      <div id={id} hidden={!exact}>
+        {exact && <Ticks items={items} chosen={v[k]} onChange={(x) => set({ ...(x.length ? settingCleared(k) : {}), [k]: x })}
+                         empty={t("library.filters.noneRecorded")} find={t("library.filters.findSetting")} byName={byName} busy={busy} />}
+      </div>
+    </>
+  );
+}
+
+// the focal length, as 35 mm equivalents or as recorded; only the recorded
+// lengths are ticked
+function Focal({ v, set, list, byName, busy }: {
+  v: Filter; set: (p: Partial<Filter>, now?: boolean) => void; list: List; byName: boolean; busy: boolean;
+}) {
+  const cleared = settingCleared("focal");
+  return (
+    <>
+      <SettingRange k="focal" v={v} set={set} items={list(v.focal35 ? "focal35" : "focal", cleared)} />
+      <label className="fe-missing fe-equivalent">
+        <input type="checkbox" checked={v.focal35}
+               onChange={(e) => set({ focal35: e.target.checked, ...(e.target.checked ? { focal: [] } : {}) })} />
+        {t("library.find.equivalent35")}
+      </label>
+      {!v.focal35 && <ExactValues k="focal" v={v} set={set} items={list("focal", cleared)} byName={byName} busy={busy} />}
     </>
   );
 }
@@ -158,18 +222,28 @@ export const orientationLabel = (v: Orientation) => {
 
 const RATIOS = ["1:1", "5:4", "4:3", "3:2", "16:9"];
 export const ratioLabel = (v: string) => v.split(":").map((n) => formatNumber(Number(n))).join(":");
-type DimensionKey = "width" | "height" | "minMegapixels" | "maxMegapixels";
-const dimensionKeys: DimensionKey[] = ["width", "height", "minMegapixels", "maxMegapixels"];
+type DimensionKey = "width" | "height";
+const dimensionKeys: DimensionKey[] = ["width", "height"];
 export const dimensionLabel = (key: DimensionKey) => {
   switch (key) {
     case "width": return t("library.filters.pixelWidth");
     case "height": return t("library.filters.pixelHeight");
-    case "minMegapixels": return t("library.filters.minMegapixels");
-    case "maxMegapixels": return t("library.filters.maxMegapixels");
   }
 };
 
-function Geometry({ filter, set }: { filter: Filter; set: (p: Partial<Filter>, now?: boolean) => void }) {
+// a range in words for its row: "20 – 30", "from 20", "up to 30", "" when off.
+// `unit` wraps the whole, as in "20 – 30 MP"
+export function rangeText(min: number, max: number, show: (v: number) => string, unit: (s: string) => string = (s) => s): string {
+  if (!min && !max) return "";
+  return unit(min && max ? (show(min) === show(max) ? show(min) : t("library.find.rangeBetween", { from: show(min), to: show(max) }))
+    : min ? t("library.find.rangeFrom", { value: show(min) }) : t("library.find.rangeTo", { value: show(max) }));
+}
+export const megapixelNumber = (v: number) => formatNumber(v, { maximumFractionDigits: 2, useGrouping: false });
+
+function Geometry({ filter, set, sizes }: {
+  filter: Filter; set: (p: Partial<Filter>, now?: boolean) => void;
+  sizes: [string, number][];     // the megapixel sizes recorded
+}) {
   const [custom, setCustom] = useState("");
   const ratio = aspectRatio(custom);
   const addRatio = () => {
@@ -205,14 +279,18 @@ function Geometry({ filter, set }: { filter: Filter; set: (p: Partial<Filter>, n
           <button className="btn" type="button" disabled={!ratio} onClick={addRatio}>{t("library.filters.addAspectRatio")}</button>
         </div>
       </div>
+      <div className="fe-sec">
+        <div className="fe-label">{t("library.filters.megapixels")}</div>
+        <RangeSlider name={t("library.filters.megapixels")} values={scaleOf(sizes.map(([v]) => v))}
+                     min={filter.minMegapixels} max={filter.maxMegapixels} parse={parseValue} format={megapixelNumber}
+                     onChange={({ min, max }, now) => set({ minMegapixels: min, maxMegapixels: max }, now)} />
+      </div>
       <div className="fe-sec meta-grid">
         {dimensionKeys.map((key) => {
-          const pixels = key === "width" || key === "height";
           return (
             <label className="filter-field-pair" key={key}>
               <span>{dimensionLabel(key)}</span>
-              <input className="field" type="number" min={0} max={pixels ? 4294967295 : undefined}
-                     step={pixels ? 1 : "any"} value={filter[key] || ""}
+              <input className="field" type="number" min={0} max={4294967295} step={1} value={filter[key] || ""}
                      onChange={(e) => {
                        if (e.target.validity.valid) set({ [key]: e.target.valueAsNumber || 0 }, false);
                      }} />
@@ -527,6 +605,8 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
         ? <Camera v={s} set={patchSearch} />
         : <Ticks items={list("lenses", { lenses: [] })} chosen={f.lenses} onChange={(lenses) => patchFilter({ lenses })}
                  empty={t("library.filters.noneRecorded")} find={t("library.filters.findLens")} byName={byName} busy={busy} />;
+    case "focal":
+      return <Focal v={f} set={patchFilter} list={list} byName={false} busy={busy} />;
     case "exposure":
       return <Exposure v={f} set={patchFilter} list={list} byName={false} busy={busy} />;
     case "taken":
@@ -543,7 +623,7 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
         </div>
       );
     case "geometry":
-      return <Geometry filter={f} set={patchFilter} />;
+      return <Geometry filter={f} set={patchFilter} sizes={list("megapixels", { minMegapixels: 0, maxMegapixels: 0 })} />;
     case "metadata":
       return (
         <>

@@ -58,19 +58,17 @@ function maskSummary(request, area = null) {
 }
 
 function objectSelectionState() {
-  const overlay = document.querySelector('[data-generative-object-count]');
-  const button = [...document.querySelectorAll('.heal-generative button')]
-    .find(button => /^Remove selected objects?/.test(button.textContent.trim()));
+  const overlay = document.querySelector('[data-removal-shapes]');
+  const button = document.querySelector('.heal-generative [data-heal-go="remove"]');
   return {
-    count: overlay ? Number(overlay.getAttribute('data-generative-object-count')) : 0,
+    count: overlay ? Number(overlay.getAttribute('data-removal-shapes')) : 0,
     label: button?.textContent.trim() ?? '',
     disabled: button?.disabled ?? true,
-    icon: button?.querySelector('.icon-label-icon')?.getAttribute('data-icon') ?? null,
   };
 }
 
 function objectOverlayPixels() {
-  const overlay = document.querySelector('[data-generative-object-count]');
+  const overlay = document.querySelector('[data-removal-shapes]');
   if (!overlay) return null;
   const bounds = overlay.getBoundingClientRect();
   const canvases = [...overlay.querySelectorAll('canvas.mask-tint')].map(canvas => {
@@ -218,13 +216,12 @@ export async function generativeRemoveRaw(t) {
     await t.driver.point(box.bounds.x + box.bounds.width * target.at[0],
       box.bounds.y + box.bounds.height * target.at[1]);
     const count = index + 1;
-    const label = count === 1 ? 'Remove selected object (1)' : `Remove selected objects (${count})`;
     await until(async () => {
       const prompts = outgoingRequests((await t.engineLog()).slice(logOffset))
         .filter(request => request.cmd === 'ai_object');
       const selection = await t.driver.observe(objectSelectionState);
-      return prompts.length === count && selection.count === count && selection.label === label
-        && !selection.disabled && selection.icon === 'object' ? selection : false;
+      return prompts.length === count && selection.count === count && selection.label === `Remove ${count} object${count === 1 ? '' : 's'}`
+        && !selection.disabled ? selection : false;
     }, `${count} detected RAW ${count === 1 ? 'object is' : 'objects are'} pending`, TIMEOUT);
     const overlay = await t.driver.observe(objectOverlayPixels);
     t.measure({ name: `raw-pending-overlay-${count}`, overlay });
@@ -237,9 +234,9 @@ export async function generativeRemoveRaw(t) {
       `RAW detection ${count} does not start LaMa before Remove`);
   }
   await t.evidence('raw-multi-object-selection', SECTION);
-  await t.evidence('raw-multi-object-overlay', '[data-generative-object-count]');
+  await t.evidence('raw-multi-object-overlay', '[data-removal-shapes]');
 
-  await textButton(t, SECTION, 'Remove selected objects (2)');
+  await textButton(t, SECTION, 'Remove 2 objects');
   const request = await until(async () => {
     const found = outgoingRequests((await t.engineLog()).slice(logOffset)).find(request => request.cmd === 'lama_remove');
     return found ?? false;
@@ -297,15 +294,13 @@ export async function generativeRemoveRaw(t) {
   assert.equal((await settledPhoto(t)).hash, baseline.hash, 'the ordinary sharp render underneath the preview is unchanged');
   await t.evidence('raw-multi-object-preview', PREVIEW);
 
-  // One Apply reuses the exact combined raster and creates one DNG. The
-  // source remains byte-identical; existing drivers cover deep history/CFA
-  // inheritance, while this visible case covers the actual multi-object flow.
-  const derivative = 'PC160631-removed.dng';
+  // Apply writes the shared enhanced DNG and stores this removal in its recipe.
+  const derivative = 'PC160631-enhanced.dng';
   const filesBefore = await t.fixtureFiles();
   const applyLog = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Apply removal');
+  await textButton(t, SECTION, 'Save enhanced copy');
   const applyRequest = await until(async () => requestAfter(await t.engineLog(), applyLog,
-    request => request.cmd === 'lama_apply'), 'the combined RAW lama_apply request', 60000);
+    request => request.cmd === 'enhance_apply'), 'the combined RAW enhance_apply request', 60000);
   assert.equal(applyRequest.imgid, request.imgid, 'Apply uses the previewed RAW source imgid');
   assert.deepEqual(applyRequest.mask, request.mask, 'Apply reuses the exact combined preview mask');
   assert(Number.isInteger(applyRequest.request) && applyRequest.request > 0,
@@ -343,6 +338,32 @@ export async function generativeRemoveRaw(t) {
         `RAW derivative bird ${index + 1} matches its surrounding water in RGB channel ${c}: ${JSON.stringify({ inside: pixels.insideMean, surround: pixels.surroundMean })}`);
   }
   await t.evidence('raw-multi-object-derivative');
+  const applied = await t.driver.observe(() => {
+    const heading = [...document.querySelectorAll('.heal-sub')]
+      .find(node => node.textContent.trim() === 'Applied removals');
+    const row = [...document.querySelectorAll('.heal-layer-kind')]
+      .find(node => node.textContent.trim() === 'Removal 1');
+    const undo = [...document.querySelectorAll('button')]
+      .find(button => button.getAttribute('aria-label') === 'Undo removal 1');
+    if (!row) return { heading: !!heading, row: false, undo: !!undo, image: false, bounds: null };
+    const rect = row.getBoundingClientRect();
+    return { heading: !!heading, row: true, undo: !!undo, image: false,
+      bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
+  });
+  if (applied.bounds?.width && applied.bounds?.height)
+    await t.driver.move(applied.bounds.x + applied.bounds.width / 2, applied.bounds.y + applied.bounds.height / 2);
+  const maskVisible = await until(() => t.driver.observe(() =>
+    [...document.querySelectorAll('img')].some(img => img.alt === 'Mask for removal 1' && img.complete && img.naturalWidth > 0)),
+  'hover preview for Applied removal 1');
+  applied.image = !!maskVisible;
+  t.measure({ name: 'raw-applied-removal-ui', ...applied });
+  assert(applied.heading && applied.row && applied.undo && applied.image,
+    `the shared DNG shows its Applied removals entry, mask and undo action: ${JSON.stringify(applied)}`);
+  await t.evidence('raw-applied-removals');
+
+  // The undo is not clicked: it is the last enhancement, so it asks in a native
+  // dialog, outside the app-only boundary. enhance-apply.py covers the engine's
+  // refusal; Cancel and the move to the Trash are a manual check.
   t.measure({ name: 'raw-multi-object-apply', job: applyRequest.job, derivative, createdDngs,
     derivativePhoto: derivativePhoto.hash });
 }

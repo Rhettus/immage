@@ -3,7 +3,7 @@
 
 import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel, typedValue } from "./manifest";
 import { type CurveMark, CurveMarkView } from "./PointCurve";
-import { DELETE_AGX_PRESET_EVENT, LOAD_AGX_PRESET_EVENT, useAgxProfiles, userProfiles } from "./agxProfiles";
+import { DELETE_AGX_PRESET_EVENT, importedProfiles, LOAD_AGX_PRESET_EVENT, useAgxProfiles } from "./agxProfiles";
 import { type Histogram, histogramPath } from "./histogram";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { type Probe, invert, lightness, polyline } from "./probe";
@@ -11,8 +11,9 @@ import { channelCurve, curve, monotone, curve as paramCurve } from "./tonecurve"
 import { cmd, keys } from "./keys";
 import { loadSliderScroll, loadSliderScrollStep } from "./Preferences";
 import { FINE_DRAG_SCALE, slowDragPosition } from "./sliderDrag";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { perf } from "./perf";
+import { usePickButton } from "./modulePicking";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
@@ -31,7 +32,18 @@ export type ControlProps = {
   moduleAdjusted?: number[];   // the tool's modules that hold edits
   moduleScope?: "global" | "masks";
   onJump?: () => void;
+  // the row's picker or auto button (RowAction), before the value; a menu choice takes one too
+  action?: ReactNode;
 };
+
+// a picker or auto button on the row it sets; a picker is lit while it waits for the photo
+export function RowAction({ label, title = label, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  const { on, press } = usePickButton();
+  return <button {...props} type="button" className={`row-action${on ? " on" : ""}`} title={title} aria-label={label}
+                 aria-pressed={on || undefined} onClick={(e) => press(() => onClick?.(e))} />;
+}
+
+const inAction = (e: React.SyntheticEvent) => !!(e.target as Element).closest?.(".row-action");
 
 // about one mouse notch of a wheel event's deltaY on macOS
 export const WHEEL_NOTCH = 40;
@@ -49,7 +61,7 @@ export function Slider({ values, onChange, onOption, onModule, onJump, ...props 
                        onModule={onModule ? module : undefined} onJump={onJump ? jump : undefined} />;
 }
 
-export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump }:
+export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump, action }:
   Omit<ControlProps, "values"> & { track?: string; moduleOp?: string }) {
   perf.count("react.sliderRenderAttempts");
   const s = c.slider;
@@ -209,23 +221,23 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   const compact = !track && !c.wide && c.label.length <= 11;
   return (
     <div ref={box} data-control-id={c.id} className={`slider${compact ? " compact" : ""}${disabled ? " disabled" : ""}`
-                              + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}`}
+                              + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}${action ? " has-action" : ""}`}
          style={glow > 0.1 ? { ["--glow" as string]: glow } : undefined}
          onPointerDownCapture={(e) => {
-           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+           if (onJump && !disabled && e.button === 0 && cmd(e) && !inAction(e)) {
              e.preventDefault();
              e.stopPropagation();
              onJump();
            }
          }}
          onMouseDownCapture={(e) => {
-           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+           if (onJump && !disabled && e.button === 0 && cmd(e) && !inAction(e)) {
              e.preventDefault();
              e.stopPropagation();
            }
          }}
          onClickCapture={(e) => {
-           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+           if (onJump && !disabled && e.button === 0 && cmd(e) && !inAction(e)) {
              e.preventDefault();
              e.stopPropagation();
            }
@@ -241,6 +253,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                         disabled={disabled} onPick={onModule} />
         </span>
       ) : <label onDoubleClick={reset}>{fieldText(c.label)}</label>}
+      {action}
       {editing ? (
         <input className="value-edit" autoFocus defaultValue={editorText(c, value)}
                onFocus={(e) => e.target.select()}
@@ -311,7 +324,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
 });
 
 // a few named values as a segmented control (Color | Black & White)
-export function Choice({ control: c, value, disabled, onChange }: ControlProps) {
+export function Choice({ control: c, value, disabled, onChange, action }: ControlProps) {
   useAgxProfiles();
   if (c.menu) return (
     <div className="choice-row" data-control-id={c.id}>
@@ -334,10 +347,11 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
             && <option hidden value={value}>{profileLabel(value)}</option>}
           <optgroup label="">
             <option value={LOAD_PRESET}>{t("fields.control.loadAgxPreset")}</option>
-            <option value={DELETE_PRESET} disabled={!userProfiles().length}>{t("fields.control.deleteAgxPreset")}</option>
+            <option value={DELETE_PRESET} disabled={!importedProfiles().length}>{t("fields.control.deleteAgxPreset")}</option>
           </optgroup>
         </>}
       </select>
+      {action}
     </div>
   );
   const options = (
