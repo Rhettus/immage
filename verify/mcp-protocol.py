@@ -22,6 +22,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import zlib
 import fcntl
 from pathlib import Path
@@ -305,6 +306,104 @@ def mask_tools(env, args, work, photos, source):
     mine.unlink()
     Path(str(mine) + '.xmp').unlink()
     print('ok  save_edits keeps the mask, only the XMP appears beside the photo, delete returns to the start')
+
+
+# the models a debug immage looks in (model_dirs.rs)
+MODELS = ROOT / 'build/ai-models'
+
+
+def ai_masks(env, args, work, photos, source):
+    """AI selections headless, with whatever models are installed; on a copy of its own."""
+    has = {kind: (MODELS / model / 'config.json').exists() for kind, model in (
+        ('subject', 'mask-subject-birefnet-lite'), ('sky', 'mask-scene-segformer-b2'),
+        ('object', 'mask-object-sam21-small'), ('depth', 'mask-depth-da2-small'), ('face', 'mask-face-parsing'))}
+    mine = photos / f'ai{source.suffix}'
+    shutil.copy(source, mine)
+    before_files = snapshot(photos)
+    shots = work / 'ai-shots'
+    shots.mkdir()
+    s = Server([args.immage, 'mcp', '--allow-save'], env, work)
+    count = [0]
+
+    def picture():
+        count[0] += 1
+        done = j(s.tool('export', out=str(shots / f'{count[0]}.png'), long_edge=300, bpp=8))
+        data = Path(done['output']).read_bytes()
+        Path(done['output']).unlink()
+        return png_rows(data)
+
+    def differs(a, b):
+        return sum(1 for ra, rb in zip(a, b) for x, y in zip(ra, rb) if sum(abs(p - q) for p, q in zip(x, y)) > 12) \
+            / sum(len(r) for r in a)
+
+    def nothing_beside(what):
+        new = set(snapshot(photos)) - set(before_files)
+        assert not [n for n in new if n.endswith('.dtdata')], (what, new)
+        assert new <= {mine.name + '.xmp'}, (what, new)
+
+    try:
+        s.rpc('initialize', {})
+        j(s.tool('open_photo', path=str(mine)))
+        start = picture()
+        refused = [('sky', {'type': 'sky'}), ('depth', {'type': 'depth', 'near': 0, 'far': 0.5})]
+        for kind, part in refused:
+            if not has[kind]:
+                rejected(s.tool('add_mask', parts=[part], values={'l_exposure': -2}), 'not installed', "Masks panel")
+                print(f'ok  AI: a missing {kind} model is refused')
+        rejected(s.tool('add_mask', parts=[{'type': 'face', 'parts': ['eyes']}]), 'only in the Immage window')
+        assert j(s.tool('list_masks'))['masks'] == [] and picture() == start, 'a refused call changed the photo'
+        assert s.tool('save_edits')['isError'], 'refused calls counted as an edit'
+
+        runs = [('object', {'type': 'object', 'box': [0.25, 0.2, 0.75, 0.9]}), ('subject', {'type': 'subject'}),
+                ('sky', {'type': 'sky'}), ('depth', {'type': 'depth', 'at': [0.5, 0.5]})]
+        ran = []
+        for kind, part in runs:
+            if not has[kind]:
+                print(f'skip AI {kind}: its model is not in {MODELS}')
+                continue
+            print(f'.. AI {kind} running', flush=True)
+            began = time.monotonic()
+            result = s.tool('add_mask', parts=[part], name=kind, values={'l_exposure': -2})
+            took = time.monotonic() - began
+            if result['isError'] and 'nothing was found' in result['content'][0]['text']:
+                print(f'skip AI {kind}: nothing was found in this photo ({took:.1f} s)')
+                continue
+            done = j(result)
+            if kind != 'depth':
+                assert 'traced outlines' in done['edges'], done
+            changed = differs(start, picture())
+            assert 0.005 < changed < 0.995, (kind, changed)
+            drawn = s.tool('render', size=300, mask=kind)
+            assert not drawn['isError'], drawn
+            nothing_beside(kind)
+            j(s.tool('delete_mask', mask=kind))
+            assert picture() == start, f'deleting the {kind} mask did not restore the photo'
+            print(f'ok  AI {kind}: {took:.1f} s, {changed:.0%} of the picture changed, nothing beside the photo')
+            ran.append((kind, part))
+        if not ran:
+            print('skip AI save and reopen: no selection ran')
+            assert s.end() == 0
+            return
+        kind, part = ran[-1]
+        j(s.tool('add_mask', parts=[part], name='Kept', values={'l_exposure': -2}))
+        kept = picture()
+        nothing_beside('before save_edits')
+        assert j(s.tool('save_edits'))['saved']
+        nothing_beside('after save_edits')
+        assert s.end() == 0, b''.join(s.err)
+        s = Server([args.immage, 'mcp'], env, work)
+        s.rpc('initialize', {})
+        j(s.tool('open_photo', path=str(mine)))
+        assert [m['name'] for m in j(s.tool('list_masks'))['masks']] == ['Kept']
+        assert differs(kept, picture()) < 0.002, 'the reopened AI mask renders differently'
+        assert s.end() == 0
+        nothing_beside('after reopening')
+        print(f'ok  AI {kind} mask saved and reopened; no .dtdata beside the photo')
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+    mine.unlink()
+    Path(str(mine) + '.xmp').unlink(missing_ok=True)
 
 
 def films(s):
@@ -674,6 +773,7 @@ def main():
     ap.add_argument('--immage', type=Path, default=ROOT / 'app/src-tauri/target/debug/immage')
     ap.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
     ap.add_argument('--work', type=Path, default=None)
+    ap.add_argument('--only', choices=('ai',), help='run one section alone')
     args = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix='immage-mcp-', dir=args.work))
@@ -701,6 +801,9 @@ def main():
         shutil.copy(args.photo, bare_raw)
         before = snapshot(photos)
         existing = set(left())
+        if args.only == 'ai':
+            ai_masks(env, args, work, photos, args.photo)
+            return
 
         s = servers.append(Server([args.immage, 'mcp'], env, work)) or servers[-1]
         init = s.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '0'}})
@@ -796,6 +899,8 @@ def main():
         save_tool(env, args, work, photos, args.photo, RUNTIME)
 
         mask_tools(env, args, work, photos, args.photo)
+
+        ai_masks(env, args, work, photos, args.photo)
 
         # a script that pipes its requests and closes stdin at once still gets every answer
         lines = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},

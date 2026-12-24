@@ -5,8 +5,11 @@
 // tool runs). A call is checked in full before its first change: any fault
 // refuses all of it. Changes go through the Session methods the Masks panel
 // uses, so shapes, sliders and modules behave as they do there, and what
-// these tools cannot edit (parametric, AI and darktable components, Advanced
-// modules, custom HSL colors) is kept as it is.
+// these tools cannot edit (parametric, existing AI and darktable components,
+// Advanced modules, custom HSL colors) is kept as it is.
+//
+// AI selections are made by the host (Ctx.ai, aiSelect.ts) with installed
+// models only, after every other check and before the first change.
 //
 // Modes are "as shown": on an inverted mask, adding to what shows takes away
 // from the components underneath (masks.ts, flipMode), as the panel reads.
@@ -15,9 +18,11 @@
 // edit_mask works in this order: duplicate_as; replace_part and remove_parts
 // (indexes are those list_masks gave before the call), then add_parts;
 // invert, opacity, hidden, refine; reset_adjustments; values; rename.
+import { AI_KINDS, aiShape, depthBandAt, depthShape, FACE_PARTS, faceFault, faceRecipe, modelOf, objectRecipe,
+         outlineReply, takesBackdrop, type AiAsk } from "../aiSelect";
 import { commands } from "../commands";
 import { localControlById, LOCAL_CONTROLS, localMaps, MASK_MODULE_CHOICES, choiceOn, type Values } from "../manifest";
-import { flipMode, isPixel, isRange, maskKindName, neutralLocal, nextMaskName, NO_REFINE, sampledRange,
+import { aiRefine, flipMode, isPixel, isRange, maskKindName, neutralLocal, nextMaskName, NO_REFINE, sampledRange,
          type Mask, type Refine, type Shape } from "../masks";
 import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "../maskSliders";
 import { loadModuleChoice } from "../moduleChoice";
@@ -28,6 +33,11 @@ import type { Ctx, Request } from "./tools";
 const EPS = 1e-9;
 const MAX_PARTS = 32, MAX_POINTS = 2000, SHOWN_POINTS = 20, MAX_NAME = 60;
 const EDITABLE = new Set(["ellipse", "gradient", "brush", "luminance", "color"]);
+// the AI selections a new component can be
+const AI_PARTS = [...Object.keys(AI_KINDS), "object", "face", "depth"];
+const aiLabel = (type: string): string | null => Object.prototype.hasOwnProperty.call(AI_KINDS, type)
+  ? AI_KINDS[type as keyof typeof AI_KINDS].label
+  : type === "face" ? "Face" : type === "object" ? "Object" : type === "depth" ? "Depth" : null;
 // the panel's refinement sliders: [name here, stored field, panel unit in the field's, lowest]
 const REFINES: [string, keyof Refine, number, number][] = [
   ["edge_aware", "feather", 2.5, 0], ["blur", "blur", 1, 0], ["detail", "detail", 0.01, -100], ["contrast", "contrast", 0.01, -100],
@@ -65,7 +75,7 @@ export function maskStepName(s: Session, tool: string, args: Obj): string {
   if (tool !== "add_mask") return String(args.mask ?? "");
   if (typeof args.name === "string" && args.name.trim()) return args.name.trim();
   const first = Array.isArray(args.parts) && plain(args.parts[0]) ? String(args.parts[0].type) : "";
-  const kind = EDITABLE.has(first) ? maskKindName({ type: first } as Shape) : "Mask";
+  const kind = aiLabel(first) ?? (EDITABLE.has(first) ? maskKindName({ type: first } as Shape) : "Mask");
   return nextMaskName(s.masks, kind);
 }
 
@@ -179,8 +189,13 @@ function num(v: unknown, lo: number, hi: number, at: string, faults: string[]): 
   return lo;
 }
 
-// a component as asked: `shape` without its mode, or the point to sample
-type Part = { shape: Shape; mode?: "add" | "subtract"; at?: { x: number; y: number; half: number }; given: Obj };
+// an AI selection as asked for
+type AiPart = { kind: string; points?: [number, number, number][]; box?: [number, number, number, number];
+                parts?: string[]; faces?: [number, number][] | null; depth?: [number, number]; at?: [number, number];
+                feather?: number };
+// a component as asked: `shape` without its mode, or the point to sample, or
+// the selection to run (`shape` then stands in until it has)
+type Part = { shape: Shape; mode?: "add" | "subtract"; at?: { x: number; y: number; half: number }; ai?: AiPart; given: Obj };
 
 const PART_KEYS: Record<string, string[]> = {
   ellipse: ["x", "y", "rx", "ry", "angle", "feather"],
@@ -188,7 +203,59 @@ const PART_KEYS: Record<string, string[]> = {
   brush: ["points", "size", "hardness", "density"],
   luminance: ["lo", "hi", "feather", "at", "half_width"],
   color: ["hue", "width", "feather", "chroma", "at"],
+  ...Object.fromEntries(Object.keys(AI_KINDS).map((k) => [k, []])),
+  object: ["points", "box"],
+  face: ["parts", "points"],
+  depth: ["near", "far", "feather", "at"],
 };
+
+// a list of 1 to `max` entries of `size` numbers from 0 to 1
+const unitLists = (v: unknown, size: number, max: number): v is number[][] => Array.isArray(v) && v.length > 0
+  && v.length <= max && v.every((p) => Array.isArray(p) && p.length === size
+    && p.every((c) => typeof c === "number" && c >= 0 && c <= 1));
+
+function aiPart(type: string, v: Obj, at: string, faults: string[]): AiPart {
+  const ai: AiPart = { kind: type };
+  if (type === "object") {
+    if (v.points === undefined && v.box === undefined) faults.push(`${at}: give points, a box, or both`);
+    if (v.points !== undefined) {
+      if (!unitLists(v.points, 3, 64) || v.points.some((p) => p[2] !== 0 && p[2] !== 1))
+        faults.push(`${at}.points is a list of 1 to 64 [x, y, include] with x and y from 0 to 1 and include 0 or 1`);
+      else ai.points = v.points.map((p) => [...p] as [number, number, number]);
+    }
+    if (v.box !== undefined) {
+      const b = [v.box];
+      if (!unitLists(b, 4, 1) || !(b[0][0] < b[0][2] && b[0][1] < b[0][3]))
+        faults.push(`${at}.box is [x0, y0, x1, y1] from 0 to 1 with x0 below x1 and y0 below y1`);
+      else ai.box = [...b[0]] as [number, number, number, number];
+    }
+  } else if (type === "face") {
+    const names: readonly unknown[] = Array.isArray(v.parts) ? v.parts : [];
+    if (!names.length || names.some((n) => !(FACE_PARTS as readonly unknown[]).includes(n)))
+      faults.push(`${at}.parts is a list from ${FACE_PARTS.join(", ")}`);
+    ai.parts = FACE_PARTS.filter((n) => names.includes(n));
+    ai.faces = null;
+    if (v.points !== undefined) {
+      if (!unitLists(v.points, 2, 32)) faults.push(`${at}.points is a list of 1 to 32 [x, y] points on faces, from 0 to 1`);
+      else ai.faces = v.points.map(([x, y]) => [x, y] as [number, number]);
+    }
+  } else if (type === "depth") {
+    if (v.at !== undefined) {
+      if (v.near !== undefined || v.far !== undefined) faults.push(`${at}: give near and far, or at, not both`);
+      const p = [v.at];
+      if (!unitLists(p, 2, 1)) faults.push(`${at}.at is [x, y] from 0 to 1`);
+      else ai.at = [p[0][0], p[0][1]];
+    } else if (v.near === undefined || v.far === undefined) faults.push(`${at}: give near and far (0 is the nearest), or at`);
+    else {
+      const near = num(v.near, 0, 1, `${at}.near`, faults), far = num(v.far, 0, 1, `${at}.far`, faults);
+      if (near >= far) faults.push(`${at}: near is below far`);
+      ai.depth = [near, far];
+    }
+    // the panel's Feather slider, 0 to 20
+    if (v.feather !== undefined) ai.feather = num(v.feather, 0, 20, `${at}.feather`, faults) / 2000;
+  }
+  return ai;
+}
 
 function part(v: unknown, at: string, faults: string[]): Part | null {
   if (!plain(v)) { faults.push(`${at}: a part is an object with a type`); return null; }
@@ -202,6 +269,12 @@ function part(v: unknown, at: string, faults: string[]): Part | null {
   const n = (key: string, lo: number, hi: number, def?: number) =>
     v[key] === undefined && def !== undefined ? def : num(v[key], lo, hi, `${at}.${key}`, faults);
   const range = type === "luminance" || type === "color";
+  if (AI_PARTS.includes(type)) {
+    if (v.mode !== undefined && v.mode !== "add" && v.mode !== "subtract") faults.push(`${at}.mode is add or subtract`);
+    const ai = aiPart(type, v, at, faults);
+    const shape = { type: "object", paths: [], ...(type === "depth" ? { depth: [0, 1] } : {}) } as Shape;
+    return faults.length > before ? null : { shape, ai, mode: v.mode as Part["mode"], given: v };
+  }
   if (v.mode !== undefined && v.mode !== "add" && v.mode !== "subtract") faults.push(`${at}.mode is add or subtract`);
   else if (v.mode !== undefined && range) faults.push(`${at}.mode: a range narrows the mask and has no add or subtract`);
   let point: Part["at"];
@@ -273,6 +346,81 @@ async function sample(list: Part[], faults: string[]) {
     }
   }
 }
+
+// a selection to run, the mode it will show as, and whether it starts a mask
+type Selection = { p: Part; subtracted: boolean; starts: boolean };
+
+const askOf = ({ p, subtracted, starts }: Selection): AiAsk => {
+  const ai = p.ai!, inset = !subtracted, backdrop = starts && inset && takesBackdrop(ai.kind);
+  if (ai.kind === "object") return { ask: "object", points: ai.points ?? [], box: ai.box ?? null, inset, backdrop };
+  if (ai.kind === "face") return { ask: "face", parts: ai.parts!, points: ai.faces ?? null, inset };
+  if (ai.kind === "depth") return ai.at ? { ask: "depthMap" } : { ask: "depth", range: ai.depth! };
+  return { ask: "mask", kind: ai.kind, inset, backdrop };
+};
+
+const selectionFault = (e: unknown, label: string, model: string) => {
+  const face = faceFault(e);
+  const said = e instanceof Error ? e.message : String(e);
+  if (face === "noFaceHere") return "there is no face at a point given for the face mask";
+  if (face === "tooSmall") return "the faces in the photo are too small for a face mask";
+  if (face === "noFace") return "no face was found in the photo";
+  if (said.includes(`cannot load the '${model}' model`))
+    return `the ${label} model does not load: use that tool once in Immage's Masks panel, which fetches it again`;
+  return `the ${label} selection failed: ${said}`;
+};
+
+// the AI selections, run after every other check and before any change. no
+// model is ever downloaded: a missing one is a fault. puts each result in its
+// part's shape; true if a result has traced edges only
+async function select(ctx: Ctx, list: Selection[], faults: string[]): Promise<boolean> {
+  if (!list.length) return false;
+  const ai = ctx.ai;
+  if (!ai) { faults.push("AI selections are not available here"); return false; }
+  for (const x of list) {
+    if (x.p.ai!.kind === "face" && !ai.faces) {
+      faults.push("face masks can be made only in the Immage window, with the assistant switched on there");
+      continue;
+    }
+    const model = modelOf(askOf(x));
+    if (await ai.installed(model)) continue;
+    const label = aiLabel(x.p.ai!.kind)!;
+    faults.push(x.p.ai!.kind === "face"
+      ? "the face model is not set up: the user sets it up in Preferences > General > AI models, which has a license to accept"
+      : `the ${label} model is not installed: use ${label} once in Immage's Masks panel, which downloads it`);
+  }
+  if (faults.length) return false;
+  let traced = false;
+  for (const x of list) {
+    const p = x.p, asked = p.ai!, label = aiLabel(asked.kind)!;
+    let ask = askOf(x);
+    try {
+      let range = asked.depth;
+      if (ask.ask === "depthMap") {
+        range = depthBandAt(await ai.run(ask) as Parameters<typeof depthBandAt>[0], asked.at![0], asked.at![1]);
+        ask = { ask: "depth", range };
+      }
+      const o = outlineReply(await ai.run(ask));
+      if (!o.paths.length) { faults.push(`nothing was found for ${label}`); break; }
+      if (ask.ask === "depth") p.shape = depthShape(o.paths, range!, asked.feather);
+      else {
+        traced ||= ai.traced;
+        p.shape = aiShape(o, ask.ask === "object" ? objectRecipe(asked, ask.inset, ask.backdrop)
+          : ask.ask === "face" ? faceRecipe(ask.parts, ask.points, ask.inset)
+          : { kind: asked.kind, inset: (ask as { inset: boolean }).inset, backdrop: (ask as { backdrop: boolean }).backdrop });
+      }
+    } catch (e) {
+      faults.push(selectionFault(e, label, modelOf(ask)));
+      break;
+    }
+    // a run takes seconds: stop here if the call or the photo has gone
+    await ctx.step();
+  }
+  return traced;
+}
+
+const TRACED = "AI edges are traced outlines, harder around hair and fur; the Immage window keeps soft edges";
+const shownAs = (mode: Part["mode"], inverted: boolean): "add" | "subtract" =>
+  ((mode ?? "add") === "subtract") !== inverted ? "subtract" : "add";
 
 // the component as stored: a drawn one's mode turned round on an inverted mask
 function stored(p: Part, inverted: boolean, keep?: Shape): Shape {
@@ -391,11 +539,20 @@ export async function addMask(ctx: Ctx, request: Request) {
   const entries = sliderValues(s, request.values, freshValues(), snapped, faults);
   if (!faults.length) await sample(asked, faults);
   // as the panel stores a new mask: its components as drawn, then inverted
-  const shapes = asked.map((p, k) => (k === 0 && p.mode !== "subtract" ? p.shape : stored(p, false)));
-  faults.push(...rangeFaults([], shapes));
+  const build = () => asked.map((p, k) => (k === 0 && p.mode !== "subtract" ? p.shape : stored(p, false)));
+  faults.push(...rangeFaults([], build()));
   if (faults.length) throw refused(faults);
 
-  const base = maskKindName(shapes[0]);
+  // the component that starts the mask: the first that is drawn or selected
+  const leads = asked.find((p) => !isRange(p.shape));
+  const traced = await select(ctx, asked.filter((p) => p.ai).map((p) => (
+    { p, subtracted: shownAs(p.mode, !!set.invert) === "subtract", starts: p === leads })), faults);
+  if (faults.length) throw refused(faults);
+  const shapes = build();
+  // a new Sky or Landscape mask starts with the refinement the panel gives it
+  const starting = request.refine === undefined && leads?.ai ? aiRefine(leads.ai.kind) : null;
+
+  const base = (asked[0].ai && aiLabel(asked[0].ai.kind)) || maskKindName(shapes[0]);
   const name = given ?? nextMaskName(s.masks, base);
   const first = given === null && name !== base && s.masks.some((m) => m.name === base) ? `${base} 1` : null;
   ctx.mutate(() => {
@@ -404,13 +561,17 @@ export async function addMask(ctx: Ctx, request: Request) {
     s.addMask(name, shapes);
     if (set.invert) s.setInvert(name, true);
     if (set.opacity !== undefined && set.opacity !== 100) s.setOpacity(name, set.opacity);
-    const refine = { ...NO_REFINE, ...set.refine };
+    const refine = starting ?? { ...NO_REFINE, ...set.refine };
     if (Object.values(refine).some((v) => v !== 0)) s.setRefine(name, refine);
     if (entries.length) s.setLocalMany(name, entries);
   });
   ctx.touched();
   await ctx.step();
-  return reply(s, name, snapped, first ? [`mask "${base}" renamed to "${first}"`] : []);
+  const also = [
+    ...(first ? [`mask "${base}" renamed to "${first}"`] : []),
+    ...(starting ? [`refine set as the Masks panel does for ${aiLabel(leads!.ai!.kind)}: edge_aware ${starting.feather / 2.5}`] : []),
+  ];
+  return reply(s, name, snapped, also, traced ? { edges: TRACED } : {});
 }
 
 export async function editMask(ctx: Ctx, request: Request) {
@@ -471,10 +632,10 @@ export async function editMask(ctx: Ctx, request: Request) {
 
   const inverted = set.invert ?? m.invert;
   // untouched components are the same objects, so they go back byte for byte
-  let shapes: Shape[] = m.shapes
+  const changedShapes = (): Shape[] => [...m.shapes
     .map((p, k) => (replaced?.at === k ? stored(replaced.part, inverted, p) : p))
-    .filter((_, k) => !removed.has(k));
-  shapes.push(...added.map((p) => stored(p, inverted)));
+    .filter((_, k) => !removed.has(k)), ...added.map((p) => stored(p, inverted))];
+  let shapes = changedShapes();
   // darktable's pixel and raster masks stay with the mask that holds them
   const notCopied = duplicate ? shapes.filter(isPixel).map((p) => p.type) : [];
   if (duplicate) shapes = shapes.filter((p) => !isPixel(p));
@@ -483,6 +644,17 @@ export async function editMask(ctx: Ctx, request: Request) {
   if (shapes.length > MAX_PARTS && shapes.length > count) faults.push(`a mask has at most ${MAX_PARTS} parts`);
   faults.push(...rangeFaults(m.shapes, shapes));
   if (faults.length) throw refused(faults);
+
+  const selections: Selection[] = added.filter((p) => p.ai)
+    .map((p) => ({ p, subtracted: p.mode === "subtract", starts: false }));
+  if (replaced?.part.ai) {
+    const was = m.shapes[replaced.at];
+    const mode = replaced.part.mode ?? (isRange(was) ? "add" : shownAs(was.mode, inverted));
+    selections.unshift({ p: replaced.part, subtracted: mode === "subtract", starts: false });
+  }
+  const traced = await select(ctx, selections, faults);
+  if (faults.length) throw refused(faults);
+  if (selections.length) shapes = changedShapes().filter((p) => !duplicate || !isPixel(p));
 
   const start = duplicate ? m.shapes.filter((p) => !isPixel(p)) : m.shapes;
   const reshape = canon(shapes) !== canon(start);
@@ -530,6 +702,7 @@ export async function editMask(ctx: Ctx, request: Request) {
   await ctx.step();
   return reply(s, final, snapped, [], {
     ...(changed ? {} : { note: "nothing to change" }),
+    ...(traced ? { edges: TRACED } : {}),
     ...(notCopied.length ? { not_copied: notCopied.map((type) => `a ${type} mask of darktable's stays with "${m.name}"`) } : {}),
   });
 }

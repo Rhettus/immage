@@ -497,8 +497,8 @@ same `mask`, `set` and `mask_delete` requests as from the panel.
 - `edit_mask` applies `duplicate_as`, then components, then the mask's
   settings and Reset, then sliders and the new name. It waits for the engine
   after a copy and after a Reset, as those are sent after slider edits.
-- Components other than radial, linear, brush, luminance and color are kept as
-  they are (the same objects go back), and can only be removed. Sliders are
+- Existing components other than radial, linear, brush, luminance and color are
+  kept as they are (the same objects go back), and can only be removed. Sliders are
   written with `setLocalMany`, which sends only the changed fields, so Advanced
   settings on the mask stay.
 - A module the user switched off on the mask stays off, as in the panel. Its
@@ -511,3 +511,25 @@ same `mask`, `set` and `mask_delete` requests as from the panel.
 - In the window, each call is one History step, and the panel's selection
   follows a renamed mask (`followMaskSelection`).
 
+
+### AI components
+
+`add_mask` and `edit_mask` also take AI components. [aiSelect.ts](../../src/aiSelect.ts)
+holds what the panel and the tools share: model and engine kind per choice, the
+recipe and shape a result is kept as, the depth band, and the AI commands.
+
+- The host passes `Ctx.ai` (`AiHost`). The window runs the commands with
+  `pixels`, as the panel does. `immage mcp` runs them without: cli/host.ts
+  builds each request from named fields, so it carries no `pixels` and no tag,
+  the engine runs the model on its main loop, traces paths and writes nothing.
+  A face mask needs a tagged request, so it is window only.
+- Nothing downloads a model. Every model a call needs is checked first
+  (`ai_model_status` in the window, `__model_installed` headless).
+- Order: all other checks, then the model runs, then the first change. An empty
+  result, a face error or a model that does not load refuses the call.
+- The recipe, inset, backdrop (only on the component that starts a new mask),
+  feather and a new mask's edge refinement follow the panel. Background is the
+  engine's `background` kind as an ordinary component.
+- In the window, a call that outlives the link's 120 s limit, or is cancelled,
+  is answered at once; the model finishes, and the guard in `mutate` drops the
+  result. A headless call has no limit, and a cancel is read only after it.

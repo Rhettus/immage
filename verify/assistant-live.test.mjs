@@ -555,6 +555,23 @@ test('the mask tools are one step each, named after the mask; a stopped one says
   assert.equal((await call(6, 'add_mask', {})).isError, true);
 });
 
+test('the user can edit while a model runs: the call stops and the mask is not added', async () => {
+  const g = gate();
+  let added = false;
+  tools({ addMask: async (ctx) => { await ctx.step(); await g.p; ctx.mutate(() => { added = true; }); ctx.touched(); return {}; } });
+  const app = fakeApp();
+  const { call } = host(app);
+  const done = call(1, 'add_mask', { name: 'Sky' });
+  await sleep(5);
+  app.record('Contrast');
+  g.open();
+  const r = await done;
+  assert.equal(r.isError, true);
+  assert.match(textOf(r), /^Stopped: the user changed the photo in Immage\.\nNothing was changed\./);
+  assert.equal(added, false);
+  assert.deepEqual(app.u.past.map((x) => x.label), ['Contrast']);
+});
+
 test('settle for a mask overlay names the mask, or says there is none', async () => {
   tools();
   const app = fakeApp(); app.s.masks = ['Sky'];

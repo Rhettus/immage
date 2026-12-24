@@ -40,6 +40,10 @@ function sized(width: number, height: number, bytes: ArrayBuffer, head: Uint8Arr
   return out;
 }
 
+// whether an AI model is in the models folder. Not a command: `process` has no
+// way to ask, so a preset with an AI mask stops there as before
+export const modelInstalled = (id: string): boolean => host.__model_installed(id);
+
 // the last photo opened: a RAW-only preset skips a photo that is not (cli/main.ts)
 export const opened = { raw: true };
 
@@ -95,6 +99,14 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
   // read-only for `immage mcp`: a module's field layout, and the tone equalizer's measured boost
   module_schema: ({ op }) => without(engine({ cmd: "module_schema", op })),
   toneequal_auto: ({ imgid, priority, name, action }) => engine({ cmd: "toneequal_auto", imgid, priority, name, action }).value,
+  // the AI selections, for the MCP mask tools: models the app already has, run
+  // untagged and with no `pixels`, so the reply is traced paths and the engine
+  // writes nothing. Built from named fields: a `pixels` argument is dropped
+  ai_mask: ({ kind, range, inset, backdrop }) =>
+    without(engine({ cmd: "ai_mask", kind, ...given({ range, inset }), ...(backdrop ? { backdrop: true } : {}) })),
+  ai_object: ({ points, box, inset, backdrop }) =>
+    without(engine({ cmd: "ai_object", points, ...given({ box, inset }), ...(backdrop ? { backdrop: true } : {}) })),
+  ai_depth: ({ size }) => without(engine({ cmd: "ai_depth", size })),
   // edit_cmds.rs, zones: the size, the reply's statistics, then the map
   zones: ({ width, height, transition, stage }) => {
     const reply = engine({ cmd: "zones", width, height, transition, stage, out: host.__files.range });

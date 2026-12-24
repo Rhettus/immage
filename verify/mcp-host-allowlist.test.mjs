@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -22,9 +23,9 @@ export function commandNames(src) {
   return [...src.slice(start, end).matchAll(/^ {2}([a-z_0-9]+):/gm)].map((m) => m[1]);
 }
 
-const FORBIDDEN = ['rasterfile_import', 'rasterfile_clear', 'ai_object', 'ai_mask', 'ai_depth', 'ai_denoise',
+const FORBIDDEN = ['rasterfile_import', 'rasterfile_clear', 'ai_denoise',
   'ai_denoise_preview', 'lama_remove', 'lama_apply', 'dtdata_sweep', 'spots_fill', 'keywords_set', 'meta_set',
-  'data_backup', 'forget', 'forget_folder', 'remove_copy', 'copy', 'hdr_merge', 'pano_merge', 'save'];
+  'data_backup', 'ai_face', 'ai_faces', 'ai_model_ensure', 'ai_model_reinstall', 'ai_model_download', 'forget', 'forget_folder', 'remove_copy', 'copy', 'hdr_merge', 'pano_merge', 'save'];
 
 // listed today because `process` needs them: Session.close() sends `save`, and
 // runPaste can write a preset's metadata with `meta_set`. Both write the
@@ -36,6 +37,11 @@ const KEPT_FOR_PROCESS = ['meta_set', 'save'];
 // a module's field layout, the tone equalizer's measured boost, what the masks
 // see at a point
 const READ_ONLY_FOR_MCP = ['module_schema', 'toneequal_auto', 'sample'];
+
+// the AI selections, for the MCP mask tools: a model the app already has reads
+// the open photo and the reply is traced paths. Without `pixels` and a tag the
+// engine stores nothing (ai.c), which the request test below holds
+const AI_FOR_MCP = ['ai_mask', 'ai_object', 'ai_depth'];
 
 // the page code of `immage mcp`
 // (app/src/mcp/*.ts is globbed so a new tool file is covered; assistantLive.ts
@@ -59,6 +65,35 @@ test('what the MCP tools were given is listed, and is read-only', () => {
   const listed = commandNames(read('app/src/cli/host.ts'));
   assert.deepEqual(READ_ONLY_FOR_MCP.filter((c) => !listed.includes(c)), []);
   assert.deepEqual(READ_ONLY_FOR_MCP.filter((c) => FORBIDDEN.includes(c)), []);
+});
+
+test('a headless AI request never asks the engine to store pixels, whatever it is given', async () => {
+  const require = createRequire(new URL('../app/package.json', import.meta.url));
+  const { transformSync } = await import(require.resolve('rolldown/experimental'));
+  const listed = commandNames(read('app/src/cli/host.ts'));
+  assert.deepEqual(AI_FOR_MCP.filter((c) => !listed.includes(c)), []);
+  assert.deepEqual(listed.filter((c) => c.startsWith('ai_')), AI_FOR_MCP);
+  const sent = [];
+  globalThis.__engine = (line) => { sent.push(JSON.parse(line)); return '{"ok":true,"paths":[]}'; };
+  const code = transformSync('host.ts', read('app/src/cli/host.ts')).code;
+  const { invoke } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const extra = { pixels: true, tag: 7, out: '/tmp/x' };
+  await invoke('ai_mask', { kind: 'sky', range: null, inset: true, backdrop: true, ...extra });
+  await invoke('ai_object', { points: [[0.5, 0.5, 1]], box: null, inset: false, backdrop: null, ...extra });
+  await invoke('ai_depth', { size: 256, ...extra });
+  assert.deepEqual(sent, [
+    { cmd: 'ai_mask', kind: 'sky', inset: true, backdrop: true },
+    { cmd: 'ai_object', points: [[0.5, 0.5, 1]], inset: false },
+    { cmd: 'ai_depth', size: 256 },
+  ]);
+});
+
+test('the MCP page code never reaches a model download', () => {
+  for (const file of [...MCP_FILES, 'app/src/aiSelect.ts', 'app/src/cli/host.ts']) {
+    const code = read(file).replace(/^\s*\/\/.*$/gm, '');
+    assert.ok(!/aiModelEnsure|aiModelReinstall|aiModelDownload|\bwithModel\b|ai_model_(ensure|reinstall|download)/.test(code),
+      `${file} reaches a model download`);
+  }
 });
 
 test('the MCP page code never asks for a command that writes', () => {

@@ -8,6 +8,7 @@
 // `ctx.mutate`, so a host can wrap an edit (for the window, as one History
 // step); verify/mcp-host-allowlist.test.mjs fails on a mutator called outside it.
 // Frames from `s.preview` are RGBA and used as they are.
+import type { AiHost } from "../aiSelect";
 import { ready } from "../settings";
 import { presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "./presets";
@@ -23,6 +24,8 @@ import { getModule, listModules, moduleSchema, setModule } from "./modules";
 
 export type Ctx = {
   s: Session;
+  // how this host makes AI selections, for the mask tools
+  ai?: AiHost;
   // wait until the edits have reached the engine; rejects with the first
   // failure the session reported
   step(): Promise<void>;

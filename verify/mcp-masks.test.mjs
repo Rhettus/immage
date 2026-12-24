@@ -72,7 +72,7 @@ test('a faulty call lists every fault and changes nothing', async () => {
   await refused(addMask(ctx, { parts: [{ type: 'ellipse', x: 0.5, y: 9, rx: 0.2, ry: NaN, colour: 1 }], opacity: 120,
     values: { l_nope: 1, l_exposure: 99 }, extra: true }),
     'extra: no such argument', 'parts[0].y', 'parts[0].ry', 'parts[0].colour', 'opacity', 'l_nope', 'l_exposure');
-  await refused(addMask(ctx, { parts: [{ type: 'object' }] }), 'type is one of');
+  await refused(addMask(ctx, { parts: [{ type: 'bogus' }] }), 'type is one of');
   await refused(addMask(ctx, { parts: [] }), 'parts is a list');
   await refused(addMask(ctx, { parts: [{ type: 'luminance', lo: 2, hi: -1 }] }), 'lo is above hi');
   await refused(addMask(ctx, { parts: [{ type: 'color', hue: 0.2 }, { type: 'color', hue: 0.4 }] }), 'one color range');
@@ -193,4 +193,104 @@ test('delete, and the overlay names the masks when it does not know one', async 
   assert.deepEqual(overlayMask(s, 'A'), { name: 'A', invert: true });
   assert.throws(() => overlayMask(s, 'B'), /no mask "B"; masks: "A"/);
   assert.deepEqual(await deleteMask(ctx, { mask: 'A' }), { deleted: 'A', masks: [] });
+});
+
+// an AI host that records what it is asked, with traced replies
+function aiHost(ctx, { missing = [], faces = true, traced = false, paths = [{ hole: false, points: [[0.1, 0.1]] }], fail } = {}) {
+  const asked = [], stored = traced ? null : { entry: 'e', width: 1, height: 1, bpc: 8, producer: 'p' };
+  ctx.ai = {
+    faces, traced, installed: async (model) => !missing.includes(model),
+    run: async (a) => {
+      asked.push(a);
+      if (fail) throw new Error(fail);
+      if (a.ask === 'depthMap') return { width: 2, height: 1, data: [0, 128] };
+      return stored && a.ask !== 'depth' ? { paths, backdrop: null, pixels: stored } : paths;
+    },
+  };
+  return asked;
+}
+
+test('AI components: every other check comes before a model, and models before any change', async () => {
+  const { s, ctx, log } = photo();
+  const asked = aiHost(ctx);
+  await refused(addMask(ctx, { parts: [{ type: 'sky' }], opacity: 300 }), 'opacity');
+  await refused(addMask(ctx, { parts: [{ type: 'sky' }, { type: 'object' }, { type: 'face', parts: ['chin'] },
+    { type: 'depth', near: 0.5, far: 0.2 }, { type: 'subject', x: 1 }] }), 'give points', 'parts[2].parts', 'near is below far', 'parts[4].x');
+  assert.deepEqual(asked, []);
+  aiHost(ctx, { missing: ['mask-scene-segformer-b2', 'mask-face-parsing'] });
+  await refused(addMask(ctx, { parts: [{ type: 'subject' }, { type: 'sky' }, { type: 'face', parts: ['eyes'] }] }),
+    "use Sky once in Immage's Masks panel", 'Preferences > General > AI models', 'license');
+  aiHost(ctx, { faces: false });
+  await refused(addMask(ctx, { parts: [{ type: 'face', parts: ['eyes'] }] }), 'only in the Immage window');
+  aiHost(ctx, { paths: [] });
+  await refused(addMask(ctx, { parts: [{ type: 'ellipse', x: 0.5, y: 0.5, rx: 0.1, ry: 0.1 }, { type: 'water' }] }), 'nothing was found for Water');
+  for (const [fail, said] of [['no-face', 'no face was found'], ['face-too-small', 'too small'], ['no-face-here', 'no face at a point'],
+    ["cannot load the 'mask-face-parsing' model from x", 'does not load'], ['boom', 'the Face selection failed: boom']]) {
+    aiHost(ctx, { fail });
+    await refused(addMask(ctx, { parts: [{ type: 'face', parts: ['eyes'] }] }), said);
+  }
+  delete ctx.ai;
+  await refused(addMask(ctx, { parts: [{ type: 'sky' }] }), 'not available');
+  assert.deepEqual([s.masks, log.mutations, log.touched, s.baselines], [[], 0, 0, 0]);
+});
+
+test('AI components carry the panel\'s recipe, inset, backdrop, feather and starting refinement', async () => {
+  const { s, ctx } = photo();
+  const asked = aiHost(ctx);
+  const r = await addMask(ctx, { parts: [{ type: 'subject' }, { type: 'object', box: [0, 0, 1, 1], mode: 'subtract' }] });
+  assert.deepEqual(asked, [{ ask: 'mask', kind: 'subject', inset: true, backdrop: true },
+    { ask: 'object', points: [], box: [0, 0, 1, 1], inset: false, backdrop: false }]);
+  assert.equal(r.mask.name, 'Subject');
+  const [a, b] = s.masks[0].shapes;
+  assert.deepEqual([a.ai, a.feather, a.pixels.entry, a.mode], [{ kind: 'subject', inset: true, backdrop: true }, 0, 'e', undefined]);
+  assert.deepEqual([b.ai, b.mode], [{ kind: 'object', box: [0, 0, 1, 1], inset: false, backdrop: false }, 'subtract']);
+  assert.equal(s.masks[0].refine, undefined);
+  assert.equal(r.edges, undefined);
+
+  const sky = await addMask(ctx, { parts: [{ type: 'sky' }] });
+  assert.equal(s.masks[1].refine.feather, 50);
+  assert.match(sky.also_changed[0], /edge_aware 20/);
+  await addMask(ctx, { parts: [{ type: 'sky' }], refine: { blur: 2 }, name: 'Mine' });
+  assert.deepEqual(s.masks[2].refine, { feather: 0, blur: 2, detail: 0, contrast: 0 });
+
+  // background is the engine's kind, not a hidden invert; inverted, a part is taken away
+  asked.length = 0;
+  await addMask(ctx, { parts: [{ type: 'background' }], name: 'B' });
+  await addMask(ctx, { parts: [{ type: 'subject' }], invert: true, name: 'I' });
+  assert.deepEqual(asked, [{ ask: 'mask', kind: 'background', inset: true, backdrop: false },
+    { ask: 'mask', kind: 'subject', inset: false, backdrop: false }]);
+  assert.equal(s.masks[3].invert, false);
+
+  // added to a mask: no backdrop; on an inverted one the mode is as shown
+  asked.length = 0;
+  await editMask(ctx, { mask: 'I', add_parts: [{ type: 'people' }, { type: 'ellipse', x: 0, y: 0, rx: 1, ry: 1, mode: 'subtract' }] });
+  assert.deepEqual(asked.map((x) => [x.inset, x.backdrop]), [[true, false]]);
+  assert.deepEqual(s.masks[4].shapes.slice(1).map((x) => x.mode), ['subtract', 'add']);
+  // an existing AI component is not replaced
+  asked.length = 0;
+  await refused(editMask(ctx, { mask: 'I', replace_part: { index: 1, part: { type: 'water' } } }), 'not replaced');
+  assert.deepEqual(asked, []);
+  // a drawn one replaced by an AI one keeps the mode it showed, and its inset follows
+  await editMask(ctx, { mask: 'I', replace_part: { index: 2, part: { type: 'water' } } });
+  assert.deepEqual([asked[0].inset, s.masks[4].shapes[2].mode], [false, 'add']);
+});
+
+test('face and depth components, and traced replies say so', async () => {
+  const { s, ctx } = photo();
+  let asked = aiHost(ctx);
+  await addMask(ctx, { parts: [{ type: 'face', parts: ['lips', 'eyes'], points: [[0.2, 0.3]] }] });
+  assert.equal(s.masks[0].name, 'Face');
+  assert.deepEqual(asked, [{ ask: 'face', parts: ['eyes', 'lips'], points: [[0.2, 0.3]], inset: true }]);
+  assert.deepEqual(s.masks[0].shapes[0].ai, { kind: 'face', parts: ['eyes', 'lips'], inset: true, backdrop: false, points: [[0.2, 0.3, 1]] });
+  asked.length = 0;
+  await addMask(ctx, { parts: [{ type: 'depth', at: [0.9, 0.5] }] });
+  await addMask(ctx, { parts: [{ type: 'depth', near: 0, far: 0.25, feather: 4 }] });
+  const d = 128 / 255;
+  assert.deepEqual(asked, [{ ask: 'depthMap' }, { ask: 'depth', range: [d - 0.15, d + 0.15] }, { ask: 'depth', range: [0, 0.25] }]);
+  assert.deepEqual([s.masks[1].shapes[0].depth, s.masks[1].shapes[0].feather, s.masks[2].shapes[0].feather],
+    [[d - 0.15, d + 0.15], 0.01, 0.002]);
+  asked = aiHost(ctx, { traced: true });
+  const r = await addMask(ctx, { parts: [{ type: 'sky' }] });
+  assert.match(r.edges, /traced outlines/);
+  assert.equal(s.masks[3].shapes[0].pixels, undefined);
 });

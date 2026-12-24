@@ -443,7 +443,7 @@ fn install_extra(progress: &dyn Fn(Value), dir: &Path, m: &ExtraModel) -> Result
 // directory"). the one waiting finds the model installed by the first
 static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn installed(dir: &Path, id: &str) -> bool {
+pub(crate) fn installed(dir: &Path, id: &str) -> bool {
     dir.join(id).join("config.json").exists()
 }
 

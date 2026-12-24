@@ -11,7 +11,7 @@
 // edit the session the way the app's panels do) take a context; this host
 // supplies it. The Simple controls are in mcp/controls.ts and the Advanced
 // modules in mcp/modules.ts.
-import { missing } from "./host";
+import { missing, modelInstalled } from "./host";
 import { ready } from "../settings";
 import { loadNewPhotosPreset } from "../Presets";
 import { all } from "../mcp/presets";
@@ -20,6 +20,7 @@ import { Session } from "../session";
 import { commands } from "../commands";
 import { applyFilmSimulation, listFilmSimulations } from "../mcp/film";
 import { addMask, deleteMask, editMask, listMasks, maskInfo } from "../mcp/masks";
+import { runAiCommand, type AiHost } from "../aiSelect";
 import { forgetSchemas } from "../mcp/modules";
 import {
   applyPreset, auto, describe, getAdjustments, getModuleTool, listControls, listModulesTool, listPresets, look,
@@ -85,9 +86,17 @@ async function open(request: string): Promise<string> {
 const args = (request: string) => JSON.parse(request || "{}") as Record<string, unknown>;
 const json = (v: unknown) => JSON.stringify(v);
 
+// AI selections in the private copy: traced paths (no `pixels`), so nothing is
+// stored beside the photo. A face mask needs the engine's AI thread, which
+// only the window's requests run on
+const headlessAi: AiHost = {
+  installed: async (model) => modelInstalled(model), run: (a) => runAiCommand(a, false), faces: false, traced: true,
+};
+
 function context(): Ctx {
   if (!current) throw new Error("no photo is open; call open_photo first");
-  return { s: current.s, step: async () => { await finished(); }, mutate: (f) => f(), touched: () => { touched = true; } };
+  return { s: current.s, ai: headlessAi, step: async () => { await finished(); }, mutate: (f) => f(),
+           touched: () => { touched = true; } };
 }
 
 const tool = (f: (ctx: Ctx, request: Record<string, unknown>) => Promise<unknown>) => async (request: string) => {

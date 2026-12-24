@@ -30,6 +30,7 @@ pub(crate) struct Script {
     // which stops before its private folder goes (cli_process.rs)
     engine: Rc<RefCell<Option<Weak<RefCell<Engine>>>>>,
     dir: Rc<RefCell<Option<PathBuf>>>,
+    models: Rc<RefCell<Option<PathBuf>>>,
 }
 
 // the files the engine writes the frames the script asks for to, in its folder
@@ -59,6 +60,7 @@ impl Script {
         };
         let engine: Rc<RefCell<Option<Weak<RefCell<Engine>>>>> = Rc::default();
         let dir: Rc<RefCell<Option<PathBuf>>> = Rc::default();
+        let models: Rc<RefCell<Option<PathBuf>>> = Rc::default();
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         rt.set_memory_limit(MEMORY);
         let context = Context::full(&rt).map_err(|e| e.to_string())?;
@@ -74,14 +76,23 @@ impl Script {
                 let dir = at.borrow().clone().ok_or_else(|| missing("no engine is running".into()))?;
                 Ok(Bytes(std::fs::read(dir.join(file))?))
             }).map_err(fail)?).map_err(fail)?;
+            let of = models.clone();
+            g.set("__model_installed", Function::new(ctx.clone(), move |id: String| {
+                of.borrow().as_deref().is_some_and(|m| crate::ai_cmds::installed(m, &id))
+            }).map_err(fail)?).map_err(fail)?;
             g.set("__settings", Function::new(ctx.clone(), move || settings.clone()).map_err(fail)?).map_err(fail)?;
             g.set("__presets", Function::new(ctx.clone(), move || presets.clone()).map_err(fail)?).map_err(fail)?;
             g.set("__exportPresets", Function::new(ctx.clone(), move || export_presets.clone()).map_err(fail)?).map_err(fail)?;
             ctx.eval::<(), _>(source).catch(&ctx).map_err(|e| format!("the command line's script: {e}"))
         })?;
-        let script = Script { _runtime: rt, context, engine, dir };
+        let script = Script { _runtime: rt, context, engine, dir, models };
         script.settle()?;
         Ok(script)
+    }
+
+    /// Where the engine's AI models are, for the script to ask which are there.
+    pub(crate) fn models(&self, dir: &Path) {
+        *self.models.borrow_mut() = Some(dir.to_path_buf());
     }
 
     /// The engine the script's requests go to, and its folder.

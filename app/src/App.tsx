@@ -133,7 +133,8 @@ import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
 import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt } from "./MaskOverlay";
 import { MasksPanel, type AiKind, type ToolTarget } from "./MasksPanel";
-import { FACE_PARTS, type FacePart } from "./FaceMaskCard";
+import { AI_KINDS, aiShape, DEPTH_MODEL, depthBandAt, depthShape, FACE_PARTS, faceFault, faceRecipe, OBJECT_MODEL, objectRecipe,
+         outlineReply, takesBackdrop, type FacePart, type Outline } from "./aiSelect";
 
 import { HealPanel } from "./HealPanel";
 import { LOCAL_TRANSITION, ObjectBox, ZoneAdjust, ZoneSystem, type ZoneMaskInfo } from "./ZoneSystem";
@@ -1922,20 +1923,18 @@ export default function App() {
   // the engine stores the mask as pixels in the photo's sidecar (`pixels`),
   // with any backdrop it found beside them (ai.c, _trace_json)
   const outline = async (select: (backdrop: boolean | null) => Promise<Value>, backdrop: boolean,
-                         got: (b: Backdrop | undefined, pixels: PixelRef | undefined) => void) => {
-    const r = await select(backdrop ? true : null) as ObjectShape["paths"]
-      | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels: PixelRef | null };
-    if (Array.isArray(r)) return r;
-    got(r.backdrop ? { range: r.backdrop.range, paths: r.backdrop.paths, plain: r.backdrop.plain } : undefined,
-        r.pixels ?? undefined);
-    return r.paths;
+                         got: (o: Omit<Outline, "paths">) => void) => {
+    const { paths, ...rest } = outlineReply(await select(backdrop ? true : null));
+    got(rest);
+    return paths;
   };
   const selectObject = (prompt: ObjectPrompt) => {
-    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
-    return runAi("mask-object-sam21-small", "finding the object…",
+    let got: Omit<Outline, "paths"> = {};
+    return runAi(OBJECT_MODEL, "finding the object…",
       () => outline((bd) => commands.aiObject(prompt.points ?? [], prompt.box ?? null, toolTarget !== "subtract", bd, true),
-                    startsMask(toolTarget), (b, p) => { backdrop = b; pixels = p; }),
-      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "object", ...structuredClone(prompt), inset: toolTarget !== "subtract", backdrop: startsMask(toolTarget) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) })));
+                    startsMask(toolTarget), (o) => { got = o; }),
+      (paths) => aiShown(createShape(aiShape({ paths, ...got },
+        objectRecipe(prompt, toolTarget !== "subtract", startsMask(toolTarget))))));
   };
   // Generative removal shares the existing AI model path and tagged engine
   // command. It only keeps a temporary canvas preview; it never creates a
@@ -2106,37 +2105,22 @@ export default function App() {
     }
   };
 
-  // the one-click selections: Subject, Background, which is the subject's
-  // outline in a new mask, inverted, and everything but the subject added
-  // to or taken from one (the engine's "background" kind), and People and
-  // the parts of a landscape, which all come from the one scene model
-  const scene = (what: string) => ({ model: "mask-scene-segformer-b2", working: `finding ${what}…` });
-  const AI_KINDS: Record<AiKind, { model: string; kind: string; working: string; label: string }> = {
-    subject: { model: "mask-subject-birefnet-lite", kind: "subject", working: "finding the subject…", label: "Subject" },
-    background: { model: "mask-subject-birefnet-lite", kind: "subject", working: "finding the background…",
-                  label: "Background" },
-    people: { kind: "people", ...scene("people"), label: "People" },
-    sky: { kind: "sky", ...scene("the sky"), label: "Sky" },
-    water: { kind: "water", ...scene("water"), label: "Water" },
-    vegetation: { kind: "vegetation", ...scene("vegetation"), label: "Vegetation" },
-    mountains: { kind: "mountains", ...scene("mountains"), label: "Mountains" },
-    ground: { kind: "ground", ...scene("natural ground"), label: "Natural Ground" },
-    architecture: { kind: "architecture", ...scene("architecture"), label: "Architecture" },
-    artificial_ground: { kind: "artificial_ground", ...scene("artificial ground"), label: "Artificial Ground" },
-  };
+  // the one-click selections (aiSelect.ts, AI_KINDS): Background is the
+  // subject's outline in a new mask, inverted, and everything but the subject
+  // added to or taken from one (the engine's "background" kind)
   // Subject and People only: the Landscape kinds are the background
   const selectAi = (k: AiKind, target: ToolTarget) => {
     const a = AI_KINDS[k];
     const inverted = k === "background" && target === "new";
     const kind = k === "background" && !inverted ? "background" : a.kind;
     const inset = !inverted && target !== "subtract";
-    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
+    let got: Omit<Outline, "paths"> = {};
     return runAi(a.model, a.working,
       () => outline((bd) => commands.aiMask(kind, null, inset, bd, true),
-                    (k === "subject" || k === "people") && startsMask(target), (b, p) => { backdrop = b; pixels = p; }),
+                    takesBackdrop(k) && startsMask(target), (o) => { got = o; }),
       (paths) => {
         const had = new Set(session.current?.masks.map((m) => m.name));
-        const name = createShape({ type: "object", paths, ai: { kind, inset, backdrop: (k === "subject" || k === "people") && startsMask(target) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) },
+        const name = createShape(aiShape({ paths, ...got }, { kind, inset, backdrop: takesBackdrop(k) && startsMask(target) }),
                                  target, a.label);
         if (inverted && name) session.current?.setInvert(name, true);
         const refine = aiRefine(k);
@@ -2173,11 +2157,9 @@ export default function App() {
     return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
   }, [rightMode, prefsOpen]);
   const faceError = (e: unknown) => {
-    const s = String(e);
-    return s.includes("no-face-here") ? t("app.status.noFaceHere")
-      : s.includes("face-too-small") ? t("app.status.faceTooSmall")
-      : s.includes("no-face") ? t("app.status.noFace")
-      : s.includes(FACE_MISSING) ? t("app.status.faceModelMissing") : null;
+    const fault = faceFault(e);
+    return fault === "noFaceHere" ? t("app.status.noFaceHere") : fault === "tooSmall" ? t("app.status.faceTooSmall")
+      : fault === "noFace" ? t("app.status.noFace") : fault === "missing" ? t("app.status.faceModelMissing") : null;
   };
   // the Face card, open while the face tool is in hand: the faces found (null
   // until they are), why none were, and those picked when not all are masked
@@ -2202,26 +2184,20 @@ export default function App() {
     if (!parts.length || !faceBoxes?.length || (facePicking && !facePicked.length)) return;
     const points = facePicking ? facePicked.map((k) => faceCenter(faceBoxes[k])) : null;
     const inset = target !== "subtract";
-    let pixels: PixelRef | undefined;
+    let got: Omit<Outline, "paths"> = {};
     void runAi(FACE_MODEL, t("app.status.makingFaceMask"),
-      () => outline(() => commands.aiFace(parts, points, inset, true), false, (_b, p) => { pixels = p; }),
-      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "face", parts: [...parts], inset, backdrop: false,
-                                                                    ...(points && { points: points.map(([x, y]) => [x, y, 1] as [number, number, number]) }) },
-                                       ...(pixels && { pixels, feather: 0 }) }, target, t("fields.masks.face"))),
+      () => outline(() => commands.aiFace(parts, points, inset, true), false, (o) => { got = o; }),
+      (paths) => aiShown(createShape(aiShape({ paths, ...got }, faceRecipe(parts, points, inset)), target, t("fields.masks.face"))),
       { missing: FACE_MISSING, describe: faceError });
   };
   // Depth Range: the depth where the image was clicked, give or take, as a
   // shape traced by the engine around that band of its depth map
-  const DEPTH_MODEL = "mask-depth-da2-small";
   const pickDepth = (x: number, y: number) => {
     let depth: [number, number] = [0, 1];
     void runAi(DEPTH_MODEL, "finding depth…", async () => {
-      const map = await track(commands.aiDepth(256));
-      const i = Math.min(map.width - 1, Math.floor(x * map.width)), j = Math.min(map.height - 1, Math.floor(y * map.height));
-      const d = map.data[j * map.width + i] / 255;
-      depth = [Math.max(0, d - 0.15), Math.min(1, d + 0.15)];
+      depth = depthBandAt(await track(commands.aiDepth(256)), x, y);
       return commands.aiMask("depth", depth, null, null, null).then((r) => r as ObjectShape["paths"]);
-    }, (paths) => aiShown(createShape({ type: "object", paths, depth, feather: 0.01 })));
+    }, (paths) => aiShown(createShape(depthShape(paths, depth))));
   };
   // a Depth Range's sliders: the band traced again (a few ms once the
   // depth map is made); a reply overtaken by a newer move is dropped

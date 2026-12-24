@@ -13,8 +13,8 @@ import { X } from "lucide-react";
 
 // the parts a face mask can take, in the card's order (engine/facemask.c,
 // facemask_classes); "face" is all of the face but hair and neck
-export const FACE_PARTS = ["face", "skin", "eyebrows", "eyes", "nose", "lips", "mouth", "ears", "hair", "neck"] as const;
-export type FacePart = typeof FACE_PARTS[number];
+import { FACE_PARTS, type FacePart } from "./aiSelect";
+export { FACE_PARTS, type FacePart };
 export type FaceCard = {
   parts: FacePart[]; onParts: (parts: FacePart[]) => void;
   installed: boolean | null;       // its model, null while that is asked; it downloads only from Preferences

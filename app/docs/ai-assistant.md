@@ -152,19 +152,36 @@ The assistant can make these parts of a [mask](masks.md):
   the mask or take away from it.
 - **Luminance Range** and **Color Range**, which narrow the mask to certain
   tones or colors.
+- AI selections: **Subject**, **Background**, **People**, **Sky** and the other
+  **Landscape** choices, **Object**, **Face** and **Depth Range**.
 
 It can also rename, invert, hide, copy and delete masks, change **Opacity** and
 the mask's edge settings, and reset the mask's sliders.
 
-The assistant cannot make AI selections, such as **Subject** or **Sky**, or
-**Parametric** parts. It cannot change settings that a mask has from
-**Advanced mode**, or custom HSL colors. It can see that they are there, and it
-keeps them. It can remove an AI part or a **Parametric** part, but not change
-it. A copy of a mask leaves out masks that darktable made from pixels.
+The assistant cannot make **Parametric** parts. It cannot change settings that
+a mask has from **Advanced mode**, or custom HSL colors. It can see that they
+are there, and it keeps them. It can remove an existing AI part or
+**Parametric** part, but not change it. A copy of a mask leaves out masks that
+darktable made from pixels.
 
 A shape that the assistant draws is only as exact as its view of the photo.
-For a complex outline, make an AI selection yourself, then ask the assistant to
-adjust that mask.
+For a complex outline, ask for an AI selection.
+
+### Set up AI selections first
+
+The assistant never downloads an AI model. Use each tool you want once in the
+[Masks panel](masks.md), so that Immage downloads its model. For **Face**, set
+up the model in **Preferences › General › AI models**, where you also accept
+its terms. If a model is missing, the assistant tells you, and the photo stays
+as it was.
+
+An AI selection can take a minute without a fast graphics card. In the Immage
+window, a selection that takes too long is given up and no mask is added.
+**Subject** and **Background** need about 8 GB of free memory.
+
+Without the Immage window, AI selections have traced edges, which are harder
+around hair and fur. In the window, the edges stay soft, as when you make the
+selection yourself. **Face** works only with the window.
 
 ## Export a copy
 
@@ -218,7 +235,7 @@ In the Immage window, the assistant cannot use **open_photo** for another photo,
 **reset_edits** or **export**, as
 [described above](#let-the-assistant-edit-the-open-photo).
 
-The assistant does not make AI selections, crop by drawing, remove spots,
+The assistant does not crop by drawing, remove spots,
 browse your Library, or change ratings, flags, keywords and other metadata. It has no
 undo. It can use **reset_edits** to start over.
 

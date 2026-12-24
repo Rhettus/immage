@@ -26,6 +26,7 @@ import { fieldText } from "./fieldText";
 import { LAYOUTS } from "./advancedLayout";
 import { AUTO_TONE_IDS } from "./autoTone";
 import { applyFilmSimulation, filmStepDetail, listFilmSimulations } from "./mcp/film";
+import { runAiCommand, type AiHost } from "./aiSelect";
 import { addMask, deleteMask, editMask, listMasks, maskStepName, overlayMask } from "./mcp/masks";
 import { forgetSchemas } from "./mcp/modules";
 import { all, findPreset } from "./mcp/presets";
@@ -161,6 +162,12 @@ const AUTO_LABELS: Record<string, string> = {
   agx_levels: "fields.history.assistantAutoAgx",
   toneequal_exposure: "fields.history.assistantAutoToneeqExposure",
   toneequal_contrast: "fields.history.assistantAutoToneeqContrast",
+};
+
+// AI selections in the window: as the Masks panel makes them, stored as pixels
+const windowAi: AiHost = {
+  installed: async (model) => (await commands.aiModelStatus(model)).installed,
+  run: (a) => runAiCommand(a, true), faces: true, traced: false,
 };
 
 export const TOOLS: Record<string, Tool> = {
@@ -357,7 +364,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   async function readOnly(run: Run, b: Bridge<Step>, s: Session, f: (ctx: Ctx) => Promise<unknown>): Promise<Reply> {
     const check = guard(run, s, b.epoch(), b.userEdits());
     const ctx: Ctx = {
-      s, step: stepper(s, check),
+      s, ai: windowAi, step: stepper(s, check),
       mutate: () => { throw new Error("a read-only tool changed the photo"); },
       touched: () => {},
     };
@@ -404,6 +411,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     let step: Step | null = null, touched = false;
     const ctx: Ctx = {
       s,
+      ai: windowAi,
       step: stepper(s, check),
       mutate: (f) => {
         check(true);
