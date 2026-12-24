@@ -76,9 +76,13 @@ export type AdvancedCopy = { op: string; priority: number; name: string; state: 
 // the instance of the target's `list` a copy pastes onto, as darktable's
 // paste picks it (history.c, _merge_target): one with the same name, else an
 // unnamed one with the same priority; none means a new instance. a tool's
-// instance, a masked one or one already pasted onto is never picked
+// instance, a masked one or one already pasted onto is never picked. masks'
+// instances take priorities too, so an unnamed copy that finds its own taken
+// goes to the next unnamed one: else each paste would add another
 export function pasteTarget(list: Instance[], c: AdvancedCopy, used: Set<string>) {
   const free = list.filter((i) => i.op === c.op && i.owner === null && !i.masked && !used.has(`${i.op}#${i.priority}`));
+  const unnamed = free.filter((i) => !i.hand_edited);
   return (c.name ? free.find((i) => i.hand_edited && i.name === c.name) : undefined)
-    ?? free.find((i) => !i.hand_edited && i.priority === c.priority);
+    ?? unnamed.find((i) => i.priority === c.priority)
+    ?? (!c.name && c.priority > 0 ? unnamed.find((i) => i.priority > 0) : undefined);
 }

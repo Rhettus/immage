@@ -92,6 +92,9 @@ Bug fixes
   photo could get **AgX Default** or keep its old look. **Advanced modules**
   also copies the settings Basic does not show, such as Tone equalizer bands
   and Exposure options, and a vignette keeps its center. Reported by @fourdogslong (#161).
+- **Copy and paste:** Pasting **Advanced modules** onto a photo with masks no
+  longer fails with a "belongs to mask" message, and pasting twice does not add
+  the same module again. Reported by @fourdogslong (#161).
 - **Masks:** Sliders work again after **Reset Mask Adjustments**. Before, moving
   one could leave the photo unchanged.
 - **Masks:** A mask whose sliders are all back at 0 stays visible when you open

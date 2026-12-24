@@ -2527,7 +2527,8 @@ export class Session {
       if (simple && (simple.masked || !simple.switchable && c.state.enabled !== simple.enabled)) continue;
       let priority = simple?.priority ?? pasteTarget(list, c, used)?.priority;
       if (priority === undefined) {
-        const last = list.filter((i) => i.op === c.op).at(-1);
+        // the photo's own: the engine leaves a mask's or a look's to its tool
+        const last = list.filter((i) => i.op === c.op && i.owner === null).at(-1);
         if (!last) continue;   // not a module of this photo's pipe
         const r = await commands.instance("new", c.op, last.priority, null, null, null, null);
         priority = r.priority;

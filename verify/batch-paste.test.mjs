@@ -658,6 +658,48 @@ test('paste carries Advanced instances Simple cannot show, once', {timeout:12000
   }
 }));
 
+test('an Advanced instance is pasted onto a photo whose mask has the module\'s last instance', {timeout:240000}, async () => fixture(async ({images}) => {
+  const ellipse=[{type:'ellipse',x:.5,y:.5,rx:.2,ry:.2,angle:0,feather:.2}];
+  const exposures=async()=>(await request({cmd:'instances'})).instances.filter(x=>x.op==='exposure');
+  for (const name of ['lift','']) for (const withMasks of [false,true]) {
+    const label=`${name||'unnamed'}, masks ${withMasks?'pasted':'kept'}`;
+    const [src,dst]=withMasks?[images[0],images[1]]:[images[2],images[3]];
+    let s=await open(src);
+    for (const x of await exposures()) if (x.owner===null&&x.priority>0) await request({cmd:'instance',action:'delete',op:'exposure',priority:x.priority});
+    const p=(await request({cmd:'instance',action:'new',op:'exposure',priority:0})).priority;
+    if (name) await request({cmd:'instance',action:'rename',op:'exposure',priority:p,name});
+    await request({cmd:'set',op:'exposure',priority:p,params:{exposure:-0.25}});
+    const advanced=(await s.copyAdvanced()).filter(c=>c.op==='exposure'&&!c.fields);
+    assert.equal(advanced.length,1,label);
+    await s.close();
+    s=await open(dst);
+    if (!s.masks.some(m=>m.name==='spot')) { s.addMask('spot',ellipse); s.setLocal('spot','l_exposure',.7); }
+    await s.settled();
+    const before=await exposures(); await s.close();
+    assert.ok(before.some(x=>x.owner==='mask'),label);
+    const own=before.filter(x=>x.owner===null).length;
+    const masks=withMasks?[{name:'copied',invert:false,shapes:ellipse,values:{l_exposure:.4}}]:undefined;
+    const tokens=[];
+    for (let round=0; round<2; round++) {
+      const r=await runPaste([dst],{values:{},masks,advanced},()=>{},()=>{});
+      assert.equal(r.error,null,`${label}, round ${round}`);
+      tokens.push(r.token);
+      s=await open(dst);
+      const list=await exposures(), mine=list.filter(x=>x.owner===null);
+      assert.equal(mine.length,own+1,`${label}, round ${round}: instances`);
+      const got=(await request({cmd:'get',modules:{[`exposure@${mine.at(-1).priority}`]:['exposure']}})).modules;
+      assert.ok(Math.abs(Object.values(got)[0].params.exposure+0.25)<1e-6,label);
+      const mask=s.masks.find(m=>m.name===(withMasks?'copied':'spot'));
+      assert.ok(Math.abs(mask.values.l_exposure-(withMasks?.4:.7))<1e-3,`${label}: the mask keeps its own exposure`);
+      await s.close();
+    }
+    for (const token of tokens.reverse()) assert.ok((await restorePaste(token,'undo')).every(i=>!i.error),label);
+    s=await open(dst);
+    assert.equal((await exposures()).filter(x=>x.owner===null).length,own,`${label}: undone`);
+    await s.close();
+  }
+}));
+
 test('batch reset closes the active photo in the engine before discarding history, and supports undo/redo', {timeout:120000}, async () => fixture(async ({images}) => {
   const targets = [images[1], images[2]];
   // Edit both targets, leaving the second one open in the engine (as after editing
