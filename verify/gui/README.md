@@ -1272,6 +1272,12 @@ indicator and the switch. The runner copies the configured fixture twice (a seco
 finishes first. `assistant-hidden` uses WebDriver's Minimize Window and is Blocked when the
 compositor does not hide the window. COVERAGE.md lists what stays manual.
 
+`assistant-mask`, `assistant-mask-refused` and `assistant-mask-ai` (specs/assistant-masks.mjs, in the
+same suite) check the mask tools. The last needs
+`build/ai-models/mask-object-sam21-small`, which the runner copies into the test profile, and is
+Blocked without it. `mask-reset-sliders` (specs/mask-menu.mjs, no assistant) moves a mask's sliders
+again after Reset Mask Adjustments; it has not passed yet (its Undo check fails).
+
 ## AgX presets saved in Advanced mode
 
 `node verify/gui/run.mjs --config <config with a RAW fixture> --case agx-own-presets`

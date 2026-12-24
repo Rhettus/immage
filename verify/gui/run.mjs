@@ -519,6 +519,16 @@ try {
     report.generativeRemove = { models, onnxRuntime: generativeOrt,
       runtimeSource: process.env.DT_ORT_LIBRARY ? 'environment' : 'worktree build default' };
   }
+  // assistant-mask-ai: only the object model, so that Subject stays missing; without it the case reports Blocked
+  if (selectedCases.includes('assistant-mask-ai')) {
+    const { cp } = await import('node:fs/promises');
+    const model = 'mask-object-sam21-small', source = join(root, 'build/ai-models', model);
+    try {
+      for (const file of ['config.json', 'encoder.onnx', 'decoder.onnx']) await access(join(source, file), constants.R_OK);
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+      report.assistantAiModel = model;
+    } catch (error) { report.assistantAiModel = { missing: error.message }; }
+  }
   if (selectedCases.includes('batch-denoise')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))

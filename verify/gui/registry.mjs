@@ -26,7 +26,8 @@ import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
 import { overlayOvershoot } from './specs/overlay-overshoot.mjs';
 import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
-import { maskMenu } from './specs/mask-menu.mjs';
+import { maskMenu, maskResetSliders } from './specs/mask-menu.mjs';
+import { assistantMask, assistantMaskRefused, assistantMaskAi } from './specs/assistant-masks.mjs';
 import { maskInvertRange } from './specs/mask-invert-range.mjs';
 import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
 import { negativeSteps } from './specs/negative-steps.mjs';
@@ -190,6 +191,9 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'assistant-switch-photo': assistantSwitchPhoto,
   'assistant-engine-restart': assistantEngineRestart,
   'assistant-quit': assistantQuit,
+  'assistant-mask': assistantMask,
+  'assistant-mask-refused': assistantMaskRefused,
+  'assistant-mask-ai': assistantMaskAi,
   'export-caption-fit': exportCaptionFit,
   'preset-tile-menu': presetTileMenu,
   'ai-models-page': aiModelsPage,
@@ -297,6 +301,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'pixel-mask-persist': pixelMaskPersist,
   'pixel-mask-darktable': pixelMaskDarktable,
   'mask-menu': maskMenu,
+  'mask-reset-sliders': maskResetSliders,
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,

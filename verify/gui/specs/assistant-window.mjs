@@ -69,7 +69,7 @@ const has = (t, s) => t.driver.observe(s => !!document.querySelector(s), s);
 // ---------------------------------------------------------------- what the user sees
 
 // History's rows, oldest first (the card lists the newest first); opens the card when it is folded
-async function historyRows(t) {
+export async function historyRows(t) {
   if (!await has(t, '.panel.history .history-list')) {
     await click(t, '.panel.history > .panel-title');
     await until(() => has(t, '.panel.history .history-list'), 'the History list');
@@ -99,7 +99,7 @@ async function closePrefs(t) {
 const switchOn = t => t.driver.observe(s => document.querySelector(s)?.checked === true, UI.switch);
 
 // the Preferences switch on, through the real control (the native setting is the proof it took)
-async function ensureOn(t) {
+export async function ensureOn(t) {
   if (await readSetting(t, SWITCH_KEY) === 'on') return;
   await openPrefs(t);
   await click(t, UI.switch);
@@ -114,7 +114,7 @@ async function ensureOn(t) {
 }
 
 // the editor on the first fixture, Adjust > Basic open, History open, a settled frame
-async function prepare(t) {
+export async function prepare(t) {
   await until(async () => { try { return await t.driver.guard(); } catch { return false; } }, 'the app window');
   if (await has(t, '.filmstrip.grid')) {
     await t.driver.keys('g');
@@ -154,7 +154,7 @@ async function userDragExposure(t, by) {
 // ---------------------------------------------------------------- the assistant
 
 // an MCP client on `immage mcp` of this run's binary and profile; ended with the case
-async function withClient(t, run) {
+export async function withClient(t, run) {
   const client = new McpClient(t.spawnMcp(), { name: CLIENT, version: '1' });
   try {
     await client.initialize();
@@ -166,7 +166,7 @@ async function withClient(t, run) {
 }
 
 // the first call: window mode, on this run's photo and nowhere else
-async function windowPhoto(t, c) {
+export async function windowPhoto(t, c) {
   const info = await c.call('photo_info');
   t.measure({ name: 'first-call', notes: info.notes, json: info.json });
   assert(!info.isError && info.json, `photo_info answered (${info.text})`);
