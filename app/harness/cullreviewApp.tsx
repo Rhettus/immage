@@ -15,8 +15,8 @@ import { ReviewOverlays } from "../src/CullTray";
 import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
-import { arrange, arrangeCompact, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
-import { cullState, endFill, markMeasured, openMenu, openSet, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, underGrid, type Row } from "../src/cullModel";
+import { barShown, cullState, endFill, markMeasured, openMenu, openSet, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
 import { dropOn } from "../src/cullEdits";
 import { gridActivePhoto } from "../src/gridSelection";
 import { ThumbLoader, type ImageEntry } from "../src/library";
@@ -133,8 +133,8 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
   const arranged = useMemo<Arranged>(() => ({
     blocks: blocks as Row[], announce: "", entries: reviewEntries,
     compact,
-    onToggle: (key) => {
-      if (!compact || !key.startsWith("set:")) { toggleFold(key); return; }
+    onToggle: (key, alt) => {
+      if (!compact || !key.startsWith("set:")) { toggleFold(key, alt); return; }
       const set = Number(key.slice(4));
       openSet(cullState().open === set ? null : set);
     },
@@ -194,7 +194,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
   return <div className="cr-root" style={{ width, height, display: "grid", gridTemplateColumns: "1fr 352px", gap: 8, padding: 8, boxSizing: "border-box" }}>
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
       <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}} />
-      <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} data-cull-area="">
+      <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", ...underGrid(blocks, barShown(cullState()) !== null) } as React.CSSProperties} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
                    gridViewKey="cull-review" gridFolderKey={null} restoreSavedGrid={false} readingGrid={false}
                    selection={selection} candidate={null} onPick={pick} onDouble={() => {}} onOpenKnown={() => {}}

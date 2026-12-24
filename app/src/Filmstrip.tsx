@@ -8,7 +8,7 @@ import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
 import { starMeta } from "./starRating";
 import { CullingIcon, SlidersIcon } from "./icons";
-import { anchorAt, arrowTarget, badgeOf, dockInsets, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
+import { anchorAt, arrowTarget, badgeOf, dockedRows, dockInsets, sectionScroll, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
 import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
 import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting } from "./cullStore";
 import { useCullKeys } from "./useCullKeys";
@@ -111,6 +111,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // By set feeds the same windowing, scrolling and arrow-key code a justified layout
   // has, with rows of different heights (cullModel.ts groupedGeometry); the fixed grid's cannot hold bands
   const blocks = arranged ? arranged.blocks : null;
+  // nothing to draw: not so when every section of By set is folded, whose headers are the way back to the photos
+  const nothing = !images.length && !pending.length && !(blocks && dockedRows(blocks).length);
+  // the section header the user just folded or opened, until the rows it changes are laid out
+  const toggledSection = useRef<string | null>(null);
   const group = useGroupedGrid(blocks, strip, gridColumn, cellSize, arranged?.compact);
   const justified = (arranged ? group.geo : hook.layout) as JustifiedLayout | null;
   const indices = arranged ? group.indices : hook.indices;
@@ -313,8 +317,16 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   useLayoutEffect(() => {
     const root = strip.current, old = previousRows.current;
     previousRows.current = group.geo;
+    const section = toggledSection.current;
+    toggledSection.current = null;
     if (!arranged || !root || !group.geo || !old || old === group.geo || !rowAnchor.current ||
         restoreGrid.current !== null || restoredGrid.current) return;
+    const at = section === null ? -1 : dockedRows(group.geo.rows).find((n) => group.geo!.rows[n].key === section) ?? -1;
+    if (at >= 0) {
+      const top = sectionScroll(group.geo, at, root.scrollTop - padding(root), root.clientHeight);
+      if (top !== null) scrollTo(root, top && top + padding(root));
+      return;
+    }
     const to = scrollFor(group.geo, rowAnchor.current, old);
     if (to !== null) scrollTo(root, to + padding(root));
   }, [group.geo]);
@@ -554,7 +566,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       ro.disconnect();
       root.removeEventListener("scroll", update);
     };
-  }, [grid, !images.length && !pending.length]);
+  }, [grid, nothing]);
   // a drawn cell's index among all the cells
   const cellIndex = (root: HTMLElement, el: Element) =>
     winRef.current.first + Array.prototype.indexOf.call(root.querySelectorAll(":scope > .thumb"), el);
@@ -710,12 +722,16 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const openKnown = useRef(onOpenKnown);
   openKnown.current = onOpenKnown;
   // an empty grid still covers the photo, and says why it is empty
-  if (!images.length && !pending.length) {
+  if (nothing) {
     if (arranged) return <div className="filmstrip grid empty" onContextMenu={onBackMenu}>
       <div className="grid-empty">{empty}{arranged.onShowAll && <> <button type="button" className="cg-showall" onClick={arranged.onShowAll}>{t("cull.group.showAll")}</button></>}</div></div>;
     return grid ? <div className="filmstrip grid empty" onContextMenu={onBackMenu}><div className="grid-empty">{empty}</div></div>
       : null;
   }
+  const toggleBand = (key: string, alt?: boolean) => {
+    toggledSection.current = group.geo && dockedRows(group.geo.rows).some((n) => group.geo!.rows[n].key === key) ? key : null;
+    arranged?.onToggle(key, alt);
+  };
   const tile = (index: number): React.CSSProperties => justified && index < justified.ids.length
     ? {
         position: "absolute",
@@ -741,7 +757,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
          onScrollCapture={() => hoverVideo(null)}
          onWheel={(e) => { if (strip.current && !grid) strip.current.scrollLeft += e.deltaY + e.deltaX; }}>
       {justified && <div aria-hidden="true" style={{ height: justified.contentHeight }} />}
-      {arranged && group.geo && <GroupBands geo={group.geo} range={bandRows} on={arranged} selected={selection} go={leaveBand}
+      {arranged && group.geo && <GroupBands geo={group.geo} range={bandRows} on={{ ...arranged, onToggle: toggleBand }} selected={selection} go={leaveBand}
         renderCardThumb={(id) => <span className="cg-card-photo" data-card-photo={id}><ThumbCanvas loader={loader} imgid={id} /></span>} />}
       {arranged && <div className="sr-only" role="status" aria-live="polite">{arranged.announce}</div>}
       {marquee && <div className="cg-marquee" aria-hidden="true" style={{ left: marquee.x0, top: marquee.y0, width: marquee.x1 - marquee.x0, height: marquee.y1 - marquee.y0 }} />}

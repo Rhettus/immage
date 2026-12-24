@@ -68,6 +68,8 @@ Bug fixes
 - **Generative removal:** Fixed brushed removals showing an ordinary heal instead
   of the AI fill. A message now tells you when an existing spot would hide a
   removal, and lets you delete it.
+- **Auto Cull:** The bar for selected photos no longer covers photos, and
+  messages no longer cover the bar or its buttons.
 - **Heal:** Fixed the spot names under **Select spots**, which showed curly
   braces around the tool and number.
 - **Copy and paste:** AgX settings changed in Advanced mode are now pasted in

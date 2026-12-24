@@ -62,7 +62,7 @@ Select **Apply** in Auto Cull before switching computers to save ratings and lab
 | **Overlay color** | Mask overlays and heal brush strokes. |
 | **Overlay opacity** | Fully selected area opacity (10%–100%, default 55%). |
 | **Guide color** | Crop, straighten, Transform, vignette, and mask guide lines. |
-| **Focus mode** | Open one panel/card at a time (default on; hold Option/Alt for multiple). |
+| **Focus mode** | Open one panel, card or Auto Cull section at a time (default on; hold Option/Alt for multiple). |
 | **Auto-hide panels** | Hide panels when pointer moves away (pin to keep open). |
 | **Scroll adjusts sliders** | Use mouse wheel on sliders (off by default). **Scroll amount** sets step size. |
 

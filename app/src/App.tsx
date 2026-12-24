@@ -96,8 +96,8 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
-import { blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
@@ -10798,7 +10798,7 @@ export default function App() {
     const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
     return {
       blocks, announce: cullAnnounce, compact: bySet, sort: cullSort, onSort: setCullSort,
-      onToggle: (key) => {
+      onToggle: (key, alt) => {
         if (bySet && key.startsWith("set:")) {
           const group = Number(key.slice(4));
           if (cullState().open === group) { openSet(null); return; }
@@ -10814,7 +10814,7 @@ export default function App() {
         const row = headers.find((r) => r.rejects?.key === key);
         if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
           : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
-        toggleFold(key);
+        toggleFold(key, alt);
       },
       onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
       onCompare: (g) => {
@@ -10829,9 +10829,11 @@ export default function App() {
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
   }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
+  const gridUnder = (bySet && blocks ? underGrid(blocks, barShown(cull) !== null) : undefined) as React.CSSProperties | undefined;
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
-  const canCull = grid && shown.some((i) => !isRemote(i));
+  // (every photo of the review, not the ones on screen: folding its sections leaves none)
+  const canCull = grid && (reviewList ?? shown).some((i) => !isRemote(i));
   // Auto Cull: the options in the Culling card over the selection, else the listed photos, then the
   // analysis as a background job and, when it is done, the review in the Culling card
   const [cullAsk, setCullAsk] = useState<CullAsk | null>(null);
@@ -12267,12 +12269,13 @@ export default function App() {
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
-          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`}>
+          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`} style={gridUnder}>
           {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
           {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
             indeterminate={!pasting.total} onStop={pasting.onStop} />}
           {/* in the grid the cull's own line, with Pause, Live and Review, stands for its job line */}
-          {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
+          {/* By set the review bar and the headings say what the finished run found */}
+          {grid && (cull.progress || !bySet || cull.notice?.kind !== "done") && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
           {backgroundJobs.filter((j) => !(grid && j.cancel === "cull")).map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">
@@ -12340,7 +12343,7 @@ export default function App() {
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
             <RemoveButton label={t("stats.closeGrid")} onClick={clearStatsResult} />
           </section>}
-          <div data-cull-area={arranged ? "" : undefined}>
+          <div data-cull-area={arranged ? "" : undefined} style={gridUnder}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}
                         onChange={(v) => setLayout((l) => ({ ...l, stripHeight: v }))} />

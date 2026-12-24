@@ -25,7 +25,7 @@ export const GRID_GAP = 6;
 // what Filmstrip is given to draw By set instead of its own layout
 export type Arranged = {
   blocks: Row[];                                  // arrange(): bands and whole runs of photos
-  onToggle: (key: string) => void;                // fold or open a set, a rejects row or the blurry singles
+  onToggle: (key: string, alt?: boolean) => void;   // fold or open a section, a set, a rejects row or the blurry singles
   onFoldAll: (fold: boolean) => void;             // the Sets heading's button
   onCompare: (group: number) => void;
   onCompareOf: (id: number) => void;              // C on a photo: Compare its set, if it has one
@@ -176,7 +176,7 @@ export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
                   onKeyDown={(e) => {
                     if (["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(e.key, n); return; }
                     foldKey(e, r, on);
-                  }} onClick={() => on.onToggle(r.key)}>
+                  }} onClick={(e) => on.onToggle(r.key, e.altKey)}>
             <ChevronRight className={`cg-chevron${open ? " open" : ""}`} size={18} aria-hidden="true" />{inside}
             {detail === "full" && !!r.peek?.length && <span className="cg-peek" aria-hidden="true">
               {r.peek.map((id) => <span key={id}>{renderCardThumb?.(id)}</span>)}</span>}

@@ -38,7 +38,7 @@ import { loadScreenScale, screenScale, storeScreenScale, loadSettledScale, store
 import { checkForUpdate, lastChecked, loadAutoCheck, storeAutoCheck, useUpdate, type UpdateState } from "./updates";
 
 import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod, loadNewPhotosJpegCrop, storeNewPhotosJpegCrop } from "./profileDefault";
-import { settings } from "./settings";
+import { FOCUS_MODE_KEY, settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
@@ -148,7 +148,6 @@ export function storeLoupe(on: boolean) {
   try { settings.set(LOUPE_KEY, on ? "1" : "0"); } catch { /* not kept */ }
 }
 const CANVAS_KEY = "immage.canvas";
-const FOCUS_MODE_KEY = "immage.focusMode";
 export function loadCanvas(): Canvas {
   try {
     const v = settings.get(CANVAS_KEY);

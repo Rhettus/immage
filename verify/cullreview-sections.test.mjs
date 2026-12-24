@@ -123,3 +123,86 @@ test('the arrow keys never leave a card under a docked header', { skip }, async 
   }
   await page.close();
 });
+
+test('sections follow Focus mode: opening one folds the others and shows its photos; Alt keeps them open', { skip }, async () => {
+  const page = await load();
+  await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
+  const open = () => page.evaluate(() => [...document.querySelectorAll('.cg-section-main[aria-expanded="true"]')].map((b) => b.dataset.band));
+  await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
+  for (const id of ['done', 'singles', 'todo']) {
+    await page.locator(`[data-band="sec:${id}"]`).click(); await settle(page);
+    assert.deepEqual(await open(), [`sec:${id}`]);
+    const s = await look(page);
+    inView(s);
+    assert.ok(s.heads.find((h) => h.id === id).top < 140, `${id} is at the top: ${JSON.stringify(s.heads)}`);
+    await shot(page, `focus-${id}`);
+  }
+  // Alt: To review stays open, and the opened section, docked at the bottom until then, comes to the top
+  await page.locator('[data-band="sec:singles"]').click({ modifiers: ['Alt'] }); await settle(page);
+  assert.deepEqual(await open(), ['sec:todo', 'sec:singles']);
+  const s = await look(page), head = s.heads.find((h) => h.id === 'singles');
+  inView(s);
+  assert.ok(head.top < 140 || s.top >= s.max - 1, JSON.stringify({ head, top: s.top, max: s.max }));
+  // folding a section from deep inside it goes back to its header
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  assert.ok((await look(page)).top <= 12);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('with every section folded the headers stay, and open again', { skip }, async () => {
+  const page = await load();
+  await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  let s = await look(page);
+  assert.deepEqual(s.heads.map((h) => h.id), ['todo', 'done', 'singles']);
+  assert.equal(await page.locator('.cg-card').count(), 0);
+  assert.equal(await page.locator('.grid-empty').count(), 0);
+  inView(s);
+  await shot(page, 'all-folded');
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  assert.ok(await page.locator('.cg-card').count() > 0);
+  s = await look(page);
+  inView(s);
+  // the grid still follows the scroll after the photos came back
+  await page.evaluate(() => { const f = document.querySelector('.filmstrip'); f.scrollTop = f.scrollHeight / 2; }); await settle(page);
+  assert.ok(await page.evaluate(() => { const f = document.querySelector('.filmstrip').getBoundingClientRect();
+    return [...document.querySelectorAll('.cg-card')].some((c) => { const r = c.getBoundingClientRect(); return r.bottom > f.top + 60 && r.top < f.bottom - 100; }); }));
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('folding away the open set\'s section closes it: Ctrl+Enter confirms nothing', { skip }, async () => {
+  const page = await load();
+  // an empty Reviewed section has nothing to open
+  await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
+  await page.locator('.cg-card-image').first().click(); await settle(page);
+  const at = () => page.evaluate(() => [window.__h.state().open, window.__h.state().plan.session.reviewedCount]);
+  const [open, reviewed] = await at();
+  assert.notEqual(open, null);
+  await page.locator('[data-band="sec:done"]').click(); await settle(page);
+  await page.keyboard.press('Control+Enter'); await settle(page);
+  assert.deepEqual(await at(), [null, reviewed]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('the selection bar and the toast cover neither the photos above the bar nor the docked headers', { skip }, async () => {
+  const page = await load('&open=3');
+  await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
+  await page.evaluate(() => { const ids = [...document.querySelectorAll('.filmstrip .thumb[data-imgid]')].slice(0, 3).map((e) => Number(e.dataset.imgid)); window.__h.select(ids); });
+  await settle(page);
+  const box = (sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+  const bar = await box('.cg-selbar'), toast = await box('.cg-toast'), grid = await box('.filmstrip.arranged');
+  assert.ok(bar.top >= grid.bottom, `the bar is under the grid: ${JSON.stringify({ bar, grid })}`);
+  for (const id of ['done', 'singles']) {
+    const h = await box(`.cg-section[data-section="${id}"]`);
+    assert.ok(h.bottom <= bar.top && (toast.bottom <= h.top || toast.top >= h.bottom), `${id}: ${JSON.stringify({ h, toast, bar })}`);
+  }
+  await shot(page, 'bar-and-toast');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

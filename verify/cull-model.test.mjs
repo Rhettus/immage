@@ -7,7 +7,7 @@ import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
-  arrangeCompact, compactRows, dockedRows, dockInsets, SECTIONS_FOLDED } from '../app/src/cullModel.ts';
+  arrangeCompact, compactRows, dockedRows, dockInsets, SECTIONS_FOLDED, toggleSection } from '../app/src/cullModel.ts';
 import { canOpenCull, daysAgo, orderUnfinished, ringOf, shownUnfinished, unfinishedRings, unfinishedState } from '../app/src/cullModel.ts';
 import { barStage, firstToReview, applyBreakdown, reviewProgress, reviewStops, stopAfterSet, blurStopOf, BLUR } from '../app/src/cullModel.ts';
 
@@ -1033,4 +1033,13 @@ test('unfinished culls: days ago go by the calendar, not by 24 hours', () => {
   assert.equal(daysAgo(at, new Date(2026, 2, 3, 23, 59).getTime()), 0);
   assert.equal(daysAgo(at, new Date(2026, 2, 4, 0, 10).getTime()), 1);
   assert.equal(daysAgo(at, new Date(2026, 2, 6, 1, 0).getTime()), 3);
+});
+
+test('toggleSection: Focus mode keeps one section open, Alt does the reverse, and sets keep their folds', () => {
+  const t = (folded, key, focus, alt = false) => [...toggleSection(new Set(folded), key, focus, alt)].sort();
+  assert.deepEqual(t(['sec:done', 'sec:singles', 'drawer-rej:1'], 'sec:done', true), ['drawer-rej:1', 'sec:singles', 'sec:todo']);
+  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:todo', true), ['sec:done', 'sec:singles', 'sec:todo'], 'the open one folds');
+  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', true, true), ['sec:singles']);
+  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', false), ['sec:singles']);
+  assert.deepEqual(t([], 'sec:done', false, true), ['sec:singles', 'sec:todo'], 'Alt without Focus mode opens it alone');
 });

@@ -151,3 +151,6 @@ export const settings = {
 };
 
 export default settings;
+
+// Focus mode (Preferences.tsx loadFocusMode), read here by code that cannot import the page's components
+export const FOCUS_MODE_KEY = "immage.focusMode";

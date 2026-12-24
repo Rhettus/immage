@@ -697,6 +697,17 @@ export type ReviewArg = {
 export const REVIEW_NONE: ReviewArg = { open: null, sets: new Map() };
 // the sections a review starts with folded: the user's work is in To review
 export const SECTIONS_FOLDED: readonly string[] = ["sec:done", "sec:singles"];
+export const SECTIONS: readonly string[] = ["sec:todo", ...SECTIONS_FOLDED];
+// a click on a section's header, by the panels' rule (App.tsx togglePanel): in Focus mode opening one folds the others and
+// Alt leaves them; without it Alt opens one alone
+export function toggleSection(collapsed: ReadonlySet<string>, key: string, focus: boolean, alt: boolean): Set<string> {
+  const isOpen = !collapsed.has(key);
+  if (!(focus ? !alt && !isOpen : alt)) return toggleCollapsed(collapsed, key);
+  const others = SECTIONS.filter((s) => s !== key), alone = isOpen && others.every((s) => collapsed.has(s));
+  const next = new Set([...collapsed, ...others]);
+  if (alone) next.add(key); else next.delete(key);
+  return next;
+}
 export const sectionOf = (reviewed: boolean) => (reviewed ? "sec:done" : "sec:todo");
 
 // a frame's place in time: when it was taken, else when the file was written; ties by path then version
@@ -910,11 +921,27 @@ const PEEKS = 4;
 export const dockedRows = (rows: readonly Row[]): number[] =>
   rows.some((r) => r.kind === "header" && (r.id === "todo" || r.id === "done"))
     ? rows.flatMap((r, n) => (r.kind === "header" && (r.id === "todo" || r.id === "done" || r.id === "singles") ? [n] : [])) : [];
+// what the bar and the messages under the grid must leave free, as the CSS variables they are placed by: the bar has a strip of
+// its own below the grid, and the messages lie above it and above the headings docked at the bottom
+export const underGrid = (rows: readonly Row[], bar: boolean) => ({
+  "--cg-bar-space": bar ? "72px" : "0px", "--cg-docks": `${Math.max(0, dockedRows(rows).length - 1) * BAND_HEIGHT.header}px` });
 // how much of the grid's top and bottom those headers cover for a row: one at the top (the row's own section's, or an earlier
 // one), and every later section's at the bottom
 export function dockInsets(rows: readonly Row[], row: number): { top: number; bottom: number } {
   const docks = dockedRows(rows);
   return { top: docks.some((n) => n < row) ? BAND_HEIGHT.header : 0, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
+}
+
+// the scroll after the user folded or opened the section whose header is row `n`, both in content pixels: a header docked at an
+// edge, away from its own place, is put at the top of the grid, so an opened section shows its photos and a folded one does not
+// leave the grid inside a later section. Folded headers right above it stay in view with it. null: the header is already in the upper half of the grid, or folded below it
+export function sectionScroll(g: Pick<GroupedGeometry, "rows" | "rowTops">, n: number, scrollTop: number, view: number): number | null {
+  const r = g.rows[n], docks = dockedRows(g.rows);
+  let lead = n;
+  while (lead > 0 && docks.includes(lead - 1)) lead--;
+  const top = g.rowTops[lead];
+  if (top < scrollTop) return top;
+  return r.kind === "header" && !r.collapsed && top > scrollTop + view / 2 ? top : null;
 }
 
 export function compactRows(blocks: readonly Row[], cols: number): Row[] {

@@ -6,9 +6,9 @@
 // thumbnail re-renders only when its own decision changes.
 import { useSyncExternalStore } from "react";
 import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet, CullUnfinished } from "./bindings";
-import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, SECTIONS_FOLDED, setNumbers, toggleCollapsed, withEdit,
+import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, sectionOf, SECTIONS, SECTIONS_FOLDED, setNumbers, toggleCollapsed, toggleSection, withEdit,
   type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish } from "./cullModel";
-import { settings } from "./settings";
+import { FOCUS_MODE_KEY, settings } from "./settings";
 
 export type CullState = {
   plan: CullPlan | null;
@@ -85,6 +85,9 @@ let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "f
   sets: new Map(), numbers: new Map(), open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, eyesChecked: false, unfinished: [] };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
+// the bar under the By set grid (CullTray.tsx): the photos picked up, else several selected
+export const barShown = (s: CullState): "tray" | "selection" | null =>
+  s.tray.length ? "tray" : s.sel.size >= 2 && !s.picked.size ? "selection" : null;
 export function setCull(patch: Partial<CullState>) {
   state = { ...state, ...patch };
   listeners.forEach((l) => l());
@@ -108,7 +111,15 @@ export function setView(view: CullView) {
   try { settings.set(CULL_VIEW_KEY, view); } catch { /* not kept */ }
   setCull({ view });
 }
-export const toggleFold = (key: string) => setCull({ collapsed: toggleCollapsed(state.collapsed, key) });
+const focusMode = () => { try { return settings.get(FOCUS_MODE_KEY) !== "0"; } catch { return true; } };
+// `alt`: the header was clicked with Alt, which counts for the three sections only
+export const toggleFold = (key: string, alt = false) => {
+  if (!SECTIONS.includes(key)) { setCull({ collapsed: toggleCollapsed(state.collapsed, key) }); return; }
+  const collapsed = toggleSection(state.collapsed, key, focusMode(), alt);
+  // a set folded away with its section is no longer the open one: Confirm and a drop would act on it unseen
+  const hidden = state.open !== null && collapsed.has(sectionOf(state.sets.get(state.open)?.reviewed ?? false));
+  setCull({ collapsed, ...(hidden ? { open: null } : {}) });
+};
 export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
 
 // the same session with a decision or two changed (an override, an apply)
