@@ -58,19 +58,18 @@ function maskSummary(request, area = null) {
 }
 
 function objectSelectionState() {
-  const overlay = document.querySelector('[data-generative-object-count]');
+  const overlay = document.querySelector('[data-removal-shapes]');
   const button = [...document.querySelectorAll('.heal-generative button')]
-    .find(button => /^Remove selected objects?/.test(button.textContent.trim()));
+    .find(button => button.textContent.trim() === 'Remove');
   return {
-    count: overlay ? Number(overlay.getAttribute('data-generative-object-count')) : 0,
+    count: overlay ? Number(overlay.getAttribute('data-removal-shapes')) : 0,
     label: button?.textContent.trim() ?? '',
     disabled: button?.disabled ?? true,
-    icon: button?.querySelector('.icon-label-icon')?.getAttribute('data-icon') ?? null,
   };
 }
 
 function objectOverlayPixels() {
-  const overlay = document.querySelector('[data-generative-object-count]');
+  const overlay = document.querySelector('[data-removal-shapes]');
   if (!overlay) return null;
   const bounds = overlay.getBoundingClientRect();
   const canvases = [...overlay.querySelectorAll('canvas.mask-tint')].map(canvas => {
@@ -218,13 +217,12 @@ export async function generativeRemoveRaw(t) {
     await t.driver.point(box.bounds.x + box.bounds.width * target.at[0],
       box.bounds.y + box.bounds.height * target.at[1]);
     const count = index + 1;
-    const label = count === 1 ? 'Remove selected object (1)' : `Remove selected objects (${count})`;
     await until(async () => {
       const prompts = outgoingRequests((await t.engineLog()).slice(logOffset))
         .filter(request => request.cmd === 'ai_object');
       const selection = await t.driver.observe(objectSelectionState);
-      return prompts.length === count && selection.count === count && selection.label === label
-        && !selection.disabled && selection.icon === 'object' ? selection : false;
+      return prompts.length === count && selection.count === count && selection.label === 'Remove'
+        && !selection.disabled ? selection : false;
     }, `${count} detected RAW ${count === 1 ? 'object is' : 'objects are'} pending`, TIMEOUT);
     const overlay = await t.driver.observe(objectOverlayPixels);
     t.measure({ name: `raw-pending-overlay-${count}`, overlay });
@@ -237,9 +235,9 @@ export async function generativeRemoveRaw(t) {
       `RAW detection ${count} does not start LaMa before Remove`);
   }
   await t.evidence('raw-multi-object-selection', SECTION);
-  await t.evidence('raw-multi-object-overlay', '[data-generative-object-count]');
+  await t.evidence('raw-multi-object-overlay', '[data-removal-shapes]');
 
-  await textButton(t, SECTION, 'Remove selected objects (2)');
+  await textButton(t, SECTION, 'Remove');
   const request = await until(async () => {
     const found = outgoingRequests((await t.engineLog()).slice(logOffset)).find(request => request.cmd === 'lama_remove');
     return found ?? false;

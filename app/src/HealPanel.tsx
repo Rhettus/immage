@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
+import { keys } from "./keys";
 import type { EnhanceRemoval } from "./bindings";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
@@ -21,6 +22,9 @@ import { SegmentedControl } from "./SegmentedControl";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
 
+// how Generative remove's selection is made
+export type RemoveTool = "brush" | "object";
+
 // a stored color as darktable's swatch shows it: the values as they are
 const swatch = (c: [number, number, number] | null | undefined) =>
   c ? `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(",")})` : "transparent";
@@ -28,9 +32,9 @@ const swatch = (c: [number, number, number] | null | undefined) =>
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
-                            onGenerativeRemove, onGenerativeObjects, generativeBusy, generativePreview, modelInstalled,
-                            aiObjectArmed, aiObjectCount, aiBusy,
-                            onAiObjectToggle, onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying, appliedRemovals, undoDisabled, onUndoRemoval }: {
+                            onGenerativeRemove, generativeBusy, generativePreview, modelInstalled, aiBusy,
+                            removeTool, onRemoveTool, removeErase, onRemoveErase, hasRemoval, onClearRemoval, coveringSpots, onDeleteCovering,
+                            onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying, appliedRemovals, undoDisabled, onUndoRemoval }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -40,15 +44,19 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onActiveLayer: (layer: number) => void;
   onAddLayer: () => void;
   onRemoveLayer: (layer: number) => void;
-  onGenerativeRemove: () => void;
-  onGenerativeObjects: () => void;
+  onGenerativeRemove: () => void;           // previews the fill of the whole removal selection
   generativeBusy: boolean;
   generativePreview: boolean;
   modelInstalled: boolean | null;
-  aiObjectArmed: boolean;
-  aiObjectCount: number;
+  removeTool: RemoveTool | null;            // what adds to the removal selection; null is the Heal brush
+  onRemoveTool: (tool: RemoveTool | null) => void;
+  removeErase: boolean;
+  onRemoveErase: (erase: boolean) => void;
+  hasRemoval: boolean;
+  onClearRemoval: () => void;
+  coveringSpots: number;                    // spots that would show over the fill
+  onDeleteCovering: () => void;
   aiBusy: boolean;
-  onAiObjectToggle: () => void;
   onDismissGenerative: () => void;
   onOpenModelPreferences: () => void;
   onApply: () => void;                      // bakes the shown preview into a new derivative
@@ -104,6 +112,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   // of copying. Fill and Blur are different tools, so the mode is the
   // brush's alone: a selected spot of another mode is let go, not changed
   const setMode = (m: Spot["mode"]) => {
+    onRemoveTool(null);
     if (hasSource({ mode: m }) && (!sel || hasSource(sel))) {
       set({ mode: m }, (spot) => spot.mode !== m && hasSource(spot));
       return;
@@ -254,7 +263,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           </>
         )}
         <div className="note-plain">
-          {sel ? hasSource(sel) ? t("fields.heal.selected.hint") : t("fields.heal.selected.fillHint")
+          {removeTool ? t(`fields.heal.generative.${removeTool}Hint`)
+            : sel ? hasSource(sel) ? t("fields.heal.selected.hint") : t("fields.heal.selected.fillHint")
             : mode === "fill" ? t("fields.heal.empty.fillHint") : mode === "blur" ? t("fields.heal.empty.blurHint")
             : t("fields.heal.empty.hint")}
         </div>
@@ -275,25 +285,47 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
           )}
         </div>
         <div className="heal-actions">
-          <button type="button" className={`btn small icon-label${aiObjectArmed ? " on" : ""}`}
-                  title={aiObjectArmed ? t("fields.heal.generative.cancelHint") : t("fields.heal.generative.objectHint")}
-                  disabled={disabled || generativeBusy || aiBusy} onClick={onAiObjectToggle}>
-            <span className="icon-label-icon" data-icon="object" aria-hidden="true">{TOOL_ICONS.object}</span>
-            <span className="icon-label-text">{aiObjectArmed ? t("fields.heal.generative.cancel") : t("fields.heal.generative.object")}</span>
+          {(["brush", "object"] as const).map((tool) => (
+            <button key={tool} type="button" className={`btn small icon-label${removeTool === tool ? " on" : ""}`}
+                    title={t(`fields.heal.generative.${tool}Hint`)} aria-pressed={removeTool === tool}
+                    disabled={disabled || generativeBusy || aiBusy}
+                    onClick={() => onRemoveTool(removeTool === tool ? null : tool)}>
+              <span className="icon-label-icon" data-icon={tool} aria-hidden="true">{TOOL_ICONS[tool]}</span>
+              <span className="icon-label-text">{t(`fields.heal.generative.${tool}`)}</span>
+            </button>
+          ))}
+        </div>
+        {removeTool === "brush" && (
+          <SegmentedControl
+            className="heal-mode heal-remove-mode"
+            label={t("fields.heal.generative.brush")}
+            disabled={disabled || generativeBusy}
+            value={removeErase ? "erase" : "add"}
+            onChange={(v) => onRemoveErase(v === "erase")}
+            options={[
+              { value: "add", label: t("fields.masks.add"), title: t("fields.heal.generative.addHint") },
+              { value: "erase", label: t("fields.heal.generative.erase"), title: keys(t("fields.heal.generative.eraseHint")) },
+            ]}
+          />
+        )}
+        {coveringSpots > 0 && (
+          <div className="heal-covering">
+            <p className="note-plain" role="status">{t("fields.heal.generative.covering", { n: coveringSpots, count: formatNumber(coveringSpots) })}</p>
+            <button type="button" className="btn small" disabled={disabled || generativeBusy} onClick={onDeleteCovering}>
+              {t("fields.heal.generative.deleteCovering", { n: coveringSpots })}
+            </button>
+          </div>
+        )}
+        <div className="heal-actions">
+          <button type="button" className="btn small" title={t("fields.heal.generative.removeHint")}
+                  disabled={disabled || generativeBusy || aiBusy || !hasRemoval} onClick={onGenerativeRemove}>
+            {t("fields.heal.generative.remove")}
           </button>
-          <button type="button" className="btn small icon-label"
-                  title={t(aiObjectArmed ? "fields.heal.generative.objectsHint" : "fields.heal.generative.brushHint")}
-                  disabled={disabled || generativeBusy || aiBusy || (aiObjectArmed ? !aiObjectCount : !selection.length)}
-                  onClick={aiObjectArmed ? onGenerativeObjects : onGenerativeRemove}>
-            <span className="icon-label-icon" data-icon={aiObjectArmed ? "object" : "brush"} aria-hidden="true">
-              {aiObjectArmed ? TOOL_ICONS.object : TOOL_ICONS.brush}
-            </span>
-            <span className="icon-label-text">{aiObjectArmed
-              ? aiObjectCount > 0
-                ? t("fields.heal.generative.objects", { n: aiObjectCount, count: formatNumber(aiObjectCount) })
-                : t("fields.heal.generative.objects")
-              : t("fields.heal.generative.brush")}</span>
-          </button>
+          {hasRemoval && (
+            <button type="button" className="btn small" disabled={disabled || generativeBusy} onClick={onClearRemoval}>
+              {t("fields.heal.generative.clear")}
+            </button>
+          )}
           {generativePreview && (
             <button type="button" className="btn small icon-label" title={t("fields.heal.generative.applyHint")}
                     disabled={disabled || generativeBusy || !canApply} onClick={onApply}>

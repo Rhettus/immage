@@ -2253,6 +2253,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
 .heal-removal-mask { display: block; max-inline-size: 100%; max-block-size: 72px; }
 .heal-generative .heal-actions { flex-wrap: wrap; }
+.segmented.heal-remove-mode { margin-block: 8px 0; }
 .heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .heal-generative-head .btn { flex: none; font-weight: 400; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }

@@ -594,39 +594,54 @@ test('spotsToMask keeps circle and brush shapes and their feather', () => {
   assert.equal(S.spotsToMask([{ ...brush, points: [] }]).shapes.length, 0);
 });
 
-const aiObject = (x0, y0, x1, y1) => ({
-  name: '', invert: false, values: {}, shapes: [{
-    type: 'object', feather: 0, mode: 'add', paths: [{ hole: false, points: [
-      [x0, y0, x0, y0, x0, y0], [x1, y0, x1, y0, x1, y0],
-      [x1, y1, x1, y1, x1, y1], [x0, y1, x0, y1, x0, y1],
-    ] }],
-  }],
+const removeObject = (x0, y0, x1, y1) => ({
+  type: 'object', feather: 0, mode: 'add', paths: [{ hole: false, points: [
+    [x0, y0, x0, y0, x0, y0], [x1, y0, x1, y0, x1, y0],
+    [x1, y1, x1, y1, x1, y1], [x0, y1, x0, y1, x0, y1],
+  ] }],
+});
+const removeStroke = (x0, x1, y, mode = 'add', size = .2) =>
+  ({ type: 'brush', points: [[x0, y], [x1, y]], size, hardness: 1, density: 1, mode });
+const grayOf = (raster) => Buffer.from(raster.gray, 'base64');
+
+test('removalRaster joins strokes and objects, and expands only the objects', () => {
+  const object = removeObject(.1, .1, .3, .3), stroke = removeStroke(.6, .8, .7);
+  const joined = S.removalRaster([object, stroke], 100, 100, 100);
+  assert.deepEqual([joined.width, joined.height], [100, 100]);
+  const one = (shape) => MA.maskGrayBase64({ name: '', shapes: [shape], invert: false, values: {} }, 100, 100, 100);
+  const objectBytes = grayOf(MA.dilateGrayMask(one(object), S.lamaObjectExpansion(100))), strokeBytes = grayOf(one(stroke));
+  const bytes = grayOf(joined);
+  for (let k = 0; k < bytes.length; k++) assert.equal(bytes[k], Math.max(objectBytes[k], strokeBytes[k]), `byte ${k}`);
+  assert.deepEqual(grayOf(S.removalRaster([stroke], 100, 100, 100)), strokeBytes, 'a stroke covers what was painted');
+  assert(bytes[20 * 100 + 20] === 255 && bytes[70 * 100 + 70] === 255 && bytes[50 * 100 + 50] === 0);
 });
 
-test('aiObjectsToMask keeps every detected outline in selection order', () => {
-  const first = aiObject(.1, .1, .3, .3), second = aiObject(.7, .6, .9, .9);
-  const combined = S.aiObjectsToMask([first, second]);
-  assert.equal(combined.shapes.length, 2);
-  assert.strictEqual(combined.shapes[0], first.shapes[0]);
-  assert.strictEqual(combined.shapes[1], second.shapes[0]);
-  assert.equal(combined.invert, false);
-  assert.deepEqual(S.aiObjectsToMask([]), { name: '', shapes: [], invert: false, values: {} });
+test('removalRaster erases in the order painted', () => {
+  const add = removeStroke(.2, .8, .5), erase = removeStroke(.5, .8, .5, 'subtract', .3);
+  const erased = grayOf(S.removalRaster([add, erase], 100, 100, 100));
+  assert.equal(erased[50 * 100 + 20], 255, 'outside the erasing stroke stays');
+  assert.equal(erased[50 * 100 + 70], 0, 'under the erasing stroke goes');
+  const again = grayOf(S.removalRaster([add, erase, removeStroke(.7, .7, .5)], 100, 100, 100));
+  assert.equal(again[50 * 100 + 70], 255, 'painting again after erasing adds it back');
+  const twice = S.removalRaster([add, erase, removeStroke(.1, .4, .5, 'subtract', .3)], 100, 100, 100);
+  assert.equal(twice, null, 'erasing it all leaves nothing to remove');
 });
 
-test('combined AI object rasters keep disjoint regions and dilation distributes over their union', () => {
-  const first = aiObject(.1, .1, .3, .3), second = aiObject(.7, .6, .9, .9);
-  const firstRaster = MA.maskGrayBase64(first, 20, 20, 20);
-  const secondRaster = MA.maskGrayBase64(second, 20, 20, 20);
-  const combined = MA.maskGrayBase64(S.aiObjectsToMask([first, second]), 20, 20, 20);
-  const bytes = Buffer.from(combined.gray, 'base64');
-  assert(bytes[4 * 20 + 4] > 0 && bytes[16 * 20 + 16] > 0, 'both disjoint objects are present');
-  assert.equal(bytes[10 * 20 + 10], 0, 'the space between objects stays unmasked');
+test('an erasing stroke alone removes nothing, in the raster and the overlay', () => {
+  const erase = removeStroke(.4, .6, .5, 'subtract');
+  assert.equal(S.removalRaster([], 100, 100, 100), null);
+  assert.equal(S.removalRaster([erase], 100, 100, 100), null);
+  for (const shapes of [[], [erase]])
+    assert.equal(MA.maskAt(S.removalMask(shapes), .1, .1, 100, 100, null), 0, 'the overlay does not tint the whole photo');
+});
 
-  const expanded = Buffer.from(MA.dilateGrayMask(combined, 1).gray, 'base64');
-  const firstExpanded = Buffer.from(MA.dilateGrayMask(firstRaster, 1).gray, 'base64');
-  const secondExpanded = Buffer.from(MA.dilateGrayMask(secondRaster, 1).gray, 'base64');
-  for (let k = 0; k < expanded.length; k++)
-    assert.equal(expanded[k], Math.max(firstExpanded[k], secondExpanded[k]), `dilation at byte ${k}`);
+test('spotsOverRemoval finds the spots that would hide the fill', () => {
+  const spot = (x, y) => ({ type: 'circle', x, y, r: .05, sx: .1, sy: .1, mode: 'heal', feather: .5, opacity: 1 });
+  const spots = [spot(.5, .5), spot(.9, .1), { type: 'brush', points: [[.2, .55], [.3, .55]], size: .1, mode: 'clone', feather: 0, opacity: 1 }];
+  const stroke = removeStroke(.3, .6, .5);
+  assert.deepEqual(S.spotsOverRemoval(spots, [stroke], 300, 200), [0, 2]);
+  assert.deepEqual(S.spotsOverRemoval(spots, [], 300, 200), []);
+  assert.deepEqual(S.spotsOverRemoval([], [stroke], 300, 200), []);
 });
 
 test('maskGrayBase64 rasterizes coverage and encodes every byte', () => {

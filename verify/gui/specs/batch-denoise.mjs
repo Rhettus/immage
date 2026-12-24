@@ -661,11 +661,12 @@ export async function sharedEnhanceRaw(t) {
   await until(async () => Math.abs(+(await t.driver.observe(inspect,
     '[data-control-id="spot_size"] input[type="range"]'))?.value - 12) < .11,
   'Heal brush size is set to 12 percent');
-  const canvas = await reveal(t, 'svg.spot-svg');
+  await textButton(t, '.heal-generative', 'Brush');
+  const canvas = await reveal(t, '[data-removal-shapes] svg.mask-svg');
   const spotStart = { x: canvas.bounds.x + canvas.bounds.width * .45, y: canvas.bounds.y + canvas.bounds.height * .52 };
   const spotEnd = { x: canvas.bounds.x + canvas.bounds.width * .51, y: spotStart.y };
   const spotHit = await t.driver.observe((start, end) => {
-    const svg = document.querySelector('svg.spot-svg');
+    const svg = document.querySelector('[data-removal-shapes] svg.mask-svg');
     const hit = p => {
       const node = document.elementFromPoint(p.x, p.y);
       return !!node && (node === svg || svg.contains(node));
@@ -673,12 +674,12 @@ export async function sharedEnhanceRaw(t) {
     return !!svg && hit(start) && hit(end);
   }, spotStart, spotEnd);
   t.measure({ name: 'shared-enhance-brush-hit', spotStart, spotEnd, spotHit });
-  assert(spotHit, `the short Heal brush stroke hits the photo overlay: ${JSON.stringify({ spotStart, spotEnd })}`);
+  assert(spotHit, `the short removal brush stroke hits the photo overlay: ${JSON.stringify({ spotStart, spotEnd })}`);
   // Record what WebKit actually delivers and whether React replaces the SVG
   // during the gesture. This observes the real WebDriver input; it does not
   // synthesize or modify app events.
   const healWatch = await t.driver.observe(() => {
-    const svg = document.querySelector('svg.spot-svg');
+    const svg = document.querySelector('[data-removal-shapes] svg.mask-svg');
     const ids = new WeakMap();
     let nextId = 1;
     const id = node => {
@@ -690,7 +691,7 @@ export async function sharedEnhanceRaw(t) {
     const add = (type, detail = {}) => {
       if (log.length < 120) log.push({ at: Math.round(performance.now()), type, ...detail });
     };
-    const overlay = () => document.querySelector('svg.spot-svg');
+    const overlay = () => document.querySelector('[data-removal-shapes] svg.mask-svg');
     const initialId = id(svg);
     add('watch-start', { initialId, connected: !!svg?.isConnected });
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel',
@@ -718,21 +719,23 @@ export async function sharedEnhanceRaw(t) {
   const pointerTrace = await t.driver.observe(() => window.__sharedHealPointer ?? []);
   t.measure({ name: 'shared-enhance-brush-pointer-events', initialOverlay: healWatch, pointer: pointerTrace });
   try {
-    await until(() => t.driver.observe(() => document.querySelectorAll('.heal-selection-list input[type="checkbox"]').length === 1),
-      'one Heal spot on the enhanced DNG');
+    await until(() => t.driver.observe(() => document.querySelector('[data-removal-shapes]')?.getAttribute('data-removal-shapes') === '1'),
+      'one removal stroke on the enhanced DNG');
+    assert.equal(await t.driver.observe(() => document.querySelectorAll('.heal-selection-list input[type="checkbox"]').length), 0,
+      'the removal stroke makes no Heal spot');
   } catch (error) {
     const pointer = await t.driver.observe(() => window.__sharedHealPointer ?? []);
     t.measure({ name: 'shared-enhance-brush-pointer-events', pointer });
     t.measure({ name: 'shared-enhance-brush-overlay-after', overlay: await t.driver.observe(() => {
-      const svg = document.querySelector('svg.spot-svg');
+      const svg = document.querySelector('[data-removal-shapes] svg.mask-svg');
       return svg && { connected: svg.isConnected, classes: svg.getAttribute('class'),
         rect: (() => { const r = svg.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
-        spots: document.querySelectorAll('.heal-selection-list input[type="checkbox"]').length };
+        shapes: document.querySelector('[data-removal-shapes]')?.getAttribute('data-removal-shapes') };
     }) });
     throw error;
   }
   const previewLog = (await t.engineLog()).length;
-  await textButton(t, '.heal-generative', 'Remove selected spots');
+  await textButton(t, '.heal-generative', 'Remove');
   const previewRequest = await until(async () => requestAfter(await t.engineLog(), previewLog,
     request => request.cmd === 'lama_remove'), 'the real brush LaMa preview on the enhanced DNG', 300000);
   await until(() => t.driver.observe(selector => {

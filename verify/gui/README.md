@@ -134,30 +134,30 @@ stages pristine `generative-remove-stale.jpg` for its photo-switch check.
 The initial panel must contain no instruction paragraph. The shared Masks
 object-selection and brush icons must appear beside their visible labels, with
 decorative SVG accessibility state and the label positioned next to the icon.
-Real pointer hovers over **AI object** and **Remove selected spots** must expose distinct nonempty
-button titles: each explains its own workflow and explicitly says that the
-preview is not saved or that the photo and saved edits are unchanged.
+Real pointer hovers over **AI object**, **Brush** and **Remove** must expose button
+titles: the two tools explain their own workflow, and **Remove** says that the
+preview is not saved.
 
-The case uses real pointer input to paint/select a normal Heal spot and choose
-**Remove selected spots**. It requires the actual `.lama-remove-preview` canvas
+The case paints a normal Heal spot, which must not select anything to remove. A
+**Brush** stroke over that spot must report the covering spot, and Undo must take
+the stroke back without changing the spot or History. It then paints a clear
+stroke, erases part of it and chooses **Remove**. It requires the actual `.lama-remove-preview` canvas
 to be opaque, nonblank and meaningfully different from the ordinary sharp
 canvas, then checks **Hide preview**. Across preview, hide and invalidation it
 requires the ordinary final render, spot/list geometry, History, engine edit
 requests and saved XMP to remain unchanged. A second LaMa request is
 interrupted by switching to the staged photo; its release is observed and the
 stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
-the bundled photo's foreground stone, requires a counted pending outline and no
-LaMa request, then chooses **Remove selected object** and verifies real
-SAM+LaMa preview pixels. **Hide preview** must retain the pending outline and
-enable **Remove selected object** to recreate the preview without another
-detection. It then changes spot selection to invalidate that preview and clear
-the pending outline without creating a mask or retouch edit, before disarming
-**AI object**. Full-window and preview-canvas
+the bundled photo's foreground stone, requires one selected shape and no LaMa
+request, then chooses **Remove** and verifies real SAM+LaMa preview pixels.
+**Hide preview** must keep the selection so that **Remove** recreates the preview
+without another detection. **Clear selection** then drops the preview and the
+selection without creating a mask or retouch edit. Full-window and preview-canvas
 screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
 
 The calibrated RAW case clicks two isolated birds through the real object
 picker. Each detection must increase the pending count without sending
-`lama_remove`. **Remove selected objects (2)** then sends exactly one combined
+`lama_remove`. **Remove** then sends exactly one combined
 request; region-specific mask and pixel checks cover both birds. One **Apply
 removal** must reuse that exact raster, report success and create exactly one
 `PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.

@@ -48,35 +48,42 @@ linked to the spot.
 
 ## Generative removal
 
-Fill AI-selected objects or brushed areas using the optional
-**Generative removal (LaMa)** model. When missing, click **Set up in Preferences**
-beside **Generative remove** to open **Preferences › General › AI models**.
-Accept the non-commercial research/educational license before downloading;
-Immage never downloads it automatically.
+Remove something from a photo and let AI fill the space it leaves. Generative
+removal uses the optional **Generative removal (LaMa)** model. When the model is
+missing, click **Set up in Preferences** beside **Generative remove** to open
+**Preferences › General › AI models**. Accept the non-commercial
+research/educational license before downloading. Immage never downloads the model
+automatically.
 
-- **AI object:** combines clicked/boxed object outlines, slightly expanded to
-  cover edges, and matches surrounding color.
-- **Remove selected spots:** keeps the painted brush shapes and feather.
+### Remove something with AI
 
-### Remove one or more objects with AI
+1. Open the enhanced DNG if the photo already has one. Open **Heal**.
+2. Under **Generative remove**, choose how to select what to remove:
+   - **Brush:** paint over it. Set the brush with **Size** and **Feather**.
+     Choose **Erase**, or hold Alt (⌥ on a Mac), to take part of the area away.
+   - **AI object:** click an object or drag a box around it.
 
-1. Open the enhanced DNG if the photo already has one. Open **Heal** and
-   choose **AI object**.
-2. Click each object or drag a box around it. Immage adds each outline to the
-   selection count.
-3. Choose **Remove selected object(s)** to preview the fill.
-4. Click **Apply removal** to save the full-resolution result, **Hide preview**
-   to keep adding objects, or **Cancel AI object** to
-   clear the selection.
+   The selected area is tinted. Use both tools to select more than one thing.
+3. Click **Remove** to preview the photo without the selected area.
+4. Click **Apply removal** to save the full-resolution result. Click **Hide
+   preview** to keep changing the selection.
 
-### Remove a brushed area
+Undo takes back the last stroke or object while a removal tool is in use.
+**Clear selection** starts again. Click the tool again, or press Esc, to return
+to the normal Heal brush.
 
-1. Paint spots with the Heal brush and select them under **Select spots**.
-2. Click **Remove selected spots** to preview.
-3. Click **Apply removal** to save, or **Hide preview** to cancel.
+The removal brush does not make a Heal spot. Previews run up to 2048 px on the
+long edge and never modify your saved edit, sidecar, or original. Changing the
+photo's edit clears the preview.
 
-Previews run up to 2048 px on the long edge and never modify your saved edit,
-sidecar, or original. Changing the selection or edit clears the preview.
+### If a spot covers the area
+
+Heal, Clone, Fill and Blur spots are drawn over a removal, so a spot in the same
+place hides it. Immage tells you when a spot covers part of the selected area.
+Click **Delete the spot** or **Delete these spots** below that message, then
+click **Remove**.
+
+### Color limits
 
 The model works in a limited color range. Saturated out-of-gamut colors and
 very bright specular highlights can be clamped, shifting hue or brightness in

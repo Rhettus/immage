@@ -31,6 +31,9 @@ Improvements
   range sliders. Focal length can use 35 mm equivalents. The filters also take
   less space. With an updated Immage Accelerator, Smart search on the NAS uses
   these ranges too.
+- **Generative removal:** Paint over what you want to remove with its own brush,
+  or select objects with AI, then choose **Remove**. Both add to one selection,
+  and you can erase parts of it. You no longer need to make Heal spots first.
 - **Shared DNG:** AI Denoise and generative removal now update one DNG per
   Bayer RAW. Open the DNG to change the denoise amount or undo a removal
   while keeping your edits. The DNG appears on top of the RAW's stack.
@@ -62,6 +65,11 @@ Improvements
 
 Bug fixes
 
+- **Generative removal:** Fixed brushed removals showing an ordinary heal instead
+  of the AI fill. A message now tells you when an existing spot would hide a
+  removal, and lets you delete it.
+- **Heal:** Fixed the spot names under **Select spots**, which showed curly
+  braces around the tool and number.
 - **Copy and paste:** AgX settings changed in Advanced mode are now pasted in
   full, and pasting a profile replaces them on the other photo. Before, the
   photo could get **AgX Default** or keep its old look. **Advanced modules**
