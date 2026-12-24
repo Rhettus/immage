@@ -738,7 +738,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-resume')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -750,6 +750,12 @@ with sqlite3.connect(sys.argv[1]) as db:
         for (const name of names.slice(1)) await copyFile(first, join(fixtures, name + '.jpg'));
       }
       ffmpeg(['-i', copiedFixture, '-vf', 'vflip,negate', '-frames:v', '1', '-q:v', '3', join(fixtures, SET_SINGLE + '.jpg')]);
+      // auto-cull-section-drag: more photos like none of the others, so No look-alikes scrolls
+      if (selectedCases.includes('auto-cull-section-drag')) {
+        const { DRAG_SINGLES } = await import('./specs/auto-cull-section-drag.mjs');
+        for (const { name, source, filter } of DRAG_SINGLES)
+          ffmpeg(['-f', 'lavfi', '-i', source, '-vf', [filter, 'scale=1600:1000:flags=neighbor'].filter(Boolean).join(','), '-frames:v', '1', '-q:v', '3', join(fixtures, name + '.jpg')]);
+      }
     } catch (e) {
       throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }

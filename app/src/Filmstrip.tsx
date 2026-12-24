@@ -8,9 +8,10 @@ import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
 import { starMeta } from "./starRating";
 import { CullingIcon, SlidersIcon } from "./icons";
-import { anchorAt, arrowTarget, badgeOf, dockedRows, dockInsets, sectionScroll, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
+import { anchorAt, arrowTarget, badgeOf, dockedRows, dockInsets, sectionScroll, nextSet, reasonOf, scrollFor, spotOf, type GroupedGeometry, type RowAnchor } from "./cullModel";
 import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
-import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting } from "./cullStore";
+import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting, springSection } from "./cullStore";
+import { listenSprings, type Springs } from "./photoDrag";
 import { useCullKeys } from "./useCullKeys";
 import { frameGuard } from "./loopGuard";
 import { baseName } from "./paths";
@@ -115,6 +116,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const nothing = !images.length && !pending.length && !(blocks && dockedRows(blocks).length);
   // the section header the user just folded or opened, until the rows it changes are laid out
   const toggledSection = useRef<string | null>(null);
+  // the sections a drag opened, with the grid as it was when the drag began; and that place, once they are folded again
+  type SpringPlace = { keys: string[]; top: number; anchor: RowAnchor; geo: GroupedGeometry };
+  const sprung = useRef<SpringPlace | null>(null);
+  const springReturn = useRef<SpringPlace | null>(null);
   const group = useGroupedGrid(blocks, strip, gridColumn, cellSize, arranged?.compact);
   const justified = (arranged ? group.geo : hook.layout) as JustifiedLayout | null;
   const indices = arranged ? group.indices : hook.indices;
@@ -317,10 +322,17 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   useLayoutEffect(() => {
     const root = strip.current, old = previousRows.current;
     previousRows.current = group.geo;
-    const section = toggledSection.current;
+    const section = toggledSection.current, back = springReturn.current;
     toggledSection.current = null;
+    springReturn.current = null;
     if (!arranged || !root || !group.geo || !old || old === group.geo || !rowAnchor.current ||
         restoreGrid.current !== null || restoredGrid.current) return;
+    // a section opened under a drag is folded again: back to where the drag began
+    if (back) {
+      const to = scrollFor(group.geo, back.anchor, back.geo);
+      scrollTo(root, to === null ? back.top : to + padding(root));
+      return;
+    }
     const at = section === null ? -1 : dockedRows(group.geo.rows).find((n) => group.geo!.rows[n].key === section) ?? -1;
     if (at >= 0) {
       const top = sectionScroll(group.geo, at, root.scrollTop - padding(root), root.clientHeight);
@@ -457,6 +469,32 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const on = (e: Event) => onReveal.current(e);
     window.addEventListener("cull-reveal", on);
     return () => window.removeEventListener("cull-reveal", on);
+  }, [!!arranged]);
+  const onSpring = useRef<Springs>({ begin: () => {}, open: () => {}, end: () => {} });
+  onSpring.current = {
+    begin: () => {
+      const root = strip.current, geo = group.geo, top = root?.scrollTop ?? 0;
+      const anchor = root && geo && anchorAt(geo, top - padding(root));
+      sprung.current = anchor && geo ? { keys: [], top, anchor, geo } : null;
+    },
+    open: (key) => {
+      if (!sprung.current) return;
+      sprung.current.keys.push(key);
+      toggledSection.current = key;
+      springSection(key, true);
+    },
+    end: () => {
+      const s = sprung.current;
+      sprung.current = null;
+      if (!s?.keys.length) return;
+      springReturn.current = s;
+      s.keys.forEach((key) => springSection(key, false));
+    },
+  };
+  useEffect(() => {
+    if (!arranged) return;
+    const stop = listenSprings({ begin: () => onSpring.current.begin(), open: (key) => onSpring.current.open(key), end: () => onSpring.current.end() });
+    return () => { stop(); sprung.current = null; };
   }, [!!arranged]);
   const startMarquee = (e: React.PointerEvent<HTMLDivElement>) => {
     const root = strip.current, geo = group.geo;

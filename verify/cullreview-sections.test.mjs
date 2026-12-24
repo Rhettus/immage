@@ -206,3 +206,98 @@ test('the selection bar and the toast cover neither the photos above the bar nor
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+// #168: with one section open, a photo still reaches a set in another. The drag starts deep in No look-alikes
+const sectionsOpen = (page) => page.evaluate(() => [...document.querySelectorAll('.cg-section-main[aria-expanded="true"]')].map((b) => b.dataset.band));
+async function dragFromSingles(page) {
+  await page.locator('[data-band="sec:singles"]').click(); await settle(page);
+  await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
+  const from = await page.evaluate(() => {
+    const f = document.querySelector('.filmstrip').getBoundingClientRect();
+    const cell = [...document.querySelectorAll('.filmstrip .thumb')].map((c) => c.getBoundingClientRect())
+      .find((r) => r.top > f.top + 200 && r.bottom < f.bottom - 80);
+    return { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 };
+  });
+  const start = (await look(page)).top;
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y - 20, { steps: 3 }); await settle(page);
+  return start;
+}
+const overHead = async (page, id) => {
+  const b = await page.locator(`[data-section="${id}"]`).boundingBox();
+  await page.mouse.move(b.x + 300, b.y + b.height / 2, { steps: 5 });
+};
+const history = (page) => page.evaluate(() => window.__h.state().history.entries.length);
+
+test('a photo held over a folded section opens it, drops on a set there, and the grid goes back to where the drag began', { skip }, async () => {
+  const page = await load();
+  const start = await dragFromSingles(page);
+  // the three headings are stacked at the top, none over another
+  const s = await look(page);
+  for (let k = 1; k < 3; k++) assert.ok(s.heads[k].top >= s.heads[k - 1].bottom - 1, JSON.stringify(s.heads));
+  // passing over the heading opens nothing; holding does, beside the section the photo came from
+  await overHead(page, 'todo'); await page.waitForTimeout(150);
+  assert.deepEqual(await sectionsOpen(page), ['sec:singles']);
+  assert.ok(await page.locator('.cg-section.springing').count() === 1);
+  await shot(page, 'spring-wait');
+  await page.waitForTimeout(700);
+  assert.deepEqual(await sectionsOpen(page), ['sec:todo', 'sec:singles']);
+  assert.ok((await look(page)).top < 20, 'the sets are in view');
+  const card = page.locator('.cg-card').nth(1), set = Number(await card.getAttribute('data-drop-set'));
+  const size = () => page.evaluate((g) => [...window.__h.state().decisions.values()].filter((d) => d.group === g).length, set);
+  const had = await size(), b = await card.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 }); await settle(page);
+  assert.ok(await card.evaluate((e) => e.classList.contains('drop-over')), 'the set is marked');
+  await shot(page, 'spring-open');
+  await page.mouse.up(); await page.waitForTimeout(600);
+  assert.equal(await size(), had + 1);
+  assert.equal(await history(page), 1);
+  assert.deepEqual(await sectionsOpen(page), ['sec:singles']);
+  const end = (await look(page)).top;
+  assert.ok(Math.abs(end - start) < 260, `back where the drag began: ${start}, ${end}`);
+  await shot(page, 'spring-back');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('Escape and a release on nothing fold the opened section again and move no photo', { skip }, async () => {
+  const page = await load();
+  for (const how of ['escape', 'still', 'miss']) {
+    if (how !== 'escape') { await page.locator('[data-band="sec:todo"]').click(); await settle(page); }
+    const start = await dragFromSingles(page);
+    await overHead(page, 'todo'); await page.waitForTimeout(700);
+    assert.deepEqual(await sectionsOpen(page), ['sec:todo', 'sec:singles'], how);
+    if (how === 'escape') await page.keyboard.press('Escape');
+    if (how === 'miss') { const f = await page.locator('.filmstrip').boundingBox(); await page.mouse.move(f.x + f.width / 2, f.y + 22, { steps: 4 }); }
+    await page.mouse.up(); await page.waitForTimeout(400);
+    assert.deepEqual(await sectionsOpen(page), ['sec:singles'], how);
+    assert.ok(Math.abs((await look(page)).top - start) < 2, `${how}: ${start}, ${(await look(page)).top}`);
+    assert.equal(await history(page), 0, how);
+  }
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('from To review, a drag scrolls down above the docked headings, and opens Reviewed where nothing drops until the pointer moves', { skip }, async () => {
+  const page = await load();
+  await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
+  const f = await page.locator('.filmstrip').boundingBox(), c = await page.locator('.cg-card-image').first().boundingBox();
+  await page.mouse.move(c.x + 60, c.y + 60); await page.mouse.down();
+  await page.mouse.move(c.x + 90, c.y + 90, { steps: 3 });
+  await page.mouse.move(f.x + 400, f.y + f.height - 110, { steps: 4 });
+  await page.waitForTimeout(500);
+  const down = (await look(page)).top;
+  assert.ok(down > 60, `scrolled: ${down}`);
+  // over the folded heading the grid holds still, then the section opens
+  await overHead(page, 'done'); const held = (await look(page)).top;
+  await page.waitForTimeout(250);
+  assert.ok(Math.abs((await look(page)).top - held) < 2);
+  await page.waitForTimeout(600);
+  assert.deepEqual(await sectionsOpen(page), ['sec:todo', 'sec:done']);
+  await page.mouse.up(); await page.waitForTimeout(400);
+  assert.equal(await history(page), 1, 'only the review mark');
+  assert.equal(await page.locator('[role="dialog"]').count(), 0);
+  assert.deepEqual(await sectionsOpen(page), ['sec:todo']);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

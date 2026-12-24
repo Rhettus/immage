@@ -4783,6 +4783,12 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-section-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; }
 button.cg-section-main { cursor: pointer; }
 button.cg-section-main:hover { background: var(--hover); }
+/* a drag held over a folded section: a line fills until it opens (SPRING_MS, photoDrag.ts) */
+.cg-section.springing .cg-section-main { background: var(--hover); }
+.cg-section.springing::after { content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: cg-spring 500ms linear; }
+[dir="rtl"] .cg-section.springing::after { transform-origin: right; }
+@keyframes cg-spring { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .cg-section.springing::after { animation: none; } }
 button.cg-section-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cg-section .cg-sum { font-size: var(--fs-body); }
 .cg-peek { display: flex; gap: 3px; flex: none; margin-inline-start: auto; }

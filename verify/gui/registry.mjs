@@ -148,6 +148,7 @@ import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
 import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { autoCullSections } from './specs/auto-cull-sections.mjs';
+import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
 import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
 import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
@@ -238,6 +239,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   snapshots,
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,
+  'auto-cull-section-drag': autoCullSectionDrag,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'culling-auto-advance': cullingAutoAdvance,

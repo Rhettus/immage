@@ -18,6 +18,7 @@ export type PhotoDrag = {
   rest: string | null;      // the folder under the pointer, taking the drop or not
   copy: boolean;
   from: string[];           // the dragged photos' folders
+  spring: string | null;    // the review's folded section under the pointer, about to open
 };
 
 let drag: PhotoDrag | null = null;
@@ -40,6 +41,16 @@ export function usePhotoDrag(): PhotoDrag | null {
 
 // how far the pointer goes before a press is a drag, CSS pixels
 export const SLOP = 6;
+
+// a drag held over a folded section of the review opens it, so a set inside can take the drop. The grid (Filmstrip.tsx)
+// opens it, and puts the folds and the scroll back when the drag ends, however it ends
+export const SPRING_MS = 500;
+export type Springs = { begin: () => void; open: (section: string) => void; end: () => void };
+let springs: Springs | null = null;
+export function listenSprings(s: Springs): () => void {
+  springs = s;
+  return () => { if (springs === s) springs = null; };
+}
 
 export type DragStart = {
   // photos dragged in a cull's By-set review drop on a set: a header, its tiles or its rejects (`data-drop-set`),
@@ -79,7 +90,30 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     const zone = value && start.sets ? start.sets.accepts(value) : value;
     return zone ? `set:${zone}` : null;
   };
+  // the folded section whose heading is under the pointer. One that takes the drop itself (No look-alikes) does not open:
+  // the grid would move and take the target away
+  const foldedAt = (x: number, y: number) =>
+    start.zone ? document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-folded]") ?? null : null;
+  let spring: { key: string; timer: number } | null = null;
+  // where the pointer was when a section opened under it: a release before it moves again would drop on whatever set
+  // the grid brought there
+  let opened: { x: number; y: number } | null = null;
+  const at = { x: x0, y: y0 };
+  const springOn = (key: string | null) => {
+    if (spring?.key === (key ?? undefined)) return;
+    if (spring) clearTimeout(spring.timer);
+    spring = key === null ? null : { key, timer: window.setTimeout(() => {
+      spring = null;
+      opened = { ...at };
+      springs?.open(key);
+      if (drag) set({ ...drag, over: null, spring: null });
+    }, SPRING_MS) };
+  };
   const target = (x: number, y: number) => {
+    if (opened) {
+      if (Math.hypot(x - opened.x, y - opened.y) < SLOP) return null;
+      opened = null;
+    }
     const zone = zoneAt(x, y);
     if (zone || start.sets) return zone;
     const row = rowAt(x, y);
@@ -109,28 +143,37 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     badge.textContent = start.sets?.name() ?? start.folder?.name ?? formatNumber(count);
     ghost.appendChild(badge);
     document.body.appendChild(ghost);
+    if (start.zone) springs?.begin();
     document.body.classList.add("dragging-photos");
-    set({ count, folder: start.folder?.path ?? null, over: null, rest: null, copy, from: start.from() });
+    set({ count, folder: start.folder?.path ?? null, over: null, rest: null, copy, from: start.from(), spring: null });
     return true;
   };
-  // a drag over the review's grid scrolls it when the pointer is near its top or bottom edge, so a set far from the photo can be reached
+  // a drag over the review's grid scrolls it when the pointer is near its top or bottom edge, so a set far from the photo can be
+  // reached. The edges are inside the section headings docked there; a folded heading holds the grid still, to be dropped on or opened
   let scroll: number | null = null, edge = 0;
-  const autoscroll = (y: number) => {
+  const autoscroll = (y: number, folded: boolean) => {
     const box = start.zone ? document.querySelector<HTMLElement>(".filmstrip.arranged") : null;
     if (!box) return;
-    const r = box.getBoundingClientRect();
-    edge = y < r.top + 70 ? -Math.min(30, (r.top + 70 - y) / 2) : y > r.bottom - 70 ? Math.min(30, (y - (r.bottom - 70)) / 2) : 0;
+    let { top, bottom } = box.getBoundingClientRect();
+    const heads = [...box.querySelectorAll(".cg-section")].map((h) => h.getBoundingClientRect());
+    for (const h of heads) if (h.top <= top + 2) top = Math.max(top, h.bottom);
+    for (const h of heads.reverse()) if (h.bottom >= bottom - 2 && h.top > top) bottom = Math.min(bottom, h.top);
+    edge = folded ? 0 : y < top + 70 ? -Math.min(30, (top + 70 - y) / 2) : y > bottom - 70 ? Math.min(30, (y - (bottom - 70)) / 2) : 0;
     if (edge && scroll === null) scroll = window.setInterval(() => { box.scrollTop += edge; }, 30);
     if (!edge && scroll !== null) { clearInterval(scroll); scroll = null; }
   };
   const place = (ev: PointerEvent) => {
-    autoscroll(ev.clientY);
+    const folded = foldedAt(ev.clientX, ev.clientY);
+    autoscroll(ev.clientY, !!folded);
+    const waits = folded && !folded.dataset.dropSet ? folded.dataset.folded! : null;
+    at.x = ev.clientX; at.y = ev.clientY;
+    springOn(waits);
     copy = ev.altKey;
     ghost!.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     ghost!.classList.toggle("copy", copy);
     const over = target(ev.clientX, ev.clientY);
     const rest = start.sets ? null : start.folder ? over : rowAt(ev.clientX, ev.clientY)?.dataset.folderPath ?? null;
-    if (drag && (drag.over !== over || drag.rest !== rest || drag.copy !== copy)) set({ ...drag, over, rest, copy });
+    if (drag && (drag.over !== over || drag.rest !== rest || drag.copy !== copy || drag.spring !== waits)) set({ ...drag, over, rest, copy, spring: waits });
   };
   const end = () => {
     window.removeEventListener("pointermove", move, true);
@@ -141,6 +184,8 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     window.removeEventListener("keyup", key, true);
     window.removeEventListener("blur", cancel);
     if (scroll !== null) { clearInterval(scroll); scroll = null; }
+    if (spring) clearTimeout(spring.timer);
+    if (ghost) springs?.end();
     ghost?.remove();
     document.body.classList.remove("dragging-photos");
     if (ghost) {

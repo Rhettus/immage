@@ -115,10 +115,16 @@ const focusMode = () => { try { return settings.get(FOCUS_MODE_KEY) !== "0"; } c
 // `alt`: the header was clicked with Alt, which counts for the three sections only
 export const toggleFold = (key: string, alt = false) => {
   if (!SECTIONS.includes(key)) { setCull({ collapsed: toggleCollapsed(state.collapsed, key) }); return; }
-  const collapsed = toggleSection(state.collapsed, key, focusMode(), alt);
+  foldSections(toggleSection(state.collapsed, key, focusMode(), alt));
+};
+const foldSections = (collapsed: Set<string>) => {
   // a set folded away with its section is no longer the open one: Confirm and a drop would act on it unseen
   const hidden = state.open !== null && collapsed.has(sectionOf(state.sets.get(state.open)?.reviewed ?? false));
   setCull({ collapsed, ...(hidden ? { open: null } : {}) });
+};
+// a section opened under a drag, beside the others whatever Focus mode says, and folded again after it
+export const springSection = (key: string, open: boolean) => {
+  if (state.collapsed.has(key) === open) foldSections(toggleCollapsed(state.collapsed, key));
 };
 export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
 

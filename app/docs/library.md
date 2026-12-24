@@ -282,6 +282,19 @@ The grid has three sections. Select a heading to fold or open its section. In **
 
 **Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
 
+#### Move a photo to a set in another section
+
+Add a photo that Auto Cull missed to the set it belongs to.
+
+1. In the review, arrange the photos **By set**. Open the section that holds the photo, such as **No look-alikes**.
+2. Drag the photo onto the heading of the folded section, such as **To review**. Hold the photo there until the section opens.
+3. Drag the photo onto a set card. The set that takes the drop is outlined.
+4. Release the photo. The photo joins the set. The section folds again, and the grid goes back to where you started.
+
+To scroll while you drag, hold the photo near the top or bottom of the grid. To cancel, press Esc. To take back the move, select **Undo** in the message.
+
+You can also select the photo and press **V**, then choose a set from the list.
+
 #### Merge look-alike sets
 
 Combine sets that show the same scene. Merging does not change your photo files.
