@@ -32,7 +32,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
-import { Blocked, panel, textButton } from '../support/scenario.mjs';
+import { Blocked, panel, textButton, openMaskGroup } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -306,13 +306,24 @@ async function editMask(t) {
       throw e;
     });
   }
-  if (!(await t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]'))))
-    await click(t, '[data-mask-group="Tone"]');
+  // the new mask folds its settings card, moving the groups: openMaskGroup aims once they stop
+  await openMaskGroup(t, 'Tone');
   await until(() => t.driver.observe(() => !!document.querySelector('[data-control-id="l_exposure"] input[type=range]')),
     'the mask Tone group open');
-  const slider = await reveal(t, rangeSelector('l_exposure'));
+  // the Tone group unfolds with an animation: aim only once the slider has stopped moving, and send the arrow keys
+  // only to a focused slider (elsewhere they step to the next photo)
+  let slider, lastY;
+  await until(async () => {
+    slider = await reveal(t, rangeSelector('l_exposure'));
+    const still = slider.bounds.y === lastY;
+    lastY = slider.bounds.y;
+    if (!still) await new Promise(r => setTimeout(r, 400));
+    return still;
+  }, 'the mask Exposure slider stops moving');
   const before = +slider.value;
   await t.driver.point(slider.bounds.x + slider.bounds.width * (before - slider.min) / (slider.max - slider.min), slider.y);
+  await until(() => t.driver.observe(s => document.activeElement === document.querySelector(s), rangeSelector('l_exposure')),
+    'the mask Exposure slider has focus');
   await t.driver.keys(...Array(8).fill(RIGHT));
   await until(async () => +(await t.driver.observe(inspect, rangeSelector('l_exposure'))).value > before + .05,
     'the masked exposure raised');
