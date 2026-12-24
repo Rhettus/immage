@@ -32,8 +32,10 @@ Improvements
   less space. With an updated Immage Accelerator, Smart search on the NAS uses
   these ranges too.
 - **Generative removal:** Paint over what you want to remove with its own brush,
-  or select objects with AI, then choose **Remove**. Both add to one selection,
-  and you can erase parts of it. You no longer need to make Heal spots first.
+  or click one or more objects with AI. Click a selected object to take it away.
+  One button leads you from **Remove** to **Save enhanced copy**, and the photo is
+  marked while the preview is not saved. You no longer need to make Heal spots
+  first.
 - **Shared DNG:** AI Denoise and generative removal now update one DNG per
   Bayer RAW. Open the DNG to change the denoise amount or undo a removal
   while keeping your edits. The DNG appears on top of the RAW's stack.

@@ -57,23 +57,28 @@ automatically.
 
 ### Remove something with AI
 
-![The removal brush in the Heal panel, with a painted area tinted on the grille and Remove ready](images/heal-remove.png)
+![The removal brush in the Heal panel, with a painted area tinted on the grille and Remove selection ready](images/heal-remove.png)
 <!-- screenshot: Heal mode, Generative remove Brush on, one stroke painted -->
 
 1. Open the enhanced DNG if the photo already has one. Open **Heal**.
 2. Under **Generative remove**, choose how to select what to remove:
+   - **AI object:** click each object, or drag a box around it. Click a selected
+     object to take it away.
    - **Brush:** paint over it. Set the brush with **Size** and **Feather**.
      Choose **Erase**, or hold Alt (⌥ on a Mac), to take part of the area away.
-   - **AI object:** click an object or drag a box around it.
 
-   The selected area is tinted. Use both tools to select more than one thing.
-3. Click **Remove** to preview the photo without the selected area.
-4. Click **Apply removal** to save the full-resolution result. Click **Hide
-   preview** to keep changing the selection.
+   The selected area is tinted. You can use both tools in one selection.
+3. Click the bright button below the tools. The button says what it will remove,
+   such as **Remove 3 objects** or **Remove selection**. The photo shows a
+   preview, marked **Preview, not saved**.
+4. Click **Save enhanced copy** to save the full-resolution result in a new file.
+   Your original does not change. The button is **Update enhanced copy** when the
+   photo already has an enhanced DNG. Click **Back to selection** to change the
+   selection instead.
 
-Undo takes back the last stroke or object while a removal tool is in use.
-**Clear selection** starts again. Click the tool again, or press Esc, to return
-to the normal Heal brush.
+Undo takes back the last change to the selection while a removal tool is in use.
+The **Clear selection** button beside the **Generative remove** title starts
+again. Click the tool again, or press Esc, to return to the normal Heal brush.
 
 The removal brush does not make a Heal spot. Previews run up to 2048 px on the
 long edge and never modify your saved edit, sidecar, or original. Changing the
@@ -84,7 +89,7 @@ photo's edit clears the preview.
 Heal, Clone, Fill and Blur spots are drawn over a removal, so a spot in the same
 place hides it. Immage tells you when a spot covers part of the selected area.
 Click **Delete the spot** or **Delete these spots** below that message, then
-click **Remove**.
+remove the selection.
 
 ### Color limits
 
@@ -94,14 +99,14 @@ the filled area. This color clamp is confined to the masked fill.
 
 ### Find the saved removal
 
-For a Bayer RAW, **Apply removal** creates or updates
+For a Bayer RAW, Immage creates or updates
 `<name>-enhanced.dng` beside the original. It is the same file that
 [AI Denoise](adjustments.md#ai-denoise) uses. The first enhancement copies
 the RAW’s edits, masks and metadata. Later enhancements keep the DNG’s
 own edits, masks and rating. Virtual copies of the DNG share its pixels,
 so a removal is visible in every copy.
 
-For a JPEG, **Apply removal** saves a new `<name>-removed.jpg`.
+For a JPEG, **Save enhanced copy** saves a new `<name>-removed.jpg`.
 Multiple selected objects are saved as one removal. If an unrelated file
 already has the output name, Immage adds a number to the name. Older
 `_raw-denoise.dng` and `-removed.dng` files stay as they are. Enhancing
@@ -123,7 +128,7 @@ With stacking on, the enhanced DNG appears on top of the original’s
 
 RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
-are not supported. Apply also refuses RAW photos using **Flat field
+are not supported. Immage also refuses RAW photos using **Flat field
 correction**, rather than risking an incorrect fill. Immage reports the
 unsupported format or edit before creating a file. JPEG output preserves the
 embedded color profile and EXIF orientation.

@@ -143,23 +143,24 @@ The case paints a normal Heal spot, which must not select anything to remove. A
 the stroke back without changing the spot or History. It then paints a clear
 stroke, erases part of it and chooses **Remove**. It requires the actual `.lama-remove-preview` canvas
 to be opaque, nonblank and meaningfully different from the ordinary sharp
-canvas, then checks **Hide preview**. Across preview, hide and invalidation it
+canvas, then checks **Back to selection**. Across preview, back and invalidation it
 requires the ordinary final render, spot/list geometry, History, engine edit
 requests and saved XMP to remain unchanged. A second LaMa request is
 interrupted by switching to the staged photo; its release is observed and the
 stale pixels must appear on neither photo. Finally it arms **AI object**, clicks
 the bundled photo's foreground stone, requires one selected shape and no LaMa
 request, then chooses **Remove** and verifies real SAM+LaMa preview pixels.
-**Hide preview** must keep the selection so that **Remove** recreates the preview
-without another detection. **Clear selection** then drops the preview and the
-selection without creating a mask or retouch edit. Full-window and preview-canvas
+**Back to selection** must keep the selection so that **Remove** recreates the
+preview without another detection. A click on the selected object must take it
+out without a detection, Undo must put it back, and **Clear selection** drops it
+without creating a mask or retouch edit. Full-window and preview-canvas
 screenshots, pixel metrics, engine requests and sidecar comparisons are retained.
 
 The calibrated RAW case clicks two isolated birds through the real object
 picker. Each detection must increase the pending count without sending
 `lama_remove`. **Remove** then sends exactly one combined
-request; region-specific mask and pixel checks cover both birds. One **Apply
-removal** must reuse that exact raster, report success and create exactly one
+request; region-specific mask and pixel checks cover both birds. One **Save
+enhanced copy** must reuse that exact raster, report success and create exactly one
 `PC160631-removed.dng` plus its sidecar while the source RAW stays unchanged.
 The derivative must open automatically, clear the temporary preview, and pass
 nonblank interior-versus-local-ring RGB checks within the same strict 12-level

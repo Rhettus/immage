@@ -59,8 +59,7 @@ function maskSummary(request, area = null) {
 
 function objectSelectionState() {
   const overlay = document.querySelector('[data-removal-shapes]');
-  const button = [...document.querySelectorAll('.heal-generative button')]
-    .find(button => button.textContent.trim() === 'Remove');
+  const button = document.querySelector('.heal-generative [data-heal-go="remove"]');
   return {
     count: overlay ? Number(overlay.getAttribute('data-removal-shapes')) : 0,
     label: button?.textContent.trim() ?? '',
@@ -221,7 +220,7 @@ export async function generativeRemoveRaw(t) {
       const prompts = outgoingRequests((await t.engineLog()).slice(logOffset))
         .filter(request => request.cmd === 'ai_object');
       const selection = await t.driver.observe(objectSelectionState);
-      return prompts.length === count && selection.count === count && selection.label === 'Remove'
+      return prompts.length === count && selection.count === count && selection.label === `Remove ${count} object${count === 1 ? '' : 's'}`
         && !selection.disabled ? selection : false;
     }, `${count} detected RAW ${count === 1 ? 'object is' : 'objects are'} pending`, TIMEOUT);
     const overlay = await t.driver.observe(objectOverlayPixels);
@@ -237,7 +236,7 @@ export async function generativeRemoveRaw(t) {
   await t.evidence('raw-multi-object-selection', SECTION);
   await t.evidence('raw-multi-object-overlay', '[data-removal-shapes]');
 
-  await textButton(t, SECTION, 'Remove');
+  await textButton(t, SECTION, 'Remove 2 objects');
   const request = await until(async () => {
     const found = outgoingRequests((await t.engineLog()).slice(logOffset)).find(request => request.cmd === 'lama_remove');
     return found ?? false;
@@ -299,7 +298,7 @@ export async function generativeRemoveRaw(t) {
   const derivative = 'PC160631-enhanced.dng';
   const filesBefore = await t.fixtureFiles();
   const applyLog = (await t.engineLog()).length;
-  await textButton(t, SECTION, 'Apply removal');
+  await textButton(t, SECTION, 'Save enhanced copy');
   const applyRequest = await until(async () => requestAfter(await t.engineLog(), applyLog,
     request => request.cmd === 'enhance_apply'), 'the combined RAW enhance_apply request', 60000);
   assert.equal(applyRequest.imgid, request.imgid, 'Apply uses the previewed RAW source imgid');

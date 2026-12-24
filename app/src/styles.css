@@ -2252,7 +2252,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-show > span { color: var(--text-2); }
 .heal-actions { display: flex; gap: 6px; margin-top: 6px; }
 .heal-removal-mask { display: block; max-inline-size: 100%; max-block-size: 72px; }
-.heal-generative .heal-actions { flex-wrap: wrap; }
+.heal-go { display: flex; align-items: center; justify-content: center; gap: 8px; inline-size: 100%; margin-block-start: 6px; }
+.heal-go .assistant-spinner { border-color: currentColor; border-top-color: transparent; }
+.heal-generative .note-plain b { color: var(--text); font-weight: 600; }
+.heal-copy { text-align: center; overflow-wrap: anywhere; }
+.note-plain.heal-saved { display: flex; align-items: center; gap: 6px; color: var(--success); }
+.heal-saved span { min-inline-size: 0; overflow-wrap: anywhere; }
+.heal-remove-tool .icon-label-icon { display: inline-flex; flex: none; }
+.heal-remove-tool .icon { inline-size: 14px; block-size: 14px; flex: none; }
 .segmented.heal-remove-mode { margin-block: 8px 0; }
 .heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .heal-generative-head .btn { flex: none; font-weight: 400; }
@@ -3245,6 +3252,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .zone-parts-label { font-size: var(--fs-small); color: var(--text-2); }
 .zone-invert { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--text-2); }
 .zone-object-box { position: absolute; inset: 0; pointer-events: all; cursor: crosshair; }
+.zone-object-box.adding { cursor: copy; }
 .zone-object-box .object-rect { position: absolute; background: rgba(var(--guide), 0.08); border: 1.2px dashed rgb(var(--guide));
                                box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4); }
 
@@ -3433,6 +3441,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   position: absolute; top: 10px; right: 12px; padding: 3px 9px; border-radius: 7px; background: rgba(0, 0, 0, 0.62);
   color: var(--accent, #fff); font-size: var(--fs-small); pointer-events: none; z-index: 5;
 }
+/* top center, clear of the soft proof and Before labels */
+.proof-badge.removal-badge { right: auto; left: 50%; transform: translateX(-50%); }
 
 /* Use the theme for the closed dropdowns, the editor's and Preferences', as well as their menus. */
 :is(.panel, .masks-panel, .scope-list, .crop-aspect, .prefs-scroll) select, .lens-button {

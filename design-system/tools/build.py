@@ -1580,13 +1580,10 @@ def crop():
 
 GEN_OBJECT_ICON = outline('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor"/>')
 GEN_BRUSH_ICON = outline('<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z"/><path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z"/>')
-GEN_APPLY_ICON = outline('<path d="M4 12.5 9.5 18 20 6.5"/>')
 
-def icon_label(icon, label, title, disabled=False):
-    """HealPanel's icon-label button: a decorative icon beside its visible label."""
-    return (f'<button type="button" class="btn small icon-label" title="{title}"{" disabled" if disabled else ""}>'
-            f'<span class="icon-label-icon" aria-hidden="true">{icon}</span>'
-            f'<span class="icon-label-text">{label}</span></button>')
+def tool_label(icon, label):
+    """A segmented option in HealPanel: a decorative icon beside its visible label."""
+    return f'<span aria-hidden="true">{icon}</span> {label}'
 
 def heal():
     return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
@@ -1595,20 +1592,13 @@ def heal():
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
         + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
-        + '<div class="sample-actions">'
-        + icon_label(GEN_BRUSH_ICON,'Brush','Paint over what you want to remove. Then choose Remove.')
-        + icon_label(GEN_OBJECT_ICON,'AI object','Click an object or drag a box around it to select it. Then choose Remove.')
-        + '</div>'
-        + segments(['Add','Erase'],attrs='aria-label="Brush"')
-        + '<p class="note-plain" role="status">1 spot covers part of this area and would hide the removal.</p>'
-        + '<button type="button" class="btn small">Delete the spot</button>'
-        + '<div class="sample-actions">'
-        + '<button type="button" class="btn small" title="Preview the photo with the selected area removed. The preview is not saved.">Remove</button>'
-        + '<button type="button" class="btn small">Clear selection</button>'
-        + icon_label(GEN_APPLY_ICON,'Apply removal','Create one new file beside the photo for the whole selection, with the removal in its pixels and the photo’s complete edits kept unchanged. The original file is never modified.')
-        + '<button type="button" class="btn small">Hide preview</button>'
-        + '</div>'
-        + '<p class="note-plain" role="status">Preview only — the photo and its saved edits are unchanged. Apply removal writes one new file beside the photo for the whole selection (−removed.jpg for a JPEG, −removed.dng otherwise) with the removal in its pixels and the complete edits kept; a derivative made from an earlier edit is labelled as such and not opened over a newer one.</p>'
+        + segments([tool_label(GEN_BRUSH_ICON,'Brush'),tool_label(GEN_OBJECT_ICON,'AI object')],1,attrs='aria-label="Generative remove"',variant='choice')
+        + '<p class="note-plain" role="status"><b>3 objects selected.</b> Click more objects to add them, or click a selected one to take it away.</p>'
+        + '<button type="button" class="btn primary heal-go">Remove 3 objects</button>'
+        + '<p class="note-plain" role="status"><b>Preview only, not saved yet.</b> Check the result on the photo.</p>'
+        + '<button type="button" class="btn primary heal-go">Save enhanced copy</button>'
+        + '<button type="button" class="btn heal-go">Back to selection</button>'
+        + '<p class="note-plain heal-copy">Creates photo-enhanced.dng.<br>Your original is unchanged.</p>'
         + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
         + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
 
@@ -1683,7 +1673,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview. Generative remove accumulates counted AI-object outlines and previews their combined removal with the icon-label buttons, or previews selected brush spots. Set up in Preferences appears only while LaMa is missing and opens its model card. Apply removal writes one new file beside the photo for the whole selection with the complete edits kept, and the original is never modified.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Generative remove gathers brush strokes and AI objects in one selection. One full-width primary button is always the next step: remove the selection, then save the enhanced copy. The example shows both stages together. Set up in Preferences appears only while LaMa is missing and opens its model card.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

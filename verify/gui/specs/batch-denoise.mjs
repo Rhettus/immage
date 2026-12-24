@@ -735,7 +735,7 @@ export async function sharedEnhanceRaw(t) {
     throw error;
   }
   const previewLog = (await t.engineLog()).length;
-  await textButton(t, '.heal-generative', 'Remove');
+  await textButton(t, '.heal-generative', 'Remove selection');
   const previewRequest = await until(async () => requestAfter(await t.engineLog(), previewLog,
     request => request.cmd === 'lama_remove'), 'the real brush LaMa preview on the enhanced DNG', 300000);
   await until(() => t.driver.observe(selector => {
@@ -745,7 +745,7 @@ export async function sharedEnhanceRaw(t) {
   await t.evidence('shared-enhance-brush-preview');
 
   const removalLog = (await t.engineLog()).length;
-  await textButton(t, '.heal-generative', 'Apply removal');
+  await textButton(t, '.heal-generative', 'Update enhanced copy');
   const removalRequest = await until(async () => requestAfter(await t.engineLog(), removalLog,
     request => request.cmd === 'enhance_apply'), 'the enhanced DNG removal update', 60000);
   assert.equal(removalRequest.imgid, previewRequest.imgid, 'removal updates the previewed DNG imgid');

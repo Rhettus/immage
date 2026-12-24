@@ -143,7 +143,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaPreviewEdge, layerFor, removalMask, removalRaster, spotsOverRemoval, type RemovalShape, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
+import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaPreviewEdge, layerFor, removalMask, removalObjects, withoutObjectAt, enhancedCopy, NO_REMOVAL, removalRaster, spotsOverRemoval, type RemovalShape, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
@@ -1173,7 +1173,22 @@ export default function App() {
   // is a retouch edit. The tool in hand adds to it; null leaves the Heal brush.
   const [removeTool, setRemoveToolState] = useState<RemoveTool | null>(null);
   const [removeErase, setRemoveErase] = useState(false);
-  const [removeShapes, setRemoveShapes] = useState<RemovalShape[]>([]);
+  // every selection so far, so Undo also brings back an object clicked away
+  // or a cleared selection
+  const [removeSteps, setRemoveSteps] = useState<RemovalShape[][]>([]);
+  const removeShapes = removeSteps.at(-1) ?? NO_REMOVAL;
+  const stepRemoval = (change: (shapes: RemovalShape[]) => RemovalShape[]) => {
+    setRemoveSaved(null);
+    setRemoveSteps((steps) => [...steps, change(steps.at(-1) ?? NO_REMOVAL)]);
+  };
+  // an object is being looked for, so the busy state is not a removal's
+  const [removeFinding, setRemoveFinding] = useState(false);
+  // the last saved removal, named in the panel until another selection starts
+  // or a third photo opens. Opening the copy leaves Heal, so it outlasts that
+  const [removeSaved, setRemoveSaved] = useState<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    setRemoveSaved((saved) => (saved && current && current.path !== saved.from && current.path !== saved.to ? null : saved));
+  }, [current?.path]);
   // The memo keeps the overlay stable across unrelated page renders. With the
   // preview up only a stroke being painted is tinted.
   const removeOverlay = useMemo(() => removalMask(generativePreview ? [] : removeShapes), [removeShapes, generativePreview]);
@@ -1208,7 +1223,8 @@ export default function App() {
     setGenerativeApplying(false);
     setRemoveToolState(null);
     setRemoveErase(false);
-    setRemoveShapes([]);
+    setRemoveFinding(false);
+    setRemoveSteps([]);
   }, [current?.imgid, current?.path, healMode]);
   useEffect(() => {
     // Spot, removal-selection and photo-edit changes make a preview stale.
@@ -1220,7 +1236,7 @@ export default function App() {
     setGenerativeApply(null);
   }, [spots, removeShapes, values]);
   // a photo edit may move the image under the selection; a spot edit does not
-  useEffect(() => setRemoveShapes([]), [values]);
+  useEffect(() => setRemoveSteps([]), [values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
   const syncSpots = () => {
@@ -1754,6 +1770,13 @@ export default function App() {
   const [enhanceRecipe, setEnhanceRecipe] = useState<{ photo: Opened; recipe: EnhanceRecipe | null } | null>(null);
   const [enhanceRevision, setEnhanceRevision] = useState(0);
   const sharedRecipe = enhanceRecipe && enhanceRecipe.photo === current ? enhanceRecipe.recipe : null;
+  // the file a shown removal preview would be saved in
+  const removalCopy = useMemo(() => {
+    if (!generativePreview || !current) return null;
+    const dir = parentDir(current.path);
+    return enhancedCopy(baseName(current.path), !!sharedRecipe,
+                        new Set(images.filter((i) => parentDir(i.path) === dir).map((i) => baseName(i.path))));
+  }, [generativePreview, current, sharedRecipe, images]);
   const recipeLoading = !!current && /\.dng$/i.test(current.path) && enhanceRecipe?.photo !== current;
   useEffect(() => {
     if (!current || !/\.dng$/i.test(current.path) || current.imgid === null) return;
@@ -2035,6 +2058,7 @@ export default function App() {
     if (generativeRun.current !== run) return;
     generativeActive.current = false;
     setGenerativeBusy(false);
+    setRemoveFinding(false);
   };
   const runGenerativeMask = async (shapes: RemovalShape[], owner: Session, photo: Opened,
                                    image: { w: number; h: number }, replyToken: number) => {
@@ -2076,25 +2100,30 @@ export default function App() {
       endGenerative(token.run);
     }
   };
-  // Undo with a removal tool in hand takes back its last stroke or object
-  // before any photo edit; true when it did
+  // Undo with a removal tool in hand takes back the last change to its
+  // selection before any photo edit; true when it did
   const undoRemovalStepRef = useRef<() => boolean>(() => false);
   const undoRemovalStep = () => {
-    if (!healMode || !removeTool || !removeShapes.length) return false;
-    if (!generativeActive.current) setRemoveShapes(removeShapes.slice(0, -1));
+    if (!healMode || !removeTool || !removeSteps.length) return false;
+    if (!generativeActive.current) setRemoveSteps(removeSteps.slice(0, -1));
     return true;
   };
   undoRemovalStepRef.current = undoRemovalStep;
   // a painted stroke joins the selection; erasing nothing leaves nothing
   const addRemovalStroke = (shape: Shape) => {
     if (shape.type !== "brush" || (shape.mode === "subtract" && !removeShapes.length)) return;
-    setRemoveShapes([...removeShapes, shape]);
+    stepRemoval((shapes) => [...shapes, shape]);
   };
   const runGenerativeObject = async (prompt: ObjectPrompt) => {
     const owner = session.current, photo = currentRef.current, image = full.current;
     if (!owner || !photo || !image || aiBusy || generativeActive.current) return;
+    // a click on a selected object takes it out of the selection
+    const at = !prompt.box && prompt.points?.[0];
+    const left = at ? withoutObjectAt(removeShapes, at[0], at[1], image.w, image.h) : null;
+    if (left) { stepRemoval(() => left); return; }
     const token = beginGenerative();
     if (token === null) return;
+    setRemoveFinding(true);
     try {
       await runAi("mask-object-sam21-small", t("fields.heal.generative.finding"),
         // Removal needs the whole object, not the inset used to keep an
@@ -2107,7 +2136,7 @@ export default function App() {
         (paths) => {
           if (generativeRequest.current !== token.replyToken || session.current !== owner
               || currentRef.current?.imgid !== owner.imgid || currentRef.current?.path !== photo.path) return;
-          setRemoveShapes((current) => [...current, { type: "object", paths, feather: 0, mode: "add" }]);
+          stepRemoval((shapes) => [...shapes, { type: "object", paths, feather: 0, mode: "add" }]);
         });
     } finally {
       endGenerative(token.run);
@@ -2133,7 +2162,7 @@ export default function App() {
     setGenerativeApplying(true);
     let published = false;
     try {
-      const result = await runMerge<LamaApplyReply | EnhanceApplyReply>(t("fields.heal.generative.apply"), 1,
+      const result = await runMerge<LamaApplyReply | EnhanceApplyReply>(t("fields.heal.generative.save"), 1,
         async (job) => {
           try {
             return /\.jpe?g$/i.test(photo.path)
@@ -2168,12 +2197,13 @@ export default function App() {
           if (folderRef.current && !immichRef.current && parentDir(path) === folderRef.current)
             void showFolder(folderRef.current, true);
         });
+      if (result) setRemoveSaved({ from: photo.path, to: result.path });
       // the derivative is summarized by the job either way; a photo change
       // during it has already reset the panel's generative state
       if (result && session.current === owner && generativeRun.current === run) {
         setGenerativePreview(null);
         setGenerativeApply(null);
-        setRemoveShapes([]);
+        setRemoveSteps([]);
       }
     } finally {
       if (generativeRun.current === run) {
@@ -12042,7 +12072,7 @@ export default function App() {
                   && generativePreview.path === current.path && (
                   <canvas ref={generativeCanvasRef} className="mask-tint lama-remove-preview" aria-hidden="true" />
                 )}
-                {(removeTool === "brush" || (removeShapes.length > 0 && !generativePreview)) && (
+                {!generativePreview && (removeTool === "brush" || removeShapes.length > 0) && (
                   <div className="mask-box" style={{ inset: 0 }} data-removal-shapes={removeShapes.length}>
                     <MaskOverlay boxRef={maskBox} image={full.current} region={shownRegion}
                                  mask={removeOverlay} peek={null} ranges={null} final={null} awaitFinal={false}
@@ -12054,8 +12084,9 @@ export default function App() {
                                  onHoverPick={null} color={null} overlayColor={maskOverlayRgb(overlayColor)} />
                   </div>
                 )}
-                {!generativeBusy && removeTool !== "brush" && (removeTool === "object" ? (
-                  <ObjectBox onPrompt={(p) => void runGenerativeObject(p)} />
+                {/* a preview is for looking at: the selection changes after Back to selection */}
+                {!generativeBusy && removeTool !== "brush" && !(removeTool && generativePreview) && (removeTool === "object" ? (
+                  <ObjectBox adding={removeShapes.length > 0} onPrompt={(p) => void runGenerativeObject(p)} />
                 ) : (
                   <SpotOverlay boxRef={maskBox} image={full.current} region={shownRegion} spots={spots} selected={spotSel} selection={spotSelection} tool={spotTool}
                                show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
@@ -12252,6 +12283,10 @@ export default function App() {
               {proof.mode === "gamut" ? t("app.print.gamutWarning") : ""}</div>
           )}
           {modeFlash && <div className="mode-flash">{modeFlash}</div>}
+          {healMode && !cropping && !preview && generativePreview && generativePreview.imgid === current?.imgid
+            && generativePreview.path === current.path && (
+            <div className="proof-badge removal-badge">{t("fields.heal.generative.previewBadge")}</div>
+          )}
           {holdHint && <div className="hold-hint">{t("app.beforeAfter.holdHint")}</div>}
           {line && (
             <svg className="straighten-line">
@@ -12662,7 +12697,9 @@ export default function App() {
                        modelInstalled={lamaModelInstalled} aiBusy={aiBusy}
                        removeTool={removeTool} onRemoveTool={setRemoveTool}
                        removeErase={removeErase} onRemoveErase={setRemoveErase}
-                       hasRemoval={removeShapes.length > 0} onClearRemoval={() => setRemoveShapes([])}
+                       removalObjects={removalObjects(removeShapes)} removeFinding={removeFinding}
+                       removalCopy={removalCopy} removalSaved={removeSaved && (current?.path === removeSaved.from || current?.path === removeSaved.to) ? baseName(removeSaved.to) : null}
+                       hasRemoval={removeShapes.length > 0} onClearRemoval={() => stepRemoval(() => [])}
                        coveringSpots={coveringSpots.length}
                        onDeleteCovering={() => {
                          const covering = new Set(coveringSpots);

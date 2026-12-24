@@ -428,11 +428,10 @@ export async function siteShots(t) {
     const { bounds: b } = await reveal(t, layer);
     const at = (x, y) => ({ x: b.x + b.width * x, y: b.y + b.height * y });
     await t.driver.drag(at(.55, .8), at(.72, .8));
-    await until(() => t.driver.observe(s => [...document.querySelectorAll(`${s} button`)]
-      .some(x => x.textContent.trim() === 'Clear selection' && !x.disabled), section), 'an area is painted');
+    await until(() => t.driver.observe(s => document.querySelector(`${s} [data-heal-go="remove"]`)?.disabled === false, section), 'an area is painted');
     await panelsTop(t);
     await shot(t, 'heal-remove');
-    await textButton(t, section, 'Clear selection');
+    await click(t, `${section} button[aria-label="Clear selection"]`);
     await textButton(t, section, 'Brush');
   });
 

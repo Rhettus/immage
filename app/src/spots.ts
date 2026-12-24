@@ -8,7 +8,7 @@
 // a blur of its own, and the settings its photo's fill and blur spots share
 // the types come from the Rust layer's (spots, spot_source)
 import type { FillSettings, LamaRemoveReply, NewSpot as NewSpotShape, Spot } from "./commands";
-import { bytesToBase64, dilateGrayMask, maskGrayBase64, type Brush, type GrayMask, type Mask, type ObjectShape, type Shape } from "./masks";
+import { bytesToBase64, dilateGrayMask, maskAt, maskGrayBase64, type Brush, type GrayMask, type Mask, type ObjectShape, type Shape } from "./masks";
 export type { Spot };
 
 // whether a spot copies from a source: heal and clone do, fill and blur
@@ -124,6 +124,43 @@ const shapesMask = (shapes: Shape[]): Mask => ({ name: "", shapes, invert: false
 
 // the selection as the overlay draws it
 export const removalMask = (shapes: RemovalShape[]): Mask => shapesMask([NOTHING, ...shapes]);
+
+// nothing selected, always the same array, so effects on it rest
+export const NO_REMOVAL: RemovalShape[] = [];
+
+// how many AI objects the selection is made of, or null when it was painted
+// too: strokes are not things that can be counted
+export const removalObjects = (shapes: RemovalShape[]): number | null =>
+  shapes.every((s) => s.type === "object") ? shapes.length : null;
+
+// The selection without the last object covering a point, or null when the
+// point is not on a selected object. Erasing strokes left with nothing before
+// them to erase go too.
+export function withoutObjectAt(shapes: RemovalShape[], u: number, v: number, W: number, H: number): RemovalShape[] | null {
+  if (maskAt(removalMask(shapes), u, v, W, H, null) < 0.5) return null;
+  const index = shapes
+    .map((s) => s.type === "object" && maskAt(shapesMask([s]), u, v, W, H, null) >= 0.5).lastIndexOf(true);
+  if (index < 0) return null;
+  const left = shapes.filter((_, i) => i !== index);
+  const first = left.findIndex((s) => s.mode !== "subtract");
+  return first < 0 ? [] : left.slice(first);
+}
+
+// The file a removal is saved in, as the engine and lama_remove_target
+// (export_cmds.rs) name it: an open enhanced DNG and a RAW's own are updated,
+// a JPEG gets a new copy each time. `names` are the files in its folder.
+export function enhancedCopy(name: string, shared: boolean, names: ReadonlySet<string>): { name: string; update: boolean } {
+  if (shared) return { name, update: true };
+  const stem = name.replace(/\.[^.]*$/, "");
+  if (!/\.jpe?g$/i.test(name)) {
+    const dng = `${stem}-enhanced.dng`;
+    return { name: dng, update: names.has(dng) };
+  }
+  for (let n = 0; ; n++) {
+    const copy = `${stem}-removed${n ? `_${n}` : ""}.jpg`;
+    if (!names.has(copy)) return { name: copy, update: false };
+  }
+}
 
 const grayBytes = (mask: GrayMask) => Uint8Array.from(atob(mask.gray), (c) => c.charCodeAt(0));
 

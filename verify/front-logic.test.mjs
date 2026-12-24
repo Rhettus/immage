@@ -635,6 +635,28 @@ test('an erasing stroke alone removes nothing, in the raster and the overlay', (
     assert.equal(MA.maskAt(S.removalMask(shapes), .1, .1, 100, 100, null), 0, 'the overlay does not tint the whole photo');
 });
 
+test('a removal selection counts its objects and lets a click take one out', () => {
+  const a = removeObject(.1, .1, .3, .3), b = removeObject(.6, .6, .8, .8), stroke = removeStroke(.4, .5, .5);
+  const erase = removeStroke(.6, .8, .7, 'subtract', .4);
+  assert.equal(S.removalObjects([]), 0);
+  assert.equal(S.removalObjects([a, b]), 2);
+  assert.equal(S.removalObjects([a, stroke]), null, 'a painted area is not a number of objects');
+  assert.deepEqual(S.withoutObjectAt([a, stroke, b], .2, .2, 100, 100), [stroke, b]);
+  assert.equal(S.withoutObjectAt([a, b], .5, .9, 100, 100), null, 'a click elsewhere looks for a new object');
+  assert.equal(S.withoutObjectAt([a, stroke], .45, .5, 100, 100), null, 'a stroke is not an object');
+  assert.equal(S.withoutObjectAt([b, erase], .7, .7, 100, 100), null, 'an erased part is not selected');
+  assert.deepEqual(S.withoutObjectAt([a, erase], .2, .2, 100, 100), [], 'erasing strokes do not stay alone');
+});
+
+test('enhancedCopy names the file a removal is saved in', () => {
+  const names = new Set(['a.jpg', 'a-removed.jpg', 'b.ORF', 'b-enhanced.dng', 'c.ORF']);
+  assert.deepEqual(S.enhancedCopy('a.jpg', false, names), { name: 'a-removed_1.jpg', update: false });
+  assert.deepEqual(S.enhancedCopy('x.JPEG', false, names), { name: 'x-removed.jpg', update: false });
+  assert.deepEqual(S.enhancedCopy('b.ORF', false, names), { name: 'b-enhanced.dng', update: true });
+  assert.deepEqual(S.enhancedCopy('c.ORF', false, names), { name: 'c-enhanced.dng', update: false });
+  assert.deepEqual(S.enhancedCopy('c-enhanced.dng', true, names), { name: 'c-enhanced.dng', update: true });
+});
+
 test('spotsOverRemoval finds the spots that would hide the fill', () => {
   const spot = (x, y) => ({ type: 'circle', x, y, r: .05, sx: .1, sy: .1, mode: 'heal', feather: .5, opacity: 1 });
   const spots = [spot(.5, .5), spot(.9, .1), { type: 'brush', points: [[.2, .55], [.3, .55]], size: .1, mode: 'clone', feather: 0, opacity: 1 }];
