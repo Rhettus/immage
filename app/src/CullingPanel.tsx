@@ -206,7 +206,8 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     {expanded && <div className="culling-panel">
     {/* the finished cull is said once to a screen reader, wherever the card is open */}
     <div className="cull-live" role="status">{autoCull && cull.plan && !cull.running ? t("cull.job.done", { total: formatNumber(cull.plan.session.totalCount), reject: formatNumber(cull.plan.session.rejectCount) }) : ""}</div>
-    {autoCull && !cull.plan && !cull.running && <CullUnfinishedList hooks={autoCull.left} />}
+    {/* also over an open review and during a run: leaving Compare keeps the review, and the list must not go with it */}
+    {autoCull && <CullUnfinishedList hooks={autoCull.left} />}
     <div className="cull-genre-section">
       <GenreOptions idp="cull-genre" genre={genre} onSelect={switchGenre} />
     </div>

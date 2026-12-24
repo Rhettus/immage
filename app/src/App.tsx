@@ -10827,11 +10827,11 @@ export default function App() {
     }
   };
   cullChangesRef.current = applyCullChanges;
-  // the culls not applied yet: read at startup, and again when a review opens or closes and when a run, an Apply
-  // or an Undo ends
+  // the culls not applied yet: read at startup, and again when a review opens, changes or closes and when a run, an
+  // Apply or an Undo ends. `cull.sets` is replaced by each review edit, so an open review's row keeps its progress
   const reloadUnfinished = () => loadUnfinished(commands.cullUnfinished);
   const cullBusy = cull.running || cull.applying !== null;
-  useEffect(() => { if (!cullBusy) void reloadUnfinished(); }, [cull.plan?.session.id, cull.plan?.session.state, cullBusy]);
+  useEffect(() => { if (!cullBusy) void reloadUnfinished(); }, [cull.plan?.session.id, cull.plan?.session.state, cull.sets, cullBusy]);
   // a folder being opened from that list: `id` the cull to show over it, null to show the folder alone
   const pendingResume = useRef<{ id: number | null; folder: string } | null>(null);
   const [resuming, setResuming] = useState<number | null>(null);
@@ -10847,6 +10847,12 @@ export default function App() {
     if (dir === null || pendingResume.current || cullState().running || cullState().applying) return;
     // the folder on show is kept as it is spelled, so it is not read again
     const shown = folderRef.current !== null && folderKeyPath(folderRef.current) === folderKeyPath(dir) ? folderRef.current : dir;
+    // its review is already over the grid: go on with it as it is
+    if (cullState().plan?.session.id === left.id && folderRef.current === shown && gridRef.current
+      && !immichRef.current && !statsOpenRef.current && !statsResultRef.current) {
+      showCullingRef.current();
+      return;
+    }
     const pending = { id: left.id, folder: shown };
     pendingResume.current = pending;
     setResuming(left.id);
@@ -10888,6 +10894,11 @@ export default function App() {
     finally { if (pendingResume.current === pending) pendingResume.current = null; }
   };
   const discardUnfinished = async (id: number) => {
+    // the review on show closes with its cull, as the review bar's Discard does
+    if (cullState().plan?.session.id === id) {
+      closeReview(true);
+      return;
+    }
     try {
       await commands.cullDeleteSession(id);
       clearedSessions.add(id);

@@ -69,10 +69,13 @@ async function closeLightbox(t, label) {
 
 // a click in the folder tree with the Culling card open brings the folder's own review back: put it away again
 async function openCulled(t, path, expect, label) {
-  await openFolder(t, path, expect);
+  await click(t, `${folder(path)} .name`);
+  await until(() => has(t, `${folder(path)}.active`), `${label}: ${basename(path)} is the open folder`, 60000);
   await openCulling(t);
   await until(() => has(t, '.cull-bar'), `${label}: the folder's own review is back`, 30000);
   await closeForLater(t, label);
+  // over the review the photo may be in a folded section; the plain grid has every photo
+  await until(async () => (await names(t)).includes(expect), `${label}: ${basename(path)} is in the grid`, 60000);
 }
 
 const sidecars = async dir => {
@@ -139,8 +142,21 @@ export async function autoCullResume(t) {
   await t.evidence('resume-c-review');
   await closeLightbox(t, 'resume');
   assert(await has(t, '.cull-bar'), 'the review bar is up');
-  assert((await names(t)).includes('cull-sets-one'), "A's photos are in the grid");
+  // the photo with no look-alikes is in its folded section, so A is told by its folder and its sets still to review
+  assert(await t.driver.observe(s => !!document.querySelector(`${s}.active`), folder(a)), 'A is the open folder');
+  const todo = await t.driver.observe(() => [...document.querySelectorAll('.cg-card[data-set-menu]')].map(e => e.dataset.setMenu));
+  assert.deepEqual(todo.sort(), cards.slice(1).sort(), "A's two sets to review are in the grid");
+  // the list stays over the open review, follows its progress, and Resume goes on with it
+  await openCulling(t);
+  list = await until(async () => { const r = await rows(t); return r.length === 1 && r[0].current && r; }, 'A is listed while its review is open');
+  assert(list[0].state.startsWith('1 of 3 sets'), `progress over the review: ${list[0].state}`);
+  const nextDot = `.cg-card[data-set-menu="${cards[1]}"] .cg-dot`;
+  await click(t, nextDot);
+  await until(async () => (await rows(t))[0]?.state.startsWith('2 of 3 sets'), "the open review's row follows an edit");
   await t.evidence('resume-c-bar');
+  await click(t, `${rowAt(0)} .cull-left-go`);
+  await until(() => has(t, compare), 'Resume goes on with the open review');
+  await closeLightbox(t, 'resume again');
   await closeForLater(t, 'after Resume');
 
   // d. Show folder: A without the review

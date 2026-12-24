@@ -441,12 +441,14 @@ session's time and the review log's.
 
 The page keeps the list in `cullStore.unfinished` (`loadUnfinished`, the latest
 request wins and a failure keeps the last list), read at startup and when a
-review opens or closes, a run, Apply or Undo ends, or a cull is discarded.
+review opens, changes or closes, a run, Apply or Undo ends, or a cull is discarded.
 `CullUnfinishedList` draws it at the top of the Culling card and `FolderTree` a
 ring per `folder:` cull; the pure rules (status, order, whether a selection's
 folder can show it, rings) are in cullModel.ts. Drive state is asked with
 `folderVolumes` only while the list shows. Folding it (`immage.cullUnfinishedOpen`)
 leaves the shown folder's own row, and Show all scrolls within a fixed height.
+The list also shows over an open review, where Resume goes on with that review
+and Discard closes it, and during a run or Apply, with both buttons disabled.
 
 Resume (`resumeCull` in App.tsx) reads the session, opens its folder as the tree
 does, then shows that plan and opens the first set not reviewed. `pendingResume`

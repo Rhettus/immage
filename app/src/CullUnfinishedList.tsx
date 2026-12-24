@@ -20,7 +20,7 @@ export type CullLeftHooks = {
   includeSub: boolean;
   roots: readonly string[];
   resuming: number | null;               // the cull being opened
-  busy: boolean;                         // nothing can be resumed now: a run, an Apply or another resume
+  busy: boolean;                         // nothing can be resumed or discarded now: a run, an Apply or another resume
   onResume: (cull: CullUnfinished) => void;
   onShowFolder: (folder: string) => void;
   onDiscard: (id: number) => void;
@@ -117,7 +117,7 @@ export function CullUnfinishedList({ hooks }: { hooks: CullLeftHooks }) {
           <PanelAction className={`cull-left-go${c.id === current ? " primary" : ""}`} label={`${go} · ${nameOf(c)}`} hint={go}
             disabled={hooks.busy || offline || !openable} onClick={() => hooks.onResume(c)}><Play className="icon" fill="currentColor" strokeWidth={1.8} /></PanelAction>
           <PanelAction className="cull-left-discard" label={`${t("cull.left.discard")} · ${nameOf(c)}`} hint={t("cull.left.discard")}
-            onClick={() => setDiscarding(c)}><Trash className="icon" strokeWidth={1.8} /></PanelAction>
+            disabled={hooks.busy} onClick={() => setDiscarding(c)}><Trash className="icon" strokeWidth={1.8} /></PanelAction>
         </li>;
       })}
     </ul>}
