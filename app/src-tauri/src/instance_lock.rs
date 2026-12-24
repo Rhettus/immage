@@ -222,6 +222,12 @@ mod tests {
         std::fs::copy("/bin/sleep", &engine).unwrap();
         let mut child = std::process::Command::new(&engine).arg("30").spawn().unwrap();
         std::fs::write(d.join("config/data.db.lock"), format!("{}\0", child.id())).unwrap();
+        // spawn can return a moment before the kernel gives the child its own name
+        let named = Instant::now() + Duration::from_secs(5);
+        while engine_pid(&d).is_none() {
+            assert!(Instant::now() < named, "the child is called {:?}", lock_owner(&d));
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert_eq!(exclusive_within(&d, Duration::from_millis(150)).unwrap_err(), LockError::Busy);
         // the failed try let go of the lock
         assert!(shared(&d).is_ok());
