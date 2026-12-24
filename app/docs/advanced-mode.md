@@ -9,7 +9,7 @@ Advanced mode lets you work directly with darktable's underlying modules.
 - A green dot on the stacked-cards button indicates active Advanced edits that Simple cannot show. Click **N advanced edits here keep rendering** at the end of a group to open editing mode preferences.
 - Tick **Advanced modules** in Copy Settings to copy these edits to other photos ([History and sync](history-and-sync.md)).
 
-The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons for sampling and auto-tuning. A pipette or wand sits on the row of the setting it changes. Buttons that set a whole section sit at the end of its heading. Double-click any slider number to type an exact value.
+The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons for sampling and auto-tuning. A pipette or wand sits on the row of the setting it changes. Buttons that set a whole section sit at the end of its heading. A pipette stays lit while it waits for you to click or drag on the photo. Click it again or press **Escape** to cancel. Double-click any slider number to type an exact value.
 
 ## Search modules
 

@@ -13,6 +13,7 @@ import { loadSliderScroll, loadSliderScrollStep } from "./Preferences";
 import { FINE_DRAG_SCALE, slowDragPosition } from "./sliderDrag";
 import { type ButtonHTMLAttributes, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { perf } from "./perf";
+import { usePickButton } from "./modulePicking";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
@@ -35,9 +36,11 @@ export type ControlProps = {
   action?: ReactNode;
 };
 
-// a picker or auto button on the row it sets
-export function RowAction({ label, title = label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
-  return <button {...props} type="button" className="row-action" title={title} aria-label={label} />;
+// a picker or auto button on the row it sets; a picker is lit while it waits for the photo
+export function RowAction({ label, title = label, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  const { on, press } = usePickButton();
+  return <button {...props} type="button" className={`row-action${on ? " on" : ""}`} title={title} aria-label={label}
+                 aria-pressed={on || undefined} onClick={(e) => press(() => onClick?.(e))} />;
 }
 
 const inAction = (e: React.SyntheticEvent) => !!(e.target as Element).closest?.(".row-action");

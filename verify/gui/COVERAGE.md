@@ -65,6 +65,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | color-equalizer-masks | Color equalizer adjustment and saturation weighting previews across the three color tabs, unchanged main photo, preview closed on toggle and on disabling the guided filter | Passed 2026-12-17T21-47-00.589Z_c0bd960b_80e56187 |
 | color-balance-masks | Color Balance RGB checkerboard previews for the three tonal ranges, both swatches, checker size, unchanged main photo and Off | Passed 2026-12-17T22-04-22.050Z_7406731e_2b7a4117 |
 | color-equalizer-pickers | Advanced Color equalizer White level photo pick and undo, plus a hue range sampled from the photo and shown on the graph | Passed 2026-12-17T19-50-58.805Z_b64120e5_847777c0 |
+| module-pick-active | Advanced card pickers: lit while waiting for the photo, cancelled by a second press or Escape, Harmony rule label on one line, Light theme | Passed 2026-12-24T16-08-50.000Z_e1f0cf84_87f4cdc8 |
 | color-harmonizer | Advanced Color harmonizer Auto detect, Anchor hue, harmony swatches, Anchor hue pipette pick and Custom rule sliders | Passed 2026-12-18T07-01-23.099Z_70577bef_020058ef |
 | graduated-density | Advanced Graduated density on-photo overlay (.gnd-svg / .gnd-handle) and hue/saturation photo picker with undo | Passed 2026-12-18T07-01-23.099Z_70577bef_020058ef |
 | vignette | Advanced Vignetting on-photo overlay (.vig-svg), center and ratio handle drags, and Automatic ratio toggle disabling/enabling Width/height ratio | Passed 2026-12-18T14-13-59.389Z_ef0fe43a_a57632f6 |

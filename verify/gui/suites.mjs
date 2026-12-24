@@ -698,6 +698,12 @@ export const cases = {
     scope: 'Drag a photo area for both AgX exposure levels, both AgX pivot controls, and each Unbreak input profile logarithmic level. Both Auto tune levels buttons update their module. Undo restores both pivot values after the output pick.',
     limitation: 'Requires a fresh color RAW fixture. The synthetic 1024×576 hot-pixel DNG is suitable.',
   },
+  'module-pick-active': {
+    liveValidated: true,
+    verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×917 viewport, workspace 1 restored in run 2026-12-24T16-08-50.000Z_e1f0cf84_87f4cdc8. Dark and Light screenshots reviewed.',
+    scope: 'Advanced card pickers: the pressed picker is lit with aria-pressed while it waits for the photo; a second press, Escape and the pick itself put it out; Harmony rule keeps its label on one line; the same in the Light theme.',
+    limitation: 'Requires a color fixture. Reads the lit state of one picker (Color harmonizer Anchor hue).',
+  },
   'color-harmonizer': {
     liveValidated: true,
     verification: 'Passed on Linux ARM64, system WebKitGTK, JPEG fixture (stairs-to-mountain.jpg), 1706×911 viewport, workspace 1 restored in run 2026-12-18T07-01-23.099Z_70577bef_020058ef.',

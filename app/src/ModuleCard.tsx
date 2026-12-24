@@ -9,6 +9,7 @@ import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, RowAction, Slider, Toggle } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
+import { usePickButton } from "./modulePicking";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
 import type { ExposureInfoReply, ExposurePickReply, DtPreset, Instance, LiquifyState, ModuleInfo, ModuleSchema, RasterfileInfo, SchemaField, WbPreset } from "./commands";
@@ -579,6 +580,16 @@ function ModuleAutoButton<T>({ run, apply, disabled, label, id, icon }: {
   );
 }
 
+// the White balance card's own pipette, in Basic's tool style
+function WbPickButton({ photo, disabled }: { photo?: object | null; disabled: boolean }) {
+  const { on, press } = usePickButton();
+  return (
+    <button className={`tool${on ? " on" : ""}`} data-control-id="adv:wb_pick" disabled={disabled} aria-pressed={on || undefined}
+            title={tr("fields.module.wb.pickArea")} aria-label={tr("fields.module.wb.pickArea")}
+            onClick={() => press(() => startWbPick(photo))}><PipetteIcon /></button>
+  );
+}
+
 // the card's fields as the controls the rest of the app draws
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -979,9 +990,7 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
           )}
           {layout.op === "temperature" && (
             <div className="wb-tools">
-              <button className="tool" data-control-id="adv:wb_pick" disabled={wbLocked || (fixed && !state.enabled)}
-                      title={tr("fields.module.wb.pickArea")} aria-label={tr("fields.module.wb.pickArea")}
-                      onClick={() => startWbPick(photo)}><PipetteIcon /></button>
+              <WbPickButton photo={photo} disabled={!!wbLocked || (fixed && !state.enabled)} />
             </div>
           )}
           {layout.op === "temperature" && wbInModule && (

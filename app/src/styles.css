@@ -619,9 +619,11 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .row-action::before { content: ""; position: absolute; inset: -2px 0; }
 .row-action svg { width: 15px; height: 15px; }
-:is(.slider, .choice-row, .section-row, .row-actions, .module-curve-bar):hover .row-action:not(:disabled),
-.row-action:not(:disabled):is(:hover, :focus-visible) { color: var(--text); }
-.row-action:not(:disabled):hover { background: var(--hover); }
+:is(.slider, .choice-row, .section-row, .row-actions, .module-curve-bar):hover .row-action:not(:disabled, .on),
+.row-action:not(:disabled, .on):is(:hover, :focus-visible) { color: var(--text); }
+.row-action:not(:disabled, .on):hover { background: var(--hover); }
+/* its pick is waiting for the photo */
+.row-action.on { background: var(--accent); color: var(--on-accent, #111); }
 .row-action:disabled:not([aria-busy="true"]) { opacity: .45; cursor: default; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; margin-block: 2px 4px; }
 /* a section heading carrying its whole-section actions */
@@ -629,7 +631,9 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 .section-row > span:first-child, .choice-row.action-row > span:first-child { display: block; }
 .section-row > span:first-child::first-letter, .choice-row.action-row > span:first-child::first-letter { text-transform: uppercase; }
 .section-row > span:first-child, .choice-row:has(> .row-action) > span:first-child { margin-inline-end: auto; }
+/* the menu gives way before the label does */
 .choice-row:has(> .row-action) > select { min-width: 0; }
+.choice-row:has(> .row-action):has(> select) > span:first-child { flex-shrink: 0; max-inline-size: 50%; }
 /* what went wrong, on its own line under the row */
 .row-error { order: 1; grid-column: 1 / -1; flex-basis: 100%; text-transform: none; }
 :is(.section-row, .choice-row):has(> .row-error) { flex-wrap: wrap; }

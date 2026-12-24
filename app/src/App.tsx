@@ -50,6 +50,7 @@ import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModul
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
+import { pickEnded, pickStarted } from "./modulePicking";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
 import { FilmPanel, filmAdvancedIds } from "./FilmPanel";
 
@@ -4202,6 +4203,8 @@ export default function App() {
     if (!on) { moduleAreaPick.current = null; modulePointPick.current = false; }
     wbPickingRef.current = on;
     setWbPickingState(on);
+    if (on) pickStarted(() => { wbDrag.current = null; setWbBox(null); setWbPicking(false); });
+    else pickEnded();
   };
   const wbDrag = useRef<{ ix: number; iy: number; x: number; y: number } | null>(null);
   const [wbBox, setWbBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);

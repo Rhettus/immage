@@ -85,6 +85,7 @@ import { advancedRawCards, profiledDenoiseProfiles } from './specs/advanced-raw-
 import { filmicBaseLevels, exposureAreaMapping, agxDiagnostics, colorBalanceMasks, colorBalancePickers, colorEqualizerMasks, colorEqualizerPickers, levelAreaPickers, colorHarmonizer, graduatedDensity, vignetteOverlay, splitToning, colorizeCard, bordersPickers, tonecurvePicker, rgbcurvePickers, watermarkPicker, colorzonesControls, satcurvergbControls } from './specs/level-area-pickers.mjs';
 import { colorcheckerPickers, contrastntexturePreviews, colorbalanceControls, colorcalibrationCat, colorcorrectionGrid, lowlightCurve } from './specs/lab-cards.mjs';
 import { advancedFileCards } from './specs/advanced-file-cards.mjs';
+import { modulePickActive } from './specs/module-pick-active.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
 import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
@@ -381,6 +382,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'exposure-area-mapping': exposureAreaMapping,
   'wb-picker': wbPicker,
   'color-harmonizer': colorHarmonizer,
+  'module-pick-active': modulePickActive,
   'graduated-density': graduatedDensity,
   'vignette': vignetteOverlay,
   'splittoning': splitToning,
