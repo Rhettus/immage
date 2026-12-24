@@ -1583,7 +1583,12 @@ engine, frontend and bridge respectively.
 Whether a photo is edited is darktable's own test, `dt_image_altered()`:
 the history hash against its basic and automatic baselines, which the
 sidecar carries. `open` replies `fresh` when the photo had no history
-before loading; the client then applies its new-photo defaults, and every
+before loading, or only darktable's automatic one: loading or exporting a
+photo writes that to the library at once, while the client's defaults are
+saved only with the first edit. `_maybe_automatic` and `_automatic_history`
+(`engine/session.c`) tell it from a saved baseline or an edit
+(`verify/new-photo-reopen.test.mjs`). The client then applies its new-photo
+defaults, and every
 `session_save` stamps them as the automatic baseline (`history_auto_hash`) until
 `baseline_end`, which `Session.endBaseline()` sends ahead of the user's
 first recorded change. So the defaults never mark a photo edited, in

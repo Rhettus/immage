@@ -1144,8 +1144,9 @@ async function decisions(photo) {
   const decide = (id, run) => outcome("decisions", basename(photo), id, run);
 
   // the new-photo defaults never mark a photo edited, in Immage or in
-  // darktable, and apply once; the user's first change does mark it
-  // (architecture.md, Engine; backlog.md, 0.23.2)
+  // darktable; the user's first change does mark it. they are not saved
+  // before that, so a photo only looked at gets them on every open (#167),
+  // and once saved they are not applied again (architecture.md, Engine)
   await decide("new-photo defaults leave it unedited", async () => {
     const path = fresh(photo);
     let o = await open(path);
@@ -1153,12 +1154,23 @@ async function decisions(photo) {
     await drained();
     const first = await request({ cmd: "open", path, imgid: -1 });
     o = await open(path);
+    // only a tone-mapped photo has defaults to save here
+    const saves = o.s.toneMappable;
+    o.s.commitBaseline();
+    await o.s.close();
+    await drained();
+    const saved = await request({ cmd: "open", path, imgid: -1 });
+    o = await open(path);
     await o.after(() => { o.s.endBaseline(); o.s.set("exposure", 0.5); });
     await o.s.close();
     await drained();
     const second = await request({ cmd: "open", path, imgid: -1 });
     return first.edited ? "the new-photo defaults marked it edited"
-      : first.fresh ? "opened again, it is taken for a new photo" : !second.edited ? "the user's change left it unedited" : null;
+      : !first.fresh ? "opened again unedited, it lost its new-photo defaults"
+      : saved.edited ? "saving the new-photo defaults marked it edited"
+      : saves && saved.fresh ? "its saved defaults are taken for a new photo"
+      : !second.edited ? "the user's change left it unedited"
+      : second.fresh ? "the user's edit is taken for a new photo" : null;
   });
 
   // a folder's photos show in the order they were taken; ties keep the

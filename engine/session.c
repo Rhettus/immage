@@ -477,6 +477,49 @@ static gboolean _has_history(const dt_imgid_t imgid)
   return found;
 }
 
+// opening or rendering a photo writes darktable's automatic history to the
+// library at once (develop.c, dt_dev_read_history_ext), while a new photo's
+// defaults are saved only with its first edit. a photo looked at and left
+// therefore has a history, though nobody chose anything in it: it must still
+// open as new. this is the part known before loading, which rewrites the
+// current hash: a stored hash that says unedited, and no AgX, which every
+// saved baseline of a raw has. a missing hash proves nothing
+static gboolean _maybe_automatic(const dt_imgid_t imgid)
+{
+  dt_history_hash_values_t hash;
+  dt_history_hash_read(imgid, &hash);
+  const gboolean stored = hash.current_len > 0;
+  dt_history_hash_free(&hash);
+  return stored && !dt_image_altered(imgid) && !dt_history_check_module_exists(imgid, "agx", FALSE);
+}
+
+// and the part that needs the loaded modules: each entry is a module that
+// is on by default, at its defaults, or one of darktable's own automatic
+// presets. a saved baseline of a JPEG, or a preset of the user's applied in
+// darktable, has others
+static gboolean _automatic_history(void)
+{
+  gboolean automatic = TRUE;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1",
+                              -1, &stmt, NULL);
+  for(const GList *l = _s.dev.history; l && automatic; l = g_list_next(l))
+  {
+    const dt_dev_history_item_t *item = l->data;
+    const dt_iop_module_t *mod = item->module;
+    if(mod->default_enabled && item->enabled
+       && !memcmp(item->params, mod->default_params, mod->params_size))
+      continue;
+    DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, item->op_name, -1, SQLITE_TRANSIENT);
+    DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, item->multi_name, -1, SQLITE_TRANSIENT);
+    automatic = !item->multi_name_hand_edited && sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_reset(stmt);
+  }
+  sqlite3_finalize(stmt);
+  return automatic;
+}
+
 // what a screen pipe renders to. darktable's darkroom copies this from the
 // window on each run (develop.c, dt_dev_process_image_job); the engine runs
 // its pipes directly, and without an output colorout leaves the pixels in the
@@ -574,15 +617,17 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   _compress_history(imgid);
 
   // before loading, which writes darktable's automatic presets to history
-  const gboolean fresh = !_has_history(imgid);
+  gboolean fresh = !_has_history(imgid);
+  const gboolean maybe_fresh = !fresh && _maybe_automatic(imgid);
 
   dt_dev_init(&_s.dev, FALSE);
   _s.dev.rawoverexposed.enabled = _rawoverexposed.enabled;
   _s.dev.rawoverexposed.mode = _rawoverexposed.mode;
   _s.dev.rawoverexposed.colorscheme = _rawoverexposed.colorscheme;
   _s.dev.rawoverexposed.threshold = _rawoverexposed.threshold;
-  const gboolean pipeless = !g_strcmp0(pipe_kind, "none") && _open_edit_only(imgid, fresh, needs_decoded);
+  const gboolean pipeless = !g_strcmp0(pipe_kind, "none") && _open_edit_only(imgid, fresh || maybe_fresh, needs_decoded);
   if(!pipeless) dt_dev_load_image(&_s.dev, imgid);
+  if(maybe_fresh) fresh = _automatic_history();
   masks_repair_brushes();
   // load_image reads the history but does not replay it into module params
   dt_dev_pop_history_items_ext(&_s.dev, _s.dev.history_end);

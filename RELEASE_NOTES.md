@@ -70,6 +70,10 @@ Improvements
 
 Bug fixes
 
+- **New Photos:** A photo you open and leave without editing keeps your starting
+  settings from **Preferences › New Photos** when you open it again. Before, it
+  could lose its lens corrections, profile and starting preset. Photos already
+  affected get them back the next time you open them. Reported by @cjoliprsf (#167).
 - **Generative removal:** Fixed brushed removals showing an ordinary heal instead
   of the AI fill. A message now tells you when an existing spot would hide a
   removal, and lets you delete it.

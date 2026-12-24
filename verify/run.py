@@ -14,7 +14,7 @@
 #   python3 -I verify/run.py --skip-engine-scripts   leave out the headless engine scripts
 # between the harness and the timing: the headless engine scripts (export-output,
 # paths, hostile-inputs --count 5, memory, export-metadata, sidecar-safety,
-# reject-stars)
+# reject-stars, new-photo-reopen.test.mjs)
 # exits 1 when anything failed; the report is in verify/results/<run>/
 import argparse
 import datetime
@@ -43,7 +43,7 @@ PERF_SCENARIOS = "sliders,roi,masks"
 FAIL_OVER = 25
 FLOOR_MS = 5
 
-# the headless engine scripts: (name, extra args). a nonzero exit fails; memory.py
+# the headless engine scripts: (name, extra args); a .test.mjs runs under node. a nonzero exit fails; memory.py
 # exits 2 off Linux, and prints "no baseline" before a first record: both skip
 ENGINE_SCRIPTS = [
     ("export-output", []),
@@ -53,6 +53,7 @@ ENGINE_SCRIPTS = [
     ("export-metadata", []),
     ("sidecar-safety", []),
     ("reject-stars", []),
+    ("new-photo-reopen.test.mjs", []),
 ]
 EXTENDED_SCRIPTS = [("stress", [])]
 
@@ -141,11 +142,13 @@ def engine_scripts(args, folder, scripts=None, here=HERE):
     out = []
     for name, extra in scripts:
         log = os.path.join(folder, f"engine-{name}.log")
-        script = os.path.join(here, f"{name}.py")
+        engine = os.path.abspath(args.engine)
+        command = (["node", "--test", os.path.join(here, name)] if name.endswith(".mjs")
+                   else [sys.executable, "-I", os.path.join(here, f"{name}.py"), "--engine", engine])
         t = time.time()
         with open(log, "w") as f:
-            r = subprocess.run([sys.executable, "-I", script, "--engine", os.path.abspath(args.engine), *extra],
-                               cwd=REPO, stdout=f, stderr=subprocess.STDOUT)
+            r = subprocess.run([*command, *extra], cwd=REPO, stdout=f, stderr=subprocess.STDOUT,
+                               env={**os.environ, "IMMAGE_TEST_ENGINE": engine})
         seconds = time.time() - t
         with open(log, errors="replace") as f:
             text = f.read()

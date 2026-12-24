@@ -63,7 +63,7 @@ export async function fixture(fn, ai = false) {
   paths.forEach(p => copyFileSync(join(root,'app/sample/stairs-to-mountain.jpg'),p));
   const modelDir = ai ? join(dir,'models') : null;
   if(ai) cpSync(join(root,'build/ai-models/mask-object-sam21-small'),join(modelDir,'mask-object-sam21-small'),{recursive:true});
-  startEngine(join(root,'build/bin/darktable-engine'),join(dir,'runtime'),modelDir);
+  startEngine(process.env.IMMAGE_TEST_ENGINE || join(root,'build/bin/darktable-engine'),join(dir,'runtime'),modelDir);
   try {
     const images=[];
     for (const path of paths) {

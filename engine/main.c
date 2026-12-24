@@ -355,8 +355,8 @@ static gboolean _cmd_open(JsonObject *req, JsonBuilder *b, char **err)
 // whether its history holds anything yet, here or in darktable
   json_builder_set_member_name(b, "edited");
   json_builder_add_boolean_value(b, dt_image_altered(_s.imgid));
-// no history at all before this open: the client's new-photo defaults
-// apply. a photo stamped with them reads unedited, so "edited" cannot say
+// nothing but darktable's automatic history before this open: the client's
+// new-photo defaults apply. a photo stamped with them reads unedited, so "edited" cannot say
   json_builder_set_member_name(b, "fresh");
   json_builder_add_boolean_value(b, _s.fresh);
   return TRUE;
