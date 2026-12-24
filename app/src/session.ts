@@ -49,6 +49,9 @@ type ModuleRequest = { enabled?: boolean; reset?: boolean; restore?: ModuleState
 // the instance a history item is for, and the ModuleMap op its sliders use:
 // Immage's own named instances carry their name, as manifest's "op#name"
 export const instanceKey = (h: { op: string; priority?: number | null }) => `${h.op}#${h.priority}`;
+// whether any of the mask's sliders is off neutral
+const maskHasSliders = (m: Mask) => localMaps.some((map) =>
+  map.controls.some((id) => m.values[id] !== (localControlById.get(id)?.neutral ?? 0)));
 // Existing Texture/Sharpening masks can own tagged instances of the same op.
 const maskOpKey = (i: Pick<Instance, "op" | "name" | "mask">) =>
   i.op + (i.mask && i.name.startsWith(`${i.mask}#`) ? i.name.slice(i.mask.length) : "");
@@ -1527,8 +1530,12 @@ export class Session {
     const m = this.mask(name);
     if (!m) return;
     const keep = Object.fromEntries(MASK_MODULE_CHOICES.map((c) => [c.control, m.values[c.control]]));
+    // a slider's module is off while its sliders are neutral, and on again
+    // when one moves; only a module without sliders has to be told to stay off
+    const others = [...(this.maskOps.get(name) ?? [])].filter((op) => !localMaps.some((l) => l.op === op));
     this.masks = this.masks.map((x) => (x.name === name ? { ...x, values: { ...neutralLocal(), ...keep },
-      disabledModules: [...(this.maskOps.get(name) ?? [])], enabledModules: [], customHsl: [] } : x));
+      extra: [], disabledModules: others, enabledModules: [], moduleEdits: {}, customHsl: [] } : x));
+    this.dirtySimple.delete(name);
     this.maskResetPending.add(name);
     if (m.customHsl?.length) this.customHslDirty.add(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
@@ -3223,15 +3230,27 @@ export class Session {
           const mergePlan = planMerge(this.masks, this.values, !!this.before, this.ctx);
           for (const name of this.maskResetPending) {
             const m = this.mask(name);
+            const written: Record<string, Params> = {};
             for (const i of list.filter((x) => x.owner === "mask" && x.mask === name)) {
               const result = await commands.moduleState(i.op, i.priority, false, true, null, null);
-              await commands.setParams({ op: i.op, priority: i.priority, params: {}, enabled: false,
+              // darktable's defaults are not the sliders' neutral (Temp's module
+              // takes its illuminant from them), and a slider sends only the
+              // fields it changes: the rest are written here, as a new mask's are
+              const map = localMaps.find((x) => x.op === maskOpKey(i));
+              const params = m && map ? map.write(m.values, {}, this.ctx) : {};
+              if (map) written[map.op] = params;
+              await commands.setParams({ op: i.op, priority: i.priority, params, enabled: false,
                 mask: name, invert: m?.invert ?? false, opacity: m?.opacity ?? 100,
                 refine: m?.refine ?? null });
               const states = m?.moduleStates ?? {};
               const suffix = i.name.startsWith(name) ? i.name.slice(name.length) : "";
               states[`${i.op}${suffix}`] = result.now;
             }
+            // what the states lack, for undo and copies; and a slider moved
+            // since the reset, whose module this has just switched off
+            this.masks = this.masks.map((x) => (x.name === name ? { ...x, moduleEdits: { ...x.moduleEdits,
+              ...Object.fromEntries(Object.entries(written).map(([op, p]) => [op, { ...p, ...x.moduleEdits?.[op] }])) } } : x));
+            if (m && maskHasSliders(m)) this.markLocal(name, Object.keys(written));
           }
           this.maskResetPending.clear();
           for (const [name, queuedStates] of this.maskStatesPending) {
@@ -3265,7 +3284,10 @@ export class Session {
                 : map.controls.some((id) => m.values[id] !== (localControlById.get(id)?.neutral ?? 0)))
                 && choiceOn(map, { ...this.values, ...m.values }));
               const eligible = !map || explicitOn || m?.extra?.includes(instanceKey) || mappedOn;
-              const active = state.enabled && eligible && !m?.disabledModules?.includes(instanceKey)
+              // a slider's module follows its sliders: the state may be from
+              // before one moved, as after Reset Mask Adjustments. one the
+              // user switched off is in disabledModules
+              const active = (state.enabled || mappedOn) && eligible && !m?.disabledModules?.includes(instanceKey)
                 && !m?.hidden && !this.before && !mergePlan.merged.get(name)?.has(instanceKey);
               let i = list.find((x) => x.owner === "mask" && x.mask === name && x.op === op
                 && maskOpKey(x) === instanceKey);
