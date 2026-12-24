@@ -84,6 +84,18 @@ The removal brush does not make a Heal spot. Previews run up to 2048 px on the
 long edge and never modify your saved edit, sidecar, or original. Changing the
 photo's edit clears the preview.
 
+### Large areas
+
+The saved photo has the same fill as the preview. AI fills a large area at a
+lower resolution, so that it can follow the photo around the area. At 100% zoom,
+a large fill can look softer than the rest of the photo. A small spot or a thin
+line, such as a wire, keeps full detail. The saved detail of a long, thin line
+can differ slightly from its preview.
+
+If you select a large object and small objects together, all of them are filled
+at the lower resolution. Remove the small objects on their own to keep their
+detail.
+
 ### If a spot covers the area
 
 Heal, Clone, Fill and Blur spots are drawn over a removal, so a spot in the same

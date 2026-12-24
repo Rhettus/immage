@@ -70,6 +70,9 @@ Bug fixes
 - **Generative removal:** Fixed brushed removals showing an ordinary heal instead
   of the AI fill. A message now tells you when an existing spot would hide a
   removal, and lets you delete it.
+- **Generative removal:** Fixed large removals being saved as a gray smudge
+  although the preview looked right. The saved photo now matches its preview. To
+  repair a photo saved before, remove the object again from the original.
 - **Auto Cull:** Review shortcuts such as **X** and **K** now always change the
   cull's decision for the selected photos. Before, after you used a filter in
   the review bar, **X** could change the photo's reject flag instead.

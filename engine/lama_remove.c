@@ -509,8 +509,11 @@ gboolean lama_remove_fill_native(lama_baseline_t *b,
   lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
   void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
   lama_baseline_clamp_report_t clamp_report;
+  // the identity probe measures the color round trip, which only the native
+  // size leaves unsampled
+  const int fill_edge = identity_check ? 0 : lama_baseline_fill_edge(b, native_mask, max_edge);
   const lama_baseline_result_t apply_res = lama_baseline_apply(
-    b, snap, native_mask, max_edge,
+    b, snap, native_mask, fill_edge,
     infer_cb, infer_data,
     progress_fn, progress_data,
     &clamp_report, err);

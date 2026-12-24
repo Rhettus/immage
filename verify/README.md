@@ -68,7 +68,8 @@ real inference needs the optional LaMa package in `build/ai-models/`, and the
 raster-mask check also needs Select Object:
 
 ```bash
-./build/bin/immage-lama-baseline-check       # 42 color/ICC/mask/tiling checks
+./build/bin/immage-lama-baseline-check       # 45 color/ICC/mask/tiling checks
+python3 verify/lama-fill-match.py            # the preview shows the saved fill
 python3 -I verify/lama-apply-foundation.py  # publication/inheritance/failures
 python3 -I verify/lama-apply-engine.py --strict --require-cli --require-cfa --require-exif
 python3 -I verify/lama-apply-geometry.py --jpeg /path/to/photo.jpg --require-exif

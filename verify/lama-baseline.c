@@ -440,6 +440,87 @@ static int test_single_crop_bounds(void)
   return 0;
 }
 
+static void _fill_rect(uint8_t *mask, int w, int x, int y, int rw, int rh)
+{
+  for(int j = y; j < y + rh; j++) memset(mask + (size_t)j * w + x, 255, rw);
+}
+
+static int test_fill_edge(void)
+{
+  const int w = 4000, h = 3000;
+  uint8_t *mask = g_malloc0((size_t)w * h);
+  REQUIRE(lama_baseline_mask_thickness(mask, w, h) == 0);
+  // a wire across the photo is thin, and is filled at full detail
+  _fill_rect(mask, w, 10, 1500, 3900, 40);
+  REQUIRE(lama_baseline_mask_thickness(mask, w, h) == 40);
+  uint8_t *pixels = g_malloc0((size_t)w * h * 4);
+  lama_baseline_t *b = lama_baseline_open_test(LAMA_BASELINE_KIND_JPEG_U8_4CH, w, h, pixels,
+                                               (size_t)w * h * 4, 0, NULL, NULL, 0.0f, NULL, NULL,
+                                               0, 0, 0, 0, NULL, 0);
+  REQUIRE(b != NULL);
+  REQUIRE(lama_baseline_fill_edge(b, mask, 0) == 0);
+  // its preview does not run every one of those tiles; a small spot's does
+  REQUIRE(lama_baseline_fill_edge(b, mask, 1024) == 1024);
+  uint8_t *spot = g_malloc0((size_t)w * h);
+  _fill_rect(spot, w, 2000, 1500, 100, 100);
+  REQUIRE(lama_baseline_fill_edge(b, spot, 1024) == 0);
+  g_free(spot);
+  // just over what a tile fills well: half size, never between
+  _fill_rect(mask, w, 1000, 1000, 200, 180);
+  REQUIRE(lama_baseline_mask_thickness(mask, w, h) == 180);
+  REQUIRE(lama_baseline_fill_edge(b, mask, 0) == 2000);
+  // a large hole is brought down to a quarter of a tile
+  _fill_rect(mask, w, 1000, 200, 900, 680);
+  REQUIRE(lama_baseline_mask_thickness(mask, w, h) == 680);
+  REQUIRE(lama_baseline_fill_edge(b, mask, 0) == 752);
+  REQUIRE(lama_baseline_fill_edge(b, mask, 1024) == 752);
+  lama_baseline_close(b);
+  g_free(mask);
+  return 0;
+}
+
+static int _mock_infer_constant(const float *img512, const float *mask512,
+                                 float *out512, void *userdata);
+
+static int _count_tiles(int done, int total, void *data)
+{
+  (void)done;
+  *(int *)data = total;
+  return 0;
+}
+
+// a hole brought down in size gets one tile, centered on it, and is filled
+// everywhere; one too wide for a tile's surroundings keeps the grid
+static int test_reduced_tile_grid(void)
+{
+  const int w = 2400, h = 1600;
+  const float gen_color[3] = { 1.0f, 0.0f, 0.0f };
+  const struct { int x, y, w, h; gboolean one; } holes[] = {
+    { 700, 500, 400, 400, TRUE }, { 0, 0, 300, 300, TRUE },
+    { 2100, 1300, 300, 300, TRUE }, { 100, 600, 2200, 300, FALSE } };
+  for(size_t i = 0; i < G_N_ELEMENTS(holes); i++)
+  {
+    uint8_t *mask = g_malloc0((size_t)w * h);
+    _fill_rect(mask, w, holes[i].x, holes[i].y, holes[i].w, holes[i].h);
+    lama_baseline_t *b = lama_baseline_open_test(
+      LAMA_BASELINE_KIND_JPEG_U8_4CH, w, h, g_malloc0((size_t)w * h * 4),
+      (size_t)w * h * 4, 0, NULL, NULL, 0.0f, NULL, NULL, 0, 0, 0, 0, NULL, 0);
+    REQUIRE(b != NULL);
+    char *err = NULL;
+    int tiles = 0;
+    REQUIRE(lama_baseline_apply(b, 0, mask, lama_baseline_fill_edge(b, mask, 0),
+                                _mock_infer_constant, (void *)gen_color,
+                                _count_tiles, &tiles, NULL, &err) == LAMA_BASELINE_OK);
+    REQUIRE(holes[i].one ? tiles == 1 : tiles > 1);
+    const uint8_t *out = lama_baseline_native_pixels(b);
+    for(size_t k = 0; k < (size_t)w * h; k++)
+      REQUIRE(out[k * 4] == (mask[k] ? 255 : 0));
+    lama_baseline_close(b);
+    g_free(mask);
+  }
+  return 0;
+}
+
 static int test_mask_landmark_convention(void)
 {
   const int pw = 100, ph = 100;
@@ -1679,6 +1760,8 @@ int main(void)
   RUN(test_mask_sample_half_pixel);
   RUN(test_mask_sample_edge_clamping);
   RUN(test_single_crop_bounds);
+  RUN(test_fill_edge);
+  RUN(test_reduced_tile_grid);
   RUN(test_mask_landmark_convention);
   RUN(test_jpeg_full_alpha_blend);
   RUN(test_jpeg_half_alpha_blend);

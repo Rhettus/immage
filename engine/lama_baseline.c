@@ -37,6 +37,7 @@
 #define LB_TILE 512
 #define LB_STRIDE 384
 #define LB_MASK_CONTEXT 32
+#define LB_TILE_MARGIN 96   // photo wanted on every side of a mask filled by one tile
 #define LB_BAND_ROWS 256
 #define LB_BAND_OVERLAP 32
 
@@ -1381,13 +1382,36 @@ static gboolean _tile_intersects_mask(const uint8_t *native_mask,
   return FALSE;
 }
 
+// Where the tiles start, and the step between them
+typedef struct _tile_grid_t
+{
+  int x, y, step;
+} _tile_grid_t;
+
+// A mask that fits one tile with photo all around it gets that one tile,
+// centered on it: overlapping tiles each invent their own fill, and their
+// average is a blur. The native size keeps the grid its rolling buffer needs
+static _tile_grid_t _tile_grid(int x0, int y0, int x1, int y1,
+                               int w, int h, int pw, int ph)
+{
+  _tile_grid_t grid = { 0, 0, LB_STRIDE };
+  if(pw >= w) return grid;
+  const float px0 = (float)x0 * pw / w, px1 = (float)x1 * pw / w;
+  const float py0 = (float)y0 * ph / h, py1 = (float)y1 * ph / h;
+  if(MAX(px1 - px0, py1 - py0) > LB_TILE - 2 * LB_TILE_MARGIN) return grid;
+  grid.x = CLAMP((int)((px0 + px1 - LB_TILE) / 2), 0, MAX(0, pw - LB_TILE));
+  grid.y = CLAMP((int)((py0 + py1 - LB_TILE) / 2), 0, MAX(0, ph - LB_TILE));
+  grid.step = MAX(pw, ph);
+  return grid;
+}
+
 static int _count_intersecting_tiles(const uint8_t *native_mask,
                                      int w, int h, int pw, int ph,
-                                     float scale)
+                                     float scale, _tile_grid_t grid)
 {
   int total = 0;
-  for(int ty = 0; ty < ph; ty += LB_STRIDE)
-    for(int tx = 0; tx < pw; tx += LB_STRIDE)
+  for(int ty = grid.y; ty < ph; ty += grid.step)
+    for(int tx = grid.x; tx < pw; tx += grid.step)
     {
       const int tw = MIN(LB_TILE, pw - tx), th = MIN(LB_TILE, ph - ty);
       if(_tile_intersects_mask(native_mask, w, h, tx, ty, tw, th,
@@ -1510,15 +1534,15 @@ static gboolean _sample_proxy_bilinear(const float *proxy_gen,
 // ---------------------------------------------------------------- apply (RAW)
 
 // Accumulation strategy:
-//   scale == 1.0 (Apply/full-res): rolling buffer of LB_TILE proxy rows.
+//   scale == 1.0 (full-res): rolling buffer of LB_TILE proxy rows.
 //     Memory: LB_TILE * pw * 16 bytes, independent of image height and mask
 //     size. Hard-capped at LB_ROLLING_BUFFER_CAP_BYTES (128 MiB); wider
 //     images fail with LAMA_BASELINE_ERR_MEMORY before allocation.
 //     1:1 proxy->native composite (requires EXACTLY scale==1.0).
-//   scale < 1.0 (Preview): full proxy-space buffer.
-//     Memory: ph * pw * 16 = scale^2 * w * h * 16 bytes. At scale=0.5 this is
-//     4 B/px_native; at scale=0.1 it is 0.16 B/px_native. Bounded by the
-//     reduced proxy dimensions, not the native frame. After all tiles,
+//   scale < 1.0 (a removal too thick for a tile, lama_baseline_fill_edge):
+//     a buffer over the mask's bounding box on the proxy grid.
+//     Memory: at most scale^2 * w * h * 16 bytes, 4 B/px_native at the
+//     largest scale used, 0.5. After all tiles,
 //     normalized proxy values are bilinearly upsampled to native during
 //     composite (matching _lr_resize coordinate conventions).
 //
@@ -1535,7 +1559,7 @@ static gboolean _sample_proxy_bilinear(const float *proxy_gen,
 // RSS/HWM against the pre-registered 1.25 GB incremental gate:
 //   Apply (scale=1):    ~850 MB (17 B/px) + 64 MiB rolling + 6 MiB tiles
 //                       = ~920 MB estimated
-//   Preview (scale=0.5): ~850 MB + 200 MiB proxy + 6 MiB tiles
+//   Reduced (scale=0.5): ~850 MB + 200 MiB proxy at most + 6 MiB tiles
 //                       = ~1056 MB estimated
 // The 512x512 headless test does NOT exercise the 50 MP memory path and
 // does NOT prove the gate is met.
@@ -1554,6 +1578,14 @@ static gboolean _sample_proxy_bilinear(const float *proxy_gen,
 #define LB_ROLLING_BUFFER_CAP_BYTES (128u * 1024u * 1024u)
 
 #define LB_SINGLE_CROP_MAX 1024
+
+// The widest hole a tile fills well, as the side of the largest square inside
+// it: a quarter of the tile, so there is photo around it for the model to follow.
+// A hole that covers a tile leaves the model nothing, and it returns gray
+#define LB_HOLE_MAX 128
+
+// Tiles a preview runs at the native size before it settles for its own size
+#define LB_PREVIEW_TILES 8
 
 // Small removals use one native-anchored square crop so preview and Apply see
 // the same object and context. Larger removals retain the tiled path.
@@ -1575,6 +1607,60 @@ gboolean lama_baseline_single_crop_bounds(int bbox_x0, int bbox_y0,
   *crop_w = crop_side;
   *crop_h = crop_side;
   return TRUE;
+}
+
+// The side of the largest square that is all mask. A long thin stroke is as
+// thin as it looks, whatever its bounding box
+int lama_baseline_mask_thickness(const uint8_t *mask, const int w, const int h)
+{
+  int x0, y0, x1, y1;
+  if(!_mask_bbox(mask, w, h, &x0, &y0, &x1, &y1)) return 0;
+  const int bw = x1 - x0;
+  int *side = g_new0(int, bw + 1);
+  int most = 0;
+  for(int y = y0; y < y1; y++)
+  {
+    int diagonal = 0;   // the square ending up and to the left
+    for(int x = 0; x < bw; x++)
+    {
+      const int above = side[x + 1];
+      // 0.5 is where a tile's mask is cut
+      side[x + 1] = mask[(size_t)y * w + x0 + x] > 127 ? 1 + MIN(diagonal, MIN(above, side[x])) : 0;
+      diagonal = above;
+      most = MAX(most, side[x + 1]);
+    }
+  }
+  g_free(side);
+  return most;
+}
+
+// The long edge to fill a removal at, 0 for the native size. `max_edge` is the
+// preview's size, 0 for Apply. The mask alone decides it, so a preview and the
+// file saved from it get the same fill, except for a thin mask over many tiles
+// (a wire across the photo): that fills well at both sizes, and its preview
+// must not wait for all of them
+int lama_baseline_fill_edge(const lama_baseline_t *b, const uint8_t *native_mask,
+                            const int max_edge)
+{
+  const int w = b->width, h = b->height;
+  int x0, y0, x1, y1, cx, cy, cw, ch;
+  if(!_mask_bbox(native_mask, w, h, &x0, &y0, &x1, &y1)) return 0;
+  // the object-centered crop has its own surroundings
+  if(b->kind == LAMA_BASELINE_KIND_RAW_BAYER_U16
+     && lama_baseline_single_crop_bounds(x0, y0, x1, y1, w, h, w, h, 1.0f, &cx, &cy, &cw, &ch))
+    return 0;
+  const int thickness = lama_baseline_mask_thickness(native_mask, w, h);
+  if(thickness <= LB_HOLE_MAX)
+  {
+    if(max_edge <= 0 || max_edge >= MAX(w, h)) return 0;
+    const _tile_grid_t grid = { 0, 0, LB_STRIDE };
+    return _count_intersecting_tiles(native_mask, w, h, w, h, 1.0f, grid) > LB_PREVIEW_TILES
+      ? max_edge : 0;
+  }
+  // at most half size: only the native size has the rolling buffer, and
+  // anything between would hold nearly the whole frame in memory
+  const float scale = MIN(0.5f, (float)LB_HOLE_MAX / thickness);
+  return MAX(1, (int)(MAX(w, h) * scale));
 }
 
 static void _sample_rgb_bilinear(const float *src, int sw, int sh,
@@ -1607,6 +1693,16 @@ static void _nearest_resize_mask(const float *src, int sw, int sh,
       dst[(size_t)y * dw + x] = src[(size_t)sy * sw + sx];
     }
   }
+}
+
+// The part of the proxy grid that sampling under the mask can read
+static void _proxy_window(int x0, int y0, int x1, int y1, int w, int h, int pw, int ph,
+                          int *ax, int *ay, int *aw, int *ah)
+{
+  *ax = CLAMP((int)floorf((float)x0 * pw / w) - 2, 0, pw - 1);
+  *ay = CLAMP((int)floorf((float)y0 * ph / h) - 2, 0, ph - 1);
+  *aw = MIN(pw, (int)ceilf((float)x1 * pw / w) + 2) - *ax;
+  *ah = MIN(ph, (int)ceilf((float)y1 * ph / h) + 2) - *ay;
 }
 
 static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
@@ -1674,8 +1770,9 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
   const gboolean single_crop = lama_baseline_single_crop_bounds(
     bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, scale,
     &crop_x, &crop_y, &crop_w, &crop_h);
+  const _tile_grid_t grid = _tile_grid(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph);
   const int tiles_total = single_crop ? 1
-    : _count_intersecting_tiles(native_mask, w, h, pw, ph, scale);
+    : _count_intersecting_tiles(native_mask, w, h, pw, ph, scale, grid);
 
   // Tile buffers: source-resolution tile, 512x512 inference input/output,
   // and bilinear-resized output at tile resolution.
@@ -1997,12 +2094,13 @@ crop_cleanup:
   }
   else
   {
-    // ---- Preview (scale < 0.999): full proxy-space buffer ----
-    // Memory: ph * pw * 16 = scale^2 * w * h * 16 bytes. Bounded by the
-    // reduced proxy dimensions. After all tiles, bilinear upsample to
+    // ---- Reduced: proxy-space buffer over the mask ----
+    // Memory: 16 bytes for each proxy pixel of the mask's bounding box. After all tiles, bilinear upsample to
     // native during composite.
-    float *proxy_acc = g_try_malloc0((size_t)ph * pw * 3 * sizeof(float));
-    float *proxy_wacc = g_try_malloc0((size_t)ph * pw * sizeof(float));
+    int ax, ay, aw, ah;
+    _proxy_window(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, &ax, &ay, &aw, &ah);
+    float *proxy_acc = g_try_malloc0((size_t)ah * aw * 3 * sizeof(float));
+    float *proxy_wacc = g_try_malloc0((size_t)ah * aw * sizeof(float));
     if(!proxy_acc || !proxy_wacc)
     {
       *err = g_strdup("out of memory for proxy accumulation buffer");
@@ -2012,8 +2110,8 @@ crop_cleanup:
       return LAMA_BASELINE_ERR_MEMORY;
     }
 
-    for(int ty = 0; ty < ph && result == LAMA_BASELINE_OK; ty += LB_STRIDE)
-      for(int tx = 0; tx < pw; tx += LB_STRIDE)
+    for(int ty = grid.y; ty < ph && result == LAMA_BASELINE_OK; ty += grid.step)
+      for(int tx = grid.x; tx < pw; tx += grid.step)
       {
         const int tw = MIN(LB_TILE, pw - tx), th = MIN(LB_TILE, ph - ty);
         if(!_tile_intersects_mask(native_mask, w, h, tx, ty, tw, th, pw, ph, scale))
@@ -2085,9 +2183,10 @@ crop_cleanup:
           for(int x = 0; x < tw; x++)
           {
             const int px = tx + x;
+            if(px < ax || px >= ax + aw || py < ay || py >= ay + ah) continue;
             const float wgt = MAX(lama_baseline_hanning_weight(x, tw) * wy, 1e-3f);
             const size_t tidx = ((size_t)y * tw + x) * 3;
-            const size_t bidx = (size_t)py * pw + px;
+            const size_t bidx = (size_t)(py - ay) * aw + (px - ax);
 
             float gen_cam[3];
             gboolean ic = FALSE;
@@ -2106,7 +2205,7 @@ crop_cleanup:
     if(result == LAMA_BASELINE_OK)
     {
       // Normalize proxy accumulation in place.
-      for(size_t k = 0; k < (size_t)ph * pw; k++)
+      for(size_t k = 0; k < (size_t)ah * aw; k++)
       {
         if(proxy_wacc[k] > 1e-6f)
         {
@@ -2129,8 +2228,8 @@ crop_cleanup:
           const float fy = ((float)ny + 0.5f) * ((float)ph / h) - 0.5f;
 
           float gen_cam[3];
-          if(!_sample_proxy_bilinear(proxy_acc, proxy_wacc, pw, ph,
-                                     fx, fy, gen_cam))
+          if(!_sample_proxy_bilinear(proxy_acc, proxy_wacc, aw, ah,
+                                     fx - ax, fy - ay, gen_cam))
             continue;  // no covering proxy pixels
 
           int wx = 0, wy = 0;
@@ -2207,8 +2306,9 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   const int ph = MAX(1, (int)(h * scale));
   const gboolean fullres = (scale >= 1.0f);  // EXACTLY 1.0: rolling composite assumes 1:1 mapping
 
+  const _tile_grid_t grid = _tile_grid(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph);
   const int tiles_total = _count_intersecting_tiles(native_mask, w, h,
-                                                     pw, ph, scale);
+                                                     pw, ph, scale, grid);
 
   float *tile_src = g_try_malloc((size_t)LB_TILE * LB_TILE * 3 * sizeof(float));
   float *tile_img = g_try_malloc((size_t)LB_TILE * LB_TILE * 3 * sizeof(float));
@@ -2235,6 +2335,8 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   // full-res, full proxy buffer at preview scale.
   float *proxy_acc = NULL, *proxy_wacc = NULL;
   float *roll_acc = NULL, *roll_wacc = NULL;
+  int ax, ay, aw, ah;
+  _proxy_window(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, &ax, &ay, &aw, &ah);
 
   if(fullres)
   {
@@ -2258,8 +2360,8 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   }
   else
   {
-    proxy_acc = g_try_malloc0((size_t)ph * pw * 3 * sizeof(float));
-    proxy_wacc = g_try_malloc0((size_t)ph * pw * sizeof(float));
+    proxy_acc = g_try_malloc0((size_t)ah * aw * 3 * sizeof(float));
+    proxy_wacc = g_try_malloc0((size_t)ah * aw * sizeof(float));
     if(!proxy_acc || !proxy_wacc)
     {
       *err = g_strdup("out of memory for proxy accumulation buffer");
@@ -2268,9 +2370,9 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
     }
   }
 
-  for(int ty = 0; ty < ph && result == LAMA_BASELINE_OK; ty += LB_STRIDE)
+  for(int ty = grid.y; ty < ph && result == LAMA_BASELINE_OK; ty += grid.step)
   {
-    for(int tx = 0; tx < pw; tx += LB_STRIDE)
+    for(int tx = grid.x; tx < pw; tx += grid.step)
     {
       const int tw = MIN(LB_TILE, pw - tx), th = MIN(LB_TILE, ph - ty);
       if(!_tile_intersects_mask(native_mask, w, h, tx, ty, tw, th, pw, ph, scale))
@@ -2332,19 +2434,22 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
       // Accumulate with Hanning weights.
       float *acc_buf = fullres ? roll_acc : proxy_acc;
       float *wacc_buf = fullres ? roll_wacc : proxy_wacc;
-      const int buf_y_offset = fullres ? 0 : ty;
+      // the rolling buffer starts at this row of tiles, the other at the mask
+      const int buf_x0 = fullres ? 0 : ax, buf_w = fullres ? pw : aw;
+      const int buf_h = fullres ? LB_TILE : ah;
 
       for(int y = 0; y < th; y++)
       {
         const float wy = lama_baseline_hanning_weight(y, th);
-        const int buf_y = buf_y_offset + y;
+        const int buf_y = fullres ? y : ty + y - ay;
+        if(buf_y < 0 || buf_y >= buf_h) continue;
         for(int x = 0; x < tw; x++)
         {
-          const int px = tx + x;
-          if(px >= pw) continue;
+          const int buf_x = tx + x - buf_x0;
+          if(buf_x < 0 || buf_x >= buf_w) continue;
           const float wgt = MAX(lama_baseline_hanning_weight(x, tw) * wy, 1e-3f);
           const size_t tidx = ((size_t)y * tw + x) * 3;
-          const size_t bidx = (size_t)buf_y * pw + px;
+          const size_t bidx = (size_t)buf_y * buf_w + buf_x;
           for(int c = 0; c < 3; c++)
             acc_buf[bidx * 3 + c] += tile_out_resized[tidx + c] * wgt;
           wacc_buf[bidx] += wgt;
@@ -2398,7 +2503,7 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   // Preview: normalize and bilinear upsample during composite.
   if(!fullres && result == LAMA_BASELINE_OK)
   {
-    for(size_t k = 0; k < (size_t)ph * pw; k++)
+    for(size_t k = 0; k < (size_t)ah * aw; k++)
     {
       if(proxy_wacc[k] > 1e-6f)
       {
@@ -2418,8 +2523,8 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
         const float fy = ((float)ny + 0.5f) * ((float)ph / h) - 0.5f;
 
         float gen_srgb[3];
-        if(!_sample_proxy_bilinear(proxy_acc, proxy_wacc, pw, ph,
-                                   fx, fy, gen_srgb))
+        if(!_sample_proxy_bilinear(proxy_acc, proxy_wacc, aw, ah,
+                                   fx - ax, fy - ay, gen_srgb))
           continue;
 
         const size_t pidx = ((size_t)ny * w + nx) * 4;
