@@ -17,6 +17,9 @@ Bug fixes
 - **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**
   headings now all stay in view when you scroll down **By set**. An open
   section no longer covers the headings above it.
+- **Auto Cull:** After you choose a filter such as **Reject**, Ctrl+A (⌘A on a
+  Mac) selects the photos of the set you have open. It could open another set
+  and select a photo there.
 
 ## 0.53.0
 

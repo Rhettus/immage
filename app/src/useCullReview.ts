@@ -58,7 +58,10 @@ export function useCullReview(o: {
   }, []);
   // the selection is one place only (a set's frames, or the singles) and holds only photos on screen (rule R9)
   const decisions = cullState().decisions;
+  // the selection was just cut to one place: the one the page has now is not the one to follow
+  const cut = useRef(false);
   useEffect(() => {
+    cut.current = false;
     if (!bySet) { mirrorSelection(new Set(), null); return; }
     if (selection.size) {
       const place = (id: number) => {
@@ -67,14 +70,16 @@ export function useCullReview(o: {
       };
       const here = new Set(live.current.shownRef.current.map((i) => i.imgid));
       const ids = [...selection].filter((id) => here.has(id));
-      const kept = ids.length > 1 ? oneSelectionPlace(ids, place, live.current.pickAnchor.current) : ids;
-      if (kept.length !== selection.size) { live.current.setSelection(new Set(kept)); return; }
+      const open = cullState().open;
+      const kept = ids.length > 1 ? oneSelectionPlace(ids, place, live.current.pickAnchor.current, open === null ? null : `set:${open}`) : ids;
+      if (kept.length !== selection.size) { cut.current = true; live.current.setSelection(new Set(kept)); return; }
     }
     mirrorSelection(selection as Set<number>, cursor());
   }, [selection, bySet, blocks, decisions]);
-  // the set the cursor is in is the open one
+  // the set the cursor is in is the open one. Not for a selection of several places (select all): its first photo would open
+  // that photo's set and fold away the one just selected
   useEffect(() => {
-    if (!bySet) return;
+    if (!bySet || cut.current) return;
     const c = cursor(), e = c === null ? undefined : live.current.entries.get(c);
     const d = e && cullState().decisions.get(decisionKey(e.path, e.version));
     if (!d) return;

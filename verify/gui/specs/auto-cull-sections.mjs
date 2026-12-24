@@ -140,8 +140,9 @@ export async function autoCullSections(t) {
   }, 'at least three look-alike sets', 30000);
   console.log('SETS', JSON.stringify(sets));
   const bySize = [...sets].sort((a, b) => a.n - b.n);
-  const marked = bySize[0].id, big = bySize.at(-1).id;
-  assert(bySize.at(-1).n >= 3, `a set of three photos to decide ${JSON.stringify(sets)}`);
+  // the last set, so another one stands before the open set when the keys select its photos
+  const marked = bySize[0].id, last = sets.filter(x => x.id !== marked).at(-1), big = last.id;
+  assert(last.n >= 3, `a set of three photos to decide ${JSON.stringify(sets)}`);
   await click(t, `${card(marked)} .cg-dot`);
   await until(async () => !await has(t, card(marked)), 'the reviewed set leaves To review', 10000);
   await until(async () => JSON.stringify(await t.driver.observe(readExpanded)) === JSON.stringify({ todo: true, done: false, singles: false }),
@@ -196,6 +197,8 @@ export async function autoCullSections(t) {
     return list.length >= 2 && list.every(x => x.badge === 'reject');
   }, 'the Rejected chip shows the rejects', 10000).catch(async e => { throw Error(`${e.message}; seen ${show(await tiles(t))}`); });
   const rejects = await selectAll(t, 'Rejected chip');
+  assert(await has(t, `.cg-drawer-head[data-set-menu="${big}"]`), 'Rejected chip: Ctrl+A leaves the same set open');
+  assert(rejects.every(x => all.some(y => y.id === x.id)), `Rejected chip: the selection is the open set's ${show(rejects)}`);
   assert(rejects.every(x => x.badge === 'reject'), `Rejected chip: the selection is all rejects ${show(rejects)}`);
   const rejectIds = rejects.map(x => x.id);
   await t.evidence('sections-4a-rejected-selected');

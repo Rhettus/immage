@@ -311,3 +311,21 @@ test('from To review, a drag scrolls down above the docked headings, and opens R
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+test('select all after a filter hid the cursor\'s photo keeps the open set open and selects its photos, wherever the set is', { skip }, async () => {
+  for (const nth of [0, 3]) {
+    const page = await load();
+    await page.locator('.cg-card-image').nth(nth).click(); await settle(page);
+    const open = await page.evaluate(() => window.__h.state().open);
+    await page.locator('.cull-bar [data-chip="rejected"]').click(); await settle(page);
+    // every photo, with a cursor that is none of them: what the app has once the filter hid its photo
+    await page.evaluate(() => window.__h.select(Array.from({ length: 2000 }, (_, i) => i), -1)); await settle(page);
+    const s = await page.evaluate(() => { const x = window.__h.state();
+      return { open: x.open, sel: x.sel.size, rejects: [...x.decisions.values()].filter((d) => d.group === x.open && d.status === 'reject').length }; });
+    assert.equal(s.open, open, `set ${nth}: ${JSON.stringify(s)}`);
+    assert.equal(s.sel, s.rejects, `set ${nth}: ${JSON.stringify(s)}`);
+    assert.ok(s.sel >= 1);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  }
+});

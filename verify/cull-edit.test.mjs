@@ -231,6 +231,10 @@ test('one selection place, the cursor after its frame leaves, the open set after
   const place = (id) => (id < 10 ? 'a' : id < 20 ? 'b' : null);
   assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, 12), [12]);
   assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, null), [1, 2]);
+  // no anchor (a filter hid its photo): the open set's photos, when it has any
+  assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, null, place(12)), [12]);
+  assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, 1, place(12)), [1, 2]);
+  assert.deepEqual(M.oneSelectionPlace([1, 2], place, null, place(12)), [1, 2]);
   assert.deepEqual(M.oneSelectionPlace([], place, null), []);
   const order = [1, 2, 3, 4, 5];
   assert.equal(M.cursorAfterLeave(order, 3, new Set([1, 2, 3])), 3);

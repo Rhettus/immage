@@ -1369,10 +1369,11 @@ export function labelVars(l: Label): Record<string, string | number> {
 // the display numbers in a label are the backend's (R11, "as they were when the edit ran")
 
 // the selection is one place only (rule R9): the frames of one set, or the singles. Given a selection and
-// the place of each photo, what stays is the part in the anchor's place
-export function oneSelectionPlace(ids: readonly number[], placeOf: (id: number) => string | null, anchor: number | null): number[] {
+// the place of each photo, what stays is the part in the anchor's place. A filter that hides the anchor's photo
+// clears the anchor (App.tsx followSelection): then it is the part in the open set, else in the first photo's place
+export function oneSelectionPlace(ids: readonly number[], placeOf: (id: number) => string | null, anchor: number | null, open: string | null = null): number[] {
   const a = anchor !== null ? placeOf(anchor) : null;
-  const first = a ?? (ids.length ? placeOf(ids[0]) : null);
+  const first = a ?? (open !== null && ids.some((id) => placeOf(id) === open) ? open : ids.length ? placeOf(ids[0]) : null);
   return ids.filter((id) => placeOf(id) === first);
 }
 // where the cursor goes when its frame leaves the list it was in: it stays on the frame, else the nearest
