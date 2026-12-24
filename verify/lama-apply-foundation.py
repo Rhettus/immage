@@ -599,7 +599,7 @@ def main():
     baseline = (ROOT / "engine/lama_baseline.c").read_text()
     remove = (ROOT / "engine/lama_remove.c").read_text()
 
-    check(baseline.count('if(!*err) *err = g_strdup("LaMa inference callback failed");') == 3
+    check(baseline.count('if(!*err) *err = g_strdup("LaMa inference callback failed");') == 4
           and '*err = g_strdup("LaMa inference callback failed");' in baseline,
           "all inference paths preserve the callback's specific error")
     check('only JPEG LDR images are supported for generative removal' in baseline
