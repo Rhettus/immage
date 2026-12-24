@@ -370,6 +370,54 @@ test("undo after Reset Mask Adjustments keeps the sliders moved before it", { ti
   }
 });
 
+// what Immage itself writes to a mask's modules is no Advanced edit, so a mask
+// whose sliders are back at zero is not taken for a hidden one
+test("a reopened mask shows its sliders' edits as its only ones", { timeout: 180000 }, async (t) => {
+  if (!existsSync(engine)) { t.skip(`no engine at ${engine}`); return; }
+  const dir = mkdtempSync(join(tmpdir(), "immage-mask-reopen-"));
+  const errors = [];
+  startEngine(engine, join(dir, "runtime"));
+  try {
+    const path = join(dir, "photo.jpg");
+    copyFileSync(join(root, "app/sample/stairs-to-mountain.jpg"), path);
+    const open = async () => {
+      const s = await Session.open(path, null, view, () => {}, (e) => errors.push(String(e)), true);
+      await s.settled(); await s.loadInstances(); s.endBaseline();
+      return s;
+    };
+    const settle = async (s) => { await s.settled(); assert.deepEqual(errors, []); };
+    const picture = async (s) => Buffer.from((await s.preview(256, {})).pixels);
+    const apart = (a, b) => a.reduce((most, v, k) => Math.max(most, Math.abs(v - b[k])), 0);
+    const SLIDERS = [["l_exposure", 1], ["l_temp", 40], ["l_contrast", 20], ["l_dehaze", 20], ["l_highlights", -20],
+                     ["l_texture", 20], ["l_noise", 20], ["l_sharpness", 1]];
+    let s = await open();
+    const plain = await picture(s);
+    s.addMask("A", [{ type: "ellipse", x: .4, y: .5, rx: .3, ry: .3, angle: 0, feather: .2 }]);
+    for (const [id] of SLIDERS) assert.ok(id in s.masks[0].values, id);
+    s.setLocalMany("A", SLIDERS); await settle(s);
+    await s.close(); s = await open();
+    assert.deepEqual([s.masks[0].extra, s.masks[0].hidden, s.masks[0].values.l_exposure], [undefined, undefined, 1]);
+    for (const how of ["zeroed", "reset"]) {
+      if (how === "reset") s.resetMaskAdjustments("A"); else s.setLocalMany("A", SLIDERS.map(([id]) => [id, 0]));
+      await settle(s);
+      await s.close(); s = await open();
+      assert.deepEqual([s.masks[0].extra, s.masks[0].hidden], [undefined, undefined], how);
+      assert.ok(apart(plain, await picture(s)) <= 1, how);
+      s.setLocalMany("A", SLIDERS); await settle(s);
+      assert.ok(apart(plain, await picture(s)) > 3, `${how}: the sliders work after reopening`);
+    }
+    // an edit of the user's own in one of those modules still counts, on or off
+    const i = (await request({ cmd: "instances" })).instances.find((x) => x.op === "exposure" && x.mask === "A");
+    await request({ cmd: "set", op: "exposure", priority: i.priority, params: { compensate_hilite_pres: 1 } });
+    await s.close(); s = await open();
+    assert.deepEqual(s.masks[0].extra, ["exposure"]);
+    await s.close();
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("abandoned Session ignores teardown calls without touching the engine", async () => {
   const s = new Session(view, () => {}, () => {}, true);
   assert.equal(s.abandoned, false);

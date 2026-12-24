@@ -2525,7 +2525,8 @@ export const localMaps: ModuleMap[] = [
     op: "denoiseprofile", keepOn: false, merge: true,
     controls: ["l_noise"],
     fields: ["strength"],
-    read: (p) => ({ l_noise: p.strength * 50 }),
+    // the module's least strength is what write() sends for 0
+    read: (p) => ({ l_noise: p.strength <= 0.0011 ? 0 : p.strength * 50 }),
     write: (v) => ({ strength: Math.max(0.001, v.l_noise / 50) }),
   },
   {
@@ -2544,9 +2545,11 @@ export const localMaps: ModuleMap[] = [
     op: "diffuse#sharpen", keepOn: false, choice: { control: "mod_sharpening", value: MOD_DIFFUSE },
     controls: ["l_sharpness"],
     fields: [...Object.keys(SHARPEN_FIXED), "iterations", "radius", "regularization"],
-    read: (p) => ({ l_sharpness: p.iterations }),
+    // the module is off at 0, but holds 1 iteration at least: no sensitivity
+    // tells that from an amount of 1 when the photo is opened again
+    read: (p) => ({ l_sharpness: p.regularization === 0 ? 0 : p.iterations }),
     write: (v) => ({ ...SHARPEN_FIXED, iterations: Math.max(1, v.l_sharpness), radius: SHARPEN_RADIUS,
-                     regularization: SHARPEN_SENSITIVITY }),
+                     regularization: v.l_sharpness > 0 ? SHARPEN_SENSITIVITY : 0 }),
   },
   {
     // or on sharpen, when the photo's Sharpening is, at its default radius

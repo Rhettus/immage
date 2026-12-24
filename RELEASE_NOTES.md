@@ -68,6 +68,9 @@ Bug fixes
   and Exposure options, and a vignette keeps its center. Reported by @fourdogslong (#161).
 - **Masks:** Sliders work again after **Reset Mask Adjustments**. Before, moving
   one could leave the photo unchanged.
+- **Masks:** A mask whose sliders are all back at 0 stays visible when you open
+  the photo again. Before, it could come back hidden, with sliders that did
+  nothing. Masks no longer report advanced edits you did not make.
 - **Find:** Search buttons no longer overlap in French and other languages
   with longer words, and the sample search text is clearly marked as an
   example. Reported by @cjoliprsf (#157).
