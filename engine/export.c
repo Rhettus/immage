@@ -2218,7 +2218,15 @@ void export_run(gpointer data, gpointer user_data)
   json_builder_set_member_name(b, "tag");
   json_builder_add_int_value(b, json_object_get_int_member(req, "tag"));
   if(!g_strcmp0(cmd, "export_release"))
+  {
     session_hold_release(job);
+#ifdef HAVE_AI
+    // of a job that was held and never ran
+    ai_denoise_release(job);
+#endif
+  }
+  else if(!g_strcmp0(cmd, "enhance_check"))
+    ok = enhance_check_run(req, b, &err);
   else if(!g_strcmp0(cmd, "hdr_merge"))
     ok = export_hdr_merge(req, b, out, &err);
   else if(!g_strcmp0(cmd, "roundtrip_test"))
@@ -2276,6 +2284,36 @@ void export_run(gpointer data, gpointer user_data)
       fprintf(stderr, "[engine] lama snapshot float cache evicted\n");
       library_snapshot_remove(snap);
     }
+    engine_trim_memory();
+    lama_remove_activity();
+  }
+  else if(!g_strcmp0(cmd, "enhance_apply"))
+  {
+    lama_remove_activity();
+    // the job's snapshot of the photo, as lama_apply
+    engine_background_yield();
+    const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+    library_refresh_changed(imgid);
+    const dt_imgid_t snap = session_hold_take(job, imgid);
+    if(dt_is_valid_imgid(snap))
+    {
+      json_object_set_int_member(req, "source_imgid", imgid);
+      json_object_set_int_member(req, "imgid", snap);
+      ok = enhance_apply_run(req, b, out, &err);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+      library_snapshot_remove(snap);
+    }
+    else
+    {
+      err = g_strdup("the enhanced DNG was not asked for this photo");
+      ok = FALSE;
+    }
+    // every way out of the job passes here; before the reply, so that a
+    // preview asked for on seeing it is not refused
+#ifdef HAVE_AI
+    ai_denoise_release(job);
+#endif
     engine_trim_memory();
     lama_remove_activity();
   }
@@ -2377,6 +2415,10 @@ void export_wait(void)
   export_pool = NULL;
   eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
   if(pool) g_thread_pool_free(pool, TRUE, TRUE);
+#ifdef HAVE_AI
+  // the queued jobs were dropped without running
+  ai_denoise_release_jobs();
+#endif
   // The pool drain waits for the active tagged owner and any idle sentinel.
   // Defensive cleanup covers a sentinel dropped while waiting, plus the cached
   // context that successful requests intentionally keep (B6).

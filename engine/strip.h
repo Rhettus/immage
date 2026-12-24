@@ -74,6 +74,9 @@ gboolean rendered_metadata(const char *path, const void *blob, int size, gboolea
 // `src`, the raw denoised, gives its embedded lens correction where the
 // source's own tags cannot follow into a DNG.
 gboolean denoised_metadata(const char *path, int orientation, const dt_image_t *src);
+// the metadata of a new shared DNG made from `source` (enhance.c)
+gboolean enhance_metadata(const char *path, int orientation, const dt_image_t *src, const char *source,
+                          const void *blob, int size, gboolean removed);
 
 // The generative removal Apply derivative (design rev 4): the same source
 // orientation stamp and embedded lens opcodes as denoised_metadata, but

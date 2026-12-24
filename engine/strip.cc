@@ -517,7 +517,9 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
     auto &dest = image->exifData();
     for(const auto &d : source)
     {
-      // The output owns its layout, color calibration and orientation.
+      // The output owns its layout, color calibration and orientation, and
+      // no file made from a shared DNG is that DNG: its recipe stays behind
+      if(_recipe(d)) continue;
       if(d.groupName() == "Image"
          && (d.tag() >= 50706 || d.tag() == 34675 || d.tagName() == "Orientation"
              || d.tagName() == "Software" || (dng && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
@@ -888,6 +890,35 @@ gboolean generative_remove_metadata(const char *path, const int orientation, con
                                     const void *blob, const int size)
 {
   return _generated_metadata(path, orientation, src, "Xmp.immage.generativeRemove", "generative-remove")
+         && _generated_camera_ids(path, blob, size);
+}
+
+// a shared DNG made from `source` (enhance.c): as the writers above leave a
+// generated DNG, with the camera's own Make and Model. a `source` denoised
+// before stays marked so, whatever the recipe adds
+gboolean enhance_metadata(const char *path, const int orientation, const dt_image_t *src, const char *source,
+                          const void *blob, const int size, const gboolean removed)
+{
+  bool denoised = false;
+  try
+  {
+    _lock lock;
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+    gunichar2 *wide = g_utf8_to_utf16(source, -1, NULL, NULL, NULL);
+    auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+    g_free(wide);
+#else
+    auto image = Exiv2::ImageFactory::open(source);
+#endif
+    image->readMetadata();
+    const auto &xmp = image->xmpData();
+    denoised = xmp.findKey(Exiv2::XmpKey("Xmp.darktable.neural_restore")) != xmp.end();
+  }
+  catch(const std::exception &) {}
+  return _generated_metadata(path, orientation, src, removed ? "Xmp.immage.generativeRemove" : NULL,
+                             "generative-remove")
+         && (!denoised || _generated_metadata(path, orientation, src, "Xmp.darktable.neural_restore",
+                                              "raw-denoise"))
          && _generated_camera_ids(path, blob, size);
 }
 

@@ -216,6 +216,20 @@ pub struct LamaApplyReply {
     pub current_hash: String,
 }
 
+// an enhanced DNG's job: the shared DNG it created or added to, the library
+// row for it, and whether the photo was edited while the job ran, as
+// LamaApplyReply. `updated` is FALSE for a newly created DNG
+#[derive(Serialize, Deserialize, Type)]
+pub struct EnhanceApplyReply {
+    pub path: String,
+    pub original: String,
+    pub image: LibraryImage,
+    pub updated: bool,
+    pub stale: bool,
+    pub snapshot_hash: String,
+    pub current_hash: String,
+}
+
 // what a print wrote: the engine's size and resolution (a sheet's pages and
 // photos), and the PDF's path when it went to one
 #[derive(Serialize, Deserialize, Type)]

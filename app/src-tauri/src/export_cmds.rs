@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-use serde_json::{json, Value};
+use serde_json::{json, Number, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use crate::typed_export::{ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_export::{EnhanceApplyReply, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -542,6 +542,199 @@ pub(crate) async fn lama_apply(app: AppHandle, state: State<'_, AppState>, plugi
     reply["path"] = json!(result_path);
     serde_json::from_value(reply).map_err(|e| {
         format!("created {result_path}, but the engine's completion reply was invalid: {e}")
+    })
+}
+
+// the enhanced DNG's hidden names beside `target`: its reservation and this
+// job's temp, the same ones removal uses, so the same sweep clears them
+fn enhance_hidden(target: &Path, job: u64) -> Result<(PathBuf, PathBuf), String> {
+    let dir = target.parent().ok_or_else(|| "the photo has no folder".to_string())?;
+    let hash = remove_hash(target);
+    Ok((dir.join(format!(".immage-remove-{hash}.reserve")), dir.join(format!(".immage-remove-{hash}-{job}.part"))))
+}
+
+// take the one reservation a target has. unlike a removal's, a taken one is
+// not passed over for the next name: a raw has one enhanced DNG, and two jobs
+// must not write it
+fn enhance_reserve(target: &Path, job: u64) -> Result<(PathBuf, PathBuf), String> {
+    let (reservation, temp) = enhance_hidden(target, job)?;
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&reservation) {
+        Ok(_) => Ok((reservation, temp)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists =>
+            Err(format!("another job is writing {}", target.display())),
+        Err(e) => Err(format!("cannot reserve {}: {e}", target.display())),
+    }
+}
+
+// the first name from <stem>-enhanced.dng on that neither a file nor a
+// sidecar has, from number `from`
+fn enhance_free_name(dir: &Path, stem: &str, from: u32) -> Result<(PathBuf, u32), String> {
+    for n in from.. {
+        let suffix = if n == 0 { String::new() } else { format!("_{n}") };
+        let name = format!("{stem}-enhanced{suffix}.dng");
+        let sidecar = format!("{name}.xmp");
+        if sidecar.len() > MAX_FILE_NAME {
+            return Err(format!("the enhanced DNG's name is too long: {sidecar}"));
+        }
+        let target = dir.join(&name);
+        if !lama_remove_name_taken(&target)? && !lama_remove_name_taken(&dir.join(&sidecar))? {
+            return Ok((target, n));
+        }
+    }
+    unreachable!("the candidate loop only leaves by returning or failing")
+}
+
+// a new enhanced DNG's target, reserved: a free name the engine's library
+// holds no stale row for (lama_apply_check)
+async fn enhance_new_target(tagged: &crate::engine::Tagged, dir: &Path, stem: &str, job: u64)
+    -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let mut from = 0;
+    loop {
+        let (dir_, stem_) = (dir.to_path_buf(), stem.to_string());
+        let (target, n, reservation, temp) = tauri::async_runtime::spawn_blocking(move || {
+            let (target, n) = enhance_free_name(&dir_, &stem_, from)?;
+            let (reservation, temp) = enhance_reserve(&target, job)?;
+            Ok::<_, String>((target, n, reservation, temp))
+        }).await.map_err(|e| e.to_string())??;
+        let (tagged_, target_) = (tagged.clone(), target.clone());
+        let checked = tauri::async_runtime::spawn_blocking(move || {
+            let tag = tagged_.tag();
+            tagged_.request(tag, json!({ "cmd": "lama_apply_check", "target": target_ }))
+        }).await.map_err(|e| e.to_string()).and_then(|r| r);
+        match checked.as_ref().map(|reply| reply["available"].as_bool()) {
+            Ok(Some(true)) => return Ok((target, reservation, temp)),
+            Ok(Some(false)) if n < 1024 => {
+                let _ = std::fs::remove_file(&reservation);
+                from = n + 1;
+            }
+            _ => {
+                let _ = std::fs::remove_file(&reservation);
+                return Err(checked.err().unwrap_or_else(|| "cannot find a name for the enhanced DNG".into()));
+            }
+        }
+    }
+}
+
+// AI Denoise and/or one generative removal into the photo's enhanced DNG
+// (<name>-enhanced.dng), which is created with the photo's edit the first time
+// and added to after that, keeping its own. replies { path, original, image,
+// updated, stale, snapshot_hash, current_hash }. `denoise` is the strength,
+// `mask` the removal's shown-image mask; at least one. the engine works on its
+// export thread, reports on merge-progress under `job`, and merge_cancel stops
+// it until the DNG is in place
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
+                                  caches: State<'_, crate::cache::Caches>, job: u64, imgid: i64, path: String,
+                                  denoise: Option<Number>, mask: Option<LamaRemoveMask>, request: u64)
+                                  -> Result<EnhanceApplyReply, String> {
+    if denoise.is_none() && mask.is_none() {
+        return Err("nothing to do: no denoise and no removal asked for".into());
+    }
+    let source = Path::new(&path);
+    let dir = source.parent().map(Path::to_path_buf)
+        .ok_or_else(|| "the photo has no folder".to_string())?;
+    let stem = source.file_stem().ok_or_else(|| "the photo has no filename".to_string())?
+        .to_string_lossy().into_owned();
+    // a path on a share is touched only behind the volume deadline, and the
+    // DNG must not go into the Immich download cache (denoise_destination)
+    let (guard, cache) = (path.clone(), caches.immich_originals.dir().to_path_buf());
+    let sweep = dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::ai_cmds::denoise_destination(&guard, &cache)?;
+        lama_remove_sweep(&sweep);
+        Ok::<_, String>(())
+    }).await.map_err(|e| e.to_string())??;
+
+    // whether the photo has its DNG already, and whether this can be added
+    let check = {
+        let t = state.tagged.clone();
+        let denoising = denoise.is_some();
+        tauri::async_runtime::spawn_blocking(move || {
+            let tag = t.tag();
+            t.request(tag, json!({ "cmd": "enhance_check", "imgid": imgid, "denoise": denoising, "job": job }))
+        }).await.map_err(|e| e.to_string())??
+    };
+    let (target, reservation, temp) = match check["target"].as_str() {
+        Some(target) => {
+            let target = PathBuf::from(target);
+            let t = target.clone();
+            let (reservation, temp) = tauri::async_runtime::spawn_blocking(move || enhance_reserve(&t, job))
+                .await.map_err(|e| e.to_string())??;
+            (target, reservation, temp)
+        }
+        None => enhance_new_target(&state.tagged, &dir, &stem, job).await?,
+    };
+
+    let release = || {
+        let t = state.tagged.clone();
+        async move {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let tag = t.tag();
+                t.request(tag, json!({ "cmd": "export_release", "job": job }))
+            }).await;
+        }
+    };
+    // the live edit's snapshot, and the denoise model's claim, both taken on
+    // the engine's main loop
+    if let Err(e) = state.request("enhance_apply", json!({
+        "cmd": "export_hold", "job": job, "imgids": [imgid], "denoise": denoise.is_some(),
+    })) {
+        release().await;
+        let _ = std::fs::remove_file(&reservation);
+        return Err(e);
+    }
+    // set by the engine's `created` progress line: from then on the DNG is in
+    // place and is never cleaned away
+    let published = Arc::new(AtomicBool::new(false));
+    let t = state.tagged.clone();
+    let denoising = denoise.is_some();
+    let removing = mask.is_some();
+    let result = {
+        let app = app.clone();
+        let published = published.clone();
+        let (target, reservation, temp) = (target.clone(), reservation.clone(), temp.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let tag = t.tag();
+            t.request_with_progress(tag, json!({
+                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise, "mask": mask,
+                "out": temp, "target": target, "reservation": reservation, "request": request,
+            }), move |p| {
+                let _ = app.emit("merge-progress", merge_event(job, p));
+                if p["stage"].as_str() == Some("created") {
+                    published.store(true, Ordering::SeqCst);
+                }
+            })
+        }).await.map_err(|e| e.to_string()).and_then(|r| r)
+    };
+    // on every exit: drops the snapshot and, for a job that never ran, the claim
+    release().await;
+    let mut reply = match result {
+        Ok(reply) => reply,
+        Err(e) => {
+            if !published.load(Ordering::SeqCst) {
+                let _ = std::fs::remove_file(&reservation);
+                let _ = std::fs::remove_file(&temp);
+            }
+            return Err(e);
+        }
+    };
+    let result_path = target.to_string_lossy().into_owned();
+    // a new DNG is filed as the result of its source, as AI Denoise and
+    // removal file theirs; one added to was filed when it was made
+    if reply["updated"].as_bool() == Some(false) {
+        let (plugin, applied) = if denoising { ("ai-denoise", false) } else { ("generative-remove", removing) };
+        if let Err(e) = plugins.record(plugins::Return {
+            original: path.clone(), result: result_path.clone(), plugin: plugin.into(), applied,
+        }) {
+            return Err(format!("created {result_path}, but its Edit In record could not be saved: {e}"));
+        }
+    }
+    reply["original"] = json!(path);
+    reply["path"] = json!(result_path);
+    serde_json::from_value(reply).map_err(|e| {
+        format!("wrote {result_path}, but the engine's completion reply was invalid: {e}")
     })
 }
 
@@ -1387,6 +1580,25 @@ for line in sys.stdin:
         assert!(!tmp.path().join(names[1]).exists());
         for name in &names[2..] {
             assert!(tmp.path().join(name).exists(), "{name} must be kept");
+        }
+    }
+
+    #[test]
+    fn an_enhanced_dng_has_one_reservation_and_a_free_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (target, n) = enhance_free_name(tmp.path(), "IMG", 0).unwrap();
+        assert_eq!((target.clone(), n), (tmp.path().join("IMG-enhanced.dng"), 0));
+        let (reservation, temp) = enhance_reserve(&target, 7).unwrap();
+        assert!(reservation.exists() && !temp.exists());
+        // a second job is told, not given the next name
+        let err = enhance_reserve(&target, 8).unwrap_err();
+        assert!(err.contains("another job is writing"), "{err}");
+        // an unrelated file, or a sidecar left behind, has the name
+        std::fs::write(&target, b"x").unwrap();
+        std::fs::write(tmp.path().join("IMG-enhanced_1.dng.xmp"), b"x").unwrap();
+        assert_eq!(enhance_free_name(tmp.path(), "IMG", 0).unwrap().0, tmp.path().join("IMG-enhanced_2.dng"));
+        for name in [reservation, temp] {
+            assert!(lama_remove_sweep_name(&name.file_name().unwrap().to_string_lossy()));
         }
     }
 

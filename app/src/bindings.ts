@@ -282,6 +282,7 @@ export const commands = {
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
 	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
+	enhanceApply: (job: number, imgid: number, path: string, denoise: number | null, mask: LamaRemoveMask | null, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, denoise, mask, request }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
@@ -1343,6 +1344,16 @@ export type DtPreset = {
  *  frame that differs clearly from every frame already kept, Less one that differs a little.
  */
 export type DuplicateRatio = "more" | "moderate" | "less";
+
+export type EnhanceApplyReply = {
+	path: string,
+	original: string,
+	image: LibraryImage,
+	updated: boolean,
+	stale: boolean,
+	snapshot_hash: string,
+	current_hash: string,
+};
 
 export type ExistingFile = {
 	path: string,

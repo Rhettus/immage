@@ -56,6 +56,7 @@
 #include "develop/masks.h"
 #include "develop/pixelpipe_cache.h"
 #include "hdrmerge.h"
+#include "lama_baseline.h"
 #include "dng.h"
 #ifdef HAVE_PANO
 #include "pano.h"
@@ -777,6 +778,15 @@ void ort_lama_unload(ort_lama_context_t *context);
 // lama_remove.c: generative removal preview and editable-derivative Apply,
 // both confined to the tagged export owner.
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean lama_remove_fill(JsonObject *req, lama_baseline_t *b, const dt_imgid_t snap, const int max_edge,
+                          const gboolean identity_check, lama_baseline_progress_fn progress_fn,
+                          void *progress_data, uint8_t **native_mask, double *infer_ms, int *tiles,
+                          char **err);
+
+// enhance.c: the shared DNG of AI denoise and generative removal, on the
+// export thread
+gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
 // Headless known-pixel identity-inference probe; not a production edit path.
 gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
@@ -822,6 +832,16 @@ void ai_sweep(const dt_imgid_t imgid);
 void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
                      void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
+// the denoise model's claim for an enhance_apply `job` (ai.c, _dn_busy):
+// taken on the main loop only, dropped by the export thread. FALSE while a
+// denoise holds it
+gboolean ai_denoise_claim(const gint64 job);
+void ai_denoise_release(const gint64 job);
+// after the export thread has stopped: drop a claim whose job never ran
+void ai_denoise_release_jobs(void);
+// the Bayer raw `meta` denoised at `strength`, by the holder of the claim.
+// g_free() it; NULL with a message in `err`
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err);

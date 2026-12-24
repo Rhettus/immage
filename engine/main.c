@@ -652,6 +652,22 @@ static gboolean _cmd_rawoverexposed(JsonObject *req, JsonBuilder *b, char **err)
 // render, each as its edit is now
 static gboolean _cmd_export_hold(JsonObject *req, JsonBuilder *b, char **err)
 {
+  // an enhance_apply that denoises takes the model here, on the main loop,
+  // with its snapshot: claimed later on the export thread it would race a
+  // preview
+  if(json_object_get_boolean_member_with_default(req, "denoise", FALSE))
+  {
+#ifdef HAVE_AI
+    if(!ai_denoise_claim(json_object_get_int_member_with_default(req, "job", 0)))
+    {
+      *err = g_strdup("AI Denoise is still writing a DNG");
+      return FALSE;
+    }
+#else
+    *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+    return FALSE;
+#endif
+  }
   if(_s.open && !_s.before) dt_dev_write_history_ext(&_s.dev, _s.imgid);
   session_hold(json_object_get_int_member_with_default(req, "job", 0),
         json_object_has_member(req, "imgids") ? json_object_get_array_member(req, "imgids") : NULL,
@@ -773,6 +789,15 @@ static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
 {
   (void)req; (void)b;
   *err = g_strdup("lama_apply requires a tagged export request");
+  return FALSE;
+}
+
+// enhance_check and enhance_apply run on the export thread only
+static gboolean _cmd_enhance(JsonObject *req, JsonBuilder *b, char **err)
+{
+  (void)b;
+  *err = g_strdup_printf("%s requires a tagged export request",
+                         json_object_get_string_member_with_default(req, "cmd", ""));
   return FALSE;
 }
 
@@ -2234,6 +2259,8 @@ static const eng_cmd_t _commands[] =
   { "lama_identity_check", _cmd_lama_identity_check, 0 },
   { "lama_apply", _cmd_lama_apply, 0 },
   { "lama_apply_check", _cmd_lama_apply_check, 0 },
+  { "enhance_check", _cmd_enhance, 0 },
+  { "enhance_apply", _cmd_enhance, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2549,8 +2576,8 @@ static void _trim(const gboolean pressure)
 // client while it waits on a base's reply) stops that base at once, and a
 // `merge_cancel` a merge before its next photo. neither gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
-// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview` or
-// `roundtrip_test` to the export thread (export_run), a tagged `import` to
+// `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview`,
+// `enhance_check`, `enhance_apply` or `roundtrip_test` to the export thread (export_run), a tagged `import` to
 // the import thread (library_import_run); every other line goes to the main
 // loop, in order. a tagged `ai_denoise`,
 // `ai_object`, `ai_mask` or `ai_depth` is among them: the main loop
@@ -2620,13 +2647,16 @@ static gpointer _read_requests(gpointer data)
                  || !g_strcmp0(cmd, "print") || !g_strcmp0(cmd, "hdr_merge") || !g_strcmp0(cmd, "pano_merge")
                  || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
                  || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
-                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check"))
+                 || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check")
+                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           if(export_queue(parser))
           {
-            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")) lama_remove_activity();
+            if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")
+               || !g_strcmp0(cmd, "enhance_apply"))
+              lama_remove_activity();
             parser = NULL;
           }
           taken = TRUE;

@@ -626,7 +626,7 @@ pub(crate) async fn dtdata_sweep(state: State<'_, AppState>, imgid: i64) -> Resu
 // the DNG goes beside the raw, so a raw in the Immich download cache (evicted
 // later, never sent back) is refused, and so is a folder that does not answer.
 // the page shows these two codes as translated text (runDenoise in App.tsx)
-fn denoise_destination(path: &str, cache: &Path) -> Result<(), String> {
+pub(crate) fn denoise_destination(path: &str, cache: &Path) -> Result<(), String> {
     let path = Path::new(path);
     if path.starts_with(cache) {
         return Err("cached-original".into());

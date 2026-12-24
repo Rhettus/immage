@@ -227,7 +227,7 @@ test('LaMa cached ownership and idle sentinel preserve counter and session invar
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend", FALSE\)/);
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend_full", FALSE\)/,
     'R4 disk-orphan validation relies on both disk backends being disabled');
-  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\) \|\| !g_strcmp0\(cmd, "lama_apply"\)\) lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
+  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\) \|\| !g_strcmp0\(cmd, "lama_apply"\)\s*\|\| !g_strcmp0\(cmd, "enhance_apply"\)\)\s*lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
     'reader activity follows successful tagged LaMa preview/Apply queueing only');
   assert.match(main, /g_thread_new\("lama idle", export_lama_idle_watch, NULL\)/);
   const helper = main.match(/void engine_trim_memory\(void\)\s*\{([\s\S]*?)\n\}/);

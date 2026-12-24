@@ -5,9 +5,10 @@ include_directories(${DARKTABLE_BINDIR})
 
 find_package(PkgConfig REQUIRED)
 find_package(JPEG REQUIRED)
+find_package(ZLIB REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
-add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c recipe.cc)
+add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c recipe.cc enhance.c)
 
 # Keep the compatibility repair buildable before moving the darktable pin.
 file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/blend.h" IMMAGE_STYLE_BLEND_READER
@@ -28,7 +29,7 @@ set_target_properties(darktable-engine PROPERTIES LINKER_LANGUAGE CXX)
 
 target_include_directories(darktable-engine PRIVATE ${JSON_GLIB_INCLUDE_DIRS})
 target_link_directories(darktable-engine PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
-target_link_libraries(darktable-engine lib_darktable ${LensFun_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${Exiv2_LIBRARIES} ${TIFF_LIBRARIES} ${JPEG_LIBRARIES})
+target_link_libraries(darktable-engine lib_darktable ${LensFun_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${Exiv2_LIBRARIES} ${TIFF_LIBRARIES} ${JPEG_LIBRARIES} ZLIB::ZLIB)
 
 # ort_lama.c uses the same ORT headers, library discovery and linked instance as
 # darktable_ai. Linux remains lazy-loaded; Apple/Windows link transitively just

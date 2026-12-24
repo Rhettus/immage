@@ -1405,10 +1405,30 @@ static struct
   int fw, fh;
 } _dn = { .cls = DT_RESTORE_SENSOR_CLASS_UNSUPPORTED, .imgid = NO_IMGID };
 
-// set while a denoise runs on its thread (ai_denoise_run), which has the
-// model's context to itself until then: neither a preview nor another
-// denoise may load or use it
-static gint _dn_busy = 0;
+// set while a denoise runs on its thread (ai_denoise_run), or from the hold
+// of an enhance_apply job that denoises until that job ends: the holder has
+// the model's context to itself, so neither a preview nor another denoise may
+// load or use it. only the main loop sets it, as a preview there uses the
+// context without a lock. NULL is free; it names the holder, so that one
+// job's cleanup cannot drop another's claim
+static gpointer _dn_busy = NULL;
+#define _DN_THREAD GSIZE_TO_POINTER(1)
+#define _DN_JOB(job) GSIZE_TO_POINTER((gsize)(job) + 2)
+
+gboolean ai_denoise_claim(const gint64 job)
+{
+  return g_atomic_pointer_compare_and_exchange(&_dn_busy, NULL, _DN_JOB(job));
+}
+
+void ai_denoise_release(const gint64 job)
+{
+  g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_JOB(job), NULL);
+}
+
+void ai_denoise_release_jobs(void)
+{
+  if(g_atomic_pointer_get(&_dn_busy) != _DN_THREAD) g_atomic_pointer_set(&_dn_busy, NULL);
+}
 
 // the models' results for a photo whose file changed. only the image ids
 // go: the AI thread reads its results without the lock (_mask_cache[].p),
@@ -1516,6 +1536,26 @@ static float *_denoise_cfa(const dt_image_t *meta)
     g_clear_pointer(&in, g_free);
   dt_mipmap_cache_release(&mbuf);
   return in;
+}
+
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+{
+  if(dt_restore_classify_sensor(meta) != DT_RESTORE_SENSOR_CLASS_BAYER)
+  {
+    *err = g_strdup("only Bayer raw photos have an enhanced DNG");
+    return NULL;
+  }
+  if(!_denoise_ctx(DT_RESTORE_SENSOR_CLASS_BAYER, err)) return NULL;
+  const size_t n = (size_t)meta->width * meta->height;
+  float *in = _denoise_cfa(meta);
+  uint16_t *cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;
+  if(!cfa || dt_restore_raw_bayer(_dn.ctx, meta, in, meta->width, meta->height, cfa, strength, NULL))
+  {
+    g_clear_pointer(&cfa, g_free);
+    *err = g_strdup("the denoise model failed on this photo");
+  }
+  g_free(in);
+  return cfa;
 }
 
 // the denoised raw written to `out` as a DNG, a CFA one for Bayer sensors
@@ -1674,7 +1714,7 @@ static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_s
     *err = g_strdup("no image open");
     return FALSE;
   }
-  if(g_atomic_int_get(&_dn_busy))
+  if(g_atomic_pointer_get(&_dn_busy))
   {
     *err = g_strdup("AI Denoise is still writing a DNG");
     return FALSE;
@@ -1913,7 +1953,7 @@ void ai_denoise_run(gpointer data, gpointer user_data)
   }
   json_builder_end_object(b);
   _denoise_job_free(job);
-  g_atomic_int_set(&_dn_busy, 0);
+  g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_THREAD, NULL);
   engine_reply(out, b);
   g_object_unref(b);
   g_free(err);
@@ -1977,7 +2017,7 @@ gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 t
   const gboolean queued = ai_denoise_pool != NULL;
   if(queued)
   {
-    g_atomic_int_set(&_dn_busy, 1);
+    g_atomic_pointer_set(&_dn_busy, _DN_THREAD);
     g_thread_pool_push(ai_denoise_pool, job, NULL);
   }
   eng_unlock(&_denoise_pool_lock, ENG_LOCK_POOL);

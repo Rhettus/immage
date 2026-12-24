@@ -1,0 +1,818 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Headless tests of the shared AI denoise and removal DNG (engine/enhance.c)
+on the real engine, with copies of benchmarking/corpus Bayer raws.
+
+    cmake --build build --target darktable-engine
+    python3 -I verify/enhance-apply.py [GROUP ...] [--keep]
+
+Groups, each on its own engine and folder, so they can run in parallel where
+memory allows (denoise and LaMa both run real inference): denoise, both,
+remove, keeps, stop, safety, kill, derived. No group given runs them one by one.
+
+Needs build/ai-models (rawdenoise-nind, lama), the exiv2 command and libraw's
+unprocessed_raw. Work files go under build/enhance-apply/. No GUI.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+background = __import__('background-priority')
+recipes = __import__('enhance-recipe')
+ROOT = background.ROOT
+CORPUS = ROOT / 'benchmarking/corpus'
+ENGINE = ROOT / 'build/bin/darktable-engine'
+MODELS = ROOT / 'build/ai-models'
+# a 10 MP Canon with sensor margins, and an Olympus with embedded lens
+# corrections
+CR2, ORF, JPEG = 'IMG_2588.CR2', 'P9222390.ORF', 'P9302166.JPG'
+TAG = 'Exif.Image.0xfa17'
+MAGIC = b'immage.enhance\0'
+RECTS = [[0.45, 0.45, 0.04, 0.04]], [[0.2, 0.3, 0.03, 0.03]], [[0.7, 0.6, 0.03, 0.04]]
+
+failures = []
+
+
+def check(ok, what, detail=''):
+    print(f'  {"ok  " if ok else "FAIL"} {what}' + (f'  [{detail}]' if detail and not ok else ''), flush=True)
+    if not ok:
+        failures.append(what)
+    return ok
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class Run:
+    def __init__(self, work):
+        self.work = work
+        self.photos = work / 'photos'
+        self.photos.mkdir()
+        self.job = 100
+        self.peak = 0
+        self.engine = None
+        self.start()
+
+    def start(self):
+        state = Path(tempfile.mkdtemp(dir=self.work, prefix='engine-'))
+        self.engine = background.Engine(ENGINE, state, models=MODELS)
+
+    def stop(self):
+        if self.engine and self.engine.child.poll() is None:
+            self.sample()
+            self.engine.close()
+
+    def sample(self):
+        try:
+            for line in Path(f'/proc/{self.engine.child.pid}/status').read_text().splitlines():
+                if line.startswith('VmHWM:'):
+                    self.peak = max(self.peak, int(line.split()[1]))
+        except OSError:
+            pass
+
+    def copy(self, name, as_name=None):
+        target = self.photos / (as_name or name)
+        shutil.copyfile(CORPUS / name, target)
+        return target
+
+    def ask(self, request, timeout=600):
+        """A main-loop request's reply, ok or not."""
+        self.engine.send(request)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            reply = self.engine.pump(1)
+            if reply is not None:
+                return reply
+        raise AssertionError(f'timeout: {request}')
+
+    def ok(self, request, timeout=600):
+        reply = self.ask(request, timeout)
+        assert reply.get('ok'), f'{request}: {reply}'
+        return reply
+
+    def final(self, tag, on_stage=None, stages=None, timeout=900):
+        e = self.engine
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            untagged = e.pump(0.05)
+            assert untagged is None, f'unexpected reply: {untagged}'
+            for line in e.drain_progress():
+                if line.get('tag') != tag:
+                    continue
+                if stages is not None:
+                    stages.append(line['stage'])
+                if on_stage and on_stage(line['stage']) == 'killed':
+                    return None
+            got = e.tagged.get(tag)
+            if got and not got[1].get('progress'):
+                self.sample()
+                return e.tagged.pop(tag)[1]
+        raise AssertionError(f'no reply to tag {tag}')
+
+    def tagged(self, request, **kw):
+        return self.final(self.engine.tagged_send(request), **kw)
+
+    def open(self, path):
+        return self.ok({'cmd': 'open', 'path': str(path)})
+
+    def edit(self, path, exposure=0.3):
+        """Open, give it an edit of its own, save, close; its imgid."""
+        opened = self.open(path)
+        self.ok({'cmd': 'set', 'op': 'exposure', 'params': {'exposure': exposure}, 'enabled': True})
+        self.ok({'cmd': 'save'})
+        self.ok({'cmd': 'close'})
+        return opened['imgid']
+
+    def hidden(self, target, job):
+        name = hashlib.sha256(str(target).encode()).hexdigest()[:16]
+        base = target.parent / f'.immage-remove-{name}'
+        return Path(f'{base}.reserve'), Path(f'{base}-{job}.part')
+
+    def enhance(self, imgid, target, denoise=None, rects=None, on_stage=None, stages=None, request=None):
+        """One job as export_cmds.rs runs it: hold, apply, release."""
+        self.job += 1
+        job = self.job
+        reservation, temp = self.hidden(target, job)
+        reservation.touch(exist_ok=False)
+        held = self.ask({'cmd': 'export_hold', 'job': job, 'imgids': [imgid], 'denoise': denoise is not None})
+        if not held['ok']:
+            reservation.unlink()
+            return held
+        apply = {'cmd': 'enhance_apply', 'job': job, 'imgid': imgid, 'denoise': denoise,
+                 'out': str(temp), 'target': str(target), 'reservation': str(reservation)}
+        if rects:
+            apply['rects'] = rects
+        apply.update(request or {})
+        reply = self.tagged(apply, on_stage=on_stage, stages=stages)
+        if reply is not None:
+            self.tagged({'cmd': 'export_release', 'job': job})
+        return reply
+
+    def cancel(self):
+        self.engine.send({'cmd': 'merge_cancel', 'job': self.job})
+
+    def preview_works(self, imgid, label):
+        reply = self.ask({'cmd': 'ai_denoise_preview', 'imgid': imgid, 'u': 0.5, 'v': 0.5, 'size': 128,
+                          'out': str(self.work / 'preview.bin')})
+        check(reply['ok'], f'denoise preview works {label}', reply.get('error'))
+
+    def clean(self, label):
+        left = [p.name for p in self.photos.glob('.immage-*')]
+        check(not left, f'no hidden files left {label}', left)
+
+    def cfa(self, path):
+        """The sensor samples as libraw reads them: (width, height, bytes)."""
+        scratch = Path(tempfile.mkdtemp(dir=self.work, prefix='cfa-'))
+        link = scratch / ('a' + path.suffix)
+        os.symlink(path, link)
+        subprocess.run(['unprocessed_raw', str(link)], check=True, capture_output=True, timeout=120)
+        data = Path(f'{link}.pgm').read_bytes()
+        shutil.rmtree(scratch)
+        magic, width, height, most, body = _pgm(data)
+        assert magic == b'P5' and most == 65535
+        return width, height, body
+
+    def rgba(self, path):
+        self.open(path)
+        out = self.work / 'render.rgba'
+        self.ok({'cmd': 'render', 'width': 600, 'height': 400, 'rgba': str(out)})
+        data = out.read_bytes()
+        history = self.ok({'cmd': 'history'})['items']
+        self.ok({'cmd': 'close'})
+        return data, history
+
+
+def _pgm(data):
+    lines = data.split(b'\n', 3)
+    width, height = map(int, lines[1].split())
+    body = lines[3]
+    assert len(body) == width * height * 2
+    return lines[0], width, height, int(lines[2]), body
+
+
+def tags(path):
+    return recipes.tags(path)
+
+
+def recipe_of(path):
+    value = tags(path).get(TAG)
+    if value is None:
+        return None
+    raw = bytes(int(x) for x in value.split())
+    assert raw.startswith(MAGIC)
+    return json.loads(raw[len(MAGIC):])
+
+
+def metadata(path):
+    """Every tag an update must leave alone: not the recipe, nor where the
+    data lies (exiv2's MakerNote.Offset is a position too)."""
+    return {k: v for k, v in tags(path).items()
+            if k != TAG and not k.endswith(('Offsets', 'ByteCounts', 'ExifTag', 'GPSTag', 'SubIFDs', 'MakerNote.Offset'))}
+
+
+def png_gray(data):
+    at, packed = 8, b''
+    while at < len(data):
+        size = struct.unpack_from('>I', data, at)[0]
+        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + size]
+        if kind == b'IHDR':
+            width, height = struct.unpack_from('>II', body)
+        elif kind == b'IDAT':
+            packed += body
+        at += 12 + size
+    raw = zlib.decompress(packed)
+    assert all(raw[y * (width + 1)] == 0 for y in range(height))
+    return width, height, b''.join(raw[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in range(height))
+
+
+def outside_identical(before, after, removals, label):
+    """Every sample where none of `removals`' masks is set is bit-identical,
+    and something under them changed."""
+    width, height, a = before
+    if not check((width, height) == after[:2], f'{label}: same sensor grid', f'{(width, height)} {after[:2]}'):
+        return
+    b = after[2]
+    boxes = []
+    for removal in removals:
+        x, y, w, h = removal['box']
+        boxes.append((x, y, w, h, png_gray(base64.b64decode(removal['mask']))[2]))
+    bad = changed = 0
+    for row in range(height):
+        start = row * width * 2
+        one, two = a[start:start + width * 2], b[start:start + width * 2]
+        if one == two:
+            continue
+        for x in range(width):
+            if one[2 * x:2 * x + 2] == two[2 * x:2 * x + 2]:
+                continue
+            if any(bx <= x < bx + bw and by <= row < by + bh and mask[(row - by) * bw + x - bx]
+                   for bx, by, bw, bh, mask in boxes):
+                changed += 1
+            else:
+                bad += 1
+    check(bad == 0, f'{label}: samples outside the masks are bit-identical', f'{bad} differ')
+    check(changed > 0 if removals else True, f'{label}: samples under the masks changed')
+
+
+def mean_difference(a, b):
+    assert len(a) == len(b), (len(a), len(b))
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def target_of(source, n=0):
+    suffix = f'_{n}' if n else ''
+    return source.parent / f'{source.stem}-enhanced{suffix}.dng'
+
+
+# ---------------------------------------------------------------- groups
+
+def group_denoise(run):
+    raw = run.copy(CR2)
+    imgid = run.edit(raw)
+    before = digest(raw), digest(f'{raw}.xmp')
+    target = target_of(raw)
+
+    # strength 0 leaves the sensor values, so the DNG with the raw's edit
+    # (rawprepare and the other sensor modules kept) must render as the raw
+    reply = run.enhance(imgid, target, denoise=0.0)
+    if not check(reply['ok'], 'create with denoise only (strength 0)', reply.get('error')):
+        return
+    check(reply['updated'] is False and reply['path'] == str(target), 'reply names a new DNG', reply)
+    recipe = recipe_of(target)
+    check(recipe['denoise'] == {'model': 'rawdenoise-nind', 'strength': 0.0} and recipe['removals'] == []
+          and recipe['base']['sha256'] == digest(raw) and recipe['base']['name'] == raw.name,
+          'the recipe records base and denoise', recipe)
+    check(tags(target).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'the DNG is marked denoised')
+    check(tags(target).get('Exif.Image.Model') == tags(raw).get('Exif.Image.Model'), "the camera's Model is kept")
+    a, _ = run.rgba(raw)
+    b, history = run.rgba(target)
+    difference = mean_difference(a, b)
+    check(difference < 0.5, 'render of the DNG matches the raw with its edit', f'mean difference {difference:.3f}/255')
+    print(f'       mean render difference {difference:.4f}/255; history: {[h["op"] for h in history]}')
+    check('rawprepare' in [h['op'] for h in history], 'rawprepare stays in the DNG history')
+    run.preview_works(imgid, 'after a job that succeeded')
+
+    base = run.cfa(target)
+    reply = run.enhance(reply['imgid'], target, rects=RECTS[0])
+    if check(reply['ok'] and reply['updated'], 'add a removal to the denoised DNG', reply.get('error')):
+        recipe = recipe_of(target)
+        outside_identical(base, run.cfa(target), recipe['removals'], 'removal after denoise')
+        check(recipe['denoise']['strength'] == 0.0 and len(recipe['removals']) == 1, 'recipe keeps the denoise')
+        check(tags(target).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'still marked denoised')
+    held = digest(target)
+    reply = run.enhance(imgid, target, denoise=0.5)
+    check(not reply['ok'] and 'not supported yet' in reply['error'], 'denoise on a shared DNG is refused', reply)
+    check(digest(target) == held, 'the refused job left the DNG alone')
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid, 'denoise': True})
+    check(not asked['ok'] and 'not supported yet' in asked['error'], 'enhance_check refuses it too', asked)
+    run.preview_works(imgid, 'after a refused job')
+    check((digest(raw), digest(f'{raw}.xmp')) == before, 'raw and its sidecar untouched')
+    run.clean('after denoise')
+
+
+def group_both(run):
+    one, two = run.copy(CR2, 'ONE.CR2'), run.copy(CR2, 'TWO.CR2')
+    first, second = run.edit(one), run.edit(two)
+    reply = run.enhance(first, target_of(one), denoise=1.0, rects=RECTS[0])
+    if not check(reply['ok'], 'create with denoise and removal', reply.get('error')):
+        return
+    reply = run.enhance(second, target_of(two), denoise=1.0)
+    if not check(reply['ok'], 'create with denoise only', reply.get('error')):
+        return
+    removals = recipe_of(target_of(one))['removals']
+    check(len(removals) == 1, 'one removal recorded')
+    outside_identical(run.cfa(target_of(two)), run.cfa(target_of(one)), removals,
+                      'denoise then removal against the denoised base')
+    run.clean('after both')
+
+
+def shared_with_removal(run):
+    """An ORF with an edit and its shared DNG holding one removal."""
+    raw = run.copy(ORF)
+    subprocess.run(['exiv2', '-M', 'set Exif.Image.Orientation Short 6', str(raw)], check=True)
+    imgid = run.edit(raw)
+    before = digest(raw), digest(f'{raw}.xmp')
+    target = target_of(raw)
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+    check(asked['ok'] and asked['update'] is False, 'no shared DNG yet', asked)
+    reply = run.enhance(imgid, target, rects=RECTS[0])
+    if not check(reply['ok'], 'create with a removal only', reply.get('error')):
+        raise AssertionError('no shared DNG to go on with')
+    return raw, imgid, target, reply['imgid'], before
+
+
+def group_remove(run):
+    raw, imgid, target, dng, before = shared_with_removal(run)
+    original = run.cfa(raw)
+    recipe = recipe_of(target)
+    check(recipe['denoise'] is None and len(recipe['removals']) == 1, 'recipe: no denoise, one removal', recipe)
+    check('Xmp.darktable.neural_restore' not in tags(target), 'not marked denoised')
+    previous = run.cfa(target)
+    outside_identical(original, previous, recipe['removals'], 'first removal against the raw')
+    kept = metadata(target)
+    check(kept.get('Exif.Image.Orientation') == '6', 'orientation carried', kept.get('Exif.Image.Orientation'))
+    check('Exif.Image.OpcodeList3' in kept, 'lens opcodes present')
+    for tag in ('Exif.Image.Make', 'Exif.Image.Model'):
+        check(kept.get(tag) == tags(raw).get(tag), f'{tag} is the raw’s', f'{kept.get(tag)}')
+
+    for n, (label, source) in enumerate((('second removal, asked from the DNG', dng),
+                                         ('third removal, asked from the raw', imgid)), 2):
+        if source == imgid:
+            asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+            check(asked['update'] and asked['target'] == str(target), 'the raw finds its shared DNG', asked)
+        reply = run.enhance(source, target, rects=RECTS[n - 1])
+        if not check(reply['ok'] and reply['updated'] and reply['imgid'] == dng, label, reply):
+            return
+        recipe = recipe_of(target)
+        check(len(recipe['removals']) == n and len({r['id'] for r in recipe['removals']}) == n,
+              f'{n} removals with their own ids')
+        now = run.cfa(target)
+        outside_identical(previous, now, recipe['removals'][-1:], label)
+        previous = now
+        after = metadata(target)
+        check(after == kept, f'EXIF, XMP and opcodes unchanged after {n} removals',
+              {k: (kept.get(k), after.get(k)) for k in set(kept) | set(after) if kept.get(k) != after.get(k)})
+    outside_identical(original, previous, recipe_of(target)['removals'], 'three removals against the raw')
+    check((digest(raw), digest(f'{raw}.xmp')) == before, 'raw and its sidecar untouched')
+    run.clean('after removals')
+
+
+def group_keeps(run):
+    raw, imgid, target, dng, before = shared_with_removal(run)
+
+    # the DNG's own edit and rating, which updates must keep
+    run.open(target)
+    run.ok({'cmd': 'set', 'op': 'exposure', 'params': {'exposure': 1.1}, 'enabled': True})
+    run.ok({'cmd': 'save'})
+    run.ok({'cmd': 'close'})
+    run.ok({'cmd': 'meta_set', 'imgid': dng, 'rating': 4})
+    sidecar = digest(f'{target}.xmp')
+    os.chmod(target, 0o640)
+
+    def thumb():
+        out = run.work / 'thumb.jpg'
+        run.ok({'cmd': 'thumb', 'imgid': dng, 'size': 1024, 'out': str(out)})
+        return out.read_bytes()
+
+    old_thumb = thumb()
+    reply = run.enhance(dng, target, rects=RECTS[1])
+    if not check(reply['ok'] and reply['updated'] and reply['imgid'] == dng, 'add a removal', reply):
+        return
+    check(digest(f'{target}.xmp') == sidecar, "the DNG's sidecar is untouched")
+    check(os.stat(target).st_mode & 0o777 == 0o640, 'mode bits carried', oct(os.stat(target).st_mode))
+    check(thumb() != old_thumb, 'the thumbnail shows the new pixels')
+    opened = run.open(target)
+    check(opened['imgid'] == dng, 'same imgid after updates')
+    exposure = run.ok({'cmd': 'get', 'modules': {'exposure': ['exposure']}})['modules']['exposure']
+    check(abs(exposure['params']['exposure'] - 1.1) < 1e-4, "the DNG's own edit survives", exposure)
+    run.ok({'cmd': 'close'})
+    meta = run.ok({'cmd': 'meta', 'imgid': dng})
+    check('"rating": 4' in json.dumps(meta), 'the rating survives', meta)
+
+    # an update while the DNG is open: its old pixels stay until reopened
+    def render():
+        out = run.work / 'open.rgba'
+        run.ok({'cmd': 'render', 'width': 1200, 'height': 900, 'rgba': str(out)})
+        return out.read_bytes()
+
+    run.open(target)
+    shown = render()
+    run.ok({'cmd': 'close'})
+    run.open(target)
+    reply = run.enhance(dng, target, rects=[[0.3, 0.6, 0.06, 0.06]])
+    check(reply['ok'], 'add a removal while the DNG is open', reply.get('error'))
+    run.ok({'cmd': 'close'})
+    run.open(target)
+    check(render() != shown, 'reopened, it renders the new pixels')
+    run.ok({'cmd': 'close'})
+
+    out = run.work / 'export.jpg'
+    run.ok({'cmd': 'export', 'imgid': dng, 'out': str(out), 'format': 'jpeg'})
+    check(MAGIC not in out.read_bytes(), 'an export carries no recipe')
+    check((digest(raw), digest(f'{raw}.xmp')) == before, 'raw and its sidecar untouched')
+    run.clean('after updates')
+
+
+def group_stop(run):
+    raw = run.copy(CR2)
+    imgid = run.edit(raw)
+    target = target_of(raw)
+    other = run.edit(run.copy(CR2, 'OTHER.CR2'))
+
+    def stop_at(stage):
+        def on_stage(now):
+            if now == stage:
+                run.cancel()
+        return on_stage
+
+    def stopped(label, stage, **kw):
+        stages = []
+        held = digest(target) if target.exists() else None
+        reply = run.enhance(imgid, target, on_stage=stop_at(stage), stages=stages, **kw)
+        check(not reply['ok'] and reply['error'] == 'stopped', f'Stop at {stage} ({label})', f'{reply} {stages}')
+        check((digest(target) if target.exists() else None) == held, f'Stop at {stage}: the target is as it was')
+        run.clean(f'after Stop at {stage}')
+        run.preview_works(other, f'after Stop at {stage}')
+
+    for stage in ('baseline', 'inference', 'write'):
+        stopped('create', stage, rects=RECTS[0])
+    stopped('create', 'denoise', denoise=0.5)
+
+    # Stop before the job starts, as for one queued behind an export
+    run.job += 1
+    reservation, temp = run.hidden(target, run.job)
+    reservation.touch()
+    run.ok({'cmd': 'export_hold', 'job': run.job, 'imgids': [imgid], 'denoise': True})
+    reply = run.ask({'cmd': 'ai_denoise_preview', 'imgid': other, 'u': 0.5, 'v': 0.5, 'size': 128,
+                     'out': str(run.work / 'preview.bin')})
+    check(not reply['ok'] and 'still writing' in reply['error'], 'a preview is refused while the job waits', reply)
+    second = run.ask({'cmd': 'export_hold', 'job': run.job + 1000, 'imgids': [other], 'denoise': True})
+    check(not second['ok'], 'a second denoise cannot claim the model', second)
+    run.tagged({'cmd': 'export_release', 'job': run.job + 1000})
+    reply = run.ask({'cmd': 'ai_denoise_preview', 'imgid': other, 'u': 0.5, 'v': 0.5, 'size': 128,
+                     'out': str(run.work / 'preview.bin')})
+    check(not reply['ok'], "another job's release does not drop the claim", reply)
+    run.cancel()
+    reply = run.tagged({'cmd': 'enhance_apply', 'job': run.job, 'imgid': imgid, 'denoise': 0.5,
+                        'out': str(temp), 'target': str(target), 'reservation': str(reservation)})
+    check(not reply['ok'] and reply['error'] == 'stopped', 'a stopped queued job ends at once', reply)
+    run.preview_works(other, 'after a stopped queued job')
+    run.tagged({'cmd': 'export_release', 'job': run.job})
+
+    # held and never run: the release drops the claim
+    run.job += 1
+    run.ok({'cmd': 'export_hold', 'job': run.job, 'imgids': [imgid], 'denoise': True})
+    run.tagged({'cmd': 'export_release', 'job': run.job})
+    run.preview_works(other, 'after a job held and released without running')
+
+    # an error inside a claimed job
+    reply = run.enhance(imgid, target, denoise=0.5, request={'target': str(target), 'out': '/nonexistent'})
+    check(not reply['ok'], 'a job with wrong paths fails', reply)
+    run.preview_works(other, 'after a failed job')
+    for p in run.photos.glob('.immage-*'):
+        p.unlink()
+
+    # Stop on an update, then Stop after publishing is ignored
+    reply = run.enhance(imgid, target, rects=RECTS[0])
+    check(reply['ok'], 'create for the update cases', reply.get('error'))
+    for stage in ('inference', 'write'):
+        stopped('update', stage, rects=RECTS[1])
+    reply = run.enhance(imgid, target, rects=RECTS[1], on_stage=stop_at('created'))
+    check(reply['ok'], 'Stop after publishing is ignored', reply.get('error'))
+    check(len(recipe_of(target)['removals']) == 2, 'and the removal is there')
+
+
+def group_safety(run):
+    raw = run.copy(ORF)
+    imgid = run.edit(raw)
+    target = target_of(raw)
+
+    # an unrelated file under the name is never written
+    target.write_bytes(b'not a DNG of this photo')
+    held = digest(target)
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+    check(asked['ok'] and asked['update'] is False, 'an unrelated file is not the shared DNG', asked)
+    reply = run.enhance(imgid, target, rects=RECTS[0])
+    check(not reply['ok'] and digest(target) == held, 'a job aimed at it is refused', reply)
+    second = target_of(raw, 1)
+    reply = run.enhance(imgid, second, rects=RECTS[0])
+    check(reply['ok'], 'the DNG goes to _1', reply.get('error'))
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+    check(asked.get('target') == str(second), 'and is found again there', asked)
+    reply = run.enhance(imgid, target_of(raw, 2), rects=RECTS[1])
+    check(not reply['ok'] and not target_of(raw, 2).exists(), 'no second shared DNG is made', reply)
+    target.unlink()
+    reply = run.enhance(imgid, target, rects=RECTS[1])
+    check(not reply['ok'] and not target.exists(), 'nor when the base name is free again', reply)
+    target = second
+
+    # the DNG cannot be read for now, or its recipe is damaged: no second one is started
+    if os.name == 'posix' and os.geteuid():
+        mode = target.stat().st_mode
+        target.chmod(0)
+        asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+        target.chmod(mode)
+        check(not asked['ok'], 'an unreadable DNG is not passed over', asked)
+    held = target.read_bytes()
+    recipes.set_tag(target, MAGIC + b'{', run.work)
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid})
+    check(not asked['ok'] and 'JSON' in asked['error'], 'nor one with a damaged recipe', asked)
+    target.write_bytes(held)
+
+    # changed or gone while the job runs
+    saved = target.read_bytes()
+    for label, change in (('touched', lambda: os.utime(target, ns=(1, 1))),
+                          ('grown', lambda: target.write_bytes(saved + b'x')),
+                          ('moved', lambda: target.rename(run.photos / 'moved.dng'))):
+        done = []
+
+        def on_stage(stage, change=change, done=done):
+            if stage == 'inference' and not done:
+                done.append(change())
+        reply = run.enhance(imgid, target, rects=RECTS[1], on_stage=on_stage)
+        # a moved file is missed before the publish gets to compare stamps
+        why = ('not replacing', 'cannot copy') if label == 'moved' else ('not replacing',)
+        check(not reply['ok'] and any(w in reply['error'] for w in why), f'target {label} mid-job is not replaced', reply)
+        if label == 'moved':
+            check(not target.exists() and (run.photos / 'moved.dng').read_bytes() == saved, 'the moved file stays')
+            (run.photos / 'moved.dng').rename(target)
+        else:
+            check(target.read_bytes() == (saved if label == 'touched' else saved + b'x'),
+                  f'the {label} file stays as the other program left it')
+            target.write_bytes(saved)
+        run.clean(f'after a {label} target')
+
+    reply = run.enhance(imgid, target, request={'mask': {'gray': base64.b64encode(bytes(64)).decode(),
+                                                         'width': 8, 'height': 8}})
+    check(not reply['ok'] and 'nothing to remove' in reply['error'], 'an empty mask is refused', reply)
+    reply = run.enhance(imgid, target)
+    check(not reply['ok'] and 'nothing to do' in reply['error'], 'nothing asked for is refused', reply)
+    check(target.read_bytes() == saved, 'the DNG is as it was')
+
+    # a later version's recipe
+    newer = run.photos / 'NEWER.dng'
+    newer.write_bytes(saved)
+    value = MAGIC + json.dumps(recipe_of(target) | {'version': 2}).encode()
+    recipes.set_tag(newer, value, run.work)
+    other = run.open(newer)['imgid']
+    run.ok({'cmd': 'close'})
+    held = digest(newer)
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': other})
+    check(not asked['ok'] and 'newer version' in asked['error'], 'a newer recipe is refused by the check', asked)
+    reply = run.enhance(other, newer, rects=RECTS[0])
+    check(not reply['ok'] and 'newer version' in reply['error'] and digest(newer) == held,
+          'and by the job, which leaves it alone', reply)
+
+    jpeg = run.copy(JPEG)
+    jpg = run.open(jpeg)['imgid']
+    run.ok({'cmd': 'close'})
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': jpg})
+    check(not asked['ok'] and 'Bayer' in asked['error'], 'JPEG refused by the check', asked)
+    reply = run.enhance(jpg, target_of(jpeg), rects=RECTS[0])
+    check(not reply['ok'] and 'Bayer' in reply['error'] and not target_of(jpeg).exists(),
+          'JPEG refused by the job', reply)
+
+    xtrans = run.photos / 'XTRANS.dng'
+    xtrans.write_bytes(xtrans_dng())
+    opened = run.open(xtrans)
+    run.ok({'cmd': 'close'})
+    for label, kw in (('removal', {'rects': RECTS[0]}), ('denoise', {'denoise': 0.5})):
+        reply = run.enhance(opened['imgid'], target_of(xtrans), **kw)
+        check(not reply['ok'] and 'X-Trans' in reply['error'] and not target_of(xtrans).exists(),
+              f'X-Trans refused clearly ({label}, sensor {opened.get("sensor")})', reply)
+    run.clean('after the refusals')
+
+
+def xtrans_dng(width=384, height=384):
+    """A small uncompressed X-Trans DNG."""
+    pattern = bytes([1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1,
+                     1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 1])
+    pixels = struct.pack(f'<{width}H', *[(x * 97) % 4000 + 100 for x in range(width)]) * height
+    matrix = [(10000, 10000) if i % 4 == 0 else (0, 10000) for i in range(9)]
+    entries = [
+        (254, 4, [0]), (256, 4, [width]), (257, 4, [height]), (258, 3, [16]), (259, 3, [1]),
+        (262, 3, [32803]), (271, 2, b'Fujifilm\0'), (272, 2, b'X-T2\0'), (273, 4, None), (274, 3, [1]),
+        (277, 3, [1]), (278, 4, [height]), (279, 4, [len(pixels)]), (284, 3, [1]),
+        (33421, 3, [6, 6]), (33422, 1, pattern), (50706, 1, bytes([1, 4, 0, 0])),
+        (50708, 2, b'Fujifilm X-T2\0'), (50714, 3, [0]), (50717, 3, [4095]),
+        (50721, 10, matrix), (50778, 3, [21]),
+    ]
+    sizes = {1: 1, 2: 1, 3: 2, 4: 4, 10: 8}
+    table = 8 + 2 + 12 * len(entries) + 4
+
+    def pack(kind, values):
+        if kind in (1, 2):
+            return bytes(values)
+        if kind == 10:
+            return b''.join(struct.pack('<ii', *v) for v in values)
+        return b''.join(struct.pack('<H' if kind == 3 else '<I', v) for v in values)
+
+    extra, ifd, where = b'', b'', {}
+    for tag, kind, values in entries:
+        data = pack(kind, [0] if values is None else values)
+        count = len(data) // sizes[kind]
+        if values is None:
+            where[tag] = 8 + 2 + len(ifd) + 8
+        if len(data) > 4:
+            field = struct.pack('<I', table + len(extra))
+            extra += data + b'\0' * (len(data) & 1)
+        else:
+            field = data.ljust(4, b'\0')
+        ifd += struct.pack('<HHI', tag, kind, count) + field
+    out = bytearray(b'II*\0' + struct.pack('<I', 8) + struct.pack('<H', len(entries)) + ifd
+                    + b'\0\0\0\0' + extra)
+    out[where[273]:where[273] + 4] = struct.pack('<I', len(out))
+    return bytes(out) + pixels
+
+
+def group_kill(run):
+    raw = run.copy(ORF)
+    imgid = run.edit(raw)
+    target = target_of(raw)
+
+    def kill_at(stage):
+        def on_stage(now):
+            if now == stage:
+                run.sample()
+                run.engine.child.kill()
+                run.engine.child.wait(timeout=30)
+                return 'killed'
+        return on_stage
+
+    def restart():
+        run.start()
+        return run.edit(raw)
+
+    def leftovers():
+        for p in run.photos.glob('.immage-*'):
+            p.unlink()
+
+    run.enhance(imgid, target, rects=RECTS[0], on_stage=kill_at('write'))
+    check(not target.exists(), 'killed before the first rename: no DNG')
+    leftovers()
+    imgid = restart()
+    run.enhance(imgid, target, rects=RECTS[0], on_stage=kill_at('created'))
+    check(target.exists() and len(recipe_of(target)['removals']) == 1, 'killed after the rename: the whole DNG')
+    width, height, _ = run.cfa(target)
+    check(width > 0, 'and it reads')
+    leftovers()
+
+    imgid = restart()
+    held = digest(target)
+    run.enhance(imgid, target, rects=RECTS[1], on_stage=kill_at('write'))
+    check(digest(target) == held, 'update killed before the rename: the old DNG, byte for byte')
+    leftovers()
+    imgid = restart()
+    run.enhance(imgid, target, rects=RECTS[1], on_stage=kill_at('created'))
+    check(digest(target) != held and len(recipe_of(target)['removals']) == 2,
+          'update killed after the rename: the new DNG')
+    run.cfa(target)
+    leftovers()
+
+    # quit with a job running and another still queued: the queued one is
+    # dropped and the engine leaves cleanly
+    imgid = restart()
+    held = digest(target)
+    run.job += 1
+    first, temp = run.hidden(target, run.job)
+    first.touch()
+    run.ok({'cmd': 'export_hold', 'job': run.job, 'imgids': [imgid], 'denoise': False})
+    run.engine.tagged_send({'cmd': 'enhance_apply', 'job': run.job, 'imgid': imgid, 'rects': RECTS[2],
+                            'out': str(temp), 'target': str(target), 'reservation': str(first)})
+    queued = run.job + 1
+    run.ok({'cmd': 'export_hold', 'job': queued, 'imgids': [imgid], 'denoise': True})
+    run.engine.tagged_send({'cmd': 'enhance_apply', 'job': queued, 'imgid': imgid, 'denoise': 0.5,
+                            'out': str(run.hidden(target, queued)[1]), 'target': str(target),
+                            'reservation': str(first)})
+    run.engine.send({'cmd': 'quit'})
+    end = time.monotonic() + 300
+    while run.engine.child.poll() is None and time.monotonic() < end:
+        run.engine.sel.select(0.2) and os.read(run.engine.fd, 1 << 16)
+    check(run.engine.child.poll() == 0, 'quit with a queued job exits cleanly', run.engine.child.poll())
+    removals = len(recipe_of(target)['removals'])
+    check(removals in (2, 3) and (removals == 3 or digest(target) == held),
+          'the DNG is either the old or the finished one', removals)
+
+
+def group_derived(run):
+    one, two = run.copy(CR2, 'ONE.CR2'), run.copy(CR2, 'TWO.CR2')
+    shared = []
+    for raw in (one, two):
+        reply = run.enhance(run.edit(raw), target_of(raw), rects=RECTS[0])
+        if not check(reply['ok'], f'a shared DNG of {raw.name}', reply.get('error')):
+            return
+        shared.append((target_of(raw), reply['imgid']))
+    path, imgid = shared[0]
+
+    reply = run.ok({'cmd': 'ai_denoise', 'imgid': imgid, 'strength': 0.2}, 900)
+    check(recipe_of(Path(reply['path'])) is None, 'AI Denoise of a shared DNG leaves the recipe behind')
+
+    run.job += 1
+    removed = path.parent / f'{path.stem}-removed.dng'
+    reservation, temp = run.hidden(removed, run.job)
+    reservation.touch()
+    run.ok({'cmd': 'export_hold', 'job': run.job, 'imgids': [imgid]})
+    reply = run.tagged({'cmd': 'lama_apply', 'job': run.job, 'imgid': imgid, 'rects': RECTS[1],
+                        'out': str(temp), 'target': str(removed), 'reservation': str(reservation)})
+    check(reply['ok'] and recipe_of(removed) is None, 'a removal copy of it has no recipe', reply.get('error'))
+    run.tagged({'cmd': 'export_release', 'job': run.job})
+
+    # the merge's early check knows a DNG as raw only once it has been decoded
+    for dng, _ in shared:
+        run.open(dng)
+        run.ok({'cmd': 'close'})
+    reply = run.ask({'cmd': 'hdr_merge', 'imgids': [i for _, i in shared], 'align': False})
+    if check(reply['ok'], 'HDR merge of two shared DNGs', reply.get('error')):
+        check(recipe_of(Path(reply['path'])) is None, 'the merge has no recipe')
+
+    # an older derivative as the base of a new shared DNG
+    old = run.ok({'cmd': 'ai_denoise', 'imgid': run.edit(one), 'strength': 0.0}, 900)
+    old_path = Path(old['path'])
+    held = digest(old_path)
+    source = old['image']['imgid']
+    asked = run.tagged({'cmd': 'enhance_check', 'imgid': source})
+    check(asked['ok'] and asked['update'] is False, 'a never-opened DNG is not refused as non-raw', asked)
+    reply = run.enhance(source, target_of(old_path), rects=RECTS[1])
+    if check(reply['ok'], 'an older denoised DNG starts a shared DNG', reply.get('error')):
+        recipe = recipe_of(target_of(old_path))
+        check(recipe['base']['name'] == old_path.name and recipe['base']['sha256'] == held, 'with it as base')
+        check(digest(old_path) == held, 'and left untouched')
+        check(tags(target_of(old_path)).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'still marked denoised')
+        outside_identical(run.cfa(old_path), run.cfa(target_of(old_path)), recipe['removals'], 'from an older DNG')
+
+
+GROUPS = {'denoise': group_denoise, 'both': group_both, 'remove': group_remove, 'keeps': group_keeps,
+          'stop': group_stop,
+          'safety': group_safety, 'kill': group_kill, 'derived': group_derived}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('groups', nargs='*', help=', '.join(GROUPS))
+    parser.add_argument('--keep', action='store_true', help='keep the work folders')
+    args = parser.parse_args()
+    unknown = set(args.groups) - set(GROUPS)
+    assert not unknown, f'unknown groups {unknown}'
+    top = ROOT / 'build/enhance-apply'
+    top.mkdir(exist_ok=True)
+    for name in args.groups or GROUPS:
+        available = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
+                         if line.startswith('MemAvailable:'))
+        assert available >= 4 * 1024 * 1024, f'only {available // 1024} MiB available'
+        work = Path(tempfile.mkdtemp(dir=top, prefix=f'{name}-'))
+        print(f'== {name} ({work})', flush=True)
+        start, before = time.monotonic(), len(failures)
+        run = Run(work)
+        try:
+            GROUPS[name](run)
+        except Exception as error:  # a group's crash is its failure; go on
+            import traceback
+            traceback.print_exc()
+            failures.append(f'{name}: {error}')
+        finally:
+            try:
+                run.stop()
+            except Exception as error:
+                failures.append(f'{name}: the engine did not quit: {error}')
+        print(f'== {name}: {len(failures) - before} failures, {time.monotonic() - start:.0f} s, '
+              f'engine peak {run.peak // 1024} MiB', flush=True)
+        if not args.keep and len(failures) == before:
+            shutil.rmtree(work)
+    print('FAILED: ' + '; '.join(failures) if failures else 'all passed')
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

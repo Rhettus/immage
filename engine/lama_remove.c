@@ -484,6 +484,99 @@ static int _lr_identity_cb(const float *img512, const float *mask512,
   return 0;
 }
 
+// decode the request's mask, reproject it onto `b`'s native grid through
+// `snap`'s edit and fill it. shared with the enhanced DNG (enhance.c), which
+// gives `b` other sensor data than its file's first. *native_mask is the
+// feathered alpha, the caller's to g_free()
+gboolean lama_remove_fill(JsonObject *req,
+                          lama_baseline_t *b,
+                          const dt_imgid_t snap,
+                          const int max_edge,
+                          const gboolean identity_check,
+                          lama_baseline_progress_fn progress_fn,
+                          void *progress_data,
+                          uint8_t **native_mask,
+                          double *infer_ms,
+                          int *tiles,
+                          char **err)
+{
+  *native_mask = NULL;
+  const int nw = lama_baseline_width(b);
+  const int nh = lama_baseline_height(b);
+
+  // The shown-image dimensions for mask rasterization (rects-only case):
+  // use the native dimensions scaled to max_edge, matching what the page
+  // rendered. These are NOT passed to reproject_mask — the mask is
+  // normalized and reproject_mask uses the dummy pipe's actual processed
+  // dimensions for sampling.
+  const float shown_scale = max_edge > 0
+    ? fminf(1.0f, (float)max_edge / (float)MAX(nw, nh)) : 1.0f;
+  const int shown_w = MAX(1, (int)(nw * shown_scale));
+  const int shown_h = MAX(1, (int)(nh * shown_scale));
+
+  // Decode the shown-image mask (with shown-space feathering).
+  int mw = 0, mh = 0;
+  uint8_t *mask = _lama_decode_mask(req, shown_w, shown_h, &mw, &mh, err);
+  if(!mask) return FALSE;
+
+  // Reproject the shown-image mask onto the full native grid.
+  uint8_t *nmask = g_try_malloc((size_t)nw * nh);
+  if(!nmask)
+  {
+    g_free(mask);
+    *err = g_strdup("out of memory for native mask");
+    return FALSE;
+  }
+  const lama_baseline_result_t repro_res = lama_baseline_reproject_mask(
+    b, snap, mask, mw, mh, nmask, err);
+  g_free(mask);
+  if(repro_res != LAMA_BASELINE_OK)
+  {
+    g_free(nmask);
+    if(!*err) *err = g_strdup_printf("mask reprojection failed: %s",
+                                      lama_baseline_result_string(repro_res));
+    return FALSE;
+  }
+
+  // Run tiled inference + composite through the baseline. The real model is
+  // ensured lazily inside _lr_infer_cb on the first actual tile; the headless
+  // identity probe substitutes a memcpy in the identical proxy domain.
+  int tile_count = 0;
+  _lr_infer_ctx_t infer_ctx = {
+    .err = err, .infer_ms = infer_ms, .tiles = &tile_count,
+    .model_ready = FALSE
+  };
+  _lr_identity_ctx_t identity_ctx = {
+    .err = err, .infer_ms = infer_ms, .tiles = &tile_count
+  };
+  lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
+  void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
+  lama_baseline_clamp_report_t clamp_report;
+  const lama_baseline_result_t apply_res = lama_baseline_apply(
+    b, snap, nmask, max_edge,
+    infer_cb, infer_data,
+    progress_fn, progress_data,
+    &clamp_report, err);
+  if(apply_res != LAMA_BASELINE_OK)
+  {
+    g_free(nmask);
+    // Normalize cancellation to exactly "stopped" for background.ts.
+    if(apply_res == LAMA_BASELINE_ERR_CANCELLED)
+    {
+      g_free(*err);
+      *err = g_strdup("stopped");
+    }
+    else if(!*err)
+      *err = g_strdup_printf("baseline apply failed: %s",
+                              lama_baseline_result_string(apply_res));
+    return FALSE;
+  }
+
+  *native_mask = nmask;
+  if(tiles) *tiles = tile_count;
+  return TRUE;
+}
+
 // ---------------------------------------------------------------- shared pipeline helper
 // Open the baseline, decode+reproject the mask, run tiled inference and
 // composite. Shared by preview and Apply so both use the identical native
@@ -522,90 +615,20 @@ static gboolean _lama_run_pipeline(JsonObject *req,
     return FALSE;
   }
 
-  const int nw = lama_baseline_width(b);
-  const int nh = lama_baseline_height(b);
-
-  // The shown-image dimensions for mask rasterization (rects-only case):
-  // use the native dimensions scaled to max_edge, matching what the page
-  // rendered. These are NOT passed to reproject_mask — the mask is
-  // normalized and reproject_mask uses the dummy pipe's actual processed
-  // dimensions for sampling.
-  const float shown_scale = max_edge > 0
-    ? fminf(1.0f, (float)max_edge / (float)MAX(nw, nh)) : 1.0f;
-  const int shown_w = MAX(1, (int)(nw * shown_scale));
-  const int shown_h = MAX(1, (int)(nh * shown_scale));
-
-  // Decode the shown-image mask (with shown-space feathering).
-  int mw = 0, mh = 0;
-  uint8_t *mask = _lama_decode_mask(req, shown_w, shown_h, &mw, &mh, err);
-  if(!mask)
-  {
-    lama_baseline_close(b);
-    return FALSE;
-  }
-
-  // Reproject the shown-image mask onto the full native grid.
-  uint8_t *nmask = g_try_malloc((size_t)nw * nh);
-  if(!nmask)
-  {
-    g_free(mask);
-    lama_baseline_close(b);
-    *err = g_strdup("out of memory for native mask");
-    return FALSE;
-  }
-  const lama_baseline_result_t repro_res = lama_baseline_reproject_mask(
-    b, snap, mask, mw, mh, nmask, err);
-  g_free(mask);
-  if(repro_res != LAMA_BASELINE_OK)
-  {
-    g_free(nmask);
-    lama_baseline_close(b);
-    if(!*err) *err = g_strdup_printf("mask reprojection failed: %s",
-                                      lama_baseline_result_string(repro_res));
-    return FALSE;
-  }
-
-  // Run tiled inference + composite through the baseline. The real model is
-  // ensured lazily inside _lr_infer_cb on the first actual tile; the headless
-  // identity probe substitutes a memcpy in the identical proxy domain.
-  int tile_count = 0;
-  _lr_infer_ctx_t infer_ctx = {
-    .err = err, .infer_ms = infer_ms, .tiles = &tile_count,
-    .model_ready = FALSE
-  };
-  _lr_identity_ctx_t identity_ctx = {
-    .err = err, .infer_ms = infer_ms, .tiles = &tile_count
-  };
-  lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
-  void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
   _lama_tile_progress_t tile_progress = { .pr = progress, .stage = progress_stage };
-  lama_baseline_clamp_report_t clamp_report;
-  const lama_baseline_result_t apply_res = lama_baseline_apply(
-    b, snap, nmask, max_edge,
-    infer_cb, infer_data,
-    progress ? _lama_tile_progress_cb : NULL, &tile_progress,
-    &clamp_report, err);
-  if(apply_res != LAMA_BASELINE_OK)
+  uint8_t *nmask = NULL;
+  if(!lama_remove_fill(req, b, snap, max_edge, identity_check,
+                       progress ? _lama_tile_progress_cb : NULL, &tile_progress,
+                       &nmask, infer_ms, tiles, err))
   {
-    g_free(nmask);
     lama_baseline_close(b);
-    // Normalize cancellation to exactly "stopped" for background.ts.
-    if(apply_res == LAMA_BASELINE_ERR_CANCELLED)
-    {
-      g_free(*err);
-      *err = g_strdup("stopped");
-    }
-    else if(!*err)
-      *err = g_strdup_printf("baseline apply failed: %s",
-                              lama_baseline_result_string(apply_res));
     return FALSE;
   }
 
   *baseline = b;
   *native_mask = nmask;
-  *native_w = nw;
-  *native_h = nh;
-  if(tiles) *tiles = tile_count;
+  *native_w = lama_baseline_width(b);
+  *native_h = lama_baseline_height(b);
   return TRUE;
 }
 

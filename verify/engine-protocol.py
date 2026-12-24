@@ -56,7 +56,7 @@ ROOT = background.ROOT
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
-ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles
+ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
@@ -215,6 +215,7 @@ def anywhere(img):
         R('lama_identity_check', imgid=0, rects=[], label='lama_identity_check untagged rejected'),
         R('lama_apply', imgid=0, rects=[], label='lama_apply untagged rejected'),
         R('lama_apply_check', label='lama_apply_check untagged rejected'),
+        R('enhance_apply', label='enhance_apply untagged rejected'),
         R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
@@ -448,6 +449,8 @@ def tagged(img):
         T('lama_identity_check', job=9, imgid=img, rects=[], label='lama_identity_check tagged no hold'),
         T('lama_apply', job=9, imgid=img, rects=[], label='lama_apply tagged no hold'),
         T('lama_apply_check', label='lama_apply_check tagged no target'),
+        T('enhance_check', imgid=0, label='enhance_check tagged no photo'),
+        T('enhance_apply', job=9, imgid=img, label='enhance_apply tagged no hold'),
         T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
