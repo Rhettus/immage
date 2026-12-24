@@ -4728,6 +4728,19 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-set .cg-tag.done::before { content: "\2713 "; }
 @media (forced-colors: active) { .cg-dot > span { border-color: ButtonText; } .cg-dot.on > span { background: Highlight; } }
 
+/* the review's sections: To review, Reviewed and No look-alikes. The layer lies over the rows with each header on its own row;
+   sticky keeps a header at the grid's edge while its row is out of view (`bottom` is set per header, CullGroups.tsx) */
+.cg-docks { position: absolute; inset-inline: var(--justified-padding); top: var(--justified-padding); z-index: 4; display: flex; flex-direction: column; pointer-events: none; }
+.cg-section { position: sticky; top: calc(-1 * var(--justified-padding)); flex: none; padding: 0; background: var(--panel); border-block-end: 1px solid var(--border); pointer-events: auto; }
+.cg-section .cg-title { height: 100%; }
+.cg-section-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; }
+button.cg-section-main { cursor: pointer; }
+button.cg-section-main:hover { background: var(--hover); }
+button.cg-section-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cg-section .cg-sum { font-size: var(--fs-body); }
+.cg-peek { display: flex; gap: 3px; flex: none; margin-inline-start: auto; }
+.cg-peek > span { position: relative; width: 36px; height: 24px; overflow: hidden; border-radius: 3px; background: var(--window); }
+
 /* Compact Auto Cull cards and the full width drawer beneath each card row. */
 .cg-cards { display: grid; gap: var(--grid-gap, 6px); align-items: stretch; }
 .cg-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--border, #444); border-radius: 8px; background: var(--card, #1f1f1f); }

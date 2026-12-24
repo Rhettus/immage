@@ -262,6 +262,23 @@ To remove a cull you no longer want, select its trash button, then **Discard cul
 
 A cull on a drive that is not connected waits until you connect the drive. A cull of photos selected from several folders cannot be resumed from this list, but you can discard it.
 
+#### Review the sets
+
+Check each set of look-alikes and confirm which photos to keep. Your photos do not change until you select **Apply**.
+
+1. In the review bar, open **More** and select **By set**. The grid starts at the first set in **To review**.
+2. Select a set card to open its photos. Change a photo to keep or reject if you need to.
+3. Select **Confirm, next set**. The set moves to **Reviewed**, and the next set opens.
+4. At the end of **To review**, check the photos in **Blurry, not in a set** and **Closed eyes, not in a set**. Select **Mark reviewed** for each group.
+
+The grid has three sections. Select a heading to fold or open its section. The headings stay in view while you scroll.
+
+- **To review:** sets you have not confirmed, and rejected photos that are not in a set.
+- **Reviewed:** sets and groups you have confirmed. To send a set back, select the green dot on its card.
+- **No look-alikes:** sharp photos with nothing similar to compare. Auto Cull keeps them all.
+
+**Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
+
 #### Merge look-alike sets
 
 Combine sets that show the same scene. Merging does not change your photo files.
@@ -283,7 +300,7 @@ Right-click a set card, or select **…** on the open set. You can:
 - Keep or reject every frame, keep only the best, or set how many frames to keep.
 - Select every frame.
 - Merge the set with the previous set, the next set, or another set.
-- Dissolve the set. Its photos are then in no set, and keep their keep or reject decision. You can also drag the set onto **Not in a set**.
+- Dissolve the set. Its photos are then in no set, and keep their keep or reject decision. You can also drag the set onto **No look-alikes**.
 - Undo your changes to the set's photos. This does not separate merged sets.
 
 To change several sets together, ⌘-click (Ctrl-click) each set card, then right-click one of them or drag one of them. A merge of three or more sets always asks first. Press Esc to clear the selection.

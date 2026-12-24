@@ -834,7 +834,8 @@ export async function autoCullLearning(t) {
   await arrange(t, 'set');
   await until(() => t.driver.observe(s => !!document.querySelector(s), dot), 'set review control');
   await click(t, dot);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', dot), 'set marked reviewed');
+  // a reviewed set leaves To review for the folded Reviewed section
+  await until(() => t.driver.observe(() => !!document.querySelector('.cg-section[data-section="done"] button[aria-expanded="false"]')), 'set marked reviewed');
   await click(t, prefs);
   await status('learned from 49 reviewed sets');
   await closePrefs();

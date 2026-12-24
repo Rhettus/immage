@@ -6,8 +6,8 @@
 // thumbnail re-renders only when its own decision changes.
 import { useSyncExternalStore } from "react";
 import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet, CullUnfinished } from "./bindings";
-import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, setNumbers, toggleCollapsed, withEdit,
-  type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish, type ReviewShow } from "./cullModel";
+import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, SECTIONS_FOLDED, setNumbers, toggleCollapsed, withEdit,
+  type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish } from "./cullModel";
 import { settings } from "./settings";
 
 export type CullState = {
@@ -29,7 +29,6 @@ export type CullState = {
   sets: Map<number, CullSet>;
   numbers: Map<number, number>;
   open: number | null;
-  show: ReviewShow;
   // the selected photos (imgids), mirrored from the grid's own selection, and the photos picked up to drop in a set
   sel: ReadonlySet<number>;
   // the sets picked together with Ctrl or Cmd (set ids): what a set's menu, a set drag and the keys act on. The photo
@@ -54,6 +53,8 @@ export type CullState = {
   // the Blurry photos stop (the review's last) is checked. Kept in the page for the session, not on disk: the backend only keeps
   // the sets' reviewed state
   blurChecked: boolean;
+  // the closed-eyes photos in no set were checked: they move to the Reviewed section (not a stop of the lightbox)
+  eyesChecked: boolean;
   // the culls not applied yet, as last read (loadUnfinished)
   unfinished: CullUnfinished[];
 };
@@ -81,7 +82,7 @@ export type Toast = { id: number; text: string; notes: string[]; undo: boolean; 
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
 let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
-  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, unfinished: [] };
+  sets: new Map(), numbers: new Map(), open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, eyesChecked: false, unfinished: [] };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
 export function setCull(patch: Partial<CullState>) {
@@ -93,8 +94,8 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // a plan to review, or none (closing the review)
 export function showPlan(plan: CullPlan | null) {
   clearFillTimer();
-  setCull({ plan, ...derive(plan), chip: "all", open: null, show: "all", sel: new Set(), picked: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id),
-    view: parseView(readView()), collapsed: defaultCollapsed(plan?.decisions ?? []), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
+  setCull({ plan, ...derive(plan), chip: "all", open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id), eyesChecked: !!plan && eyesCheckedSessions.has(plan.session.id),
+    view: parseView(readView()), collapsed: new Set([...defaultCollapsed(plan?.decisions ?? []), ...SECTIONS_FOLDED]), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
 }
 // what the page keeps beside a plan: the decisions by photo, the sets by id, their numbers and the history
 function derive(plan: CullPlan | null) {
@@ -118,14 +119,11 @@ export function updatePlan(plan: CullPlan) {
 const keepPicked = (plan: CullPlan) => ({ picked: new Set(plan.sets.map((s) => s.id).filter((id) => state.picked.has(id))) });
 export const pickSets = (ids: Iterable<number>) => setCull({ picked: new Set(ids) });
 // the open set after the plan changed: it stays when it is still a set that shows, else the nearest one by index
-function keepOpen(plan: CullPlan, show: ReviewShow = state.show): { open: number | null } {
-  return { open: openAfter(state.open, shownSets(plan, show), state.plan ? shownSets(state.plan, show) : []) };
+function keepOpen(plan: CullPlan): { open: number | null } {
+  return { open: openAfter(state.open, setIds(plan), state.plan ? setIds(state.plan) : []) };
 }
-// the ids of the sets the card's filter shows, in display order
-export function shownSets(plan: CullPlan, show: ReviewShow): number[] {
-  const done = new Map(plan.sets.map((s) => [s.id, s.reviewed]));
-  return [...setNumbers(plan.decisions).keys()].filter((id) => show === "all" || (done.get(id) ?? false) === (show === "done"));
-}
+// the ids of the plan's sets in display order
+const setIds = (plan: CullPlan): number[] => [...setNumbers(plan.decisions).keys()];
 
 // an edit's reply merged into the plan: the changed decisions and sets, the history, the open set kept or
 // moved to the nearest remaining one. The grid's selection is pruned by cullEdits (rule R9)
@@ -136,11 +134,6 @@ export function applyEdit(r: CullEditResult) {
   setCull({ plan: next, ...derive(next), ...keepOpen(next), ...keepPicked(next) });
 }
 export const openSet = (set: number | null) => { if (state.open !== set) setCull({ open: set }); };
-export function setShow(show: ReviewShow) {
-  if (state.show === show) return;
-  // the open set has to be in the list: else the nearest shown set opens
-  setCull({ show, ...(state.plan ? { open: openAfter(state.open, shownSets(state.plan, show), shownSets(state.plan, state.show)) } : {}) });
-}
 // the grid's selection and cursor, as the bars show them
 export function mirrorSelection(sel: ReadonlySet<number>, cursor: number | null) {
   // two empty selections are the same: outside By set the page asks for a fresh empty Set on every render, and
@@ -168,6 +161,13 @@ export function setBlurChecked(checked: boolean) {
   if (id === undefined) return;
   if (checked) blurCheckedSessions.add(id); else blurCheckedSessions.delete(id);
   if (state.blurChecked !== checked) setCull({ blurChecked: checked });
+}
+const eyesCheckedSessions = new Set<number>();
+export function setEyesChecked(checked: boolean) {
+  const id = state.plan?.session.id;
+  if (id === undefined) return;
+  if (checked) eyesCheckedSessions.add(id); else eyesCheckedSessions.delete(id);
+  if (state.eyesChecked !== checked) setCull({ eyesChecked: checked });
 }
 
 // applied sessions the user cleared with Reset: kept on disk for Undo, but not shown again when their folder reopens in this run of the app

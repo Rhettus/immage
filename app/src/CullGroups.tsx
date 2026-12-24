@@ -8,12 +8,12 @@
 // here can move the photos; counts are tabular digits and long texts end in an ellipsis, the whole
 // sentence in the title and the accessible name. The photos are still `FilmCell`s, drawn by Filmstrip.
 import { Check, Columns2, ChevronRight, EyeOff, Merge, MoreHorizontal } from "lucide-react";
-import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { confirmNext, dragSetsLabel, dropSets, dropTray, focusSet, openSetMenu, reviewBridge, setDropZone, setMenuFrom, setReviewed, setTargets, togglePicked } from "./cullEdits";
 import {
-  chunkRows, compactRows, groupedGeometry, headerDetail, spanIsRange, type GroupedGeometry, type Span, type HeaderDetail, type Row, type SectionCounts, type SetTag,
+  BAND_HEIGHT, chunkRows, compactRows, dockedRows, groupedGeometry, headerDetail, spanIsRange, type GroupedGeometry, type Span, type HeaderDetail, type Row, type SectionCounts, type SetHeader, type SetTag,
 } from "./cullModel";
-import { openDialog, openSet, pickSets, useCull } from "./cullStore";
+import { openDialog, openSet, pickSets, setBlurChecked, setEyesChecked, useCull } from "./cullStore";
 import { formatDate, formatNumber, t } from "./i18n";
 import { IS_MAC } from "./keys";
 import { pressPhoto, usePhotoDrag } from "./photoDrag";
@@ -150,11 +150,43 @@ export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
   const detail = headerDetail(geo.width);
   const { tray, open: openId, applying, picked } = useCull();
   const drag = usePhotoDrag();
-  const shown = geo.bands.filter((n) => n >= range[0] && n <= range[1]);
+  const docks = useMemo(() => dockedRows(geo.rows), [geo]);
+  const shown = geo.bands.filter((n) => n >= range[0] && n <= range[1] && !docks.includes(n));
   const setNames = useMemo(() => geo.rows.filter((r) => r.kind === "header" && r.id === "set").map((r) => (r as Extract<Row, { kind: "header" }>).set!), [geo]);
   const allFolded = setNames.length > 0 && geo.rows.every((r) => r.kind !== "header" || r.id !== "set" || r.collapsed);
   const numberOf = useMemo(() => new Map(geo.rows.flatMap((r) => (r.kind === "header" && r.id === "set" ? [[r.set!, r.number ?? r.set!] as const] : []))), [geo]);
-  return <>{shown.map((n) => {
+  // To review, Reviewed and No look-alikes: each header lies on its row and sticks to the grid's top and bottom edges, so the
+  // three are always in view. They are all drawn, whatever rows are
+  const dock = (n: number, k: number) => {
+    const r = geo.rows[n] as SetHeader;
+    const open = !r.collapsed, above = k ? geo.rowTops[docks[k - 1]] + geo.rowHeights[docks[k - 1]] : 0;
+    const name = t(`cull.group.${r.id}`);
+    const sum = r.id === "singles" ? t("cull.group.singlesSum", { n: r.counts.photos })
+      : [r.sets ? t("cull.group.setsSum", { n: r.sets }) : "", r.counts.blurry ? t("cull.group.blurryN", { n: r.counts.blurry }) : "",
+        r.counts.eyes ? t("cull.group.eyesN", { n: r.counts.eyes }) : ""].filter(Boolean).join(" · ") || t(r.id === "todo" ? "cull.review.allDone" : "cull.group.doneEmpty");
+    const single = r.id === "singles";
+    const inside = <><span className="cg-name">{name}</span><span className="cg-sum">{detail === "name" ? "" : sum}</span></>;
+    // the space above is an element: as a margin, sticky would keep it inside the layer and the header could not rise to the edge
+    return <Fragment key={r.key}><div aria-hidden="true" style={{ flex: "none", height: geo.rowTops[n] - above }} />
+      <div className={`cg-band cg-top cg-section${single && drag?.over === "set:single" ? " drop-over" : ""}`} data-section={r.id}
+                data-drop-set={single ? "single" : undefined}
+                style={{ height: geo.rowHeights[n], bottom: `calc(${(docks.length - 1 - k) * BAND_HEIGHT.header}px - var(--justified-padding))` }}>
+      <h2 className="cg-title">{r.collapsible
+        ? <button type="button" className="cg-section-main" data-band={r.key} aria-expanded={open} title={`${name} · ${sum}`}
+                  onKeyDown={(e) => {
+                    if (["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(e.key, n); return; }
+                    foldKey(e, r, on);
+                  }} onClick={() => on.onToggle(r.key)}>
+            <ChevronRight className={`cg-chevron${open ? " open" : ""}`} size={18} aria-hidden="true" />{inside}
+            {detail === "full" && !!r.peek?.length && <span className="cg-peek" aria-hidden="true">
+              {r.peek.map((id) => <span key={id}>{renderCardThumb?.(id)}</span>)}</span>}
+          </button>
+        : <span className="cg-section-main">{inside}</span>}</h2>
+      {single && tray.length > 0 && <button type="button" className="cg-drop" data-band="sec:singles:drop" onKeyDown={stopArrows}
+              onClick={() => void dropTray({ type: "single" })}>{t("cull.tray.dropHere", { n: formatNumber(tray.length) })}</button>}
+    </div></Fragment>;
+  };
+  return <>{docks.length > 0 && <div className="cg-docks" style={{ height: geo.contentHeight }}>{docks.map(dock)}</div>}{shown.map((n) => {
     const r = geo.rows[n];
     const style: React.CSSProperties = { position: "absolute", insetInline: "var(--justified-padding)", top: `calc(var(--justified-padding) + ${geo.rowTops[n]}px)`, height: geo.rowHeights[n] };
     const keys = (e: React.KeyboardEvent) => {
@@ -267,7 +299,10 @@ export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
                 title={text} onKeyDown={keys} onClick={() => on.onToggle(r.key)}>
           <Toggle open={open} /><span className="cg-text">{text}</span>
           <span className="cg-action" aria-hidden="true">{t(open ? "cull.group.hide" : "cull.group.show")}</span>
-        </button></h2></div>;
+        </button></h2>
+        {docks.length > 0 && <button type="button" className="cg-reviewed" data-band={`${r.key}:reviewed`} disabled={!!applying} onKeyDown={stopArrows}
+                onClick={() => (r.id === "eyesSingles" ? setEyesChecked : setBlurChecked)(!r.reviewed)}>{t(r.reviewed ? "cull.keys.rowUnreview" : "cull.review.mark")}</button>}
+      </div>;
     }
     // a set
     const open = !r.collapsed;

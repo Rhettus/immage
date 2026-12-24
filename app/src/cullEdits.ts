@@ -13,9 +13,9 @@ import type { CullKey } from "./cullKeys";
 import { errorText } from "./cullError";
 import {
   alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
-  setsInOrder, undoEntry, type Stop,
+  sectionOf, setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast } from "./cullStore";
+import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -386,8 +386,12 @@ export function focusSet(set: number) {
   const d = bestOf(set) ?? membersOf(set)[0];
   const id = d ? b.imgidOf(d) : undefined;
   openSet(set);
+  // a set in a folded section opens the section first, and is scrolled to once it is drawn
+  const s = cullState(), section = sectionOf(s.sets.get(set)?.reviewed ?? false);
+  const folded = s.view === "set" && s.collapsed.has(section);
+  if (folded) toggleFold(section);
   if (id !== undefined) b.select([id], id, false);
-  revealSet(set);
+  if (folded) setTimeout(() => revealSet(set), 0); else revealSet(set);
 }
 export const progressLine = (): string => {
   const s = cullState();

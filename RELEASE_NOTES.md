@@ -23,6 +23,8 @@ Improvements
 - **Auto Cull:** Resume or discard unfinished culls from the **Culling** card.
   Drag one set onto another to merge them, or right-click a set for more
   actions. **Ctrl-click** (**⌘-click** on a Mac) to change several sets at once.
+  **By set** now has three sections: **To review**, **Reviewed** and
+  **No look-alikes**. Sets move to **Reviewed** as you confirm them.
 - **Find:** Set ISO, aperture, shutter speed, focal length and megapixels with
   range sliders. Focal length can use 35 mm equivalents. The filters also take
   less space. With an updated Immage Accelerator, Smart search on the NAS uses

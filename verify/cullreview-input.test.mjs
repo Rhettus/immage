@@ -286,12 +286,6 @@ test('Ctrl+Enter confirms and goes to the next set to review; Ctrl+Shift+Enter t
   assert.equal((await state(page)).open, first);
   await page.keyboard.press('Control+Shift+Enter'); await settle(page);
   assert.equal((await state(page)).reviewed, 0);
-  // the To review chip leaves reviewed sets out and the open set stays in the list
-  await page.keyboard.press('Control+Enter'); await settle(page);
-  await page.getByRole('radio', { name: /Sets to review/ }).click(); await settle(page);
-  assert.ok((await page.locator('.cg-set').count()) > 0);
-  assert.notEqual((await state(page)).open, null);
-  assert.equal(await page.locator(`.cg-set[data-drop-set="${first}"]`).count(), 0, 'the reviewed set is left out');
   await page.close();
 });
 

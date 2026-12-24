@@ -8,7 +8,7 @@ import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
 import { starMeta } from "./starRating";
 import { CullingIcon, SlidersIcon } from "./icons";
-import { anchorAt, arrowTarget, badgeOf, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
+import { anchorAt, arrowTarget, badgeOf, dockInsets, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
 import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
 import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting } from "./cullStore";
 import { useCullKeys } from "./useCullKeys";
@@ -151,9 +151,11 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       const top = rowStart(root, index);
       const bottom = top + justified.rowHeights[justified.rowByIndex[index]];
       const view = root.clientHeight;
+      // the section headers docked over the grid's edges cover part of it
+      const dock = arranged && group.geo ? dockInsets(group.geo.rows, justified.rowByIndex[index]) : { top: 0, bottom: 0 };
       to = center ? (top + bottom - view) / 2
-        : top < root.scrollTop || bottom - top > view ? top
-        : bottom > root.scrollTop + view ? bottom - view : null;
+        : top - dock.top < root.scrollTop || bottom - top > view - dock.top - dock.bottom ? top - dock.top
+        : bottom + dock.bottom > root.scrollTop + view ? bottom + dock.bottom - view : null;
     } else to = revealAt(geometry(root), index, scrollPos(root), viewLength(root), center);
     if (to !== null) { scrollTo(root, to); measure.current(); }
   };
@@ -378,8 +380,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       reveal(root, indices.get(id)!, false);
       return id;
     }
-    const top = padding(root) + geo.rowTops[to.row];
-    if (top < root.scrollTop || top + geo.rowHeights[to.row] > root.scrollTop + root.clientHeight) { scrollTo(root, top - 8); measure.current(); }
+    const top = padding(root) + geo.rowTops[to.row], dock = dockInsets(geo.rows, to.row);
+    if (top - dock.top < root.scrollTop || top + geo.rowHeights[to.row] + dock.bottom > root.scrollTop + root.clientHeight) { scrollTo(root, top - dock.top - 8); measure.current(); }
     focusBand.current = row.kind === "cards" ? row.cards[to.col].header.key : row.key;
     setBandRows((b) => [b[0], b[1]]);
     return null;
@@ -433,8 +435,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     // the open set at the top, with the set before it still in view when the viewport has room for both
     const top = geo.rowTops[row];
     const before = row > 0 ? geo.rowTops[row - 1] : top;
-    const room = root.clientHeight - (geo.rowHeights[row] + 480 + 12);
-    scrollTo(root, padding(root) + (top - before < room * 0.4 ? before : top) - 4);
+    const dock = dockInsets(geo.rows, row);
+    const room = root.clientHeight - dock.top - dock.bottom - (geo.rowHeights[row] + 480 + 12);
+    scrollTo(root, padding(root) + (top - before < room * 0.4 ? before : top) - dock.top - 4);
     measure.current();
   };
   useEffect(() => {
@@ -509,7 +512,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           if (!card) return;
           e.preventDefault();
           if (card.header.collapsed) a.onToggle(card.header.key);
-          scrollTo(root, padding(root) + geo.rowTops[card.row] - 4);
+          scrollTo(root, padding(root) + geo.rowTops[card.row] - dockInsets(geo.rows, card.row).top - 4);
           measure.current();
           focusBand.current = card.header.key;
           setBandRows((b) => [b[0], b[1]]);
@@ -531,7 +534,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       }
       const next = nextSet(geo.rows, from < 0 && dir > 0 ? -1 : from < 0 ? geo.rows.length : from, dir, e.shiftKey);
       if (!next) return;
-      scrollTo(root, padding(root) + geo.rowTops[next.header] - 4);
+      scrollTo(root, padding(root) + geo.rowTops[next.header] - dockInsets(geo.rows, next.header).top - 4);
       measure.current();
       const row = next.photo ? geo.rows[next.photo.row] : null;
       if (row && row.kind === "photos") { (document.activeElement as HTMLElement | null)?.blur(); a.onFocusPhoto(row.ids[next.photo!.col]); }

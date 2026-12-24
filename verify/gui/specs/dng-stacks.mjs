@@ -420,6 +420,9 @@ export async function dngStacksCull(t) {
 
   // by set: cards and singles together still hold all five
   await arrange(t, 'set');
+  // the photos in no set are in a section that starts folded
+  const loners = '.cg-section[data-section="singles"] button[aria-expanded="false"]';
+  if (await t.driver.observe(s => !!document.querySelector(s), loners)) await click(t, loners);
   await pause(2500);
   const bySet = await t.driver.observe(() => ({
     cards: [...document.querySelectorAll('.cg-card')].map(c => ({ id: c.dataset.setMenu,

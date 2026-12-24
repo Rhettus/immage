@@ -10580,7 +10580,8 @@ export default function App() {
       const base = view.shown.filter((i) => !backing.has(decisionKey(i.path, i.version)));
       if (bySet) {
         const blocks = arrangeCompact(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
-          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }, cullSort);
+          { open: cull.open, sets: cull.sets, numbers: cull.numbers,
+            sections: cull.plan!.session.state === "applied" ? undefined : { blurChecked: cull.blurChecked, eyesChecked: cull.eyesChecked } }, cullSort);
         const byId = new Map(base.map((i) => [i.imgid, i]));
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
         return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
@@ -10591,7 +10592,7 @@ export default function App() {
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
     return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
+  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -10675,8 +10676,7 @@ export default function App() {
         if (bySet && key.startsWith("set:")) {
           const group = Number(key.slice(4));
           if (cullState().open === group) { openSet(null); return; }
-          const cards = blocks.find((r) => r.kind === "cards");
-          const card = cards?.kind === "cards" ? cards.cards.find((c) => c.header.set === group) : undefined;
+          const card = blocks.flatMap((r) => r.kind === "cards" ? r.cards : []).find((c) => c.header.set === group);
           if (!card) return;
           openSet(group);
           keyboardFocus.current = card.image;

@@ -104,7 +104,8 @@ export async function autoCullResume(t) {
   assert.equal(cards.length, 3, 'three sets of look-alikes');
   const dot = `.cg-card[data-set-menu="${cards[0]}"] .cg-dot`;
   await click(t, dot);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', dot), 'the first set is reviewed');
+  // a reviewed set leaves To review for the folded Reviewed section
+  await until(() => t.driver.observe(s => !document.querySelector(s) && !!document.querySelector('.cg-section[data-section="done"] button[aria-expanded="false"]'), dot), 'the first set is reviewed');
   await closeForLater(t, 'folder A');
   let list = await until(async () => { const r = await rows(t); return r.length === 1 && r; }, 'A is listed');
   assert.equal(list[0].name, aName);

@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
-  arrangeCompact, compactRows } from '../app/src/cullModel.ts';
+  arrangeCompact, compactRows, dockedRows, dockInsets, SECTIONS_FOLDED } from '../app/src/cullModel.ts';
 import { canOpenCull, daysAgo, orderUnfinished, ringOf, shownUnfinished, unfinishedRings, unfinishedState } from '../app/src/cullModel.ts';
 import { barStage, firstToReview, applyBreakdown, reviewProgress, reviewStops, stopAfterSet, blurStopOf, BLUR } from '../app/src/cullModel.ts';
 
@@ -37,7 +37,7 @@ test('compact sets pack into cards and place one continuous drawer after its car
     d(3, 'c', { group: 1, status: 'reject', proposed: 'reject', reason: 'duplicateOf', merit: 3 }),
     d(4, 'd', { group: 2, best: true }), d(5, 'e', { group: 2, best: true })];
   const decisionMap = byKey({ session: {}, decisions: ds });
-  const blocks = arrangeCompact(photos, decisionMap, 'all', new Set(), (i) => i.imgid, { open: 1, show: 'all', sets: new Map() });
+  const blocks = arrangeCompact(photos, decisionMap, 'all', new Set(), (i) => i.imgid, { open: 1, sets: new Map() });
   const cards = blocks.find((r) => r.kind === 'cards');
   assert.deepEqual(cards.cards.map((c) => [c.header.set, c.image, c.header.collapsed]), [[1, 1, false], [2, 4, true]]);
   assert.deepEqual(compactRows(blocks, 1).filter((r) => r.kind === 'photos' && r.key.includes(':drawer:')).map((r) => r.ids), [[1], [2], [3]]);
@@ -54,7 +54,7 @@ test('compact sets pack into cards and place one continuous drawer after its car
   assert.ok(geo.bands.includes(rows.findIndex((r) => r.kind === 'cards')));
   assert.equal(rows[spotOf(rows, 1).row].kind, 'photos');
 
-  const review = { open: 1, show: 'all', sets: new Map() };
+  const review = { open: 1, sets: new Map() };
   const byTime = arrangeCompact(photos, decisionMap, 'all', new Set(), undefined, review, 'time');
   assert.deepEqual(byTime.find((r) => r.kind === 'cards').cards[0].ids, [2, 3, 1]);
   const rejectsHidden = new Set(['drawer-rej:1']);
@@ -821,15 +821,52 @@ test('Reset confirms only for the user\'s changes', () => {
   assert.equal(changesToLose({ editCount: 2, reviewedCount: 3 }), 5);
 });
 
-test('the review card lists Sets to review only in a set review, without the look-alike sets row', () => {
-  const both = { rejectBlurry: true, groupLookAlikes: true };
-  assert.deepEqual(showRowsFor(both, true), ['all', 'todo', 'keep', 'highlights', 'rejected', 'blurry', 'duplicateOf']);
-  assert.deepEqual(showRowsFor(both, false), ['all', 'keep', 'highlights', 'rejected', 'blurry', 'duplicateOf']);
-  assert.deepEqual(showRowsFor({ rejectBlurry: false, groupLookAlikes: false }, true), ['all', 'todo', 'keep', 'highlights', 'rejected']);
-  assert.equal(rowOn('all', 'todo', true), 'todo');
-  assert.equal(rowOn('all', 'todo', false), 'all');
-  assert.equal(rowOn('keep', 'todo', true), 'keep');
-  assert.equal(rowOn('all', 'all', true), 'all');
+test('the review bar lists the Show rows without the look-alike sets row', () => {
+  assert.deepEqual(showRowsFor({ rejectBlurry: true, groupLookAlikes: true }), ['all', 'keep', 'highlights', 'rejected', 'blurry', 'duplicateOf']);
+  assert.deepEqual(showRowsFor({ rejectBlurry: false, groupLookAlikes: false }), ['all', 'keep', 'highlights', 'rejected']);
+});
+
+test('By set in review: To review, Reviewed and No look-alikes, each photo in one of them', () => {
+  const photos = Array.from({ length: 9 }, (_, n) => img(n + 1, `p${n + 1}`));
+  const ds = [d(1, 'p1', { group: 1, best: true }), d(2, 'p2', { group: 1, status: 'reject', reason: 'duplicateOf' }),
+    d(3, 'p3', { group: 2, best: true }), d(4, 'p4', { group: 2 }), d(5, 'p5'), d(6, 'p6'),
+    d(7, 'p7', { status: 'reject', reason: 'blurry' }), d(8, 'p8', { status: 'reject', reason: 'closedEyes' })];   // p9: added since
+  const dec = byKey({ session: {}, decisions: ds });
+  const set = (id, reviewed) => [id, { id, reviewed, edited: 0, min: null, max: null, origin: 'auto' }];
+  const run = (o = {}) => arrangeCompact(photos, dec, o.chip ?? 'all', new Set(o.folded ?? SECTIONS_FOLDED), undefined, { open: null,
+    sets: new Map(o.sets ?? [set(1, false), set(2, true)]), sections: { blurChecked: false, eyesChecked: false, ...o.checked } });
+  const line = (rows) => rows.map((r) => r.kind === 'cards' ? `cards:${r.cards.map((c) => c.header.set)}` : r.kind === 'photos' ? `p${r.ids}` : r.key);
+  const start = run();
+  assert.deepEqual(line(start), ['sec:todo', 'cards:1', 'sec:todo:blurrySingles', 'p7', 'sec:todo:eyesSingles', 'p8', 'sec:done', 'sec:singles', 'sec:added', 'p9']);
+  const head = (rows, key) => rows.find((r) => r.key === key);
+  assert.deepEqual([head(start, 'sec:todo').sets, head(start, 'sec:todo').counts.blurry, head(start, 'sec:todo').counts.eyes], [1, 1, 1]);
+  assert.deepEqual([head(start, 'sec:done').collapsed, head(start, 'sec:done').sets, head(start, 'sec:done').peek], [true, 1, [3]]);
+  assert.deepEqual([head(start, 'sec:singles').counts.photos, head(start, 'sec:singles').peek], [2, [5, 6]]);
+  // open, every photo but the closed sets' other frames shows, once
+  const open = run({ folded: [] });
+  assert.deepEqual([...displayedIds(open)].sort(), [1, 3, 5, 6, 7, 8, 9]);
+  // checked photos join Reviewed
+  assert.deepEqual(line(run({ folded: ['sec:singles'], checked: { blurChecked: true } })),
+    ['sec:todo', 'cards:1', 'sec:todo:eyesSingles', 'p8', 'sec:done', 'cards:2', 'sec:done:blurrySingles', 'p7', 'sec:singles', 'sec:added', 'p9']);
+  // nothing reviewed yet: Reviewed is there, empty, and does not fold
+  const none = head(run({ sets: [set(1, false), set(2, false)] }), 'sec:done');
+  assert.deepEqual([none.sets, none.collapsible, none.collapsed], [0, false, false]);
+  // everything reviewed: To review stays to say so
+  const all = head(run({ sets: [set(1, true), set(2, true)], checked: { blurChecked: true, eyesChecked: true } }), 'sec:todo');
+  assert.deepEqual([all.sets, all.collapsible], [0, false]);
+  // a Show chip opens the sections, and leaves empty ones out
+  assert.deepEqual(line(run({ chip: 'blurry' })), ['sec:todo', 'sec:todo:blurrySingles', 'p7']);
+  assert.ok(run({ chip: 'keep' }).filter((r) => r.level === 1).every((r) => !r.collapsed && !r.collapsible));
+  // the headers that dock, and what they cover for a row
+  assert.deepEqual(dockedRows(start), [0, 6, 7]);
+  assert.deepEqual(dockInsets(start, 0), { top: 0, bottom: 88 });
+  assert.deepEqual(dockInsets(start, 1), { top: 44, bottom: 88 });
+  assert.deepEqual(dockInsets(start, 9), { top: 44, bottom: 0 });
+  // an applied cull has no sections
+  const applied = arrangeCompact(photos, dec, 'all', new Set(SECTIONS_FOLDED), undefined, { open: null, sets: new Map([set(1, false)]) });
+  assert.equal(applied[0].key, 'sec:sets');
+  assert.equal(dockedRows(applied).length, 0);
+  assert.ok(displayedIds(applied).includes(5));
 });
 
 test('closed eyes are their own reason: a chip, a bucket in a set and a section for singles', () => {

@@ -15,8 +15,8 @@ import { ReviewOverlays } from "../src/CullTray";
 import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
-import { arrange, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
-import { cullState, endFill, markMeasured, openMenu, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
+import { cullState, endFill, markMeasured, openMenu, openSet, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
 import { dropOn } from "../src/cullEdits";
 import { gridActivePhoto } from "../src/gridSelection";
 import { ThumbLoader, type ImageEntry } from "../src/library";
@@ -115,9 +115,16 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
   const filling = cull.plan === null && cull.fill !== null && cull.fill.shown;
   // pre=1: before the timeline is shown (the 400 ms delay) the plain grid is on screen, as in the app
   const before = q.get("pre") === "1" && cull.plan === null && !filling;
-  const blocks = useMemo(() => filling ? arrangeProvisional(entries, (i) => exifSeconds(i.exif?.datetime)) : arrange(entries, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
-    { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }),
-    [entries, filling, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers]);
+  // compact=1: the set cards and the sections, as the app draws By set; else the wide arrangement
+  const compact = q.get("compact") === "1" && cull.plan !== null;
+  const blocks = useMemo(() => {
+    const time = (i: ImageEntry) => exifSeconds(i.exif?.datetime);
+    if (filling) return arrangeProvisional(entries, time);
+    const review = { open: cull.open, sets: cull.sets, numbers: cull.numbers };
+    return compact
+      ? arrangeCompact(entries, cull.decisions, cull.chip, cull.collapsed, time, { ...review, sections: { blurChecked: cull.blurChecked, eyesChecked: cull.eyesChecked } })
+      : arrange(entries, cull.decisions, cull.chip, cull.collapsed, time, review);
+  }, [entries, filling, compact, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.blurChecked, cull.eyesChecked]);
   const shown = useMemo(() => displayedIds(blocks).map((id) => byId.get(id)!), [blocks, byId]);
   shownRef.current = shown;
   const { entries: reviewEntries } = useCullReview({ bySet: true, reviewList: entries, blocks, selection, setSelection: (s) => setSelection(s),
@@ -125,7 +132,12 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
 
   const arranged = useMemo<Arranged>(() => ({
     blocks: blocks as Row[], announce: "", entries: reviewEntries,
-    onToggle: (key) => toggleFold(key),
+    compact,
+    onToggle: (key) => {
+      if (!compact || !key.startsWith("set:")) { toggleFold(key); return; }
+      const set = Number(key.slice(4));
+      openSet(cullState().open === set ? null : set);
+    },
     onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : [])), fold)),
     onCompare: (g) => {
       const e = entries.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g
@@ -137,7 +149,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
     onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
     onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
     onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
-  }), [blocks, reviewEntries, cull.chip, byId]);
+  }), [blocks, compact, reviewEntries, cull.chip, byId]);
 
   const pick = (i: ImageEntry, e: React.MouseEvent) => {
     if (e.button !== 0) return;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Auto Cull's whole sets, arranged By set: a set card dragged onto another merges them (with a confirmation that can
-// be turned off, and turned back on in Preferences), a card dropped on "Not in a set" dissolves it, a right-click
+// be turned off, and turned back on in Preferences), a card dropped on "No look-alikes" dissolves it, a right-click
 // gives the set's menu, and Ctrl+click picks several sets. Every merge, reject and dissolve is taken back again.
 //
 // The drag steps run before the first right-click: WebKitWebDriver can leave later left-button drags without their
@@ -11,7 +11,7 @@ import { click, inspect, reveal, undoRedo } from '../support/controls.mjs';
 import { SHARP, openCulling, arrange } from './auto-cull.mjs';
 
 // three sets of look-alikes of different sizes (copies of the photo, of one test pattern, of another) and one photo
-// like none of them, so the "Not in a set" heading is there. run.mjs makes the files
+// like none of them, so the "No look-alikes" heading is there. run.mjs makes the files
 export const SET_PHOTOS = SHARP;
 export const SET_PATTERNS = [
   { names: [1, 2].map(n => `cull-sets-b-0${n}`), source: 'testsrc2=size=1600x1000:rate=1' },
@@ -228,8 +228,8 @@ export async function autoCullSets(t) {
   await cancelDialog(t, 'C: asks again');
   await assertNoDrop(t, start, 'C: after asking again');
 
-  // F. a card dropped on "Not in a set" dissolves it
-  await until(() => has(t, singles), 'the "Not in a set" heading is shown', 10000);
+  // F. a card dropped on "No look-alikes" dissolves it
+  await until(() => has(t, singles), 'the "No look-alikes" heading is shown', 10000);
   await drag(t, image(a), singles);
   await count(t, start.length - 1, 'F: dropped on the singles');
   assert(!(await sets(t)).some(s => s.id === a), 'F: the dragged set is gone');

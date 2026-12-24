@@ -1219,3 +1219,8 @@ label.om-exposure-row { cursor: pointer; }
   display: grid; place-items: center; inline-size: 17px; block-size: 17px; flex: none; border-radius: 50%;
   background: var(--accent); color: var(--on-accent, #111); font-size: var(--fs-micro);
 }
+
+/* Auto Cull review section headings (S .cg-section): quiet, over a 1px rule, docked at the grid's edges in the app */
+.cg-section-demo { margin: 8px 0; border-block-end: 1px solid var(--border); background: var(--panel); font-size: var(--fs-card); font-weight: 600; }
+.cg-section-demo > button { display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 44px; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.cg-section-demo small { color: var(--text-2); font-size: var(--fs-body); font-weight: 500; }
