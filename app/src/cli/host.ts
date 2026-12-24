@@ -68,6 +68,9 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
   module_state: ({ op, priority, enabled, reset, restore, preset }) =>
     engine({ cmd: "module_state", op, priority, reset: reset ?? false, ...given({ enabled, restore, preset }) }),
   masks: ({ fields }) => engine({ cmd: "masks", fields }).masks,
+  // read-only, for the MCP mask tools: what the masks see at a point
+  sample: ({ x, y, area, stage, layer, mask }) =>
+    without(engine({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null, layer: layer ?? 0, ...given({ mask }) })),
   spots: ({ spots, observedFormIds } = {}) => engine({ cmd: "spots", ...given({ spots, observed_form_ids: observedFormIds }) }),
   spots_enable: ({ on }) => engine({ cmd: "spots_enable", on }),
   hsl_custom: ({ mask, colors, bwMode } = {}) => engine({ cmd: "hsl_custom", ...given({ mask, colors, bwMode }) }),

@@ -8,7 +8,7 @@ PHOTO is a RAW; it is copied into a folder under --work (default: the system
 temp folder) and the original is never touched. The app's data folder is the
 build's own (build/app-runtime for a debug build); the run refuses to start while a
 Immage serves the assistant there (assistant/window.json), as `immage mcp` would then use its window. Checks the handshake, the
-tools, both framings, that stdout carries nothing but protocol, that the
+tools, the mask tools, both framings, that stdout carries nothing but protocol, that the
 end of the input stops the server and removes its private copy, that no
 file appears beside the photo, export, and save_edits (on a second copy).
 """
@@ -22,6 +22,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import zlib
 import fcntl
 from pathlib import Path
 
@@ -106,6 +107,204 @@ def rejected(result, *words):
 
 def luminance_mean(s):
     return j(s.tool('image_stats', size=256))['luminance']['mean']
+
+
+def png_rows(data):
+    """An 8-bit RGB or RGBA PNG's rows as lists of (r, g, b)."""
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+    i, idat = 8, b''
+    while i < len(data):
+        n, kind = struct.unpack('>I4s', data[i:i + 8])
+        body = data[i + 8:i + 8 + n]
+        if kind == b'IHDR':
+            w, h, depth, color, _, _, interlace = struct.unpack('>IIBBBBB', body)
+            assert depth == 8 and color in (2, 6) and not interlace, (depth, color, interlace)
+            bpp = 3 if color == 2 else 4
+        elif kind == b'IDAT':
+            idat += body
+        i += 12 + n
+    raw, stride, above, rows = zlib.decompress(idat), w * bpp, bytearray(w * bpp), []
+    for y in range(h):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a, b, c = line[x - bpp] if x >= bpp else 0, above[x], above[x - bpp] if x >= bpp else 0
+            if kind == 1:
+                line[x] = (line[x] + a) & 255
+            elif kind == 2:
+                line[x] = (line[x] + b) & 255
+            elif kind == 3:
+                line[x] = (line[x] + (a + b) // 2) & 255
+            elif kind == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        above = line
+        rows.append([tuple(line[x:x + 3]) for x in range(0, stride, bpp)])
+    return rows
+
+
+def ppm_of(jpeg):
+    """A render's JPEG as rows of (r, g, b), through ImageMagick."""
+    out = subprocess.run(['magick', 'jpg:-', '-depth', '8', 'ppm:-'], input=jpeg, capture_output=True, check=True).stdout
+    magic, w, h, _, data = out.split(maxsplit=4)
+    assert magic == b'P6'
+    w, h = int(w), int(h)
+    return [[tuple(data[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x in range(w)] for y in range(h)]
+
+
+def band(rows, lo, hi):
+    """The mean value of the rows from lo to hi (fractions of the height)."""
+    part = rows[int(len(rows) * lo):int(len(rows) * hi)]
+    return sum(sum(px) for row in part for px in row) / (3 * sum(len(row) for row in part))
+
+
+def mask_tools(env, args, work, photos, source):
+    """The mask tools, on a copy of its own."""
+    mine = photos / f'masks{source.suffix}'
+    shutil.copy(source, mine)
+    before_files = snapshot(photos)
+    shots = work / 'mask-shots'
+    shots.mkdir()
+    s = Server([args.immage, 'mcp', '--allow-save'], env, work)
+    count = [0]
+
+    def picture():
+        count[0] += 1
+        done = j(s.tool('export', out=str(shots / f'{count[0]}.png'), long_edge=300, bpp=8))
+        data = Path(done['output']).read_bytes()
+        Path(done['output']).unlink()
+        return png_rows(data)
+
+    def top(rows):
+        return band(rows, 0.0, 0.15)
+
+    def bottom(rows):
+        return band(rows, 0.85, 1.0)
+
+    def masks(**kw):
+        return j(s.tool('list_masks', **kw))['masks']
+
+    def overlay(name):
+        r = s.tool('render', size=300, **({'mask': name} if name else {}))
+        assert not r['isError'], r
+        return base64.b64decode(r['content'][0]['data'])
+
+    def redness(rows, lo, hi):
+        part = rows[int(len(rows) * lo):int(len(rows) * hi)]
+        return sum(px[0] - px[1] for row in part for px in row) / sum(len(row) for row in part)
+
+    try:
+        s.rpc('initialize', {})
+        assert s.tool('list_masks')['isError']
+        j(s.tool('open_photo', path=str(mine)))
+        assert masks() == []
+        listed = j(s.tool('list_masks', controls=True))['controls']
+        assert any(c['id'] == 'l_exposure' for c in listed['sliders']) and listed['choices'], listed
+        start = picture()
+
+        gradient = {'type': 'gradient', 'x': 0.5, 'y': 0.5, 'angle': 90, 'width': 0.2}
+        rejected(s.tool('add_mask', parts=[gradient, {'type': 'ellipse', 'x': 0.5}], values={'l_exposure': -2}), 'rx')
+        rejected(s.tool('add_mask', parts=[gradient], values={'l_exposure': 9, 'nope': 1}), 'l_exposure', 'nope')
+        assert masks() == [] and picture() == start, 'a refused call changed something'
+        assert s.tool('save_edits')['isError'], 'refused calls counted as an edit'
+
+        done = j(s.tool('add_mask', parts=[gradient], name='Sky', values={'l_exposure': -2}))
+        assert done['mask']['name'] == 'Sky' and done['mask']['adjustments'][0]['value'] == -2, done
+        dark = picture()
+        assert top(dark) < top(start) - 10 and abs(bottom(dark) - bottom(start)) < 1.5, (top(start), top(dark), bottom(start), bottom(dark))
+        print('ok  add_mask: a gradient darkens the top', round(top(start)), '->', round(top(dark)), 'and leaves the bottom')
+
+        plain, red = ppm_of(overlay(None)), ppm_of(overlay('Sky'))
+        assert redness(red, 0, 0.15) > redness(plain, 0, 0.15) + 40, 'the mask is not drawn'
+        assert abs(redness(red, 0.85, 1) - redness(plain, 0.85, 1)) < 3, 'the overlay reaches where the mask is not'
+        r = s.tool('render', mask='nope')
+        assert r['isError'] and 'Sky' in r['content'][0]['text'], r
+        j(s.tool('edit_mask', mask='Sky', hidden=True))
+        assert abs(top(picture()) - top(start)) < 1, 'a hidden mask still adjusts'
+        assert redness(ppm_of(overlay('Sky')), 0, 0.15) > redness(plain, 0, 0.15) + 40, 'a hidden mask is not drawn'
+        j(s.tool('edit_mask', mask='Sky', hidden=False))
+        assert picture() == dark, 'showing the mask did not bring it back'
+        print('ok  render with mask draws it in red, hidden too; an unknown name is an error')
+
+        kept = masks()
+        rejected(s.tool('edit_mask', mask='Sky', opacity=50, remove_parts=[0]), 'delete_mask')
+        rejected(s.tool('edit_mask', mask='Sky', opacity=50, values={'l_exposure': 'x'}), 'l_exposure')
+        rejected(s.tool('delete_mask', mask='nope'), 'Sky')
+        assert masks() == kept and picture() == dark, 'a refused call changed the mask'
+
+        j(s.tool('edit_mask', mask='Sky', opacity=50))
+        half = picture()
+        assert top(dark) + 3 < top(half) < top(start) - 3, (top(dark), top(half), top(start))
+        j(s.tool('edit_mask', mask='Sky', opacity=100, invert=True))
+        turned = picture()
+        assert abs(top(turned) - top(start)) < 1.5 and bottom(turned) < bottom(start) - 10, (top(turned), bottom(turned))
+        inverted = ppm_of(overlay('Sky'))
+        assert redness(inverted, 0.85, 1) > redness(plain, 0.85, 1) + 40, 'the overlay is not inverted'
+        print('ok  edit_mask: opacity and invert')
+
+        # an inverted mask with no adjustment yet is drawn inverted too
+        j(s.tool('add_mask', parts=[gradient], name='Bare', invert=True))
+        bare = ppm_of(overlay('Bare'))
+        assert redness(bare, 0.85, 1) > redness(plain, 0.85, 1) + 40 and abs(redness(bare, 0, 0.15) - redness(plain, 0, 0.15)) < 3
+        j(s.tool('delete_mask', mask='Bare'))
+        print('ok  a mask with no adjustment yet is drawn, inverted as it is')
+
+        j(s.tool('edit_mask', mask='Sky', invert=False, rename='Top',
+                 add_parts=[{'type': 'ellipse', 'x': 0.5, 'y': 0.08, 'rx': 0.6, 'ry': 0.4, 'mode': 'subtract', 'feather': 0}]))
+        got = masks()
+        assert [m['name'] for m in got] == ['Top'] and got[0]['parts'][1]['mode'] == 'subtract', got
+        assert abs(top(picture()) - top(start)) < top(start) - top(dark), 'the subtracted part changed nothing'
+        j(s.tool('edit_mask', mask='Top', remove_parts=[1]))
+        assert abs(top(picture()) - top(dark)) < 1, 'removing the part did not restore the mask'
+
+        j(s.tool('edit_mask', mask='Top', reset_adjustments=True))
+        assert abs(top(picture()) - top(start)) < 1.5, 'reset left an adjustment'
+        again = j(s.tool('edit_mask', mask='Top', values={'l_exposure': -2}))
+        assert not again.get('also_changed') and 'module_off' not in again['mask']['adjustments'][0], again
+        assert abs(top(picture()) - top(dark)) < 1, 'a slider after Reset does nothing'
+        j(s.tool('edit_mask', mask='Top', reset_adjustments=True, values={'l_exposure': -1}))
+        assert top(dark) + 3 < top(picture()) < top(start) - 3, 'Reset with a value in one call'
+        j(s.tool('edit_mask', mask='Top', values={'l_exposure': -2}))
+        print('ok  edit_mask: parts, rename, reset')
+
+        copy = j(s.tool('edit_mask', mask='Top', duplicate_as='Copy', invert=True))
+        assert copy['mask']['adjustments'][0]['value'] == -2 and copy['mask']['invert'], copy
+        both = picture()
+        assert bottom(both) < bottom(start) - 10 and abs(top(both) - top(dark)) < 2, (top(both), bottom(both))
+        j(s.tool('delete_mask', mask='Copy'))
+        assert abs(bottom(picture()) - bottom(start)) < 1.5
+        ranged = j(s.tool('add_mask', parts=[{'type': 'luminance', 'at': [0.5, 0.5], 'half_width': 0.5},
+                                             {'type': 'color', 'at': [0.5, 0.5]}], values={'l_exposure': 1}))
+        assert [p['type'] for p in ranged['mask']['parts']] == ['luminance', 'color'], ranged
+        assert ranged['mask']['parts'][0]['hi'] - ranged['mask']['parts'][0]['lo'] - 1 < 0.02, ranged
+        ppm_of(overlay(ranged['mask']['name']))
+        j(s.tool('delete_mask', mask=ranged['mask']['name']))
+        brush = j(s.tool('add_mask', parts=[{'type': 'brush', 'points': [[0.2, 0.9], [0.8, 0.9]], 'size': 0.2}], values={'l_exposure': -2}))
+        assert bottom(picture()) < bottom(start) - 3, 'the brush changed nothing'
+        j(s.tool('delete_mask', mask=brush['mask']['name']))
+        print('ok  duplicate, ranges picked at a point, brush')
+
+        saved = masks()
+        assert j(s.tool('save_edits'))['saved']
+        assert s.end() == 0, b''.join(s.err)
+        after_files = snapshot(photos)
+        assert set(after_files) - set(before_files) == {mine.name + '.xmp'}, set(after_files) - set(before_files)
+        assert all(after_files[k] == v for k, v in before_files.items()), 'a file beside the photo changed'
+        s = Server([args.immage, 'mcp'], env, work)
+        s.rpc('initialize', {})
+        j(s.tool('open_photo', path=str(mine)))
+        got = masks()
+        assert [m['name'] for m in got] == ['Top'] and got[0]['adjustments'] == saved[0]['adjustments'], (saved, got)
+        assert abs(top(picture()) - top(dark)) < 1, 'the reopened mask renders differently'
+        assert j(s.tool('delete_mask', mask='Top')) == {'deleted': 'Top', 'masks': []}
+        assert abs(top(picture()) - top(start)) < 1 and abs(bottom(picture()) - bottom(start)) < 1, 'deleting does not return to the start'
+        assert s.end() == 0
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+    mine.unlink()
+    Path(str(mine) + '.xmp').unlink()
+    print('ok  save_edits keeps the mask, only the XMP appears beside the photo, delete returns to the start')
 
 
 def films(s):
@@ -521,7 +720,8 @@ def main():
         names = [t['name'] for t in tools]
         assert names == ['open_photo', 'photo_info', 'close_photo', 'render', 'image_stats', 'list_controls', 'get_adjustments',
                          'set_adjustments', 'auto', 'list_modules', 'module_schema', 'get_module', 'set_module', 'list_presets',
-                         'apply_preset', 'list_looks', 'apply_look', 'list_film_simulations', 'apply_film_simulation', 'export', 'save_edits', 'reset_edits'], names
+                         'apply_preset', 'list_looks', 'apply_look', 'list_film_simulations', 'apply_film_simulation', 'list_masks', 'add_mask', 'edit_mask',
+                         'delete_mask', 'export', 'save_edits', 'reset_edits'], names
         assert all(t['description'] and t['inputSchema']['type'] == 'object' for t in tools)
         print('ok  tools/list')
 
@@ -594,6 +794,8 @@ def main():
         print('ok  shutdown')
 
         save_tool(env, args, work, photos, args.photo, RUNTIME)
+
+        mask_tools(env, args, work, photos, args.photo)
 
         # a script that pipes its requests and closes stdin at once still gets every answer
         lines = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},

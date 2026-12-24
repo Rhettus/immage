@@ -181,6 +181,23 @@ fn tool_list() -> Value {
     let none = json!({ "type": "object", "properties": {}, "additionalProperties": false });
     let object = |props: Value, required: &[&str]| json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false });
     let text = |what: &str| json!({ "type": "string", "description": what });
+    // a mask's component; the page checks it (mcp/masks.ts)
+    let part = json!({ "type": "object", "required": ["type"], "properties": {
+        "type": { "type": "string", "enum": ["ellipse", "gradient", "brush", "luminance", "color"] },
+        "mode": { "type": "string", "enum": ["add", "subtract"] },
+        "x": { "type": "number" }, "y": { "type": "number" }, "rx": { "type": "number" }, "ry": { "type": "number" },
+        "angle": { "type": "number" }, "feather": { "type": "number" }, "width": { "type": "number" },
+        "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+        "size": { "type": "number" }, "hardness": { "type": "number" }, "density": { "type": "number" },
+        "lo": { "type": ["number", "null"] }, "hi": { "type": ["number", "null"] },
+        "at": { "type": "array", "items": { "type": "number" } }, "half_width": { "type": "number" },
+        "hue": { "type": "number" }, "chroma": { "type": "number" },
+    } });
+    let parts = |what: &str| json!({ "type": "array", "items": part, "description": what });
+    let refine = json!({ "type": "object", "description": "Mask refinements in the panel's units: edge_aware and blur 0 to 100, detail (RAW only) and contrast -100 to 100.", "properties": {
+        "edge_aware": { "type": "number" }, "blur": { "type": "number" }, "detail": { "type": "number" }, "contrast": { "type": "number" },
+    } });
+    let values = json!({ "type": "object", "additionalProperties": { "type": "number" }, "description": "The mask's own sliders by id (list_masks with controls true), and tool choices such as mod_contrast." });
     json!([
         {
             "name": "open_photo",
@@ -202,8 +219,8 @@ fn tool_list() -> Value {
         },
         {
             "name": "render",
-            "description": "Render the open photo as it looks now, as a JPEG (sRGB). In the Immage window, at most 2048 px.",
-            "inputSchema": object(json!({ "size": size("Long edge in pixels.", RENDER_SIZE) }), &[]),
+            "description": "Render the open photo as it looks now, as a JPEG (sRGB). In the Immage window, at most 2048 px. With mask, the picture has that mask drawn over it in red, stronger where the mask is stronger, so you can check what it covers; a hidden mask is shown too.",
+            "inputSchema": object(json!({ "size": size("Long edge in pixels.", RENDER_SIZE), "mask": text("A mask's name (list_masks) to draw over the picture.") }), &[]),
         },
         {
             "name": "image_stats",
@@ -298,6 +315,42 @@ fn tool_list() -> Value {
             }), &[]),
         },
         {
+            "name": "list_masks",
+            "description": "List the photo's masks: name, invert, opacity, hidden, refine, parts (index, type, mode, geometry) and the adjustments that differ from neutral (module_off: the user switched its module off on this mask, so it has no effect). What these tools cannot change (Advanced mode modules, custom HSL colors, parametric, existing AI and darktable parts) is listed and kept as it is. controls true also lists the mask sliders and tool choices, for the one mask when mask is given.",
+            "inputSchema": object(json!({ "mask": text("Only this mask."), "controls": { "type": "boolean", "default": false } }), &[]),
+        },
+        {
+            "name": "add_mask",
+            "description": "Add a mask with its own adjustments. Coordinates are 0 to 1 across the width and height of the picture render shows; rx, ry and a brush's size are fractions of its width. Parts: ellipse (x, y center, rx, ry, angle in degrees, feather 0 to 0.95 inward), gradient (x, y, angle, width as a fraction of the diagonal; full effect on the side opposite angle, fading toward it: angle 90 is full at the top, 0 full at the left), brush (points [[x,y],...], size, hardness, density), luminance (lo, hi in EV, null for an open end, feather; or at [x,y] to pick the range there, half_width EV either side), color (hue 0 to 1, width, feather, chroma; or at [x,y]). Luminance and color ranges narrow the other parts, or the whole photo alone, one of each. Each drawn part after the first is added or subtracted by mode. invert inverts the finished mask: modes here are as drawn before it. Check the result with render and mask.",
+            "inputSchema": object(json!({
+                "parts": parts("The mask's components, in order."),
+                "name": text("A name of its own; refused if taken. Default: after the first part, as in the app."),
+                "invert": { "type": "boolean" }, "opacity": { "type": "number", "minimum": 0, "maximum": 100 },
+                "refine": refine, "values": values,
+            }), &["parts"]),
+        },
+        {
+            "name": "edit_mask",
+            "description": "Change a mask. Parts are as for add_mask; indexes are those list_masks gives before the call. In this order: duplicate_as (the other changes then apply to the copy, and the mask stays as it was), replace_part and remove_parts, add_parts, invert, opacity, hidden, refine, reset_adjustments, values, rename. Here mode is as shown: on an inverted mask, add adds to the area the mask affects. A mask keeps at least one part. Parametric, AI object and darktable parts can be removed or kept, not replaced. One faulty entry refuses the whole call.",
+            "inputSchema": object(json!({
+                "mask": text("The mask's name."),
+                "rename": text("Its new name."),
+                "invert": { "type": "boolean" }, "opacity": { "type": "number", "minimum": 0, "maximum": 100 },
+                "hidden": { "type": "boolean", "description": "true switches its adjustments off and keeps them." },
+                "refine": refine, "values": values,
+                "add_parts": parts("Components to append."),
+                "replace_part": { "type": "object", "properties": { "index": { "type": "integer" }, "part": part }, "required": ["index", "part"] },
+                "remove_parts": { "type": "array", "items": { "type": "integer" } },
+                "reset_adjustments": { "type": "boolean", "description": "Set every adjustment of the mask back to neutral." },
+                "duplicate_as": text("Copy the mask under this name first."),
+            }), &["mask"]),
+        },
+        {
+            "name": "delete_mask",
+            "description": "Delete a mask and its adjustments.",
+            "inputSchema": object(json!({ "mask": text("The mask's name.") }), &["mask"]),
+        },
+        {
             "name": "export",
             "description": "Export the open photo as it looks now to a file or folder; the photo itself and its sidecar are not changed. Never replaces a photo it did not export: with conflict overwrite, an existing photo file is refused unless this session exported it. A folder is made when missing. The format comes from out's extension when it has one, else format, else jpeg. Returns the path written, or status skipped when conflict is skip and the file exists.",
             "inputSchema": object(json!({
@@ -337,6 +390,34 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// render's `mask`: the name of the mask to draw over the picture.
+pub(crate) fn mask_arg(args: &Value) -> Result<Option<String>, String> {
+    match args.get("mask") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(name)) if !name.is_empty() => Ok(Some(name.clone())),
+        Some(_) => Err("mask is a mask's name (list_masks)".into()),
+    }
+}
+
+/// The engine request for a mask's map over a `width` x `height` frame.
+pub(crate) fn mask_map_request(name: &str, invert: bool, width: usize, height: usize, out: &Path) -> Value {
+    json!({ "cmd": "mask_map", "name": name, "width": width, "height": height, "invert": invert, "out": out })
+}
+
+/// Draws the engine's mask map (one byte a pixel) over an RGB frame as red,
+/// at half strength where the mask is whole.
+pub(crate) fn tint_mask(rgb: &mut [u8], map: &[u8]) -> Result<(), String> {
+    if rgb.len() != map.len() * 3 { return Err("the engine's mask map is not the frame's size".into()); }
+    for (px, &m) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(map) {
+        // of 510, so a whole mask is half red
+        let a = u32::from(m);
+        px[0] = (u32::from(px[0]) + ((255 - u32::from(px[0])) * a + 255) / 510) as u8;
+        px[1] = (u32::from(px[1]) - (u32::from(px[1]) * a + 255) / 510) as u8;
+        px[2] = (u32::from(px[2]) - (u32::from(px[2]) * a + 255) / 510) as u8;
+    }
+    Ok(())
 }
 
 /// The engine's RGBA (`_write_rgba` in session.c) as RGB.
@@ -424,15 +505,17 @@ struct Opened {
 }
 
 /// The tools the page's code (cli/mcp.ts) serves: the tool and its function.
-const SCRIPT_TOOLS: [(&str, &str); 12] = [
+const SCRIPT_TOOLS: [(&str, &str); 16] = [
     ("list_controls", "listControls"), ("get_adjustments", "getAdjustments"), ("set_adjustments", "setAdjustments"),
     ("auto", "auto"), ("list_modules", "listModules"), ("module_schema", "moduleSchema"), ("get_module", "getModule"),
     ("set_module", "setModule"), ("list_presets", "listPresets"), ("apply_preset", "applyPreset"),
     ("list_film_simulations", "listFilmSimulations"), ("apply_film_simulation", "applyFilmSimulation"),
+    ("list_masks", "listMasks"), ("add_mask", "addMask"), ("edit_mask", "editMask"), ("delete_mask", "deleteMask"),
 ];
 const OTHER_TOOLS: [&str; 10] = ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_looks", "apply_look", "reset_edits", "export", "save_edits"];
 // the tools whose success is an edit of the open photo
-const EDITING: [&str; 6] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look", "apply_film_simulation"];
+const EDITING: [&str; 9] = ["set_adjustments", "set_module", "auto", "apply_preset", "apply_look", "apply_film_simulation",
+                            "add_mask", "edit_mask", "delete_mask"];
 
 /// The Looks as (name, group, path): the shipped ones and the user's own.
 pub(crate) fn looks_list(looks: &Path, user_looks: &Path) -> Result<Vec<(String, String, String)>, String> {
@@ -544,6 +627,19 @@ impl Live {
         Ok((rgb_of(&rgba, w, h)?, w, h))
     }
 
+    // the frame with the mask drawn over it; the page says first that there is
+    // such a mask, and whether it is inverted
+    fn masked_frame(&mut self, size: i64, mask: &str) -> Result<(Vec<u8>, usize, usize), String> {
+        if self.opened.is_none() { return Err("no photo is open; call open_photo first".into()); }
+        let info = self.mcp("maskInfo", &json!({ "mask": mask }))?;
+        let (mut rgb, w, h) = self.frame(size)?;
+        let out = self.private.join("range.bin");
+        self.engine.borrow_mut().request(mask_map_request(mask, info["invert"] == json!(true), w, h, &out))?;
+        let map = std::fs::read(&out).map_err(|e| format!("cannot read the mask: {e}"))?;
+        tint_mask(&mut rgb, &map)?;
+        Ok((rgb, w, h))
+    }
+
     fn looks(&self) -> Result<Vec<(String, String, String)>, String> {
         looks_list(&self.looks, &self.user_looks)
     }
@@ -643,7 +739,11 @@ impl Live {
                 Ok(vec![tool_text(if had { "closed" } else { "no photo was open" })])
             }
             "render" => {
-                let (rgb, w, h) = self.frame(size_arg(args, RENDER_SIZE)?)?;
+                let size = size_arg(args, RENDER_SIZE)?;
+                let (rgb, w, h) = match mask_arg(args)? {
+                    Some(mask) => self.masked_frame(size, &mask)?,
+                    None => self.frame(size)?,
+                };
                 let data = base64(&jpeg(&rgb, w as u32, h as u32)?);
                 Ok(vec![json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }), tool_text(format!("{w}x{h}"))])
             }
@@ -898,7 +998,8 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_controls", "get_adjustments",
                            "set_adjustments", "auto", "list_modules", "module_schema", "get_module", "set_module", "list_presets",
-                           "apply_preset", "list_looks", "apply_look", "list_film_simulations", "apply_film_simulation", "export", "save_edits", "reset_edits"]);
+                           "apply_preset", "list_looks", "apply_look", "list_film_simulations", "apply_film_simulation", "list_masks", "add_mask", "edit_mask", "delete_mask",
+                           "export", "save_edits", "reset_edits"]);
         // every tool listed is one this server serves
         for n in &names {
             assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n), "{n}");
@@ -956,6 +1057,19 @@ mod tests {
         let data = jpeg(&rgb, 2, 2).unwrap();
         assert_eq!(&data[..2], &[0xff, 0xd8]);
         assert_eq!(image::load_from_memory(&data).unwrap().to_rgb8().dimensions(), (2, 2));
+    }
+
+    #[test]
+    fn a_mask_is_drawn_in_red_as_strong_as_it_is() {
+        let mut rgb = [100, 200, 40, 100, 200, 40, 100, 200, 40];
+        tint_mask(&mut rgb, &[0, 255, 51]).unwrap();
+        assert_eq!(rgb, [100, 200, 40, 178, 100, 20, 116, 180, 36]);
+        assert!(tint_mask(&mut rgb, &[0, 0]).is_err());
+        assert_eq!(mask_arg(&json!({})).unwrap(), None);
+        assert_eq!(mask_arg(&json!({ "mask": "Sky" })).unwrap(), Some("Sky".into()));
+        assert!(mask_arg(&json!({ "mask": 1 })).is_err() && mask_arg(&json!({ "mask": "" })).is_err());
+        let r = mask_map_request("Sky", true, 4, 3, Path::new("/x/range.bin"));
+        assert_eq!(r, json!({ "cmd": "mask_map", "name": "Sky", "width": 4, "height": 3, "invert": true, "out": "/x/range.bin" }));
     }
 
     #[test]

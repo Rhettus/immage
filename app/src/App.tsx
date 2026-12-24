@@ -143,7 +143,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, FILL_LAYERS, aiObjectsToMask, anchorOf, decodeLamaRgb, hasSource, isLamaModelUnavailable, lamaApplyStale, lamaObjectExpansion, lamaPreviewEdge, layerFor, spotsToMask, type FillSettings, type LamaPreviewPixels, type NewSpot, type Spot } from "./spots";
-import { aiRefine, type Backdrop, channelActive, dilateGrayMask, faceAt, faceCenter, flipMode, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
+import { aiRefine, type Backdrop, channelActive, dilateGrayMask, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, maskGrayBase64, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import type { CullUnfinished, CustomHslColor, DtPreset, MetaImage } from "./bindings";
@@ -1587,9 +1587,7 @@ export default function App() {
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
-      const r: Range = tool === "luminance"
-        ? { type: "luminance", lo: v.ev - 1, hi: v.ev + 1, feather: 1 }
-        : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+      const r: Range = sampledRange(tool, v);
       const m = s.masks.find((q) => q.name === maskSel);
       // on a mask with a Parametric component, the pick sets its channels
       const par = m && toolTarget !== "new" ? m.shapes.findIndex((q) => q.type === "parametric") : -1;
@@ -7241,6 +7239,8 @@ export default function App() {
   // the History step an assistant call in the window has open, with the redo
   // list it holds aside (undoStack.ts, pushAside)
   const assistantStep = useRef<(AsideStep<Snap> & { s: Session }) | null>(null);
+  // the masks as the assistant's call last left them, to follow a selection
+  const assistantMasks = useRef<Mask[]>([]);
   // the History panel follows the stack, which is kept outside React
   const [historyRev, setHistoryRev] = useState(0);
   const [historyBase, setHistoryBase] = useState<HistoryItem[]>([]);
@@ -9100,6 +9100,7 @@ export default function App() {
       editLeavesBefore();
       const { step, dropped } = pushAside(undo.current, snapshot(s, label));
       discardPastes(dropped);
+      assistantMasks.current = s.masks;
       // the baseline is left to the tool's first real change: a call that
       // changes nothing leaves a new photo unedited
       const own = Object.assign(step, { s });
@@ -9116,6 +9117,7 @@ export default function App() {
         const a = step.snap, b = snapshot(s);
         const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
         changed = !same(a.values, b.values) || !same(a.look, b.look) || a.lookAmount !== b.lookAmount
+          || !same(a.masks, b.masks)
           || !same(a.customHsl, b.customHsl) || !same([...a.modules], [...b.modules])
           // a card the call read is listed now; only the ones listed before compare
           || [...a.advanced].some(([key, card]) => {
@@ -9152,6 +9154,18 @@ export default function App() {
       setLookAmount(s.lookAmount);
       setCustomHsl([...s.customHsl]);
       setCustomHslIndex((idx) => (s.customHsl.length ? Math.min(idx, s.customHsl.length - 1) : 0));
+      // masks the call added, renamed, reshaped or deleted: the selection
+      // and the component with handles must still exist
+      const before = assistantMasks.current, after = s.masks;
+      assistantMasks.current = after;
+      if (before !== after) {
+        syncMasks();
+        setMaskSel((sel) => followMaskSelection(before, after, sel));
+        // a tool in hand was for a mask that is gone under that name, and a
+        // component handle for one that may be
+        if (!after.some((m) => m.name === maskSel)) setMaskTool(null);
+        if (before.some((m, i) => (after[i]?.shapes.length ?? 0) < m.shapes.length)) setShapeSel(0);
+      }
       setHistoryRev((n) => n + 1);
     },
   };

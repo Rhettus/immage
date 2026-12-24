@@ -39,14 +39,15 @@ impl Host for Fake {
     fn emit_state(&self, info: &AssistantInfo) {
         let _ = self.events.lock().unwrap().send(Ev::State(info.clone()));
     }
-    fn preview(&self, size: i64, epoch: u64) -> Result<Preview, String> {
+    fn preview(&self, size: i64, epoch: u64, mask: Option<(&str, bool)>) -> Result<Preview, String> {
         if let Some(e) = self.preview_error.lock().unwrap().clone() {
             return Err(e);
         }
         assert_eq!(epoch, 3);
         let (width, height) = (size as usize / 8, size as usize / 16);
         let rgba = (0..width * height).flat_map(|i| [(i % 251) as u8, 128, 40, 255]).collect();
-        Ok(Preview { width, height, imgid: self.preview_imgid.load(Ordering::SeqCst), rgba })
+        let map = mask.map(|_| vec![255; width * height]);
+        Ok(Preview { width, height, imgid: self.preview_imgid.load(Ordering::SeqCst), rgba, map })
     }
     fn store(&self, on: bool) -> Result<(), String> {
         // a slow write, so a race between two sets would show
@@ -594,6 +595,33 @@ fn render_settles_in_the_page_then_renders_in_its_epoch_and_the_photo_must_match
     let (id, ..) = r.call();
     r.a.reply(id, json!({ "imgid": 7, "epoch": 3 }));
     assert_eq!(text_of(&hear(&mut c).unwrap()), "engine restarted; try again");
+    r.finish();
+}
+
+#[test]
+fn render_with_a_mask_asks_the_page_for_it_and_draws_it() {
+    let r = rig("overlay");
+    r.a.set(true).unwrap();
+    let mut c = r.serving();
+    say(&mut c, json!({ "id": 1, "tool": "render", "args": { "size": 512, "mask": "Sky" } }));
+    let (id, tool, args) = r.call();
+    assert_eq!((tool.as_str(), args), ("settle", json!({ "mask": "Sky" })));
+    r.a.reply(id, json!({ "imgid": 7, "epoch": 3, "mask": { "name": "Sky", "invert": false } }));
+    let reply = hear(&mut c).unwrap();
+    assert_eq!(reply["isError"], json!(false), "{reply}");
+    assert_eq!(reply["content"][0]["type"], json!("image"));
+
+    say(&mut c, json!({ "id": 2, "tool": "render", "args": { "mask": 3 } }));
+    let reply = hear(&mut c).unwrap();
+    assert_eq!(reply["isError"], json!(true), "{reply}");
+    r.no_more_calls();
+
+    // the page does not know the mask: its error is the reply, not a plain picture
+    say(&mut c, json!({ "id": 3, "tool": "render", "args": { "mask": "Nope" } }));
+    let (id, ..) = r.call();
+    r.a.reply(id, json!({ "content": [text("no mask \"Nope\"")], "isError": true }));
+    let reply = hear(&mut c).unwrap();
+    assert_eq!((reply["isError"].clone(), text_of(&reply)), (json!(true), "no mask \"Nope\"".to_string()));
     r.finish();
 }
 

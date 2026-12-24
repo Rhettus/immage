@@ -92,7 +92,7 @@ export function index(s: Session) {
 
 // a value on the control's step, as Session.snap and typedValue round it
 // (a non-linear slider keeps its value), with float noise removed
-const onStep = (c: Control, v: number) => c.slider ? v : Number((Math.round(v / c.step) * c.step).toPrecision(12));
+export const onStep = (c: Control, v: number) => c.slider ? v : Number((Math.round(v / c.step) * c.step).toPrecision(12));
 
 export type Checked = { entries: [string, number][]; snapped: Record<string, { asked: number; applied: number }>; rejected: string[] };
 

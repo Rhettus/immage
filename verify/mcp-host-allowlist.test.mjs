@@ -33,8 +33,9 @@ const FORBIDDEN = ['rasterfile_import', 'rasterfile_clear', 'ai_object', 'ai_mas
 const KEPT_FOR_PROCESS = ['meta_set', 'save'];
 
 // listed for the MCP tools, which read the engine's answer and change no file:
-// a module's field layout, the tone equalizer's measured boost
-const READ_ONLY_FOR_MCP = ['module_schema', 'toneequal_auto'];
+// a module's field layout, the tone equalizer's measured boost, what the masks
+// see at a point
+const READ_ONLY_FOR_MCP = ['module_schema', 'toneequal_auto', 'sample'];
 
 // the page code of `immage mcp`
 // (app/src/mcp/*.ts is globbed so a new tool file is covered; assistantLive.ts

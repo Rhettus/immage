@@ -149,6 +149,8 @@ pub struct Preview {
     pub height: usize,
     pub imgid: i64,
     pub rgba: Vec<u8>,
+    /// The mask's map over the frame, when one was asked for.
+    pub map: Option<Vec<u8>>,
 }
 
 /// The things the link reaches outside itself: the page, the engine and the
@@ -159,7 +161,9 @@ pub trait Host: Send + Sync + 'static {
     fn emit_state(&self, info: &AssistantInfo);
     /// The engine's preview of the open photo, asked in the page's engine
     /// epoch: "engine restarted" when the engine is not that one.
-    fn preview(&self, size: i64, epoch: u64) -> Result<Preview, String>;
+    /// With `mask` (its name, and whether it is inverted), its map over the
+    /// same frame too, asked under the same hold of the engine.
+    fn preview(&self, size: i64, epoch: u64, mask: Option<(&str, bool)>) -> Result<Preview, String>;
     /// The Looks as (name, group, path).
     fn looks(&self) -> Result<Vec<(String, String, String)>, String>;
     /// Writes the switch (`native.assistant-window`); an fsync, so only the
@@ -184,15 +188,23 @@ impl Host for TauriHost {
         let _ = self.app.emit_to("main", "assistant-state", info);
     }
 
-    fn preview(&self, size: i64, epoch: u64) -> Result<Preview, String> {
+    fn preview(&self, size: i64, epoch: u64, mask: Option<(&str, bool)>) -> Result<Preview, String> {
         let state = self.app.try_state::<crate::AppState>().ok_or("Immage is starting; try again in a moment")?;
         let req = json!({ "cmd": "preview", "size": size, "rgba": state.preview_path });
-        // the frame is read under the engine lock, before the next request can overwrite it
-        state.request_in_epoch("assistant_preview", req, Some(epoch), |reply| {
+        let read = |reply: Value| {
             let r: crate::typed_session::PreviewReply = serde_json::from_value(reply).map_err(|e| format!("preview: unexpected reply: {e}"))?;
             let rgba = crate::frame_output::FrameOutput::read(&state.preview_path).map_err(|e| format!("preview: {e}"))?;
-            Ok(Preview { width: r.width as usize, height: r.height as usize, imgid: r.imgid, rgba })
-        })
+            Ok(Preview { width: r.width as usize, height: r.height as usize, imgid: r.imgid, rgba, map: None })
+        };
+        // the frame is read under the engine lock, before the next request can overwrite it
+        let Some((name, invert)) = mask else { return state.request_in_epoch("assistant_preview", req, Some(epoch), read) };
+        // and the mask's map under the same hold, so it is of the same edit
+        let mut engine = state.engine("assistant_preview");
+        if engine.epoch() != epoch { return Err("engine restarted".into()); }
+        let mut frame = read(engine.request(req)?)?;
+        engine.request(crate::mcp::mask_map_request(name, invert, frame.width, frame.height, &state.range_path))?;
+        frame.map = Some(crate::frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("mask map: {e}"))?);
+        Ok(frame)
     }
 
     fn store(&self, on: bool) -> Result<(), String> {
@@ -995,13 +1007,14 @@ impl Connection {
             }
             "render" => {
                 let size = crate::mcp::size_arg_max(args, RENDER_SIZE, MAX_RENDER).map_err(|e| Abort::Error(format!("in the window, {e}")))?;
-                let (rgb, w, h) = self.frame(size)?;
+                let mask = crate::mcp::mask_arg(args).map_err(Abort::Error)?;
+                let (rgb, w, h) = self.frame(size, mask.as_deref())?;
                 let data = crate::mcp::base64(&crate::mcp::jpeg(&rgb, w as u32, h as u32).map_err(Abort::Error)?);
                 Ok(ok(vec![json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }), text(format!("{w}x{h}"))]))
             }
             "image_stats" => {
                 let size = crate::mcp::size_arg_max(args, STATS_SIZE, MAX_RENDER).map_err(|e| Abort::Error(format!("in the window, {e}")))?;
-                let (rgb, w, h) = self.frame(size)?;
+                let (rgb, w, h) = self.frame(size, None)?;
                 Ok(ok(vec![text(serde_json::to_string_pretty(&crate::mcp::stats(&rgb, w, h)).unwrap_or_default())]))
             }
             "apply_look" => {
@@ -1019,11 +1032,11 @@ impl Connection {
 
     // the page settles its edits and says which photo and engine it means;
     // the engine then renders in that epoch, and the photo must be the same
-    fn frame(&mut self, size: i64) -> Result<(Vec<u8>, usize, usize), Abort> {
+    fn frame(&mut self, size: i64, mask: Option<&str>) -> Result<(Vec<u8>, usize, usize), Abort> {
         if let Some(abort) = self.poll() {
             return Err(abort);
         }
-        let settled = self.page_call("settle", json!({}))?;
+        let settled = self.page_call("settle", mask.map_or_else(|| json!({}), |m| json!({ "mask": m })))?;
         if settled.get("isError") == Some(&json!(true)) {
             return Err(Abort::Reply(settled));
         }
@@ -1033,7 +1046,16 @@ impl Connection {
         if let Some(abort) = self.poll() {
             return Err(abort);
         }
-        let p = self.sh.host.preview(size, epoch).map_err(|e| Abort::Error(if e == "engine restarted" { "engine restarted; try again".into() } else { e }))?;
+        // the page knows the mask, and whether it is inverted
+        let shown = match mask {
+            Some(_) => {
+                let found = &settled["mask"];
+                let name = found["name"].as_str().ok_or_else(|| Abort::Error("the Immage window did not say which mask to show".into()))?;
+                Some((name, found["invert"] == json!(true)))
+            }
+            None => None,
+        };
+        let p = self.sh.host.preview(size, epoch, shown).map_err(|e| Abort::Error(if e == "engine restarted" { "engine restarted; try again".into() } else { e }))?;
         // the preview cannot be interrupted; a cancel or stop that came during it is honoured now
         if let Some(abort) = self.poll() {
             return Err(abort);
@@ -1041,7 +1063,10 @@ impl Connection {
         if p.imgid != imgid {
             return Err(Abort::Error("the photo in the window changed; call photo_info".into()));
         }
-        let rgb = crate::mcp::rgb_of(&p.rgba, p.width, p.height).map_err(Abort::Error)?;
+        let mut rgb = crate::mcp::rgb_of(&p.rgba, p.width, p.height).map_err(Abort::Error)?;
+        if let Some(map) = &p.map {
+            crate::mcp::tint_mask(&mut rgb, map).map_err(Abort::Error)?;
+        }
         Ok((rgb, p.width, p.height))
     }
 

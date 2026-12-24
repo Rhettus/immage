@@ -26,6 +26,7 @@ import { fieldText } from "./fieldText";
 import { LAYOUTS } from "./advancedLayout";
 import { AUTO_TONE_IDS } from "./autoTone";
 import { applyFilmSimulation, filmStepDetail, listFilmSimulations } from "./mcp/film";
+import { addMask, deleteMask, editMask, listMasks, maskStepName, overlayMask } from "./mcp/masks";
 import { forgetSchemas } from "./mcp/modules";
 import { all, findPreset } from "./mcp/presets";
 import {
@@ -191,6 +192,19 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   apply_look: { edit: true, run: look, label: (_s, a) => String(a.name) },
+  list_masks: { edit: false, run: listMasks },
+  add_mask: {
+    edit: true, run: addMask,
+    label: (s, a) => t("fields.history.assistantMaskNew", { name: maskStepName(s, "add_mask", a) }),
+  },
+  edit_mask: {
+    edit: true, run: editMask,
+    label: (s, a) => t("fields.history.assistantMask", { name: maskStepName(s, "edit_mask", a) }),
+  },
+  delete_mask: {
+    edit: true, run: deleteMask,
+    label: (s, a) => t("fields.history.assistantMaskDelete", { name: maskStepName(s, "delete_mask", a) }),
+  },
   list_film_simulations: { edit: false, run: listFilmSimulations },
   apply_film_simulation: {
     edit: true, run: applyFilmSimulation,
@@ -278,7 +292,7 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
     if (tool === "list_presets") {
       try { return ok(await listPresets()); } catch (e) { return fail(message(e)); }
     }
-    if (tool === "settle") return settle(run, b, s);
+    if (tool === "settle") return settle(run, b, s, plain(raw) ? raw.mask : undefined);
     if (tool === "save_edits") return saveEdits(run, b, s);
     if (tool !== "photo_info" && !tools[tool]) return fail(`unknown tool ${tool}`);
     const args = validate(tool, raw);
@@ -356,17 +370,18 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   }
 
   // Rust's render and image_stats: the edits are in the engine, and which
-  // photo and engine epoch it renders for (null epoch: restarting)
-  async function settle(run: Run, b: Bridge<Step>, s: Session | null): Promise<Reply> {
+  // photo and engine epoch it renders for (null epoch: restarting), and for a
+  // mask overlay, which mask
+  async function settle(run: Run, b: Bridge<Step>, s: Session | null, mask?: unknown): Promise<Reply> {
     const reason = b.busy(ONLY_PHOTO);
     if (reason || !s) return fail(REFUSALS[reason ?? "noPhoto"]);
     const check = guard(run, s, b.epoch(), b.userEdits());
     try {
       await stepper(s, check)();
+      return { imgid: s.imgid, epoch: bridge().epoch(), ...(mask === undefined ? {} : { mask: overlayMask(s, mask) }) };
     } catch (e) {
       return fail(message(e));
     }
-    return { imgid: s.imgid, epoch: bridge().epoch() };
   }
 
   // edits in the window are saved as the user's are: this only lets what is
@@ -431,12 +446,12 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
       }
     }
     const became = () => outcomeLines(tool, args, start, applied, moves, outcome);
-    if (stop) return fail([`Stopped: ${stop.message}.`, ...became(), LOOK_AGAIN].join("\n"));
+    if (stop) return fail([`Stopped: ${stop.message}.`, ...became(), lookAgain(tool)].join("\n"));
     // a tool refused before its first change says so itself
-    if (failure !== null) return fail(step === null ? message(failure) : [message(failure), ...became(), LOOK_AGAIN].join("\n"));
+    if (failure !== null) return fail(step === null ? message(failure) : [message(failure), ...became(), lookAgain(tool)].join("\n"));
     // done, but the user undid it or left the photo while it finished
     if (step !== null && outcome !== "kept" && outcome !== "removed" && plain(result))
-      return ok({ ...result, note: [...became(), LOOK_AGAIN].join(" ") });
+      return ok({ ...result, note: [...became(), lookAgain(tool)].join(" ") });
     return ok(result);
   }
 
@@ -455,7 +470,8 @@ export function makeHost<Step>(bridge: () => Bridge<Step>, io: Io,
   };
 }
 
-const LOOK_AGAIN = "Call get_adjustments to see the photo now.";
+const lookAgain = (tool: string) => isMaskTool(tool) ? "Call list_masks to see the masks now." : "Call get_adjustments to see the photo now.";
+const isMaskTool = (tool: string) => tool.endsWith("_mask");
 
 // for a call that did not run to its end: what became of its step, what it
 // had applied, and for Auto tone the sliders it set to 0 before measuring
@@ -469,6 +485,7 @@ function outcomeLines(tool: string, args: Args, start: Record<string, number>,
   else if (outcome === "engine") lines.push("Immage goes back to the photo's last saved edit and starts a new History, so what this call had applied may be lost.");
   else {
     lines.push(`What it had applied stays as one step in the window's History${Object.keys(values).length ? `. values_after: ${JSON.stringify(values)}` : "."}`);
+    if (isMaskTool(tool)) lines.push("Mask changes may have been applied, in part or in full.");
     if (tool === "auto" && args.tool === "tone") {
       // moved once, by the zeroing, and 0 now; a measurement that also gave
       // exactly 0 cannot be told apart, so the sentence allows for it

@@ -12,11 +12,12 @@ import type { ImageEntry } from "./library";
 // Lightroom's Masks panel: a menu to create a mask, the image's masks with
 // the selected one opened to its shapes, and that mask's settings and own
 // adjustment sliders
-import { BANDS, choiceShows, detailControlIds, HSL_TABS, localControlById, MASK_MODULE_CHOICES, preferredChoice, RANGES, type Control,
+import { BANDS, choiceShows, HSL_TABS, localControlById, MASK_MODULE_CHOICES, preferredChoice, RANGES, type Control,
          type ModuleChoice, type Values } from "./manifest";
+import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "./maskSliders";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
-import { isPixel, isRange, maskThumb, NO_REFINE, neutralLocal, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
+import { isPixel, isRange, maskThumb, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
@@ -54,24 +55,6 @@ const RANGE_TOOLS: [MaskTool, string, string][] = [
   ["color", "Color Range", "⇧J"], ["luminance", "Luminance Range", "⇧Q"], ["parametric", "Parametric", ""],
 ];
 
-// the adjustments in the main panel's groups and order: Basic's, then Detail
-const LOCAL_GROUPS: [string, string[]][] = [
-  ["White Balance", ["l_temp", "l_tint"]],
-  ["Tone", ["l_exposure", "l_contrast", "l_highlights", "l_shadows", "l_whites", "l_blacks"]],
-  ["Presence", ["l_texture", ...detailControlIds("l_detail_texture"), "l_clarity", ...detailControlIds("l_detail_clarity"), "l_dehaze", "l_hue", "l_saturation"]],
-  ["HSL", BANDS.flatMap(([b]) => [`l_hsl_hue_${b}`, `l_hsl_sat_${b}`, `l_hsl_lum_${b}`])],
-  ["Color Grading", RANGES.flatMap(([r]) => [`l_cg_${r}_hue`, `l_cg_${r}_sat`, `l_cg_${r}_lum`])],
-  // Sharpening as this mask's module has it
-  ["Detail", ["l_sharpness", "l_usm", "l_noise", "l_defringe"]],
-];
-// in black and white a mask's modules run after the conversion (the
-// engine's _named_instance() puts them after the mask anchor), so these
-// find only gray: hue, saturation and HSL do nothing, and white balance
-// only tints, which the mask's Color Grading does better
-const MONO_HIDDEN = new Set(["l_temp", "l_tint", "l_hue", "l_saturation",
-                             ...BANDS.flatMap(([b]) => [`l_hsl_hue_${b}`, `l_hsl_sat_${b}`, `l_hsl_lum_${b}`])]);
-const MONO_GROUPS = LOCAL_GROUPS.map(([t, ids]) => [t, ids.filter((id) => !MONO_HIDDEN.has(id))] as [string, string[]])
-  .filter(([, ids]) => ids.length > 0);
 const OPACITY: Control = { id: "m_opacity", label: "Opacity", min: 0, max: 100, step: 1, neutral: 100,
                            format: (v) => `${Math.round(v)}%` };
 // darktable's mask refinements, as sliders: [refine field, control, to the
@@ -357,9 +340,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
     ...(ch.id === "contrast" ? ["l_contrast"] : ch.id === "saturation" ? ["l_saturation"] : (ch.covers ?? []).filter((id) => id.startsWith("l_"))),
   ]);
   if (m) {
-    const shown = (mono ? MONO_GROUPS : LOCAL_GROUPS).flatMap(([, ids]) => ids)
-      .filter((id) => choiceShows(id, { ...photo, ...m.values })
-        && !(id === "l_contrast" && m.values.mod_contrast === 2) && !(id === "l_saturation" && m.values.mod_saturation === 2));
+    const shown = maskSliderIds(mono, photo, m.values);
     for (const ch of MASK_MODULE_CHOICES) {
       if (ch.options.length < 2) continue;
       const covers = switchSet(ch);
@@ -696,14 +677,6 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
 const eyeIcon = (open: boolean) => svg(<>
   <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
   {!open && <path d="m3 3 18 18" />}</>);
-
-// whether any of the mask's adjustments is off neutral; its tool choices
-// are not adjustments
-const maskHasAdjustments = (m: Mask) => {
-  const neutral = neutralLocal();
-  const choices = new Set(MASK_MODULE_CHOICES.map((c) => c.control));
-  return !!m.extra?.length || !!m.customHsl?.length || Object.entries(neutral).some(([id, v]) => !choices.has(id) && (m.values[id] ?? v) !== v);
-};
 
 // a mask row's "…": what else can be done with it
 function MaskMenu({ onDuplicate, onRename, onReset, adjusted, onDelete }: {

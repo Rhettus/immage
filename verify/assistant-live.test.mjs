@@ -28,6 +28,9 @@ const STUBS = {
   './autoTone': 'export const AUTO_TONE_IDS = ["contrast", "highlights", "shadows", "whites", "blacks"];',
   './mcp/film': 'export const applyFilmSimulation = 0, listFilmSimulations = 0, filmStepDetail = () => "";',
   './mcp/modules': 'export const forgetSchemas = () => { globalThis.live.forgot++; };',
+  './mcp/masks': ['listMasks', 'addMask', 'editMask', 'deleteMask'].map((n) => `export const ${n} = (...a) => globalThis.live.tools.${n}(...a);`).join('\n')
+    + '\nexport const maskStepName = (_s, _tool, a) => String(a.mask ?? a.name ?? "");'
+    + '\nexport const overlayMask = (s, name) => { if (!s.masks?.includes(name)) throw Error("no mask " + name); return { name, invert: false }; };',
   './mcp/presets': 'export const all = async () => [{ id: "p1", name: "Warm" }]; export const findPreset = (l, q) => { const p = l.find((x) => x.id === q || x.name === q); if (!p) throw Error("none"); return p; };',
   './mcp/tools': ['describe', 'listControls', 'getAdjustments', 'setAdjustments', 'auto', 'listModulesTool', 'moduleSchemaTool',
     'getModuleTool', 'setModuleTool', 'listPresets', 'applyPreset', 'look']
@@ -524,6 +527,41 @@ test('settle answers the photo and engine epoch, and refuses only without a phot
   assert.equal(textOf(await call(2, 'settle', {})), refusal('restarting'));
   app.reasons = new Set(); app.grid = true;
   assert.equal((await call(3, 'settle', {})).isError, true);
+});
+
+test('the mask tools are one step each, named after the mask; a stopped one says masks may have changed', async () => {
+  const g = gate();
+  const change = async (ctx) => { await ctx.step(); ctx.mutate(() => {}); ctx.touched(); return {}; };
+  tools({ listMasks: async () => ({ masks: [] }), addMask: change, deleteMask: change,
+    editMask: async (ctx) => { ctx.mutate(() => {}); ctx.touched(); await g.p; await ctx.step(); ctx.mutate(() => {}); return {}; } });
+  const app = fakeApp();
+  const { call } = host(app);
+  assert.equal((await call(1, 'list_masks', {})).isError, false);
+  assert.equal(app.u.past.length, 0, 'listing is read-only');
+  await call(2, 'add_mask', { name: 'Sky' });
+  await call(3, 'delete_mask', { mask: 'Sky' });
+  assert.deepEqual(app.u.past.map((x) => x.label), ['fields.history.assistant:fields.history.assistantMaskNew',
+    'fields.history.assistant:fields.history.assistantMaskDelete']);
+  const done = call(4, 'edit_mask', { mask: 'Sky' });
+  await sleep(5);
+  app.record('Contrast');
+  g.open();
+  const text = textOf(await done);
+  assert.match(text, /^Stopped: the user changed the photo in Immage\./);
+  assert.match(text, /Mask changes may have been applied/);
+  assert.match(text, /\nCall list_masks to see the masks now\.$/);
+  app.reasons.add('dialog');
+  assert.equal((await call(5, 'list_masks', {})).isError, false, 'a dialog does not stop reading');
+  assert.equal((await call(6, 'add_mask', {})).isError, true);
+});
+
+test('settle for a mask overlay names the mask, or says there is none', async () => {
+  tools();
+  const app = fakeApp(); app.s.masks = ['Sky'];
+  const { call } = host(app);
+  assert.deepEqual(await call(1, 'settle', { mask: 'Sky' }), { id: 1, imgid: 7, epoch: 1, mask: { name: 'Sky', invert: false } });
+  const r = await call(2, 'settle', { mask: 'Nope' });
+  assert.deepEqual([r.isError, textOf(r)], [true, 'no mask Nope']);
 });
 
 test('save_edits never refuses; the tools the client refuses are refused here too', async () => {

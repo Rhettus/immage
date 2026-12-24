@@ -480,3 +480,34 @@ editable mask names; legacy depth components remain regenerable.
 Preset previews restore module topology after rendering, including removing
 instances created only for a preview. This keeps module order out of the saved
 edit and prevents preview tiles from invalidating paste snapshot hashes.
+
+## Assistant mask tools
+
+The MCP server's `list_masks`, `add_mask`, `edit_mask` and `delete_mask`
+([mcp/masks.ts](../../src/mcp/masks.ts)) run on both hosts and change masks
+only through the Session methods the Masks panel uses. So the engine sees the
+same `mask`, `set` and `mask_delete` requests as from the panel.
+
+- A call is checked in full before its first change, including the engine
+  `sample` calls of a range picked at a point (`sampledRange`, as the range
+  tools' click). One fault refuses the whole call. A call that changes nothing
+  does not end the photo's baseline or open a History step.
+- Component modes are given and reported as shown (`flipMode` on an inverted
+  mask). `add_mask` builds the components, then inverts.
+- `edit_mask` applies `duplicate_as`, then components, then the mask's
+  settings and Reset, then sliders and the new name. It waits for the engine
+  after a copy and after a Reset, as those are sent after slider edits.
+- Components other than radial, linear, brush, luminance and color are kept as
+  they are (the same objects go back), and can only be removed. Sliders are
+  written with `setLocalMany`, which sends only the changed fields, so Advanced
+  settings on the mask stay.
+- A module the user switched off on the mask stays off, as in the panel. Its
+  sliders are listed with `module_off`.
+- `render` with `mask` draws the engine's `mask_map` over the preview frame as
+  red at half strength (`tint_mask` in `mcp.rs`). The page supplies the name
+  and Invert, which the map needs for a mask with no adjustment yet. In the
+  window, the preview and the map are asked under one hold of the engine lock,
+  in the epoch the page settled in.
+- In the window, each call is one History step, and the panel's selection
+  follows a renamed mask (`followMaskSelection`).
+

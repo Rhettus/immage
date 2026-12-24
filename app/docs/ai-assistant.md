@@ -130,6 +130,42 @@ When the switch is off, the assistant works as before, without a window, on a
 copy of the photo in memory. An assistant that opened its own photo that way
 keeps working on that photo until it closes it.
 
+## Adjust part of a photo with a mask
+
+Ask the assistant to change one area, such as the sky or a face, and leave the
+rest of the photo as it is. It can do this in both ways of working.
+
+1. Describe the area and the change, such as "Darken the sky and make it
+   cooler" or "Brighten the person in the middle a little."
+2. The assistant adds a mask and sets the mask's own sliders. Ask it to show
+   the mask. It looks at the photo with the mask drawn in red.
+3. Ask for corrections, such as "The mask reaches into the trees" or "Make the
+   effect softer."
+
+In the Immage window, the mask appears in the **Masks** panel. Change it there
+as you change your own masks. Each change by the assistant is one step in the
+[History card](history-and-sync.md#the-history-card).
+
+The assistant can make these parts of a [mask](masks.md):
+
+- **Radial Gradient**, **Linear Gradient** and **Brush** strokes, which add to
+  the mask or take away from it.
+- **Luminance Range** and **Color Range**, which narrow the mask to certain
+  tones or colors.
+
+It can also rename, invert, hide, copy and delete masks, change **Opacity** and
+the mask's edge settings, and reset the mask's sliders.
+
+The assistant cannot make AI selections, such as **Subject** or **Sky**, or
+**Parametric** parts. It cannot change settings that a mask has from
+**Advanced mode**, or custom HSL colors. It can see that they are there, and it
+keeps them. It can remove an AI part or a **Parametric** part, but not change
+it. A copy of a mask leaves out masks that darktable made from pixels.
+
+A shape that the assistant draws is only as exact as its view of the photo.
+For a complex outline, make an AI selection yourself, then ask the assistant to
+adjust that mask.
+
 ## Export a copy
 
 Ask the assistant to export the photo. It can use the options of the
@@ -167,12 +203,13 @@ assistant to open the photo again and repeat the edit.
 | Tool | Result |
 | --- | --- |
 | `open_photo`, `photo_info`, `close_photo` | Open a photo, describe it, or close it. |
-| `render`, `image_stats` | See the photo as it looks now, or measure its tones and clipping. |
+| `render`, `image_stats` | See the photo as it looks now, with a mask drawn over it if asked, or measure its tones and clipping. |
 | `list_controls`, `get_adjustments`, `set_adjustments` | Read and change the sliders and choices in **Adjustments**. |
 | `auto` | Run the automatic tone and tuning tools. |
 | `list_modules`, `module_schema`, `get_module`, `set_module` | Read and change darktable modules, as in Advanced mode. |
 | `list_presets`, `apply_preset`, `list_looks`, `apply_look` | Apply your editing presets and looks. |
 | `list_film_simulations`, `apply_film_simulation` | Choose a film, a print paper or a film preset, as in [Film Simulation](film-simulation.md). Download the film data in Immage first. |
+| `list_masks`, `add_mask`, `edit_mask`, `delete_mask` | Read, add, change and delete [masks](#adjust-part-of-a-photo-with-a-mask) and their adjustments. |
 | `reset_edits` | Start the photo over, as it was when opened. |
 | `export` | Save a copy of the photo to a file or folder. |
 | `save_edits` | Save the edit to the photo's XMP file. Needs `--allow-save`. |
@@ -181,8 +218,8 @@ In the Immage window, the assistant cannot use **open_photo** for another photo,
 **reset_edits** or **export**, as
 [described above](#let-the-assistant-edit-the-open-photo).
 
-The assistant does not draw masks, crop by drawing, remove spots, browse your
-Library, or change ratings, flags, keywords and other metadata. It has no
+The assistant does not make AI selections, crop by drawing, remove spots,
+browse your Library, or change ratings, flags, keywords and other metadata. It has no
 undo. It can use **reset_edits** to start over.
 
 You can use the assistant while Immage is open. Both then share the computer's

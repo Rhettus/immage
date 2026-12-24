@@ -19,6 +19,7 @@ import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
 import { Session } from "../session";
 import { commands } from "../commands";
 import { applyFilmSimulation, listFilmSimulations } from "../mcp/film";
+import { addMask, deleteMask, editMask, listMasks, maskInfo } from "../mcp/masks";
 import { forgetSchemas } from "../mcp/modules";
 import {
   applyPreset, auto, describe, getAdjustments, getModuleTool, listControls, listModulesTool, listPresets, look,
@@ -126,6 +127,7 @@ async function reset(): Promise<string> {
 
 (globalThis as { immageMcp?: unknown }).immageMcp = {
   open, info, settle, changed, close, reset,
+  maskInfo: tool(maskInfo), listMasks: tool(listMasks), addMask: tool(addMask), editMask: tool(editMask), deleteMask: tool(deleteMask),
   listControls: tool(listControls), getAdjustments: tool(getAdjustments), setAdjustments: tool(setAdjustments), auto: tool(auto),
   listModules: tool(listModulesTool), moduleSchema: tool(moduleSchemaTool), getModule: tool(getModuleTool), setModule: tool(setModuleTool),
   listPresets: async () => json(await listPresets()), applyPreset: tool(applyPreset), look: tool(look),

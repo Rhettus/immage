@@ -122,6 +122,25 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
   return { hz, Cz: channel([cmin * 0.5, cmin, 1e3, 1e3], false) };
 }
 
+// a range around what the engine's `sample` read, as the range tools' click
+// takes it: `half` EV either side of the point's luminance, or a narrow band
+// of its hue
+export const sampledRange = (kind: "luminance" | "color", v: { ev: number; hue: number; chroma: number },
+                             half = 1): LuminanceRange | ColorRange => kind === "luminance"
+  ? { type: "luminance", lo: v.ev - half, hi: v.ev + half, feather: 1 }
+  : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+
+// the selected mask after someone else changed the list: a renamed one keeps
+// its place, so a name gone from a place where a new one stands is followed;
+// a deleted one gives way to the first
+export function followMaskSelection(before: Mask[], after: Mask[], selected: string | null): string | null {
+  if (selected === null || after.some((m) => m.name === selected)) return selected;
+  const at = before.findIndex((m) => m.name === selected);
+  const renamed = after.length >= before.length ? after[at]?.name : undefined;
+  if (at >= 0 && renamed !== undefined && !before.some((m) => m.name === renamed)) return renamed;
+  return after[0]?.name ?? null;
+}
+
 // darktable's mask refinements, as its blend parameters hold them: feather
 // and blur radii in pixels, detail and contrast -1-1 (the Rust layer's type)
 export type { Refine };

@@ -15,7 +15,8 @@ Improvements
   edit the photo you have open. Watch each change appear, undo it in History,
   or stop the assistant from the toolbar. Turn it on in
   **Preferences › General**. An assistant can also edit and export photos in
-  the background, without the Immage window. See the
+  the background, without the Immage window. It can add radial, linear, brush
+  and range masks, adjust them, and look at a mask drawn over the photo. See the
   [AI assistant guide](https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md).
 - **HDR export:** Save AVIF, HEIF, JPEG XL and PNG files with brighter
   highlights for HDR screens. Set **HDR** to **PQ** or **HLG** in the Export
