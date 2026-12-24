@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { AnalysisSpinnerIcon, PipetteIcon, PointPickIcon } from "./icons";
-import { Pin, RotateCcw, WandSparkles } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Camera, Pin, RotateCcw, WandSparkles } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
 import { PresetMenu, type LoadedPreset } from "./PresetMenu";
 import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
 import { Chevron, Collapse } from "./Collapse";
-import { Choice, Slider, Toggle } from "./Controls";
+import { Choice, RowAction, Slider, Toggle } from "./Controls";
 import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
@@ -25,7 +25,7 @@ import { ColorWheel } from "./ColorWheel";
 import { ModuleCurves, type PickedCurveSample } from "./ModuleCurves";
 import { ModuleLevels } from "./ModuleLevels";
 import { ModulePatches } from "./ModulePatches";
-import { ColorBalanceHueSat, ColorBalanceOptimizers, ColorControlsChoice, PickButton, useColorBalanceTools } from "./ColorBalanceTools";
+import { ColorBalanceHueSat, ColorBalanceOptimizers, ColorControlsChoice, useColorBalanceTools } from "./ColorBalanceTools";
 import type { LabRange } from "./colorbalance";
 import { ModuleChecker } from "./ModuleChecker";
 import { ModuleClusters } from "./ModuleClusters";
@@ -536,12 +536,13 @@ const POINT_PICK_TONES: Readonly<Partial<Record<string, "black" | "gray" | "whit
   white_level: "white", dynamic_range: "white",
 };
 
-function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
+function ModuleAutoButton<T>({ run, apply, disabled, label, id, icon }: {
   run: () => Promise<T | null>;
   apply: (value: T) => void;
   label: string;
   id: string;
   disabled: boolean;
+  icon?: ReactNode;   // the wand unless said
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -569,14 +570,11 @@ function ModuleAutoButton<T>({ run, apply, disabled, label, id }: {
 
   return (
     <>
-      <button type="button" className="btn module-action-btn" data-control-id={id}
-              disabled={disabled || pending} aria-busy={pending}
-              title={pending ? tr("app.status.working") : label}
-              aria-label={pending ? tr("app.status.working") : label}
-              onClick={() => void auto()}>
-        {pending ? <AnalysisSpinnerIcon /> : <WandSparkles size={16} strokeWidth={1.8} />}
-      </button>
-      {error && <div role="status">{error}</div>}
+      <RowAction data-control-id={id} disabled={disabled || pending} aria-busy={pending}
+                 label={pending ? tr("app.status.working") : label} onClick={() => void auto()}>
+        {pending ? <AnalysisSpinnerIcon /> : icon ?? <WandSparkles size={16} strokeWidth={1.8} />}
+      </RowAction>
+      {error && <div role="status" className="row-error">{error}</div>}
     </>
   );
 }
@@ -1183,13 +1181,12 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       <input type="color" className="color-pick" value={toHex(rgb)} disabled={(fixed && !state.enabled) || !!why}
                              onChange={(e) => onFields(Object.fromEntries(paths.map((p, k) => [p, fromHex(e.target.value)[k]])), false, l.path)} />
                       {((bordersField && onBordersPick) || watermarkPick) && pickLabel && (
-                        <button type="button" className="btn ch-pick-btn"
-                                data-control-id={bordersField ? `adv:pick-borders-${bordersField}` : "adv:pick-watermark-color"}
+                        <RowAction data-control-id={bordersField ? `adv:pick-borders-${bordersField}` : "adv:pick-watermark-color"}
                                 disabled={!state.enabled || !!why}
                                 onClick={() => bordersField ? onBordersPick?.(bordersField) : onWatermarkPick?.()}
-                                title={why ?? pickLabel} aria-label={pickLabel}>
+                                title={why ?? pickLabel} label={pickLabel}>
                           <PipetteIcon />
-                        </button>
+                        </RowAction>
                       )}
                     </span>
                   </div>
@@ -1223,10 +1220,71 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
               const title = l.section && l.section !== heading ? l.section : undefined;
               heading = l.section;
               const wheel = title ? layout.wheels?.find((w) => w.section === title) : undefined;
+              const pipette = (id: string, label: string, onClick: () => void, tip = label, icon: ReactNode = <PipetteIcon />) => (
+                <RowAction data-control-id={id} label={label} title={tip} disabled={!state.enabled} onClick={onClick}>{icon}</RowAction>
+              );
+              const fromImage = () => tr("darktable.pick.color.from.image.c2b9529ae8");
+              // the picker or auto button on this row; a row has at most one
+              let action: ReactNode;
+              if (onExposurePick && l.path === "exposure") {
+                action = pipette("adv:pick-exposure", fromImage(), pickExposure,
+                  tr("darktable.set.the.exposure.adjustment.using.the.selected.area.cf2fb19701"));
+              } else if (onMonochromePick && l.path === "highlights") {
+                action = pipette("adv:monochrome-picker", fromImage(), onMonochromePick);
+              } else if (onGraduatedndPick && layout.op === "graduatednd" && l.path === "hue") {
+                action = pipette("adv:pick-graduatednd-hue", fromImage(), onGraduatedndPick);
+              } else if (onHuePick && l.path === "hue_shift") {
+                action = pipette("adv:pick-hue", tr("fields.colorequal.pickHue"), () => {
+                  setPickedHue(null);
+                  onHuePick((range) => setPickedHue(range ? { photo, range } : null));
+                });
+              } else if (onLevelPick && pickLabel) {
+                action = pipette(`adv:pick-${l.path}`, tr(pickLabel), () => onLevelPick(l.path), tr(pickLabel),
+                  <PointPickIcon tone={POINT_PICK_TONES[l.path]} />);
+              } else if (layout.op === "colorbalance" && colorbalance.canPick && l.path === "grey" && state.params.mode !== 2) {
+                action = pipette("adv:colorbalance:pick-grey", fieldText("adjust to match a neutral tone"), colorbalance.fulcrum);
+              } else if (layout.op === "colorbalance" && colorbalance.canPick && /^(lift|gamma|gain)\[0\]$/.test(l.path)) {
+                action = pipette(`adv:colorbalance:pick-${l.path.slice(0, -3)}-factor`, fieldText("pick color"),
+                  () => colorbalance.factor(l.path.slice(0, -3) as "lift" | "gamma" | "gain"));
+              } else if (onChannelmixerrgbPick && layout.op === "channelmixerrgb" && l.path === "adaptation" && state.params.adaptation !== 4) {
+                action = pipette("adv:pick-channelmixerrgb-cat", fromImage(), onChannelmixerrgbPick,
+                  tr("darktable.set.white.balance.to.detected.from.area.95d8804c67"));
+              } else if (onHarmonizerAuto && layout.op === "colorharmonizer" && l.path === "rule") {
+                action = <ModuleAutoButton key={instance.name} run={onHarmonizerAuto} disabled={!state.enabled}
+                  id="adv:colorharmonizer-auto" label={tr("advanced.colorharmonizer.autoDetect")}
+                  apply={(res) => onFields({ rule: res.rule, anchor_hue: res.anchor_hue }, false, `colorharmonizer-auto:${performance.now()}`)} />;
+              } else if (open && onToneequalAuto && (l.path === "exposure_boost" || l.path === "contrast_boost")) {
+                action = <ModuleAutoButton key={instance.name} disabled={!state.enabled} id={`adv:auto-${l.path}`}
+                  label={tr(l.path === "exposure_boost" ? "fields.toneequal.autoExposure" : "fields.toneequal.autoContrast")}
+                  run={() => onToneequalAuto(l.path === "exposure_boost" ? "exposure" : "contrast")}
+                  apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />;
+              }
+              // auto buttons that set several fields sit at the end of their section's heading
+              let headingActions: ReactNode;
+              if (title && open && layout.op === "agx" && title === "Input exposure range" && fields.has("dynamic_range_scaling")) {
+                headingActions = <>
+                  {onAgxReadExposure && <ModuleAutoButton run={onAgxReadExposure} disabled={!state.enabled} id="adv:agx-read-exposure"
+                    label={tr("darktable.read.exposure.deb065ee1a")} icon={<Camera size={16} strokeWidth={1.8} />}
+                    apply={(edit) => onFields({ range_black_relative_ev: edit.range_black_relative_ev,
+                      range_white_relative_ev: edit.range_white_relative_ev, curve_pivot_x: edit.curve_pivot_x,
+                      curve_gamma: edit.curve_gamma }, false, `agx-read-exposure:${performance.now()}`)} />}
+                  {onAgxAuto && <ModuleAutoButton key={instance.name} run={onAgxAuto} disabled={!state.enabled}
+                    id="adv:agx-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
+                    apply={({ black_ev, white_ev }) => onFields({
+                      range_black_relative_ev: black_ev, range_white_relative_ev: white_ev,
+                    }, false, `agx-auto:${performance.now()}`)} />}
+                </>;
+              } else if (title && open && onProfilegammaAuto && l.path === "security_factor") {
+                headingActions = <ModuleAutoButton key={instance.name} run={onProfilegammaAuto} disabled={!state.enabled}
+                  id="adv:profilegamma-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
+                  apply={(edit) => onFields(edit, false, `profilegamma-auto:${performance.now()}`)} />;
+              }
               return (
                 <Fragment key={l.path}>
                   {bands}
-                  {title && <div className="module-card-section">{fieldText(title)}</div>}
+                  {title && (headingActions
+                    ? <div className="module-card-section section-row"><span>{fieldText(title)}</span>{headingActions}</div>
+                    : <div className="module-card-section">{fieldText(title)}</div>)}
                   {layout.op === "colorbalancergb" && title === "Luminance ranges"
                     && ["shadows_weight", "highlights_weight", "mask_grey_fulcrum"].every((path) => fields.has(path)) && (
                     <ColorBalanceRangeGraph
@@ -1245,18 +1303,9 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     );
                   })()}
                   {control.kind === "toggle" ? <Toggle {...props} onChange={set(false)} />
-                    : control.kind === "choice" ? <Choice {...props} onChange={set(false)} />
-                    : <Slider {...props} onChange={set(true)} />}
+                    : control.kind === "choice" ? <Choice {...props} action={action} onChange={set(false)} />
+                    : <Slider {...props} action={action} onChange={set(true)} />}
                   {layout.op === "colorbalance" && l.path === "mode" && <ColorControlsChoice tools={colorbalance} />}
-                  {layout.op === "colorbalance" && colorbalance.canPick && (
-                    (l.path === "grey" && state.params.mode !== 2) ? (
-                      <PickButton id="adv:colorbalance:pick-grey" label={fieldText("adjust to match a neutral tone")}
-                                  disabled={!state.enabled || (fixed && !state.enabled)} onClick={colorbalance.fulcrum} />
-                    ) : /^(lift|gamma|gain)\[0\]$/.test(l.path) ? (
-                      <PickButton id={`adv:colorbalance:pick-${l.path.slice(0, -3)}-factor`} label={fieldText("pick color")}
-                                  disabled={!state.enabled} onClick={() => colorbalance.factor(l.path.slice(0, -3) as "lift" | "gamma" | "gain")} />
-                    ) : null
-                  )}
                   {layout.op === "colorbalance" && /^(lift|gamma|gain)\[0\]$/.test(l.path) && colorbalance.showHsl && (
                     <ColorBalanceHueSat block={l.path.slice(0, -3) as "lift" | "gamma" | "gain"} tools={colorbalance} state={state}
                                         disabled={fixed && !state.enabled} onFields={onFields} />
@@ -1322,19 +1371,6 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                       </>
                     );
                   })()}
-                  {layout.op === "channelmixerrgb" && l.path === "adaptation" && state.params.adaptation !== 4 && onChannelmixerrgbPick && (
-                    <button
-                      type="button"
-                      className="btn module-action-btn"
-                      data-control-id="adv:pick-channelmixerrgb-cat"
-                      disabled={!state.enabled}
-                      title={tr("darktable.set.white.balance.to.detected.from.area.95d8804c67")}
-                      aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                      onClick={onChannelmixerrgbPick}
-                    >
-                      <PipetteIcon />
-                    </button>
-                  )}
                   {layout.op === "channelmixerrgb" && l.path === "illuminant" && state.params.illuminant === 7 && state.params.adaptation !== 4 && (() => {
                     const { hue: rawHue, chroma } = xyYToLch(state.params.x ?? state.defaults.x ?? 0.333, state.params.y ?? state.defaults.y ?? 0.333);
                     if (chroma > 1e-4) catHueRef.current = rawHue;
@@ -1406,46 +1442,11 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                         red_unrotation: state.params.red_rotation, green_unrotation: state.params.green_rotation, blue_unrotation: state.params.blue_rotation,
                       }, false, `agx-reverse:${performance.now()}`)}>{tr("darktable.set.from.above.89996ec314")}</button>
                   )}
-                  {onExposurePick && l.path === "exposure" && (
-                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-exposure"
-                      disabled={!state.enabled} onClick={pickExposure}
-                      title={tr("darktable.set.the.exposure.adjustment.using.the.selected.area.cf2fb19701")}
-                      aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                      <PipetteIcon />
-                    </button>
-                  )}
                   {layout.op === "exposure" && l.path === "deflicker_target_level" && exposureReadout?.computed_ec != null && (
                     <div className="choice-row" data-control-id="adv:computed-ec">
                       <span>{tr("darktable.computed.ec.4877fc033f")}</span><span>{formatNumber(exposureReadout.computed_ec, { maximumFractionDigits: 2 })} EV</span>
                     </div>
                   )}
-                  {onMonochromePick && l.path === "highlights" && (
-                    <button type="button" className="btn module-action-btn" data-control-id="adv:monochrome-picker"
-                            disabled={!state.enabled} onClick={onMonochromePick}
-                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                      <PipetteIcon />
-                    </button>
-                  )}
-                  {layout.op === "graduatednd" && l.path === "hue" && onGraduatedndPick && (
-                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-graduatednd-hue"
-                            disabled={!state.enabled} onClick={onGraduatedndPick}
-                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                      <PipetteIcon />
-                    </button>
-                  )}
-                  {layout.op === "splittoning" && (l.path === "shadow_hue" || l.path === "highlight_hue") && onSplittoningPick && (() => {
-                    const section = l.path === "shadow_hue" ? "shadow" : "highlight";
-                    return (
-                      <button type="button" className="btn module-action-btn" data-control-id={`adv:pick-splittoning-${section}`}
-                              disabled={!state.enabled} onClick={() => onSplittoningPick(section)}
-                              title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                              aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                        <PipetteIcon />
-                      </button>
-                    );
-                  })()}
                   {layout.op === "splittoning" && (l.path === "shadow_saturation" || l.path === "highlight_saturation") && (() => {
                     const section = l.path === "shadow_saturation" ? "shadow" : "highlight";
                     const huePath = `${section}_hue`;
@@ -1455,46 +1456,44 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     return (
                       <div className="choice-row" data-control-id={`adv:splittoning-${section}-color`}>
                         <span>{tr("darktable.select.tone.color.abb7eb39a0")}</span>
+                        <span className="rgb-pick-row">
+                          <input
+                            type="color"
+                            className="color-pick"
+                            aria-label={tr("darktable.select.tone.color.abb7eb39a0")}
+                            value={toHex(hslToRgb(hue, sat, 0.5))}
+                            disabled={fixed && !state.enabled}
+                            onChange={(e) => {
+                              const [h, s] = rgbToHsl(...fromHex(e.currentTarget.value));
+                              onFields({ [huePath]: h, [satPath]: s }, false, `splittoning-${section}-color`);
+                            }}
+                          />
+                          {onSplittoningPick && pipette(`adv:pick-splittoning-${section}`, fromImage(), () => onSplittoningPick(section))}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                  {layout.op === "colorize" && l.path === "lightness" && (
+                    <div className="choice-row" data-control-id="adv:colorize-color">
+                      <span>{tr("darktable.select.tone.color.abb7eb39a0")}</span>
+                      <span className="rgb-pick-row">
                         <input
                           type="color"
                           className="color-pick"
                           aria-label={tr("darktable.select.tone.color.abb7eb39a0")}
-                          value={toHex(hslToRgb(hue, sat, 0.5))}
+                          value={toHex(hslToRgb(
+                            state.params.hue ?? state.defaults.hue ?? 0,
+                            state.params.saturation ?? state.defaults.saturation ?? 0.5,
+                            (state.params.lightness ?? state.defaults.lightness ?? 50) / 100,
+                          ))}
                           disabled={fixed && !state.enabled}
                           onChange={(e) => {
-                            const [h, s] = rgbToHsl(...fromHex(e.currentTarget.value));
-                            onFields({ [huePath]: h, [satPath]: s }, false, `splittoning-${section}-color`);
+                            const [h, s, lig] = rgbToHsl(...fromHex(e.currentTarget.value));
+                            onFields({ hue: h, saturation: s, lightness: +(lig * 100).toFixed(2) }, false, "colorize-color");
                           }}
                         />
-                      </div>
-                    );
-                  })()}
-                  {layout.op === "colorize" && l.path === "hue" && onColorizePick && (
-                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-colorize-hue"
-                            disabled={!state.enabled} onClick={onColorizePick}
-                            title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                            aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                      <PipetteIcon />
-                    </button>
-                  )}
-                  {layout.op === "colorize" && l.path === "lightness" && (
-                    <div className="choice-row" data-control-id="adv:colorize-color">
-                      <span>{tr("darktable.select.tone.color.abb7eb39a0")}</span>
-                      <input
-                        type="color"
-                        className="color-pick"
-                        aria-label={tr("darktable.select.tone.color.abb7eb39a0")}
-                        value={toHex(hslToRgb(
-                          state.params.hue ?? state.defaults.hue ?? 0,
-                          state.params.saturation ?? state.defaults.saturation ?? 0.5,
-                          (state.params.lightness ?? state.defaults.lightness ?? 50) / 100,
-                        ))}
-                        disabled={fixed && !state.enabled}
-                        onChange={(e) => {
-                          const [h, s, lig] = rgbToHsl(...fromHex(e.currentTarget.value));
-                          onFields({ hue: h, saturation: s, lightness: +(lig * 100).toFixed(2) }, false, "colorize-color");
-                        }}
-                      />
+                        {onColorizePick && pipette("adv:pick-colorize-hue", fromImage(), onColorizePick)}
+                      </span>
                     </div>
                   )}
                   {layout.op === "colorharmonizer" && l.path === "rule" && (() => {
@@ -1505,44 +1504,26 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                     const nodes = getHarmonyNodes(rule, anchorUcs, customHues, numCustom);
                     const anchorDeg = +(ucsToRyb(anchorUcs) * 360).toFixed(1);
                     const track = rybHueTrack();
-                    return (
+                    return rule !== 9 && (
                       <div className="ch-controls">
-                        {onHarmonizerAuto && (
-                          <ModuleAutoButton key={instance.name} run={onHarmonizerAuto} disabled={!state.enabled}
-                            id="adv:colorharmonizer-auto" label={tr("advanced.colorharmonizer.autoDetect")}
-                            apply={(res) => onFields({ rule: res.rule, anchor_hue: res.anchor_hue }, false, `colorharmonizer-auto:${performance.now()}`)} />
-                        )}
-                        {rule !== 9 && (
-                          <>
-                            <div className="ch-hue-row">
-                              <Slider
-                                control={{
-                                  id: "adv:anchor_hue", label: tr("advanced.colorharmonizer.anchorHue"),
-                                  kind: "slider", min: 0, max: 360, step: 0.5, track,
-                                  format: (v: number) => `${v.toFixed(1)}°`,
-                                }}
-                                value={anchorDeg}
-                                neutral={+(ucsToRyb(state.defaults.anchor_hue ?? 0.1) * 360).toFixed(1)}
-                                values={state.params}
-                                disabled={fixed && !state.enabled}
-                                onChange={(deg) => onField("anchor_hue", rybToUcs(deg / 360), true)}
-                              />
-                              {onHarmonizerPick && (
-                                <button type="button" className="btn ch-pick-btn" data-control-id="adv:pick-anchor_hue"
-                                        disabled={!state.enabled} onClick={() => onHarmonizerPick("anchor_hue")}
-                                        title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                                        aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                                  <PipetteIcon />
-                                </button>
-                              )}
-                            </div>
-                            <div className="ch-swatches" data-control-id="adv:colorharmonizer-swatches">
-                              {nodes.map((h, idx) => (
-                                <span key={idx} className="ch-swatch" style={{ background: ucsHueToCss(h) }} />
-                              ))}
-                            </div>
-                          </>
-                        )}
+                        <Slider
+                          control={{
+                            id: "adv:anchor_hue", label: tr("advanced.colorharmonizer.anchorHue"),
+                            kind: "slider", min: 0, max: 360, step: 0.5, track,
+                            format: (v: number) => `${v.toFixed(1)}°`,
+                          }}
+                          value={anchorDeg}
+                          neutral={+(ucsToRyb(state.defaults.anchor_hue ?? 0.1) * 360).toFixed(1)}
+                          values={state.params}
+                          disabled={fixed && !state.enabled}
+                          action={onHarmonizerPick && pipette("adv:pick-anchor_hue", fromImage(), () => onHarmonizerPick("anchor_hue"))}
+                          onChange={(deg) => onField("anchor_hue", rybToUcs(deg / 360), true)}
+                        />
+                        <div className="ch-swatches" data-control-id="adv:colorharmonizer-swatches">
+                          {nodes.map((h, idx) => (
+                            <span key={idx} className="ch-swatch" style={{ background: ucsHueToCss(h) }} />
+                          ))}
+                        </div>
                       </div>
                     );
                   })()}
@@ -1568,67 +1549,17 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
                                 neutral={+(ucsToRyb(state.defaults[path] ?? idx * 0.25) * 360).toFixed(1)}
                                 values={state.params}
                                 disabled={fixed && !state.enabled}
+                                action={onHarmonizerPick && pipette(`adv:pick-${path}`, fromImage(), () => onHarmonizerPick(path))}
                                 onChange={(v) => onField(path, rybToUcs(v / 360), true)}
                               />
-                              {onHarmonizerPick && (
-                                <button type="button" className="btn ch-pick-btn" data-control-id={`adv:pick-${path}`}
-                                        disabled={!state.enabled} onClick={() => onHarmonizerPick(path)}
-                                        title={tr("darktable.pick.color.from.image.c2b9529ae8")}
-                                        aria-label={tr("darktable.pick.color.from.image.c2b9529ae8")}>
-                                  <PipetteIcon />
-                                </button>
-                              )}
                             </div>
                           );
                         })}
                       </div>
                     );
                   })()}
-                  {open && onAgxReadExposure && l.path === "dynamic_range_scaling" && (
-                    <ModuleAutoButton run={onAgxReadExposure} disabled={!state.enabled} id="adv:agx-read-exposure"
-                      label={tr("darktable.read.exposure.deb065ee1a")}
-                      apply={(edit) => onFields({ range_black_relative_ev: edit.range_black_relative_ev,
-                        range_white_relative_ev: edit.range_white_relative_ev, curve_pivot_x: edit.curve_pivot_x,
-                        curve_gamma: edit.curve_gamma }, false, `agx-read-exposure:${performance.now()}`)} />
-                  )}
                   {open && readAgxCurve && l.path === "dynamic_range_scaling" && state.enabled && (
                     <AgxCurve key={instance.priority} photo={photo} revision={toneequalRevision} params={state.params} read={readAgxCurve} />
-                  )}
-                  {open && onAgxAuto && l.path === "dynamic_range_scaling" && (
-                    <ModuleAutoButton key={instance.name} run={onAgxAuto} disabled={!state.enabled}
-                      id="adv:agx-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
-                      apply={({ black_ev, white_ev }) => onFields({
-                        range_black_relative_ev: black_ev, range_white_relative_ev: white_ev,
-                      }, false, `agx-auto:${performance.now()}`)} />
-                  )}
-                  {open && onToneequalAuto && (l.path === "exposure_boost" || l.path === "contrast_boost") && (
-                    <ModuleAutoButton key={instance.name} disabled={!state.enabled} id={`adv:auto-${l.path}`}
-                      label={tr(l.path === "exposure_boost" ? "fields.toneequal.autoExposure" : "fields.toneequal.autoContrast")}
-                      run={() => onToneequalAuto(l.path === "exposure_boost" ? "exposure" : "contrast")}
-                      apply={(value) => onFields({ [l.path]: value }, false, `auto-${l.path}:${performance.now()}`)} />
-                  )}
-                  {onHuePick && l.path === "hue_shift" && (
-                    <button type="button" className="btn module-action-btn" data-control-id="adv:pick-hue"
-                            disabled={!state.enabled} onClick={() => {
-                              setPickedHue(null);
-                              onHuePick((range) => setPickedHue(range ? { photo, range } : null));
-                            }}
-                            title={tr("fields.colorequal.pickHue")}
-                            aria-label={tr("fields.colorequal.pickHue")}>
-                      <PipetteIcon />
-                    </button>
-                  )}
-                  {onLevelPick && pickLabel && (
-                    <button type="button" className="btn module-action-btn" data-control-id={`adv:pick-${l.path}`}
-                            disabled={!state.enabled} onClick={() => onLevelPick(l.path)}
-                            title={tr(pickLabel)} aria-label={tr(pickLabel)}>
-                      <PointPickIcon tone={POINT_PICK_TONES[l.path]} />
-                    </button>
-                  )}
-                  {open && onProfilegammaAuto && l.path === "security_factor" && (
-                    <ModuleAutoButton key={instance.name} run={onProfilegammaAuto} disabled={!state.enabled}
-                      id="adv:profilegamma-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
-                      apply={(edit) => onFields(edit, false, `profilegamma-auto:${performance.now()}`)} />
                   )}
                   {layout.levels?.after === l.path && fields.has("levels") && (
                     <ModuleLevels op={layout.op} state={state} disabled={fixed && !state.enabled} onFields={onFields}
@@ -1677,9 +1608,14 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             <ColorMaskPreview photo={photo} revision={colorequalRevision} params={state.params}
               read={readColorequalMask} channel={tab as EqChannel} />
           ) : null}
-          {open && tab === "Scene" && onFilmicAuto && <ModuleAutoButton run={onFilmicAuto}
-            disabled={!state.enabled} id="adv:filmic-auto" label={tr("darktable.auto.tune.levels.97b31b38e5")}
-            apply={edit => onFields(edit, false, `filmic-auto:${performance.now()}`)} />}
+          {open && tab === "Scene" && onFilmicAuto && (
+            <div className="choice-row action-row">
+              <span>{tr("darktable.auto.tune.levels.97b31b38e5")}</span>
+              <ModuleAutoButton run={onFilmicAuto} disabled={!state.enabled} id="adv:filmic-auto"
+                label={tr("darktable.auto.tune.levels.97b31b38e5")}
+                apply={edit => onFields(edit, false, `filmic-auto:${performance.now()}`)} />
+            </div>
+          )}
           {open && tab === "Reconstruct" && state.enabled && readFilmicMask &&
             <FilmicMaskPreview key={instance.priority} photo={photo} revision={toneequalRevision}
               params={state.params} read={readFilmicMask} />}

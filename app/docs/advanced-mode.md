@@ -9,7 +9,7 @@ Advanced mode lets you work directly with darktable's underlying modules.
 - A green dot on the stacked-cards button indicates active Advanced edits that Simple cannot show. Click **N advanced edits here keep rendering** at the end of a group to open editing mode preferences.
 - Tick **Advanced modules** in Copy Settings to copy these edits to other photos ([History and sync](history-and-sync.md)).
 
-The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons (pipettes, wands, and spinners) for sampling and auto-tuning. Double-click any slider number to type an exact value.
+The **Adjustments** panel includes a search box, standard groups, a **Technical** group at the end, and quick action buttons for sampling and auto-tuning. A pipette or wand sits on the row of the setting it changes. Buttons that set a whole section sit at the end of its heading. Double-click any slider number to type an exact value.
 
 ## Search modules
 
@@ -65,7 +65,7 @@ The Basic group includes:
 ### Sample a grading color or tonal reference
 
 1. Open **Color balance rgb** in **Basic** or **Color Grading** and enable it.
-2. In **4 ways**, click the pipette under a **Hue** wheel (**Pick opposite color from photo**) and drag over a color (hold **Ctrl** / **Command** to use the color itself).
+2. In **4 ways**, click the pipette on the **Hue** row below a wheel (**Pick opposite color from photo**) and drag over a color (hold **Ctrl** / **Command** to use the color itself).
 3. In **Masks**, use the **White fulcrum** and **Contrast gray fulcrum** pipettes to sample reference areas.
 
 ### Preview a grading mask
@@ -206,7 +206,7 @@ Available only in Advanced mode:
 ### Set logarithmic input levels from an area of the photo
 
 1. Open **Technical > Unbreak input profile**, enable the module, and select **Logarithmic**.
-2. Use the **Pick medium gray point from image**, **Pick black point from image**, and **Pick white point from image** pipettes on respective areas of the photo, or click the wand (**Auto tune levels**) to set all three automatically.
+2. Use the **Pick medium gray point from image**, **Pick black point from image**, and **Pick white point from image** pipettes on respective areas of the photo, or click the wand (**Auto tune levels**) on the **Optimize automatically** heading to set all three automatically.
 
 ## Instances
 

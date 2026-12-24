@@ -11,7 +11,7 @@ import { czPointValues, czPointsOf, type Values } from "./manifest";
 import { INTERPOLATIONS } from "./advancedLayout";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
-import { Toggle } from "./Controls";
+import { Toggle, RowAction } from "./Controls";
 import { PipetteIcon } from "./icons";
 import type { PickedCurveSample } from "./ModuleCurves";
 import { formatNumber, t } from "./i18n";
@@ -65,17 +65,15 @@ export function ColorZonesCurve({ values, disabled, enabled = true, picked = nul
       />
       {onPick && (
         <div className="module-curve-pickers">
-          <button
-            type="button"
-            className="btn ch-pick-btn"
+          <RowAction
             data-control-id="adv:pick-colorzones"
             disabled={!enabled}
             title={t("darktable.pick.gui.color.from.image.ctrl.click.or.right.click.to.select.an..d6c0b74189")}
-            aria-label={t("darktable.pick.color.from.image.c2b9529ae8")}
+            label={t("darktable.pick.color.from.image.c2b9529ae8")}
             onClick={onPick}
           >
             <PipetteIcon />
-          </button>
+          </RowAction>
         </div>
       )}
     </div>

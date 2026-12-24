@@ -25,10 +25,22 @@ button { font: inherit; color: inherit; }
 .btn.small.on { background: var(--accent); color: var(--on-accent, #111); }
 .btn.danger { color: #ff6b6b; }
 .btn .spin-inline { display: inline-block; width: 11px; height: 11px; margin-inline-end: 6px; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: working-spin var(--spin) linear infinite; }
-/* Card action button (S:2945): icon-only pick/auto actions inside a module card */
-.btn.module-action-btn, .btn.ch-pick-btn { padding: 4px 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
-.btn.module-action-btn .icon, .btn.ch-pick-btn .icon { width: 16px; height: 16px; }
-.btn.module-action-btn .spin-inline, .btn.ch-pick-btn .spin-inline { margin-inline-end: 0; }
+/* Row action: the picker or auto button on the row it sets, inside a module card */
+.slider.has-action { grid-template-columns: minmax(0, 1fr) auto auto; }
+.slider.has-action > .value { min-width: 66px; }
+.adjust .slider.compact.has-action { grid-template-columns: 82px 1fr auto auto; }
+.adjust .slider.compact.has-action > .row-action { grid-area: 1 / 3; margin-inline-end: -8px; }
+.adjust .slider.compact.has-action > .value { grid-area: 1 / 4; }
+.row-action { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 20px; padding: 0; border: none; border-radius: 4px; background: none; color: var(--text-3); cursor: pointer; }
+.row-action::before { content: ""; position: absolute; inset: -2px 0; }
+.row-action svg { width: 15px; height: 15px; }
+:is(.slider, .choice-row, .section-row, .row-actions):hover .row-action:not(:disabled), .row-action:not(:disabled):is(:hover, :focus-visible) { color: var(--text); }
+.row-action:not(:disabled):hover { background: var(--hover); }
+.row-action:disabled:not([aria-busy="true"]) { opacity: .45; cursor: default; }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.section-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.section-row > span:first-child { display: block; margin-inline-end: auto; }
+.section-row > span:first-child::first-letter { text-transform: uppercase; }
 
 /* Tool: icon button (S:805-844); rail variant (S:1238-1240) */
 .tool { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; background: transparent; border: none; border-radius: 7px; color: var(--text-2); cursor: pointer; }

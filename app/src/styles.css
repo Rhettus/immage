@@ -603,6 +603,36 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 .adjust .slider.compact > input[type="range"] { grid-area: 1 / 2; margin: 0; }
 .adjust .slider.compact > .value, .adjust .slider.compact > .value-edit { grid-area: 1 / 3; }
 .adjust .slider:not(.compact) { margin-bottom: 6px; }
+/* a row's picker or auto button, before the value. one width for the number,
+   so the icons above and below each other line up */
+.slider.has-action { grid-template-columns: minmax(0, 1fr) auto auto; }
+.slider.has-action > label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slider.has-action > .value { min-width: 66px; }
+.slider.has-action > input.value-edit { width: 66px; }
+.adjust .slider.compact.has-action { grid-template-columns: 82px 1fr auto auto; }
+.adjust .slider.compact.has-action > .row-action { grid-area: 1 / 3; margin-inline-end: -8px; }
+.adjust .slider.compact.has-action > :is(.value, .value-edit) { grid-area: 1 / 4; }
+.row-action {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 20px; padding: 0; border: none; border-radius: 4px; background: none;
+  color: var(--text-3); cursor: pointer;
+}
+.row-action::before { content: ""; position: absolute; inset: -2px 0; }
+.row-action svg { width: 15px; height: 15px; }
+:is(.slider, .choice-row, .section-row, .row-actions, .module-curve-bar):hover .row-action:not(:disabled),
+.row-action:not(:disabled):is(:hover, :focus-visible) { color: var(--text); }
+.row-action:not(:disabled):hover { background: var(--hover); }
+.row-action:disabled:not([aria-busy="true"]) { opacity: .45; cursor: default; }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; margin-block: 2px 4px; }
+/* a section heading carrying its whole-section actions */
+.section-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.section-row > span:first-child, .choice-row.action-row > span:first-child { display: block; }
+.section-row > span:first-child::first-letter, .choice-row.action-row > span:first-child::first-letter { text-transform: uppercase; }
+.section-row > span:first-child, .choice-row:has(> .row-action) > span:first-child { margin-inline-end: auto; }
+.choice-row:has(> .row-action) > select { min-width: 0; }
+/* what went wrong, on its own line under the row */
+.row-error { order: 1; grid-column: 1 / -1; flex-basis: 100%; text-transform: none; }
+:is(.section-row, .choice-row):has(> .row-error) { flex-wrap: wrap; }
 /* the icon beside a tool's name that switches its darktable module (ModuleSwitch): always there, dim until pointed at */
 .slider .label-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .slider .label-line > label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3028,11 +3058,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .liquify-hint { margin-block-start: 2px; }
 /* Color harmonizer hue rows and swatches */
 .ch-controls, .ch-custom-list { display: flex; flex-direction: column; gap: 6px; margin-block: 4px; }
-.ch-hue-row, .ch-custom-row { display: flex; align-items: center; gap: 6px; }
-.ch-hue-row > :first-child, .ch-custom-row > .slider-row { flex: 1; min-width: 0; }
+.ch-custom-row { display: flex; align-items: center; gap: 6px; }
+.ch-custom-row > .slider { flex: 1; min-width: 0; }
 .ch-swatches { display: flex; align-items: center; gap: 6px; padding-block: 2px; }
 .ch-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.25); flex-shrink: 0; }
-.ch-pick-btn, .module-action-btn { padding: 4px 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* Export: presets on the left, Lightroom's sections, the preview */
 .modal.export { width: min(1240px, calc(100vw - 32px)); height: min(840px, calc(100vh - 48px)); max-height: none; }
 .modal.export .modal-head { padding-bottom: 12px; border-bottom: 1px solid var(--inset, #262626); }
@@ -3706,7 +3735,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-card-turns { margin: 4px 0 8px; }
 .module-card-clusters .clusters-area { display: block; width: 100%; }
 .module-card-clusters .clusters-buttons { display: flex; gap: 5px; margin: 6px 0; }
-.module-card-clusters .clusters-buttons .btn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-card-clusters .clusters-buttons .btn { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; }
 .module-file { flex-wrap: wrap; }
 .module-file select { flex: 1; min-width: 0; }
 .module-file-note { flex-basis: 100%; margin: 0; }

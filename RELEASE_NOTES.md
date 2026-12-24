@@ -59,6 +59,8 @@ Improvements
   everything. Requested by @cjoliprsf (#143).
 - **External raster masks:** Import PNG or PFM masks in
   **Advanced mode › Technical**.
+- **Advanced mode:** Pickers and auto buttons now sit on the row of the
+  setting they change, or on its section heading, so module cards are shorter.
 - **Command line:** Export photos with your presets, and save or restore
   Immage backups, from a script. See the
   [command line guide](https://github.com/Rhettus/immage/blob/main/app/docs/command-line.md).

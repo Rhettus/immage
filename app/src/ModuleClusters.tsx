@@ -59,7 +59,7 @@ export function ModuleClusters({ state, disabled, settle, onFields }: {
         {(["source", "target"] as const).map((side) => {
           const label = t(`fields.clusters.acquire.${side}`);
           return (
-          <button key={side} type="button" className="btn module-action-btn" data-control-id={`adv:acquire-${side}`}
+          <button key={side} type="button" className="btn" data-control-id={`adv:acquire-${side}`}
                   title={`${label}: ${TIP[side]}`} aria-label={label}
                   disabled={disabled || busy} onClick={() => void acquire(side)}>
             <PipetteIcon />

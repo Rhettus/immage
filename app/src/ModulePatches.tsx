@@ -12,7 +12,7 @@
 // one pick is one click on the photo, so the sample is kept until the next
 // pick, the card closes or the photo changes
 import { useEffect, useRef, useState } from "react";
-import { Choice, Slider } from "./Controls";
+import { Choice, Slider, RowAction } from "./Controls";
 import type { Control } from "./manifest";
 import type { AdvancedState } from "./session";
 import {
@@ -135,11 +135,11 @@ export function ModulePatches({ state, disabled, photo, onPick, onFields }: {
           {Array.from({ length: n }, (_, k) => <option key={k} value={k}>{t("fields.patches.patchNumber", { number: k })}</option>)}
         </select>
         {onPick && (
-          <button type="button" className="btn ch-pick-btn" data-control-id="adv:colorchecker:pick"
+          <RowAction data-control-id="adv:colorchecker:pick"
                   disabled={disabled || !state.enabled || !n} onClick={pick}
-                  title={fieldText("pick color")} aria-label={fieldText("pick color")}>
+                  label={fieldText("pick color")}>
             <PipetteIcon />
-          </button>
+          </RowAction>
         )}
       </div>
       {(["L", "a", "b", "C"] as const).map(row)}

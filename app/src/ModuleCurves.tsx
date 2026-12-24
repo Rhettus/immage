@@ -13,6 +13,8 @@ import { SegmentedControl } from "./SegmentedControl";
 import { fieldText } from "./fieldText";
 import { moduleName } from "./manifest";
 import { PipetteIcon } from "./icons";
+import { ChartSpline } from "lucide-react";
+import { RowAction } from "./Controls";
 
 type Curves = NonNullable<ModuleLayout["curves"]>;
 
@@ -46,7 +48,7 @@ export function ModuleCurves({ op, curves, state, disabled, picked = null, onPic
     : null;
   return (
     <div className="module-card-curve" data-curve={op}>
-      {(tabs || onPick) && (
+      {(tabs || onPick || onSetFromArea) && (
         <div className="module-curve-bar">
           {tabs && (
             <SegmentedControl
@@ -63,19 +65,21 @@ export function ModuleCurves({ op, curves, state, disabled, picked = null, onPic
               }))}
             />
           )}
-          {onPick && (
+          {(onPick || onSetFromArea) && (
             <div className="module-curve-pickers">
-              <button
-                type="button"
-                className="btn ch-pick-btn"
-                data-control-id={`adv:pick-${op}`}
-                disabled={!state.enabled}
-                title={t("darktable.pick.color.from.image.c2b9529ae8")}
-                aria-label={t("darktable.pick.color.from.image.c2b9529ae8")}
-                onClick={onPick}
-              >
-                <PipetteIcon />
-              </button>
+              {onPick && (
+                <RowAction data-control-id={`adv:pick-${op}`} disabled={!state.enabled}
+                  label={t("darktable.pick.color.from.image.c2b9529ae8")} onClick={onPick}>
+                  <PipetteIcon />
+                </RowAction>
+              )}
+              {onSetFromArea && (
+                <RowAction data-control-id="adv:pick-rgbcurve-set" disabled={!state.enabled}
+                  title={t("darktable.create.a.curve.based.on.an.area.from.the.image.drag.to.create.a.f.507394f59d")}
+                  label={t("darktable.create.curve.05f8112726")} onClick={() => onSetFromArea(ch)}>
+                  <ChartSpline size={16} strokeWidth={1.8} />
+                </RowAction>
+              )}
             </div>
           )}
         </div>
@@ -99,19 +103,6 @@ export function ModuleCurves({ op, curves, state, disabled, picked = null, onPic
           {INTERPOLATIONS.map(([label, v]) => <option key={v} value={v}>{fieldText(label)}</option>)}
         </select>
       </div>
-      {onSetFromArea && (
-        <button
-          type="button"
-          className="btn module-action-btn"
-          data-control-id="adv:pick-rgbcurve-set"
-          disabled={!state.enabled}
-          title={t("darktable.create.a.curve.based.on.an.area.from.the.image.drag.to.create.a.f.507394f59d")}
-          aria-label={t("darktable.create.curve.05f8112726")}
-          onClick={() => onSetFromArea(ch)}
-        >
-          <PipetteIcon />
-        </button>
-      )}
     </div>
   );
 }

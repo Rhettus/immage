@@ -10,8 +10,9 @@
 // the optimizers use are kept until the photo changes, the card closes or
 // the module is reset (gui_reset)
 import { useEffect, useRef, useState } from "react";
-import { Choice, Slider } from "./Controls";
+import { Choice, Slider, RowAction } from "./Controls";
 import { PipetteIcon } from "./icons";
+import { Droplet, Sun } from "lucide-react";
 import { fieldText } from "./fieldText";
 import settings from "./settings";
 import { HUE_TRACK } from "./hsl";
@@ -77,15 +78,6 @@ export function ColorControlsChoice({ tools }: { tools: ColorBalanceTools }) {
   );
 }
 
-export function PickButton({ id, label, disabled, onClick }: { id: string; label: string; disabled: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className="btn ch-pick-btn" data-control-id={id} disabled={disabled}
-            onClick={onClick} title={label} aria-label={label}>
-      <PipetteIcon />
-    </button>
-  );
-}
-
 // the hue and saturation sliders of one block, after set_HSL_sliders and
 // HSL_CALLBACK. only the RGB factors are saved: the sliders show what the
 // factors give, except after one of them was moved, which keeps its value
@@ -106,13 +98,13 @@ export function ColorBalanceHueSat({ block, tools, state, disabled, onFields }: 
   const [grey, full] = saturationStops(shown.hue);
   return (
     <>
-        <Slider control={{ id: `adv:colorbalance:${block}-hue`, label: fieldText("Hue"), kind: "slider", min: 0, max: 360, step: 0.01,
+      <Slider action={tools.canPick && (
+                <RowAction data-control-id={`adv:colorbalance:pick-${block}-neutralize`} label={fieldText("pick color")}
+                           disabled={disabled || !state.enabled} onClick={() => tools.neutralize(block)}><PipetteIcon /></RowAction>
+              )}
+              control={{ id: `adv:colorbalance:${block}-hue`, label: fieldText("Hue"), kind: "slider", min: 0, max: 360, step: 0.01,
                            format: (v) => `${v.toFixed(2)}°`, track: HUE_TRACK, note: fieldText("select the hue") }}
                 value={shown.hue} neutral={0} values={state.params} disabled={disabled} onChange={(v) => set(v, shown.sat)} />
-      {tools.canPick && (
-        <PickButton id={`adv:colorbalance:pick-${block}-neutralize`} label={fieldText("pick color")}
-                    disabled={disabled || !state.enabled} onClick={() => tools.neutralize(block)} />
-      )}
       <Slider control={{ id: `adv:colorbalance:${block}-saturation`, label: fieldText("Saturation"), kind: "slider", min: 0,
                          max: Math.max(SAT_SOFT_MAX[block], shown.sat), step: 0.01, typed: { max: 100 }, format: (v) => `${v.toFixed(2)}%`,
                          track: `linear-gradient(to right, ${grey}, ${full})`, note: fieldText("select the saturation") }}
@@ -128,17 +120,17 @@ export function ColorBalanceOptimizers({ tools, state, disabled }: { tools: Colo
   const colorLabel = fieldText(colorFromPatches(tools.patches) ? "neutralize colors from patches" : "neutralize colors");
   return (
     <>
-      <div className="module-card-section">{fieldText("Auto optimizers")}</div>
-      <button type="button" className="btn module-action-btn" data-control-id="adv:colorbalance:optimize-luma" disabled={off}
-              title={`${lumaLabel}: ${fieldText("fit the whole histogram and center the average luma")}`}
-              aria-label={lumaLabel} onClick={tools.luma}>
-        <PipetteIcon />
-      </button>
-      <button type="button" className="btn module-action-btn" data-control-id="adv:colorbalance:neutralize-colors" disabled={off}
-              title={`${colorLabel}: ${fieldText("optimize the RGB curves to remove color casts")}`}
-              aria-label={colorLabel} onClick={tools.color}>
-        <PipetteIcon />
-      </button>
+      <div className="module-card-section section-row">
+        <span>{fieldText("Auto optimizers")}</span>
+        <RowAction data-control-id="adv:colorbalance:optimize-luma" disabled={off} label={lumaLabel}
+                   title={`${lumaLabel}: ${fieldText("fit the whole histogram and center the average luma")}`} onClick={tools.luma}>
+          <Sun size={16} strokeWidth={1.8} />
+        </RowAction>
+        <RowAction data-control-id="adv:colorbalance:neutralize-colors" disabled={off} label={colorLabel}
+                   title={`${colorLabel}: ${fieldText("optimize the RGB curves to remove color casts")}`} onClick={tools.color}>
+          <Droplet size={16} strokeWidth={1.8} />
+        </RowAction>
+      </div>
     </>
   );
 }
