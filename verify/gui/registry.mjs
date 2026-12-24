@@ -15,6 +15,7 @@ import { presetTileMenu } from './specs/preset-tile-menu.mjs';
 import { aiModelsPage } from './specs/ai-models-page.mjs';
 import { aiModelsMoved } from './specs/ai-models-moved.mjs';
 import { marksInStack } from './specs/marks-in-stack.mjs';
+import { dngStacks, dngStacksRename, dngStacksView, dngStacksCull, dngStacksMove } from './specs/dng-stacks.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
@@ -194,6 +195,11 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'ai-models-page': aiModelsPage,
   'ai-models-moved': aiModelsMoved,
   'marks-in-stack': marksInStack,
+  'dng-stacks': dngStacks,
+  'dng-stacks-rename': dngStacksRename,
+  'dng-stacks-view': dngStacksView,
+  'dng-stacks-cull': dngStacksCull,
+  'dng-stacks-move': dngStacksMove,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,

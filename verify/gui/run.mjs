@@ -892,6 +892,15 @@ with sqlite3.connect(sys.argv[1]) as db:
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1', 'immage.stackPairs': '1' }, null, 2));
     report.stackMarkFixtures = { source: basename(raw), pair };
   }
+  // dng-stacks*: RAWs, a JPEG and DNGs the headless engine made from them, with stacking on
+  if (selectedCases.some(n => n.startsWith('dng-stacks'))) {
+    const { dngStackFixtures } = await import('./specs/dng-stacks.mjs');
+    report.dngStackFixtures = await dngStackFixtures(selectedCases.find(n => n.startsWith('dng-stacks')), fixtures, root, join(out, 'dng-prep'));
+    if (report.dngStackFixtures.blocked) throw new Blocked(`dng-stacks ${report.dngStackFixtures.blocked}`);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1', 'immage.stackPairs': '1' }, null, 2));
+  }
   // ai-models-moved: models where releases before 0.53.0 kept them, loose in `models`
   let stagedModels;
   if (selectedCases.includes('ai-models-moved')) {

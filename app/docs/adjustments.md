@@ -101,7 +101,7 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
 - **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
-- **AI Denoise**: Click **Denoise…** to generate a denoised DNG copy beside the RAW in the background while editing.
+- **AI Denoise**: Click **Denoise…** to generate a denoised DNG copy beside the RAW in the background while editing. The copy goes on top of the RAW’s [stack](library.md#rawjpeg-pairs).
 - **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (raws only).
 
 ## Lens Corrections

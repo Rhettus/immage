@@ -93,6 +93,9 @@ the filled area. This color clamp is confined to the masked fill.
 4. Immage opens the new file so you can continue editing. Its pixels contain
    the removal, and the original's complete edits, masks and metadata are
    copied so they remain editable. The original file is never modified.
+5. In the Library, the new file joins the original's [stack](library.md#rawjpeg-pairs)
+   when stacking is on. A new DNG goes on top. Expand the stack to reach the
+   original.
 
 RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG

@@ -36,6 +36,7 @@ registerHooks({
 });
 
 const stacking = await import('../app/src/stacking.ts');
+const optional = (i) => /\.(jpe?g|heic|hif|ori)$/i.test(i.filename);
 const { buildStackView, toggleStackKey, selectionAfterCollapse, stackKey } = stacking;
 
 test('collapsed stacks hide companions, populate collapsedPartners, emit ORF+JPG badge', () => {
@@ -164,12 +165,33 @@ test('movedCompanions finds a collapsed raw\'s partners and follows the file-typ
   const partners = new Map([[1, [jpg]]]);
   const { movedCompanions } = stacking;
   const all = [raw, jpg, lone];
-  const unfiltered = movedCompanions(all, partners, () => true);
+  const unfiltered = movedCompanions(all, partners, () => true, optional);
   assert.deepEqual(unfiltered.companions.map((c) => c.imgid), [2]);
   assert.equal(unfiltered.include, true);
-  const rawsOnly = movedCompanions(all, partners, (i) => /\.ORF$/.test(i.filename));
+  const rawsOnly = movedCompanions(all, partners, (i) => /\.ORF$/.test(i.filename), optional);
   assert.deepEqual(rawsOnly.companions.map((c) => c.imgid), [2]);
   assert.equal(rawsOnly.include, false);
   // an expanded stack has no collapsed partners: each file is the user's pick
-  assert.deepEqual(movedCompanions(all, new Map(), () => false).companions, []);
+  assert.deepEqual(movedCompanions(all, new Map(), () => false, optional).companions, []);
+});
+
+const file = (imgid, name) => ({ imgid, path: '/p/' + name, filename: name });
+
+test('a stack keeps its key when a new DNG becomes the cover', () => {
+  const raw = file(1, 'A.ORF'), jpg = file(2, 'A.jpg'), dng = file(3, 'A_raw-denoise-removed.dng');
+  const before = buildStackView([raw], new Map([[1, [jpg]]]), new Set()).badges.get(1);
+  const after = buildStackView([dng], new Map([[3, [raw, jpg]]]), new Set([before.key]));
+  assert.equal(after.badges.get(3).key, before.key);
+  assert.equal(after.badges.get(3).expanded, true);
+  assert.deepEqual(after.shown.map((i) => i.imgid), [3, 1, 2]);
+  assert.equal(stacking.stackGroupKey([dng, raw, jpg]), '/p/a');
+  assert.equal(buildStackView([dng], new Map([[3, [raw, jpg]]]), new Set()).badges.get(3).types, 'DNG+ORF+JPG');
+});
+
+test('movedCompanions: the raw and its DNGs always travel, only JPEG, HEIF and ORI are optional', () => {
+  const dng = file(3, 'A-removed.dng'), raw = file(1, 'A.ORF'), jpg = file(2, 'A.jpg'), ori = file(4, 'A.ORI');
+  const all = [dng, raw, jpg, ori];
+  const got = stacking.movedCompanions(all, new Map([[3, [raw, jpg, ori]]]), (i) => /\.dng$/.test(i.filename), optional);
+  assert.deepEqual(got.companions.map((c) => c.imgid), [2, 4]);
+  assert.equal(got.include, false);
 });

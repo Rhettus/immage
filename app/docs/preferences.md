@@ -76,7 +76,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 
 ### Stack photos or search the map
 
-- **Stack RAW+JPEG pairs as one photo**: Groups RAW with JPEG, HEIF, or OM System ORI. Click format badge in grid/filmstrip to expand/collapse.
+- **Stack RAW, JPEG and DNG versions as one photo**: Groups a RAW with its JPEG, HEIF or OM System ORI and its denoised and removal files, with the finished DNG on top. Click the format badge in the grid or filmstrip to expand or collapse. See [Stacks](library.md#rawjpeg-pairs).
 - **Place search**: Enables place names on the Location map (requires Geoapify key). Place pin and select **Apply** to save. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio).
 
 ### Set up Smart search

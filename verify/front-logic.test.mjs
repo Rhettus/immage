@@ -226,20 +226,95 @@ test('pairKey, isCompanion, isPrimaryRaw', () => {
   assert.ok(L.isPrimaryRaw('a.orf') && !L.isPrimaryRaw('a.ori') && !L.isPrimaryRaw('a.jpg'));
 });
 const e = (imgid, path, o = {}) => img({ imgid, path, filename: path.split('/').pop(), ...o });
-test('pairPartners stacks companions behind a single raw', () => {
+const partnersOf = (list, passes = () => true) => L.coverPartners(L.stackGroups(list), passes);
+const ids = (list) => list.map((x) => x.imgid);
+test('stacks: companions behind a single raw', () => {
   const raw = e(1, '/p/A.CR3'), jpg = e(2, '/p/a.jpg'), heif = e(3, '/p/A.heic'), lone = e(4, '/p/B.jpg');
-  const m = L.pairPartners([raw, jpg, heif, lone]);
+  const m = partnersOf([raw, jpg, heif, lone]);
   assert.deepEqual([...m.keys()], [1]);
-  assert.deepEqual(m.get(1).map((x) => x.imgid), [2, 3]);
+  assert.deepEqual(ids(m.get(1)), [2, 3]);
 });
-test('pairPartners: two raws, a virtual copy, .ORI, other folder and PNG pair nothing wrongly', () => {
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A.jpg')]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.jpg', { copy: true })]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/q/A.jpg')]).size, 0);
-  assert.equal(L.pairPartners([e(1, '/p/A.CR3'), e(2, '/p/A.png')]).size, 0);
-  const ori = L.pairPartners([e(1, '/p/A.ORF'), e(2, '/p/A.ORI')]);
-  assert.deepEqual(ori.get(1).map((x) => x.imgid), [2]);
-  assert.equal(L.pairPartners([e(1, '/p/A.ORI')]).size, 0);
+test('stacks: two raws, a virtual copy, .ORI, other folder and PNG pair nothing wrongly', () => {
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.jpg', { copy: true })]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/q/A.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.png')]).size, 0);
+  assert.deepEqual(ids(partnersOf([e(1, '/p/A.ORF'), e(2, '/p/A.ORI')]).get(1)), [2]);
+  assert.equal(partnersOf([e(1, '/p/A.ORI')]).size, 0);
+});
+test('stacks: every generated name and chain resolves to the original raw', () => {
+  const names = ['A_raw-denoise.dng', 'A_raw-denoise_1.DNG', 'A-removed.dng', 'A-removed_1.dng', 'A-removed.jpg',
+    'A-enhanced.dng', 'A-enhanced_1.dng', 'A_raw-denoise-removed.dng', 'A-removed_raw-denoise.dng', 'A-removed-removed.dng'];
+  for (const name of names) {
+    // alone beside the raw, so an intermediate file that was deleted makes no difference
+    const m = partnersOf([e(1, '/p/A.ORF'), e(2, '/p/' + name)]);
+    assert.deepEqual([...m.values()].flat().length, 1, name);
+    assert.deepEqual(L.originalPartners(L.stackGroups([e(1, '/p/A.ORF'), e(2, '/p/' + name)])).has(1), true, name);
+  }
+  const all = [e(1, '/p/A.ORF'), ...names.map((n, k) => e(k + 2, '/p/' + n))];
+  const groups = L.stackGroups(all);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].original.imgid, 1);
+  assert.equal(L.groupFiles(groups[0]).length, all.length);
+  // no original, two raws, a virtual copy or another folder: nothing is taken
+  assert.equal(partnersOf([e(1, '/p/A.jpg'), e(2, '/p/A-removed.jpg')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A.NEF'), e(3, '/p/A-removed.dng')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A-removed.dng', { copy: true })]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/q/A-removed.dng')]).size, 0);
+  assert.equal(partnersOf([e(1, '/p/A.CR3'), e(2, '/p/A-removed.tif'), e(3, '/p/A_removed.dng')]).size, 0);
+  // a JPEG or HEIF beside a generated DNG joins the stack
+  const beside = L.stackGroups([e(1, '/p/A.ORF'), e(2, '/p/A_raw-denoise.dng'), e(3, '/p/A_raw-denoise.heic')]);
+  assert.equal(beside.length, 1);
+  assert.deepEqual(ids(beside[0].others), [3]);
+});
+test('stacks: the cover is the most finished DNG that passes the filter, else the raw', () => {
+  const list = [e(1, '/p/A.ORF'), e(2, '/p/A.jpg'), e(3, '/p/A_raw-denoise.dng'), e(4, '/p/A_raw-denoise_1.dng'),
+    e(5, '/p/A_raw-denoise-removed.dng'), e(6, '/p/A-enhanced.dng'), e(7, '/p/A-removed.jpg')];
+  const cover = (passes) => [...partnersOf(list, passes).keys()][0];
+  const without = (...gone) => cover((i) => !gone.includes(i.imgid));
+  assert.equal(cover(), 6, 'enhanced first');
+  assert.equal(without(6), 5, 'then the longer chain');
+  assert.equal(without(6, 5), 4, 'then the higher number');
+  assert.equal(without(6, 5, 4), 3);
+  assert.equal(without(6, 5, 4, 3), 1, 'then the raw');
+  assert.equal(cover((i) => i.imgid === 2 || i.imgid === 7), undefined, 'a JPEG is never the cover');
+  assert.equal(partnersOf(list, () => false).size, 0);
+  assert.equal(partnersOf(list, (i) => i.imgid === 1).get(1).length, 6, 'files the filter drops stay behind');
+  // the camera's JPEG leads the JPEGs, as the lightbox's JPEG choice takes the first
+  assert.deepEqual(ids(L.stackGroups(list)[0].others), [2, 7]);
+  // a review keeps the raw at the head, whatever the filter
+  assert.deepEqual([...L.originalPartners(L.stackGroups(list)).keys()], [1]);
+  const hidden = L.behindCover(L.stackGroups(list), () => true, true);
+  assert.equal(hidden.has(list[0]), false);
+  assert.equal(hidden.size, 6);
+});
+test('stacks: files hidden behind a cover, read and unread together', () => {
+  const raw = e(1, '/p/A.ORF'), jpg = e(2, '/p/A.jpg');
+  const dng = { path: '/p/A_raw-denoise.dng', filename: 'A_raw-denoise.dng', copy: false };
+  const groups = L.stackGroups([raw, jpg, dng]);
+  assert.deepEqual([...L.behindCover(groups, () => true)], [raw, jpg], 'an unread DNG hides the read raw');
+  assert.deepEqual([...L.behindCover(groups, (i) => i !== dng)], [dng, jpg]);
+  assert.equal(L.behindCover(groups, () => false).size, 0);
+});
+test('renamedStem keeps a generated file\'s own ending', () => {
+  assert.equal(L.renamedStem('B', 'A.ORF', 'A_raw-denoise.dng'), 'B_raw-denoise');
+  assert.equal(L.renamedStem('B', 'a.ORF', 'A-Removed_1.dng'), 'B-Removed_1');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'a.JPG'), 'B');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'A.ORF'), 'B');
+  assert.equal(L.renamedStem('B', 'A.ORF', 'other.jpg'), 'B');
+});
+test('stacks stay linear on 140,000 photos', () => {
+  const list = [];
+  for (let n = 0; list.length < 140000; n++) {
+    for (const name of [`IMG_${n}.ORF`, `IMG_${n}.JPG`, `IMG_${n}_raw-denoise.dng`, `IMG_${n}-removed.dng`]) {
+      list.push(e(list.length + 1, '/p/' + name));
+    }
+  }
+  const start = performance.now();
+  const covers = partnersOf(list);
+  L.behindCover(L.stackGroups(list), () => true);
+  assert.equal(covers.size, 35000);
+  assert.ok(performance.now() - start < 3000);
 });
 test('Auto Cull stacks numbered denoise DNGs and JPEGs with the original RAW', async () => {
   const { scopeFor } = await import('../app/src/cullModel.ts');

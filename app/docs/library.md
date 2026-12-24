@@ -153,10 +153,17 @@ Located in right-hand **Library** panel in Grid view.
 Named searches accessible via sidebar or shortcuts. Right-click for rename, update, reorder, or delete.
 
 <a id="rawjpeg-pairs"></a>
-## Browse RAW+JPEG pairs
+## Browse RAW, JPEG and DNG versions as one photo
 
-- Turn on **Stack RAW+JPEG pairs as one photo** in **Preferences › General**.
-- Click format badge (`ARW+JPG ▸`) to expand or collapse. Collapsed operations affect the pair; expanded operations affect individual files. Toggle all pairs via bottom toolbar button.
+A stack keeps a RAW photo, its camera JPEG or HEIF, and the files Immage made from it (**AI Denoise** and generative removal) together.
+
+- Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
+- The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.
+- To get back to the RAW or the JPEG, click the format badge (`DNG+ARW ▸`) and expand the stack. Click the badge again to collapse the stack.
+- A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
+- Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
+- **Auto Cull** compares the camera's RAW photos.
+- Use the bottom toolbar button to stack or unstack all photos in the view.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies

@@ -35,8 +35,10 @@ const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
 const reviewShortcut = IS_MAC ? "Meta+Enter" : "Control+Enter";
 
-export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
-  images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
+export function GridCulling({ images: gridImages, allImages, covers, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
+  images: ImageEntry[]; allImages: ImageEntry[];
+  // the grid's collapsed stacks: cover -> the files behind it
+  covers: ReadonlyMap<number, ImageEntry[]>; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
   // bumped when a paste, reset, undo or redo saves the photo
@@ -125,7 +127,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const backing = d ? d.backing.flatMap((p) => {
       const member = entriesByKey.get(decisionKey(p.path, p.version));
       return member ? [member] : [];
-    }) : stacks.get(entry.imgid) ?? [];
+    }) : covers.get(entry.imgid) ?? stacks.get(entry.imgid) ?? [];
     return [entry, ...backing];
   };
   const hasPairs = useMemo(() => {

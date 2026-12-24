@@ -4,16 +4,21 @@
 export type StackItem = { imgid: number; path: string; filename: string };
 
 export type StackBadge = {
-  key: string;             // lowercase path without extension (same as pairKey)
+  key: string;             // stackGroupKey() of its files
   expanded: boolean;
   count: number;           // total files in this stack (head + companions >= 2)
   position: "collapsed" | "head" | "member" | "tail";
-  headId: number;          // primary RAW's imgid
+  headId: number;          // the cover's imgid: the finished DNG, else the raw
   memberIds: number[];     // [head.imgid, ...companions.map(c => c.imgid)]
   types: string;           // e.g. "ORF+JPG" when collapsed, "ORF" or "JPG" when expanded
 };
 
 export const stackKey = (path: string) => path.replace(/\.[^./\\]+$/, "").toLowerCase();
+
+// a stack's key: its shortest name, the original's, so an expanded stack stays
+// expanded when a new DNG becomes its cover
+export const stackGroupKey = (files: readonly { path: string }[]) =>
+  files.map((i) => stackKey(i.path)).reduce((a, b) => (b.length < a.length ? b : a));
 
 export const fileExtUpper = (filename: string) => (filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase();
 
@@ -47,8 +52,8 @@ export function buildStackView<T extends StackItem>(
     }
     const companions = allPartners.get(item.imgid);
     if (companions && companions.length > 0) {
-      const key = stackKey(item.path);
       const members = [item, ...companions];
+      const key = stackGroupKey(members);
       const memberIds = members.map((m) => m.imgid);
 
       if (expandedStacks.has(key)) {
@@ -88,7 +93,7 @@ export function buildStackView<T extends StackItem>(
           position: "collapsed",
           headId: item.imgid,
           memberIds,
-          types: members.map((m) => fileExtUpper(m.filename)).join("+"),
+          types: [...new Set(members.map((m) => fileExtUpper(m.filename)))].join("+"),
         });
       }
     } else {
@@ -143,15 +148,17 @@ export function selectionAfterCollapse(
   return { selection: next, anchor: nextAnchor };
 }
 
-// the stacked companions among photos about to be moved or copied: those
-// that came only as a collapsed raw's partners. they go too when any of them
-// passes the file-type filter, so filtering to raws leaves them behind
+// the stacked JPEG, HEIF and .ORI files among photos about to be moved or
+// copied: those that came only as a collapsed stack's partners. they go too
+// when any of them passes the file-type filter, so filtering to raws leaves
+// them behind. a stack's raw and DNGs always go together
 export function movedCompanions<T extends StackItem>(
   all: readonly T[],
   collapsedPartners: ReadonlyMap<number, readonly T[]>,
   passesKinds: (item: T) => boolean,
+  optional: (item: T) => boolean,  // isCompanion() of its name
 ): { companions: T[]; include: boolean } {
   const behind = new Set(all.flatMap((i) => collapsedPartners.get(i.imgid) ?? []).map((p) => p.imgid));
-  const companions = all.filter((i) => behind.has(i.imgid));
+  const companions = all.filter((i) => behind.has(i.imgid) && optional(i));
   return { companions, include: companions.some(passesKinds) };
 }

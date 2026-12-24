@@ -81,11 +81,11 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
-import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
+import { buildStackView, movedCompanions, selectionAfterCollapse, stackGroupKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
 import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf, MAX_SNAPSHOTS,
@@ -191,7 +191,7 @@ import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarg
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
-import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode, pairedRaws } from "./Filmstrip";
+import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
@@ -297,11 +297,17 @@ export default function App() {
   const [folderSource, setFolderSource] = useState<FolderSource | null>(null);
   const folderSourceRef = useRef(folderSource);
   folderSourceRef.current = folderSource;
-  // with pairs stacked, each raw's partners (set at render); every rating,
+  // with versions stacked, each cover's partners (set at render); every rating,
   // reject, label and delete of a photo takes its partners too
   const partnersRef = useRef(new Map<number, ImageEntry[]>());
   const withPartners = (list: ImageEntry[]) =>
     [...new Set(list.flatMap((i) => [i, ...(partnersRef.current.get(i.imgid) ?? [])]))];
+  // the camera original of a collapsed stack: what works from the raw takes it,
+  // so a DNG cover is never denoised twice
+  const originalOf = (photo: ImageEntry) => {
+    const members = partnersRef.current.get(photo.imgid);
+    return (members && stackGroups([photo, ...members])[0]?.original) || photo;
+  };
   const [folders, setFolders] = useState<string[]>(() => loadLibrary().folders);
   const foldersRef = useRef(folders);
   foldersRef.current = folders;
@@ -5067,12 +5073,11 @@ export default function App() {
       const match = findTargetEntry(list, target.path, target.version);
       if (!match) return;
       if (stackPairs) {
-        const listPartners = pairPartners(list);
-        const isStackedCompanion = [...listPartners.values()].some((companions) =>
-          companions.some((p) => p.imgid === match.imgid),
-        );
-        if (isStackedCompanion) {
-          const key = stackKey(match.path);
+        const files = stackGroups(list).map(groupFiles)
+          .find((group) => group.some((p) => p.imgid === match.imgid));
+        // behind the cover, the filters being clear
+        if (files && files[0].imgid !== match.imgid) {
+          const key = stackGroupKey(files);
           setExpandedStacks((prev) => (prev.has(key) ? prev : new Set([...prev, key])));
         }
       }
@@ -5633,7 +5638,8 @@ export default function App() {
     all = all.filter(photoOnly);
     if (!all.length || moveDialog || folderMoveDialog) return;
     const kinds = filterRef.current.kinds;
-    const { companions, include } = movedCompanions(all, partnersRef.current, (c) => kindsInclude(kinds, c.filename));
+    const { companions, include } = movedCompanions(all, partnersRef.current,
+      (c) => kindsInclude(kinds, c.filename), (c) => isCompanion(c.filename));
     // Immich's path map is read once here, so a plan made again from the
     // open confirmation has nothing to wait for and no old plan to confirm
     const map = all.some(isRemote) ? await pathMap() : null;
@@ -5900,9 +5906,12 @@ export default function App() {
     const stacks = new Map<string, ImageEntry[]>();
     const byId = new Map(imagesRef.current.map((photo) => [photo.imgid, photo]));
     for (const [id, companions] of partnersRef.current) {
-      const raw = byId.get(id);
-      if (!raw || isRemote(raw)) continue;
-      const group = [raw, ...companions.filter((i) => !isRemote(i))];
+      const cover = byId.get(id);
+      if (!cover) continue;
+      // the original leads: its name and details fill in the pattern
+      const original = originalOf(cover);
+      if (isRemote(original)) continue;
+      const group = [original, ...[cover, ...companions].filter((i) => i !== original && !isRemote(i))];
       for (const photo of group) stacks.set(photo.path, group);
     }
     const order = new Map(shownRef.current.map((photo, n) => [photo.imgid, n]));
@@ -6197,7 +6206,8 @@ export default function App() {
     });
   };
   const pureRawSources = (targets: ImageEntry[]) =>
-    [...new Map(targets.map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
+    // PureRAW denoises the camera original itself, not a DNG made from it
+    [...new Map(targets.map(originalOf).map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
   const editInTargets = (targets: ImageEntry[]) => {
     const behindRaw = new Set([...partnersRef.current.values()].flat().map(photo => photo.imgid));
     return targets.filter(photo => localPhoto(photo) && !behindRaw.has(photo.imgid));
@@ -10111,7 +10121,7 @@ export default function App() {
       },
       "hdr-merge": () => {
         const sel = selectionRef.current;
-        const list = hdrBrackets(imagesRef.current.filter((i) => sel.has(i.imgid)));
+        const list = hdrBrackets(imagesRef.current.filter((i) => sel.has(i.imgid)).map(originalOf));
         if (list.length > 1) setHdrMerging(list);
         else setStatus(t("app.status.hdrNeedsRaws"));
       },
@@ -10504,12 +10514,25 @@ export default function App() {
   const overridingGridStacks = grid && gridStackOverride !== null;
   const stackViewEnabled = overridingGridStacks ? gridStackOverride : stackPairs;
   const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
-  const allPartners = useMemo(() => stackViewEnabled ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackViewEnabled, images]);
+  const versionGroups = useMemo(() => stackViewEnabled ? stackGroups(images) : [], [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
     return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
   }, [images, immich, find, immichBase, filter]);
+  // an Auto Cull under review: the chip's photos only, a set's together with its best first
+  const cull = useCull();
+  const reviewing = grid && cull.plan !== null;
+  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  // the cover is the finished DNG, but a cull works on the original: its review
+  // drops a set's other files, which would take a whole stack under a DNG
+  const originalHeaded = reviewing || filling;
+  const allPartners = useMemo(() => {
+    if (originalHeaded) return originalPartners(versionGroups);
+    const shownFiles = new Set(passing);
+    return coverPartners(versionGroups, (i) => shownFiles.has(i));
+  }, [versionGroups, passing, originalHeaded]);
   // the photos the folder's last read found that this one has not reached:
   // shown as they were, through the filters, until they are read. once the
   // folder is listed, those no longer in it go
@@ -10520,15 +10543,12 @@ export default function App() {
     return {
       knownPaths,
       listedPaths: knownPaths && reading!.listed ? new Set(reading!.files) : null,
-      rawNames: stackViewEnabled && reading ? pairedRaws(reading.files) : null,
+      behindNames: stackViewEnabled && reading
+        ? new Set([...behindCover(stackGroups(reading.files.map((p) => ({ path: p, filename: p }))), () => true)].map((i) => i.path))
+        : null,
     };
   }, [reading, stackViewEnabled]);
   const { knownPaths, listedPaths } = readingSets;
-  // an Auto Cull under review: the chip's photos only, a set's together with its best first
-  const cull = useCull();
-  const reviewing = grid && cull.plan !== null;
-  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
-  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
   // By set: compact set previews and an inline drawer, whatever the Library layout is
   const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
   const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
@@ -10536,12 +10556,16 @@ export default function App() {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
-    const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
-    const unreadRaws = stackViewEnabled ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
-    const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
-    const view = buildStackView(passing, allPartners, viewExpandedStacks, stacked);
-    const passingRaws = stackViewEnabled ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
-    const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
+    // what a stack's cover hides, over the photos read and unread together, so
+    // tiles don't show up only to disappear when their DNG is read
+    let behind: Set<ImageEntry | Known> | null = null;
+    if (stackViewEnabled && readPaths) {
+      const later = reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)));
+      const onShow = new Set<ImageEntry | Known>([...passing, ...unread]);
+      if (later.length) behind = behindCover(stackGroups<ImageEntry | Known>([...images, ...later]), (i) => onShow.has(i), originalHeaded);
+    }
+    const view = buildStackView(passing, allPartners, viewExpandedStacks, (i) => !!behind?.has(i));
+    const provisional = behind ? unread.filter((k) => !behind.has(k)) : unread;
     if (filling) {
       const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
       const blocks = arrangeProvisional(base, (i) => exifSeconds(i.exif?.datetime));
@@ -10581,11 +10605,9 @@ export default function App() {
   const toggleGridStacking = () => {
     const nextEnabled = !stackViewEnabled;
     if (nextEnabled) {
-      const pairMap = pairPartners(images);
-      const visibleHeads = new Set(passing.filter((i) => isPrimaryRaw(i.filename)).map((i) => i.imgid));
+      const shownFiles = new Set(passing);
       const heads = new Map<number, number>();
-      for (const [head, companions] of pairMap) {
-        if (!visibleHeads.has(head)) continue;
+      for (const [head, companions] of coverPartners(stackGroups(images), (i) => shownFiles.has(i))) {
         for (const companion of companions) heads.set(companion.imgid, head);
       }
       const nextSelection = new Set<number>();
@@ -10948,12 +10970,12 @@ export default function App() {
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
-  const { rawNames } = readingSets;
+  const { behindNames } = readingSets;
   const pending = useMemo(() => !reading || needsRead(filter) ? []
     : reading.files.slice(reading.done).filter((p) => grid || fileKind(p) !== "VIDEO").filter((p) => kindsInclude(filter.kinds, p))
         .filter((p) => !knownPaths?.has(p))
-        // a raw's companions, stacked behind it
-        .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
+        // stacked behind another file
+        .filter((p) => !behindNames?.has(p)), [reading, filter, grid, knownPaths, behindNames]);
   shownRef.current = shown;
   editorCellsRef.current = cells;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
@@ -11238,9 +11260,10 @@ export default function App() {
   floatingRef.current = floating;
   const folderTotal = useMemo(() => {
     if (immich || reading) return null;
-    if (!allPartners.size) return images.length;
-    return buildStackView(images, allPartners, viewExpandedStacks).shown.length;
-  }, [immich, reading, allPartners, viewExpandedStacks, images]);
+    if (!versionGroups.length) return images.length;
+    // the whole folder's stacks, whatever the filters show
+    return buildStackView(images, originalPartners(versionGroups), viewExpandedStacks).shown.length;
+  }, [immich, reading, versionGroups, viewExpandedStacks, images]);
   const renderFind = () => <>
     <div className="panel-head">
       <h1>{t("app.library.title")}</h1>
@@ -11506,7 +11529,7 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
+    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} covers={partners} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -12999,8 +13022,10 @@ export default function App() {
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
-      const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
-      const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
+      const denoiseTargets = [...new Map(fileMenu.selected.map(originalOf)
+        .filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW").map((i) => [i.imgid, i])).values()];
+      const hitOriginal = hit && originalOf(hit);
+      const denoisePreview = denoiseTargets.find((i) => i.imgid === hitOriginal?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
       const transformable = grid ? transformTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
@@ -13050,7 +13075,8 @@ export default function App() {
                   onReset={resettable.length ? () => requestResetPhotos(resettable) : undefined}
                   copyable={sources.length} copies={copies.length === local.length ? copies.length : 0}
                   onCopy={() => void createCopies(sources)} onRemoveCopies={() => void removeCopies(copies)}
-                  mergeable={hdrBrackets(local).length} onMergeHdr={() => setHdrMerging(hdrBrackets(local))}
+                  mergeable={hdrBrackets(sources.map(originalOf)).length}
+                  onMergeHdr={() => setHdrMerging(hdrBrackets(sources.map(originalOf)))}
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
                   onDenoise={grid && denoisePreview ? () => setBatchDenoise({
                     preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,

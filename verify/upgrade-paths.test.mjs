@@ -163,6 +163,6 @@ test('a v0.40.0 folder snapshot entry (without imgid, serial, version, keywords)
   assert.deepEqual(f.months, [['2024-03', 2], ['2023-11', 1]]);
   assert.deepEqual(f.bodies, [['', 3]]);
   // RAW+JPEG pairing still stacks them
-  const pairs = L.pairPartners(known.map((i, n) => ({ ...i, imgid: n + 1 })));
+  const pairs = L.originalPartners(L.stackGroups(known.map((i, n) => ({ ...i, imgid: n + 1 }))));
   assert.deepEqual([...pairs.keys()], [1]);
 });

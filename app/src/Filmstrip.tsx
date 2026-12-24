@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { ActivityBar } from "./ActivityBar";
-import { type ImageEntry, type Known, LABEL_COLORS, ThumbLoader, fetchThumb, isPrimaryRaw, isVideo, knownKey, pairKey } from "./library";
+import { type ImageEntry, type Known, LABEL_COLORS, ThumbLoader, fetchThumb, isVideo, knownKey } from "./library";
 import { type StackBadge } from "./stacking";
 import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
@@ -26,9 +26,6 @@ import { t } from "./i18n";
 import { isOffline, type FolderSource } from "./folderSource";
 import { VideoBadge, VideoThumb } from "./VideoMedia";
 import { type FilmWindow, cellStart, filmGeometry, filmWindow, revealAt } from "./filmWindow";
-
-// the pair names (pairKey()) that have a raw among these files
-export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPrimaryRaw(p)).map(pairKey));
 
 // the folder's images along the bottom, as Lightroom's filmstrip: a cell
 // each with the file's name and type above its thumbnail, and its reject
