@@ -5,16 +5,22 @@
 // as the lightbox's Auto Cull block has, so a key it consumes never reaches App.tsx's handler; every other key
 // is left alone. The keyboard is "in the By-set area" when focus is inside it (the grid, the tray and
 // selection bars), or on the page itself after a press in the area: the grid's tiles are not focusable, so a
-// click on a photo leaves focus on the body. A press anywhere else (a panel, the toolbar) ends that, and a field,
+// click on a photo leaves focus on the body. A press on the review bar, or select all, keeps it there. A press anywhere
+// else (a panel, the toolbar) ends that, except for the keys a bar under the grid shows (keyFor), and a field,
 // menu, dialog or the lightbox keeps its keys.
 import { useEffect } from "react";
-import { cullKey, frameStep, OWN } from "./cullKeys";
+import { cullKey, frameStep, OWN, type CullKey } from "./cullKeys";
 import { reviewBridge, runKey, setMenuFrom } from "./cullEdits";
 import { canRedoEdit, canUndoEdit, viewFor } from "./cullModel";
-import { cullState } from "./cullStore";
+import { barShown, cullState } from "./cullStore";
 import { fieldKeeps, IS_MAC } from "./keys";
 
 const AREA = "[data-cull-area]";
+// the review bar gives the keyboard to the grid too: after a click on a chip, X must decide the cull and not set the
+// library's reject flag. Its focused buttons keep the keys that work a button or a chip row
+const BAR = ".cull-bar";
+const HOLDS = `${AREA}, ${BAR}`;
+const BAR_KEYS = /^(Arrow.*|Home|End|Enter|NumpadEnter|Space)$/;
 // whether the keyboard belongs to the By-set area. It follows the user: a press or focus inside the area gives it
 // to the area, a press or focus anywhere else takes it away. The focused element alone cannot say: a press on a
 // tile or a menu item may leave the focus where it was (a button of the card, the toolbar, a dialog's opener),
@@ -27,7 +33,7 @@ const isField = (el: Element | null) => !!el && (el as HTMLElement).isContentEdi
 
 export const inArea = (): boolean => {
   const a = document.activeElement as HTMLElement | null;
-  return !!a?.closest(AREA) || armed;
+  return !!a?.closest(HOLDS) || armed;
 };
 const typing = (e: KeyboardEvent): boolean => {
   const t = e.target as HTMLElement | null;
@@ -40,9 +46,19 @@ export function reviewTakes(e: KeyboardEvent): boolean {
   if (!active) return false;
   const s = cullState();
   if (!s.plan) return false;
-  const k = cullKey(e, contextOf(e));
+  const k = keyFor(e, contextOf(e));
   return !!k && OWN.has(k);
 }
+// what the bars under the grid (CullTray.tsx) write on their buttons. While one shows, its keys are the review's wherever the
+// last press was: X beside "Reject" must not set the library's flag
+const SELECTION_KEYS: ReadonlySet<CullKey> = new Set<CullKey>(["keep", "flip", "moveMenu", "newSet", "remove", "pickUp", "clearSelection"]);
+const TRAY_KEYS: ReadonlySet<CullKey> = new Set<CullKey>(["drop", "putBack"]);
+const keyFor = (e: KeyboardEvent, ctx: ReturnType<typeof contextOf>): CullKey | null => {
+  if (ctx.focus) return cullKey(e, ctx);
+  const bar = barShown(cullState()), shown = bar === "tray" ? TRAY_KEYS : bar ? SELECTION_KEYS : null;
+  const k = shown && cullKey(e, { ...ctx, focus: true });
+  return k && shown.has(k) ? k : null;
+};
 const contextOf = (e: KeyboardEvent) => {
   const s = cullState();
   return {
@@ -61,22 +77,25 @@ export function useCullKeys(enabled: boolean) {
     const press = (e: PointerEvent) => {
       // as for focus below: a click in a menu or dialog of the review leaves the keyboard where it was, so Undo works after it
       if ((e.target as Element | null)?.closest?.("[role='menu'], [role='dialog'], .modal-backdrop")) return;
-      armed = !!(e.target as Element | null)?.closest?.(AREA);
+      armed = !!(e.target as Element | null)?.closest?.(HOLDS);
       // a press in the area takes the focus from a control outside it (not from a field: that is being typed in)
       const a = document.activeElement as HTMLElement | null;
-      if (armed && a && a !== document.body && !a.closest(AREA) && !isField(a)) a.blur();
+      if (armed && a && a !== document.body && !a.closest(HOLDS) && !isField(a)) a.blur();
     };
     // focus moving into a menu or dialog the review opened does not take the keyboard from the grid: it is handed back when they close
     const focus = (e: FocusEvent) => {
       const t = e.target as Element | null;
       if (t?.closest?.("[role='menu'], [role='dialog'], .modal-backdrop")) return;
-      armed = !!t?.closest?.(AREA);
+      armed = !!t?.closest?.(HOLDS);
     };
     const on = (e: KeyboardEvent) => {
       const s = cullState();
       if (!s.plan) return;
       // a drag has the keyboard: its Escape cancels it (photoDrag.ts), and no key edits what is being dragged
       if (document.body.classList.contains("dragging-photos")) return;
+      if (BAR_KEYS.test(e.code) && !e.ctrlKey && !e.metaKey && (e.target as Element | null)?.closest?.(BAR)) return;
+      // selecting every photo gives the keyboard to the selection, wherever the last press was
+      if (e.code === "KeyA" && (IS_MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && !typing(e)) armed = true;
       const ctx = contextOf(e);
       // Left, Right, Home and End stay inside the open set
       const b = reviewBridge();
@@ -90,7 +109,7 @@ export function useCullKeys(enabled: boolean) {
           return;
         }
       }
-      const k = cullKey(e, ctx);
+      const k = keyFor(e, ctx);
       if (!k || !OWN.has(k)) return;
       // a focused button keeps its Space: it presses the button, it does not select a frame
       if (k === "toggleSelect" && (e.target as HTMLElement | null)?.closest?.("button, a, summary, [role='button']")) return;

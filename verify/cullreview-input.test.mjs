@@ -430,3 +430,111 @@ test('keys work when a press leaves the focus on a control outside the grid', { 
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+// the app's arrangement (set cards), a set of four open and the cursor on its first frame
+const openBigSet = async () => {
+  const page = await load('compact=1&open=3');
+  await page.locator('.filmstrip.arranged .thumb[data-drop-set="3"]').first().click(); await settle(page);
+  return page;
+};
+// the open set's frames, selected as the app's select all does: through the grid's selection, with no press in the grid
+const selectOpenSet = async (page) => {
+  const ids = await openTiles(page);
+  assert.ok(ids.length > 1, 'the open set has several frames');
+  await page.evaluate((i) => window.__h.select(i), ids);
+  await settle(page);
+  return ids;
+};
+const statuses = async (page, ids) => [...new Set(await Promise.all(ids.map(async (i) => (await decision(page, i)).status)))];
+// counts the key presses the review prevented, and those that got past it to the app's handler
+const watchKeys = (page) => page.evaluate(() => {
+  const x = window.__x = { prevented: 0, reached: 0 }, prevent = Event.prototype.preventDefault, ours = (e) => !['Control', 'Shift'].includes(e.key);
+  Event.prototype.preventDefault = function () { if (this.type === 'keydown' && ours(this)) x.prevented++; prevent.call(this); };
+  window.addEventListener('keydown', (e) => { if (ours(e)) x.reached++; });
+});
+const seenKeys = (page) => page.evaluate(() => ({ ...window.__x }));
+const pressOutside = (page) => page.locator('.library-right-panels').click();
+
+test('after a chip click and select all, X rejects the selection in the cull, then keeps it again', { skip }, async () => {
+  const page = await openBigSet();
+  await page.locator('.cull-bar [data-chip="all"]').click();
+  await page.keyboard.press('Control+a');
+  const ids = await selectOpenSet(page);
+  const n = (await state(page)).entries;
+  await watchKeys(page);
+  await page.keyboard.press('x'); await settle(page);
+  assert.deepEqual(await statuses(page, ids), ['reject']);
+  assert.deepEqual(await seenKeys(page), { prevented: 1, reached: 0 });
+  assert.equal((await state(page)).entries, n + 1);
+  await page.keyboard.press('x'); await settle(page);
+  assert.deepEqual(await statuses(page, ids), ['keep']);
+  assert.deepEqual(await seenKeys(page), { prevented: 2, reached: 0 });
+  assert.equal((await state(page)).entries, n + 2);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('a focused chip keeps the arrows', { skip }, async () => {
+  const page = await openBigSet();
+  await page.locator('.cull-bar [data-chip="all"]').click();
+  await page.keyboard.press('ArrowRight'); await settle(page);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.chip), 'keep');
+  assert.equal(await page.evaluate(() => window.__h.state().chip), 'keep');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('Escape on a focused chip clears a selection of several', { skip }, async () => {
+  const page = await openBigSet();
+  await page.locator('.cull-bar [data-chip="all"]').click();
+  await selectOpenSet(page);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.chip), 'all');
+  await watchKeys(page);
+  await page.keyboard.press('Escape'); await settle(page);
+  assert.ok((await state(page)).sel.length <= 1);
+  assert.deepEqual(await seenKeys(page), { prevented: 1, reached: 0 });
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('the selection bar keeps X and K the cull\'s after a press outside the grid; B and Ctrl+Z are the app\'s', { skip }, async () => {
+  const page = await openBigSet();
+  const ids = await selectOpenSet(page);
+  await pressOutside(page);
+  await watchKeys(page);
+  await page.keyboard.press('x'); await settle(page);
+  assert.deepEqual(await statuses(page, ids), ['reject']);
+  assert.deepEqual(await seenKeys(page), { prevented: 1, reached: 0 });
+  const n = (await state(page)).hist;
+  await page.keyboard.press('b'); await page.keyboard.press('Control+z'); await settle(page);
+  assert.deepEqual(await seenKeys(page), { prevented: 1, reached: 2 });
+  assert.equal((await state(page)).hist, n);
+  // a plain button outside the grid, as the toolbar has
+  await page.evaluate(() => { const b = document.createElement('button'); b.id = 'plain'; b.textContent = 'Plain'; document.querySelector('.library-right-panels').append(b); });
+  await page.locator('#plain').click();
+  await page.keyboard.press('k'); await settle(page);
+  assert.deepEqual(await statuses(page, ids), ['keep']);
+  assert.deepEqual([...(await state(page)).sel].sort(), [...ids].sort());
+  assert.deepEqual(await seenKeys(page), { prevented: 2, reached: 2 });
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('with one photo selected, X, B and Ctrl+Z after a press outside the grid are the app\'s', { skip }, async () => {
+  const page = await openBigSet();
+  await page.keyboard.press('x'); await settle(page);
+  const was = await state(page), shown = await decision(page, was.cursor);
+  await pressOutside(page);
+  await watchKeys(page);
+  for (const key of ['x', 'b', 'Control+z']) await page.keyboard.press(key);
+  await settle(page);
+  assert.deepEqual(await seenKeys(page), { prevented: 0, reached: 3 });
+  assert.deepEqual([(await state(page)).hist, await decision(page, was.cursor)], [was.hist, shown]);
+  // select all gives the keys back
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('x'); await settle(page);
+  assert.equal((await decision(page, was.cursor)).status, 'keep');
+  assert.equal((await state(page)).hist, was.hist + 1);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

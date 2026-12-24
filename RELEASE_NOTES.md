@@ -68,6 +68,9 @@ Bug fixes
 - **Generative removal:** Fixed brushed removals showing an ordinary heal instead
   of the AI fill. A message now tells you when an existing spot would hide a
   removal, and lets you delete it.
+- **Auto Cull:** Review shortcuts such as **X** and **K** now always change the
+  cull's decision for the selected photos. Before, after you used a filter in
+  the review bar, **X** could change the photo's reject flag instead.
 - **Auto Cull:** The bar for selected photos no longer covers photos, and
   messages no longer cover the bar or its buttons.
 - **Heal:** Fixed the spot names under **Select spots**, which showed curly

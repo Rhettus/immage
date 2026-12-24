@@ -69,10 +69,9 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | ↑ ↓ | Previous or next set |
 | ] [ | Skip to the next or previous set; with Shift, the next or previous section |
 | C | Compare the set |
-| A | Keep the selection, or the frame at the cursor |
-| D | Reject |
+| K | Keep the selection, or the frame at the cursor |
+| X | Reject, or keep again when all are already rejected |
 | B | Make best |
-| T | Flip keep and reject |
 | Space | Select or deselect the frame at the cursor |
 | ⇧← ⇧→ | Extend the selection |
 | Esc | Put picked-up frames back, else clear the selection |
