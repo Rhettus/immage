@@ -925,21 +925,18 @@ export const dockedRows = (rows: readonly Row[]): number[] =>
 // its own below the grid, and the messages lie above it and above the headings docked at the bottom
 export const underGrid = (rows: readonly Row[], bar: boolean) => ({
   "--cg-bar-space": bar ? "72px" : "0px", "--cg-docks": `${Math.max(0, dockedRows(rows).length - 1) * BAND_HEIGHT.header}px` });
-// how much of the grid's top and bottom those headers cover for a row: one at the top (the row's own section's, or an earlier
-// one), and every later section's at the bottom
+// how much of the grid's top and bottom those headers cover for a row: the row's own section's and every earlier one's, stacked
+// at the top, and every later section's at the bottom
 export function dockInsets(rows: readonly Row[], row: number): { top: number; bottom: number } {
   const docks = dockedRows(rows);
-  return { top: docks.some((n) => n < row) ? BAND_HEIGHT.header : 0, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
+  return { top: docks.filter((n) => n < row).length * BAND_HEIGHT.header, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
 }
 
 // the scroll after the user folded or opened the section whose header is row `n`, both in content pixels: a header docked at an
-// edge, away from its own place, is put at the top of the grid, so an opened section shows its photos and a folded one does not
-// leave the grid inside a later section. Folded headers right above it stay in view with it. null: the header is already in the upper half of the grid, or folded below it
+// edge, away from its own place, is put at the top of the grid under the headers before it, so an opened section shows its photos and a folded one does not
+// leave the grid inside a later section. null: the header is already in the upper half of the grid, or folded below it
 export function sectionScroll(g: Pick<GroupedGeometry, "rows" | "rowTops">, n: number, scrollTop: number, view: number): number | null {
-  const r = g.rows[n], docks = dockedRows(g.rows);
-  let lead = n;
-  while (lead > 0 && docks.includes(lead - 1)) lead--;
-  const top = g.rowTops[lead];
+  const r = g.rows[n], top = g.rowTops[n] - dockInsets(g.rows, n).top;
   if (top < scrollTop) return top;
   return r.kind === "header" && !r.collapsed && top > scrollTop + view / 2 ? top : null;
 }

@@ -4776,9 +4776,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 @media (forced-colors: active) { .cg-dot > span { border-color: ButtonText; } .cg-dot.on > span { background: Highlight; } }
 
 /* the review's sections: To review, Reviewed and No look-alikes. The layer lies over the rows with each header on its own row;
-   sticky keeps a header at the grid's edge while its row is out of view (`bottom` is set per header, CullGroups.tsx) */
+   sticky keeps a header at the grid's edge while its row is out of view (`top` and `bottom` are set per header, so they stack: CullGroups.tsx) */
 .cg-docks { position: absolute; inset-inline: var(--justified-padding); top: var(--justified-padding); z-index: 4; display: flex; flex-direction: column; pointer-events: none; }
-.cg-section { position: sticky; top: calc(-1 * var(--justified-padding)); flex: none; padding: 0; background: var(--panel); border-block-end: 1px solid var(--border); pointer-events: auto; }
+.cg-section { position: sticky; flex: none; padding: 0; background: var(--panel); border-block-end: 1px solid var(--border); pointer-events: auto; }
 .cg-section .cg-title { height: 100%; }
 .cg-section-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; }
 button.cg-section-main { cursor: pointer; }

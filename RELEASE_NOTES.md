@@ -12,6 +12,12 @@ Improvements
   After you drop the photo, the grid goes back to where you were. Reported by
   @cjoliprsf (#168).
 
+Bug fixes
+
+- **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**
+  headings now all stay in view when you scroll down **By set**. An open
+  section no longer covers the headings above it.
+
 ## 0.53.0
 
 Improvements

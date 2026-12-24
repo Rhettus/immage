@@ -59,14 +59,6 @@ async function glide(t, from, to) {
   for (let k = 1; k <= 4; k++) await t.driver.move(from.x + (to.x - from.x) * k / 4, from.y + (to.y - from.y) * k / 4);
 }
 
-// outside a drag, a scrolled-down section's heading covers the ones above it: the user scrolls up to reach them
-async function toTop(t) {
-  const { grid } = await look(t);
-  await t.driver.wheel(grid.x + grid.w / 2, grid.y + grid.h / 2, -6000);
-  await sees(t, 'the grid is at its top', s => s.top < 2);
-  await pause(400);
-}
-
 export async function autoCullSectionDrag(t) {
   const total = SET_PHOTOS.length + SET_PATTERNS.reduce((n, p) => n + p.names.length, 0) + 1 + DRAG_SINGLES.length;
   await until(() => t.driver.observe(n => document.querySelectorAll('.filmstrip .thumb[data-imgid]').length >= n, Math.min(total, 12)),
@@ -87,7 +79,7 @@ export async function autoCullSectionDrag(t) {
   const big = [...start].sort((a, b) => b.n - a.n)[0];
   await t.evidence('section-drag-1-start');
 
-  // 1. No look-alikes, scrolled down: its heading covers the two others
+  // 1. No look-alikes, scrolled down: the three headings stack at the top, each still to be clicked
   await click(t, heading('singles'));
   await sees(t, 'only No look-alikes is open', isOpen('singles'));
   await pause(800);
@@ -98,6 +90,9 @@ export async function autoCullSectionDrag(t) {
   s = await look(t);
   const place = s.top;
   assert(place > 100, `the grid scrolled down ${brief(s)}`);
+  for (let k = 1; k < s.heads.length; k++)
+    assert(s.heads[k].top >= s.heads[k - 1].bottom - 1, `the headings do not cover each other ${brief(s)}`);
+  await t.evidence('section-drag-1-scrolled');
   const grab = async () => {
     const x = (await look(t)).tiles.filter(p => p.top > 140 && p.bottom < s.grid.h - 20)[0];
     assert(x, 'a photo is in full view under the headings');
@@ -107,7 +102,7 @@ export async function autoCullSectionDrag(t) {
     return { photo: x, at: to, held };
   };
 
-  // 2. the headings stack while the photo is held, and To review opens under it
+  // 2. To review opens under the held photo
   let { photo, at, held } = await grab();
   for (let k = 1; k < held.heads.length; k++)
     assert(held.heads[k].top >= held.heads[k - 1].bottom - 1, `the headings do not cover each other ${brief(held)}`);
@@ -130,7 +125,6 @@ export async function autoCullSectionDrag(t) {
   assert(!s.tiles.some(x => x.id === photo.id), `${photo.name} left No look-alikes`);
   assert(Math.abs(Math.min(place, s.max) - s.top) < 260, `the grid is where the drag began: ${place} ${brief(s)}`);
   await t.evidence('section-drag-3-back');
-  await toTop(t);
   await click(t, heading('todo'));
   s = await sees(t, 'To review is open', isOpen('todo'));
   assert.deepEqual(counts(s), start.map(x => [x.id, x.n + (x.id === big.id ? 1 : 0)]), 'the set has one photo more');
@@ -159,7 +153,6 @@ export async function autoCullSectionDrag(t) {
   await t.evidence('section-drag-4-escape');
 
   // 5. a set card held over Reviewed opens it; a release with the pointer still drops nothing
-  await toTop(t);
   await click(t, heading('todo'));
   await sees(t, 'To review is open for the set', isOpen('todo'));
   const small = [...start].sort((a, b) => a.n - b.n)[0];

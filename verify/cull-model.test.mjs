@@ -861,7 +861,7 @@ test('By set in review: To review, Reviewed and No look-alikes, each photo in on
   assert.deepEqual(dockedRows(start), [0, 6, 7]);
   assert.deepEqual(dockInsets(start, 0), { top: 0, bottom: 88 });
   assert.deepEqual(dockInsets(start, 1), { top: 44, bottom: 88 });
-  assert.deepEqual(dockInsets(start, 9), { top: 44, bottom: 0 });
+  assert.deepEqual(dockInsets(start, 9), { top: 132, bottom: 0 });
   // an applied cull has no sections
   const applied = arrangeCompact(photos, dec, 'all', new Set(SECTIONS_FOLDED), undefined, { open: null, sets: new Map([set(1, false)]) });
   assert.equal(applied[0].key, 'sec:sets');

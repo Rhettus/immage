@@ -85,7 +85,17 @@ test('the three headers stay in view at every scroll position, and do not cover 
     inView(s);
     for (let k = 1; k < s.heads.length; k++) assert.ok(s.heads[k].top >= s.heads[k - 1].bottom - 1, JSON.stringify(s.heads));
   }
-  await shot(page, 'end'); await page.close();
+  // No look-alikes open and scrolled down: the headings before it stack above it, and one opens at a click
+  await page.locator('[data-band="sec:singles"]').click(); await settle(page);
+  await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
+  const s = await look(page);
+  inView(s);
+  for (let k = 1; k < s.heads.length; k++) assert.ok(s.heads[k].top >= s.heads[k - 1].bottom - 1, JSON.stringify(s.heads));
+  await shot(page, 'end');
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
+  assert.deepEqual(await sectionsOpen(page), ['sec:todo']);
+  assert.ok((await look(page)).top < 12);
+  await page.close();
 });
 
 test('a set marked reviewed moves to Reviewed, and Confirm opens the next one clear of the docked headers', { skip }, async () => {
