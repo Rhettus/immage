@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use crate::typed_export::{EnhanceApplyReply, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -615,23 +615,37 @@ async fn enhance_new_target(tagged: &crate::engine::Tagged, dir: &Path, stem: &s
     }
 }
 
+// what the engine is told of an EnhanceChange: (denoise, denoise_off, undo, mask)
+type EnhanceParts = (Option<Number>, bool, Option<String>, Option<LamaRemoveMask>);
+
+fn enhance_parts(change: EnhanceChange) -> Result<EnhanceParts, String> {
+    match change {
+        EnhanceChange::Add { denoise: None, mask: None } =>
+            Err("nothing to do: no denoise and no removal asked for".into()),
+        EnhanceChange::Add { denoise, mask } => Ok((denoise, false, None, mask)),
+        EnhanceChange::UndoRemoval { id } => Ok((None, false, Some(id), None)),
+        EnhanceChange::DenoiseOff => Ok((None, true, None, None)),
+    }
+}
+
 // AI Denoise and/or one generative removal into the photo's enhanced DNG
 // (<name>-enhanced.dng), which is created with the photo's edit the first time
-// and added to after that, keeping its own. replies { path, original, image,
-// updated, stale, snapshot_hash, current_hash }. `denoise` is the strength,
-// `mask` the removal's shown-image mask; at least one. the engine works on its
-// export thread, reports on merge-progress under `job`, and merge_cancel stops
-// it until the DNG is in place
+// and changed after that, keeping its own. a removal can be undone and the
+// denoise amount changed or turned off, which rebuilds it from the file it was
+// made from. replies { path, original, image, updated, stale, snapshot_hash,
+// current_hash }. errors starting enhance_last_step, enhance_base_missing,
+// enhance_base_changed or enhance_recipe_changed are for the page to act on
+// (engine/enhance.c). the engine works on its export thread, reports on
+// merge-progress under `job`, and merge_cancel stops it until the DNG is in
+// place
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
                                   caches: State<'_, crate::cache::Caches>, job: u64, imgid: i64, path: String,
-                                  denoise: Option<Number>, mask: Option<LamaRemoveMask>, request: u64)
+                                  change: EnhanceChange, request: u64)
                                   -> Result<EnhanceApplyReply, String> {
-    if denoise.is_none() && mask.is_none() {
-        return Err("nothing to do: no denoise and no removal asked for".into());
-    }
+    let (denoise, denoise_off, undo, mask) = enhance_parts(change)?;
     let source = Path::new(&path);
     let dir = source.parent().map(Path::to_path_buf)
         .ok_or_else(|| "the photo has no folder".to_string())?;
@@ -648,14 +662,19 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
     }).await.map_err(|e| e.to_string())??;
 
     // whether the photo has its DNG already, and whether this can be added
+    let denoising = denoise.is_some();
+    let removing = mask.is_some();
     let check = {
         let t = state.tagged.clone();
-        let denoising = denoise.is_some();
+        let undo = undo.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let tag = t.tag();
-            t.request(tag, json!({ "cmd": "enhance_check", "imgid": imgid, "denoise": denoising, "job": job }))
+            t.request(tag, json!({ "cmd": "enhance_check", "imgid": imgid, "job": job, "denoise": denoising,
+                                   "denoise_off": denoise_off, "undo": undo, "removal": removing }))
         }).await.map_err(|e| e.to_string())??
     };
+    // whether the job runs the denoise model: an undo does on a denoised DNG
+    let claim = check["claim"].as_bool().ok_or_else(|| "the engine's enhance_check reply was invalid".to_string())?;
     let (target, reservation, temp) = match check["target"].as_str() {
         Some(target) => {
             let target = PathBuf::from(target);
@@ -679,7 +698,7 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
     // the live edit's snapshot, and the denoise model's claim, both taken on
     // the engine's main loop
     if let Err(e) = state.request("enhance_apply", json!({
-        "cmd": "export_hold", "job": job, "imgids": [imgid], "denoise": denoise.is_some(),
+        "cmd": "export_hold", "job": job, "imgids": [imgid], "denoise": claim,
     })) {
         release().await;
         let _ = std::fs::remove_file(&reservation);
@@ -689,8 +708,6 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
     // place and is never cleaned away
     let published = Arc::new(AtomicBool::new(false));
     let t = state.tagged.clone();
-    let denoising = denoise.is_some();
-    let removing = mask.is_some();
     let result = {
         let app = app.clone();
         let published = published.clone();
@@ -698,7 +715,8 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
         tauri::async_runtime::spawn_blocking(move || {
             let tag = t.tag();
             t.request_with_progress(tag, json!({
-                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise, "mask": mask,
+                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise, "denoise_off": denoise_off,
+                "undo": undo, "mask": mask,
                 "out": temp, "target": target, "reservation": reservation, "request": request,
             }), move |p| {
                 let _ = app.emit("merge-progress", merge_event(job, p));
@@ -736,6 +754,29 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
     serde_json::from_value(reply).map_err(|e| {
         format!("wrote {result_path}, but the engine's completion reply was invalid: {e}")
     })
+}
+
+// the engine's enhance_recipe reply: None for a file that is not an enhanced DNG
+fn enhance_recipe_reply(reply: Value) -> Result<Option<EnhanceRecipe>, String> {
+    if reply["shared"].as_bool() != Some(true) {
+        return Ok(None);
+    }
+    serde_json::from_value(reply).map(Some).map_err(|e| format!("the engine's recipe reply was invalid: {e}"))
+}
+
+// what an enhanced DNG was made with, or null for any other file. read on one
+// of the engine's thumbnail threads, so it does not wait behind exports
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn enhance_recipe(state: State<'_, AppState>, path: String) -> Result<Option<EnhanceRecipe>, String> {
+    let t = state.tagged.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !crate::volumes::answering(Path::new(&path)) {
+            return Err(engine::not_answering(&path));
+        }
+        let tag = t.tag();
+        enhance_recipe_reply(t.request(tag, json!({ "cmd": "enhance_recipe", "path": path, "foreground": true }))?)
+    }).await.map_err(|e| e.to_string())?
 }
 
 // whether Panorama Merge can stitch: the engine built with OpenCV's
@@ -1263,6 +1304,20 @@ pub(crate) async fn presets_save(state: State<'_, AppState>, presets: PresetsFil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enhance_changes_and_recipes() {
+        let parts = |v: serde_json::Value| enhance_parts(serde_json::from_value(v).unwrap());
+        assert!(parts(json!({ "kind": "add", "denoise": null, "mask": null })).is_err());
+        assert_eq!(parts(json!({ "kind": "add", "denoise": 0.5 })).unwrap().0.and_then(|n| n.as_f64()), Some(0.5));
+        assert_eq!(parts(json!({ "kind": "undoRemoval", "id": "a" })).unwrap().2.as_deref(), Some("a"));
+        assert!(parts(json!({ "kind": "denoiseOff" })).unwrap().1);
+        assert!(enhance_recipe_reply(json!({ "ok": true, "shared": false })).unwrap().is_none());
+        let recipe = enhance_recipe_reply(json!({ "ok": true, "tag": 1, "shared": true, "denoise": null,
+            "removals": [{ "id": "a", "box": [1, 2, 3, 4], "mask": "m" }], "base_available": true })).unwrap().unwrap();
+        assert!(recipe.denoise.is_none() && recipe.base_available);
+        assert_eq!(recipe.removals[0].bounds, [1, 2, 3, 4]);
+    }
 
     #[test]
     fn export_extensions_follow_the_format() {

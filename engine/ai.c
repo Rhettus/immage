@@ -1420,6 +1420,11 @@ gboolean ai_denoise_claim(const gint64 job)
   return g_atomic_pointer_compare_and_exchange(&_dn_busy, NULL, _DN_JOB(job));
 }
 
+gboolean ai_denoise_held(const gint64 job)
+{
+  return g_atomic_pointer_get(&_dn_busy) == _DN_JOB(job);
+}
+
 void ai_denoise_release(const gint64 job)
 {
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_JOB(job), NULL);

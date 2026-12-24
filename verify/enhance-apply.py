@@ -8,7 +8,9 @@ on the real engine, with copies of benchmarking/corpus Bayer raws.
 
 Groups, each on its own engine and folder, so they can run in parallel where
 memory allows (denoise and LaMa both run real inference): denoise, both,
-remove, keeps, stop, safety, kill, derived. No group given runs them one by one.
+remove, keeps, stop, safety, kill, derived, and for undo and changed amount
+undo, ends, overlap, pair, amount, redo, toggle, combined, base, restop,
+growth. No group given runs them one by one.
 
 Needs build/ai-models (rawdenoise-nind, lama), the exiv2 command and libraw's
 unprocessed_raw. Work files go under build/enhance-apply/. No GUI.
@@ -140,13 +142,25 @@ class Run:
         base = target.parent / f'.immage-remove-{name}'
         return Path(f'{base}.reserve'), Path(f'{base}-{job}.part')
 
-    def enhance(self, imgid, target, denoise=None, rects=None, on_stage=None, stages=None, request=None):
-        """One job as export_cmds.rs runs it: hold, apply, release."""
+    def check_job(self, imgid, denoise=None, rects=None, off=False, undo=None):
+        request = {'cmd': 'enhance_check', 'imgid': imgid, 'denoise': denoise is not None,
+                   'denoise_off': off, 'removal': bool(rects)}
+        if undo:
+            request['undo'] = undo
+        return self.tagged(request)
+
+    def enhance(self, imgid, target, denoise=None, rects=None, on_stage=None, stages=None, request=None,
+                off=False, undo=None, claim=None):
+        """One job as export_cmds.rs runs it: check, hold, apply, release. A
+        refused check still goes on, to reach the job's own refusal."""
+        if claim is None:
+            asked = self.check_job(imgid, denoise, rects, off, undo)
+            claim = asked['claim'] if asked['ok'] else denoise is not None
         self.job += 1
         job = self.job
         reservation, temp = self.hidden(target, job)
         reservation.touch(exist_ok=False)
-        held = self.ask({'cmd': 'export_hold', 'job': job, 'imgids': [imgid], 'denoise': denoise is not None})
+        held = self.ask({'cmd': 'export_hold', 'job': job, 'imgids': [imgid], 'denoise': claim})
         if not held['ok']:
             reservation.unlink()
             return held
@@ -154,6 +168,10 @@ class Run:
                  'out': str(temp), 'target': str(target), 'reservation': str(reservation)}
         if rects:
             apply['rects'] = rects
+        if off:
+            apply['denoise_off'] = True
+        if undo:
+            apply['undo'] = undo
         apply.update(request or {})
         reply = self.tagged(apply, on_stage=on_stage, stages=stages)
         if reply is not None:
@@ -311,13 +329,6 @@ def group_denoise(run):
         outside_identical(base, run.cfa(target), recipe['removals'], 'removal after denoise')
         check(recipe['denoise']['strength'] == 0.0 and len(recipe['removals']) == 1, 'recipe keeps the denoise')
         check(tags(target).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'still marked denoised')
-    held = digest(target)
-    reply = run.enhance(imgid, target, denoise=0.5)
-    check(not reply['ok'] and 'not supported yet' in reply['error'], 'denoise on a shared DNG is refused', reply)
-    check(digest(target) == held, 'the refused job left the DNG alone')
-    asked = run.tagged({'cmd': 'enhance_check', 'imgid': imgid, 'denoise': True})
-    check(not asked['ok'] and 'not supported yet' in asked['error'], 'enhance_check refuses it too', asked)
-    run.preview_works(imgid, 'after a refused job')
     check((digest(raw), digest(f'{raw}.xmp')) == before, 'raw and its sidecar untouched')
     run.clean('after denoise')
 
@@ -773,9 +784,343 @@ def group_derived(run):
         outside_identical(run.cfa(old_path), run.cfa(target_of(old_path)), recipe['removals'], 'from an older DNG')
 
 
+# ---------------------------------------------------- undo and changed amount
+
+# a removal, two that overlap it in a chain, and one on its own
+CHAIN = ([[0.45, 0.45, 0.04, 0.04]], [[0.475, 0.46, 0.04, 0.04]], [[0.505, 0.47, 0.04, 0.04]],
+         [[0.2, 0.3, 0.03, 0.03]])
+
+
+def build(run, name, rects, denoise=None, source=CR2):
+    """A copy of a raw and its shared DNG: (raw, imgid, target, dng imgid)."""
+    raw = run.copy(source, name)
+    imgid = run.edit(raw)
+    target = target_of(raw)
+    dng = None
+    for n, r in enumerate(rects or [None]):
+        reply = run.enhance(imgid, target, rects=r, denoise=denoise if n == 0 else None)
+        if not check(reply['ok'], f'build {name}: step {n + 1}', reply.get('error')):
+            raise AssertionError('cannot build the DNG to test with')
+        dng = reply['imgid']
+    return raw, imgid, target, dng
+
+
+def ids(target):
+    return [r['id'] for r in recipe_of(target)['removals']]
+
+
+def same_pixels(run, one, two, label):
+    check(run.cfa(one) == run.cfa(two), label)
+
+
+def refused(run, imgid, target, code, label, **kw):
+    """A job that ends in `code` and leaves the DNG alone, as the check does."""
+    held = digest(target)
+    asked = run.check_job(imgid, kw.get('denoise'), kw.get('rects'), kw.get('off', False), kw.get('undo'))
+    if code not in ('enhance_base_missing', 'enhance_base_changed'):
+        check(not asked['ok'] and asked['error'].startswith(code), f'{label}: the check says {code}', asked)
+    reply = run.enhance(imgid, target, **kw)
+    check(not reply['ok'] and reply['error'].startswith(code), f'{label}: {code}', reply)
+    check(target.exists() and digest(target) == held, f'{label}: the DNG is untouched')
+    run.clean(f'after {label}')
+    return reply
+
+
+def group_undo(run):
+    raw, imgid, target, dng = build(run, 'UNDO.CR2', RECTS)
+    before = digest(raw), digest(f'{raw}.xmp')
+    original = run.cfa(raw)
+    first, middle, last = ids(target)
+
+    run.open(target)
+    run.ok({'cmd': 'set', 'op': 'exposure', 'params': {'exposure': 1.1}, 'enabled': True})
+    run.ok({'cmd': 'save'})
+    run.ok({'cmd': 'close'})
+    run.ok({'cmd': 'meta_set', 'imgid': dng, 'rating': 4})
+    sidecar = digest(f'{target}.xmp')
+
+    asked = run.check_job(imgid, undo=middle)
+    check(asked['ok'] and asked['claim'] is False and asked['update'], 'undo without denoise claims nothing', asked)
+    full = run.cfa(target)
+    reply = run.enhance(dng, target, undo=middle)
+    if not check(reply['ok'] and reply['updated'] and reply['imgid'] == dng, 'undo the middle removal', reply):
+        return
+    check(reply['reinferred'] == [] and ids(target) == [first, last], 'nothing is inferred again', reply['reinferred'])
+    now = run.cfa(target)
+    outside_identical(original, now, recipe_of(target)['removals'], 'undone area is the base')
+    # the two kept fills are the very samples they were
+    kept = recipe_of(target)['removals']
+    check(masked(full, kept) == masked(now, kept), "the other removals' samples are identical")
+    check(digest(f'{target}.xmp') == sidecar, "the DNG's sidecar is untouched")
+
+    check((digest(raw), digest(f'{raw}.xmp')) == before, 'raw and its sidecar untouched')
+    opened = run.open(target)
+    check(opened['imgid'] == dng, 'same imgid')
+    exposure = run.ok({'cmd': 'get', 'modules': {'exposure': ['exposure']}})['modules']['exposure']
+    check(abs(exposure['params']['exposure'] - 1.1) < 1e-4, "the DNG's own edit survives", exposure)
+    run.ok({'cmd': 'close'})
+    check('"rating": 4' in json.dumps(run.ok({'cmd': 'meta', 'imgid': dng})), 'the rating survives')
+
+
+def group_ends(run):
+    raw, imgid, target, dng = build(run, 'ENDS.CR2', (RECTS[0], RECTS[1]))
+    other = run.edit(run.copy(CR2, 'OTHER.CR2'))
+    original = run.cfa(raw)
+    first, last = ids(target)
+    reply = run.enhance(imgid, target, undo=first)
+    check(reply['ok'] and ids(target) == [last], 'undo the first, asked from the raw', reply)
+    outside_identical(original, run.cfa(target), recipe_of(target)['removals'], 'one removal left')
+    refused(run, dng, target, 'enhance_no_removal', 'an unknown removal', undo=first)
+    refused(run, dng, target, 'enhance_last_step', 'undoing the only step left', undo=last)
+    refused(run, dng, target, 'enhance_no_denoise', 'turning off a denoise that is not on', off=True)
+    run.preview_works(other, 'after the refusals')
+
+    reply = run.enhance(dng, target, rects=RECTS[1])
+    check(reply['ok'], 'add again after undoing', reply.get('error'))
+    reply = run.enhance(dng, target, undo=ids(target)[-1])
+    check(reply['ok'] and ids(target) == [last], 'and undo the last one added', reply)
+
+def masked(cfa, removals):
+    """The samples under `removals`' masks."""
+    width, _, body = cfa
+    out = []
+    for removal in removals:
+        x, y, w, h = removal['box']
+        mask = png_gray(base64.b64decode(removal['mask']))[2]
+        for row in range(h):
+            for col in range(w):
+                if mask[row * w + col]:
+                    at = ((y + row) * width + x + col) * 2
+                    out.append(body[at:at + 2])
+    return b''.join(out)
+
+
+def group_overlap(run):
+    raw, imgid, target, dng = build(run, 'CHAIN.CR2', CHAIN)
+    one, two, three, four = ids(target)
+    reply = run.enhance(dng, target, undo=two)
+    if not check(reply['ok'], 'undo the middle of an overlapping chain', reply.get('error')):
+        return
+    check(reply['reinferred'] == [one, three] and ids(target) == [one, three, four],
+          'the joined removals are inferred again, the lone one is not', reply['reinferred'])
+    outside_identical(run.cfa(raw), run.cfa(target), recipe_of(target)['removals'], 'chain')
+    # as if the undone one had never been made
+    fresh = build(run, 'FRESH.CR2', (CHAIN[0], CHAIN[2], CHAIN[3]))[2]
+    same_pixels(run, target, fresh, 'the same pixels as never having made it')
+
+
+
+def group_pair(run):
+    # the later of two that overlap: the earlier one's own samples come back
+    _, imgid, target, dng = build(run, 'PAIR.CR2', (CHAIN[0], CHAIN[1]))
+    one, two = ids(target)
+    reply = run.enhance(dng, target, undo=two)
+    check(reply['ok'] and reply['reinferred'] == [one], 'undo the later of an overlapping pair', reply)
+    only = build(run, 'ONLY.CR2', (CHAIN[0],))[2]
+    same_pixels(run, target, only, 'the earlier one as it was on its own')
+
+
+def group_amount(run):
+    raw, imgid, target, dng = build(run, 'AMOUNT.CR2', (RECTS[0],), denoise=0.3)
+    other = run.edit(run.copy(CR2, 'OTHER.CR2'))
+    asked = run.check_job(dng, denoise=1.0)
+    check(asked['ok'] and asked['claim'] is True and asked['update'], 'a changed amount claims the model', asked)
+    reply = run.enhance(dng, target, denoise=1.0)
+    if not check(reply['ok'], 'change the amount', reply.get('error')):
+        return
+    recipe = recipe_of(target)
+    check(recipe['denoise']['strength'] == 1.0 and len(recipe['removals']) == 1
+          and reply['reinferred'] == ids(target), 'the recipe has the new amount and the removal', recipe)
+    run.preview_works(other, 'after a changed amount')
+    denoised = build(run, 'BASE.CR2', None, denoise=1.0)[2]
+    outside_identical(run.cfa(denoised), run.cfa(target), recipe['removals'], 'against the denoised base')
+    fresh = build(run, 'FRESH.CR2', (RECTS[0],), denoise=1.0)[2]
+    same_pixels(run, target, fresh, 'the same pixels as made at that amount')
+
+
+
+def group_redo(run):
+    raw, imgid, target, dng = build(run, 'REDO.CR2', (RECTS[0],), denoise=1.0)
+    fresh = run.photos / 'fresh.dng'
+    shutil.copyfile(target, fresh)
+    # undo on a denoised DNG runs the model, so it claims it
+    reply = run.enhance(imgid, target, rects=RECTS[1])
+    check(reply['ok'], 'a second removal', reply.get('error'))
+    asked = run.check_job(dng, undo=ids(target)[1])
+    check(asked['ok'] and asked['claim'] is True, 'an undo on a denoised DNG claims the model', asked)
+    reply = run.enhance(dng, target, undo=ids(target)[1])
+    check(reply['ok'], 'undo on a denoised DNG', reply.get('error'))
+    same_pixels(run, target, fresh, 'back to the same pixels')
+    check(tags(target).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'still marked denoised')
+
+
+def group_toggle(run):
+    raw, imgid, target, dng = build(run, 'TOGGLE.CR2', (RECTS[0], RECTS[1]))
+    removals = ids(target)
+    plain = run.cfa(target)
+    check('Xmp.darktable.neural_restore' not in tags(target), 'not marked denoised')
+    reply = run.enhance(dng, target, denoise=0.5)
+    if not check(reply['ok'], 'denoise added after removals', reply.get('error')):
+        return
+    check(reply['reinferred'] == removals == ids(target), 'every removal is inferred again', reply['reinferred'])
+    check(tags(target).get('Xmp.darktable.neural_restore') == 'raw-denoise', 'marked denoised')
+    check(tags(target).get('Xmp.immage.generativeRemove') == 'generative-remove', 'still marked removed')
+    denoised = build(run, 'BASE.CR2', None, denoise=0.5)[2]
+    outside_identical(run.cfa(denoised), run.cfa(target), recipe_of(target)['removals'], 'denoise after removals')
+
+    asked = run.check_job(dng, off=True)
+    check(asked['ok'] and asked['claim'] is False, 'turning denoise off claims nothing', asked)
+    reply = run.enhance(dng, target, off=True)
+    check(reply['ok'] and recipe_of(target)['denoise'] is None, 'denoise off, removals kept', reply)
+    check('Xmp.darktable.neural_restore' not in tags(target), 'no longer marked denoised')
+    check(run.cfa(target) == plain, 'the same pixels as before denoise')
+
+
+
+def group_combined(run):
+    raw, imgid, target, dng = build(run, 'BOTH.CR2', (RECTS[0], RECTS[1]))
+    denoised = build(run, 'BASE.CR2', None, denoise=0.5)[2]
+    # a new amount and a new removal in one job
+    reply = run.enhance(dng, target, denoise=0.5, rects=RECTS[2])
+    check(reply['ok'] and len(ids(target)) == 3 and reply['removal'] == ids(target)[-1]
+          and recipe_of(target)['denoise']['strength'] == 0.5, 'amount and removal together', reply)
+    outside_identical(run.cfa(denoised), run.cfa(target), recipe_of(target)['removals'], 'combined')
+
+    # undoing every removal leaves the denoised base, then denoise is the last step
+    for one in ids(target):
+        reply = run.enhance(dng, target, undo=one)
+        check(reply['ok'], 'undo on the way down', reply.get('error'))
+    same_pixels(run, target, denoised, 'only denoise left: the denoised base')
+    check('Xmp.immage.generativeRemove' not in tags(target), 'no longer marked removed')
+    refused(run, dng, target, 'enhance_last_step', 'turning off the only step left', off=True)
+
+
+def group_base(run):
+    raw, imgid, target, dng = build(run, 'NAME.CR2', (CHAIN[0], CHAIN[1]))
+    first, second = ids(target)
+
+    def read(path):
+        return run.tagged({'cmd': 'enhance_recipe', 'path': str(path), 'foreground': True})
+
+    got = read(target)
+    check(got['ok'] and got['shared'] and got['denoise'] is None and got['base_available'] is True
+          and got['removals'] == [{k: r[k] for k in ('id', 'box', 'mask')} for r in recipe_of(target)['removals']],
+          'enhance_recipe gives the recipe', got)
+    check(read(raw).get('shared') is False, 'a raw has none')
+
+    original = raw.read_bytes()
+    raw.rename(run.photos / 'elsewhere.bin')
+    check(read(target)['base_available'] is False, 'base gone: said so')
+    reply = refused(run, dng, target, 'enhance_base_missing', 'the base is gone', undo=first)
+    check(raw.name in reply['error'], 'and named', reply)
+    reply = run.enhance(dng, target, rects=RECTS[2])
+    check(reply['ok'], 'adding a removal needs no base', reply.get('error'))
+    third = ids(target)[-1]
+    raw.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    check(read(target)['base_available'] is True, 'same size: the job is what checks the bytes')
+    reply = refused(run, dng, target, 'enhance_base_changed', 'the base has other bytes', undo=first)
+    check(raw.name in reply['error'], 'and named', reply)
+    refused(run, dng, target, 'enhance_base_changed', 'denoise with a changed base', denoise=0.5)
+    raw.write_bytes(original + b'x')
+    refused(run, dng, target, 'enhance_base_changed', 'the base has grown', undo=first)
+    raw.write_bytes(original)
+
+    # renamed together, as Immage's Rename does: found by the DNG's own name
+    renamed = run.photos / 'HOLIDAY.CR2'
+    raw.rename(renamed)
+    Path(f'{raw}.xmp').rename(f'{renamed}.xmp')
+    moved = target_of(renamed)
+    target.rename(moved)
+    Path(f'{target}.xmp').rename(f'{moved}.xmp')
+    (run.photos / 'elsewhere.bin').unlink()
+    opened = run.open(moved)
+    check(read(moved)['base_available'] is True, 'found after a rename')
+
+    # a crop, rotation and lens correction on the DNG's edit must not move anything
+    run.ok({'cmd': 'set', 'op': 'flip', 'params': {'orientation': 6}, 'enabled': True})
+    run.ok({'cmd': 'set', 'op': 'crop', 'params': {'cx': 0.1, 'cy': 0.2, 'cw': 0.7, 'ch': 0.8}, 'enabled': True})
+    run.ok({'cmd': 'set', 'op': 'ashift', 'params': {'rotation': 7.0}, 'enabled': True})
+    run.ok({'cmd': 'save'})
+    run.ok({'cmd': 'close'})
+    held = recipe_of(moved)['removals']
+    copied = masked(run.cfa(moved), held[2:])
+    reply = run.enhance(opened['imgid'], moved, undo=first)
+    if not check(reply['ok'] and ids(moved) == [second, third] and reply['reinferred'] == [second],
+                 'undo after a rename together', reply):
+        return
+    now = run.cfa(moved)
+    outside_identical(run.cfa(renamed), now, recipe_of(moved)['removals'], 'on the renamed base')
+    check(masked(now, held[2:]) == copied, 'the copied fill is the same')
+    alone = build(run, 'FRESH.CR2', (CHAIN[1],))[2]
+    check(masked(now, held[1:2]) == masked(run.cfa(alone), held[1:2]),
+          "inferred again as on its own: the DNG's crop and rotation do not move the mask")
+
+
+def group_restop(run):
+    raw, imgid, target, dng = build(run, 'RESTOP.CR2', (RECTS[0],))
+    other = run.edit(run.copy(CR2, 'OTHER.CR2'))
+
+    # the recipe changes after the check decided no claim was needed
+    reply = run.enhance(dng, target, rects=RECTS[1])
+    check(reply['ok'], 'a second removal', reply.get('error'))
+    asked = run.check_job(dng, undo=ids(target)[0])
+    check(asked['ok'] and asked['claim'] is False, 'no claim is needed yet', asked)
+    reply = run.enhance(dng, target, denoise=0.5)
+    check(reply['ok'], 'denoise is added meanwhile', reply.get('error'))
+    held = digest(target)
+    reply = run.enhance(dng, target, undo=ids(target)[0], claim=asked['claim'])
+    check(not reply['ok'] and reply['error'].startswith('enhance_recipe_changed') and digest(target) == held,
+          'the model is not run unclaimed', reply)
+    run.clean('after a changed recipe')
+    run.preview_works(other, 'after a changed recipe')
+
+    for stage in ('denoise', 'inference', 'write'):
+        stages = []
+        held = digest(target)
+
+        def on_stage(now, stage=stage):
+            if now == stage:
+                run.cancel()
+        reply = run.enhance(dng, target, undo=ids(target)[0], on_stage=on_stage, stages=stages)
+        check(not reply['ok'] and reply['error'] == 'stopped', f'Stop at {stage} of an undo', f'{reply} {stages}')
+        check(digest(target) == held, f'Stop at {stage}: the DNG is untouched')
+        run.clean(f'after Stop at {stage}')
+        run.preview_works(other, f'after Stop at {stage}')
+
+    # a failure inside a claimed rebuild
+    raw.rename(run.photos / 'away.bin')
+    reply = run.enhance(dng, target, denoise=0.7)
+    check(not reply['ok'] and reply['error'].startswith('enhance_base_missing'), 'a claimed job fails', reply)
+    run.preview_works(other, 'after a failed rebuild')
+    (run.photos / 'away.bin').rename(raw)
+    reply = run.enhance(dng, target, undo=ids(target)[0])
+    check(reply['ok'], 'and the undo then succeeds', reply.get('error'))
+    run.preview_works(other, 'after a successful undo')
+
+
+def group_growth(run):
+    raw, imgid, target, dng = build(run, 'GROW.CR2', (RECTS[0],))
+    sizes = [target.stat().st_size]
+    for n in range(10):
+        if n % 2:
+            reply = run.enhance(dng, target, undo=ids(target)[-1])
+        else:
+            reply = run.enhance(dng, target, rects=RECTS[1 + n // 2 % 2])
+        if not check(reply['ok'], f'update {n + 1}', reply.get('error')):
+            return
+        sizes.append(target.stat().st_size)
+    print(f'       sizes over ten updates: {sizes}', flush=True)
+    # the same recipe every other step: any pile of old tiles would show
+    check(max(sizes) < sizes[0] * 1.05, 'the file does not grow', sizes)
+    check(abs(sizes[10] - sizes[2]) < 4096, 'nor creep between equal states', sizes)
+
+
 GROUPS = {'denoise': group_denoise, 'both': group_both, 'remove': group_remove, 'keeps': group_keeps,
           'stop': group_stop,
-          'safety': group_safety, 'kill': group_kill, 'derived': group_derived}
+          'safety': group_safety, 'kill': group_kill, 'derived': group_derived,
+          'undo': group_undo, 'ends': group_ends, 'overlap': group_overlap, 'pair': group_pair,
+          'amount': group_amount, 'redo': group_redo, 'toggle': group_toggle, 'combined': group_combined,
+          'base': group_base, 'restop': group_restop, 'growth': group_growth}
 
 
 def main():

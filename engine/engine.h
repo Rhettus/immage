@@ -775,6 +775,13 @@ int ort_lama_run(ort_lama_context_t *context, const float *image,
                  const float *mask, float *output);
 void ort_lama_unload(ort_lama_context_t *context);
 
+// inference and composite under `native_mask` (the baseline's own size, the
+// feathered alpha on the native grid), as lama_remove_fill() does once it has
+// reprojected a shown-image mask
+gboolean lama_remove_fill_native(lama_baseline_t *b, const dt_imgid_t snap, const uint8_t *native_mask,
+                                 const int max_edge, const gboolean identity_check,
+                                 lama_baseline_progress_fn progress_fn, void *progress_data, double *infer_ms,
+                                 int *tiles, char **err);
 // lama_remove.c: generative removal preview and editable-derivative Apply,
 // both confined to the tagged export owner.
 gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err);
@@ -787,6 +794,8 @@ gboolean lama_remove_fill(JsonObject *req, lama_baseline_t *b, const dt_imgid_t 
 // export thread
 gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
+// a shared DNG's recipe for the page; reads files only, for a thumbnail thread
+gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err);
 // Headless known-pixel identity-inference probe; not a production edit path.
 gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
@@ -836,6 +845,8 @@ void ai_denoise_forget(void);
 // taken on the main loop only, dropped by the export thread. FALSE while a
 // denoise holds it
 gboolean ai_denoise_claim(const gint64 job);
+// whether `job` holds the claim: the model is run for no other
+gboolean ai_denoise_held(const gint64 job);
 void ai_denoise_release(const gint64 job);
 // after the export thread has stopped: drop a claim whose job never ran
 void ai_denoise_release_jobs(void);

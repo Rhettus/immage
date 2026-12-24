@@ -484,6 +484,54 @@ static int _lr_identity_cb(const float *img512, const float *mask512,
   return 0;
 }
 
+gboolean lama_remove_fill_native(lama_baseline_t *b,
+                                 const dt_imgid_t snap,
+                                 const uint8_t *native_mask,
+                                 const int max_edge,
+                                 const gboolean identity_check,
+                                 lama_baseline_progress_fn progress_fn,
+                                 void *progress_data,
+                                 double *infer_ms,
+                                 int *tiles,
+                                 char **err)
+{
+  // Run tiled inference + composite through the baseline. The real model is
+  // ensured lazily inside _lr_infer_cb on the first actual tile; the headless
+  // identity probe substitutes a memcpy in the identical proxy domain.
+  int tile_count = 0;
+  _lr_infer_ctx_t infer_ctx = {
+    .err = err, .infer_ms = infer_ms, .tiles = &tile_count,
+    .model_ready = FALSE
+  };
+  _lr_identity_ctx_t identity_ctx = {
+    .err = err, .infer_ms = infer_ms, .tiles = &tile_count
+  };
+  lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
+  void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
+  lama_baseline_clamp_report_t clamp_report;
+  const lama_baseline_result_t apply_res = lama_baseline_apply(
+    b, snap, native_mask, max_edge,
+    infer_cb, infer_data,
+    progress_fn, progress_data,
+    &clamp_report, err);
+  if(apply_res != LAMA_BASELINE_OK)
+  {
+    // Normalize cancellation to exactly "stopped" for background.ts.
+    if(apply_res == LAMA_BASELINE_ERR_CANCELLED)
+    {
+      g_free(*err);
+      *err = g_strdup("stopped");
+    }
+    else if(!*err)
+      *err = g_strdup_printf("baseline apply failed: %s",
+                              lama_baseline_result_string(apply_res));
+    return FALSE;
+  }
+
+  if(tiles) *tiles = tile_count;
+  return TRUE;
+}
+
 // decode the request's mask, reproject it onto `b`'s native grid through
 // `snap`'s edit and fill it. shared with the enhanced DNG (enhance.c), which
 // gives `b` other sensor data than its file's first. *native_mask is the
@@ -538,42 +586,14 @@ gboolean lama_remove_fill(JsonObject *req,
     return FALSE;
   }
 
-  // Run tiled inference + composite through the baseline. The real model is
-  // ensured lazily inside _lr_infer_cb on the first actual tile; the headless
-  // identity probe substitutes a memcpy in the identical proxy domain.
-  int tile_count = 0;
-  _lr_infer_ctx_t infer_ctx = {
-    .err = err, .infer_ms = infer_ms, .tiles = &tile_count,
-    .model_ready = FALSE
-  };
-  _lr_identity_ctx_t identity_ctx = {
-    .err = err, .infer_ms = infer_ms, .tiles = &tile_count
-  };
-  lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
-  void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
-  lama_baseline_clamp_report_t clamp_report;
-  const lama_baseline_result_t apply_res = lama_baseline_apply(
-    b, snap, nmask, max_edge,
-    infer_cb, infer_data,
-    progress_fn, progress_data,
-    &clamp_report, err);
-  if(apply_res != LAMA_BASELINE_OK)
+  if(!lama_remove_fill_native(b, snap, nmask, max_edge, identity_check, progress_fn, progress_data,
+                              infer_ms, tiles, err))
   {
     g_free(nmask);
-    // Normalize cancellation to exactly "stopped" for background.ts.
-    if(apply_res == LAMA_BASELINE_ERR_CANCELLED)
-    {
-      g_free(*err);
-      *err = g_strdup("stopped");
-    }
-    else if(!*err)
-      *err = g_strdup_printf("baseline apply failed: %s",
-                              lama_baseline_result_string(apply_res));
     return FALSE;
   }
 
   *native_mask = nmask;
-  if(tiles) *tiles = tile_count;
   return TRUE;
 }
 

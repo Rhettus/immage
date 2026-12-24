@@ -37,6 +37,7 @@
 
 #include <glib.h>
 #include <json-glib/json-glib.h>
+#include <stdint.h>
 
 G_BEGIN_DECLS
 
@@ -63,6 +64,10 @@ recipe_status_t recipe_parse(const char *json, size_t length, JsonObject **recip
 
 // the recipe in the DNG at `path`, as recipe_parse() gives it
 recipe_status_t recipe_read(const char *path, JsonObject **recipe, char **err);
+
+// the box of one of a parsed recipe's masks as `width` * `height` gray bytes
+// (g_free), or NULL when the PNG is not as Immage writes it
+uint8_t *recipe_mask_decode(const char *base64, int width, int height);
 
 // writes `recipe` into the DNG at `path`, and Xmp.darktable.neural_restore
 // when its denoise is set. meant for a temp file not yet published: exiv2

@@ -282,7 +282,8 @@ export const commands = {
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
 	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
-	enhanceApply: (job: number, imgid: number, path: string, denoise: number | null, mask: LamaRemoveMask | null, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, denoise, mask, request }),
+	enhanceApply: (job: number, imgid: number, path: string, change: EnhanceChange, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, change, request }),
+	enhanceRecipe: (path: string) => __TAURI_INVOKE<EnhanceRecipe | null>("enhance_recipe", { path }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
@@ -1353,6 +1354,20 @@ export type EnhanceApplyReply = {
 	stale: boolean,
 	snapshot_hash: string,
 	current_hash: string,
+};
+
+export type EnhanceChange = { kind: "add"; denoise?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
+
+export type EnhanceRecipe = {
+	denoise: number | null,
+	removals: EnhanceRemoval[],
+	base_available: boolean,
+};
+
+export type EnhanceRemoval = {
+	id: string,
+	box: [number, number, number, number],
+	mask: string,
 };
 
 export type ExistingFile = {

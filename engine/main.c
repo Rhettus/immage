@@ -792,7 +792,8 @@ static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
   return FALSE;
 }
 
-// enhance_check and enhance_apply run on the export thread only
+// enhance_check and enhance_apply run on the export thread only, and
+// enhance_recipe on a thumbnail thread
 static gboolean _cmd_enhance(JsonObject *req, JsonBuilder *b, char **err)
 {
   (void)b;
@@ -2261,6 +2262,7 @@ static const eng_cmd_t _commands[] =
   { "lama_apply_check", _cmd_lama_apply_check, 0 },
   { "enhance_check", _cmd_enhance, 0 },
   { "enhance_apply", _cmd_enhance, 0 },
+  { "enhance_recipe", _cmd_enhance, 0 },
 #ifdef HAVE_PANO
   { "pano_merge", _cmd_pano_merge, 0 },
   { "pano_preview", _cmd_pano_merge, 0 },
@@ -2632,7 +2634,8 @@ static gpointer _read_requests(gpointer data)
           faces_queue(parser); parser = NULL; taken = TRUE;
         }
         else if((!g_strcmp0(cmd, "thumb") || !g_strcmp0(cmd, "analysis_preview")
-                 || !g_strcmp0(cmd, "meta")) && json_object_has_member(req, "tag"))
+                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe"))
+                && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] %s %.*s\n", cmd, (int)strcspn(line->str, "\r\n"), line->str);
           JsonBuilder *b = json_builder_new();

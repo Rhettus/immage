@@ -69,6 +69,10 @@ char *embed_profile(const char *path, const void *icc, size_t size);
 gboolean rendered_metadata(const char *path, const void *blob, int size, gboolean dng,
                            const void *preview, size_t preview_len);
 
+// the marks of a shared DNG after an update: what its recipe now has, or its
+// `base` already had. without a `base` marks are only added
+gboolean enhance_marks(const char *path, const char *base, gboolean denoised, gboolean removed);
+
 // Stamp the source orientation and raw denoise marker without replacing the
 // generated DNG's existing metadata. orientation is darktable's flip bits.
 // `src`, the raw denoised, gives its embedded lens correction where the

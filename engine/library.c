@@ -2961,7 +2961,9 @@ void library_thumb_run(gpointer data, gpointer user_data)
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   gboolean ok = FALSE;
   gboolean answered = FALSE;
-  if(metadata)
+  if(!g_strcmp0(cmd, "enhance_recipe"))
+    ok = enhance_recipe_run(req, b, &err);
+  else if(metadata)
   {
     if(dt_is_valid_imgid(imgid) && dt_image_exists(imgid))
     {

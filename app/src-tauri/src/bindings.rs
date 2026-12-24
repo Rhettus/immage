@@ -214,6 +214,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::export_cmds::lama_remove,
         crate::export_cmds::lama_apply,
         crate::export_cmds::enhance_apply,
+        crate::export_cmds::enhance_recipe,
         crate::export_cmds::merge_cancel,
         crate::ai_cmds::ai_object,
         crate::ai_cmds::ai_model_ensure,

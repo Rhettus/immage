@@ -922,6 +922,52 @@ gboolean enhance_metadata(const char *path, const int orientation, const dt_imag
          && _generated_camera_ids(path, blob, size);
 }
 
+static auto _open_image(const char *path)
+{
+#if defined(_WIN32) && defined(EXV_UNICODE_PATH)
+  gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+  auto image = Exiv2::ImageFactory::open(std::wstring((const wchar_t *)wide));
+  g_free(wide);
+#else
+  auto image = Exiv2::ImageFactory::open(path);
+#endif
+  image->readMetadata();
+  return image;
+}
+
+gboolean enhance_marks(const char *path, const char *base, const gboolean denoised, const gboolean removed)
+{
+  try
+  {
+    _lock lock;
+    const struct { const char *key, *value; gboolean set; } marks[] = {
+      { "Xmp.darktable.neural_restore", "raw-denoise", denoised },
+      { "Xmp.immage.generativeRemove", "generative-remove", removed },
+    };
+    auto image = _open_image(path);
+    Exiv2::XmpData &xmp = image->xmpData();
+    Exiv2::XmpData inherited;
+    if(base) inherited = _open_image(base)->xmpData();
+    bool changed = false;
+    for(const auto &mark : marks)
+    {
+      const Exiv2::XmpKey key(mark.key);
+      const auto found = xmp.findKey(key);
+      const bool wanted = mark.set || (base && inherited.findKey(key) != inherited.end());
+      if(wanted && found == xmp.end())
+        xmp[mark.key] = mark.value;
+      else if(!wanted && base && found != xmp.end())
+        xmp.erase(found);
+      else
+        continue;
+      changed = true;
+    }
+    if(changed) image->writeMetadata();
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
 // XMP has no standard deletion value for GPS. Mark Immage sidecars as
 // authoritative so missing fields override GPS embedded in the source.
 gboolean location_sidecar_mark(const char *path)

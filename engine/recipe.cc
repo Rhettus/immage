@@ -33,6 +33,8 @@
 #include "common/darktable.h"
 #include "recipe.h"
 
+#include <zlib.h>
+
 // a recipe nests four deep. json-glib's parser recurses per level, so a
 // file's JSON is checked before it gets there
 #define _MAX_DEPTH 16
@@ -177,6 +179,42 @@ static const char *_invalid(JsonObject *root)
     if(!_mask(_string(removal, "mask"), v[2], v[3])) return "a removal's mask is not an 8-bit PNG of its box";
   }
   return NULL;
+}
+
+uint8_t *recipe_mask_decode(const char *base64, const int width, const int height)
+{
+  if(width < 1 || height < 1 || !_mask(base64, width, height)) return NULL;
+  gsize size = 0;
+  g_autofree guchar *png = g_base64_decode(base64, &size);
+  // the IDAT chunks' bytes, one zlib stream
+  g_autoptr(GByteArray) packed = g_byte_array_new();
+  for(size_t at = 8; at + 12 <= size;)
+  {
+    const size_t length = (size_t)png[at] << 24 | (size_t)png[at + 1] << 16 | (size_t)png[at + 2] << 8 | png[at + 3];
+    if(length > size - at - 12) return NULL;
+    if(!memcmp(png + at + 4, "IDAT", 4)) g_byte_array_append(packed, png + at + 8, length);
+    at += 12 + length;
+  }
+  // each row behind its filter byte
+  const size_t row = (size_t)width + 1;
+  uLongf raw_size = row * height;
+  uint8_t *raw = (uint8_t *)g_try_malloc(raw_size);
+  if(!raw || uncompress(raw, &raw_size, packed->data, packed->len) != Z_OK || raw_size != row * height)
+  {
+    g_free(raw);
+    return NULL;
+  }
+  // unfiltered rows only, as written (enhance.c, _mask_png); closed up in place
+  for(int y = 0; y < height; y++)
+  {
+    if(raw[y * row])
+    {
+      g_free(raw);
+      return NULL;
+    }
+    memmove(raw + (size_t)y * width, raw + y * row + 1, width);
+  }
+  return raw;
 }
 
 recipe_status_t recipe_parse(const char *json, const size_t length, JsonObject **recipe, char **err)
