@@ -118,7 +118,7 @@ fn source_roots(db: &CatalogDb) -> Result<Vec<(i64, PathBuf)>, String> {
         })
         .collect();
     // Longest root first so nested sources match the most specific root.
-    roots.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
+    roots.sort_by_key(|a| std::cmp::Reverse(a.1.as_os_str().len()));
     Ok(roots)
 }
 
