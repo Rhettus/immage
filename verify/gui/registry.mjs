@@ -45,7 +45,7 @@ import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
-import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid } from './specs/crop.mjs';
+import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid,cropGuideOverlays } from './specs/crop.mjs';
 import { rangeContract,choiceContract,wbPicker } from './specs/ranges.mjs';
 import * as workflows from './specs/workflows.mjs';
 import * as dialogs from './specs/dialogs.mjs';
@@ -324,7 +324,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),
-  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
+  'crop-guides':cropGuides,'crop-guide-overlays':cropGuideOverlays,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
   'native-reset':workflows.nativeReset,curves:workflows.curves,wheels:workflows.wheels,equalizer:workflows.equalizer,
   'saturation-curve':workflows.saturationCurve,
   masks:workflows.masks,heal:workflows.heal,'heal-native-forms':workflows.healNativeForms,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,

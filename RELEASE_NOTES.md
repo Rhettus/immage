@@ -45,6 +45,10 @@ Improvements
 - **Curved gradients:** Bend a **Linear Gradient** mask to follow a hill or a
   curved horizon. Drag the new handle on its middle line, or use the
   **Curvature** slider in the mask's settings.
+- **Crop guides:** The crop frame can now show **Golden ratio**, **Golden
+  spiral**, **Diagonals** or **Triangles**, as well as **Thirds** and **Fine**.
+  Choose one under **Grid**, or press O to step through them. Press ⇧O to turn
+  the golden spiral or the triangles.
 - **Editing Presets:** Click a preset in Edit to apply it to the open photo.
   There is no longer a second step to confirm it. In the Library grid, one
   button applies it to the photos you selected. Immage still asks first when a

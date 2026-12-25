@@ -1584,7 +1584,7 @@ def color_equalizer_curve():
 def crop():
     return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
         + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
-        + sl('Rotate',-45,45,0,0,'deg',0.1)+ pref_row('Grid',segments(['Thirds','Fine'],attrs='aria-label="Grid"'))+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
+        + sl('Rotate',-45,45,0,0,'deg',0.1)+ pref_row('Grid',select('Grid',['Thirds','Fine','Golden ratio','Golden spiral','Diagonals','Triangles']))+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
         + ''.join(tool(label,glyph,f'data-crop-transform="{value}"') for label,glyph,value in [
             ('Rotate left','↶','-90'),('Rotate right','↷','90'),('Flip horizontally','↔','x'),('Flip vertically','↕','y')])
         + '<button class="btn small" data-crop-transform="reset">Reset</button>'

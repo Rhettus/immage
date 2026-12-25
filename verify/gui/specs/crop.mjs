@@ -8,7 +8,7 @@ function geometry() {
   const bounds = e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
   const rect = document.querySelector('.crop-rect'), overlay = document.querySelector('.crop-overlay');
   if (!rect || !overlay) return null;
-  return { rect: bounds(rect), overlay: bounds(overlay), grid: bounds(rect.querySelector('.crop-grid')),
+  return { rect: bounds(rect), overlay: bounds(overlay), grid: bounds(rect.querySelector('[data-guide]')),
     aspect: document.querySelector('.crop-aspect select')?.value,
     handles: Object.fromEntries([...rect.querySelectorAll('.crop-handle')].map(e => [e.className.split(' ').at(-1), bounds(e)])) };
 }
@@ -608,4 +608,67 @@ export async function cropDiscardOnGrid(t) {
   await reopenUnchanged('toolbar');
 
   t.measure({ name: 'crop-discard-on-grid', baselineHash: baseline.hash });
+}
+
+// the guide drawn in the crop frame, and what the Grid menu says
+function guide() {
+  const menu = document.querySelector('[data-crop-grid]'), rect = document.querySelector('.crop-rect');
+  const e = rect?.querySelector('[data-guide]');
+  if (!menu || !e) return null;
+  const a = e.getBoundingClientRect(), b = rect.getBoundingClientRect();
+  const path = e.querySelector('path:not(.under)'), box = path?.getBBox();
+  return { value: menu.value, kind: e.dataset.guide, flip: e.dataset.flip ?? null, d: path?.getAttribute('d') ?? null,
+    stroke: path ? getComputedStyle(path).stroke : null, width: path ? getComputedStyle(path).strokeWidth : null,
+    background: path ? null : getComputedStyle(e).backgroundImage, drawn: box ? [box.width, box.height] : null,
+    covers: Math.abs(a.width - b.width) <= 3 && Math.abs(a.height - b.height) <= 3 };
+}
+export async function cropGuideOverlays(t) {
+  const menu = '[data-crop-grid]';
+  const shown = (kind, more = () => true) => until(async () => {
+    const g = await t.driver.observe(guide);
+    return g && g.kind === kind && g.value === kind && more(g) && g;
+  }, `the ${kind} guide`);
+  const kinds = ['thirds', 'fine', 'golden', 'spiral', 'diagonals', 'triangles'];
+  await enter(t);
+  const paths = new Set();
+  for (const kind of kinds) {
+    await choose(t, menu, kind);
+    const g = await shown(kind);
+    assert(g.covers, `${kind} covers the crop frame`);
+    if (kind === 'thirds' || kind === 'fine') assert.match(g.background, /linear-gradient/);
+    else {
+      assert(g.d && g.stroke !== 'none' && g.width === '1px', `${kind} is stroked: ${JSON.stringify(g)}`);
+      assert(g.drawn[0] > 0 && g.drawn[1] > 0, `${kind} has lines`);
+      paths.add(g.d);
+    }
+    await t.evidence(`guide-${kind}`);
+  }
+  assert.equal(paths.size, 4, 'each drawn guide has its own lines');
+  // O goes on from the last one to the first, also with the menu focused
+  await choose(t, menu, 'thirds');
+  for (const kind of [...kinds.slice(1), 'thirds']) { await t.driver.keys('o'); await shown(kind); }
+  for (const [kind, turns] of [['spiral', 4], ['triangles', 2]]) {
+    await choose(t, menu, kind);
+    const first = await shown(kind);
+    const seen = new Set([first.d]);
+    let last = first;
+    for (let i = 1; i <= turns; i++) {
+      await t.driver.chord('\uE008', 'O');
+      last = await shown(kind, g => g.d !== last.d);
+      seen.add(last.d);
+      await t.evidence(`${kind}-turn-${i}`);
+    }
+    assert.equal(seen.size, turns, `${kind} has ${turns} orientations`);
+    assert.equal(last.d, first.d, `${kind} comes round again`);
+  }
+  await t.driver.chord('\uE008', 'O');
+  const turned = await shown('triangles', g => g.flip === '1');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await until(() => t.driver.observe(() => !document.querySelector('.crop-overlay')), 'crop tool left');
+  await enter(t);
+  const again = await shown('triangles', g => g.flip === '1');
+  assert.equal(again.d, turned.d, 'the guide and its turn are remembered');
+  await t.driver.chord('\uE008', 'O');
+  await choose(t, menu, 'thirds');
+  await textButton(t, '.crop-buttons', 'Cancel');
 }

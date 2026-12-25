@@ -2,17 +2,34 @@
 // Copyright (C) 2026 the Immage authors
 
 // Lightroom's crop overlay: the whole image with the crop drawn over it,
-// the outside dimmed, a rule-of-thirds grid inside, handles on the corners
+// the outside dimmed, a guide inside (rule of thirds and others), handles on the corners
 // and edges. the rectangle is in fractions of the uncropped frame, which
 // are crop's own left/top/right/bottom
 import { useRef, type Ref } from "react";
 import { settings } from "./settings";
 import { t } from "./i18n";
+import { asCropGrid, guidePath, guideTurns, type CropGrid } from "./cropGuides";
 
-export type CropGrid = "thirds" | "fine";
 const CROP_GRID_KEY = "immage.cropGrid";
-export const loadCropGrid = (): CropGrid => (settings.get(CROP_GRID_KEY) === "fine" ? "fine" : "thirds");
+export const loadCropGrid = (): CropGrid => asCropGrid(settings.get(CROP_GRID_KEY));
 export const storeCropGrid = (g: CropGrid) => settings.set(CROP_GRID_KEY, g);
+// how each guide that can be turned is laid (cropGuides.ts)
+export type CropFlips = Partial<Record<CropGrid, number>>;
+const CROP_FLIP_KEY = "immage.cropGuideFlip";
+export function loadCropFlips(): CropFlips {
+  try {
+    const v = JSON.parse(settings.get(CROP_FLIP_KEY) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+export function flipCropGuide(flips: CropFlips, g: CropGrid): CropFlips {
+  if (guideTurns(g) < 2) return flips;
+  const next = { ...flips, [g]: ((flips[g] ?? 0) + 1) % guideTurns(g) };
+  settings.set(CROP_FLIP_KEY, JSON.stringify(next));
+  return next;
+}
 export type CropRect = { l: number; t: number; r: number; b: number };
 export const FULL: CropRect = { l: 0, t: 0, r: 1, b: 1 };
 
@@ -105,13 +122,14 @@ export function cropPixels(rect: CropRect, frame: { w: number; h: number }): { w
   };
 }
 
-export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thirds", onChange, onOrient }: {
+export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thirds", flip = 0, onChange, onOrient }: {
   rect: CropRect;
   box?: { left: number; top: number; width: number; height: number }; // the image on screen, when not placed by ref
   overlayRef?: Ref<HTMLDivElement>;
   frame: { w: number; h: number };  // its pixel size, for the aspect
   aspect: number | null;
   grid?: CropGrid;
+  flip?: number;
   onChange: (r: CropRect) => void;
   onOrient: (portrait: boolean) => void;  // a corner dragged across the diagonal turned the aspect
 }) {
@@ -153,6 +171,9 @@ export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thir
 
   const handles: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   const pct = (f: number) => `${f * 100}%`;
+  // the guide is drawn in the crop's own pixels, which keeps its angles true
+  const gw = (rect.r - rect.l) * frame.w, gh = (rect.b - rect.t) * frame.h;
+  const path = guidePath(grid, gw, gh, flip);
   return (
     <div className="crop-overlay" ref={overlayRef}
          style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
@@ -172,7 +193,13 @@ export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thir
              (e.currentTarget.parentElement as HTMLElement).setPointerCapture(e.pointerId);
              drag.current = { handle: "move", x: e.clientX, y: e.clientY, start: rect, aspect };
            }}>
-        <div className={`crop-grid${grid === "fine" ? " fine" : ""}`} />
+        {path ? (
+          <svg className="crop-guides" data-guide={grid} data-flip={flip}
+               viewBox={`0 0 ${gw} ${gh}`} preserveAspectRatio="none">
+            <path className="under" d={path} />
+            <path d={path} />
+          </svg>
+        ) : <div className={`crop-grid${grid === "fine" ? " fine" : ""}`} data-guide={grid} />}
         {handles.map((h) => (
           <span key={h} className={`crop-handle ${h}`}
                 onPointerDown={(e) => {

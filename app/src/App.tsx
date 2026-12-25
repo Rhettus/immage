@@ -158,7 +158,8 @@ import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
-         rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
+         rememberCustomAspect, loadCropGrid, storeCropGrid, loadCropFlips, flipCropGuide, type Aspect, type CropRect } from "./CropTool";
+import { CROP_GRIDS, asCropGrid, nextCropGrid, type CropGrid } from "./cropGuides";
 import { ShortcutsDialog } from "./Shortcuts";
 import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
@@ -281,6 +282,11 @@ const storeMoveSubfolders = (pattern: string | null) => {
     settings.set(MOVE_SUBFOLDERS, pattern === null ? "0" : "1");
     if (pattern !== null) settings.set(MOVE_PATTERN, pattern);
   } catch { /* not kept */ }
+};
+
+const cropGridLabels: Record<CropGrid, string> = {
+  thirds: "app.panel.gridThirds", fine: "app.panel.gridFine", golden: "app.panel.gridGolden",
+  spiral: "app.panel.gridSpiral", diagonals: "app.panel.gridDiagonals", triangles: "app.panel.gridTriangles",
 };
 
 const photoOnly = (item: ImageEntry) => !isVideo(item);
@@ -3017,6 +3023,14 @@ export default function App() {
   const [cropAspect, setCropAspect] = useState("original");
   const [cropPortrait, setCropPortrait] = useState(false);
   const [cropGrid, setCropGridState] = useState<CropGrid>(loadCropGrid);
+  const [cropFlips, setCropFlips] = useState(loadCropFlips);
+  const chooseCropGrid = (g: CropGrid) => { setCropGridState(g); storeCropGrid(g); };
+  // O and ⇧O in the crop tool; the key handler is installed once
+  const cropGuideKeyRef = useRef<(turn: boolean) => void>(() => {});
+  cropGuideKeyRef.current = (turn) => {
+    if (turn) setCropFlips((f) => flipCropGuide(f, cropGrid));
+    else chooseCropGrid(nextCropGrid(cropGrid));
+  };
   // the customs typed in before, and the photo's own when it is not one of
   // them; the custom entry row, while open
   const [cropCustoms, setCropCustoms] = useState<Aspect[]>(loadCustomAspects);
@@ -10514,6 +10528,11 @@ export default function App() {
         if (e.key === "Enter" || e.key === "r" || e.key === "R") leaveCrop(true);
         else if (e.key === "Escape") leaveCrop(false);
         else if (e.key === "x" || e.key === "X") chooseAspect(cropRef.current.aspect, !cropRef.current.portrait);
+        else if (e.code === "KeyO") {
+          // also keeps a focused menu from picking a row by the letter
+          e.preventDefault();
+          if (!e.repeat) cropGuideKeyRef.current(e.shiftKey);
+        }
         return;
       }
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
@@ -12324,7 +12343,7 @@ export default function App() {
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
-                         grid={cropGrid} />
+                         grid={cropGrid} flip={cropFlips[cropGrid] ?? 0} />
           )}
           {(before || holding) && <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
@@ -12999,16 +13018,13 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
                 <div className="row-label">{t("app.panel.grid")}</div>
-                <SegmentedControl
-                  className="choice"
-                  label={t("app.panel.grid")}
-                  value={cropGrid}
-                  onChange={(g) => { setCropGridState(g); storeCropGrid(g); }}
-                  options={(["thirds", "fine"] as const).map((g) => ({
-                    value: g,
-                    label: t(g === "thirds" ? "app.panel.gridThirds" : "app.panel.gridFine"),
-                  }))}
-                />
+                <div className="crop-guide-row">
+                  <select className="field" aria-label={t("app.panel.grid")} title={keys(t("app.panel.gridHint"))}
+                          data-crop-grid value={cropGrid}
+                          onChange={(e) => chooseCropGrid(asCropGrid(e.target.value))}>
+                    {CROP_GRIDS.map((g) => <option key={g} value={g}>{t(cropGridLabels[g])}</option>)}
+                  </select>
+                </div>
                 <div className="crop-transform">
                   <div className="row-label">{t("app.panel.perspective")}</div>
                   <div className="upright-tools">

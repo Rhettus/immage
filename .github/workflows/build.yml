@@ -158,6 +158,7 @@ jobs:
             verify/crop-corner.test.mjs \
             verify/jpeg-crop.test.mjs \
             verify/crop-transition.test.mjs \
+            verify/crop-guides.test.mjs \
             verify/demosaic-options.test.mjs \
             verify/curves.test.mjs \
             verify/detail-preview.test.mjs \

@@ -20,14 +20,25 @@ crop frame on top.
 1. Drag a corner or edge to resize the crop. Drag inside the frame to move it.
 2. Choose an **Aspect** if you need a fixed print or screen ratio. Choose
    **Free** to frame without a fixed ratio.
-3. Choose a **Grid** to help place the frame. **Thirds** shows
-   rule-of-thirds guides. **Fine** shows a 6×6 grid for precise placement.
-   Immage remembers your choice.
+3. Choose a **Grid** to help place the frame, or press O for the next one.
+   For the golden spiral and the triangles, press ⇧O to turn the guide.
+   Immage remembers your choice. See [Guides](#guides).
 4. Check the **Cropped** dimensions in the panel, then select **Done**.
 
 Zoom in with the scroll wheel, pinch, `+`/`-`, Navigator or zoom bar. Hold
 Space and drag (or use the middle mouse button) to pan while you place the
 frame.
+
+### Guides
+
+| **Grid** | What it shows |
+| --- | --- |
+| **Thirds** | Rule-of-thirds lines. This is the default. |
+| **Fine** | A 6×6 grid for precise placement |
+| **Golden ratio** | Lines that divide each side by the golden ratio |
+| **Golden spiral** | A spiral that you can turn four ways |
+| **Diagonals** | A 45° line from each corner |
+| **Triangles** | One diagonal, with a line at right angles to it from each of the other corners. You can turn it two ways. |
 
 ### Straighten a horizon
 

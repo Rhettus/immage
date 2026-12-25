@@ -208,6 +208,13 @@ diagonal can swap it. `node --test verify/crop-transition.test.mjs
 verify/crop-corner.test.mjs` checks orientation initialization, crop view resets
 and constrained resizing.
 
+The crop's guides: thirds and the fine grid are CSS backgrounds (`.crop-grid`);
+the others are an SVG path from [cropGuides.ts](../../src/cropGuides.ts), drawn
+in the crop's own pixels so right angles and 45 degrees are true, with a
+non-scaling stroke. The guide (`immage.cropGrid`) and how the spiral and
+triangles are turned (`immage.cropGuideFlip`) are settings.
+`node --test verify/crop-guides.test.mjs` checks the geometry.
+
 Undo and redo work while cropping: `stepHistory` restores the step as usual,
 then `followCrop` keeps the tool's own guide (`cropRect`, applied only at
 Done) in line. An orientation change is replayed on the guide with
@@ -260,7 +267,7 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
-| [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
+| [CropTool.tsx](../../src/CropTool.tsx) ([cropGuides.ts](../../src/cropGuides.ts)), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
 | [KeywordSuggestions.tsx](../../src/KeywordSuggestions.tsx), [keywordRanking.ts](../../src/keywordRanking.ts) (pure, `verify/keyword-ranking.test.mjs`) | Keywording's Suggested chips. See [Keyword suggestions](#keyword-suggestions). |
