@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { click, inspect, reveal, undoRedo } from '../support/controls.mjs';
 import { Blocked, textButton, choose } from '../support/scenario.mjs';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
+import * as read from '../support/observations.mjs';
 import { settledPhoto } from './smoke.mjs';
 function geometry() {
   const bounds = e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
@@ -709,6 +710,9 @@ export async function cropDragRotate(t) {
       await t.driver.hold(from, at(turn));
       const shown = await until(() => t.driver.observe(() => document.querySelector('.straighten-angle')?.textContent?.trim()), 'angle beside the pointer');
       assert.match(shown, turn > 0 ? /^\+\d/ : /^[-\u2212]\d/, `${label} shows a signed angle`);
+      // the photo itself turns under the held pointer, before the release
+      await until(async () => (await t.driver.observe(read.photo))?.hash !== framedPhoto.hash, `the photo turns during the ${label} drag`);
+      await pause(1000);
       await t.evidence(`turning-${label}`);
     } finally {
       await t.driver.release();
