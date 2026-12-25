@@ -230,6 +230,32 @@ Enter lat/long decimal degrees in the Metadata panel or use **Show map** (expand
 
 The **Keywording** card displays keywords. Add comma-separated keywords or hierarchies (`Places > Paris`). Remove via **×**. Recent keywords provide autocomplete suggestions.
 
+<a id="keyword-suggestions"></a>
+### Use keyword suggestions
+
+Add a fitting keyword with one click.
+
+1. Select a photo, or several photos and choose **Keywords…**.
+2. Under **Suggested** in **Keywording**, click a word to add it. A count such
+   as **14/20** means the word fits 14 of 20 selected photos. Immage adds it to
+   those 14 only.
+3. Click **×** on a suggestion that is wrong. Immage does not suggest it for
+   that photo again.
+
+Immage never adds a suggestion by itself. **Suggested** is hidden when there is
+nothing to offer.
+
+- Suggestions come from your own keywords, from other photos in the folder
+  taken within two hours, and from the picture itself.
+- Words from the picture need [Smart search](preferences.md#set-up-smart-search)'s analysis of the
+  photo. A photo that is still waiting gets them later.
+- Words from the picture are in English for now, unless they match one of your
+  keywords. They can be wrong.
+- Photos that Immich searches may get only keywords from nearby photos.
+  With Immage Accelerator, words from the picture appear for selections of up
+  to 20 photos.
+- Selections of more than 200 photos get only keywords from nearby photos.
+
 <a id="opening-a-photo-or-folder-from-another-program"></a>
 ## Open a photo or folder from another app
 

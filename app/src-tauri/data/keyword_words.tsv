@@ -1,0 +1,585 @@
+# revision 6b7c523703ae26e39be4b03774966f8571c7f523
+person	person
+group-of-people	group of people
+crowd	crowd
+child	child
+baby	baby
+portrait	portrait
+self-portrait	self-portrait
+couple	couple
+family	family
+hands	hands
+silhouette	silhouette
+musician	musician
+dancer	dancer
+athlete	athlete
+bride	bride
+dog	dog
+cat	cat
+bird	bird
+horse	horse
+cow	cow
+sheep	sheep
+goat	goat
+pig	pig
+chicken	chicken
+duck	duck
+swan	swan
+goose	goose
+gull	gull
+eagle	eagle
+owl	owl
+parrot	parrot
+heron	heron
+hummingbird	hummingbird
+penguin	penguin
+elephant	elephant
+lion	lion
+zebra	zebra
+giraffe	giraffe
+bear	bear
+monkey	monkey
+deer	deer
+fox	fox
+squirrel	squirrel
+rabbit	rabbit
+kangaroo	kangaroo
+koala	koala
+lizard	lizard
+snake	snake
+frog	frog
+turtle	turtle
+fish	fish
+whale	whale
+seal	seal
+butterfly	butterfly
+bee	bee
+dragonfly	dragonfly
+spider	spider
+insect	insect
+flower	flower
+rose	rose
+tulip	tulip
+sunflower	sunflower
+cherry-blossom	cherry blossom
+tree	tree
+palm-tree	palm tree
+forest	forest
+leaf	leaf
+autumn-foliage	autumn foliage
+grass	grass
+cactus	cactus
+mushroom	mushroom
+moss	moss
+fern	fern
+garden	garden
+field	field
+farm	farm
+vineyard	vineyard
+landscape	landscape
+mountain	mountain
+snow	snow
+glacier	glacier
+hill	hill
+valley	valley
+canyon	canyon
+cliff	cliff
+cave	cave
+desert	desert
+sand-dune	sand dune
+rock	rock
+volcano	volcano
+beach	beach
+sea	sea
+wave	wave
+coast	coast
+island	island
+lake	lake
+river	river
+waterfall	waterfall
+stream	stream
+pond	pond
+reflection	reflection
+underwater	underwater
+ice	ice
+sky	sky
+cloud	cloud
+sunset	sunset
+sunrise	sunrise
+storm	storm
+lightning	lightning
+rain	rain
+rainbow	rainbow
+fog	fog
+stars	stars
+milky-way	Milky Way
+moon	moon
+aurora	aurora
+night	night
+sun-rays	sun rays
+fireworks	fireworks
+city	city
+skyline	skyline
+street	street
+alley	alley
+building	building
+skyscraper	skyscraper
+house	house
+church	church
+mosque	mosque
+temple	temple
+castle	castle
+ruins	ruins
+bridge	bridge
+tower	tower
+lighthouse	lighthouse
+windmill	windmill
+barn	barn
+stairs	stairs
+window	window
+door	door
+wall	wall
+fence	fence
+statue	statue
+fountain	fountain
+graffiti	graffiti
+sign	sign
+market	market
+shop	shop
+harbor	harbor
+pier	pier
+railway-station	railway station
+airport	airport
+road	road
+path	path
+tunnel	tunnel
+park	park
+cemetery	cemetery
+interior	interior
+kitchen	kitchen
+bedroom	bedroom
+bathroom	bathroom
+living-room	living room
+museum	museum
+library	library
+factory	factory
+car	car
+vintage-car	vintage car
+truck	truck
+bus	bus
+motorcycle	motorcycle
+bicycle	bicycle
+train	train
+tram	tram
+airplane	airplane
+helicopter	helicopter
+hot-air-balloon	hot air balloon
+boat	boat
+sailboat	sailboat
+ship	ship
+kayak	kayak
+tractor	tractor
+food	food
+fruit	fruit
+vegetables	vegetables
+bread	bread
+cake	cake
+pizza	pizza
+coffee	coffee
+wine	wine
+beer	beer
+table-setting	table setting
+wedding	wedding
+party	party
+birthday	birthday
+concert	concert
+festival	festival
+parade	parade
+christmas	Christmas
+sport	sport
+soccer	soccer
+football	football
+basketball	basketball
+baseball	baseball
+tennis	tennis
+surfing	surfing
+skiing	skiing
+snowboarding	snowboarding
+skateboarding	skateboarding
+cycling	cycling
+running	running
+swimming	swimming
+hiking	hiking
+climbing	climbing
+fishing	fishing
+camping	camping
+motorsport	motorsport
+dance	dance
+book	book
+clock	clock
+computer	computer
+phone	phone
+camera	camera
+umbrella	umbrella
+chair	chair
+table	table
+bed	bed
+candle	candle
+lamp	lamp
+toy	toy
+teddy-bear	teddy bear
+musical-instrument	musical instrument
+guitar	guitar
+piano	piano
+flag	flag
+jewelry	jewelry
+shoes	shoes
+hat	hat
+bag	bag
+bottle	bottle
+vase	vase
+kite	kite
+traffic-light	traffic light
+bench	bench
+fire	fire
+television	television
+painting	painting
+tools	tools
+screenshot	screenshot
+text	text
+map	map
+macro	macro
+aerial-view	aerial view
+long-exposure	long exposure
+pattern	pattern
+still-life	still life
+black-and-white	black and white
+architecture	architecture
+street-photography	street photography
+wildlife	wildlife
+leopard	leopard
+cheetah	cheetah
+tiger	tiger
+wolf	wolf
+raccoon	raccoon
+hedgehog	hedgehog
+otter	otter
+moose	moose
+bison	bison
+rhinoceros	rhinoceros
+hippopotamus	hippopotamus
+crocodile	crocodile
+gorilla	gorilla
+sloth	sloth
+panda	panda
+camel	camel
+llama	llama
+donkey	donkey
+bat	bat
+mouse	mouse
+hamster	hamster
+pelican	pelican
+flamingo	flamingo
+peacock	peacock
+puffin	puffin
+kingfisher	kingfisher
+pigeon	pigeon
+crane	crane
+vulture	vulture
+toucan	toucan
+ostrich	ostrich
+turkey	turkey
+dolphin	dolphin
+shark	shark
+octopus	octopus
+jellyfish	jellyfish
+crab	crab
+starfish	starfish
+coral	coral
+snail	snail
+ladybug	ladybug
+ant	ant
+kitten	kitten
+puppy	puppy
+feather	feather
+spider-web	spider web
+daisy	daisy
+lily	lily
+orchid	orchid
+lavender	lavender
+poppy	poppy
+dandelion	dandelion
+lotus	lotus
+blossom	blossom
+bouquet	bouquet
+pine-tree	pine tree
+bamboo	bamboo
+ivy	ivy
+houseplant	houseplant
+berries	berries
+meadow	meadow
+wheat-field	wheat field
+rice-field	rice field
+greenhouse	greenhouse
+jungle	jungle
+marsh	marsh
+swamp	swamp
+iceberg	iceberg
+fjord	fjord
+geyser	geyser
+pebbles	pebbles
+sand	sand
+countryside	countryside
+savanna	savanna
+frost	frost
+dew	dew
+water-drops	water drops
+splash	splash
+mist	mist
+dusk	dusk
+shadow	shadow
+backlight	backlight
+bokeh	bokeh
+smoke	smoke
+steam	steam
+tornado	tornado
+construction-site	construction site
+construction-crane	construction crane
+scaffolding	scaffolding
+rooftop	rooftop
+balcony	balcony
+square	square
+crosswalk	crosswalk
+highway	highway
+traffic	traffic
+subway	subway
+train-tracks	train tracks
+stadium	stadium
+theater	theater
+cinema	cinema
+restaurant	restaurant
+cafe	cafe
+bar	bar
+escalator	escalator
+classroom	classroom
+hospital	hospital
+gym	gym
+swimming-pool	swimming pool
+playground	playground
+zoo	zoo
+aquarium	aquarium
+amusement-park	amusement park
+ferris-wheel	ferris wheel
+carousel	carousel
+monument	monument
+cathedral	cathedral
+stained-glass	stained glass
+dome	dome
+power-lines	power lines
+wind-turbine	wind turbine
+solar-panels	solar panels
+dam	dam
+canal	canal
+dock	dock
+shipwreck	shipwreck
+abandoned-building	abandoned building
+cabin	cabin
+cottage	cottage
+village	village
+neon-sign	neon sign
+billboard	billboard
+street-light	street light
+gate	gate
+mural	mural
+city-at-night	city at night
+dining-room	dining room
+workshop	workshop
+garage	garage
+fireplace	fireplace
+sofa	sofa
+desk	desk
+bookshelf	bookshelf
+bathtub	bathtub
+stove	stove
+refrigerator	refrigerator
+mirror	mirror
+taxi	taxi
+ambulance	ambulance
+fire-engine	fire engine
+van	van
+campervan	campervan
+sports-car	sports car
+race-car	race car
+scooter	scooter
+carriage	carriage
+steam-train	steam train
+fighter-jet	fighter jet
+drone	drone
+rocket	rocket
+canoe	canoe
+rowing-boat	rowing boat
+yacht	yacht
+ferry	ferry
+cruise-ship	cruise ship
+fishing-boat	fishing boat
+excavator	excavator
+apple	apple
+banana	banana
+orange	orange
+lemon	lemon
+strawberry	strawberry
+grapes	grapes
+watermelon	watermelon
+pineapple	pineapple
+tomato	tomato
+carrot	carrot
+pumpkin	pumpkin
+salad	salad
+soup	soup
+pasta	pasta
+noodles	noodles
+sushi	sushi
+burger	burger
+sandwich	sandwich
+steak	steak
+barbecue	barbecue
+seafood	seafood
+cheese	cheese
+eggs	eggs
+breakfast	breakfast
+dessert	dessert
+ice-cream	ice cream
+chocolate	chocolate
+cupcake	cupcake
+cookies	cookies
+donut	donut
+pastry	pastry
+tea	tea
+cocktail	cocktail
+spices	spices
+herbs	herbs
+picnic	picnic
+graduation	graduation
+protest	protest
+carnival	carnival
+circus	circus
+theatre-performance	theatre performance
+audience	audience
+halloween	Halloween
+easter	Easter
+balloons	balloons
+confetti	confetti
+gifts	gifts
+costume	costume
+golf	golf
+rugby	rugby
+volleyball	volleyball
+hockey	hockey
+boxing	boxing
+martial-arts	martial arts
+gymnastics	gymnastics
+yoga	yoga
+weightlifting	weightlifting
+ice-skating	ice skating
+horse-riding	horse riding
+sailing	sailing
+diving	diving
+paragliding	paragliding
+skydiving	skydiving
+mountain-biking	mountain biking
+marathon	marathon
+billiards	billiards
+chess	chess
+farmer	farmer
+fisherman	fisherman
+chef	chef
+cooking	cooking
+baking	baking
+gardening	gardening
+painting-artwork	painting artwork
+pottery	pottery
+carpentry	carpentry
+welding	welding
+construction-worker	construction worker
+firefighter	firefighter
+soldier	soldier
+scientist	scientist
+reading	reading
+shopping	shopping
+tattoo	tattoo
+makeup	makeup
+sleeping	sleeping
+eating	eating
+smiling	smiling
+kissing	kissing
+hugging	hugging
+walking	walking
+jumping	jumping
+elderly-person	elderly person
+eye	eye
+model	model
+street-performer	street performer
+barrel	barrel
+teapot	teapot
+cup	cup
+glasses	glasses
+sunglasses	sunglasses
+laptop	laptop
+headphones	headphones
+keyboard	keyboard
+microphone	microphone
+typewriter	typewriter
+newspaper	newspaper
+pencils	pencils
+paintbrush	paintbrush
+scissors	scissors
+knife	knife
+fork-and-spoon	fork and spoon
+plate	plate
+bowl	bowl
+basket	basket
+suitcase	suitcase
+backpack	backpack
+handbag	handbag
+money	money
+rope	rope
+anchor	anchor
+ladder	ladder
+gears	gears
+watch	watch
+necklace	necklace
+dress	dress
+scarf	scarf
+boots	boots
+helmet	helmet
+mask	mask
+doll	doll
+balls	balls
+mannequin	mannequin
+sculpture	sculpture
+pottery-vase	pottery vase
+lantern	lantern
+chandelier	chandelier
+telescope	telescope
+microscope	microscope
+binoculars	binoculars
+violin	violin
+drums	drums
+saxophone	saxophone
+vinyl-record	vinyl record
+tent	tent
+surfboard	surfboard
+skateboard	skateboard
+fishing-rod	fishing rod
+pushchair	pushchair
+wheelchair	wheelchair
+armor	armor
+machinery	machinery
+close-up	close-up
+panorama	panorama
+light-trails	light trails
+star-trails	star trails
+sepia	sepia
+illustration	illustration
+menu	menu
+poster	poster

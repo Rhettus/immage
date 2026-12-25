@@ -264,6 +264,7 @@ and one undo after Done.
 | [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
+| [KeywordSuggestions.tsx](../../src/KeywordSuggestions.tsx), [keywordSuggestions.ts](../../src/keywordSuggestions.ts) (pure, `verify/keyword-suggestions.test.mjs`) | Keywording's Suggested chips. See [Keyword suggestions](#keyword-suggestions). |
 | [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx) | The confirmation before applying or clearing a text or lens field across several selected photos (`BatchMetadataDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation` (`immage.skipBatchMetadataConfirmation`). Mounted by MetadataPanel.tsx from `pendingBatch`. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
 | [advancedJump.ts](../../src/advancedJump.ts) | Command+click (macOS) or Ctrl+click (Windows/Linux) jump from Simple sliders in Adjustments (`PanelView`) and Masks (`MasksPanel`) to Advanced module cards (`AdvancedGroup` / `AdvancedMaskCards`), resolving the target group and operation instance when present. |
@@ -1730,6 +1731,43 @@ darktable is, and it has AI features when darktable is configured with
       source IDs, including the path chosen for Keep Both. The editor opens
       the matching edit version and shows AI Denoise if the source session
       still owns the view. The denoise command continues to reject cache paths.
+
+## Keyword suggestions
+
+The Keywording card and the grid's Keywords dialog suggest keywords; a click
+adds one through the usual `keywords_set` path, and nothing is added without
+one. `suggestFor` (keywordSuggestions.ts) ranks, at most 12 per photo and
+without the photo's own, dismissed, hidden or edited-photo keywords, `Pick` or
+`darktable|` tags:
+
+1. built-in words that match the leaf of a keyword already used, as that
+   keyword (5);
+2. keywords of at least 25% (and at least 2) of the other photos the page holds
+   from the same folder, captured within two hours (3); no CLIP needed;
+3. recent keywords the picture scored (2);
+4. the other built-in words, by score.
+
+`mergeSuggestions` makes one list for a selection, each keyword with the photos
+it fits. Dismissals are the setting `immage.dismissedKeywordSuggestions`
+(path, version and keyword, newest 1000).
+
+`keyword_scores` ([keyword_suggest.rs](../../src-tauri/src/keyword_suggest.rs))
+runs in `spawn_blocking` and only looks up: no model, queue or lock of its own.
+A photo's vector is `SearchCache::visible_embedding` (the copy's own current
+`edited` analysis, else the `original` one), or the Accelerator's stored
+embedding under its folder, for requests of up to 20 photos. Immich gives no
+vector. A score is the softmax over all words of 100 x cosine; words from 0.05
+are returned. A request holds up to 200 photos.
+
+The words are `app/scripts/keywords/words.tsv` (stable id, English label,
+English prompt). Labels are English only; translating them is a later change.
+After editing the list, or moving the CLIP model revision, run
+`python3 app/scripts/keywords/generate.py <models>/clip-models/<revision>`
+(tokenizers 0.23.x), which writes `src-tauri/data/keyword_words.tsv` (revision,
+ids, labels) and `keyword_vectors.f32` (512 little-endian floats per word). A
+Rust test fails when they disagree with the list or the pinned revision. On
+1,000 COCO photos the list was right for 85 to 89% of the labelled words it
+offered, at 2.9 words a photo.
 
 ## Where data lives
 

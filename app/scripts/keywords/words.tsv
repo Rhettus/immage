@@ -1,0 +1,586 @@
+# The built-in words of Keywording's suggestions: id, English label, CLIP prompt.
+# Ids never change. Regenerate the vectors after an edit: see generate.py.
+person	person	a photo of a person
+group-of-people	group of people	a photo of a group of people
+crowd	crowd	a photo of a crowd
+child	child	a photo of a child
+baby	baby	a photo of a baby
+portrait	portrait	a photo of a portrait of a person
+self-portrait	self-portrait	a photo of a selfie
+couple	couple	a photo of a couple together
+family	family	a photo of a family
+hands	hands	a photo of hands close up
+silhouette	silhouette	a photo of a silhouette against the light
+musician	musician	a photo of a musician performing
+dancer	dancer	a photo of a dancer
+athlete	athlete	a photo of an athlete
+bride	bride	a photo of a bride
+dog	dog	a photo of a dog
+cat	cat	a photo of a cat
+bird	bird	a photo of a bird
+horse	horse	a photo of a horse
+cow	cow	a photo of a cow
+sheep	sheep	a photo of a sheep
+goat	goat	a photo of a goat
+pig	pig	a photo of a pig
+chicken	chicken	a photo of a chicken
+duck	duck	a photo of a duck
+swan	swan	a photo of a swan
+goose	goose	a photo of a goose
+gull	gull	a photo of a seagull
+eagle	eagle	a photo of an eagle or hawk
+owl	owl	a photo of an owl
+parrot	parrot	a photo of a parrot
+heron	heron	a photo of a heron
+hummingbird	hummingbird	a photo of a hummingbird
+penguin	penguin	a photo of a penguin
+elephant	elephant	a photo of an elephant
+lion	lion	a photo of a lion
+zebra	zebra	a photo of a zebra
+giraffe	giraffe	a photo of a giraffe
+bear	bear	a photo of a bear
+monkey	monkey	a photo of a monkey
+deer	deer	a photo of a deer
+fox	fox	a photo of a fox
+squirrel	squirrel	a photo of a squirrel
+rabbit	rabbit	a photo of a rabbit
+kangaroo	kangaroo	a photo of a kangaroo
+koala	koala	a photo of a koala
+lizard	lizard	a photo of a lizard
+snake	snake	a photo of a snake
+frog	frog	a photo of a frog
+turtle	turtle	a photo of a turtle
+fish	fish	a photo of a fish
+whale	whale	a photo of a whale
+seal	seal	a photo of a seal animal
+butterfly	butterfly	a photo of a butterfly
+bee	bee	a photo of a bee
+dragonfly	dragonfly	a photo of a dragonfly
+spider	spider	a photo of a spider
+insect	insect	a photo of an insect
+flower	flower	a photo of a flower
+rose	rose	a photo of a rose
+tulip	tulip	a photo of tulips
+sunflower	sunflower	a photo of a sunflower
+cherry-blossom	cherry blossom	a photo of cherry blossom
+tree	tree	a photo of a tree
+palm-tree	palm tree	a photo of a palm tree
+forest	forest	a photo of a forest
+leaf	leaf	a photo of a leaf close up
+autumn-foliage	autumn foliage	a photo of autumn foliage
+grass	grass	a photo of grass
+cactus	cactus	a photo of a cactus
+mushroom	mushroom	a photo of a mushroom
+moss	moss	a photo of moss
+fern	fern	a photo of ferns
+garden	garden	a photo of a garden
+field	field	a photo of a field
+farm	farm	a photo of a farm
+vineyard	vineyard	a photo of a vineyard
+landscape	landscape	a photo of a landscape
+mountain	mountain	a photo of mountains
+snow	snow	a photo of snow
+glacier	glacier	a photo of a glacier
+hill	hill	a photo of hills
+valley	valley	a photo of a valley
+canyon	canyon	a photo of a canyon
+cliff	cliff	a photo of a cliff
+cave	cave	a photo of a cave
+desert	desert	a photo of a desert
+sand-dune	sand dune	a photo of sand dunes
+rock	rock	a photo of rocks
+volcano	volcano	a photo of a volcano
+beach	beach	a photo of a beach
+sea	sea	a photo of the sea
+wave	wave	a photo of ocean waves
+coast	coast	a photo of a coastline
+island	island	a photo of an island
+lake	lake	a photo of a lake
+river	river	a photo of a river
+waterfall	waterfall	a photo of a waterfall
+stream	stream	a photo of a stream
+pond	pond	a photo of a pond
+reflection	reflection	a photo of a reflection in water
+underwater	underwater	a photo of an underwater scene
+ice	ice	a photo of ice
+sky	sky	a photo of the sky
+cloud	cloud	a photo of clouds
+sunset	sunset	a photo of a sunset
+sunrise	sunrise	a photo of a sunrise
+storm	storm	a photo of a storm
+lightning	lightning	a photo of lightning
+rain	rain	a photo of rain
+rainbow	rainbow	a photo of a rainbow
+fog	fog	a photo of fog
+stars	stars	a photo of a starry night sky
+milky-way	Milky Way	a photo of the Milky Way
+moon	moon	a photo of the moon
+aurora	aurora	a photo of the northern lights
+night	night	a photo of a night scene
+sun-rays	sun rays	a photo of rays of sunlight
+fireworks	fireworks	a photo of fireworks
+city	city	a photo of a city
+skyline	skyline	a photo of a city skyline
+street	street	a photo of a street
+alley	alley	a photo of a narrow alley
+building	building	a photo of a building
+skyscraper	skyscraper	a photo of a skyscraper
+house	house	a photo of a house
+church	church	a photo of a church
+mosque	mosque	a photo of a mosque
+temple	temple	a photo of a temple
+castle	castle	a photo of a castle
+ruins	ruins	a photo of ancient ruins
+bridge	bridge	a photo of a bridge
+tower	tower	a photo of a tower
+lighthouse	lighthouse	a photo of a lighthouse
+windmill	windmill	a photo of a windmill
+barn	barn	a photo of a barn
+stairs	stairs	a photo of a staircase
+window	window	a photo of a window
+door	door	a photo of a door
+wall	wall	a photo of a wall
+fence	fence	a photo of a fence
+statue	statue	a photo of a statue
+fountain	fountain	a photo of a fountain
+graffiti	graffiti	a photo of graffiti
+sign	sign	a photo of a sign with writing
+market	market	a photo of a market
+shop	shop	a photo of a shop
+harbor	harbor	a photo of a harbor
+pier	pier	a photo of a pier
+railway-station	railway station	a photo of a railway station
+airport	airport	a photo of an airport
+road	road	a photo of a road
+path	path	a photo of a footpath
+tunnel	tunnel	a photo of a tunnel
+park	park	a photo of a park
+cemetery	cemetery	a photo of a cemetery
+interior	interior	a photo of the interior of a room
+kitchen	kitchen	a photo of a kitchen
+bedroom	bedroom	a photo of a bedroom
+bathroom	bathroom	a photo of a bathroom
+living-room	living room	a photo of a living room
+museum	museum	a photo of a museum
+library	library	a photo of a library full of books
+factory	factory	a photo of a factory
+car	car	a photo of a car
+vintage-car	vintage car	a photo of a vintage car
+truck	truck	a photo of a truck
+bus	bus	a photo of a bus
+motorcycle	motorcycle	a photo of a motorcycle
+bicycle	bicycle	a photo of a bicycle
+train	train	a photo of a train
+tram	tram	a photo of a tram
+airplane	airplane	a photo of an airplane
+helicopter	helicopter	a photo of a helicopter
+hot-air-balloon	hot air balloon	a photo of a hot air balloon
+boat	boat	a photo of a boat
+sailboat	sailboat	a photo of a sailboat
+ship	ship	a photo of a ship
+kayak	kayak	a photo of a kayak
+tractor	tractor	a photo of a tractor
+food	food	a photo of food
+fruit	fruit	a photo of fruit
+vegetables	vegetables	a photo of vegetables
+bread	bread	a photo of bread
+cake	cake	a photo of a cake
+pizza	pizza	a photo of a pizza
+coffee	coffee	a photo of a cup of coffee
+wine	wine	a photo of a glass of wine
+beer	beer	a photo of a glass of beer
+table-setting	table setting	a photo of a table set for a meal
+wedding	wedding	a photo of a wedding
+party	party	a photo of a party
+birthday	birthday	a photo of a birthday party
+concert	concert	a photo of a concert
+festival	festival	a photo of a festival
+parade	parade	a photo of a parade
+christmas	Christmas	a photo of Christmas decorations
+sport	sport	a photo of a sporting event
+soccer	soccer	a photo of a soccer game
+football	football	a photo of an american football game
+basketball	basketball	a photo of a basketball game
+baseball	baseball	a photo of a baseball game
+tennis	tennis	a photo of a tennis match
+surfing	surfing	a photo of a person surfing
+skiing	skiing	a photo of a person skiing
+snowboarding	snowboarding	a photo of a person snowboarding
+skateboarding	skateboarding	a photo of a person skateboarding
+cycling	cycling	a photo of a cycling race
+running	running	a photo of a running race
+swimming	swimming	a photo of people swimming
+hiking	hiking	a photo of a person hiking
+climbing	climbing	a photo of a person rock climbing
+fishing	fishing	a photo of a person fishing
+camping	camping	a photo of camping with a tent
+motorsport	motorsport	a photo of a motor race
+dance	dance	a photo of people dancing
+book	book	a photo of a book
+clock	clock	a photo of a clock
+computer	computer	a photo of a computer
+phone	phone	a photo of a mobile phone
+camera	camera	a photo of a camera
+umbrella	umbrella	a photo of an umbrella
+chair	chair	a photo of a chair
+table	table	a photo of a table
+bed	bed	a photo of a bed
+candle	candle	a photo of a candle
+lamp	lamp	a photo of a lamp
+toy	toy	a photo of a toy
+teddy-bear	teddy bear	a photo of a teddy bear
+musical-instrument	musical instrument	a photo of a musical instrument
+guitar	guitar	a photo of a guitar
+piano	piano	a photo of a piano
+flag	flag	a photo of a flag
+jewelry	jewelry	a photo of jewelry
+shoes	shoes	a photo of shoes
+hat	hat	a photo of a hat
+bag	bag	a photo of a bag
+bottle	bottle	a photo of a bottle
+vase	vase	a photo of a vase
+kite	kite	a photo of a kite
+traffic-light	traffic light	a photo of a traffic light
+bench	bench	a photo of a bench
+fire	fire	a photo of a fire
+television	television	a photo of a television
+painting	painting	a photo of a painting
+tools	tools	a photo of hand tools
+screenshot	screenshot	a computer screenshot
+text	text	a photo of a page of text
+map	map	a photo of a map
+macro	macro	a macro close-up photo
+aerial-view	aerial view	a photo of an aerial view from above
+long-exposure	long exposure	a long exposure photo with motion blur
+pattern	pattern	a photo of a repeating pattern
+still-life	still life	a photo of a still life
+black-and-white	black and white	a black and white photo
+architecture	architecture	a photo of architecture
+street-photography	street photography	street photography
+wildlife	wildlife	a photo of wildlife in nature
+leopard	leopard	a photo of a leopard
+cheetah	cheetah	a photo of a cheetah
+tiger	tiger	a photo of a tiger
+wolf	wolf	a photo of a wolf
+raccoon	raccoon	a photo of a raccoon
+hedgehog	hedgehog	a photo of a hedgehog
+otter	otter	a photo of an otter
+moose	moose	a photo of a moose
+bison	bison	a photo of a bison
+rhinoceros	rhinoceros	a photo of a rhinoceros
+hippopotamus	hippopotamus	a photo of a hippopotamus
+crocodile	crocodile	a photo of a crocodile
+gorilla	gorilla	a photo of a gorilla
+sloth	sloth	a photo of a sloth
+panda	panda	a photo of a giant panda
+camel	camel	a photo of a camel
+llama	llama	a photo of a llama or alpaca
+donkey	donkey	a photo of a donkey
+bat	bat	a photo of a bat flying at night
+mouse	mouse	a photo of a small mouse animal
+hamster	hamster	a photo of a hamster
+pelican	pelican	a photo of a pelican
+flamingo	flamingo	a photo of a flamingo
+peacock	peacock	a photo of a peacock
+puffin	puffin	a photo of a puffin
+kingfisher	kingfisher	a photo of a kingfisher
+pigeon	pigeon	a photo of a pigeon
+crane	crane	a photo of a crane, the tall wading bird
+vulture	vulture	a photo of a vulture
+toucan	toucan	a photo of a toucan
+ostrich	ostrich	a photo of an ostrich
+turkey	turkey	a photo of a turkey bird
+dolphin	dolphin	a photo of a dolphin
+shark	shark	a photo of a shark
+octopus	octopus	a photo of an octopus
+jellyfish	jellyfish	a photo of a jellyfish
+crab	crab	a photo of a crab
+starfish	starfish	a photo of a starfish
+coral	coral	a photo of a coral reef
+snail	snail	a photo of a snail
+ladybug	ladybug	a photo of a ladybird beetle
+ant	ant	a photo of ants close up
+kitten	kitten	a photo of a kitten
+puppy	puppy	a photo of a puppy
+feather	feather	a photo of a feather close up
+spider-web	spider web	a photo of a spider web
+daisy	daisy	a photo of a daisy
+lily	lily	a photo of a lily flower
+orchid	orchid	a photo of an orchid
+lavender	lavender	a photo of a field of lavender
+poppy	poppy	a photo of red poppy flowers
+dandelion	dandelion	a photo of a dandelion
+lotus	lotus	a photo of a lotus or water lily
+blossom	blossom	a photo of blossom on a tree branch
+bouquet	bouquet	a photo of a bouquet of flowers
+pine-tree	pine tree	a photo of a pine tree
+bamboo	bamboo	a photo of a bamboo grove
+ivy	ivy	a photo of ivy climbing a wall
+houseplant	houseplant	a photo of a potted houseplant
+berries	berries	a photo of berries on a bush
+meadow	meadow	a photo of a flower meadow
+wheat-field	wheat field	a photo of a field of wheat
+rice-field	rice field	a photo of a rice paddy field
+greenhouse	greenhouse	a photo of a greenhouse
+jungle	jungle	a photo of a tropical jungle
+marsh	marsh	a photo of a marsh or wetland
+swamp	swamp	a photo of a swamp
+iceberg	iceberg	a photo of an iceberg
+fjord	fjord	a photo of a fjord
+geyser	geyser	a photo of an erupting geyser
+pebbles	pebbles	a photo of pebbles on a shore
+sand	sand	a photo of sand close up
+countryside	countryside	a photo of rolling countryside
+savanna	savanna	a photo of an african savanna
+frost	frost	a photo of frost crystals
+dew	dew	a photo of dew drops
+water-drops	water drops	a photo of water droplets close up
+splash	splash	a photo of a splash of water
+mist	mist	a photo of morning mist over the land
+dusk	dusk	a photo of the blue hour at dusk
+shadow	shadow	a photo of strong shadows
+backlight	backlight	a photo of a backlit subject with rim light
+bokeh	bokeh	a photo of blurred bokeh lights
+smoke	smoke	a photo of smoke
+steam	steam	a photo of steam rising
+tornado	tornado	a photo of a tornado
+construction-site	construction site	a photo of a building construction site
+construction-crane	construction crane	a photo of a tall construction crane
+scaffolding	scaffolding	a photo of scaffolding on a building
+rooftop	rooftop	a photo of rooftops
+balcony	balcony	a photo of a balcony
+square	square	a photo of a town square
+crosswalk	crosswalk	a photo of a pedestrian crossing
+highway	highway	a photo of a highway
+traffic	traffic	a photo of heavy road traffic
+subway	subway	a photo of a subway station
+train-tracks	train tracks	a photo of railway tracks
+stadium	stadium	a photo of a sports stadium
+theater	theater	a photo of the inside of a theater
+cinema	cinema	a photo of a movie theater
+restaurant	restaurant	a photo of the inside of a restaurant
+cafe	cafe	a photo of a cafe
+bar	bar	a photo of a bar counter with drinks
+escalator	escalator	a photo of an escalator
+classroom	classroom	a photo of a classroom
+hospital	hospital	a photo of a hospital room
+gym	gym	a photo of a gym with exercise equipment
+swimming-pool	swimming pool	a photo of a swimming pool
+playground	playground	a photo of a playground
+zoo	zoo	a photo of a zoo enclosure
+aquarium	aquarium	a photo of an aquarium tank
+amusement-park	amusement park	a photo of an amusement park
+ferris-wheel	ferris wheel	a photo of a ferris wheel
+carousel	carousel	a photo of a carousel
+monument	monument	a photo of a monument
+cathedral	cathedral	a photo of a gothic cathedral
+stained-glass	stained glass	a photo of a stained glass window
+dome	dome	a photo of a dome roof
+power-lines	power lines	a photo of electricity power lines
+wind-turbine	wind turbine	a photo of wind turbines
+solar-panels	solar panels	a photo of solar panels
+dam	dam	a photo of a dam
+canal	canal	a photo of a canal
+dock	dock	a photo of a boat dock
+shipwreck	shipwreck	a photo of a shipwreck
+abandoned-building	abandoned building	a photo of an abandoned derelict building
+cabin	cabin	a photo of a log cabin in the woods
+cottage	cottage	a photo of a cottage
+village	village	a photo of a small village
+neon-sign	neon sign	a photo of neon signs
+billboard	billboard	a photo of a billboard
+street-light	street light	a photo of a street lamp
+gate	gate	a photo of a gate
+mural	mural	a photo of a large mural
+city-at-night	city at night	a photo of city lights at night
+dining-room	dining room	a photo of a dining room
+workshop	workshop	a photo of a workshop with tools
+garage	garage	a photo of a garage
+fireplace	fireplace	a photo of a fireplace
+sofa	sofa	a photo of a sofa
+desk	desk	a photo of a desk
+bookshelf	bookshelf	a photo of a bookshelf
+bathtub	bathtub	a photo of a bathtub
+stove	stove	a photo of a kitchen stove
+refrigerator	refrigerator	a photo of a refrigerator
+mirror	mirror	a photo of a mirror
+taxi	taxi	a photo of a taxi cab
+ambulance	ambulance	a photo of an ambulance
+fire-engine	fire engine	a photo of a fire engine
+van	van	a photo of a van
+campervan	campervan	a photo of a camper van or motorhome
+sports-car	sports car	a photo of a sports car
+race-car	race car	a photo of a race car
+scooter	scooter	a photo of a motor scooter
+carriage	carriage	a photo of a horse drawn carriage
+steam-train	steam train	a photo of a steam locomotive
+fighter-jet	fighter jet	a photo of a military fighter jet
+drone	drone	a photo of a flying drone
+rocket	rocket	a photo of a rocket launch
+canoe	canoe	a photo of a canoe
+rowing-boat	rowing boat	a photo of a rowing boat
+yacht	yacht	a photo of a luxury yacht
+ferry	ferry	a photo of a ferry
+cruise-ship	cruise ship	a photo of a cruise ship
+fishing-boat	fishing boat	a photo of a fishing boat
+excavator	excavator	a photo of an excavator
+apple	apple	a photo of apples
+banana	banana	a photo of bananas
+orange	orange	a photo of oranges, the fruit
+lemon	lemon	a photo of lemons
+strawberry	strawberry	a photo of strawberries
+grapes	grapes	a photo of a bunch of grapes
+watermelon	watermelon	a photo of a watermelon
+pineapple	pineapple	a photo of a pineapple
+tomato	tomato	a photo of tomatoes
+carrot	carrot	a photo of carrots
+pumpkin	pumpkin	a photo of a pumpkin
+salad	salad	a photo of a salad
+soup	soup	a photo of a bowl of soup
+pasta	pasta	a photo of a plate of pasta
+noodles	noodles	a photo of a bowl of noodles
+sushi	sushi	a photo of sushi
+burger	burger	a photo of a hamburger
+sandwich	sandwich	a photo of a sandwich
+steak	steak	a photo of a steak
+barbecue	barbecue	a photo of food on a barbecue grill
+seafood	seafood	a photo of a seafood dish
+cheese	cheese	a photo of cheese
+eggs	eggs	a photo of eggs
+breakfast	breakfast	a photo of a breakfast plate
+dessert	dessert	a photo of a dessert
+ice-cream	ice cream	a photo of ice cream
+chocolate	chocolate	a photo of chocolate
+cupcake	cupcake	a photo of cupcakes
+cookies	cookies	a photo of cookies
+donut	donut	a photo of donuts
+pastry	pastry	a photo of pastries
+tea	tea	a photo of a cup of tea
+cocktail	cocktail	a photo of a cocktail
+spices	spices	a photo of spices
+herbs	herbs	a photo of fresh herbs
+picnic	picnic	a photo of a picnic
+graduation	graduation	a photo of a graduation ceremony
+protest	protest	a photo of a protest march
+carnival	carnival	a photo of a carnival with costumes
+circus	circus	a photo of a circus performance
+theatre-performance	theatre performance	a photo of actors performing on stage
+audience	audience	a photo of an audience watching
+halloween	Halloween	a photo of Halloween decorations
+easter	Easter	a photo of Easter eggs and decorations
+balloons	balloons	a photo of party balloons
+confetti	confetti	a photo of confetti falling
+gifts	gifts	a photo of wrapped gift boxes
+costume	costume	a photo of a person in a costume
+golf	golf	a photo of a person playing golf
+rugby	rugby	a photo of a rugby match
+volleyball	volleyball	a photo of a volleyball game
+hockey	hockey	a photo of an ice hockey game
+boxing	boxing	a photo of a boxing match
+martial-arts	martial arts	a photo of martial arts
+gymnastics	gymnastics	a photo of a gymnast
+yoga	yoga	a photo of a person doing yoga
+weightlifting	weightlifting	a photo of a person lifting weights
+ice-skating	ice skating	a photo of a person ice skating
+horse-riding	horse riding	a photo of a person riding a horse
+sailing	sailing	a photo of people sailing
+diving	diving	a photo of a scuba diver
+paragliding	paragliding	a photo of a paraglider
+skydiving	skydiving	a photo of a skydiver
+mountain-biking	mountain biking	a photo of mountain biking
+marathon	marathon	a photo of a crowd of marathon runners
+billiards	billiards	a photo of a billiards table
+chess	chess	a photo of a chess game
+farmer	farmer	a photo of a farmer working
+fisherman	fisherman	a photo of a fisherman at work
+chef	chef	a photo of a chef cooking
+cooking	cooking	a photo of a person cooking
+baking	baking	a photo of a person baking
+gardening	gardening	a photo of a person gardening
+painting-artwork	painting artwork	a photo of an artist painting a picture
+pottery	pottery	a photo of a potter shaping clay
+carpentry	carpentry	a photo of woodworking
+welding	welding	a photo of a person welding
+construction-worker	construction worker	a photo of a construction worker
+firefighter	firefighter	a photo of a firefighter
+soldier	soldier	a photo of a soldier
+scientist	scientist	a photo of a scientist in a laboratory
+reading	reading	a photo of a person reading
+shopping	shopping	a photo of a person shopping
+tattoo	tattoo	a photo of a tattoo
+makeup	makeup	a photo of a person applying makeup
+sleeping	sleeping	a photo of a person sleeping
+eating	eating	a photo of a person eating
+smiling	smiling	a photo of a smiling face
+kissing	kissing	a photo of a couple kissing
+hugging	hugging	a photo of people hugging
+walking	walking	a photo of people walking
+jumping	jumping	a photo of a person jumping in the air
+elderly-person	elderly person	a photo of an elderly person
+eye	eye	a photo of a close-up of an eye
+model	model	a photo of a fashion model posing
+street-performer	street performer	a photo of a street performer
+barrel	barrel	a photo of a wooden barrel
+teapot	teapot	a photo of a teapot
+cup	cup	a photo of a cup or mug
+glasses	glasses	a photo of a pair of eyeglasses
+sunglasses	sunglasses	a photo of sunglasses
+laptop	laptop	a photo of a laptop computer
+headphones	headphones	a photo of headphones
+keyboard	keyboard	a photo of a computer keyboard
+microphone	microphone	a photo of a microphone
+typewriter	typewriter	a photo of a typewriter
+newspaper	newspaper	a photo of a newspaper
+pencils	pencils	a photo of pencils and pens
+paintbrush	paintbrush	a photo of paintbrushes
+scissors	scissors	a photo of scissors
+knife	knife	a photo of a knife
+fork-and-spoon	fork and spoon	a photo of cutlery
+plate	plate	a photo of an empty plate
+bowl	bowl	a photo of a bowl
+basket	basket	a photo of a basket
+suitcase	suitcase	a photo of a suitcase
+backpack	backpack	a photo of a backpack
+handbag	handbag	a photo of a handbag
+money	money	a photo of coins and banknotes
+rope	rope	a photo of a coil of rope
+anchor	anchor	a photo of an anchor
+ladder	ladder	a photo of a ladder
+gears	gears	a photo of metal gears
+watch	watch	a photo of a wristwatch
+necklace	necklace	a photo of a necklace
+dress	dress	a photo of a dress
+scarf	scarf	a photo of a scarf
+boots	boots	a photo of boots
+helmet	helmet	a photo of a helmet
+mask	mask	a photo of a face mask
+doll	doll	a photo of a doll
+balls	balls	a photo of a ball
+mannequin	mannequin	a photo of a mannequin
+sculpture	sculpture	a photo of a sculpture
+pottery-vase	pottery vase	a photo of ceramic pottery
+lantern	lantern	a photo of a lantern
+chandelier	chandelier	a photo of a chandelier
+telescope	telescope	a photo of a telescope
+microscope	microscope	a photo of a microscope
+binoculars	binoculars	a photo of binoculars
+violin	violin	a photo of a violin
+drums	drums	a photo of a drum kit
+saxophone	saxophone	a photo of a saxophone
+vinyl-record	vinyl record	a photo of a vinyl record
+tent	tent	a photo of a tent
+surfboard	surfboard	a photo of a surfboard on the beach
+skateboard	skateboard	a photo of a skateboard
+fishing-rod	fishing rod	a photo of a fishing rod
+pushchair	pushchair	a photo of a baby stroller
+wheelchair	wheelchair	a photo of a wheelchair
+armor	armor	a photo of a suit of armor
+machinery	machinery	a photo of industrial machinery
+close-up	close-up	a close-up photo of an object
+panorama	panorama	a wide panoramic photo
+light-trails	light trails	a photo of light trails from moving traffic
+star-trails	star trails	a photo of star trails
+sepia	sepia	a sepia toned photo
+illustration	illustration	a photo of a drawing or illustration
+menu	menu	a photo of a restaurant menu
+poster	poster	a photo of a poster

@@ -1109,6 +1109,11 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .kw-chip button:hover { color: var(--text); background: var(--hover); }
 /* a chip's remove: the X icon every remove uses, always shown as chips are small */
 .kw-chip button, .kw-recent-remove, .zone-chip .x { display: inline-grid; place-items: center; }
+/* a suggested keyword: a chip not yet added, dashed, clicked to add */
+.kw-suggested { border: 1px dashed var(--text-3); background: none; }
+.kw-chip .kw-suggested-add { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; font-size: inherit; line-height: inherit; color: var(--text-2); }
+.kw-suggested-count { color: var(--text-3); }
+.kw-body > .kw-label + .kw-chips, .keyword-dialog-content > .kw-label + .kw-chips { margin-bottom: 0; }
 .kw-add { position: relative; }
 .kw-add .field {
   width: 100%; padding: 5px 8px; background: var(--inset); border: 1px solid transparent;

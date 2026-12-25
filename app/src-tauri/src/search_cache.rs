@@ -917,6 +917,35 @@ impl SearchCache {
         // an unusable stored vector is a miss, not an error: the reader computes its own
         Ok(original.or(edited).and_then(|bytes| crate::local_search::decode(&bytes).ok()))
     }
+    /// `reusable_embedding` for keyword suggestions, which describe what the user
+    /// sees: the copy's own `edited` analysis first, edits and all, when the file
+    /// and its stored edit are as analyzed; else the `original` one. Never
+    /// another copy's edited vector.
+    pub fn visible_embedding(
+        &self,
+        path: &str,
+        copy_key: &str,
+        original_now: &str,
+        edited_now: &str,
+    ) -> Result<Option<Vec<f32>>, String> {
+        let edited: Option<Vec<u8>> = self
+            .db
+            .lock()
+            .map_err(|_| "search cache lock poisoned")?
+            .query_row(
+                "SELECT n.embedding FROM assets a JOIN variants v ON v.asset_id=a.id AND v.copy_key=?5
+                 AND v.edited_fingerprint=?6 JOIN analyses n ON n.variant_id=v.id AND n.subject='edited'
+                 AND n.analysis_version=?2 AND n.model_version=?3 WHERE a.path=?1 AND a.original_fingerprint=?4",
+                params![path, crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION, original_now, copy_key, edited_now],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match edited.and_then(|bytes| crate::local_search::decode(&bytes).ok()) {
+            Some(vector) => Ok(Some(vector)),
+            None => self.reusable_embedding(path, copy_key, original_now, edited_now, false),
+        }
+    }
     pub fn finish_analysis_metadata(&self, row: &PendingAnalysis, edited: &str, metadata: &str,
         capture: (Option<i64>,Option<&str>,Option<i32>)) -> Result<bool,String> {
         let (ns,raw,offset)=capture;
@@ -1837,5 +1866,23 @@ mod tests {
         store(&cache, copy.id, "original", "raw", model, &unit(9));
         assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:2", "raw", "edit-v2", false).unwrap(), Some(unit(9)));
         assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), Some(unit(9)));
+    }
+
+    #[test]
+    fn visible_embedding_takes_the_copys_own_current_analysis() {
+        let cache = cache();
+        let model = crate::local_search::MODEL_VERSION;
+        let copy = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        let other = cache.upsert_variant("/p/a.jpg", "version:2", "raw", "edit-v2", None, None, None).unwrap();
+        store(&cache, copy.id, "edited", "edit", model, &unit(5));
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "", "raw", "edit").unwrap(), Some(unit(5)), "hit");
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "", "raw-newer", "edit").unwrap(), None, "stale file");
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "", "raw", "edit-newer").unwrap(), None, "stale edit");
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "version:2", "raw", "edit-v2").unwrap(), None, "other copy");
+        store(&cache, other.id, "edited", "edit-v2", "some-other-revision", &unit(6));
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "version:2", "raw", "edit-v2").unwrap(), None, "wrong model");
+        store(&cache, copy.id, "original", "raw", model, &unit(9));
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "", "raw", "edit").unwrap(), Some(unit(5)), "edited wins");
+        assert_eq!(cache.visible_embedding("/p/a.jpg", "", "raw", "edit-newer").unwrap(), Some(unit(9)));
     }
 }

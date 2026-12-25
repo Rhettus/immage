@@ -411,6 +411,9 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .kw-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; background: var(--inset); border-radius: 10px; color: var(--text); }
 .kw-chip button { padding: 0 4px; background: none; border: none; border-radius: 6px; color: var(--text-3); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
 .kw-chip button:hover { color: var(--text); background: var(--hover); }
+.kw-suggested { border: 1px dashed var(--text-3); background: none; }
+.kw-chip .kw-suggested-add { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; font-size: inherit; line-height: inherit; color: var(--text-2); }
+.kw-suggested-count { color: var(--text-3); }
 
 /* Histogram (S:256-289) */
 .histogram { position: relative; padding: 10px; background: var(--card); border-radius: var(--radius-card); }

@@ -7,6 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Keyword suggestions:** The **Keywording** card now suggests keywords under
+  **Suggested**, from the picture itself and from photos taken nearby. Click
+  one to add it, or dismiss it with **×**. Nothing is added by itself. Words
+  from the picture are in English for now and can be wrong.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

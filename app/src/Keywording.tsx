@@ -11,10 +11,16 @@ import { settings } from "./settings";
 import { t } from "./i18n";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
+import { KeywordSuggestions, type SuggestSource } from "./KeywordSuggestions";
 
 const RECENT_KEY = "immage.recentKeywords";
 const HIDDEN_KEY = "immage.hiddenKeywordSuggestions";
 const RECENT_MAX = 9;
+// Preferences' keywords for edited photos: the app adds them, never suggests them
+export const EDITED_KEYWORDS_KEY = "immage.editedKeywords";
+export function loadEditedKeywords(): string[] {
+  return parseKeywordList(settings.get(EDITED_KEYWORDS_KEY) ?? "[]").filter(Boolean);
+}
 const keywordListeners = new Set<() => void>();
 const recentSnapshot = () => settings.get(RECENT_KEY) ?? "[]";
 const hiddenSnapshot = () => settings.get(HIDDEN_KEY) ?? "[]";
@@ -132,26 +138,35 @@ export function KeywordChips({ keywords, onRemove }: { keywords: string[]; onRem
   );
 }
 
-export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true, onToggle }: {
+export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true, onToggle, suggest }: {
   keywords: string[] | null;     // the open photo's; null while there is none
   known: string[];               // every keyword ever used
   onAdd: (names: string[]) => void;
   onRemove: (name: string) => void;
   open?: boolean;
   onToggle?: (alt: boolean) => void;
+  suggest?: SuggestSource & { onAccept: (name: string, ids: number[]) => void };
 }) {
   const snapshot = useSyncExternalStore(subscribeKeywords, recentSnapshot);
   const recent = useMemo(() => parseKeywordList(snapshot), [snapshot]);
   const attached = useMemo(() => new Set(keywords ?? []), [keywords]);
 
-  const add = (names: string[]) => {
-    const fresh = [...new Set(names.map(parseKeyword).filter(Boolean))];
-    if (!fresh.length) return;
-    onAdd(fresh.filter((k) => !attached.has(k)));
+  const hiddenList = useSyncExternalStore(subscribeKeywords, hiddenSnapshot);
+  const hidden = useMemo(() => parseKeywordList(hiddenList), [hiddenList]);
+  const edited = settings.get(EDITED_KEYWORDS_KEY) ?? "";
+  const excluded = useMemo(() => [...loadEditedKeywords(), ...hidden], [edited, hidden]);
+
+  const remember = (fresh: string[]) => {
     const previous = parseKeywordList(recentSnapshot());
     const hidden = new Set(parseKeywordList(hiddenSnapshot()));
     fresh.forEach((k) => hidden.delete(k));
     storeKeywordLists([...fresh, ...previous.filter((k) => !fresh.includes(k))].slice(0, RECENT_MAX), hidden);
+  };
+  const add = (names: string[]) => {
+    const fresh = [...new Set(names.map(parseKeyword).filter(Boolean))];
+    if (!fresh.length) return;
+    onAdd(fresh.filter((k) => !attached.has(k)));
+    remember(fresh);
   };
 
   const hide = (keyword: string) => {
@@ -165,6 +180,10 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
     <div className={onToggle ? "kw-body" : "keyword-dialog-content"}>
       <KeywordChips keywords={keywords} onRemove={onRemove} />
       <KeywordInput attached={attached} known={known} onAdd={add} />
+      {suggest && open && (
+        <KeywordSuggestions source={suggest} known={known} recent={recent} excluded={excluded}
+                            onAccept={(name, ids) => { remember([name]); suggest.onAccept(name, ids); }} />
+      )}
       {recent.length > 0 && (
         <>
           <div className="kw-label">{t("library.keywording.recent")}</div>

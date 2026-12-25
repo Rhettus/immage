@@ -21,7 +21,7 @@ import { Chevron, Collapse } from "./Collapse";
 import { ImmichPrefs } from "./ImmichPrefs";
 import { MorfPhotoPrefs } from "./MorfPhotoPrefs";
 import { ModulePrefs } from "./ModulePrefs";
-import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
+import { KeywordChips, KeywordInput, parseKeyword, EDITED_KEYWORDS_KEY, loadEditedKeywords } from "./Keywording";
 import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
@@ -92,13 +92,7 @@ export function storeNegativeExportFormat(format: NegativeExportFormat) {
 // keywords a photo gets once Immage saves it as edited, and loses when it is
 // unedited again, so Immich, which reads them from the sidecar, can filter
 // on them; none unless set
-const EDITED_KEYWORDS_KEY = "immage.editedKeywords";
-export function loadEditedKeywords(): string[] {
-  try {
-    const v = JSON.parse(settings.get(EDITED_KEYWORDS_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((k) => typeof k === "string" && k) : [];
-  } catch { return []; }
-}
+export { loadEditedKeywords };
 function storeEditedKeywords(v: string[]) {
   try { settings.set(EDITED_KEYWORDS_KEY, JSON.stringify(v)); } catch { /* not kept */ }
 }

@@ -39,6 +39,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx, SavedFiltersPanel.tsx (Collections row menu: Rename, Update from current Find, Move up, Move down, Delete) | 2099-2123, `.saved-filter-menu` | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
+| Suggested keyword chips | Molecule | KeywordSuggestions.tsx | `.kw-chip.kw-suggested` | Source (production; dashed chip = not yet added. Its name adds it, × dismisses it; a count shows how many of a selection it fits.) |
 | Histogram | Molecule | HistogramView.tsx, histogram.ts, ToneEqualizerCurve.tsx | Editor histogram and muted exposure histogram behind the Tone equalizer curve | Seen (editor), Source (Tone equalizer) |
 | Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, ColorEqualizerCurve.tsx, SaturationCurve.tsx, ToneEqualizerCurve.tsx, MonochromeFilter.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
 | AgX tone mapping graph and actions | Molecule | ModuleCard.tsx | Read-only curve in Settings, Read exposure and Auto tune levels as card action icon buttons with tooltips, and Primaries reset menu. | Source |

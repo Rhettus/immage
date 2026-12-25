@@ -233,6 +233,11 @@ export const commands = {
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
+	/**
+	 *  The fitting built-in words of each photo, in the order asked. More than
+	 *  `PHOTOS_MAX` photos answer as none analyzed.
+	 */
+	keywordScores: (photos: KeywordPhoto[]) => __TAURI_INVOKE<KeywordScores[]>("keyword_scores", { photos }),
 	captureTimes: (entries: CaptureTimeEntry[]) => __TAURI_INVOKE<CaptureTimesReply>("capture_times", { entries }),
 	sampleFolder: () => __TAURI_INVOKE<string>("sample_folder"),
 	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<string[]>("trash_files", { imgids, enhanced }),
@@ -1832,6 +1837,23 @@ export type KeeperRate = {
 export type KeyCount = {
 	key: string,
 	n: number,
+};
+
+export type KeywordPhoto = {
+	path: string,
+	version: number,
+};
+
+export type KeywordScore = {
+	word: string,
+	score: number | null,
+};
+
+export type KeywordScores = {
+	/**  A stored analysis of the photo as it is now was found. */
+	analyzed: boolean,
+	/**  The fitting words, best first. */
+	words: KeywordScore[],
 };
 
 /**

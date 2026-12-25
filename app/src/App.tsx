@@ -11786,6 +11786,15 @@ export default function App() {
                        }} />
         <KeywordingPanel keywords={inspectedId !== undefined ? keywords : null} known={knownKeywords}
                          open={leftOpen.has("keywording")} onToggle={(alt) => toggleLeft("keywording", alt)}
+                         suggest={{
+                           photos: inspectedEntry && inspectedId !== undefined && keywords ? [{
+                             id: inspectedId, path: inspectedEntry.path, version: inspectedEntry.version ?? 0,
+                             datetime: inspectedEntry.exif.datetime, keywords,
+                             analyzable: localPhoto(inspectedEntry) && !inspectedEntry.indexOnly,
+                           }] : [],
+                           all: images,
+                           onAccept: (name) => void setPhotoKeywords([name], []),
+                         }}
                          onAdd={(names) => void setPhotoKeywords(names, [])}
                          onRemove={(name) => void setPhotoKeywords([], [name])} />
         </div>

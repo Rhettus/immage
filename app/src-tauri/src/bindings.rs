@@ -163,6 +163,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::prefetch,
         crate::library_cmds::keywords,
         crate::library_cmds::keywords_set,
+        crate::keyword_suggest::keyword_scores,
         crate::library_cmds::capture_times,
         crate::library_cmds::sample_folder,
         crate::library_cmds::trash_files,
