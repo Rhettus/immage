@@ -738,7 +738,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -760,6 +760,16 @@ with sqlite3.connect(sys.argv[1]) as db:
       throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullSetsFixtures = { photos: SET_PHOTOS.length, patterns: SET_PATTERNS.map(p => p.names.length), single: SET_SINGLE };
+    // auto-cull-keywords: each photo's stored CLIP vector is one of the shipped words', so words are offered without a model
+    if (selectedCases.includes('auto-cull-keywords')) {
+      const { KEYWORD_SEEDS, seedKeywordEmbeddings } = await import('./specs/auto-cull-keywords.mjs');
+      const files = await readdir(fixtures);
+      const photos = KEYWORD_SEEDS.flatMap(({ word, names }) => files
+        .filter(f => names.includes(basename(f, extname(f))) || names === SET_PHOTOS && f === basename(copiedFixture))
+        .map(f => ({ path: join(fixtures, f), word })));
+      await seedKeywordEmbeddings({ root, cullDir: join(profile, 'data', 'app.immage', 'cull'), photos });
+      report.keywordEmbeddings = photos.length;
+    }
   }
   // auto-cull-resume: those sets are folder A; folder B, a subfolder, has three copies of the photo
   if (selectedCases.includes('auto-cull-resume')) {

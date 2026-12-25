@@ -1071,6 +1071,13 @@ outlined and that a right-click does not open the set, while Enter on the card
 afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
 Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
 
+`auto-cull-keywords` uses the same photos for Keyword keepers. `run.mjs` stores a
+shipped word vector as each photo's Auto Cull embedding, so words are offered
+without a CLIP model. It checks the rows and their ticked words, applies ticked
+and typed words, and reads the sidecars after each Apply. Undo is taken from the
+message, from More once the message is closed, and with Ctrl+Z. It then sets
+**Language of suggested keywords** to German and applies the German word.
+
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
 never leaves the web view's own menu (Reload) unblocked: a right-click without
 moving leaves Exposure unchanged, and a right-drag moves it. WebKit's menu is native, so a listener added after the app's reads
