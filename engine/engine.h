@@ -369,6 +369,14 @@ void engine_trim_memory(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
+// points through the open photo's `pipe` at full size, `back` toward the input,
+// for positions an edit stores or the page shows. flip mirrors about the last
+// pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own
+// calls give a turned photo's points up to a pixel of the last render off, and
+// others once the pipe's nodes are built anew. points meant as pixels of a
+// render just made want that scale, and call darktable's directly
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n);
 void session_follower_cleanup(dt_engine_follower_t *f);
 void session_close_session(void);
 extern GMutex session_hold_lock;

@@ -48,7 +48,10 @@ darktable's own limit of 2. The page's `coverage` (`masks.ts`) draws the same
 curve and soft fade for the overlay (`verify/curved-gradient.test.mjs`). The
 panel's Curvature slider is 50 times the stored value; the bend handle
 (`bendAt` in `MaskOverlay.tsx`) keeps a fixed place along the edge and moves
-only across it. The soft fade has no control and is only carried. AI selections (Object, Subject, Sky, Depth Range and the rest) are
+only across it. The soft fade has no control and is only carried. Positions go
+between the page and darktable through `session_distort` (`engine/session.c`),
+at the photo's full size: darktable's flip mirrors about the last pixel of its
+last render, which moved a turned photo's shapes. AI selections (Object, Subject, Sky, Depth Range and the rest) are
 traced into path forms, so the model is needed only when the selection is
 made, never to render. A Subject, People or Object selection over a plain,
 colorful background is built so its feather stops at that color; see

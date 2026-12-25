@@ -529,7 +529,7 @@ void masks_repair_brushes(void)
 static void _to_input(const float x, const float y, float *ix, float *iy)
 {
   float p[2] = { x * _s.pipe.processed_width, y * _s.pipe.processed_height };
-  dt_dev_distort_backtransform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
+  session_distort(&_s.pipe, TRUE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
   *ix = p[0] / _s.pipe.iwidth;
   *iy = p[1] / _s.pipe.iheight;
 }
@@ -1495,7 +1495,7 @@ gboolean masks_combine(const char *name, JsonArray *members, JsonArray *ranges, 
 static void _to_shown(const float ix, const float iy, float *x, float *y)
 {
   float p[2] = { ix * _s.pipe.iwidth, iy * _s.pipe.iheight };
-  dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
+  session_distort(&_s.pipe, FALSE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
   *x = p[0] / _s.pipe.processed_width;
   *y = p[1] / _s.pipe.processed_height;
 }
@@ -3478,7 +3478,7 @@ static void _to_shown_many(float *p, const size_t n)
     p[2 * i] *= _s.pipe.iwidth;
     p[2 * i + 1] *= _s.pipe.iheight;
   }
-  dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, n);
+  session_distort(&_s.pipe, FALSE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, n);
   for(size_t i = 0; i < n; i++)
   {
     p[2 * i] /= _s.pipe.processed_width;
@@ -5857,7 +5857,7 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
     // (a, b_val) = (xa, ya), (c, d) = (xb, yb) in normalized shown-image [0..1]
     float pts[4] = { a * wd, b_val * ht, c * wd, d * ht };
     if(piece)
-      dt_dev_distort_backtransform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+      session_distort(pipe, TRUE, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
     const float ua = pts[0] / wp, va = pts[1] / hp;
     const float ub = pts[2] / wp, vb = pts[3] / hp;
     const float v = atan2f(vb - va, ub - ua);
@@ -5936,7 +5936,7 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
   }
   float pts[4] = { xx1, yy1, xx2, yy2 };
   if(piece)
-    dt_dev_distort_transform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+    session_distort(pipe, FALSE, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
   masks_add_num(b, "xa", pts[0] / wd);
   masks_add_num(b, "ya", pts[1] / ht);
   masks_add_num(b, "xb", pts[2] / wd);

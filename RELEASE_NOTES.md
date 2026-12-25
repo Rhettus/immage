@@ -79,6 +79,9 @@ Bug fixes
 
 - **Masks:** A **Linear Gradient** you bent or softened in darktable keeps its
   shape when you edit the mask in Immage. It became straight before.
+- **Masks, Heal and Liquify:** On a photo you rotated or flipped, shapes and
+  spots now stay exactly where you put them. They could move slightly after a
+  change.
 - **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**
   headings now all stay in view when you scroll down **By set**. An open
   section no longer covers the headings above it.

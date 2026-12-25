@@ -44,10 +44,6 @@ test('bend and fade: units, coverage, sidecar, Session edits', { timeout: 600000
       await request({ cmd: 'open', path: images[k].path });
       for (const [op, params] of Object.entries(ops)) await request({ cmd: 'set', op, enabled: true, params });
       const { full_width: W, full_height: H } = await request({ cmd: 'render', width: 64, height: 64, rgba: join(dir, 'frame') });
-      // FIXME: on a turned photo the first mask given an adjustment lands about
-      // 80 pixels off, whatever its shape; one made first keeps that apart
-      await request({ cmd: 'mask', name: `first ${label}`, shapes: [{ type: 'gradient' }] });
-      await request({ cmd: 'set', op: 'exposure', instance: `first ${label}`, params: { exposure: 0.1 }, mask: `first ${label}` });
       for (const extra of shapes) {
         const name = `g${n++}`, at = `${label} ${JSON.stringify(extra)}`;
         const g = { type: 'gradient', x: 0.45, y: 0.55, angle: 70, width: 0.35, ...extra };

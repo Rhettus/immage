@@ -50,6 +50,25 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   _follow(&_s.check, flags);
 }
 
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n)
+{
+  dt_dev_pixelpipe_iop_t *flip = NULL;
+  for(GList *l = pipe->nodes; l; l = g_list_next(l))
+  {
+    dt_dev_pixelpipe_iop_t *piece = l->data;
+    if(dt_iop_module_is(piece->module, "flip")) flip = piece;
+  }
+  const float scale = flip ? flip->processed_roi_out.scale : 0.0f;
+  if(flip) flip->processed_roi_out.scale = 1.0f;
+  const gboolean ok = back
+    ? dt_dev_distort_backtransform_plus(&_s.dev, pipe, iop_order, direction, pts, n)
+    : dt_dev_distort_transform_plus(&_s.dev, pipe, iop_order, direction, pts, n);
+  // the pipe's own hashes and mask distortion read it
+  if(flip) flip->processed_roi_out.scale = scale;
+  return ok;
+}
+
 void session_follower_cleanup(dt_engine_follower_t *f)
 {
   if(f->ok) dt_dev_pixelpipe_cleanup(&f->pipe);
