@@ -295,7 +295,7 @@ PREF_COPY = {
     'prefs.row.lensMethod.hint': 'Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file. Photos already edited keep their method',
     'prefs.row.undoBias.summary': 'Even out exposure compensation set on the camera.',
     'prefs.row.undoBias.hint': "Off: a RAW photo shot at -1 EV opens darker and one shot at +1 EV opens brighter, as on the camera. On: Immage reverses that amount. Applies to photos without an edit; photos already edited keep their look",
-    'prefs.row.expcomp.summary': 'Base exposure for new RAW photos.',
+    'prefs.row.expcomp.summary': 'Added to every new RAW photo.',
     'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
     'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
     'prefs.row.autotone.hint': "Basic's Auto once a raw has rendered: Exposure, AgX's range, Contrast, Highlights, Shadows, Whites and Blacks",
@@ -784,7 +784,7 @@ def new_photos_prefs():
     profile_options = ''.join(f'<optgroup label="{group}">{options(labels)}</optgroup>'
                               for group, labels in profiles)
     exposure = ('<input type="checkbox" class="switch" data-new-photo-exposure '
-                'aria-label="Exposure compensation" aria-controls="new-photo-exposure-amount">')
+                'aria-label="Starting exposure" aria-controls="new-photo-exposure-amount">')
     amount = ('<input id="new-photo-exposure-amount" class="field prefs-photo-amount" type="number" '
               'aria-label="Amount" min="-3" max="3" step="0.1" value="1" disabled>')
     return (
@@ -795,7 +795,7 @@ def new_photos_prefs():
                              copy_text('prefs.row.lensMethod.summary'), copy_text('prefs.row.lensMethod.hint')))
         + pref_card('Exposure', pref_row('Undo camera exposure bias', switch('Undo camera exposure bias'),
                                          copy_text('prefs.row.undoBias.summary'), copy_text('prefs.row.undoBias.hint'))
-                    + pref_row('Exposure compensation', exposure,
+                    + pref_row('Starting exposure', exposure,
                                          copy_text('prefs.row.expcomp.summary'), copy_text('prefs.row.expcomp.hint'))
                     + pref_row('Amount', amount, 'in EV, from -3 to +3'))
         + pref_card('Auto Tone', pref_row('Apply Auto', switch('Apply Auto'),

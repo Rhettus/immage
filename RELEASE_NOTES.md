@@ -5,16 +5,33 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.54.0
 
+**Some RAW photos will open darker or brighter than before.** Immage now keeps
+the exposure compensation you set on the camera.
+
+Before, Immage reversed that setting. If you shot at -1 EV to keep a dark scene
+dark, Immage made the photo 1 EV brighter when it opened. Now the photo opens
+as you exposed it: a photo shot at -1 EV opens darker than before, and a photo
+shot at +1 EV opens brighter. The result is usually closer to the camera's own
+JPEG.
+
+What changes, and what does not:
+
+- RAW photos without an edit change the next time you open them, if you used
+  exposure compensation on the camera.
+- Photos you have already edited do not change.
+- Photos shot at 0 EV do not change.
+
+You can choose. If you used Immage before, a message appears on the first photo
+this affects. Select **Keep** for the new behavior, or **Undo for new photos**
+for the old one. You can change this later with **Undo camera exposure bias** in
+**Preferences › New Photos**. The old behavior can suit you if you overexpose on
+purpose to record more shadow detail, or underexpose only to protect highlights.
+
 Improvements
 
-- **New RAW photos keep the exposure you set on the camera:** A photo shot at
-  -1 EV now opens darker, and one shot at +1 EV opens brighter, closer to the
-  camera's own JPEG. Before, Immage reversed exposure compensation set on the
-  camera. Photos you have already edited do not change. RAW photos without an
-  edit can look different the next time you open them. To go back to the old
-  behavior, turn on **Undo camera exposure bias** in **Preferences › New
-  Photos**. If you used Immage before, a message on the first photo this affects
-  lets you choose.
+- **Preferences › New Photos:** The **Exposure compensation** setting is now
+  called **Starting exposure**. It adds the same amount to every new RAW photo.
+  Your amount does not change.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

@@ -755,7 +755,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            hint={t("prefs.row.undoBias.hint")}>
                     <PrefSwitch checked={undoBias} onChange={(on) => { setUndoBias(on); storeUndoCameraBias(on); }} />
                   </PrefRow>
-                  <PrefRow id="Exposure compensation" label={t("prefs.row.expcomp")} summary={t("prefs.row.expcomp.summary")}
+                  <PrefRow id="Starting exposure" label={t("prefs.row.expcomp")} summary={t("prefs.row.expcomp.summary")}
                            hint={t("prefs.row.expcomp.hint")}>
                     <PrefSwitch checked={expCompOn}
                                 onChange={(on) => { setExpCompOn(on); storeExposureComp(on, expCompEv); }} />

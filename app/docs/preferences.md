@@ -187,7 +187,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Lens correction method** | **Lensfun database** (default) or **Embedded metadata**. |
 | **Crop like the camera JPEG** | Crops new RAW to camera JPEG aspect ratio (default on). |
 | **Undo camera exposure bias** | Reverses exposure compensation set on the camera (off by default). See [Camera exposure compensation](#camera-exposure-compensation). |
-| **Exposure compensation** | Starting RAW exposure. |
+| **Starting exposure** | Adds a fixed amount, from -3 to +3 EV, to every new RAW photo (off by default). It is separate from the exposure compensation set on the camera. |
 | **Apply Auto** | Run Basic **Auto** on new RAW (off by default). |
 | **Apply preset** | Starting edits (default adds lens corrections). |
 | **Also apply to JPEGs** | Apply preset to non-RAW formats. |
