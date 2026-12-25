@@ -403,6 +403,20 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
   "task": "mask", "arch": "depthanything", "backend": "onnx", "version": "1.0" }"#,
     also: &[],
 }, ExtraModel {
+    id: "rawforge-xtrans",
+    // RawForge's TreeNet X-Trans denoiser by rymuelle, MIT
+    // (https://github.com/rymuelle/RawForge), from its onnx_v1.0.0 release.
+    // AI Denoise uses it for X-Trans raws when it is installed, else
+    // RawNIND's linear model (engine/ai.c, _plane_model)
+    url: "https://github.com/rymuelle/RawForge/releases/download/onnx_v1.0.0/xtrans_fixed_exposure_no_conditioning_400.onnx",
+    sha256: "51c47cfcda0170ebb8d83ee76b92748016cb81a85ab811ab92af1cd0e1a20f55",
+    size: 9996092,
+    mb: 10,
+    config: r#"{ "id": "rawforge-xtrans", "name": "rawforge x-trans denoise",
+  "description": "TreeNet raw denoiser for Fujifilm X-Trans sensors, from RawForge (MIT)",
+  "task": "rawforge", "arch": "treenet", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
+}, ExtraModel {
     id: "mask-face-parsing",
     // SegFormer-B1 face parsing by yakhyo (code MIT), from its release. The
     // weights are trained on CelebAMask-HQ (non-commercial research only)
@@ -1097,7 +1111,7 @@ mod tests {
             install_extra(&log, &dir, m).expect(m.id);
         }
         for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite", "lama",
-                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing"] {
+                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing", "rawforge-xtrans"] {
             assert!(dir.join(id).join("config.json").exists(), "{id} has no config.json");
         }
         // a 404 is not tried again, and leaves no file

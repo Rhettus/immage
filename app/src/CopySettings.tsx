@@ -24,9 +24,10 @@ import { SegmentedControl } from "./SegmentedControl";
 
 export type CopyGroup = { id: string; label: string; ids: string[] };
 
-// the Basic, Detail and Effects panels copy by section, as Lightroom's do;
+// the Basic, Denoise, Detail and Effects panels copy by section, as
+// Lightroom's do;
 // the point curve goes with the tone curve
-const BY_SECTION = new Set(["basic", "detail", "effects"]);
+const BY_SECTION = new Set(["basic", "denoise", "detail", "effects"]);
 const controlsOf = (id: string) =>
   panels.find((p) => p.id === id)?.sections.flatMap((s) => s.controls.map((c) => c.id)) ?? [];
 export const COPY_GROUPS: CopyGroup[] = [
@@ -71,10 +72,14 @@ export type Clip = {
 };
 
 const KEY = "immage.copy.groups";
+const MOVED: Record<string, string> = { "detail:Profiled Denoise": "denoise:Profiled Denoise",
+                                        "detail:AI Denoise": "denoise:AI Denoise" };
 export const loadCopyGroups = (): Set<string> => {
   try {
     const v = JSON.parse(settings.get(KEY) ?? "null");
-    if (Array.isArray(v)) return new Set(v);
+    // Profiled Denoise moved from Detail to the Denoise panel: a choice
+    // saved before keeps it ticked
+    if (Array.isArray(v)) return new Set(v.map((id) => MOVED[id] ?? id));
   } catch { /* the defaults */ }
   return new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !OFF_BY_DEFAULT.includes(id)));
 };

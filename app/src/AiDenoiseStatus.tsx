@@ -45,6 +45,11 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
           <span style={{ transform: `scaleX(${done ?? 0})`, opacity: done === null ? 0 : 1 }} />
         </span>
       </div>
+      {/* the reason, as the activity line has it: a model that did not
+          download, a photo that cannot be read */}
+      {on && plane.kind === "failed" && plane.error && (
+        <div className="note-plain aidn-hint aidn-error">{plane.error}</div>
+      )}
       {on && profiled && <div className="note-plain aidn-hint">{t("app.aidenoise.withProfiled")}</div>}
       <button className="btn small aidn-dng" disabled={imgid == null || busy} onClick={onExportDng}>
         {t("app.aidenoise.exportDng")}

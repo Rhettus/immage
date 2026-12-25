@@ -3131,9 +3131,10 @@ export default function App() {
   // AI Denoise's switch on: the photo's plane is prepared in the background,
   // the open photo first, and the photo drawn again once it is ready
   const aidnImgid = values.aidn_on === 1 && session.current?.raw ? session.current.imgid : null;
+  const aidnPath = aidnImgid !== null ? current?.path : undefined;
   useEffect(() => {
-    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true);
-  }, [aidnImgid]);
+    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true, aidnPath);
+  }, [aidnImgid, aidnPath]);
   useEffect(() => {
     aidenoiseQueue.setOnReady((imgid) => { if (session.current?.imgid === imgid) session.current.redraw(); });
   }, []);
@@ -13059,7 +13060,7 @@ export default function App() {
           {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced") && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
-                       detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
+                       detailLoupe={p.id === "detail" || p.id === "denoise" ? renderLoupe(p.id) : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
                        toneTools={p.id === "basic" ? (
@@ -13070,7 +13071,7 @@ export default function App() {
                                    onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
                          </div>
                        ) : undefined}
-                       denoiseTools={p.id === "detail" ? (
+                       denoiseTools={p.id === "denoise" ? (
                          session.current && !session.current.raw ? <div className="note-plain">{t("app.denoise.rawOnly")}</div>
                          : currentEntry?.remote && !currentEntry.remote.localPath
                            ? <div className="denoise-tools">

@@ -42,6 +42,8 @@ let states = new Map<number, PlaneState>();
 const listeners = new Set<() => void>();
 let queue: number[] = [];
 let running: number | null = null;
+// the photos' files, for the models a photo needs (`models`)
+const paths = new Map<number, string>();
 // told when a photo's plane is ready, so the open photo renders with it
 let onReady: (imgid: number) => void = () => {};
 
@@ -70,7 +72,8 @@ export function usePlane(imgid: number | null | undefined): PlaneState {
 
 // the photo needs its plane: asked of the engine once, then queued if it
 // has none. `first` puts it ahead of the rest, as the open photo is
-export async function want(imgid: number, first = false) {
+export async function want(imgid: number, first = false, path?: string) {
+  if (path) paths.set(imgid, path);
   const known = states.get(imgid)?.kind;
   if (known === "ready" || known === "unsupported" || known === "preparing" || known === "failed") return;
   if (known === "waiting") {
@@ -113,6 +116,22 @@ export function forgetAll() {
   listeners.forEach((l) => l());
 }
 
+// the models a photo's plane needs, downloaded on first use: RawNIND, and
+// for a Fujifilm raw, most of which are X-Trans, RawForge's X-Trans model,
+// which the engine prefers there when it is installed (ai.c, _plane_model).
+// without RawForge (offline, a failed download) X-Trans falls back to
+// RawNIND's linear model
+async function models(imgid: number) {
+  await commands.aiModelEnsure("rawdenoise-nind");
+  if (/\.raf$/i.test(paths.get(imgid) ?? "")) {
+    try {
+      await commands.aiModelEnsure("rawforge-xtrans");
+    } catch (e) {
+      console.warn("RawForge model:", e);
+    }
+  }
+}
+
 async function pump() {
   if (running !== null) return;
   const imgid = queue.shift();
@@ -121,6 +140,7 @@ async function pump() {
   set(imgid, { kind: "preparing", done: 0 });
   const ok = await runInBackground(t("app.aidenoise.preparing"), async () => {
     try {
+      await models(imgid);
       await commands.aidenoisePrepare(imgid);
       return null;
     } catch (e) {

@@ -27,6 +27,55 @@ Adjust mode lets you change main sliders via keyboard and mouse wheel while view
 - Unavailable sliders show "not available for this photo".
 - Turns off when opening crop, heal, masks, zones, compare, full-screen preview, white balance picker, grid, or Advanced mode.
 
+## Denoise
+
+The first panel, as noise is best removed before everything else: AI Denoise works on the RAW data itself, and turning it on first lets its model run while you edit the rest of the photo. Enable **Detail loupe** in **Preferences › General › Workspace** for a 100% preview while you adjust.
+
+- **AI Denoise**: denoises the RAW itself, before demosaic. See [AI Denoise](#ai-denoise).
+- **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (Detail on raws only), using darktable's noise profile for the camera.
+
+### AI Denoise
+
+AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
+
+1. Open a RAW and turn on **Denoise › AI Denoise › Enable**.
+2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%**, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes about a minute and a half for a 40 MP raw on the CPU. You can keep editing meanwhile, and the photo shows denoised as soon as it is ready.
+3. Adjust:
+   - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
+   - **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, that the model smoothed, without bringing its noise back. Higher values keep more texture.
+
+Both sliders change the photo at once: the model does not run again.
+
+- **Bayer** raws are denoised on the sensor data. **Fujifilm X-Trans** raws are denoised with [RawForge](https://github.com/rymuelle/RawForge)'s X-Trans model, a 10 MB download the first time you denoise a Fujifilm raw, then put back on the X-Trans pattern; it takes about twice as long as a Bayer raw. Without it (offline, say), they use the RawNIND model for demosaiced raws. Other sensors (monochrome, Foveon, linear DNGs) show **Not available for this camera's sensor**.
+- If **Profiled Denoise** is also on, the section says so. Turn it off unless you want both.
+- **Export denoised DNG…** under the switch still writes a denoised DNG for use in other apps. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).
+- The prepared data is kept in Immage's cache, about 80 MB for a 40 MP photo. Set its limit or clear it in **Preferences › Performance › Cache**; a cleared photo is prepared again the next time it is opened with AI Denoise on.
+
+### Denoised DNG for other apps
+
+To use the denoised photo in another app, write it to a DNG beside the original.
+
+1. Open the RAW and choose **Export denoised DNG…** under **Denoise › AI Denoise**.
+2. Move the preview to a noisy area. Adjust **Amount**, then hold the
+   preview to compare it with the original.
+3. Click **Denoise**. Find the DNG beside the RAW or on top of its
+   [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
+
+For Bayer RAWs, AI Denoise and [generative removal](heal.md#generative-removal)
+use the same `<name>-enhanced.dng`. The first enhancement copies the RAW’s
+edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
+rating. Other supported RAWs keep their separate denoised DNGs.
+
+### Change or undo AI Denoise
+
+1. Open the enhanced DNG and choose **Export denoised DNG…** in **Denoise**. The dialog
+   shows the saved **Amount**.
+2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
+   Immage updates the DNG and reapplies any existing removals. Keep the
+   original beside the DNG for this step.
+3. If denoise is the last enhancement, Immage offers to move the DNG and
+   its edits to the Trash. Cancel to keep the DNG as it is.
+
 ## Basic
 
 ### Make a first tonal adjustment
@@ -101,50 +150,8 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
 - **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
-- **AI Denoise**: Turn on **Enable** to denoise the RAW itself, before demosaic. See [AI Denoise](#ai-denoise).
-- **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (raws only).
 
-### AI Denoise
-
-AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
-
-1. Open a RAW and turn on **Detail › AI Denoise › Enable**.
-2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%**, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes about a minute and a half for a 40 MP raw on the CPU. You can keep editing meanwhile, and the photo shows denoised as soon as it is ready.
-3. Adjust:
-   - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
-   - **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, that the model smoothed, without bringing its noise back. Higher values keep more texture.
-
-Both sliders change the photo at once: the model does not run again.
-
-- **Bayer** raws are denoised on the sensor data. **Fujifilm X-Trans** raws are denoised with the model for demosaiced raws, then put back on the X-Trans pattern. Other sensors (monochrome, Foveon, linear DNGs) show **Not available for this camera's sensor**.
-- If **Profiled Denoise** is also on, the section says so. Turn it off unless you want both.
-- **Export denoised DNG…** under the switch still writes a denoised DNG for use in other apps. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).
-- The prepared data is kept in Immage's cache, about 80 MB for a 40 MP photo. Set its limit or clear it in **Preferences › Performance › Cache**; a cleared photo is prepared again the next time it is opened with AI Denoise on.
-
-### Denoised DNG for other apps
-
-To use the denoised photo in another app, write it to a DNG beside the original.
-
-1. Open the RAW and choose **Export denoised DNG…** under **Detail › AI Denoise**.
-2. Move the preview to a noisy area. Adjust **Amount**, then hold the
-   preview to compare it with the original.
-3. Click **Denoise**. Find the DNG beside the RAW or on top of its
-   [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
-
-For Bayer RAWs, AI Denoise and [generative removal](heal.md#generative-removal)
-use the same `<name>-enhanced.dng`. The first enhancement copies the RAW’s
-edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
-rating. Other supported RAWs keep their separate denoised DNGs.
-
-### Change or undo AI Denoise
-
-1. Open the enhanced DNG and choose **Export denoised DNG…** in **Detail**. The dialog
-   shows the saved **Amount**.
-2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
-   Immage updates the DNG and reapplies any existing removals. Keep the
-   original beside the DNG for this step.
-3. If denoise is the last enhancement, Immage offers to move the DNG and
-   its edits to the Trash. Cancel to keep the DNG as it is.
+Noise reduction is in the [Denoise](#denoise) panel.
 
 ## Lens Corrections
 

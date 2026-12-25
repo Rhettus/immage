@@ -51,6 +51,9 @@ license terms and full notices, see [License](#license).
   (Small): the Depth Range model, in the ONNX export by
   [onnx-community](https://huggingface.co/onnx-community/depth-anything-v2-small).
   Apache-2.0.
+- [**RawForge**](https://github.com/rymuelle/RawForge) by rymuelle: the
+  X-Trans model AI Denoise uses for Fujifilm raws, trained on the
+  RawNIND dataset. MIT.
 - [**Immporter**](https://github.com/Rhettus/immporter): the import
   screen. Its interface uses [Tailwind CSS](https://tailwindcss.com/),
   [Zustand](https://github.com/pmndrs/zustand) and

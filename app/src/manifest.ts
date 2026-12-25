@@ -1892,6 +1892,34 @@ const lensMethodOptions = (_ctx: ImageContext, value: number): [string, number][
 
 export const panels: Panel[] = [
   {
+    id: "denoise", title: "Denoise",
+    sections: [
+      // darktable's aidenoise module, ahead of demosaic: it mixes in the
+      // photo's prepared plane (aidenoiseQueue.ts). Detail gives back the
+      // fine texture the network smoothed, without its noise. the section's
+      // status line and DNG export are App.tsx's denoiseTools.
+      // first of the panels: the AI model takes a minute or more per photo,
+      // so it starts while the rest of the photo is edited
+      {
+        title: "AI Denoise", tag: "AI",
+        controls: [
+          { ...toggle("aidn_on", "Enable", 0), rawOnly: true },
+          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0), rawOnly: true },
+          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0), rawOnly: true },
+        ],
+      },
+      {
+        title: "Profiled Denoise",
+        controls: [
+          { id: "nr_luminance", label: "Luminance", min: 0, max: 100, step: 1, neutral: 0, format: plain(0), optionPreview: "gray" },
+          { id: "nr_color", label: "Color", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
+          { id: "nr_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
+            rawOnly: true, optionPreview: "mask", note: "keeps edges and texture out of the noise reduction; ⌥-drag shows where it acts" },
+        ],
+      },
+    ],
+  },
+  {
     id: "basic", title: "Basic",
     sections: [
       {
@@ -2034,27 +2062,6 @@ export const panels: Panel[] = [
             neutral: SHARPEN_SENSITIVITY, format: plain(2), optionPreview: "gray" },
           { id: "sharp_masking", label: "Masking", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
             rawOnly: true, optionPreview: "mask", note: "sharpens only the edges as it rises; ⌥-drag shows where" },
-        ],
-      },
-      // darktable's aidenoise module, ahead of demosaic: it mixes in the
-      // photo's prepared plane (aidenoiseQueue.ts). Detail gives back the
-      // fine texture the network smoothed, without its noise. the section's
-      // status line and DNG export are App.tsx's denoiseTools
-      {
-        title: "AI Denoise", tag: "AI",
-        controls: [
-          { ...toggle("aidn_on", "Enable", 0), rawOnly: true },
-          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0), rawOnly: true },
-          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0), rawOnly: true },
-        ],
-      },
-      {
-        title: "Profiled Denoise",
-        controls: [
-          { id: "nr_luminance", label: "Luminance", min: 0, max: 100, step: 1, neutral: 0, format: plain(0), optionPreview: "gray" },
-          { id: "nr_color", label: "Color", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
-          { id: "nr_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
-            rawOnly: true, optionPreview: "mask", note: "keeps edges and texture out of the noise reduction; ⌥-drag shows where it acts" },
         ],
       },
     ],
