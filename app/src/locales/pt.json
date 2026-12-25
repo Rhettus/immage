@@ -4610,6 +4610,8 @@
   "dialogs.shortcuts.crop.guideNext": "Mostrar a próxima guia",
   "dialogs.shortcuts.crop.guideTurn": "Virar a espiral áurea ou os triângulos",
   "dialogs.shortcuts.crop.entry4": "Endireitar: ao longo do que deve estar nivelado ou em prumo",
+  "dialogs.shortcuts.crop.dragOutsideKey": "arrastar fora",
+  "dialogs.shortcuts.crop.dragOutside": "Girar a foto; mantenha ⇧ ao arrastar para passos finos",
   "dialogs.shortcuts.crop.entry5": "Girar para a esquerda",
   "dialogs.shortcuts.crop.entry6": "Girar para a direita",
   "dialogs.shortcuts.group.masks": "Máscaras",

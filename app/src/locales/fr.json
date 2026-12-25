@@ -4873,6 +4873,8 @@
   "dialogs.shortcuts.crop.guideNext": "Afficher les repères suivants",
   "dialogs.shortcuts.crop.guideTurn": "Tourner la spirale d’or ou les triangles",
   "dialogs.shortcuts.crop.entry4": "Redresser selon une ligne qui devrait être horizontale ou verticale",
+  "dialogs.shortcuts.crop.dragOutsideKey": "glisser dehors",
+  "dialogs.shortcuts.crop.dragOutside": "Faire pivoter la photo ; maintenez ⇧ en glissant pour des pas fins",
   "dialogs.shortcuts.crop.entry5": "Tourner à gauche",
   "dialogs.shortcuts.crop.entry6": "Tourner à droite",
   "dialogs.shortcuts.group.masks": "Masques",

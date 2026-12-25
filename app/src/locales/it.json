@@ -4610,6 +4610,8 @@
   "dialogs.shortcuts.crop.guideNext": "Mostra la guida successiva",
   "dialogs.shortcuts.crop.guideTurn": "Ruota la spirale aurea o i triangoli",
   "dialogs.shortcuts.crop.entry4": "Raddrizza: lungo ciò che dovrebbe essere orizzontale o verticale",
+  "dialogs.shortcuts.crop.dragOutsideKey": "trascina fuori",
+  "dialogs.shortcuts.crop.dragOutside": "Ruota la foto; tieni premuto ⇧ mentre trascini per passi fini",
   "dialogs.shortcuts.crop.entry5": "Ruota a sinistra",
   "dialogs.shortcuts.crop.entry6": "Ruota a destra",
   "dialogs.shortcuts.group.masks": "Maschere",

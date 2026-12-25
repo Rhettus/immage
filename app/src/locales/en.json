@@ -4873,6 +4873,8 @@
   "dialogs.shortcuts.crop.guideNext": "Show the next guide",
   "dialogs.shortcuts.crop.guideTurn": "Turn the golden spiral or the triangles",
   "dialogs.shortcuts.crop.entry4": "Straighten: along what should be level or upright",
+  "dialogs.shortcuts.crop.dragOutsideKey": "drag outside",
+  "dialogs.shortcuts.crop.dragOutside": "Rotate the photo; hold ⇧ during the drag for fine steps",
   "dialogs.shortcuts.crop.entry5": "Rotate left",
   "dialogs.shortcuts.crop.entry6": "Rotate right",
   "dialogs.shortcuts.group.masks": "Masks",

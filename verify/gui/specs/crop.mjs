@@ -672,3 +672,102 @@ export async function cropGuideOverlays(t) {
   await choose(t, menu, 'thirds');
   await textButton(t, '.crop-buttons', 'Cancel');
 }
+
+export async function cropDragRotate(t) {
+  const angle = '.crop-angle [data-control-id="tf_rotate"] input[type=range]';
+  const rotate = async () => Number((await t.driver.observe(inspect, angle)).value);
+  const rotateIs = (want, label, within = 1.5) => until(async () => {
+    const v = await rotate();
+    return Math.abs(v - want) <= within && { value: v };
+  }, `${label}: Rotate near ${want}`);
+  const overlayShown = () => until(() => t.driver.observe(geometry), 'crop overlay');
+  const baseline = await settledPhoto(t);
+  await enter(t);
+  // shrink the frame so there is a dimmed area inside the photo to drag in
+  for (const [corner, sign] of [['nw', 1], ['se', -1]]) {
+    const before = await t.driver.observe(geometry), h = await reveal(t, `.crop-handle.${corner}`);
+    await t.driver.drag(h, { x: h.x + sign * before.overlay.width * .18, y: h.y + sign * before.overlay.height * .18 });
+    await until(async () => area(await t.driver.observe(geometry)) < area(before) - 20, `${corner} shrinks the frame`);
+  }
+  const framed = await overlayShown();
+  const c = { x: framed.rect.x + framed.rect.width / 2, y: framed.rect.y + framed.rect.height / 2 };
+  // in the dimmed area right of the frame, clear of its edge handle
+  const radius = (framed.rect.width + framed.overlay.x + framed.overlay.width - framed.rect.x - framed.rect.width) / 2;
+  const from = { x: c.x + radius, y: c.y };
+  assert(from.x > framed.rect.x + framed.rect.width + 24, 'room outside the frame');
+  const at = deg => ({ x: c.x + radius * Math.cos(deg * Math.PI / 180), y: c.y + radius * Math.sin(deg * Math.PI / 180) });
+  assert.equal(await rotate(), 0, 'the fixture starts unrotated');
+  const framedPhoto = await settledPhoto(t);
+
+  await t.driver.point(from.x, from.y);
+  assert.equal(await rotate(), 0, 'a click changes nothing');
+  assert.match(await t.driver.observe(() => getComputedStyle(document.querySelector('.crop-overlay')).cursor), /svg/);
+
+  // screen y runs down, so a growing angle is a clockwise drag
+  for (const [turn, label] of [[20, 'clockwise'], [-20, 'counterclockwise']]) {
+    try {
+      await t.driver.hold(from, at(turn));
+      const shown = await until(() => t.driver.observe(() => document.querySelector('.straighten-angle')?.textContent?.trim()), 'angle beside the pointer');
+      assert.match(shown, turn > 0 ? /^\+\d/ : /^[-\u2212]\d/, `${label} shows a signed angle`);
+      await t.evidence(`turning-${label}`);
+    } finally {
+      await t.driver.release();
+    }
+    await rotateIs(turn, label);
+    await overlayShown();
+    const turned = await settledPhoto(t, p => p.hash !== framedPhoto.hash);
+    t.measure({ name: `drag-${label}`, value: await rotate(), hash: turned.hash, before: framedPhoto.hash });
+    await t.evidence(`turned-${label}`);
+    await undoRedo(t, 'undo');
+    await rotateIs(0, `one Undo after ${label}`, 0);
+    await settledPhoto(t, p => p.hash === framedPhoto.hash);
+  }
+
+  // Shift pressed during the drag: a fifth of the pointer's turn from there
+  try {
+    await t.driver.hold(from, at(20));
+    await rotateIs(20, 'before Shift');
+    await t.driver.keyDown('\uE008');
+    await t.driver.dropAt(at(40), at(20));
+  } finally {
+    await t.driver.keyUp('\uE008');
+    await t.driver.release();
+  }
+  await rotateIs(24, 'fine steps with Shift');
+  await overlayShown();
+  await undoRedo(t, 'undo');
+  await rotateIs(0, 'one Undo after the fine drag', 0);
+
+  try {
+    await t.driver.hold(from, at(25));
+    await rotateIs(25, 'before Escape');
+    await t.driver.keys('\uE00C');
+    await rotateIs(0, 'Escape restores', 0);
+  } finally {
+    await t.driver.release();
+  }
+  await overlayShown();
+  await settledPhoto(t, p => p.hash === framedPhoto.hash);
+
+  // Shift held at the press draws the straighten line, not a turn
+  const line = { x: from.x, y: c.y - 60 }, end = { x: from.x + 10, y: c.y + 60 };
+  await t.driver.modifiedDrag('\uE008', line, end);
+  // a line 4.76 degrees off upright
+  const off = Math.atan2(end.x - line.x, end.y - line.y) * 180 / Math.PI;
+  const straightened = await until(async () => { const v = await rotate(); return Math.abs(v) > 1 && { v }; }, 'Shift-drag straightens');
+  assert(Math.abs(Math.abs(straightened.v) - off) < 1, `straighten line angle: ${straightened.v} for ${off}`);
+  await overlayShown();
+  await undoRedo(t, 'undo');
+  await rotateIs(0, 'Undo after the line', 0);
+
+  const before = await overlayShown();
+  await t.driver.drag(c, { x: c.x + 30, y: c.y + 20 });
+  const moved = await until(async () => {
+    const g = await t.driver.observe(geometry);
+    return g && g.rect.x - before.rect.x > 15 && g.rect.y - before.rect.y > 10 && g;
+  }, 'a drag inside moves the frame');
+  assert(Math.abs(moved.rect.width - before.rect.width) < 3, 'the frame keeps its size');
+  assert.equal(await rotate(), 0, 'and does not turn the photo');
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+}

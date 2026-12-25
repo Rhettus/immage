@@ -159,6 +159,7 @@ import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPreset
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, loadCropFlips, flipCropGuide, type Aspect, type CropRect } from "./CropTool";
+import { rotateValue, startTurning, turnTo, type Point, type Turning } from "./cropRotate";
 import { CROP_GRIDS, asCropGrid, nextCropGrid, type CropGrid } from "./cropGuides";
 import { ShortcutsDialog } from "./Shortcuts";
 import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
@@ -3221,6 +3222,14 @@ export default function App() {
   }, []);
   const straighteningRef = useRef(false);
   straighteningRef.current = straightening;
+  // a drag outside the crop frame turns the photo about the frame's middle
+  // (cropRotate.ts). `turning` is null until the press has moved; the drag is
+  // the viewer's, as the crop overlay hides while the angle changes
+  const rotateRef = useRef<{ session: Session; pointer: number; press: Point; center: Point;
+    start: number; gesture: number; turning: Turning | null } | null>(null);
+  // the angle shown beside the pointer while it turns
+  const [rotateShown, setRotateShown] = useState<(Point & { value: number }) | null>(null);
+  const endRotateRef = useRef<(restore: boolean) => void>(() => {});
   // Space held over a photo pans it in any mode, overlays included
   const [spaceHeld, setSpaceHeld] = useState(false);
   const spaceHeldRef = useRef(false);
@@ -9360,7 +9369,7 @@ export default function App() {
   };
   useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
-  const change = (c: Control, v: number) => perf.time("slider.handler", () => {
+  const change = (c: Control, v: number, gesture?: number) => perf.time("slider.handler", () => {
     if (c.id === "profile") {
       const s = session.current;
       if (!s) return;
@@ -9391,7 +9400,7 @@ export default function App() {
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
     if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
     setAmount(null);
-    record([c.id]);
+    record([c.id], undefined, gesture);
     baseStale.current = true;
     valueUpdates.current!.enqueue(old => old[c.id] === v ? old : ({ ...old, [c.id]: v }));
     perf.time("slider.sessionSet", () => session.current?.set(c.id, v, dragging.current));
@@ -9709,6 +9718,79 @@ export default function App() {
     if (a && zonesOpen) readProbe(a.x, a.y);
   }, [zoneData]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const angleText = (v: number) => formatNumber(v, {
+    minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
+    style: "unit", unit: "degree", unitDisplay: "narrow",
+  });
+  // Rotate's own rule for being usable
+  const rotateUsable = !!current && controlUsable(controlById.get("tf_rotate")!, values, session.current?.raw);
+  // a plain press on the dimmed outside of the frame, or the margin around
+  // the photo. ⇧, the ruler and a right drag were taken by onStraightenDown
+  const startRotate = (e: React.PointerEvent<HTMLElement>) => {
+    const s = session.current;
+    if (e.button !== 0 || e.shiftKey || spaceHeldRef.current || straighteningRef.current || guidingRef.current
+        || pickingRef.current || wbPickingRef.current || !s || !rotateUsable) return;
+    const el = e.target as Element;
+    if (el !== viewer.current && !el.matches(".crop-overlay, .after-pane, canvas.layer")) return;
+    const frame = cropOverlayBox.current?.querySelector(".crop-rect")?.getBoundingClientRect();
+    if (!frame) return;
+    e.preventDefault();
+    // a field left focused would keep Escape from the drag
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    viewer.current!.setPointerCapture(e.pointerId);
+    rotateRef.current = {
+      session: s, pointer: e.pointerId, press: { x: e.clientX, y: e.clientY },
+      center: { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 },
+      start: s.values.tf_rotate ?? 0, gesture: performance.now(), turning: null,
+    };
+  };
+  // whether the move belonged to a turning drag
+  const moveRotate = (e: React.PointerEvent<HTMLElement>) => {
+    const d = rotateRef.current;
+    if (!d) return false;
+    if (e.pointerId !== d.pointer) return true;
+    // the release was lost, or the photo or tool changed under the drag
+    if ((e.pointerType === "mouse" && e.buttons === 0) || session.current !== d.session || !croppingRef.current) {
+      endRotate();
+      return true;
+    }
+    const at = { x: e.clientX, y: e.clientY };
+    if (!d.turning) {
+      if (Math.hypot(at.x - d.press.x, at.y - d.press.y) < 4) return true;
+      d.turning = startTurning(d.center, d.press);
+      dragging.current = true;
+    }
+    d.turning = turnTo(d.turning, d.center, at, e.shiftKey);
+    const c = controlById.get("tf_rotate")!;
+    const value = rotateValue(d.start, d.turning.turned, c);
+    const v = viewer.current!.getBoundingClientRect();
+    setRotateShown({ x: at.x - v.left, y: at.y - v.top - 18, value });
+    change(c, value, d.gesture);
+    return true;
+  };
+  // `restore` (Escape) puts the angle back and takes the drag's Undo step away
+  const endRotate = (restore = false) => {
+    const d = rotateRef.current;
+    if (!d) return;
+    rotateRef.current = null;
+    setRotateShown(null);
+    if (!d.turning) return;
+    if (restore && session.current === d.session) {
+      change(controlById.get("tf_rotate")!, d.start, d.gesture);
+      const u = undo.current;
+      if (u.key === editGroup(["tf_rotate"], d.gesture)) {
+        u.past.pop();
+        u.key = "";
+        setHistoryRev((n) => n + 1);
+      }
+    }
+    endDragRef.current();
+    window.clearTimeout(tfTimer.current);
+    setTfSliding(false);
+  };
+  endRotateRef.current = endRotate;
+  useEffect(() => { endRotate(); }, [current?.imgid, cropping]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // in the capture phase, so a mask tool or handle under the pointer
   // (MaskOverlay stops propagation) cannot take the loupe's click
   const onLoupePickDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -9771,7 +9853,8 @@ export default function App() {
   }, [picking]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
-    if (!current || croppingRef.current || !viewZ.current) return;
+    if (!current || !viewZ.current) return;
+    if (croppingRef.current) { startRotate(e); return; }
     // the candidate's name and swap button are not the photo
     if ((e.target as Element).closest(".split-label")) return;
     if ((wbPickingRef.current || pickingRef.current) && inCand(e)) return;
@@ -9812,6 +9895,7 @@ export default function App() {
     if (baModeRef.current === "overlay" && e.button === 0) { setHolding(true); setHoldHint(false); }
   };
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (moveRotate(e)) return;
     moveProbe(e);
     moveWbPointer(e);
     if (wbDrag.current) {
@@ -9863,6 +9947,10 @@ export default function App() {
     placeLayers();
   };
   const onPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (rotateRef.current) {
+      if (e.button === 0) endRotate();
+      return;
+    }
     if (wbDrag.current) {
       const d = wbDrag.current, { sx, sy } = paneXY(e.clientX, e.clientY), { ix, iy } = imageAt(sx, sy);
       const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -10074,6 +10162,7 @@ export default function App() {
     cropRequestRef.current++;
     const s = session.current;
     if (!s || !croppingRef.current) return;
+    endRotate();
     let areaBox: [number, number, number, number] | null = null;
     prepareCropView();
     croppingRef.current = false;
@@ -10153,6 +10242,7 @@ export default function App() {
   const turn = async (how: Turn) => {
     const s = session.current;
     if (!s) return;
+    endRotate();
     // a shape still on its way is sent in the frame it was drawn in
     await s.settled();
     if (session.current !== s) return;
@@ -10425,6 +10515,8 @@ export default function App() {
       const t = e.target;
       // a dialog owns the keyboard while it is open
       if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
+      // Escape during a turn puts the angle back and leaves the crop tool open
+      if (e.key === "Escape" && rotateRef.current) { e.preventDefault(); endRotateRef.current(true); return; }
       if (t instanceof HTMLElement && t.closest("[data-mark-controls]") && e.code === "Tab") return;
       if (e.code === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey && !importOpenRef.current) {
         const active = gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
@@ -11961,13 +12053,15 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
+                // no second button starts anything while the photo is being turned
+                if (rotateRef.current) { e.stopPropagation(); return; }
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
               }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }}
+              onPointerCancel={() => { endRotate(); if (lineRef.current) clearStraighten(); }}
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
           {wbPointer && picking && !spaceHeld && !spaceDragging && (
@@ -12362,10 +12456,14 @@ export default function App() {
               <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} />
               <text className="straighten-angle" x={(line.x0 + line.x1) / 2} y={(line.y0 + line.y1) / 2 - 10}
                     textAnchor="middle" direction="ltr">
-                {formatNumber(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0), {
-                  minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
-                  style: "unit", unit: "degree", unitDisplay: "narrow",
-                })}
+                {angleText(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0))}
+              </text>
+            </svg>
+          )}
+          {rotateShown && (
+            <svg className="straighten-line">
+              <text className="straighten-angle" x={rotateShown.x} y={rotateShown.y} textAnchor="middle" direction="ltr">
+                {angleText(rotateShown.value)}
               </text>
             </svg>
           )}

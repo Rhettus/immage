@@ -45,6 +45,9 @@ Improvements
 - **Curved gradients:** Bend a **Linear Gradient** mask to follow a hill or a
   curved horizon. Drag the new handle on its middle line, or use the
   **Curvature** slider in the mask's settings.
+- **Rotate by dragging:** In **Crop & Geometry**, drag outside the frame to
+  turn the photo. The angle shows as you drag. Hold ⇧ during the drag for fine
+  steps, or press Esc to put the angle back.
 - **Crop guides:** The crop frame can now show **Golden ratio**, **Golden
   spiral**, **Diagonals** or **Triangles**, as well as **Thirds** and **Fine**.
   Choose one under **Grid**, or press O to step through them. Press ⇧O to turn

@@ -40,6 +40,20 @@ frame.
 | **Diagonals** | A 45° line from each corner |
 | **Triangles** | One diagonal, with a line at right angles to it from each of the other corners. You can turn it two ways. |
 
+### Rotate by dragging
+
+Turn the photo directly, without the **Rotate** slider.
+
+1. Open **Crop & Geometry**.
+2. Point outside the crop frame, on the dimmed area or beside the photo. The
+   pointer changes to a curved arrow.
+3. Drag around the frame. The photo turns in the same direction, and the angle
+   shows beside the pointer. Press and hold ⇧ during the drag for fine steps.
+4. Release. Press Esc before you release to put the angle back.
+
+One Undo takes back the whole drag. If you hold ⇧ before you start to drag,
+you draw a straighten line instead.
+
 ### Straighten a horizon
 
 Level a tilted horizon by drawing a line along it.

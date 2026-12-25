@@ -1405,6 +1405,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .crop-angle { display: flex; align-items: center; gap: 6px; }
 .crop-angle .slider { flex: 1; min-width: 0; }
 .viewer.straightening, .viewer.straightening * { cursor: crosshair; }
+/* a drag outside the crop frame turns the photo; the frame and its handles
+   keep their own cursors */
+.viewer.crop-rotate { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%23181818' stroke-width='4'%3E%3Cpath d='M5 12a7 7 0 1 0 2.2-5.1'/%3E%3Cpath d='M7 3v4.2h4.2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.8'%3E%3Cpath d='M5 12a7 7 0 1 0 2.2-5.1'/%3E%3Cpath d='M7 3v4.2h4.2'/%3E%3C/g%3E%3C/svg%3E") 12 12, grab; }
 /* Space held on a zoomed photo pans over any tool */
 .viewer.space-pan, .viewer.space-pan * { cursor: grab !important; }
 .viewer.space-pan.space-dragging, .viewer.space-pan.space-dragging * { cursor: grabbing !important; }

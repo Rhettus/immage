@@ -4871,6 +4871,8 @@
   "dialogs.shortcuts.crop.guideNext": "Nächste Hilfslinien anzeigen",
   "dialogs.shortcuts.crop.guideTurn": "Goldene Spirale oder Dreiecke drehen",
   "dialogs.shortcuts.crop.entry4": "Geraderichten: entlang dessen, was waagerecht oder senkrecht sein soll",
+  "dialogs.shortcuts.crop.dragOutsideKey": "außen ziehen",
+  "dialogs.shortcuts.crop.dragOutside": "Foto drehen; ⇧ während des Ziehens für feine Schritte",
   "dialogs.shortcuts.crop.entry5": "Nach links drehen",
   "dialogs.shortcuts.crop.entry6": "Nach rechts drehen",
   "dialogs.shortcuts.group.masks": "Maskierung",

@@ -104,6 +104,7 @@ const GROUPS: ShortcutGroup[] = [
 ["O", t("dialogs.shortcuts.crop.guideNext")],
 ["⇧O", t("dialogs.shortcuts.crop.guideTurn")],
 ["⇧-drag", t("dialogs.shortcuts.crop.entry4")],
+[t("dialogs.shortcuts.crop.dragOutsideKey"), t("dialogs.shortcuts.crop.dragOutside")],
 ["⌘[", t("dialogs.shortcuts.crop.entry5")],
 ["⌘]", t("dialogs.shortcuts.crop.entry6")],
     ],

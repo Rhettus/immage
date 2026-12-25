@@ -4883,6 +4883,8 @@
   "dialogs.shortcuts.crop.guideNext": "次のガイドを表示",
   "dialogs.shortcuts.crop.guideTurn": "黄金らせんや三角形の向きを変更",
   "dialogs.shortcuts.crop.entry4": "水平出し：水平または垂直であるべき線に沿って調整",
+  "dialogs.shortcuts.crop.dragOutsideKey": "枠外をドラッグ",
+  "dialogs.shortcuts.crop.dragOutside": "写真を回転（ドラッグ中に ⇧ で微調整）",
   "dialogs.shortcuts.crop.entry5": "左に回転",
   "dialogs.shortcuts.crop.entry6": "右に回転",
   "dialogs.shortcuts.group.masks": "マスク",
