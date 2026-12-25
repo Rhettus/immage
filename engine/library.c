@@ -1029,6 +1029,37 @@ void library_snapshot_remove(const dt_imgid_t snap)
   dt_image_remove(snap);
 }
 
+dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid)
+{
+  const dt_imgid_t snap = library_snapshot(imgid);
+  if(!dt_is_valid_imgid(snap)) return NO_IMGID;
+  dt_history_delete_on_image_ext(snap, FALSE, FALSE);
+  dt_image_t *img = dt_image_cache_get(snap, 'w');
+  if(!img)
+  {
+    library_snapshot_remove(snap);
+    return NO_IMGID;
+  }
+  // no automatic presets, the user's included, on the empty history
+  img->flags |= DT_IMAGE_AUTO_PRESETS_APPLIED | DT_IMAGE_NO_LEGACY_PRESETS;
+  // a monochrome demosaic in the photo's edit sets this, and it would choose
+  // the defaults here too (demosaic.c and highlights.c, reload_defaults())
+  img->flags &= ~DT_IMAGE_MONOCHROME_BAYER;
+  dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+  // unset, darktable would add a legacy white balance by switching the
+  // workflow preference for a moment (develop.c, _dev_auto_apply_presets())
+  dt_image_cache_set_change_timestamp(snap);
+  return snap;
+}
+
+void library_snapshot_drop(const dt_imgid_t snap)
+{
+  if(!dt_is_valid_imgid(snap)) return;
+  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+  library_snapshot_remove(snap);
+}
+
 // ------------------------------------------------------------ library
 
 // the text fields a client may edit, as darktable's metadata keys

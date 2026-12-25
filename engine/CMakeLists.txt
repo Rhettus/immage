@@ -155,3 +155,25 @@ if(IMMAGE_STYLE_BLEND_READER)
   set_target_properties(immage-look-check PROPERTIES LINKER_LANGUAGE CXX
                          RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 endif()
+
+# calls ai_denoise_cfa on a raw and writes the result as a DNG, for
+# verify/xtrans-denoise.py. the engine's own sources, with its main() renamed
+if(USE_AI)
+  get_target_property(IMMAGE_DENOISE_CHECK_SOURCES darktable-engine SOURCES)
+  list(REMOVE_ITEM IMMAGE_DENOISE_CHECK_SOURCES main.c)
+  add_library(immage-engine-nomain OBJECT EXCLUDE_FROM_ALL main.c)
+  target_compile_definitions(immage-engine-nomain PRIVATE main=immage_engine_main)
+  add_executable(immage-xtrans-denoise-check EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-denoise.c"
+    $<TARGET_OBJECTS:immage-engine-nomain> ${IMMAGE_DENOISE_CHECK_SOURCES})
+  get_target_property(IMMAGE_DENOISE_CHECK_LIBRARIES darktable-engine LINK_LIBRARIES)
+  foreach(target immage-engine-nomain immage-xtrans-denoise-check)
+    target_include_directories(${target} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:darktable-engine,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${target} PRIVATE $<TARGET_PROPERTY:darktable-engine,COMPILE_DEFINITIONS>)
+    target_link_libraries(${target} PRIVATE ${IMMAGE_DENOISE_CHECK_LIBRARIES})
+  endforeach()
+  target_link_directories(immage-xtrans-denoise-check PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
+  set_target_properties(immage-xtrans-denoise-check PROPERTIES LINKER_LANGUAGE CXX
+                        RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+endif()

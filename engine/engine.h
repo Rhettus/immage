@@ -717,6 +717,10 @@ gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
+// a snapshot with no edit, which darktable opens with the file's own defaults
+// and no automatic preset; and dropping a snapshot with its cached pixels
+dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
 void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
@@ -850,8 +854,8 @@ gboolean ai_denoise_held(const gint64 job);
 void ai_denoise_release(const gint64 job);
 // after the export thread has stopped: drop a claim whose job never ran
 void ai_denoise_release_jobs(void);
-// the Bayer raw `meta` denoised at `strength`, by the holder of the claim.
-// g_free() it; NULL with a message in `err`
+// the Bayer or X-Trans raw `meta` denoised at `strength`, by the holder of the
+// claim, as a mosaic of its own. g_free() it; NULL with a message in `err`
 uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,

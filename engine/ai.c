@@ -20,6 +20,7 @@
 // AI masks, Select Objects, depth and raw denoise, over darktable's segmentation and restore libraries
 
 #include "engine.h"
+#include "develop/imageop_math.h"
 
 // the image as shown, about `size` across, as 8-bit RGB (the AI models'
 // input, and the spot tool's search). `color`: without the color
@@ -1543,14 +1544,77 @@ static float *_denoise_cfa(const dt_image_t *meta)
   return in;
 }
 
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+// the linear model's demosaiced RGB, at full strength, put back onto the
+// X-Trans pattern and mixed with the raw's own samples by `strength`. the
+// model sees rawprepare's crop only, and a clipped sample is highlight
+// reconstruction's to see as such: both keep their native values. the
+// demosaic is that of a copy of the raw with no edit, so that building this
+// again later gives the same samples whatever the photo's edit is by then
+static uint16_t *_denoise_xtrans(const dt_image_t *meta, const float strength, char **err)
 {
-  if(dt_restore_classify_sensor(meta) != DT_RESTORE_SENSOR_CLASS_BAYER)
+  const dt_imgid_t snap = library_snapshot_neutral(meta->id);
+  if(!dt_is_valid_imgid(snap))
   {
-    *err = g_strdup("only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("cannot copy the photo for denoising");
     return NULL;
   }
-  if(!_denoise_ctx(DT_RESTORE_SENSOR_CLASS_BAYER, err)) return NULL;
+  float *rgb = NULL;
+  int w = 0, h = 0;
+  const gboolean failed = dt_restore_raw_linear(_dn.ctx, snap, &rgb, &w, &h, 1.0f, NULL) || !rgb;
+  library_snapshot_drop(snap);
+
+  uint16_t *cfa = NULL;
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, meta->id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  const int x0 = meta->crop_x, y0 = meta->crop_y;
+  if(!failed && mbuf.buf && w == meta->p_width && h == meta->p_height && x0 >= 0 && y0 >= 0
+     && x0 + w <= meta->width && y0 + h <= meta->height)
+    cfa = g_try_malloc((size_t)meta->width * meta->height * sizeof(uint16_t));
+  if(cfa)
+  {
+    const uint16_t *const native = (const uint16_t *)mbuf.buf;
+    memcpy(cfa, native, (size_t)meta->width * meta->height * sizeof(uint16_t));
+    // rawprepare's levels: per site of the sensor's 2x2, X-Trans' too
+    const float white = meta->raw_white_point ? (float)meta->raw_white_point : 65535.0f;
+    const gboolean separate = meta->raw_black_level_separate[0] || meta->raw_black_level_separate[1]
+                              || meta->raw_black_level_separate[2] || meta->raw_black_level_separate[3];
+    float black[4];
+    for(int c = 0; c < 4; c++)
+      black[c] = separate ? meta->raw_black_level_separate[c] : meta->raw_black_level;
+    const float alpha = CLAMPF(strength, 0.0f, 1.0f);
+    DT_OMP_FOR()
+    for(int row = y0; row < y0 + h; row++)
+      for(int col = x0; col < x0 + w; col++)
+      {
+        const size_t at = (size_t)row * meta->width + col;
+        const float raw = native[at];
+        const int ch = FCxtrans(row, col, NULL, meta->buf_dsc.xtrans);
+        const float value = rgb[((size_t)(row - y0) * w + col - x0) * 3 + ch];
+        if(raw >= white || !dt_isfinite(value)) continue;
+        const int site = ((row & 1) << 1) | (col & 1);
+        const float denoised = value * MAX(white - black[site], 1.0f) + black[site];
+        cfa[at] = (uint16_t)(CLAMPF(alpha * denoised + (1.0f - alpha) * raw, 0.0f, white) + 0.5f);
+      }
+  }
+  else
+    *err = g_strdup("the denoise model failed on this photo");
+  dt_mipmap_cache_release(&mbuf);
+  dt_free_align(rgb);
+  return cfa;
+}
+
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+{
+  const dt_restore_sensor_class_t cls = dt_restore_classify_sensor(meta);
+  const gboolean xtrans = cls == DT_RESTORE_SENSOR_CLASS_XTRANS && meta->buf_dsc.filters == 9u
+                          && meta->buf_dsc.datatype == TYPE_UINT16 && meta->buf_dsc.channels == 1;
+  if(cls != DT_RESTORE_SENSOR_CLASS_BAYER && !xtrans)
+  {
+    *err = g_strdup("only Bayer and X-Trans raw photos have an enhanced DNG");
+    return NULL;
+  }
+  if(!_denoise_ctx(cls, err)) return NULL;
+  if(xtrans) return _denoise_xtrans(meta, strength, err);
   const size_t n = (size_t)meta->width * meta->height;
   float *in = _denoise_cfa(meta);
   uint16_t *cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;

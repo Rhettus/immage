@@ -7,11 +7,14 @@
 //
 //   immage-xtrans-dng-check DIR SOURCE OUT.dng [--crop X Y] [--write-only]
 //                           [--orientation N] [--preview JPEG] [--no-enhance]
+//                           [--cut X Y SIZE]
 //
 // --crop writes and expects other sensor margins than the source's, so the
 // CFA phase is tested at offsets no camera here has. --orientation does the same
 // for the flip bits, as if the camera had been held upright. --write-only stops after
-// writing, for comparing the output of two builds.
+// writing, for comparing the output of two builds. --cut writes only a square of the
+// sensor, from multiples of 6 so the pattern keeps its phase: a small raw for
+// tests that run a model.
 
 #include "common/darktable.h"
 #include "common/exif.h"
@@ -28,6 +31,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 static int failures = 0;
 
@@ -170,7 +174,7 @@ int main(int argc, char **argv)
   if(argc < 4) return 2;
   const std::string dir = argv[1];
   const char *source = argv[2], *out = argv[3];
-  int crop_x = -1, crop_y = -1, orientation = -1;
+  int crop_x = -1, crop_y = -1, orientation = -1, cut_x = 0, cut_y = 0, cut = 0;
   bool write_only = false, enhance = true;
   const char *preview_path = nullptr;
   for(int i = 4; i < argc; i++)
@@ -179,6 +183,12 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--no-enhance")) enhance = false;
     else if(!strcmp(argv[i], "--orientation") && i + 1 < argc) orientation = atoi(argv[++i]);
     else if(!strcmp(argv[i], "--preview") && i + 1 < argc) preview_path = argv[++i];
+    else if(!strcmp(argv[i], "--cut") && i + 3 < argc)
+    {
+      cut_x = atoi(argv[++i]);
+      cut_y = atoi(argv[++i]);
+      cut = atoi(argv[++i]);
+    }
     else if(!strcmp(argv[i], "--crop") && i + 2 < argc)
     {
       crop_x = atoi(argv[++i]);
@@ -200,6 +210,21 @@ int main(int argc, char **argv)
   load(imgid, &mbuf, &meta);
   require(meta.buf_dsc.datatype == TYPE_UINT16 && meta.buf_dsc.channels == 1 && meta.buf_dsc.filters,
           "the source is a uint16 mosaic");
+  const uint16_t *samples = (const uint16_t *)mbuf.buf;
+  std::vector<uint16_t> square;
+  if(cut)
+  {
+    require(cut > 0 && cut_x >= 0 && cut_y >= 0 && !(cut_x % 6) && !(cut_y % 6) && cut_x + cut <= meta.width
+              && cut_y + cut <= meta.height, "a cut inside the sensor, at multiples of 6");
+    for(int y = 0; y < cut; y++)
+    {
+      const uint16_t *row = samples + (size_t)(cut_y + y) * meta.width + cut_x;
+      square.insert(square.end(), row, row + cut);
+    }
+    samples = square.data();
+    meta.width = meta.height = meta.p_width = meta.p_height = cut;
+    meta.crop_x = meta.crop_y = meta.crop_right = meta.crop_bottom = 0;
+  }
   if(crop_x >= 0)
   {
     // the same far edges, so the visible area only moves
@@ -226,7 +251,7 @@ int main(int argc, char **argv)
   uint8_t *exif = nullptr;
   const int exif_len = dt_exif_read_blob(&exif, source, imgid, FALSE, meta.width, meta.height, TRUE);
   require(exif && exif_len > 0, "source EXIF");
-  require(!dt_imageio_dng_write_cfa_bayer(out, (const uint16_t *)mbuf.buf, meta.width, meta.height, &meta,
+  require(!dt_imageio_dng_write_cfa_bayer(out, samples, meta.width, meta.height, &meta,
                                           nullptr, 0, preview_path ? &preview : nullptr),
           "write the DNG");
   if(enhance)
@@ -242,7 +267,7 @@ int main(int argc, char **argv)
     dt_image_t back;
     load(import(out), &again, &back);
     describe("dng", &back);
-    compare(&meta, (const uint16_t *)mbuf.buf, &back, (const uint16_t *)again.buf);
+    compare(&meta, samples, &back, (const uint16_t *)again.buf);
     report(&meta, &back);
     dt_mipmap_cache_release(&again);
   }

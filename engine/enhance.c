@@ -782,14 +782,6 @@ static gboolean _recipe_reads_back(const char *path, JsonObject *recipe, char **
 
 // ------------------------------------------------------------- apply
 
-static void _snapshot_drop(const dt_imgid_t snap)
-{
-  if(!dt_is_valid_imgid(snap)) return;
-  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
-  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
-  library_snapshot_remove(snap);
-}
-
 // a copy of the native CFA of `imgid` as its file holds it now, `count`
 // samples: a snapshot is a new image id, so nothing cached answers for it
 static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, char **err)
@@ -818,7 +810,7 @@ static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, c
       *err = g_strdup("the enhanced DNG's sensor grid does not match the photo's");
     lama_baseline_close(dng);
   }
-  _snapshot_drop(snap);
+  library_snapshot_drop(snap);
   return pixels;
 }
 
@@ -1396,7 +1388,7 @@ done:
   dt_history_hash_free(&current_hash);
   _tiles_free(&tiles);
   if(baseline) lama_baseline_close(baseline);
-  _snapshot_drop(base_snap);
+  library_snapshot_drop(base_snap);
   _removals_free(removals, removal_count);
   g_ptr_array_free(reinferred, TRUE);
   g_free(current);
