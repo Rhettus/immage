@@ -28,6 +28,8 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **Quick start guide:** The notes in the **Edit** step no longer cover each
+  other.
 
 ## 0.53.0
 

@@ -7,7 +7,7 @@
 // data-tour attributes. a hand-drawn arrow runs from the note to what it
 // describes; a step with callouts lights a group (the rail's edit tools)
 // and points an arrow at each member from its own note
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { keys } from "./keys";
 import { settings } from "./settings";
 import { t } from "./i18n";
@@ -67,6 +67,9 @@ export function Tour({ onClose }: { onClose: () => void }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [callRects, setCallRects] = useState<(DOMRect | null)[]>([]);
   const [alsoRects, setAlsoRects] = useState<DOMRect[]>([]);
+  // the callout notes' heights as laid out, so none covers the next
+  const [heights, setHeights] = useState<number[]>([]);
+  const calloutRefs = useRef<(HTMLDivElement | null)[]>([]);
   const s = STEPS[step];
 
   // where the spotlight goes: its target as it is now on screen; a step
@@ -105,6 +108,11 @@ export function Tour({ onClose }: { onClose: () => void }) {
     else setStep(k);
   };
 
+  useLayoutEffect(() => {
+    const now = (s.callouts ?? []).map((_, k) => calloutRefs.current[k]?.offsetHeight ?? 0);
+    setHeights((old) => old.length === now.length && old.every((h, k) => h === now[k]) ? old : now);
+  }, [step, rect]);
+
   // its own keys, ahead of the app's (arrows would change the photo)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,7 +134,7 @@ export function Tour({ onClose }: { onClose: () => void }) {
   // the note sits beside the spotlight on the roomier side, kept on screen
   const CARD_W = 320, CARD_H = 216;
   let card: { left: number; top: number };
-  const notes = rect && s.callouts ? layoutCallouts(s.callouts, callRects, rect, vh) : null;
+  const notes = rect && s.callouts ? layoutCallouts(s.callouts, callRects, heights, rect, vh) : null;
   if (!rect) card = { left: (vw - CARD_W) / 2, top: (vh - CARD_H) / 2 };
   else if (notes) {
     // left of the callouts, out of the arrows' way
@@ -169,7 +177,7 @@ export function Tour({ onClose }: { onClose: () => void }) {
             {notes.items.map((n, k) => <SketchArrow key={k} from={n.from} to={n.to} seed={k} />)}
           </svg>
           {notes.items.map((n, k) => (
-            <div key={`${step}-${k}`} className="tour-callout"
+            <div key={`${step}-${k}`} className="tour-callout" ref={(el) => { calloutRefs.current[k] = el; }}
                  style={{ left: notes.left, top: n.top, width: CALLOUT_W, animationDelay: `${120 + k * 90}ms` }}>
               <h4>{n.title}</h4>
               <p>{n.body}</p>
@@ -204,16 +212,18 @@ export function Tour({ onClose }: { onClose: () => void }) {
 // callout notes: a column left of the lit group, evenly stacked around its
 // middle, each with an arrow from its title to its icon
 const CALLOUT_W = 236;
-function layoutCallouts(callouts: Callout[], rects: (DOMRect | null)[], group: DOMRect, vh: number) {
-  // a note's height, from its text: a title line and wrapped body lines
-  const height = (c: Callout) => 30 + Math.ceil(c.body.length / 34) * 17;
-  const GAP = 14;
+function layoutCallouts(callouts: Callout[], rects: (DOMRect | null)[], heights: number[], group: DOMRect, vh: number) {
+  // a guess for the first pass only: the notes are measured before they show
+  const height = (c: Callout, k: number) => heights[k] || 30 + Math.ceil(c.body.length / 34) * 17;
+  // closer together in a short window
+  const room = vh - 24 - callouts.reduce((h, c, k) => h + height(c, k), 0);
+  const GAP = Math.min(14, Math.max(4, room / Math.max(1, callouts.length - 1)));
   const right = group.left - PAD - 84;
-  const total = callouts.reduce((h, c) => h + height(c) + GAP, -GAP);
+  const total = callouts.reduce((h, c, k) => h + height(c, k) + GAP, -GAP);
   let top = Math.min(vh - 12 - total, Math.max(12, group.top + group.height / 2 - total / 2));
   const items = callouts.map((c, k) => {
     const r = rects[k];
-    const h = height(c);
+    const h = height(c, k);
     const item = {
       ...c, top,
       from: { x: right + 6, y: top + 13 },
