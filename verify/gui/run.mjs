@@ -551,8 +551,8 @@ try {
   }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);
-    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
-      throw new Blocked('shared-enhance-raw needs a configured Bayer RAW fixture');
+    if (!/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(ext))
+      throw new Blocked('shared-enhance-raw needs a configured Bayer or X-Trans RAW fixture');
     const { cp } = await import('node:fs/promises');
     const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
     for (const [model, files] of Object.entries(models)) {

@@ -564,8 +564,8 @@ export async function batchDenoise(t) {
 // The runner stages the pinned RawNIND and LaMa models into this case's
 // isolated profile; all edits below are made through the actual app controls.
 export async function sharedEnhanceRaw(t) {
-  if (!t.fixture.raw || !/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(t.fixture.file))
-    throw new Blocked('shared-enhance-raw requires a configured Bayer RAW fixture');
+  if (!t.fixture.raw || !/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(t.fixture.file))
+    throw new Blocked('shared-enhance-raw requires a configured Bayer or X-Trans RAW fixture');
   const source = t.fixture.file;
   const stem = source.replace(/\.[^.]+$/, '');
   const derivative = `${stem}-enhanced.dng`;

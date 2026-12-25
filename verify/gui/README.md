@@ -218,7 +218,8 @@ previews a RAW through the Library menu, and checks that batch progress and both
 The enhanced DNGs keep the RAW history, including the first photo's drawn mask,
 and carry the denoise marker.
 
-The `shared-enhance-raw` case uses one configured Bayer RAW. It creates the
+The `shared-enhance-raw` case uses one configured Bayer or X-Trans RAW. Run it
+on a RAF too when the shared DNG or the CFA code changes. It creates the
 enhanced DNG with AI Denoise, checks the saved Amount in the Denoise dialog,
 changes that Amount on the same DNG, then applies a real Heal brush removal and
 undoes it. The denoised DNG stays in place after the removal is undone.
