@@ -116,6 +116,8 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 import { ExportDialog } from "./ExportDialog";
 import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
+import { AiDenoiseStatus } from "./AiDenoiseStatus";
+import * as aidenoiseQueue from "./aidenoiseQueue";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
 import { Tour } from "./Tour";
@@ -3126,6 +3128,15 @@ export default function App() {
       if (read && session.current === s) setValues({ ...s.values });
     }, (e) => console.error("AgX profile:", e));
   }, [agxRevision]);
+  // AI Denoise's switch on: the photo's plane is prepared in the background,
+  // the open photo first, and the photo drawn again once it is ready
+  const aidnImgid = values.aidn_on === 1 && session.current?.raw ? session.current.imgid : null;
+  useEffect(() => {
+    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true);
+  }, [aidnImgid]);
+  useEffect(() => {
+    aidenoiseQueue.setOnReady((imgid) => { if (session.current?.imgid === imgid) session.current.redraw(); });
+  }, []);
   // the grid keeps the edited photo open, so no close queues its culling
   // preview: queue it here once its edits are saved (editedPreviews.ts)
   useEffect(() => {
@@ -13067,14 +13078,13 @@ export default function App() {
                                        onClick={() => void saveImmichForDenoise(currentEntry)}>{t("app.denoise.saveLocal")}</button>
                                <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
                              </div>
-                         : (
-                           <div className="denoise-tools">
-                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
-                                     title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }}>{t("app.denoise.action")}</button>
-                             <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
-                           </div>
-                         )
+                         : (<>
+                           <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
+                             profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0}
+                             busy={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
+                             onExportDng={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }} />
+                           <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
+                         </>)
                        ) : undefined}
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current

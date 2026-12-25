@@ -17,7 +17,7 @@ can return to your edits later.
 4. Click **Test** and check the example. A check mark confirms the file on this
    computer; a cross explains why it would download.
 5. Open an Immich search result. Immage opens the original in place and saves
-   adjustments in an XMP sidecar. **AI Denoise** saves its DNG beside the original.
+   adjustments in an XMP sidecar, AI Denoise included. **Export denoised DNG…** saves its DNG beside the original.
 
 ### Edit and export without a shared folder
 
@@ -36,7 +36,7 @@ Save a downloaded RAW and its adjustments locally:
 2. Select **Save local copy…** under **Detail** and choose a folder.
 3. Confirm the copy (choose keep both if needed). Immage opens the saved
    RAW with its edits and shows **AI Denoise**.
-4. Set **Amount** and select **Denoise** to save a DNG beside the local RAW.
+4. Turn on **AI Denoise**, or select **Export denoised DNG…** to save a DNG beside the local RAW.
 
 Immage works with Immich 3.2 or newer, supporting videos with local or sidecar
 markup.

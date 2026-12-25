@@ -29,6 +29,14 @@ purpose to record more shadow detail, or underexpose only to protect highlights.
 
 Improvements
 
+- **AI Denoise as an edit:** Turn on **Detail › AI Denoise** to denoise the
+  RAW itself, before demosaic, at full resolution and with no DNG written
+  beside it. The model runs once per photo in the background while
+  the photo is open; then **Amount** and **Detail** change the photo at once, and
+  **Detail** gives back fine texture without its noise. The edit is saved,
+  copied and pasted like any other. **Export denoised DNG…** still writes a
+  DNG for other apps, and **Preferences › Performance › Cache** sets how much
+  space the prepared photos take.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

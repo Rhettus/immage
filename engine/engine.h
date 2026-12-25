@@ -860,6 +860,11 @@ extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
 gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_init(void);
+gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_plane_cancel(JsonBuilder *b, char **err);
+gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err);
+gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder *b, char **err);
 
 // facemask.c: face masks' detection and parsing, run by ai.c on its thread
 #define FACEMASK_SIZE 512

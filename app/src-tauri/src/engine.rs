@@ -588,6 +588,16 @@ impl Tagged {
         reply
     }
 
+    // hands the progress lines of `tag` to `progress` until unwatch(), for a
+    // request answered later on an engine thread (ai_cmds.rs, on_engine_thread)
+    pub fn watch(&self, tag: u64, progress: impl Fn(&Value) + Send + 'static) {
+        self.link.current().progress.lock().unwrap().insert(tag, Box::new(progress));
+    }
+
+    pub fn unwatch(&self, tag: u64) {
+        self.link.current().progress.lock().unwrap().remove(&tag);
+    }
+
     // a line that gets no reply, written while others wait on theirs, as
     // `merge_cancel` (main.c, _read_requests)
     pub fn send(&self, req: Value) -> Result<(), String> {

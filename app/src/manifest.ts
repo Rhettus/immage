@@ -1651,6 +1651,15 @@ export const modules: ModuleMap[] = [
     enabled: (v) => v.nr_luminance > 0 || v.nr_color > 0,
   },
   {
+    // on with its switch; Amount and Detail are the module's own 0-100
+    op: "aidenoise", keepOn: false,
+    controls: ["aidn_on", "aidn_amount", "aidn_detail"],
+    fields: ["amount", "detail"],
+    read: (p) => ({ aidn_on: 1, aidn_amount: p.amount, aidn_detail: p.detail }),
+    write: (v) => ({ amount: v.aidn_amount, detail: v.aidn_detail }),
+    enabled: (v) => v.aidn_on === 1,
+  },
+  {
     op: "lens", keepOn: false,
     controls: ["lens_profile", "lens_ca", "lens_pick", "lens_method"],
     // lens_pick is the engine's own field: 0 for the lens matched from the
@@ -2027,8 +2036,18 @@ export const panels: Panel[] = [
             rawOnly: true, optionPreview: "mask", note: "sharpens only the edges as it rises; ⌥-drag shows where" },
         ],
       },
-      // its button writes a DNG (App.tsx, runDenoise), so no sliders
-      { title: "AI Denoise", tag: "AI", controls: [] },
+      // darktable's aidenoise module, ahead of demosaic: it mixes in the
+      // photo's prepared plane (aidenoiseQueue.ts). Detail gives back the
+      // fine texture the network smoothed, without its noise. the section's
+      // status line and DNG export are App.tsx's denoiseTools
+      {
+        title: "AI Denoise", tag: "AI",
+        controls: [
+          { ...toggle("aidn_on", "Enable", 0), rawOnly: true },
+          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0), rawOnly: true },
+          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0), rawOnly: true },
+        ],
+      },
       {
         title: "Profiled Denoise",
         controls: [
@@ -2355,9 +2374,12 @@ export const routedControl = (c: Control, values: Values): Control => {
 };
 
 // whether a control can be edited for this photo: a converted negative or a
-// film simulation owns some, the session maps others, rawOnly ones need a raw
+// film simulation owns some, the session maps others, rawOnly ones need a raw,
+// and AI Denoise's sliders need its switch
 export const controlUsable = (c: Control, values: Values, raw: boolean | undefined) =>
   !((values.neg_on === 1 && NEG_GREYED.has(c.id)) || (values.sf_on === 1 && SF_GREYED.has(c.id)))
+  // AI Denoise's sliders stay in place, greyed, while its switch is off
+  && !((c.id === "aidn_amount" || c.id === "aidn_detail") && values.aidn_on !== 1)
   && mapOf.has(routedControl(c, values).id) && !(routedControl(c, values).rawOnly && !raw);
 export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
@@ -2368,7 +2390,7 @@ const MODULE_NAMES: Record<string, string> = {
   atrous: "contrast equalizer", agx: "AgX", ashift: "rotate and perspective", bilat: "local contrast", channelmixerrgb: "color calibration",
   cacorrectrgb: "chromatic aberrations", colorbalancergb: "color balance rgb", colorequal: "color equalizer",
   contrastntexture: "contrast & texture", crop: "crop", demosaic: "demosaic", negadoctor: "negadoctor", spektrafilm: "spektrafilm",
-  denoiseprofile: "denoise (profiled)", diffuse: "diffuse or sharpen", exposure: "exposure", flip: "orientation",
+  aidenoise: "AI denoise", denoiseprofile: "denoise (profiled)", diffuse: "diffuse or sharpen", exposure: "exposure", flip: "orientation",
   grain: "grain", hazeremoval: "haze removal", hotpixels: "hot pixels", lens: "lens correction", rgbcurve: "rgb curve",
   shadhi: "shadows and highlights", sharpen: "sharpen", sigmoid: "sigmoid", tonecurve: "tone curve",
   toneequal: "tone equalizer", vignette: "vignetting",

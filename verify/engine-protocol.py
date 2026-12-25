@@ -55,7 +55,7 @@ ROOT = background.ROOT
 
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
-agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
+agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
@@ -179,6 +179,10 @@ def anywhere(img):
         R('prefetch', imgid=0),
         R('prefetch', imgids=[0, 0], label='prefetch list'),
         R('meta', imgid=0, label='meta unknown'),
+        R('aidenoise_status', imgids=[0], label='aidenoise_status unknown'),
+        R('aidenoise_prepare', imgid=0, tag=1, label='aidenoise_prepare unknown'),
+        R('aidenoise_cache', label='aidenoise_cache'),
+        R('aidenoise_cancel', label='aidenoise_cancel idle'),
         R('keywords_set', imgid=0, add=['x'], label='keywords_set unknown'),
         R('meta_set', imgid=0, label='meta_set unknown'),
         R('capture_times', label='capture_times none'),

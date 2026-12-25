@@ -143,6 +143,37 @@ pub struct GeneratedReply {
     pub image: LibraryImage,
 }
 
+// AI Denoise's plane for a photo (the engine's aidenoise_prepare): ready
+// now; `generation` names it, `seconds` is what the network took
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneReply {
+    pub imgid: i64,
+    pub generation: String,
+    pub seconds: f64,
+}
+
+// a photo's plane: "ready", "missing" or "unsupported" (not a raw), and
+// whether a render asked for it
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneState {
+    pub imgid: i64,
+    pub state: String,
+    pub wanted: bool,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneStates {
+    pub photos: Vec<DenoisePlaneState>,
+}
+
+// the planes kept in the cache folder after a size check or Clear
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoiseCache {
+    pub bytes: f64,
+    pub count: u32,
+    pub removed: u32,
+}
+
 #[derive(Serialize, Deserialize, Type)]
 pub struct HdrReply {
     pub path: String,

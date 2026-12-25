@@ -161,6 +161,8 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails/previews. Immage stops caching when free disk space drops below 5 GB.
 
+**AI Denoise** shows the space taken by photos prepared for [AI Denoise](adjustments.md#ai-denoise) (default limit 20 GB; the least recently used go first). **Clear** removes them; each is prepared again the next time it is opened with AI Denoise on.
+
 ### Local photo cache
 
 - **Clear**: Removes cached info and analysis. **Rebuild** rescans folders.
