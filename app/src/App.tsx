@@ -3130,11 +3130,12 @@ export default function App() {
   }, [agxRevision]);
   // AI Denoise's switch on: the photo's plane is prepared in the background,
   // the open photo first, and the photo drawn again once it is ready
-  const aidnImgid = values.aidn_on === 1 && session.current?.raw ? session.current.imgid : null;
+  const aidnImgid = values.aidn_on === 1 && session.current ? session.current.imgid : null;
   const aidnPath = aidnImgid !== null ? current?.path : undefined;
+  const aidnRaw = aidnImgid !== null ? session.current?.raw : undefined;
   useEffect(() => {
-    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true, aidnPath);
-  }, [aidnImgid, aidnPath]);
+    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true, aidnPath, aidnRaw);
+  }, [aidnImgid, aidnPath, aidnRaw]);
   useEffect(() => {
     aidenoiseQueue.setOnReady((imgid) => { if (session.current?.imgid === imgid) session.current.redraw(); });
   }, []);
@@ -13072,8 +13073,7 @@ export default function App() {
                          </div>
                        ) : undefined}
                        denoiseTools={p.id === "denoise" ? (
-                         session.current && !session.current.raw ? <div className="note-plain">{t("app.denoise.rawOnly")}</div>
-                         : currentEntry?.remote && !currentEntry.remote.localPath
+                         currentEntry?.remote && !currentEntry.remote.localPath
                            ? <div className="denoise-tools">
                                <button className="btn small" disabled={aiBusy || denoiseRunning || !!moveDialog || !!folderMoveDialog}
                                        onClick={() => void saveImmichForDenoise(currentEntry)}>{t("app.denoise.saveLocal")}</button>
@@ -13083,8 +13083,9 @@ export default function App() {
                            <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
                              profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0}
                              busy={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
-                             onExportDng={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }} />
-                           <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
+                             onExportDng={session.current && !session.current.raw ? undefined
+                               : () => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }} />
+                           {session.current?.raw !== false && <span className="note-plain">{t("app.enhance.denoiseHint")}</span>}
                          </>)
                        ) : undefined}
                        wbTools={p.id === "basic" ? (

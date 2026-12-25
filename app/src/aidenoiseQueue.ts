@@ -42,8 +42,10 @@ let states = new Map<number, PlaneState>();
 const listeners = new Set<() => void>();
 let queue: number[] = [];
 let running: number | null = null;
-// the photos' files, for the models a photo needs (`models`)
+// the photos' files, and whether each is a raw, for the models a photo
+// needs (`models`)
 const paths = new Map<number, string>();
+const raws = new Map<number, boolean>();
 // told when a photo's plane is ready, so the open photo renders with it
 let onReady: (imgid: number) => void = () => {};
 
@@ -72,8 +74,9 @@ export function usePlane(imgid: number | null | undefined): PlaneState {
 
 // the photo needs its plane: asked of the engine once, then queued if it
 // has none. `first` puts it ahead of the rest, as the open photo is
-export async function want(imgid: number, first = false, path?: string) {
+export async function want(imgid: number, first = false, path?: string, raw?: boolean) {
   if (path) paths.set(imgid, path);
+  if (raw !== undefined) raws.set(imgid, raw);
   const known = states.get(imgid)?.kind;
   if (known === "ready" || known === "unsupported" || known === "preparing" || known === "failed") return;
   if (known === "waiting") {
@@ -116,12 +119,14 @@ export function forgetAll() {
   listeners.forEach((l) => l());
 }
 
-// the models a photo's plane needs, downloaded on first use: RawNIND, and
-// for a Fujifilm raw, most of which are X-Trans, RawForge's X-Trans model,
-// which the engine prefers there when it is installed (ai.c, _plane_model).
-// without RawForge (offline, a failed download) X-Trans falls back to
-// RawNIND's linear model
+// the models a photo's plane needs, downloaded on first use: for a photo
+// that is not a raw (a JPEG, say), darktable's RGB model; for a raw,
+// RawNIND, and for a Fujifilm raw, most of which are X-Trans, RawForge's
+// X-Trans model, which the engine prefers there when it is installed (ai.c,
+// _plane_model). without RawForge (offline, a failed download) X-Trans falls
+// back to RawNIND's linear model
 async function models(imgid: number) {
+  if (raws.get(imgid) === false) return void await commands.aiModelEnsure("denoise-nind");
   await commands.aiModelEnsure("rawdenoise-nind");
   if (/\.raf$/i.test(paths.get(imgid) ?? "")) {
     try {

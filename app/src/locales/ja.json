@@ -5491,7 +5491,6 @@
   "app.aidenoise.preparing": "AI ノイズ除去を準備中",
   "app.aidenoise.failedTitle": "AI ノイズ除去",
   "app.aidenoise.failedLine": "AI ノイズ除去で写真を準備できませんでした: {error}",
-  "app.denoise.rawOnly": "RAW写真のみ",
   "app.denoise.localOnly": "この写真にはImmichからダウンロードされたものであり、DNGを保存するフォルダがありません。「環境設定」で外部ライブラリをマッピングするか、写真をフォルダにダウンロードしてください。",
   "app.denoise.saveLocal": "ローカルコピーを保存…",
   "app.denoise.saveLocalHint": "AI ノイズ除去を使うには、編集内容とともにこの RAW を保存します。",

@@ -34,7 +34,9 @@ Improvements
   beside it. The model runs once per photo in the background while
   the photo is open; then **Amount** and **Detail** change the photo at once, and
   **Detail** gives back fine texture without its noise. Fujifilm X-Trans
-  raws use RawForge's X-Trans model, a 10 MB download. The edit is saved,
+  raws use RawForge's X-Trans model, a 10 MB download. JPEGs and other
+  non-raw photos are denoised too, with darktable's RGB model (a 55 MB
+  download), though less well than a raw. The edit is saved,
   copied and pasted like any other. **Export denoised DNG…** still writes a
   DNG for other apps, and **Preferences › Performance › Cache** sets how much
   space the prepared photos take. AI Denoise and Profiled Denoise now have

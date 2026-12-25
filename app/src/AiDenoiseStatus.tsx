@@ -4,7 +4,8 @@
 // the AI Denoise section's status line, under its switch: whether the
 // photo's plane is ready, being prepared or waiting its turn (aidenoiseQueue.ts).
 // one line of fixed height, so the sliders below never move. Export
-// Denoised DNG keeps the old way, a DNG beside the raw, for other apps
+// Denoised DNG keeps the old way, a DNG beside the raw, for other apps; a
+// photo that is not a raw has none
 
 import { retry, usePlane } from "./aidenoiseQueue";
 import { t } from "./i18n";
@@ -14,7 +15,7 @@ type Props = {
   on: boolean;
   profiled: boolean;     // Profiled Denoise is also on
   busy: boolean;         // a DNG denoise already runs
-  onExportDng: () => void;
+  onExportDng?: () => void;   // none for a photo that is not a raw
 };
 
 export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Props) {
@@ -51,9 +52,11 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
         <div className="note-plain aidn-hint aidn-error">{plane.error}</div>
       )}
       {on && profiled && <div className="note-plain aidn-hint">{t("app.aidenoise.withProfiled")}</div>}
-      <button className="btn small aidn-dng" disabled={imgid == null || busy} onClick={onExportDng}>
-        {t("app.aidenoise.exportDng")}
-      </button>
+      {onExportDng && (
+        <button className="btn small aidn-dng" disabled={imgid == null || busy} onClick={onExportDng}>
+          {t("app.aidenoise.exportDng")}
+        </button>
+      )}
     </div>
   );
 }

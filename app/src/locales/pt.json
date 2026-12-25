@@ -5218,7 +5218,6 @@
   "app.aidenoise.preparing": "Preparando a redução de ruído IA",
   "app.aidenoise.failedTitle": "Redução de ruído IA",
   "app.aidenoise.failedLine": "A redução de ruído IA não conseguiu preparar a foto: {error}",
-  "app.denoise.rawOnly": "apenas fotos em formato raw",
   "app.denoise.localOnly": "Esta foto foi baixada do Immich e não possui pasta para salvar o DNG. Mapeie a biblioteca externa nas Preferências ou baixe a foto para uma pasta.",
   "app.denoise.saveLocal": "Salvar cópia local…",
   "app.denoise.saveLocalHint": "Salve este RAW com os ajustes para usar a redução de ruído por IA.",

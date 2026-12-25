@@ -5479,7 +5479,6 @@
   "app.aidenoise.preparing": "KI-Rauschreduzierung wird vorbereitet",
   "app.aidenoise.failedTitle": "KI-Rauschreduzierung",
   "app.aidenoise.failedLine": "KI-Rauschreduzierung konnte das Foto nicht vorbereiten: {error}",
-  "app.denoise.rawOnly": "nur RAW-Fotos",
   "app.denoise.localOnly": "Dieses Foto wurde von Immich heruntergeladen und hat keinen Ordner, in dem die DNG gespeichert werden kann. Ordnen Sie die externe Bibliothek in den Einstellungen zu oder laden Sie das Foto in einen Ordner herunter.",
   "app.denoise.saveLocal": "Lokale Kopie speichern…",
   "app.denoise.saveLocalHint": "Speichere diese RAW-Datei mit ihren Bearbeitungen, um KI-Entrauschen zu verwenden.",

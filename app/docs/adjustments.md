@@ -31,14 +31,14 @@ Adjust mode lets you change main sliders via keyboard and mouse wheel while view
 
 The first panel, as noise is best removed before everything else: AI Denoise works on the RAW data itself, and turning it on first lets its model run while you edit the rest of the photo. Enable **Detail loupe** in **Preferences › General › Workspace** for a 100% preview while you adjust.
 
-- **AI Denoise**: denoises the RAW itself, before demosaic. See [AI Denoise](#ai-denoise).
+- **AI Denoise**: denoises the RAW itself, before demosaic, or a JPEG as decoded. See [AI Denoise](#ai-denoise).
 - **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (Detail on raws only), using darktable's noise profile for the camera.
 
 ### AI Denoise
 
 AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
 
-1. Open a RAW and turn on **Denoise › AI Denoise › Enable**.
+1. Open a photo and turn on **Denoise › AI Denoise › Enable**.
 2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%**, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes about a minute and a half for a 40 MP raw on the CPU. You can keep editing meanwhile, and the photo shows denoised as soon as it is ready.
 3. Adjust:
    - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
@@ -46,6 +46,7 @@ AI Denoise is an edit like any other: it is saved with the photo's edits, copied
 
 Both sliders change the photo at once: the model does not run again.
 
+- **JPEGs**, PNGs, TIFFs and other non-raw photos are denoised as decoded, before any other adjustment, with darktable's RGB model, a 55 MB download the first time. A raw denoises better: by the time a JPEG is written, the camera has sharpened and compressed its noise, which is then harder to tell from detail. HDR files (EXR, floating-point TIFF) are not supported, and a non-raw photo has no **Export denoised DNG…**.
 - **Bayer** raws are denoised on the sensor data. **Fujifilm X-Trans** raws are denoised with [RawForge](https://github.com/rymuelle/RawForge)'s X-Trans model, a 10 MB download the first time you denoise a Fujifilm raw, then put back on the X-Trans pattern; it takes about twice as long as a Bayer raw. Without it (offline, say), they use the RawNIND model for demosaiced raws. Other sensors (monochrome, Foveon, linear DNGs) show **Not available for this camera's sensor**.
 - If **Profiled Denoise** is also on, the section says so. Turn it off unless you want both.
 - **Export denoised DNG…** under the switch still writes a denoised DNG for use in other apps. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).

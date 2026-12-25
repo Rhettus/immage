@@ -1903,9 +1903,9 @@ export const panels: Panel[] = [
       {
         title: "AI Denoise", tag: "AI",
         controls: [
-          { ...toggle("aidn_on", "Enable", 0), rawOnly: true },
-          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0), rawOnly: true },
-          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0), rawOnly: true },
+          toggle("aidn_on", "Enable", 0),
+          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0) },
+          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0) },
         ],
       },
       {
