@@ -5969,6 +5969,7 @@
   "fields.masks.showAdjustments": "このマスクの調整を表示",
   "fields.masks.hideAdjustments": "このマスクの調整を非表示",
   "fields.masks.delete": "マスクを削除",
+  "fields.masks.bendHint": "ドラッグするとグラデーションが曲がります。ダブルクリックするとまっすぐに戻ります。",
   "fields.masks.shapeModeHint": "マスクに追加するか、マスクから差し引くか",
   "fields.masks.shapePixel": "AIオブジェクト (darktable)",
   "fields.masks.shapeRaster": "ラスターマスク (darktable)",

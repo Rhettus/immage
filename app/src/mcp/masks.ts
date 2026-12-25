@@ -200,7 +200,7 @@ type Part = { shape: Shape; mode?: "add" | "subtract"; at?: { x: number; y: numb
 
 const PART_KEYS: Record<string, string[]> = {
   ellipse: ["x", "y", "rx", "ry", "angle", "feather"],
-  gradient: ["x", "y", "angle", "width"],
+  gradient: ["x", "y", "angle", "width", "curvature"],
   brush: ["points", "size", "hardness", "density"],
   luminance: ["lo", "hi", "feather", "at", "half_width"],
   color: ["hue", "width", "feather", "chroma", "at"],
@@ -290,6 +290,8 @@ function part(v: unknown, at: string, faults: string[]): Part | null {
               angle: n("angle", -360, 360, 0), feather: n("feather", 0, 0.95, 0.5) };
   } else if (type === "gradient") {
     shape = { type, x: n("x", -1, 2), y: n("y", -1, 2), angle: n("angle", -360, 360, 90), width: n("width", 0.001, 2, 0.3) };
+    const curvature = n("curvature", -2, 2, 0);
+    if (curvature) shape.curvature = curvature;
   } else if (type === "brush") {
     let points: [number, number][] = [];
     if (!Array.isArray(v.points) || !v.points.length || v.points.length > MAX_POINTS)

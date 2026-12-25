@@ -25,6 +25,7 @@ import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
 import { overlayOvershoot } from './specs/overlay-overshoot.mjs';
+import { curvedGradient } from './specs/curved-gradient.mjs';
 import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
 import { maskMenu, maskResetSliders } from './specs/mask-menu.mjs';
 import { assistantMask, assistantMaskRefused, assistantMaskAi } from './specs/assistant-masks.mjs';
@@ -315,6 +316,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'mask-menu': maskMenu,
   'mask-reset-sliders': maskResetSliders,
   'overlay-overshoot': overlayOvershoot,
+  'curved-gradient': curvedGradient,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,
   'negative-steps': negativeSteps,

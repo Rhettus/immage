@@ -42,6 +42,9 @@ Improvements
 - **Fujifilm X-Trans RAWs:** Generative removal now works on them. AI Denoise
   and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
   Open the DNG to change the denoise amount or undo a removal.
+- **Curved gradients:** Bend a **Linear Gradient** mask to follow a hill or a
+  curved horizon. Drag the new handle on its middle line, or use the
+  **Curvature** slider in the mask's settings.
 - **Editing Presets:** Click a preset in Edit to apply it to the open photo.
 - **Unified Library Index:** The separate local photo cache is now merged into
   the **Library Index**. Local folders in the **Folders** list are indexed

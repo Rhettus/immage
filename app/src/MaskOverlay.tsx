@@ -21,6 +21,7 @@ export type FaceOutlines = { boxes: FaceBox[]; on: (k: number) => boolean; onTog
 export type BrushSettings = { size: number; hardness: number; density: number; erase: boolean };
 
 const HANDLE = 6; // CSS pixels
+const BEND_MAX = 2; // a gradient's curvature either way, darktable's own limit
 
 export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, awaitFinal, shaping, tool, brush, showOverlay, adding, newMask, subtract, selected,
                               onSelect, onChange, onCreate, onPick, onObject, onPickArea, onHoverPick, color, overlayColor, faces }: {
@@ -175,6 +176,18 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   const shapes = mask?.shapes ?? [];
   const sel = shapes[selected];
 
+  // where along a gradient's edge its bend handle sits, in diagonals from the
+  // center: halfway to the photo's border on the side with more photo, clear
+  // of the other handles
+  const bendAt = (s: Gradient): number => {
+    const a = (s.angle * Math.PI) / 180, x = s.x * W, y = s.y * H, vx = -Math.sin(a), vy = Math.cos(a);
+    const room = (dir: 1 | -1) => Math.min(
+      Math.abs(vx) < 1e-6 ? Infinity : ((vx * dir > 0 ? W : 0) - x) / (vx * dir),
+      Math.abs(vy) < 1e-6 ? Infinity : ((vy * dir > 0 ? H : 0) - y) / (vy * dir));
+    const fore = room(1), back = room(-1);
+    return ((back > fore ? -1 : 1) * Math.max(Math.max(fore, back) / 2, 6 * hr)) / diag;
+  };
+
   // dragging a handle of the selected shape
   const editShape = (kind: string, s: Shape, from: [number, number], to: [number, number]): Shape => {
     const dx = to[0] - from[0], dy = to[1] - from[1];
@@ -190,6 +203,14 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
       if (kind === "rotate") return { ...s, angle: (Math.atan2(py, px) * 180) / Math.PI + 90 };
       if (kind === "feather") return { ...s, feather: Math.min(0.95, Math.max(0, 1 - Math.abs(along) / s.rx)) };
     }
+    if (s.type === "gradient" && kind === "bend") {
+      const a = (s.angle * Math.PI) / 180, across = bendAt(s), was = s.curvature ?? 0;
+      // the handle keeps its place along the edge and moves across it. a crop
+      // can have taken the bend past the limit: it may stay, but grow no more
+      const max = Math.max(BEND_MAX, Math.abs(was));
+      const c = was - (dx * W * Math.cos(a) + dy * H * Math.sin(a)) / diag / (across * across);
+      return { ...s, curvature: Math.abs(c) < 0.01 ? undefined : Math.min(max, Math.max(-max, c)) };
+    }
     if (s.type === "gradient" && kind === "end") {
       const px = (to[0] - s.x) * W, py = (to[1] - s.y) * H;
       return { ...s, angle: (Math.atan2(py, px) * 180) / Math.PI, width: Math.max(0.005, (2 * Math.hypot(px, py)) / diag) };
@@ -197,15 +218,18 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
     return s;
   };
 
-  const handle = (kind: string, x: number, y: number, k: number, cls = "") => (
+  const handle = (kind: string, x: number, y: number, k: number, cls = "", hint?: string, onReset?: () => void) => (
     <circle key={kind} className={`mh ${cls}`} cx={x} cy={y} r={hr}
+            onDoubleClick={onReset && ((e) => { e.stopPropagation(); onReset(); })}
             onPointerDown={(e) => {
               e.stopPropagation();
               (e.target as Element).setPointerCapture(e.pointerId);
               setPressed(true);
               onSelect(k);
               drag.current = { kind, k, start: at(e), shape: shapes[k] };
-            }} />
+            }}>
+      {hint && <title>{hint}</title>}
+    </circle>
   );
 
   // the rotate handle: a curved double arrow around its point, along the
@@ -272,9 +296,14 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
       ];
     }
     if (s.type === "gradient") {
-      const a = (s.angle * Math.PI) / 180, half = (s.width * diag) / 2;
+      const a = (s.angle * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a), half = (s.width * diag) / 2;
+      // on the middle line, wherever the bend takes it
+      const across = bendAt(s), along = -(s.curvature ?? 0) * across * across;
       return [handle("move", s.x * W, s.y * H, k, "center"),
-              handle("end", s.x * W + Math.cos(a) * half, s.y * H + Math.sin(a) * half, k)];
+              handle("end", s.x * W + c * half, s.y * H + sn * half, k),
+              handle("bend", s.x * W + (c * along - sn * across) * diag, s.y * H + (sn * along + c * across) * diag, k, "bend",
+                     t("fields.masks.bendHint"),
+                     () => onChange(shapes.map((x, i) => (i === k ? { ...x, curvature: undefined } as Shape : x)), true))];
     }
     const [x, y] = s.points[0];
     return [handle("move", x * W, y * H, k, "center")];

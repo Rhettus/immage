@@ -5965,6 +5965,7 @@
   "fields.masks.showAdjustments": "show this mask’s adjustments",
   "fields.masks.hideAdjustments": "hide this mask’s adjustments",
   "fields.masks.delete": "Delete mask",
+  "fields.masks.bendHint": "Drag to bend the gradient. Double-click to straighten it.",
   "fields.masks.shapeModeHint": "add to the mask or take away from it",
   "fields.masks.shapePixel": "AI object (darktable)",
   "fields.masks.shapeRaster": "Raster mask (darktable)",

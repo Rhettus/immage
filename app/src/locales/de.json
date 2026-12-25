@@ -5963,6 +5963,7 @@
   "fields.masks.showAdjustments": "die Anpassungen dieser Maske zeigen",
   "fields.masks.hideAdjustments": "die Anpassungen dieser Maske ausblenden",
   "fields.masks.delete": "Maske löschen",
+  "fields.masks.bendHint": "Ziehen, um den Verlauf zu biegen. Doppelklicken, um ihn zu begradigen.",
   "fields.masks.shapeModeHint": "zur Maske hinzufügen oder von ihr abziehen",
   "fields.masks.shapePixel": "KI-Objekt (darktable)",
   "fields.masks.shapeRaster": "Rastermaske (darktable)",

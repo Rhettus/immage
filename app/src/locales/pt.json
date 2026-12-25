@@ -5696,6 +5696,7 @@
   "fields.masks.showAdjustments": "mostrar os ajustes desta máscara",
   "fields.masks.hideAdjustments": "ocultar os ajustes desta máscara",
   "fields.masks.delete": "Excluir máscara",
+  "fields.masks.bendHint": "Arraste para curvar o gradiente. Faça duplo clique para o endireitar.",
   "fields.masks.shapeModeHint": "adicionar à máscara ou subtrair dela",
   "fields.masks.shapePixel": "Objeto de IA (darktable)",
   "fields.masks.shapeRaster": "Máscara raster (darktable)",

@@ -153,7 +153,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   onLocalMany: (entries: [string, number][], gesture: number) => void;
   onRange: (k: number, patch: Partial<Range>) => void;
   onDepth: (k: number, depth: [number, number], feather: number) => void;
-  onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, or its fit to the background
+  onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, its fit to the background, or a gradient's bend
   onAi: (kind: AiKind, target: ToolTarget) => void;  // one click, no tool
   face: FaceCard;                            // shown while the face tool is in hand
   aiBusy: boolean;
@@ -508,6 +508,13 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                     return feather(r.feather * 100, 50, (v) => onFeather(shape, { feather: Math.min(0.95, v / 100) }));
                   if (r?.type === "brush")
                     return feather((1 - r.hardness) * 100, 50, (v) => onFeather(shape, { hardness: 1 - v / 100 }));
+                  if (r?.type === "gradient") {
+                    // a crop can take a bend past the slider's own ends
+                    const v = Math.round((r.curvature ?? 0) * 50), max = Math.max(100, Math.abs(v));
+                    return renderSlider({ id: "s_curvature", label: "Curvature", min: -max, max, step: 1, neutral: 0,
+                                          format: (n) => `${Math.round(n)}` },
+                                        v, (n) => onFeather(shape, { curvature: n ? n / 50 : undefined }));
+                  }
                   if (r?.type === "object" && !r.depth)
                     return (
                       <>

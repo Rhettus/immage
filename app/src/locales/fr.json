@@ -5965,6 +5965,7 @@
   "fields.masks.showAdjustments": "afficher les réglages de ce masque",
   "fields.masks.hideAdjustments": "masquer les réglages de ce masque",
   "fields.masks.delete": "Supprimer le masque",
+  "fields.masks.bendHint": "Faites glisser pour courber le dégradé. Double-cliquez pour le redresser.",
   "fields.masks.shapeModeHint": "ajouter cette forme au masque ou l’en soustraire",
   "fields.masks.shapePixel": "Objet IA (darktable)",
   "fields.masks.shapeRaster": "Masque raster (darktable)",

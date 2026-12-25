@@ -177,7 +177,7 @@ as you change your own masks. Each change by the assistant is one step in the
 The assistant can make these parts of a [mask](masks.md):
 
 - **Radial Gradient**, **Linear Gradient** and **Brush** strokes, which add to
-  the mask or take away from it.
+  the mask or take away from it. A **Linear Gradient** can be curved.
 - **Luminance Range** and **Color Range**, which narrow the mask to certain
   tones or colors.
 - AI selections: **Subject**, **Background**, **People**, **Sky** and the other

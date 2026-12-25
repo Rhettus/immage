@@ -1911,7 +1911,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .mask-svg .mh.center { fill: var(--accent, #fff); }
 .mask-svg .mh.rot { fill: var(--accent); cursor: alias; }
-.mask-svg .mh.feather { fill: var(--focus, #555); }
+.mask-svg .mh.feather, .mask-svg .mh.bend { fill: var(--focus, #555); }
 .mask-svg .brush-cursor { fill: none; stroke: var(--accent, #fff); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .mask-svg .brush-cursor * { vector-effect: non-scaling-stroke; }
 .mask-svg .brush-cursor .inner { stroke-opacity: 0.55; }
