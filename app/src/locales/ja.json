@@ -5743,7 +5743,7 @@
   "fields.film.exposure": "露出",
   "fields.film.push": "増感現像",
   "fields.film.color": "カラー",
-  "fields.film.grainHalation": "粒子 & ハレーション",
+  "fields.film.grainGlow": "粒子 & グロー",
   "fields.film.grain": "粒子",
   "fields.film.grainOff": "粒子オフ",
   "fields.film.halation": "ハレーション",

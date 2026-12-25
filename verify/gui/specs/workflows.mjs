@@ -570,6 +570,34 @@ export async function film(t) {
   await pause(600); // the Stock step finishes folding, so Grain's heading stops moving
   await openStep(t,'.panel.film','grain');
   assert.equal(await open(),'grain','a folded step opens by its heading');
+  // the lens Diffusion Filter sits in this step: on, its type and strength
+  // appear, the photo and the step's summary change, and Darkroom's changed
+  // mark does not; off hides both again
+  const grainSum=()=>t.driver.observe(()=>document.querySelector('.panel.film .step[data-step="grain"] .step-sum')?.textContent??'');
+  const darkroomSum=()=>t.driver.observe(()=>document.querySelector('.panel.film .step[data-step="darkroom"] .step-sum')?.textContent??'');
+  const diffusionOn='.panel.film [data-control-id="sf_diffusion_on"]';
+  const diffusionType='.panel.film [data-control-id="sf_diffusion_filter_family"] select';
+  const diffusionStrength='[data-control-id="sf_diffusion_strength"] input[type=range]';
+  const typeShown=()=>t.driver.observe(s=>!!document.querySelector(s),diffusionType);
+  assert.equal(await typeShown(),false,'Filter Type is hidden while the Diffusion Filter is off');
+  const darkroomBefore=await darkroomSum();
+  const beforeFilter=await settledPhoto(t);
+  await click(t,diffusionOn);
+  await until(typeShown,'Filter Type appears with the Diffusion Filter on');
+  await choose(t,diffusionType,'3');
+  const typeName=await t.driver.observe(s=>document.querySelector(s)?.selectedOptions[0]?.textContent,diffusionType);
+  await settledPhoto(t,p=>p.hash!==beforeFilter.hash); await t.evidence('diffusion-on');
+  assert.ok(await t.driver.observe(s=>!!document.querySelector(s),diffusionStrength),'Diffusion Strength appears with the filter on');
+  assert.ok((await grainSum()).includes(`${typeName} `),'the step summary names the filter type');
+  assert.equal(await darkroomSum(),darkroomBefore,'Darkroom does not say changed for the moved filter');
+  await click(t,diffusionStrength);
+  await t.driver.keys('\uE010');  // End sets Diffusion Strength to its maximum, 2.00.
+  await until(async()=>(await grainSum()).includes(`${typeName} 2.00`),'the summary shows the strength');
+  await t.evidence('diffusion-strength');
+  await click(t,diffusionOn);
+  await until(async()=>!await typeShown(),'Filter Type hidden with the Diffusion Filter off');
+  assert.equal((await grainSum()).includes(typeName),false,'the summary drops the filter when it is off');
+  await settledPhoto(t,p=>p.hash===beforeFilter.hash);
   const savedFilm = await settledPhoto(t);
   const editing = '[data-panel="editing-presets"]';
   if (!await t.driver.observe(s => !!document.querySelector(`${s} .editing-presets-body`), editing))

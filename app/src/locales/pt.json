@@ -5470,7 +5470,7 @@
   "fields.film.exposure": "Exposição",
   "fields.film.push": "Forçamento (Push)",
   "fields.film.color": "Cor",
-  "fields.film.grainHalation": "Granulação e halação",
+  "fields.film.grainGlow": "Granulação e brilho",
   "fields.film.grain": "Granulação",
   "fields.film.grainOff": "Granulação desativada",
   "fields.film.halation": "Halação",

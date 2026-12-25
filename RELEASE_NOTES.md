@@ -49,6 +49,10 @@ Improvements
   There is no longer a second step to confirm it. In the Library grid, one
   button applies it to the photos you selected. Immage still asks first when a
   preset has metadata or a lens name.
+- **Film Simulation mist filter:** The lens **Diffusion Filter** is now in the
+  **Grain & Glow** step, which was **Grain & Halation**. Turn it on there, then
+  choose its type and strength. Its **Diffusion Size** and **Halo Warmth**
+  stay in **Darkroom › Lens Diffusion**.
 - **Unified Library Index:** The separate local photo cache is now merged into
   the **Library Index**. Local folders in the **Folders** list are indexed
   automatically by default, while network drives stay manual until you add

@@ -55,7 +55,7 @@ a film and, optionally, a print paper.
    from a built-in darktable look.
 3. Choose a film in **Stock**, then choose **Auto**, **None: scan the film**,
    or a paper in **Paper**. Hover over tiles to preview them on the photo.
-4. Adjust **Exposure**, **Color**, and **Grain & Halation** in the steps that
+4. Adjust **Exposure**, **Color**, and **Grain & Glow** in the steps that
    apply to your film and paper. Select **Done** when you finish.
 
 Set exposure and white balance before conversion when possible. Film
@@ -106,16 +106,32 @@ The steps are:
   is here too. The print controls are hidden while the film is scanned.
 - **Color**: the enlarger's magenta and yellow filtration, the darkroom's way
   of correcting a print's color. It is hidden while the film is scanned.
-- **Grain & Halation**: grain strength and size, and the red glow halation
-  puts around bright edges.
+- **Grain & Glow**: grain strength and size, the red glow halation puts
+  around bright edges, and the lens **Diffusion Filter**: its type and
+  strength, once it is on.
 - **Darkroom**: the last step, always listed. It holds the rest of darktable's controls, in folds that follow its tabs:
-  Development, DIR Couplers, Lens Diffusion, Print, Print Diffusion, Grain,
-  Halation, Scanner and Color Science. The Print folds are hidden while the
+  Development, DIR Couplers, Lens Diffusion (size and halo warmth), Print,
+  Print Diffusion, Grain, Halation, Scanner and Color Science. The Print folds are hidden while the
   film is scanned. Each control's tooltip gives darktable's name for it. Its
   summary ends with "changed" when any of these settings has been edited.
 
 Film Simulation is slow to render, especially with grain and halation on,
 so sliders can lag behind your drags.
+
+## Add a mist filter
+
+Add a soft glow and softer highlights, as a diffusion filter on the lens does.
+
+1. Open the **Grain & Glow** step and turn on **Diffusion Filter**.
+2. Choose a type in **Filter Type**: **Black Pro-Mist**, **Glimmerglass**,
+   **Pro-Mist**, or **CineBloom**. The photo changes as you choose.
+3. Set **Diffusion Strength**. A higher value makes the glow stronger.
+4. Check the step's line in the panel. It names the filter type and its
+   strength, such as "Pro-Mist 0.18".
+
+**Diffusion Size** and **Halo Warmth** are in **Darkroom › Lens
+Diffusion**. They change the spread and color of the glow. They have no effect
+while **Diffusion Filter** is off.
 
 ## Export a positive to the library
 

@@ -5739,7 +5739,7 @@
   "fields.film.exposure": "Exposition",
   "fields.film.push": "Poussée",
   "fields.film.color": "Couleur",
-  "fields.film.grainHalation": "Grain et halo",
+  "fields.film.grainGlow": "Grain et lueur",
   "fields.film.grain": "Grain",
   "fields.film.grainOff": "Grain désactivé",
   "fields.film.halation": "Halo",

@@ -5737,7 +5737,7 @@
   "fields.film.exposure": "Belichtung",
   "fields.film.push": "Pushen",
   "fields.film.color": "Farbe",
-  "fields.film.grainHalation": "Körnung und Halation",
+  "fields.film.grainGlow": "Körnung und Lichtschein",
   "fields.film.grain": "Körnung",
   "fields.film.grainOff": "Körnung aus",
   "fields.film.halation": "Halation",

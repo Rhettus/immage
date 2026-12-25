@@ -14,7 +14,7 @@ import { Chevron, Collapse } from "./Collapse";
 import { GuidedSteps, openStep, useStepOpen, type Step } from "./GuidedSteps";
 import { Tile } from "./Presets";
 import { autoPaper, filmOf, PAPER_AUTO, PAPER_SCAN, paperOf, presetLabel, SF_PRESETS, type FetchStatus,
-         type Stock, type Stocks } from "./spektrafilm";
+         DIFFUSION_FILTERS, type Stock, type Stocks } from "./spektrafilm";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 
@@ -24,8 +24,7 @@ const ADVANCED: { title: string; ids: string[]; print?: boolean }[] = [
                                 "film_gamma_factor_slow", "film_developer_exhaustion"] },
   { title: "DIR Couplers", ids: ["couplers_amount", "couplers_inhibition_same", "couplers_inhibition_inter",
                                  "couplers_diffusion_um", "couplers_tail_um", "couplers_tail_weight"] },
-  { title: "Lens Diffusion", ids: ["diffusion_on", "diffusion_filter_family", "diffusion_strength", "diffusion_scale",
-                                   "diffusion_warmth"] },
+  { title: "Lens Diffusion", ids: ["diffusion_scale", "diffusion_warmth"] },
   { title: "Print", print: true, ids: ["print_development_min", "print_gamma_r", "print_gamma_g", "print_gamma_b",
                                        "preflash_exposure", "preflash_m_shift", "preflash_y_shift"] },
   { title: "Print Diffusion", print: true, ids: ["print_diffusion_on", "print_diffusion_filter_family",
@@ -225,9 +224,12 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
       ) },
     { id: "color", title: t("fields.film.color"), hidden: scan, locked, lockNote, summary: `M ${signed(values.sf_filter_m, 0)} · Y ${signed(values.sf_filter_y, 0)}`,
       content: <>{shown("filter_m")}{shown("filter_y")}</> },
-    { id: "grain", title: t("fields.film.grainHalation"), locked, lockNote,
+    { id: "grain", title: t("fields.film.grainGlow"), locked, lockNote,
       summary: `${values.sf_grain_on === 1 ? `${t("fields.film.grain")} ${num(values.sf_grain_amount, 2)}` : t("fields.film.grainOff")} · `
-        + `${values.sf_halation_on === 1 ? `${t("fields.film.halation")} ${num(values.sf_halation_amount, 2)}` : t("fields.film.halationOff")}`,
+        + `${values.sf_halation_on === 1 ? `${t("fields.film.halation")} ${num(values.sf_halation_amount, 2)}` : t("fields.film.halationOff")}`
+        + (values.sf_diffusion_on === 1
+          ? ` · ${fieldText(DIFFUSION_FILTERS.find(([, n]) => n === values.sf_diffusion_filter_family)?.[0] ?? "")} ${num(values.sf_diffusion_strength, 2)}`
+          : ""),
       content: (
         <>
           {renderControl(id("grain_on"))}
@@ -235,6 +237,9 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
           {values.sf_grain_on === 1 && renderControl(id("grain_granularity"))}
           {renderControl(id("halation_on"))}
           {values.sf_halation_on === 1 && renderControl(id("halation_amount"))}
+          {renderControl(id("diffusion_on"))}
+          {values.sf_diffusion_on === 1 && renderControl(id("diffusion_filter_family"))}
+          {values.sf_diffusion_on === 1 && renderControl(id("diffusion_strength"))}
         </>
       ) },
     { id: "darkroom", title: t("fields.film.darkroom"), locked, lockNote,

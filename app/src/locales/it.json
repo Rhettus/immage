@@ -5470,7 +5470,7 @@
   "fields.film.exposure": "Esposizione",
   "fields.film.push": "Push",
   "fields.film.color": "Colore",
-  "fields.film.grainHalation": "Grana e alone",
+  "fields.film.grainGlow": "Grana e bagliore",
   "fields.film.grain": "Grana",
   "fields.film.grainOff": "Grana disattivata",
   "fields.film.halation": "Alone",

@@ -5739,7 +5739,7 @@
   "fields.film.exposure": "Exposure",
   "fields.film.push": "Push",
   "fields.film.color": "Color",
-  "fields.film.grainHalation": "Grain & Halation",
+  "fields.film.grainGlow": "Grain & Glow",
   "fields.film.grain": "Grain",
   "fields.film.grainOff": "Grain off",
   "fields.film.halation": "Halation",
