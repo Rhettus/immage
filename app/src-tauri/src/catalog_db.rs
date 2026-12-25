@@ -1586,4 +1586,33 @@ mod tests {
             .collect();
         assert_eq!(backups.len(), 1);
     }
+
+    #[test]
+    fn open_or_recover_leaves_a_newer_or_a_locked_catalog_alone() {
+        let dir = temp();
+        let path = dir.path().join(FILE);
+        let aside = || std::fs::read_dir(dir.path()).unwrap().flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("unusable"));
+        let db = CatalogDb::open(&path).unwrap();
+        assert!(matches!(CatalogDb::open_or_recover(&path), Err(CatalogError::Locked)));
+        assert!(!aside());
+        db.exec(|c| c.pragma_update(None, "user_version", SCHEMA_VERSION + 1).map_err(|e| e.to_string())).unwrap();
+        drop(db);
+        assert!(matches!(CatalogDb::open_or_recover(&path), Err(CatalogError::Newer { .. })));
+        assert!(!aside() && path.exists());
+    }
+
+    #[test]
+    fn a_read_does_not_advance_the_revision_and_a_closed_catalog_refuses_work() {
+        let dir = temp();
+        let db = CatalogDb::open(&dir.path().join(FILE)).unwrap();
+        let before = db.revision();
+        db.exec_priority(|c| Ok(count(c, "photos"))).unwrap();
+        db.exec(|c| Ok(count(c, "photos"))).unwrap();
+        assert_eq!(db.revision(), before);
+        db.close();
+        assert!(db.exec_priority(|_| Ok(())).is_err());
+        assert!(db.exec(|_| Ok(())).is_err());
+        assert!(db.sync().is_err());
+    }
 }

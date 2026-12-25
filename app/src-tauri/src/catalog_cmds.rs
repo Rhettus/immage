@@ -1079,4 +1079,185 @@ mod tests {
         assert_eq!(q("SELECT COUNT(*) FROM photos WHERE rating=4"), 3);
         assert_eq!(q("SELECT COUNT(*) FROM sources"), 1);
     }
+
+    /// A runtime folder with settings, an empty index, and a real folder for photos.
+    fn rig() -> (tempfile::TempDir, crate::settings::Settings, CatalogDb, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Settings::load(dir.path());
+        let db = CatalogDb::open(&dir.path().join(FILE)).unwrap();
+        let photos = std::fs::canonicalize(dir.path()).unwrap().join("Photos");
+        std::fs::create_dir_all(photos.join("Exports")).unwrap();
+        (dir, settings, db, photos)
+    }
+    fn list(settings: &crate::settings::Settings, folders: &[&Path], hidden: &[&Path]) {
+        let v = serde_json::json!({ "folders": folders, "hidden": hidden });
+        settings.set(crate::catalog_settings::LIBRARY_KEY, &v.to_string()).unwrap();
+    }
+    fn roles(db: &CatalogDb) -> Vec<(String, String)> {
+        let c = db.read().unwrap();
+        let mut q = c.prepare("SELECT role, scan_policy FROM sources ORDER BY id").unwrap();
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+    fn count(db: &CatalogDb, sql: &str) -> i64 {
+        db.read().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+    /// The index's rows for `photos`, as a finished scan leaves them.
+    fn scanned(db: &CatalogDb, id: i64) {
+        db.exec(move |c| {
+            c.execute_batch(&format!(
+                "INSERT INTO dirs(id,source_id,parent_id,rel_path) VALUES(1,{id},NULL,''),(2,{id},1,'Exports'),(3,{id},1,'Exports 2');
+                 INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at) VALUES
+                   ({id},1,'a.jpg','a.jpg','jpg',1,1,1,1),({id},1,'Exports.jpg','Exports.jpg','jpg',1,1,1,1),
+                   ({id},2,'b.jpg','Exports/b.jpg','jpg',1,1,1,1),({id},3,'c.jpg','Exports 2/c.jpg','jpg',1,1,1,1);
+                 UPDATE sources SET state='complete' WHERE id={id};"
+            )).map_err(|e| e.to_string())
+        }).unwrap();
+    }
+
+    #[test]
+    fn folders_in_the_list_are_indexed_by_themselves_once() {
+        let (_d, s, db, photos) = rig();
+        // a folder inside another is covered by it, and one that is not there is left for later
+        list(&s, &[&photos, &photos.join("Exports"), &photos.join("gone")], &[]);
+        let added = sync_auto_sources(&db, &s, None).unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(roles(&db), [("auto".into(), "launch".into())]);
+        // still to be scanned: offered again, not added again
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), added);
+        scanned(&db, added[0]);
+        assert!(sync_auto_sources(&db, &s, None).unwrap().is_empty());
+        assert_eq!(roles(&db).len(), 1);
+    }
+
+    #[test]
+    fn automatic_indexing_leaves_out_what_it_was_told_to() {
+        let (_d, s, db, photos) = rig();
+        let (hidden, excluded, accel) = (photos.join("H"), photos.join("X"), photos.join("A"));
+        for p in [&hidden, &excluded, &accel] { std::fs::create_dir(p).unwrap(); }
+        list(&s, &[&hidden, &excluded, &accel], &[&hidden]);
+        crate::catalog_settings::set_excluded(&s, &excluded, true).unwrap();
+        assert!(sync_auto_sources(&db, &s, Some(&accel)).unwrap().is_empty());
+        assert!(roles(&db).is_empty());
+        // turned off, it adds nothing, and turned on again it does
+        list(&s, &[&photos.join("Exports")], &[]);
+        crate::catalog_settings::set_auto_index(&s, false).unwrap();
+        assert!(sync_auto_sources(&db, &s, None).unwrap().is_empty());
+        assert!(roles(&db).is_empty());
+        crate::catalog_settings::set_auto_index(&s, true).unwrap();
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn excluding_a_subfolder_forgets_it_and_nothing_beside_it() {
+        let (_d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        let id = sync_auto_sources(&db, &s, None).unwrap()[0];
+        scanned(&db, id);
+        crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), true).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM photos"), 3);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM photos WHERE name='b.jpg'"), 0);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM dirs WHERE rel_path='Exports'"), 0);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM exclusions WHERE rel_path='Exports'"), 1);
+    }
+
+    #[test]
+    fn excluding_a_whole_folder_drops_an_automatic_one_and_keeps_an_added_one() {
+        let (_d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        sync_auto_sources(&db, &s, None).unwrap();
+        crate::catalog_settings::set_excluded(&s, &photos, true).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        assert!(roles(&db).is_empty());
+
+        crate::catalog_settings::set_excluded(&s, &photos, false).unwrap();
+        crate::catalog_settings::set_auto_index(&s, false).unwrap();
+        let id = sources::add_source(&db, &photos, &AddOptions::default()).unwrap().id;
+        scanned(&db, id);
+        crate::catalog_settings::set_excluded(&s, &photos, true).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        assert_eq!(roles(&db), [("explicit".into(), "launch".into())]);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM photos"), 0);
+    }
+
+    #[test]
+    #[ignore = "bug: the sync still offers the folder it just dropped, and its scan fails"]
+    fn a_folder_excluded_before_its_first_scan_is_not_scanned() {
+        let (_d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        sync_auto_sources(&db, &s, None).unwrap();
+        crate::catalog_settings::set_excluded(&s, &photos, true).unwrap();
+        assert!(sync_auto_sources(&db, &s, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn browsed_photos_in_an_excluded_folder_are_forgotten_too() {
+        let (_d, s, db, photos) = rig();
+        let db = Arc::new(db);
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        for f in ["Exports/a.jpg", "b.jpg"] {
+            cache.upsert_variant(photos.join(f).to_str().unwrap(), "", "o", "e", None, None, None).unwrap();
+        }
+        crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), true).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        let left: Vec<String> = cache.assets().unwrap().into_iter().map(|a| a.path).collect();
+        assert_eq!(left, [photos.join("b.jpg").to_str().unwrap()]);
+    }
+
+    #[test]
+    #[ignore = "bug: Include in Library Index starts no scan of a subfolder"]
+    fn a_subfolder_included_again_is_scanned_again() {
+        let (_d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        let id = sync_auto_sources(&db, &s, None).unwrap()[0];
+        scanned(&db, id);
+        crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), true).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), false).unwrap();
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), [id], "its photos are not in the index until a scan");
+    }
+
+    #[test]
+    #[ignore = "bug: the next sync adds a removed folder back"]
+    fn a_folder_removed_from_the_index_stays_out_of_it() {
+        let (_d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        let id = sync_auto_sources(&db, &s, None).unwrap()[0];
+        sources::remove_source(&db, id).unwrap();
+        sync_auto_sources(&db, &s, None).unwrap();
+        assert!(roles(&db).is_empty(), "Remove from Library Index keeps the folder in the list, not in the index");
+    }
+
+    #[test]
+    #[ignore = "bug: only opening a folder queues its photos for Smart search"]
+    fn a_scan_gives_smart_search_the_photos_of_folders_never_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let photos = std::fs::canonicalize(dir.path()).unwrap().join("Photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        for n in ["a.jpg", "b.jpg"] { std::fs::write(photos.join(n), b"x").unwrap(); }
+        let db = Arc::new(CatalogDb::open(&dir.path().join(FILE)).unwrap());
+        let src = sources::add_source(&db, &photos, &AddOptions::default()).unwrap();
+        let fs = RealFs::new(photos.clone());
+        let o = ScanOptions { root: photos.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
+        let ctl = ScanControl::default();
+        assert_eq!(run_scan(&db, &fs, &src, &o, &ScanConfig::for_network(false), &ctl, &mut |_| {}).unwrap().state, "complete");
+        run_metadata(&db, &fs, &src, &MetaConfig::for_network(false), &ctl, &mut |_| {}).unwrap();
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        assert_eq!(cache.pending_analyses(0, 8).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_rebuild_reads_every_version_again_and_keeps_its_analyses() {
+        let (_d, _s, db, photos) = rig();
+        let db = Arc::new(db);
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let v = cache.upsert_variant(photos.join("a.jpg").to_str().unwrap(), "", "o", "e", None, None, None).unwrap();
+        cache.store_metadata(v.id, "{}").unwrap();
+        cache.put_analysis(v.id, "original", "o", 1, "m", &[1]).unwrap();
+        reset_for_rebuild(&db).unwrap();
+        assert_eq!(cache.metadata(v.id).unwrap(), None);
+        assert!(cache.pending_analyses(0, 8).unwrap()[0].needs_metadata);
+        assert_eq!(cache.analysis(v.id, "original", 1, "m").unwrap(), Some(vec![1]));
+    }
 }

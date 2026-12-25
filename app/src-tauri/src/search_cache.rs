@@ -1607,4 +1607,518 @@ mod tests {
         // explicit source and its photo row survived; browsed source was cleared
         assert_eq!(cnt.assets, 1);
     }
+
+    /// Rows the writer has changed so far: a call that writes nothing leaves it alone.
+    fn writes(c: &SearchCache) -> u64 {
+        c.db.exec_priority(|conn| Ok(conn.total_changes())).unwrap()
+    }
+
+    #[test]
+    fn unchanged_upsert_writes_nothing() {
+        let cache = cache();
+        let first = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", Some(5), Some("t"), Some(60)).unwrap();
+        let before = writes(&cache);
+        let again = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", Some(5), Some("t"), Some(60)).unwrap();
+        let absent = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        assert_eq!(writes(&cache), before);
+        assert_eq!(first, again);
+        assert_eq!(first, absent);
+        cache.upsert_variant("/p/a.jpg", "", "raw", "edit2", None, None, None).unwrap();
+        assert!(writes(&cache) > before);
+    }
+
+    #[test]
+    fn batch_matches_per_row_calls() {
+        let rows = [
+            ("/p/a.jpg", "", "raw1", "e1", Some(7), Some("x"), Some(0), Some("{\"a\":1}")),
+            ("/p/a.jpg", "version:2", "raw1", "c1", None, None, None, Some("{}")),
+            ("/p/b.jpg", "", "raw2", "e2", None, None, None, None),
+        ];
+        let single = cache();
+        for (p, k, o, e, ns, raw, off, json) in rows {
+            let v = single.upsert_variant(p, k, o, e, ns, raw, off).unwrap();
+            if let Some(j) = json {
+                single.store_metadata_if_current(v.id, o, e, j).unwrap();
+            }
+        }
+        let batch = cache();
+        let items: Vec<_> = rows.iter().map(|(p, k, o, e, ns, raw, off, json)| BatchItem {
+            path: p, copy_key: k, original: o, edited: e, capture_time_ns: *ns,
+            capture_time_raw: *raw, timezone_offset_seconds: *off, metadata: *json,
+        }).collect();
+        let out = batch.upsert_metadata_batch(&items).unwrap();
+        assert!(out.iter().all(Option::is_some));
+        for p in ["/p/a.jpg", "/p/b.jpg"] {
+            assert_eq!(single.path_variants(p).unwrap(), batch.path_variants(p).unwrap());
+            assert_eq!(single.path_metadata(p).unwrap(), batch.path_metadata(p).unwrap());
+        }
+        // a stale second pass changes nothing
+        let before = writes(&batch);
+        batch.upsert_metadata_batch(&items).unwrap();
+        assert_eq!(writes(&batch), before);
+    }
+
+    #[test]
+    fn analysed_photo_count_deduplicates_original_and_edited_versions() {
+        let cache = cache();
+        let a = cache.upsert_variant("/photos/a.jpg", "", "source", "edit", None, None, None).unwrap();
+        let b = cache.upsert_variant("/photos/b.jpg", "", "source", "edit", None, None, None).unwrap();
+        cache.put_analysis(a.id, "original", "source", 1, "model", b"vector").unwrap();
+        cache.put_analysis(a.id, "edited", "edit", 1, "model", b"vector").unwrap();
+        cache.put_analysis(b.id, "edited", "edit", 1, "model", b"vector").unwrap();
+        let counts = cache.counts().unwrap();
+        assert_eq!(counts.analysed_photos, 2);
+        assert_eq!(counts.analyses, 3);
+        cache.clear().unwrap();
+        assert_eq!(cache.counts().unwrap().analysed_photos, 0);
+    }
+
+    #[test]
+    fn source_and_metadata_changes_reject_late_jobs_for_all_versions() {
+        let cache = cache();
+        let a = cache
+            .upsert_variant(
+                "/p/a.jpg",
+                "",
+                "raw1",
+                "edit1",
+                Some(12),
+                Some("time1"),
+                Some(3600),
+            )
+            .unwrap();
+        let b = cache
+            .upsert_variant(
+                "/p/a.jpg",
+                "version:2",
+                "raw1",
+                "copy1",
+                Some(12),
+                Some("time1"),
+                Some(3600),
+            )
+            .unwrap();
+        let refreshed = cache
+            .upsert_variant("/p/a.jpg", "", "raw1", "edit1", None, None, None)
+            .unwrap();
+        assert_eq!(refreshed.capture_time_ns, Some(12));
+        cache.invalidate_edited("/p/a.jpg", "").unwrap();
+        assert!(!cache
+            .put_analysis(a.id, "edited", "edit1", 1, "m", &[1])
+            .unwrap());
+        cache
+            .upsert_variant("/p/a.jpg", "", "raw2", "edit2", None, None, None)
+            .unwrap();
+        assert!(!cache
+            .put_analysis(b.id, "edited", "copy1", 1, "m", &[1])
+            .unwrap());
+        let copy = cache.variant("/p/a.jpg", "version:2").unwrap().unwrap();
+        assert_eq!(copy.capture_time_ns, None);
+        assert_eq!(copy.capture_time_raw, None);
+        assert_eq!(copy.timezone_offset_seconds, None);
+        cache
+            .upsert_variant(
+                "/p/a.jpg",
+                "",
+                "raw2",
+                "edit2",
+                Some(10),
+                Some("new time"),
+                Some(3600),
+            )
+            .unwrap();
+        let retimed = cache
+            .upsert_variant("/p/a.jpg", "", "raw2", "edit3", None, Some("changed time"), None)
+            .unwrap();
+        assert_eq!(retimed.capture_time_ns, None);
+        assert_eq!(retimed.timezone_offset_seconds, None);
+    }
+
+    #[test]
+    fn cache_transfer_rejects_changed_snapshots_and_invalidation_keeps_original_analysis() {
+        let cache = cache();
+        let a = cache
+            .upsert_variant("/p/a.jpg", "", "raw", "edit1", None, None, None)
+            .unwrap();
+        cache
+            .put_analysis(a.id, "original", "raw", 1, "m", &[1])
+            .unwrap();
+        cache
+            .put_analysis(a.id, "edited", "edit1", 1, "m", &[2])
+            .unwrap();
+        cache.store_metadata(a.id, "{}").unwrap();
+        cache.invalidate_edited("/p/a.jpg", "").unwrap();
+        assert_eq!(
+            cache.analysis(a.id, "original", 1, "m").unwrap(),
+            Some(vec![1])
+        );
+        assert_eq!(cache.analysis(a.id, "edited", 1, "m").unwrap(), None);
+        assert_eq!(cache.metadata(a.id).unwrap(), None);
+        cache
+            .upsert_variant("/p/a.jpg", "", "raw", "edit2", None, None, None)
+            .unwrap();
+        assert!(!cache
+            .transferred("/p/a.jpg", "/p/b.jpg", "raw", std::slice::from_ref(&a), true)
+            .unwrap());
+        assert!(cache.variant("/p/b.jpg", "").unwrap().is_none());
+        assert!(cache.variant("/p/a.jpg", "").unwrap().is_some());
+        cache.remove_variant("/p/a.jpg", "").unwrap();
+        assert_eq!(cache.analysis(a.id, "original", 1, "m").unwrap(), None);
+    }
+
+    #[test]
+    fn stale_metadata_writes_are_rejected_and_source_changes_clear_siblings() {
+        let cache = cache();
+        let a = cache
+            .upsert_variant("/p/a.jpg", "", "raw1", "edit1", None, None, None)
+            .unwrap();
+        let b = cache
+            .upsert_variant("/p/a.jpg", "version:2", "raw1", "copy1", None, None, None)
+            .unwrap();
+        assert!(cache
+            .store_metadata_if_current(a.id, "raw1", "edit1", "{}")
+            .unwrap());
+        assert!(cache
+            .store_metadata_if_current(b.id, "raw1", "copy1", "{}")
+            .unwrap());
+        cache
+            .upsert_variant("/p/a.jpg", "", "raw1", "edit2", None, None, None)
+            .unwrap();
+        assert_eq!(cache.metadata(a.id).unwrap(), None);
+        assert!(!cache
+            .store_metadata_if_current(a.id, "raw1", "edit1", "stale")
+            .unwrap());
+        assert_eq!(cache.metadata(b.id).unwrap().as_deref(), Some("{}"));
+        cache
+            .upsert_variant("/p/a.jpg", "", "raw2", "edit3", None, None, None)
+            .unwrap();
+        assert_eq!(cache.metadata(b.id).unwrap(), None);
+        assert!(!cache
+            .store_metadata_if_current(b.id, "raw1", "copy1", "stale source")
+            .unwrap());
+    }
+
+    #[test]
+    fn ids_are_cache_owned_stable_and_copies_are_separate() {
+        let cache = cache();
+        let original = cache
+            .upsert_variant(
+                "/photos/a.raw",
+                "",
+                "raw-v1",
+                "edit-v1",
+                Some(1_735_000_123_456_789_123),
+                Some("2024:12:31 23:59:59.123456789"),
+                Some(-28800),
+            )
+            .unwrap();
+        let again = cache
+            .upsert_variant(
+                "/photos/a.raw",
+                "",
+                "raw-v1",
+                "edit-v1",
+                Some(1_735_000_123_456_789_123),
+                Some("2024:12:31 23:59:59.123456789"),
+                Some(-28800),
+            )
+            .unwrap();
+        let copy = cache
+            .upsert_variant(
+                "/photos/a.raw",
+                "darktable-copy-2",
+                "raw-v1",
+                "edit-copy",
+                Some(1_735_000_123_456_789_123),
+                Some("2024:12:31 23:59:59.123456789"),
+                Some(-28800),
+            )
+            .unwrap();
+        assert_eq!(original.id, again.id);
+        assert_eq!(original.asset_id, copy.asset_id);
+        assert_ne!(original.id, copy.id);
+        assert_eq!(original.capture_time_ns, Some(1_735_000_123_456_789_123));
+        assert_eq!(
+            original.capture_time_raw.as_deref(),
+            Some("2024:12:31 23:59:59.123456789")
+        );
+        assert_eq!(original.timezone_offset_seconds, Some(-28800));
+        cache
+            .store_metadata(original.id, r#"{"maker":"Example"}"#)
+            .unwrap();
+        assert_eq!(
+            cache.metadata(original.id).unwrap().as_deref(),
+            Some(r#"{"maker":"Example"}"#)
+        );
+    }
+
+    #[test]
+    fn original_or_edited_changes_invalidate_analysis_and_version_is_keyed() {
+        let cache = cache();
+        let v = cache
+            .upsert_variant("/photos/a.raw", "", "raw-v1", "edit-v1", None, None, None)
+            .unwrap();
+        assert!(cache
+            .put_analysis(v.id, "original", "raw-v1", 1, "clip-vit-b32-a", &[1, 2, 3])
+            .unwrap());
+        assert!(cache
+            .put_analysis(v.id, "edited", "edit-v1", 1, "clip-vit-b32-a", &[4, 5, 6])
+            .unwrap());
+        assert_eq!(
+            cache
+                .analysis(v.id, "original", 1, "clip-vit-b32-a")
+                .unwrap(),
+            Some(vec![1, 2, 3])
+        );
+        assert_eq!(
+            cache.analysis(v.id, "edited", 2, "clip-vit-b32-a").unwrap(),
+            None
+        );
+        let copy = cache
+            .upsert_variant(
+                "/photos/a.raw",
+                "darktable-copy-2",
+                "raw-v1",
+                "edit-copy",
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            cache
+                .analysis(copy.id, "original", 1, "clip-vit-b32-a")
+                .unwrap(),
+            Some(vec![1, 2, 3])
+        );
+        cache
+            .upsert_variant("/photos/a.raw", "", "raw-v1", "edit-v2", None, None, None)
+            .unwrap();
+        assert_eq!(
+            cache
+                .analysis(v.id, "original", 1, "clip-vit-b32-a")
+                .unwrap(),
+            Some(vec![1, 2, 3])
+        );
+        assert_eq!(
+            cache.analysis(v.id, "edited", 1, "clip-vit-b32-a").unwrap(),
+            None
+        );
+        assert!(!cache
+            .put_analysis(v.id, "edited", "edit-v1", 1, "clip-vit-b32-a", &[4])
+            .unwrap());
+        assert!(cache
+            .put_analysis(v.id, "edited", "edit-v2", 1, "clip-vit-b32-a", &[4])
+            .unwrap());
+        cache
+            .upsert_variant("/photos/a.raw", "", "raw-v2", "edit-v2", None, None, None)
+            .unwrap();
+        assert_eq!(
+            cache
+                .analysis(v.id, "original", 1, "clip-vit-b32-a")
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            cache.analysis(v.id, "edited", 1, "clip-vit-b32-a").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn verified_move_preserves_id_and_analysis_but_delete_cascades() {
+        let cache = cache();
+        let v = cache
+            .upsert_variant("/old/a.raw", "", "raw-v1", "edit-v1", None, None, None)
+            .unwrap();
+        assert!(cache
+            .put_analysis(v.id, "edited", "edit-v1", 1, "clip-vit-b32-a", &[9])
+            .unwrap());
+        assert!(cache.relocate_verified(v.asset_id, "/new/a.raw").unwrap());
+        assert_eq!(cache.asset(v.asset_id).unwrap().unwrap().path, "/new/a.raw");
+        assert_eq!(
+            cache.analysis(v.id, "edited", 1, "clip-vit-b32-a").unwrap(),
+            Some(vec![9])
+        );
+        assert!(cache.remove_asset(v.asset_id).unwrap());
+        assert_eq!(
+            cache.analysis(v.id, "edited", 1, "clip-vit-b32-a").unwrap(),
+            None
+        );
+    }
+
+    fn unit(axis: usize) -> Vec<f32> {
+        let mut v = vec![0.0f32; 512];
+        v[axis] = 1.0;
+        v
+    }
+    fn bytes(v: &[f32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+    fn store(cache: &SearchCache, variant: i64, subject: &str, fingerprint: &str, model: &str, v: &[f32]) {
+        assert!(cache
+            .put_analysis(variant, subject, fingerprint, crate::local_search::ANALYSIS_VERSION, model, &bytes(v))
+            .unwrap());
+    }
+
+    #[test]
+    fn reusable_embedding_hit_miss_and_stale_fingerprint() {
+        let cache = cache();
+        let model = crate::local_search::MODEL_VERSION;
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "unknown photo");
+        let v = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "no analysis yet");
+        store(&cache, v.id, "original", "raw", model, &unit(3));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", false).unwrap(), Some(unit(3)));
+        // the file changed since: the stored vector describes another picture
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw-newer", "edit", false).unwrap(), None);
+        assert_eq!(cache.reusable_embedding("/p/other.jpg", "", "raw", "edit", false).unwrap(), None);
+    }
+
+    #[test]
+    fn reusable_embedding_needs_the_pinned_model_and_a_unit_vector() {
+        let cache = cache();
+        let v = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        store(&cache, v.id, "original", "raw", "some-other-revision", &unit(1));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "wrong model");
+        let b = cache.upsert_variant("/p/b.jpg", "", "raw", "edit", None, None, None).unwrap();
+        let mut odd = unit(1);
+        odd[0] = 0.5; // not unit length
+        store(&cache, b.id, "original", "raw", crate::local_search::MODEL_VERSION, &odd);
+        assert_eq!(cache.reusable_embedding("/p/b.jpg", "", "raw", "edit", true).unwrap(), None, "not normalized");
+    }
+
+    #[test]
+    fn reusable_embedding_edited_rule() {
+        let cache = cache();
+        let model = crate::local_search::MODEL_VERSION;
+        let copy = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        let virtual_copy = cache.upsert_variant("/p/a.jpg", "version:2", "raw", "edit-v2", None, None, None).unwrap();
+        store(&cache, copy.id, "edited", "edit", model, &unit(5));
+        store(&cache, virtual_copy.id, "edited", "edit-v2", model, &unit(6));
+        // an unedited photo (no sidecar) may use its edited analysis
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), Some(unit(5)));
+        // a photo with a sidecar never does, whatever the sidecar holds
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", false).unwrap(), None);
+        // the edit fingerprint must still be the stored one
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit-changed", true).unwrap(), None);
+        // each copy reads its own edited analysis only
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:2", "raw", "edit-v2", true).unwrap(), Some(unit(6)));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:3", "raw", "edit-v2", true).unwrap(), None);
+        // an original analysis serves every copy and wins over an edited one
+        store(&cache, copy.id, "original", "raw", model, &unit(9));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:2", "raw", "edit-v2", false).unwrap(), Some(unit(9)));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), Some(unit(9)));
+    }
+
+    #[test]
+    fn a_cleared_row_never_comes_back_under_the_same_id() {
+        let c = cache();
+        let v = c.upsert_variant("/p/a.jpg", "", "o", "e", None, None, None).unwrap();
+        c.put_analysis(v.id, "edited", "e", 1, "m", &[1]).unwrap();
+        c.clear().unwrap();
+        let after = c.counts().unwrap();
+        assert_eq!((after.assets, after.variants, after.metadata, after.analyses), (0, 0, 0, 0));
+        let new = c.upsert_variant("/p/a.jpg", "", "o", "e", None, None, None).unwrap();
+        assert!(new.id > v.id);
+        // a job that started before the clear cannot store its result on the new row
+        assert!(c.put_analysis(v.id, "edited", "e", 1, "m", &[1]).is_err());
+    }
+
+    #[test]
+    fn clear_embeddings_keeps_everything_but_the_analyses() {
+        let c = cache();
+        let v = c.upsert_variant("/p/a.jpg", "", "o", "e", None, None, None).unwrap();
+        c.store_metadata(v.id, "{}").unwrap();
+        c.put_analysis(v.id, "original", "o", 1, "m", &[1]).unwrap();
+        c.put_analysis(v.id, "edited", "e", 1, "m", &[1]).unwrap();
+        c.clear_embeddings().unwrap();
+        let n = c.counts().unwrap();
+        assert_eq!((n.assets, n.variants, n.metadata, n.analyses), (1, 1, 1, 0));
+        assert_eq!(c.variant("/p/a.jpg", "").unwrap().unwrap().id, v.id);
+        // the photo is waiting to be analyzed again
+        assert!(c.pending_analyses(0, 8).unwrap()[0].needs_edited);
+    }
+
+    #[test]
+    fn a_verified_move_or_copy_into_another_folder_carries_the_analyses() {
+        let c = cache();
+        let v = c.upsert_variant("/old/a.jpg", "", "o", "e", Some(5), Some("t"), Some(0)).unwrap();
+        let copy = c.upsert_variant("/old/a.jpg", "version:1", "o", "e1", Some(5), Some("t"), Some(0)).unwrap();
+        c.store_metadata(v.id, r#"{"path":"/old/a.jpg","filename":"a.jpg","iso":100}"#).unwrap();
+        c.put_analysis(v.id, "original", "o", 1, "m", &[1]).unwrap();
+        c.put_analysis(copy.id, "edited", "e1", 1, "m", &[2]).unwrap();
+        let rows = c.path_variants("/old/a.jpg").unwrap();
+
+        // a copy gets rows of its own
+        assert!(c.transferred("/old/a.jpg", "/copy/b.jpg", "o", &rows, false).unwrap());
+        let copied = c.path_variants("/copy/b.jpg").unwrap();
+        assert_eq!(copied.len(), 2);
+        assert_ne!(copied[0].asset_id, v.asset_id);
+        assert_eq!(c.analysis(copied[1].id, "edited", 1, "m").unwrap(), Some(vec![2]));
+        assert_eq!(c.analysis(copied[0].id, "original", 1, "m").unwrap(), Some(vec![1]));
+
+        // a move keeps them, and replaces a stale row at the destination
+        c.upsert_variant("/new/a.jpg", "", "stale", "stale", None, None, None).unwrap();
+        assert!(c.transferred("/old/a.jpg", "/new/a.jpg", "o", &rows, true).unwrap());
+        assert!(c.variant("/old/a.jpg", "").unwrap().is_none());
+        let moved = c.variant("/new/a.jpg", "").unwrap().unwrap();
+        assert_eq!((moved.id, moved.asset_id), (v.id, v.asset_id));
+        assert_eq!(c.analysis(moved.id, "original", 1, "m").unwrap(), Some(vec![1]));
+        let json: serde_json::Value = serde_json::from_str(&c.metadata(moved.id).unwrap().unwrap()).unwrap();
+        assert_eq!((json["path"].as_str(), json["iso"].as_i64()), (Some("/new/a.jpg"), Some(100)));
+    }
+
+    #[test]
+    fn a_move_into_an_excluded_folder_leaves_nothing_behind() {
+        let c = cache();
+        let v = c.upsert_variant("/p/a.jpg", "", "o", "e", None, None, None).unwrap();
+        c.set_excluded(vec![PathBuf::from("/p/Exports")]);
+        // a copy leaves the original's rows alone
+        assert!(!c.transferred("/p/a.jpg", "/p/Exports/a.jpg", "o", std::slice::from_ref(&v), false).unwrap());
+        assert!(c.variant("/p/a.jpg", "").unwrap().is_some());
+        assert!(!c.transferred("/p/a.jpg", "/p/Exports/a.jpg", "o", std::slice::from_ref(&v), true).unwrap());
+        assert_eq!(c.counts().unwrap().assets, 0);
+    }
+
+    #[test]
+    fn a_photo_in_an_indexed_folder_uses_the_index_s_own_row() {
+        let c = cache();
+        c.db.exec_priority(|conn| {
+            conn.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,mount_path,rel_root,role,created_at) VALUES(7,'P','local','uuid:p','/p','','explicit',1);
+                 INSERT INTO dirs(id,source_id,parent_id,rel_path) VALUES(1,7,NULL,''),(2,7,1,'2026');
+                 INSERT INTO photos(id,source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at)
+                   VALUES(40,7,2,'a.jpg','2026/a.jpg','jpg',10,1,1,1);",
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let v = c.upsert_variant("/p/2026/a.jpg", "", "o", "e", None, None, None).unwrap();
+        assert_eq!(v.asset_id, 40, "no second row for a photo the scan found");
+        let new = c.upsert_variant("/p/2026/sub/b.jpg", "", "o", "e", None, None, None).unwrap();
+        assert_eq!(c.asset(new.asset_id).unwrap().unwrap().path, "/p/2026/sub/b.jpg");
+        let browsed: i64 = c.db.read().unwrap()
+            .query_row("SELECT COUNT(*) FROM sources WHERE role='browsed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(browsed, 0);
+    }
+
+    #[test]
+    fn a_failed_photo_is_tried_again_by_a_new_version_or_after_a_month() {
+        let c = cache();
+        c.upsert_variant("/p/a.jpg", "", "o", "e", None, None, None).unwrap();
+        let row = c.pending_analyses(0, 1).unwrap().remove(0);
+        assert!(c.finish_analysis_metadata(&row, "e", "{}", (None, None, None)).unwrap());
+        let (version, model) = (crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION);
+        assert!(c.put_analysis_failure(&row, "edited", version, model).unwrap());
+        assert!(c.pending_analyses(0, 1).unwrap().is_empty());
+        assert!(c.pending_analysis_paths(0, 1).unwrap().is_empty());
+        c.set_render_failures(0, "0.0.1");
+        assert_eq!(c.pending_analyses(0, 1).unwrap().len(), 1);
+        c.set_render_failures(31 * 24 * 3600, APP_VERSION);
+        assert_eq!(c.pending_analyses(0, 1).unwrap().len(), 1);
+        // a failure of a picture that has changed since is not stored
+        c.upsert_variant("/p/a.jpg", "", "o", "e2", None, None, None).unwrap();
+        assert!(!c.put_analysis_failure(&row, "edited", version, model).unwrap());
+    }
 }

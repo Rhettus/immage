@@ -637,4 +637,155 @@ mod tests {
         let second = migrate_legacy_search_cache(runtime, &db, &excluded, Some(Path::new("/mnt/accel"))).unwrap();
         assert!(second.already_done);
     }
+
+    fn one<T: rusqlite::types::FromSql>(db: &CatalogDb, sql: &str) -> T {
+        db.read().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn without_a_legacy_file_it_only_marks_itself_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        let first = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!(first, MigrateStats::default());
+        assert!(migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap().already_done);
+    }
+
+    #[test]
+    fn an_unreadable_legacy_file_does_not_stop_the_app_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        std::fs::write(&legacy, b"not a sqlite database").unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        let got = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!((got.assets_imported, got.legacy_deleted), (0, false));
+        assert!(legacy.exists(), "only a verified import deletes the file");
+    }
+
+    #[test]
+    fn a_folder_outside_the_index_is_found_by_its_path_after_the_import() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_legacy_v7(&dir.path().join(LEGACY_FILE));
+        let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap());
+        let got = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!((got.assets_imported, got.analyses_imported), (3, 4));
+        // a browsed folder is not one the user added
+        assert_eq!(list_sources(&db.read().unwrap()).unwrap().len(), 0);
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let v = cache.variant("/photos/2026/keep.jpg", "version:1").unwrap().unwrap();
+        assert_eq!(cache.analysis(v.id, "edited", 1, "m1").unwrap(), Some(vec![5, 6, 7, 8]));
+        assert_eq!(v.capture_time_raw.as_deref(), Some("2026:01:01 12:00:00"));
+        // opening the folder with nothing changed keeps the analyses
+        let again = cache.upsert_variant("/photos/2026/keep.jpg", "version:1", "orig-1", "edit-2", None, None, None).unwrap();
+        assert_eq!(again.id, v.id);
+        assert_eq!(cache.analysis(v.id, "original", 1, "m1").unwrap(), Some(vec![1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn a_photo_the_index_already_has_gets_its_analyses_on_that_row() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_legacy_v7(&dir.path().join(LEGACY_FILE));
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        db.exec(|c| {
+            c.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,mount_path,rel_root,created_at) VALUES(1,'P','local','uuid:p','/photos','',1);
+                 INSERT INTO dirs(id,source_id,parent_id,rel_path) VALUES(1,1,NULL,''),(2,1,1,'2026');
+                 INSERT INTO photos(id,source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at,rating)
+                   VALUES(9,1,2,'keep.jpg','2026/keep.jpg','jpg',10,1,1,1,4);",
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        migrate_legacy_search_cache(dir.path(), &db, &[PathBuf::from("/photos/Exports")], Some(Path::new("/mnt/accel"))).unwrap();
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM photos"), 1);
+        assert_eq!(one::<i64>(&db, "SELECT rating FROM photos WHERE id=9"), 4);
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses WHERE photo_id=9"), 2);
+    }
+
+    #[test]
+    fn an_import_stopped_half_way_finishes_on_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        let kept = std::fs::read(&legacy).unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        // as if Immage was closed after the rows were stored and before the end was noted
+        std::fs::write(&legacy, kept).unwrap();
+        db.exec(|c| c.execute("DELETE FROM meta WHERE key=?1", [META_KEY]).map(|_| ()).map_err(|e| e.to_string())).unwrap();
+        let got = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert!(got.legacy_deleted && !legacy.exists());
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM photos"), 3);
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM variants"), 4);
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses"), 4);
+    }
+
+    #[test]
+    fn a_large_cache_is_imported_past_a_batch_that_is_all_excluded() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        Connection::open(&legacy).unwrap().execute_batch(
+            "DELETE FROM render_failures; DELETE FROM analyses; DELETE FROM variants; DELETE FROM assets;
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1700)
+               INSERT INTO assets(id,path,original_fingerprint)
+               SELECT i, CASE WHEN i<=1000 THEN '/photos/Exports/' ELSE '/photos/Keep/' END || i || '.jpg', 'o'||i FROM n;
+             INSERT INTO variants(asset_id,edited_fingerprint) SELECT id,'e'||id FROM assets;
+             INSERT INTO analyses(asset_id,variant_id,subject,analysis_version,model_version,embedding)
+               SELECT id,NULL,'original',1,'m1',X'01' FROM assets;",
+        ).unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        let got = migrate_legacy_search_cache(dir.path(), &db, &[PathBuf::from("/photos/Exports")], None).unwrap();
+        assert_eq!((got.assets_skipped, got.assets_imported, got.analyses_imported), (1000, 700, 700));
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses"), 700);
+    }
+
+    #[test]
+    #[ignore = "bug: the import reads a column schema 6 does not have"]
+    fn a_cache_from_before_0_49_keeps_its_analyses() {
+        // 0.46 to 0.48 wrote schema 6, without metadata_refresh
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        Connection::open(&legacy).unwrap().execute_batch(
+            "ALTER TABLE variants DROP COLUMN metadata_refresh;
+             UPDATE search_cache_meta SET value=6 WHERE key='schema_version';",
+        ).unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        let got = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!(got.analyses_imported, 4);
+        assert!(got.legacy_deleted);
+    }
+
+    #[test]
+    #[ignore = "bug: the import does not compare fingerprints"]
+    fn an_analysis_of_a_photo_that_changed_since_is_not_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_legacy_v7(&dir.path().join(LEGACY_FILE));
+        let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap());
+        // the folder was opened before the import got to it, and the file is another picture by now
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let v = cache.upsert_variant("/photos/2026/keep.jpg", "", "orig-new", "edit-new", None, None, None).unwrap();
+        migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!(cache.analysis(v.id, "original", 1, "m1").unwrap(), None);
+        assert_eq!(cache.variant("/photos/2026/keep.jpg", "").unwrap().unwrap().edited_fingerprint, "edit-new");
+    }
+
+    #[test]
+    #[ignore = "bug: adding a folder deletes the analyses imported for it"]
+    fn a_folder_added_after_the_import_keeps_its_analyses() {
+        // a drive that was not connected at the first start: its photos are imported as browsed
+        // ones, and the folder joins the index once the drive is back
+        let dir = tempfile::tempdir().unwrap();
+        let photos = std::fs::canonicalize(dir.path()).unwrap().join("Drive");
+        std::fs::create_dir_all(photos.join("2026")).unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        Connection::open(&legacy).unwrap()
+            .execute("UPDATE assets SET path=?1 WHERE id=1", [photos.join("2026/keep.jpg").to_str().unwrap()]).unwrap();
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        crate::catalog_sources::add_source(&db, &photos, &Default::default()).unwrap();
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses a JOIN photos p ON p.id=a.photo_id WHERE p.name='keep.jpg'"), 2);
+    }
 }

@@ -134,6 +134,9 @@ jobs:
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
             verify/keyword-ranking.test.mjs \
+            verify/keyword-suggestions.test.mjs \
+            verify/library-index-ui.test.mjs \
+            verify/editing-presets.test.mjs \
             verify/cull-keywords.test.mjs \
             verify/blocking-commands.test.mjs \
             verify/meta-batch.test.mjs \
