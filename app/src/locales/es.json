@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "Sus fotos no cambian",
   "cull.bar.discardAppliedHint": "Los cambios aplicados se conservan",
   "cull.keywords.button": "Etiquetar las conservadas",
+  "cull.keywords.undo": "Deshacer palabras clave",
   "cull.keywords.every": "Palabras clave para todas las conservadas",
   "cull.keywords.forRow": "Palabras clave para {row}",
   "cull.keywords.untimed": "Sin hora de captura",

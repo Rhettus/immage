@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "Ihre Fotos werden nicht verändert",
   "cull.bar.discardAppliedHint": "Die angewendeten Änderungen bleiben bestehen",
   "cull.keywords.button": "Behaltene verschlagworten",
+  "cull.keywords.undo": "Stichwörter rückgängig machen",
   "cull.keywords.every": "Stichwörter für alle behaltenen Fotos",
   "cull.keywords.forRow": "Stichwörter für {row}",
   "cull.keywords.untimed": "Ohne Aufnahmezeit",

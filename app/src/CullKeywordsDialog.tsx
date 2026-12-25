@@ -14,7 +14,7 @@ import {
   applyWrites, keywordRows, keywordWrites, rowWords, undoWrites, writeCounts,
   type KeywordChange, type KeywordRow, type KeywordWrite, type RowWord,
 } from "./cullKeywords";
-import { clearToast, cullState, showToast } from "./cullStore";
+import { clearToast, cullState, setKeywordUndo, showToast, undoKeywords } from "./cullStore";
 import { FrameImage } from "./FrameImage";
 import { formatDate, formatNumber, t } from "./i18n";
 import { isRemote } from "./immich";
@@ -157,13 +157,18 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
     return isVideo(entry) ? (await commands.videoMetadata(...videoIdentity(entry))).keywords
       : (await commands.meta(id)).image.keywords;
   };
+  // kept in More after the message is gone; photos that failed can be tried again
   const undo = async (added: KeywordWrite[]) => {
+    const plan = cullState().plan?.session.id;
     clearToast();
     const failed = await undoWrites(added, { write: (c) => live.current.write(c) });
+    if (cullState().plan?.session.id !== plan) return;
+    if (failed.length && !cullState().keywordUndo) setKeywordUndo(() => undo(failed));
+    const removed = added.length - failed.length;
     showToast({
-      text: t("cull.keywords.removed", { n: added.length - failed, count: formatNumber(added.length - failed) }),
-      notes: failed ? [t("cull.keywords.failed", { n: failed, count: formatNumber(failed) })] : [],
-      undo: false, error: failed > 0,
+      text: t("cull.keywords.removed", { n: removed, count: formatNumber(removed) }),
+      notes: failed.length ? [t("cull.keywords.failed", { n: failed.length, count: formatNumber(failed.length) })] : [],
+      undo: false, error: failed.length > 0,
     });
   };
   const apply = async () => {
@@ -180,10 +185,11 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
       result.failed ? t("cull.keywords.failed", { n: result.failed, count: formatNumber(result.failed) }) : "",
       result.stopped ? t("cull.keywords.stopped") : "",
     ].filter(Boolean);
+    if (result.added.length) setKeywordUndo(() => undo(result.added));
     showToast({
       text: t("cull.keywords.added", { keywords: keywordCount(added.keywords), photos: photoCount(added.photos) }),
       notes, undo: false, error: result.failed > 0,
-      onUndo: result.added.length ? () => void undo(result.added) : undefined,
+      onUndo: result.added.length ? () => void undoKeywords() : undefined,
     });
   };
   // a write is not left behind: Cancel stops it before its next photos

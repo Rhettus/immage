@@ -174,12 +174,13 @@ export async function applyWrites(
   return result;
 }
 
-// takes back what applyWrites added; the number of photos that failed
-export async function undoWrites(added: readonly KeywordWrite[], io: Pick<KeywordWriter, "write">): Promise<number> {
-  let failed = 0;
+// takes back what applyWrites added; what is left of it, the photos that failed
+export async function undoWrites(added: readonly KeywordWrite[], io: Pick<KeywordWriter, "write">): Promise<KeywordWrite[]> {
+  const failed: KeywordWrite[] = [];
   for (let at = 0; at < added.length; at += WRITES_AT_ONCE) {
-    const results = await io.write(added.slice(at, at + WRITES_AT_ONCE).map((w) => ({ id: w.id, add: [], remove: w.add })));
-    failed += results.filter((r) => r.status === "rejected").length;
+    const batch = added.slice(at, at + WRITES_AT_ONCE);
+    const results = await io.write(batch.map((w) => ({ id: w.id, add: [], remove: w.add })));
+    failed.push(...batch.filter((_, i) => results[i].status === "rejected"));
   }
   return failed;
 }

@@ -1776,7 +1776,10 @@ thumbnails on screen first. Nothing is written before Apply, which writes four
 photos at a time: each photo's keywords are read just before, only the missing
 ones are added through App.tsx `writeKeywordChanges` (the Keywording card's
 path, so entries, the open photo and search stay in step), and those pairs alone
-are what the toast's Undo removes. It takes no lock and yields between requests.
+are what Undo removes. cullStore.ts `keywordUndo` holds that Undo until the
+review closes or the next Apply: the toast and **More** run it, and so does the
+Undo key when no review edit or grid preset came after it (`keywordUndoNext`,
+`undoLast`). It takes no lock and yields between requests.
 
 The words are `app/scripts/keywords/words.tsv` (stable id, English label,
 English prompt, and optionally the general word it counts towards). Labels are English only; translating them is a later change.

@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "写真は変更されません",
   "cull.bar.discardAppliedHint": "適用した変更はそのまま残ります",
   "cull.keywords.button": "残した写真にキーワード",
+  "cull.keywords.undo": "キーワードを元に戻す",
   "cull.keywords.every": "残したすべての写真のキーワード",
   "cull.keywords.forRow": "{row} のキーワード",
   "cull.keywords.untimed": "撮影日時なし",

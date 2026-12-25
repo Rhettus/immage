@@ -13,7 +13,8 @@ Improvements
   from the picture are in English for now and can be wrong.
 - **Keyword keepers:** After an Auto Cull, give the photos you keep their
   keywords set by set. Tick the suggested words, type your own, and select
-  **Apply**. **Undo** takes back what was added.
+  **Apply**. **Undo** takes back what was added, and stays in **More** until
+  you close the review.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

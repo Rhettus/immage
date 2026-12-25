@@ -98,7 +98,7 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
-import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
+import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
@@ -7636,6 +7636,7 @@ export default function App() {
       if (result.token !== null) {
         if (editingPreset?.grid) {
           const gridUndo = gridPresetUndo.current;
+          passKeywordUndo();
           for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
           gridUndo.future = [];
           gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
@@ -10293,7 +10294,7 @@ export default function App() {
       },
       "preferences": () => { setPrefsOpen(true); },
       "import": openImport,
-      "undo": () => { if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
+      "undo": () => { if (gridRef.current && keywordUndoNext(cullState())) void undoKeywords(); else if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
       "redo": () => { if (gridRef.current && gridPresetUndo.current.future.length) void stepGridPreset(false); else void stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },

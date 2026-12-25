@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "Le tue foto non vengono modificate",
   "cull.bar.discardAppliedHint": "Le modifiche applicate restano",
   "cull.keywords.button": "Parole chiave per le tenute",
+  "cull.keywords.undo": "Annulla parole chiave",
   "cull.keywords.every": "Parole chiave per tutte le foto tenute",
   "cull.keywords.forRow": "Parole chiave per {row}",
   "cull.keywords.untimed": "Senza ora di scatto",

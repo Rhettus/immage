@@ -15,7 +15,7 @@ import {
   alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
   sectionOf, setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
+import { applyEdit, cullState, keywordUndoNext, undoKeywords, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -204,6 +204,8 @@ async function sendStep(run: (id: number) => Promise<CullEditResult>, text: stri
     showToast({ text: errorText(e), notes: [], undo: false, error: true });
   }
 }
+// the Undo key: Keyword keepers' last Apply when nothing was edited since, else the last edit
+export const undoLast = () => keywordUndoNext(cullState()) ? undoKeywords() : undoEdit();
 export const undoEdit = () => {
   const h = cullState().history;
   if (!canUndoEdit(h)) return Promise.resolve();
@@ -499,7 +501,7 @@ export function runKey(key: CullKey): boolean {
       void setReviewed(set, false);
       return true;
     }
-    case "undoEdit": void undoEdit(); return true;
+    case "undoEdit": void undoLast(); return true;
     case "redoEdit": void redoEdit(); return true;
     case "cheatSheet": openCheat(true); return true;
     case "ask": cursorMenuAt("more"); return true;

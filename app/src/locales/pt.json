@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "As suas fotos não são alteradas",
   "cull.bar.discardAppliedHint": "As alterações aplicadas permanecem",
   "cull.keywords.button": "Palavras-chave nas mantidas",
+  "cull.keywords.undo": "Desfazer palavras-chave",
   "cull.keywords.every": "Palavras-chave para todas as fotos mantidas",
   "cull.keywords.forRow": "Palavras-chave para {row}",
   "cull.keywords.untimed": "Sem hora de captura",

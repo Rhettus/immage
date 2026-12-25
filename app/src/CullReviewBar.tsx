@@ -22,7 +22,7 @@ import {
   applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, setsInOrder,
   showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView,
 } from "./cullModel";
-import { openDialog, setCull, setView, updatePlan, useCull } from "./cullStore";
+import { openDialog, setCull, setView, undoKeywords, updatePlan, useCull } from "./cullStore";
 import { CullSetStrip } from "./CullSetStrip";
 import { formatNumber, t } from "./i18n";
 
@@ -53,7 +53,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
   onClose: (discard: boolean) => void;          // ends the review: kept for later, or forgotten
   keywording: KeywordingAccess;                 // the page's photos and keyword writes, for Keyword keepers
 }) {
-  const { plan, chip, applying, view, history, blurChecked } = useCull();
+  const { plan, chip, applying, view, history, blurChecked, keywordUndo } = useCull();
   const [confirm, setConfirm] = useState(false);
   const [keepers, setKeepers] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -280,6 +280,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
         <div className="menu-sep" />
       </>}
       <Item bar="keywords" disabled={busyNow || noKeepers} onPick={() => { more.close(); setKeepers(true); }}>{t("cull.keywords.button")}</Item>
+      {keywordUndo && <Item bar="undo-keywords" disabled={busyNow} onPick={() => { more.close(); void undoKeywords(); }}><Undo2 size={14} aria-hidden="true" /> {t("cull.keywords.undo")}</Item>}
       <Item disabled={busyNow} onPick={() => { more.close(); onRunAgain(); }}>{t("cull.bar.runAgain")}</Item>
     </div>, document.body)}
     {close.at && createPortal(<div ref={close.menu} className="context-menu cull-bar-menu cull-bar-close" role="dialog" aria-label={t("cull.panel.close")}

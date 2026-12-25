@@ -6,7 +6,7 @@
 // thumbnail re-renders only when its own decision changes.
 import { useSyncExternalStore } from "react";
 import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet, CullUnfinished } from "./bindings";
-import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, sectionOf, SECTIONS, SECTIONS_FOLDED, setNumbers, toggleCollapsed, toggleSection, withEdit,
+import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, sectionOf, SECTIONS, SECTIONS_FOLDED, setNumbers, toggleCollapsed, toggleSection, undoEntry, withEdit,
   type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish } from "./cullModel";
 import { FOCUS_MODE_KEY, settings } from "./settings";
 
@@ -40,6 +40,8 @@ export type CullState = {
   history: CullHistory;
   // the last edit's line and its side notes, with its Undo; and the text the polite live region says
   toast: Toast | null;
+  // takes back Keyword keepers' last Apply, for as long as the review is open (keywordUndoNext)
+  keywordUndo: KeywordUndo | null;
   live: string;
   cheat: boolean;   // the keyboard sheet
   // the dialog or menu the review has open, and the control to give the focus back to (or null for the cursor tile)
@@ -80,10 +82,12 @@ export type CullDialog =
 export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: number; end?: boolean; sets?: number[]; ids?: number[]; opener?: HTMLElement | null };
 // `onUndo` is for what the review's history does not hold (Keyword keepers)
 export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean; onUndo?: () => void };
+// `after`: the review edit (its seq) that Undo would have taken back when the keywords were applied
+export type KeywordUndo = { after: number | null; run: () => Promise<void> };
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
 let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
-  sets: new Map(), numbers: new Map(), open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, eyesChecked: false, unfinished: [] };
+  sets: new Map(), numbers: new Map(), open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, keywordUndo: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false, eyesChecked: false, unfinished: [] };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
 // the bar under the By set grid (CullTray.tsx): the photos picked up, else several selected
@@ -98,7 +102,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // a plan to review, or none (closing the review)
 export function showPlan(plan: CullPlan | null) {
   clearFillTimer();
-  setCull({ plan, ...derive(plan), chip: "all", open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id), eyesChecked: !!plan && eyesCheckedSessions.has(plan.session.id),
+  setCull({ plan, ...derive(plan), chip: "all", open: null, sel: new Set(), picked: new Set(), cursor: null, tray: [], toast: null, keywordUndo: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id), eyesChecked: !!plan && eyesCheckedSessions.has(plan.session.id),
     view: parseView(readView()), collapsed: new Set([...defaultCollapsed(plan?.decisions ?? []), ...SECTIONS_FOLDED]), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
 }
 // what the page keeps beside a plan: the decisions by photo, the sets by id, their numbers and the history
@@ -167,6 +171,20 @@ export const say = (live: string) => setCull({ live });
 let toastId = 0;
 export const showToast = (t: Omit<Toast, "id">) => setCull({ toast: { ...t, id: ++toastId }, live: t.text });
 export const clearToast = () => { if (state.toast) setCull({ toast: null }); };
+const lastEdit = (h: CullHistory) => undoEntry(h)?.seq ?? null;
+export const setKeywordUndo = (run: (() => Promise<void>) | null) =>
+  setCull({ keywordUndo: run && { after: lastEdit(state.history), run } });
+// Undo takes the keywords back before any review edit made earlier; an edit made since goes first
+export const keywordUndoNext = (s: CullState) => !!s.keywordUndo && s.keywordUndo.after === lastEdit(s.history);
+// a grid preset applied since: Undo takes that back, and the keywords stay in More
+export const passKeywordUndo = () => { if (state.keywordUndo) setCull({ keywordUndo: { ...state.keywordUndo, after: -1 } }); };
+// once: it is gone while it runs, so a second press does nothing
+export function undoKeywords(): Promise<void> {
+  const undo = state.keywordUndo;
+  if (!undo) return Promise.resolve();
+  setCull({ keywordUndo: null });
+  return undo.run();
+}
 export const openCheat = (cheat: boolean) => setCull({ cheat });
 export const openDialog = (dialog: CullDialog | null) => setCull({ dialog, menu: null });
 export const openMenu = (menu: CullMenu | null) => setCull({ menu });

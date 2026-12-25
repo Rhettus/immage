@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "Vos photos ne sont pas modifiées",
   "cull.bar.discardAppliedHint": "Les modifications appliquées sont conservées",
   "cull.keywords.button": "Mots-clés des gardées",
+  "cull.keywords.undo": "Annuler les mots-clés",
   "cull.keywords.every": "Mots-clés pour toutes les photos gardées",
   "cull.keywords.forRow": "Mots-clés pour {row}",
   "cull.keywords.untimed": "Sans heure de prise de vue",

@@ -128,8 +128,14 @@ test('Undo takes back exactly what was added, also after a failure', async () =>
   assert.ok(!result.added.some((w) => w.id === 2 || w.id === 3 || w.id === 4));
   assert.ok(lib.batches.every((n) => n <= WRITES_AT_ONCE));
   assert.deepEqual(done, [4, 8, 10]);
-  assert.equal(await undoWrites(result.added, lib), 0);
+  assert.deepEqual(await undoWrites(result.added, lib), []);
   for (const [id, keywords] of Object.entries(start)) assert.deepEqual(lib.photos.get(Number(id)), keywords);
+});
+
+test('Undo hands back the photos that failed, to try again', async () => {
+  const added = [1, 2, 3, 4, 5, 6].map((id) => ({ id, add: ['a'] }));
+  const write = async (changes) => changes.map((c) => ({ status: c.id === 2 || c.id === 6 ? 'rejected' : 'fulfilled' }));
+  assert.deepEqual(await undoWrites(added, { write }), [added[1], added[5]]);
 });
 
 test('Cancel stops before the next batch and reports what was written', async () => {

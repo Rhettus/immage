@@ -734,3 +734,32 @@ test('the store: a review starts on To review, and going to a set in a folded se
   assert.equal(S.cullState().open, 9);
   S.showPlan(null);
 });
+
+test('Undo takes the keywords back first, unless an edit was made since', async () => {
+  const { calls } = world({ reply: (cmd, args, w) => reply({ decisions: [{ ...w.decisions[1], status: 'keep' }], history: hist(1, 2) }) });
+  let undone = 0;
+  const run = async () => { undone++; };
+  S.setCull({ history: hist(1) });
+  S.setKeywordUndo(run);
+  assert.equal(S.keywordUndoNext(S.cullState()), true);
+  await Promise.all([E.undoLast(), S.undoKeywords()]);
+  assert.equal(undone, 1, 'a second press while it runs does nothing');
+  assert.equal(S.cullState().keywordUndo, null);
+  assert.equal(calls.length, 0, 'the review edit stays');
+
+  S.setKeywordUndo(run);
+  S.setCull({ history: hist(2) });
+  await E.undoLast();
+  assert.deepEqual([calls.at(-1)[0], undone], ['cull_edit_undo', 1], 'the later edit goes first');
+  await E.undoLast();
+  assert.equal(undone, 2, 'then the keywords');
+
+  S.setKeywordUndo(run);
+  S.clearToast();
+  assert.ok(S.cullState().keywordUndo, 'it outlives the message');
+  S.passKeywordUndo();
+  assert.equal(S.keywordUndoNext(S.cullState()), false);
+  assert.ok(S.cullState().keywordUndo, 'still in More');
+  S.showPlan(null);
+  assert.equal(S.cullState().keywordUndo, null, 'gone with the review');
+});

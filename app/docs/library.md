@@ -365,7 +365,9 @@ Add keywords to the photos you keep, one set at a time.
    or off.
 4. To add your own words to one row, type them in the field of that row.
 5. Select **Apply**. To take back the keywords that **Apply** added, select
-   **Undo** in the message that appears.
+   **Undo** in the message that appears. After the message closes, open **More**
+   and select **Undo keywords**. It stays there until you close the review or
+   apply keywords again.
 
 Each set has its own row, with the photos you keep and the highlights. Rejected
 photos are never included. Kept photos with no look-alikes are in rows by capture

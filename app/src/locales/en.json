@@ -7342,6 +7342,7 @@
   "cull.bar.discardHint": "Your photos are not changed",
   "cull.bar.discardAppliedHint": "Your applied changes stay",
   "cull.keywords.button": "Keyword keepers",
+  "cull.keywords.undo": "Undo keywords",
   "cull.keywords.every": "Keywords for every keeper",
   "cull.keywords.forRow": "Keywords for {row}",
   "cull.keywords.untimed": "No capture time",
