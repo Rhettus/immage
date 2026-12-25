@@ -18,7 +18,7 @@ const notice = '.bias-notice';
 const present = (t, s) => t.driver.observe(q => !!document.querySelector(q), s);
 
 export async function cameraBias(t) {
-  if (!t.fixture.raw) throw new Blocked('camera-bias needs a RAW shot with negative exposure compensation as the configured fixture (P9302109.ORF)');
+  if (!t.fixture.raw) throw new Blocked('camera-bias needs a RAW shot with negative exposure compensation as the configured fixture (P1030811.RW2)');
   await hideInfo(t.driver);
   await until(() => present(t, notice), 'the camera exposure notice');
   const shown = await t.driver.observe(q => {

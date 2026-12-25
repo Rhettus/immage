@@ -1349,7 +1349,12 @@ with sqlite3.connect(sys.argv[1]) as db:
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
   // the notice about the camera's exposure compensation is answered already, or
   // it would lie over the photo of any case with such a RAW
-  if (!selectedCases.includes('camera-bias')) {
+  if (selectedCases.includes('camera-bias')) {
+    // a profile that finished the quick start guide in an earlier version
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  } else {
     const file = join(profile, 'data', 'app.immage', 'settings.json');
     const seeded = await readFile(file, 'utf8').then(JSON.parse, e => { if (e.code === 'ENOENT') return null; throw e; });
     if (seeded) await writeFile(file, JSON.stringify({ 'immage.cameraBiasNotice': 'done', ...seeded }, null, 2));
