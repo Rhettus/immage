@@ -495,10 +495,22 @@ char *embed_profile(const char *path, const void *icc, const size_t size)
   }
 }
 
+// what a maker note says of one frame's framing and lens, as exif.cc reads it
+// (_check_camera_aspect, _check_lens_correction_data)
+static bool _one_frame(const Exiv2::Exifdatum &d)
+{
+  const std::string group = d.groupName(), name = d.tagName();
+  const uint16_t tag = d.tag();
+  return (group == "Canon" && tag == 0x009a)
+    || (group == "OlympusIp" && (tag == 0x1112 || tag == 0x150a || tag == 0x150c))
+    || (group == "Fujifilm" && (name == "GeometricDistortionParams" || name == "ChromaticAberrationParams"
+                                  || name == "VignettingParams"));
+}
+
 // Read the generated file before merging EXIF, retaining its ICC profile
 // and, for DNG, its version and calibration tags.
-gboolean rendered_metadata(const char *path, const void *blob, const int size, const gboolean dng,
-                           const void *preview, const size_t preview_len)
+static gboolean _merge_metadata(const char *path, const void *blob, const int size, const bool own_camera,
+                                const bool stitched, const void *preview, const size_t preview_len)
 {
   if((!blob || size <= 0) && !preview) return TRUE;
   try
@@ -519,10 +531,10 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
     {
       // The output owns its layout, color calibration and orientation, and
       // no file made from a shared DNG is that DNG: its recipe stays behind
-      if(_recipe(d)) continue;
+      if(_recipe(d) || (stitched && _one_frame(d))) continue;
       if(d.groupName() == "Image"
          && (d.tag() >= 50706 || d.tag() == 34675 || d.tagName() == "Orientation"
-             || d.tagName() == "Software" || (dng && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
+             || d.tagName() == "Software" || (own_camera && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
       const Exiv2::ExifKey key(d.key());
       auto old = dest.findKey(key);
       if(old != dest.end()) dest.erase(old);
@@ -546,6 +558,18 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
   {
     return FALSE;
   }
+}
+
+gboolean rendered_metadata(const char *path, const void *blob, const int size, const gboolean own_camera,
+                           const void *preview, const size_t preview_len)
+{
+  return _merge_metadata(path, blob, size, own_camera, false, preview, preview_len);
+}
+
+gboolean stitched_metadata(const char *path, const void *blob, const int size, const void *preview,
+                           const size_t preview_len)
+{
+  return _merge_metadata(path, blob, size, false, true, preview, preview_len);
 }
 
 static uint16_t _exif_orientation(const int orientation)

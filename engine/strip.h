@@ -64,10 +64,18 @@ char *strip_jxl(const char *path, strip_t what);
 char *embed_profile(const char *path, const void *icc, size_t size);
 
 // Merge export EXIF while preserving the rendered file's layout and color tags.
+// `own_camera` keeps the file's Make and Model too: a converted positive is not
+// its camera's raw. A file of the camera's own pixels passes FALSE, or its maker
+// notes no longer decode.
 // `preview`, a JPEG of `preview_len` bytes or NULL, becomes the file's EXIF
 // thumbnail (IFD1), in the same rewrite
-gboolean rendered_metadata(const char *path, const void *blob, int size, gboolean dng,
+gboolean rendered_metadata(const char *path, const void *blob, int size, gboolean own_camera,
                            const void *preview, size_t preview_len);
+
+// The same for a panorama of the camera's own pixels, with its first frame's EXIF:
+// the source's Make and Model, and its maker notes less what they say of that one
+// frame's framing and lens.
+gboolean stitched_metadata(const char *path, const void *blob, int size, const void *preview, size_t preview_len);
 
 // the marks of a shared DNG after an update: what its recipe now has, or its
 // `base` already had. without a `base` marks are only added

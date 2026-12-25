@@ -72,6 +72,11 @@ Bug fixes
 - **Auto Cull:** After you choose a filter such as **Reject**, Ctrl+A (⌘A on a
   Mac) selects the photos of the set you have open. It could open another set
   and select a photo there.
+- **AI Denoise and Panorama Merge:** The new DNG is no longer darker than its
+  RAW photo when the camera protected the highlights. This affected Fujifilm
+  photos taken with DR200 or DR400, and could affect other cameras with a
+  similar setting, such as Nikon Active D-Lighting. DNGs you already made do not
+  change.
 - **Export:** The message after an export names the folder the files are in. It
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich

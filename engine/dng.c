@@ -187,7 +187,8 @@ static int _write_half(const char *filename, const float *rgb, const int width, 
   // Read back our metadata before merging the source EXIF. The generic
   // blob writer replaces it, dropping DNGVersion and the calibration tags;
   // a camera-labelled panorama is then mistaken for that camera's raw.
-  if(!res && !rendered_metadata(filename, exif, exif_len, TRUE, preview, preview_len)) res = 1;
+  // a rendered positive merges its EXIF itself, below
+  if(!res && !stitched_metadata(filename, exif, exif_len, preview, preview_len)) res = 1;
   if(res) g_unlink(filename);
   return res;
 }
