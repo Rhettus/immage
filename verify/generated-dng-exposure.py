@@ -15,7 +15,7 @@ on the camera (`framed`, shot at 16:9), nor one frame's lens data.
     python3 -I verify/generated-dng-exposure.py [--engine ENGINE] [--case NAME]
 
 The photos are squares cut out of real raws (benchmarking/corpus), to be quick;
-DR400 and Low Key are the exiv2 program's edits of the maker note. Needs
+DR400, Low Key and Active D-Lighting are the exiv2 program's edits of the maker note. Needs
 build/ai-models (rawdenoise-nind). One denoise at a time.
 """
 import argparse
@@ -44,6 +44,7 @@ CASES = {
     'dr400': ('xtrans/xt5-crop.RAF', 'set Exif.Fujifilm.AutoDynamicRange 400', 2.0),
     'dr100': ('xtrans/xt5-lossless.RAF', None, 0.0),
     'lowkey': ('P9302114.ORF', 'set Exif.OlympusCs.Gradation SShort -1 -1 1 0', 0.66),
+    'nikon': ('nikon/d750.NEF', 'set Exif.Nikon3.ActiveDLighting Short 7', 1.0),
     'framed': ('P6060404.ORF', None, 0.0),
 }
 failures = []
