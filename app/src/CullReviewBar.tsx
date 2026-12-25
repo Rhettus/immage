@@ -7,7 +7,7 @@
 // the culling lightbox's Compare view (GridCulling.tsx, LightboxCompare.tsx); Apply asks first in ApplyDialog
 // (CullEditDialogs.tsx), which also takes the highlight rating and color. The bar reserves its rows, so only text, counts and
 // disabled or selected states change as the state does.
-import { Check, Clock, Ellipsis, Redo2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Check, Clock, Ellipsis, Redo2, Tags, TriangleAlert, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { menuKeys, useCardMenu } from "./cardMenu";
@@ -197,7 +197,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
     : stage === "start" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply }
     : stage === "progress" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply } : null;
 
-  // Keyword keepers is on the bar once every set is reviewed, in More before that
+  // Keyword keepers is always in More, and on the bar once every set is reviewed
   const keywordsReady = stage === "reviewed" || stage === "applied" || stage === "plain";
   const noKeepers = decisions.every((d) => d.status === "reject");
 
@@ -232,7 +232,8 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
         {sets && !applied && <CullSetStrip label={false} onOpen={(s) => { if (!busyNow) openSetCompare(s); }} />}
         <button type="button" className="btn primary" data-bar-action={primary.id} title={primaryTip} aria-label={primary.tip} disabled={busyNow || primary.off} onClick={primary.run}>{primary.label}</button>
         {secondary && <button type="button" className="btn" data-bar-action={secondary.id} title={secondary.tip} disabled={busyNow || secondary.off} onClick={secondary.run}>{secondary.label}</button>}
-        {keywordsReady && <button type="button" className="btn" data-bar-action="keywords" disabled={busyNow || noKeepers} onClick={() => setKeepers(true)}>{t("cull.keywords.button")}</button>}
+        {keywordsReady && <button type="button" className="btn cull-bar-keywords" data-bar-action="keywords" title={t("cull.keywords.button")} aria-label={t("cull.keywords.button")}
+                  disabled={busyNow || noKeepers} onClick={() => setKeepers(true)}><Tags size={16} aria-hidden="true" /><span>{t("cull.keywords.button")}</span></button>}
         <span ref={more.box}>
           <button type="button" className={`tool${more.at ? " on" : ""}`} aria-haspopup="menu" aria-expanded={!!more.at} data-bar="more" aria-label={t("cull.bar.more")} title={t("cull.bar.more")}
             onClick={(e) => { more.toggle(e); close.close(); reasons.close(); }}><Ellipsis size={16} aria-hidden="true" /></button>
@@ -278,7 +279,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
         {viewItem("folder")}{viewItem("set")}
         <div className="menu-sep" />
       </>}
-      {!keywordsReady && <Item bar="keywords" disabled={busyNow || noKeepers} onPick={() => { more.close(); setKeepers(true); }}>{t("cull.keywords.button")}</Item>}
+      <Item bar="keywords" disabled={busyNow || noKeepers} onPick={() => { more.close(); setKeepers(true); }}>{t("cull.keywords.button")}</Item>
       <Item disabled={busyNow} onPick={() => { more.close(); onRunAgain(); }}>{t("cull.bar.runAgain")}</Item>
     </div>, document.body)}
     {close.at && createPortal(<div ref={close.menu} className="context-menu cull-bar-menu cull-bar-close" role="dialog" aria-label={t("cull.panel.close")}

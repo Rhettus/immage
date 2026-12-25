@@ -357,8 +357,8 @@ To change several sets together, ⌘-click (Ctrl-click) each set card, then righ
 
 Add keywords to the photos you keep, one set at a time.
 
-1. Select **Keyword keepers** in the review bar. It appears when you have
-   reviewed every set, and stays after **Apply**. Before that, it is in **More**.
+1. Open **More** in the review bar and select **Keyword keepers**. When you have
+   reviewed every set, you can also select the tag button in the bar.
 2. To give every kept photo the same keyword, type it under **Keywords for every
    keeper**.
 3. Check each row. A word with a check mark is added. Select a word to turn it on

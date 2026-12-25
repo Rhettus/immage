@@ -119,6 +119,9 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
   }, [asked]);
   const checked = asked.reduce((n, p) => n + (scores.has(p.id) ? 1 : 0), 0);
 
+  const checking = checked < asked.length
+    ? t("library.keywording.checking", { n: asked.length, done: formatNumber(checked), total: formatNumber(asked.length) }) : "";
+
   // a row's words are settled once all its photos are answered, so none change under the pointer
   const settled = useRef(new Map<string, RowWord[]>());
   const offered = (row: KeywordRow): RowWord[] | null => {
@@ -206,9 +209,6 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
                           onAdd={(names) => setEverywhere((old) => [...new Set([...old, ...parsed(names)])])} />
           </div>
         </div>
-        {checked < asked.length && <div className="kw-status" role="status">
-          {t("library.keywording.checking", { n: asked.length, done: formatNumber(checked), total: formatNumber(asked.length) })}
-        </div>}
         {rows.map((row) => {
           const title = rowTitle(row), words = shown(row), own = typed.get(row.key) ?? [];
           const unread = words && !row.photos.some((p) => scores.get(p.id)?.analyzed);
@@ -239,7 +239,7 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
     </div>
     <div className="modal-foot">
       <span className="cull-kw-sum" role="status">
-        {writing ? t("cull.keywords.writing", { done: formatNumber(writing.done), total: formatNumber(writing.total) }) : footer}
+        {writing ? t("cull.keywords.writing", { done: formatNumber(writing.done), total: formatNumber(writing.total) }) : footer}{!writing && checking && ` · ${checking}`}
       </span>
       <button type="button" className="btn" onClick={() => { if (writing) stop.current = true; else onClose(); }}>{t("dialogs.common.cancel")}</button>
       <button type="button" className="btn primary" disabled={!!writing || !writes.length} onClick={() => void apply()}>{t("cull.panel.apply")}</button>
