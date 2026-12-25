@@ -5,7 +5,7 @@
 //! the words' CLIP text vectors ship with the app (app/scripts/keywords), and the
 //! photo's vector is one Smart search or the Accelerator already stored. Nothing
 //! here runs a model, renders, starts an analysis or downloads anything. The
-//! ranking with the user's own keywords is keywordSuggestions.ts.
+//! ranking with the user's own keywords is keywordRanking.ts.
 
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};

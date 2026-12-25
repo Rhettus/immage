@@ -11,7 +11,7 @@ import { settings } from "./settings";
 import { formatNumber, t } from "./i18n";
 import {
   addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor, type SuggestPhoto,
-} from "./keywordSuggestions";
+} from "./keywordRanking";
 
 const DISMISSED_KEY = "immage.dismissedKeywordSuggestions";
 const DEBOUNCE_MS = 250;

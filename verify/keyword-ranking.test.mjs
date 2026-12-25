@@ -2,7 +2,7 @@
 // The ranking of Keywording's suggestions. Engine-free.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor } from '../app/src/keywordSuggestions.ts';
+import { addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor } from '../app/src/keywordRanking.ts';
 
 const photo = (name, datetime, keywords = [], folder = '/p') => ({ path: `${folder}/${name}`, datetime, keywords });
 const me = photo('me.jpg', '2026:05:01 12:00:00');
