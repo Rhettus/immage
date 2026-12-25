@@ -197,7 +197,7 @@ static void check_dng_orientation(const std::string &path)
     reset->readMetadata();
     reset->exifData()["Exif.Image.Orientation"] = static_cast<uint16_t>(1);
     reset->writeMetadata();
-    require(denoised_metadata(path.c_str(), bits), "could not stamp denoise orientation");
+    require(denoised_metadata(path.c_str(), bits, NULL), "could not stamp denoise orientation");
     auto image = Exiv2::ImageFactory::open(path);
     image->readMetadata();
     const auto found = image->exifData().findKey(Exiv2::ExifKey("Exif.Image.Orientation"));
