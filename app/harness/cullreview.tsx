@@ -11,6 +11,8 @@
 //   lang   an interface language (en or fr)
 //   dir=rtl  lays the page out right to left, in English
 //   open   the set to open first (its id)
+//   done=1 every set checked
+//   kw=1   opens Keyword keepers; kwslow=1 leaves all but its first words loading
 //   break=1  adds a style that moves things on hover, to prove the shift test fails on it
 //   width, height  the page's size in CSS pixels (default 1440x900)
 //

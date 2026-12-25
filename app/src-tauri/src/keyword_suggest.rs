@@ -3,8 +3,8 @@
 
 //! Which built-in words fit a photo, for Keywording's suggestions. A lookup only:
 //! the words' CLIP text vectors ship with the app (app/scripts/keywords), and the
-//! photo's vector is one Smart search or the Accelerator already stored. Nothing
-//! here runs a model, renders, starts an analysis or downloads anything. The
+//! photo's vector is one Smart search, Auto Cull or the Accelerator already
+//! stored. Nothing here runs a model, renders, starts an analysis or downloads anything. The
 //! ranking with the user's own keywords is keywordRanking.ts.
 
 use std::path::Path;
@@ -126,10 +126,32 @@ fn cached_vector(cache: &crate::search_cache::SearchCache, photo: &KeywordPhoto)
     cache.visible_embedding(&photo.path, &copy_key, &original, &edited).ok().flatten()
 }
 
+/// Auto Cull's stored vector of this copy, for the file as it is now.
+fn cull_vector(store: &crate::cull_store::Store, photo: &KeywordPhoto) -> Option<Vec<f32>> {
+    let (size, modified_ms) = crate::cull_apply::file_identity(Path::new(&photo.path))?;
+    let target = crate::cull_store::CullTarget { path: photo.path.clone(), version: photo.version };
+    store.embedding(&target, size, modified_ms).filter(|v| crate::local_search::validate_vector(v).is_ok())
+}
+
+/// Smart search's vector, else Auto Cull's, else `remote`'s. The first two are
+/// local reads, so a photo the cull embedded costs the Accelerator no request.
+fn stored_vector(
+    cache: Option<&crate::search_cache::SearchCache>,
+    cull: Option<&crate::cull_store::Store>,
+    photo: &KeywordPhoto,
+    remote: impl FnOnce() -> Option<Vec<f32>>,
+) -> Option<Vec<f32>> {
+    cache
+        .and_then(|cache| cached_vector(cache, photo))
+        .or_else(|| cull.and_then(|store| cull_vector(store, photo)))
+        .or_else(remote)
+}
+
 fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
     let state = app.state::<crate::AppState>();
     let providers = state.clip_providers.resolve(app, &state.runtime);
     let morf = crate::morf_photo::load(&state.runtime);
+    let cull = crate::cull_store::Store::open(&state.runtime.join("cull")).ok();
     // asked once, and only if a photo is the Accelerator's
     let metrics = std::cell::OnceCell::new();
     photos
@@ -139,16 +161,17 @@ fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
             if !crate::volumes::answering(path) {
                 return KeywordScores::default();
             }
-            // Immich gives no vector, so its photos take the local path
-            let vector = if providers.for_path(path) == ClipProvider::MorfPhoto {
-                (photos.len() <= ACCELERATOR_MAX)
-                    .then(|| metrics.get_or_init(|| morf.metrics().ok()).as_ref())
+            let vector = stored_vector(state.search_cache.as_deref(), cull.as_ref(), photo, || {
+                // Immich gives no vector
+                if providers.for_path(path) != ClipProvider::MorfPhoto || photos.len() > ACCELERATOR_MAX {
+                    return None;
+                }
+                let metrics = metrics.get_or_init(|| morf.metrics().ok()).as_ref()?;
+                morf.seed_embedding(path, metrics)
+                    .ok()
                     .flatten()
-                    .and_then(|m| morf.seed_embedding(path, m).ok().flatten())
                     .filter(|v| crate::local_search::validate_vector(v).is_ok())
-            } else {
-                state.search_cache.as_deref().and_then(|cache| cached_vector(cache, photo))
-            };
+            });
             match vector {
                 Some(vector) => KeywordScores { analyzed: true, words: score(&vector) },
                 None => KeywordScores::default(),
@@ -237,6 +260,42 @@ mod tests {
         // look-alikes share one word
         let words = offered(&["heron", "stork", "egret", "crane"]);
         assert!(words.contains(&"wading bird".into()) && words.contains(&"bird".into()), "{words:?}");
+    }
+
+    #[test]
+    fn the_stored_vector_is_smart_search_s_then_the_cull_s_then_the_accelerator_s() {
+        let unit = |axis: usize| {
+            let mut v = vec![0.0f32; 512];
+            v[axis] = 1.0;
+            v
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.jpg");
+        std::fs::write(&file, b"one").unwrap();
+        let photo = KeywordPhoto { path: file.to_string_lossy().into_owned(), version: 0 };
+        let cache = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let cull = crate::cull_store::Store::open(&dir.path().join("cull")).unwrap();
+        let get = |remote: Option<Vec<f32>>| stored_vector(Some(&cache), Some(&cull), &photo, || remote);
+        assert_eq!(get(None), None);
+        assert_eq!(get(Some(unit(3))), Some(unit(3)), "the Accelerator's");
+
+        let (size, modified_ms) = crate::cull_apply::file_identity(&file).unwrap();
+        let target = crate::cull_store::CullTarget { path: photo.path.clone(), version: 0 };
+        cull.embedding_put(&target, size, modified_ms, &unit(2)).unwrap();
+        assert_eq!(stored_vector(Some(&cache), Some(&cull), &photo, || panic!("no request")), Some(unit(2)), "the cull's");
+
+        let (original, edited) = crate::cache::listed_metadata_fingerprints(&Mutex::default(), &file, 0).unwrap();
+        let variant = cache.upsert_variant(&photo.path, "", &original, &edited, None, None, None).unwrap();
+        let bytes: Vec<u8> = unit(1).iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert!(cache
+            .put_analysis(variant.id, "edited", &edited, crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION, &bytes)
+            .unwrap());
+        assert_eq!(get(None), Some(unit(1)), "Smart search's");
+
+        // the file changed: neither local vector describes it
+        std::fs::write(&file, b"another picture").unwrap();
+        assert_eq!(get(None), None, "stale");
+        assert_eq!(get(Some(unit(3))), Some(unit(3)));
     }
 
     #[test]

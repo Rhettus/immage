@@ -265,6 +265,8 @@ and one undo after Done.
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
 | [KeywordSuggestions.tsx](../../src/KeywordSuggestions.tsx), [keywordRanking.ts](../../src/keywordRanking.ts) (pure, `verify/keyword-ranking.test.mjs`) | Keywording's Suggested chips. See [Keyword suggestions](#keyword-suggestions). |
+| [keywordScores.ts](../../src/keywordScores.ts) | `readScores`: word scores read 20 photos at a time, the photos on screen first, stopping once stale. |
+| [CullKeywordsDialog.tsx](../../src/CullKeywordsDialog.tsx), [cullKeywords.ts](../../src/cullKeywords.ts) (pure, `verify/cull-keywords.test.mjs`) | Auto Cull's Keyword keepers: rows, ticked words, what Apply writes and Undo takes back. See [Keyword suggestions](#keyword-suggestions). |
 | [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx) | The confirmation before applying or clearing a text or lens field across several selected photos (`BatchMetadataDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation` (`immage.skipBatchMetadataConfirmation`). Mounted by MetadataPanel.tsx from `pendingBatch`. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
 | [advancedJump.ts](../../src/advancedJump.ts) | Command+click (macOS) or Ctrl+click (Windows/Linux) jump from Simple sliders in Adjustments (`PanelView`) and Masks (`MasksPanel`) to Advanced module cards (`AdvancedGroup` / `AdvancedMaskCards`), resolving the target group and operation instance when present. |
@@ -474,11 +476,11 @@ The page files for editing a cull by hand and reading its decisions, beside the 
 | [cullError.ts](../../src/cullError.ts) | `errorText(e)`: the Rust side names its own refusals by a `cull.error.*` key so they read in the user's language; any other error (engine, disk) is shown as sent. Used by CullReviewBar.tsx and cullEdits.ts. |
 | [cullFactor.ts](../../src/cullFactor.ts) | `factorText`: one line of a decision's "Why" in the user's language, from the planner's id, variant and arguments (`num*` arguments are formatted for the locale); the planner's English text is used only for sessions stored before ids existed. Used by CullInspector.tsx. |
 | [cullNotify.ts](../../src/cullNotify.ts) | `notifyCullEnded` and `askNotifyPermission`: when a run ends in a background window, the taskbar entry asks for attention and the system shows a notification (`wantsAttention`). The window and notifier come in through `NotifyApi` for tests. The only file that uses `@tauri-apps/plugin-notification`; called from `runCull` in background.ts. |
-| [CullEditDialogs.tsx](../../src/CullEditDialogs.tsx) | The review's modal dialogs: merge two sets (best frame preselected), how many frames a set keeps, `ApplyDialog` (what Apply does with the user's changes), and the keyboard sheet. `CullDialogs` draws whichever `cullStore` names. Each focuses its primary button, closes on Escape and gives focus back to what opened it. |
+| [CullEditDialogs.tsx](../../src/CullEditDialogs.tsx) | The review's modal dialogs: merge two sets (best frame preselected), how many frames a set keeps, `ApplyDialog` (what Apply does with the user's changes), and the keyboard sheet. `CullDialogs` draws whichever `cullStore` names. Each focuses its primary button, keeps Tab inside, closes on Escape and gives focus back to what opened it; `Modal` is also Keyword keepers' shell. |
 | [CullReviewBar.tsx](../../src/CullReviewBar.tsx) | The review of an Auto Cull, one bar at the top of the Library grid while a plan is shown (it takes the place of the old review card). `barStage` (cullModel.ts) picks its state: nothing checked (Start review, Apply suggestions…), some checked (Resume at set N, Apply…), every set checked (Apply…), applied (Done, Undo) or a plan with no sets (Apply…). It owns Apply and Undo (`runCullApply`, with the progress line and thin bar), the Show chips (Blurry and Duplicates after Reject; Closed eyes in a menu on the Reject chip, `REASONS`), the More menu (undo and redo, History, Rules for every set, Folder order or By set, Run Auto Cull again) and Close (Keep for later, or Discard through `discardReview`). Its menus are portals placed by `useCardMenu`. Apply always opens `ApplyDialog` (CullEditDialogs.tsx). It sits outside the grid's `data-cull-area`, so the review keys do not reach its buttons. |
 | [CullSetStrip.tsx](../../src/CullSetStrip.tsx) | One segment per set in display order, filled when checked, the open set outlined, and a wider last segment for the Blurry photos stop when there is one; each segment opens its stop in Compare. Used by the review bar (`openSetCompare`) and by `LightboxCompare` (`goToSet` in GridCulling.tsx). |
 | [CullMenus.tsx](../../src/CullMenus.tsx) | The review's menus, one open at a time (`cullStore.menu`): the move menu, the frame menu (Shift+F10 or the Menu key) and a set's menu. `CullMenus` places them on screen, with Up and Down between items, Escape and an outside click to close. Items come from cullActions.ts; thumbnails use FrameImage.tsx. `SetMenu` lists `setActions` for `menu.sets`; it opens at the pointer on a right-click (`openSetMenu`), under the `...` button (`end`), or under the card for the keyboard (`setMenuFrom`). |
-| [CullTray.tsx](../../src/CullTray.tsx) | `ReviewOverlays`: the toast that says what an edit did, with Undo (`TOAST_MS`, 9 s), the tray bar for picked-up photos, the selection bar for two or more, and a polite live region. All are absolutely positioned over the grid so none moves a band or tile. |
+| [CullTray.tsx](../../src/CullTray.tsx) | `ReviewOverlays`: the toast that says what an edit or Keyword keepers did, with Undo (`TOAST_MS`, 9 s; `ToastOverlay` shows it alone in Folder order), the tray bar for picked-up photos, the selection bar for two or more, and a polite live region. All are absolutely positioned over the grid so none moves a band or tile. |
 | [LightboxCompare.tsx](../../src/LightboxCompare.tsx) | The culling lightbox's Compare view for a plan under review: 2 to 6 panes arranged by `compareGrid` under a shared set/stop count and active filename header, one zoom and scroll (`ZoomAnchor`, `fitIn`; N-pane offset math in [compareAlign.ts](../../src/compareAlign.ts)), the set's frames in a strip, and per-pane filename selector, crispness score, and `CullDecide` controls. The active pane (`subject`, matching `head`) is highlighted (`--accent`); clicking an inactive pane activates it without toggling zoom, while clicking the active pane toggles Fit/100%. GridCulling supplies the toolbar actions (including the 1–6 Splits slider, Auto advance, Inspector toggle, and Full screen toggle). Compare centers the zoom controls between **Previous** and the review controls and shows `CullSetStrip` in the footer. Each pane loads the cached preview, else a render at `comparePreviewSize`, and the full photo when zoomed in. Drawn by GridCulling.tsx; its choices are in cullLightbox.ts. |
 
 ### Export
@@ -1753,15 +1755,28 @@ it fits. Dismissals are the setting `immage.dismissedKeywordSuggestions`
 
 `keyword_scores` ([keyword_suggest.rs](../../src-tauri/src/keyword_suggest.rs))
 runs in `spawn_blocking` and only looks up: no model, queue or lock of its own.
-A photo's vector is `SearchCache::visible_embedding` (the copy's own current
-`edited` analysis, else the `original` one), or the Accelerator's stored
-embedding under its folder, for requests of up to 20 photos. Immich gives no
+A photo's vector is, in this order: `SearchCache::visible_embedding` (the copy's
+own current `edited` analysis, else the `original` one); Auto Cull's cached
+embedding for the file's present size and time (cull_store.rs `embedding`);
+under the Accelerator's folder, its stored embedding. Immich gives no
 vector. A score is the softmax over all words of 100 x cosine, added up for
 rows with one label ("wading bird" is heron, crane, stork and egret); words from
 0.05 are returned. The words share one total, so a general word (`bird`,
 `flower`, `insect`, `boat`, `person`) takes the sum of its words and is returned
 from 0.15, and a specific one only with 0.6 of that sum. People words (`+person`)
-skip that last rule, as several can be true at once. A request holds up to 200 photos.
+skip that last rule, as several can be true at once. A request holds up to 200 photos. The page asks
+in chunks of 20, one in flight (keywordScores.ts `readScores`, shared by the
+chips, for selections of up to 2,000 photos, and Keyword keepers).
+
+**Keyword keepers** (CullKeywordsDialog.tsx, rules in cullKeywords.ts,
+`verify/cull-keywords.test.mjs`) is opened from the Auto Cull review bar. It
+takes the plan's keepers and their entries once: a row per set, then photos with
+no set in rows split at gaps over 60 minutes. Scores are asked for the
+thumbnails on screen first. Nothing is written before Apply, which writes four
+photos at a time: each photo's keywords are read just before, only the missing
+ones are added through App.tsx `writeKeywordChanges` (the Keywording card's
+path, so entries, the open photo and search stay in step), and those pairs alone
+are what the toast's Undo removes. It takes no lock and yields between requests.
 
 The words are `app/scripts/keywords/words.tsv` (stable id, English label,
 English prompt, and optionally the general word it counts towards). Labels are English only; translating them is a later change.

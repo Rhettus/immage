@@ -78,7 +78,8 @@ export type CullDialog =
   | { kind: "apply" };
 // a menu is anchored at a point (`end`: its inline end is there, under a button); `sets` are the sets it is about, `ids` the photos (imgids)
 export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: number; end?: boolean; sets?: number[]; ids?: number[]; opener?: HTMLElement | null };
-export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean };
+// `onUndo` is for what the review's history does not hold (Keyword keepers)
+export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean; onUndo?: () => void };
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
 let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,

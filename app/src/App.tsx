@@ -104,7 +104,8 @@ import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
-import { ReviewOverlays } from "./CullTray";
+import { ReviewOverlays, ToastOverlay } from "./CullTray";
+import type { KeywordChange } from "./cullKeywords";
 import type { Arranged } from "./CullGroups";
 import { FACE_MODEL, FACE_MODEL_MISSING as FACE_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
@@ -11366,8 +11367,9 @@ export default function App() {
       ? [...selected].filter((id) => { const entry = entryOf(id); return !!entry && canMark(entry); }) : [inspectedId];
     return writeKeywords(targets, add, remove);
   };
-  const writeKeywords = async (targets: number[], add: string[], remove: string[]) => {
-    const saved = Promise.allSettled(targets.map(async (id) => {
+  // each photo's own additions and removals: Keyword keepers writes through this too
+  const writeKeywordChanges = async (changes: KeywordChange[]) => {
+    const saved = Promise.allSettled(changes.map(async ({ id, add, remove }) => {
       const entry = entryOf(id);
       const list = entry && isVideo(entry)
         ? (await commands.videoMetadataSet(...videoIdentity(entry), { add_keywords: add, remove_keywords: remove })).keywords
@@ -11390,10 +11392,17 @@ export default function App() {
       const inspected = inspectedIdRef.current;
       const list = inspected === undefined ? undefined : updated.get(inspected);
       if (list) setKeywords(list);
-      if (add.length) setKnownKeywords((k) => [...new Set([...k, ...add])].sort((a, b) => a.localeCompare(b)));
+      const added = changes.flatMap((change) => change.add);
+      if (added.length) setKnownKeywords((k) => [...new Set([...k, ...added])].sort((a, b) => a.localeCompare(b)));
     }
     const failure = results.find(r => r.status === "rejected");
     if (failure) setStatus(t("app.status.error", { error: failure.reason }));
+    return results;
+  };
+  const writeKeywordChangesRef = useRef(writeKeywordChanges);
+  writeKeywordChangesRef.current = writeKeywordChanges;
+  const writeKeywords = async (targets: number[], add: string[], remove: string[]) => {
+    await writeKeywordChanges(targets.map((id) => ({ id, add, remove })));
   };
 
   const pendingPicks = useRef(new Set<number>());
@@ -12384,7 +12393,8 @@ export default function App() {
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area, but a press on it leaves the review's keys on (useCullKeys.ts, BAR) */}
-          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
+          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview}
+            keywording={{ all: images, known: knownKeywords, write: (changes) => writeKeywordChangesRef.current(changes) }} />}
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
@@ -12447,7 +12457,7 @@ export default function App() {
                          const entry = imagesRef.current.find((i) => i.imgid === photo.imgid);
                          if (entry) applyMark(markTargets([entry], partnersRef.current), mark);
                        }} />
-            {arranged && <ReviewOverlays />}
+            {arranged ? <ReviewOverlays /> : grid && <ToastOverlay />}
           </div>
         </div>
         {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>

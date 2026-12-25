@@ -242,19 +242,24 @@ Add a fitting keyword with one click.
 3. Click **×** on a suggestion that is wrong. Immage does not suggest it for
    that photo again.
 
-Immage never adds a suggestion by itself. **Suggested** is hidden when there is
-nothing to offer.
+Immage never adds a suggestion by itself. For several photos, a line under
+**Suggested** shows how many Immage has checked. When it has nothing to offer,
+the line says why. For one photo, **Suggested** is hidden when there is nothing
+to offer, unless the photo is not analyzed yet.
 
 - Suggestions come from your own keywords, from other photos in the folder
   taken within two hours, and from the picture itself.
-- Words from the picture need [Smart search](preferences.md#set-up-smart-search)'s analysis of the
-  photo. A photo that is still waiting gets them later.
+- Words from the picture need an analysis of the photo, from
+  [Smart search](preferences.md#set-up-smart-search) or from an
+  [Auto Cull](#auto-cull) with **Very accurate** grouping. A photo that is still
+  waiting gets them later.
 - Words from the picture are in English for now, unless they match one of your
   keywords. They can be wrong.
-- Photos that Immich searches may get only keywords from nearby photos.
-  With Immage Accelerator, words from the picture appear for selections of up
-  to 20 photos.
-- Selections of more than 200 photos get only keywords from nearby photos.
+- Photos that Immich searches may get only keywords from nearby photos, unless
+  an Auto Cull with **Very accurate** grouping analyzed them.
+- With Immage Accelerator, a long selection takes longer to check.
+- Selections of more than 2,000 photos get only your keywords from nearby
+  photos.
 
 <a id="opening-a-photo-or-folder-from-another-program"></a>
 ## Open a photo or folder from another app
@@ -346,3 +351,34 @@ Right-click a set card, or select **…** on the open set. You can:
 - Undo your changes to the set's photos. This does not separate merged sets.
 
 To change several sets together, ⌘-click (Ctrl-click) each set card, then right-click one of them or drag one of them. A merge of three or more sets always asks first. Press Esc to clear the selection.
+
+<a id="keyword-keepers"></a>
+#### Keyword keepers
+
+Add keywords to the photos you keep, one set at a time.
+
+1. Select **Keyword keepers** in the review bar. It appears when you have
+   reviewed every set, and stays after **Apply**. Before that, it is in **More**.
+2. To give every kept photo the same keyword, type it under **Keywords for every
+   keeper**.
+3. Check each row. A word with a check mark is added. Select a word to turn it on
+   or off.
+4. To add your own words to one row, type them in the field of that row.
+5. Select **Apply**. To take back the keywords that **Apply** added, select
+   **Undo** in the message that appears.
+
+Each set has its own row, with the photos you keep and the highlights. Rejected
+photos are never included. Kept photos with no look-alikes are in rows by capture
+time. A new row starts after a pause of more than an hour.
+
+- A word is checked at first when it fits at least half of the analyzed photos in
+  the row. In a row with one photo, the picture has to suggest it clearly.
+- In a set, a checked word goes to all the photos of the row. In a row by capture
+  time, it goes only to the photos it fits. A count such as **3/6** shows how many.
+  Your typed words go to every photo of the row.
+- Keywords a photo already has are not added again.
+- Words appear while Immage checks the photos. **Apply** adds only the words you
+  can see checked.
+- **Cancel** while keywords are written stops before the next photos. The message
+  says how many were written.
+- Suggestions work as in [Keywording](#keyword-suggestions).

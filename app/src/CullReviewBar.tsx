@@ -17,6 +17,7 @@ import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
 import { errorText } from "./cullError";
 import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
+import { CullKeywordsDialog, type KeywordingAccess } from "./CullKeywordsDialog";
 import {
   applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, setsInOrder,
   showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView,
@@ -46,13 +47,15 @@ function Item({ onPick, children, disabled, checked, bar }: { onPick: () => void
 
 type Note = { kind: "applied" | "undone" | "error"; text: string; skipped?: string[] };
 
-export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
+export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
   onChanges: (changes: CullChange[]) => void;   // library entries Apply or Undo rewrote
   onRunAgain: () => void;                       // opens the Culling card to run again
   onClose: (discard: boolean) => void;          // ends the review: kept for later, or forgotten
+  keywording: KeywordingAccess;                 // the page's photos and keyword writes, for Keyword keepers
 }) {
   const { plan, chip, applying, view, history, blurChecked } = useCull();
   const [confirm, setConfirm] = useState(false);
+  const [keepers, setKeepers] = useState(false);
   const [busy, setBusy] = useState(false);
   // the time left is a clock: it moves between the backend's reports too
   const [, tick] = useState(0);
@@ -194,6 +197,10 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
     : stage === "start" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply }
     : stage === "progress" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply } : null;
 
+  // Keyword keepers is on the bar once every set is reviewed, in More before that
+  const keywordsReady = stage === "reviewed" || stage === "applied" || stage === "plain";
+  const noKeepers = decisions.every((d) => d.status === "reject");
+
   return <section className="cull-bar" aria-label={t("cull.review.title")} aria-busy={busyNow}>
     <div className="cull-bar-main">
       <CopyIcon />
@@ -225,6 +232,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
         {sets && !applied && <CullSetStrip label={false} onOpen={(s) => { if (!busyNow) openSetCompare(s); }} />}
         <button type="button" className="btn primary" data-bar-action={primary.id} title={primaryTip} aria-label={primary.tip} disabled={busyNow || primary.off} onClick={primary.run}>{primary.label}</button>
         {secondary && <button type="button" className="btn" data-bar-action={secondary.id} title={secondary.tip} disabled={busyNow || secondary.off} onClick={secondary.run}>{secondary.label}</button>}
+        {keywordsReady && <button type="button" className="btn" data-bar-action="keywords" disabled={busyNow || noKeepers} onClick={() => setKeepers(true)}>{t("cull.keywords.button")}</button>}
         <span ref={more.box}>
           <button type="button" className={`tool${more.at ? " on" : ""}`} aria-haspopup="menu" aria-expanded={!!more.at} data-bar="more" aria-label={t("cull.bar.more")} title={t("cull.bar.more")}
             onClick={(e) => { more.toggle(e); close.close(); reasons.close(); }}><Ellipsis size={16} aria-hidden="true" /></button>
@@ -270,6 +278,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
         {viewItem("folder")}{viewItem("set")}
         <div className="menu-sep" />
       </>}
+      {!keywordsReady && <Item bar="keywords" disabled={busyNow || noKeepers} onPick={() => { more.close(); setKeepers(true); }}>{t("cull.keywords.button")}</Item>}
       <Item disabled={busyNow} onPick={() => { more.close(); onRunAgain(); }}>{t("cull.bar.runAgain")}</Item>
     </div>, document.body)}
     {close.at && createPortal(<div ref={close.menu} className="context-menu cull-bar-menu cull-bar-close" role="dialog" aria-label={t("cull.panel.close")}
@@ -279,6 +288,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
       <button type="button" className="danger" onClick={() => { close.close(); onClose(true); }}>
         <span>{t("cull.bar.discard")}</span><small>{t(applied ? "cull.bar.discardAppliedHint" : "cull.bar.discardHint")}</small></button>
     </div>, document.body)}
+    {keepers && createPortal(<CullKeywordsDialog access={keywording} onClose={() => setKeepers(false)} />, document.body)}
     {confirm && createPortal(<ApplyDialog onConfirm={(rating, label) => { setConfirm(false); void apply(rating, label); }} onClose={() => setConfirm(false)} />, document.body)}
   </section>;
 }

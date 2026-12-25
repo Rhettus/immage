@@ -48,6 +48,17 @@ export function parseKeyword(typed: string): string {
   return typed.split(/[>|]/).map((p) => p.trim()).filter(Boolean).join("|");
 }
 
+// what suggestions rank by, and never offer: the edited-photo and hidden keywords
+export const loadRecentKeywords = () => parseKeywordList(recentSnapshot());
+export const loadExcludedKeywords = () => [...loadEditedKeywords(), ...parseKeywordList(hiddenSnapshot())];
+// put first among the recent keywords, and no longer hidden
+export function rememberKeywords(fresh: string[]) {
+  const previous = parseKeywordList(recentSnapshot());
+  const hidden = new Set(parseKeywordList(hiddenSnapshot()));
+  fresh.forEach((k) => hidden.delete(k));
+  storeKeywordLists([...fresh, ...previous.filter((k) => !fresh.includes(k))].slice(0, RECENT_MAX), hidden);
+}
+
 const leaf = (k: string) => k.slice(k.lastIndexOf("|") + 1);
 const path = (k: string) => k.split("|").join(" > ");
 
@@ -156,17 +167,11 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
   const edited = settings.get(EDITED_KEYWORDS_KEY) ?? "";
   const excluded = useMemo(() => [...loadEditedKeywords(), ...hidden], [edited, hidden]);
 
-  const remember = (fresh: string[]) => {
-    const previous = parseKeywordList(recentSnapshot());
-    const hidden = new Set(parseKeywordList(hiddenSnapshot()));
-    fresh.forEach((k) => hidden.delete(k));
-    storeKeywordLists([...fresh, ...previous.filter((k) => !fresh.includes(k))].slice(0, RECENT_MAX), hidden);
-  };
   const add = (names: string[]) => {
     const fresh = [...new Set(names.map(parseKeyword).filter(Boolean))];
     if (!fresh.length) return;
     onAdd(fresh.filter((k) => !attached.has(k)));
-    remember(fresh);
+    rememberKeywords(fresh);
   };
 
   const hide = (keyword: string) => {
@@ -182,7 +187,7 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
       <KeywordInput attached={attached} known={known} onAdd={add} />
       {suggest && open && (
         <KeywordSuggestions source={suggest} known={known} recent={recent} excluded={excluded}
-                            onAccept={(name, ids) => { remember([name]); suggest.onAccept(name, ids); }} />
+                            onAccept={(name, ids) => { rememberKeywords([name]); suggest.onAccept(name, ids); }} />
       )}
       {recent.length > 0 && (
         <>

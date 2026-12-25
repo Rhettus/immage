@@ -11,6 +11,9 @@ Improvements
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words
   from the picture are in English for now and can be wrong.
+- **Keyword keepers:** After an Auto Cull, give the photos you keep their
+  keywords set by set. Tick the suggested words, type your own, and select
+  **Apply**. **Undo** takes back what was added.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

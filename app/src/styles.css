@@ -5050,3 +5050,32 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 .assistant-menu .assistant-line.warn, .assistant-indicator .tool.warn { color: var(--warn); }
 .assistant-menu button { display: block; inline-size: 100%; text-align: start; }
 @media (prefers-reduced-motion: reduce) { .assistant-spinner { animation: none; } }
+
+/* Auto Cull › Keyword keepers: a row per set, its keepers over its words */
+.modal.cull-dialog.cull-keywords { width: min(880px, calc(100vw - 32px)); }
+.cull-kw { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.cull-kw-every { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cull-kw-row { padding: 12px 0; border-top: 1px solid var(--border, #3e3e3e); }
+.cull-kw-row h3.cg-sub { margin: 0 0 8px; }
+.cull-kw-row h3 span { margin-inline-start: 6px; color: var(--text-2); font-weight: 400; }
+/* one line however many keepers: the rest scroll into view, and are drawn then */
+.cull-kw-strip { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; }
+.cull-kw-thumb { flex: none; inline-size: 96px; block-size: 72px; background: var(--inset); border-radius: 6px; overflow: hidden; }
+.cull-kw-thumb canvas { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.cull-kw-words { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cull-kw-words .kw-add { flex: 1 1 220px; min-inline-size: 180px; }
+.cull-kw-words .kw-chip { font-size: var(--fs-body); min-block-size: 28px; }
+/* a word to tick: dashed until it will be written */
+.cull-kw-word {
+  gap: 4px; padding: 2px 10px; border: 1px dashed var(--text-3); background: none;
+  color: var(--text-2); font: inherit; cursor: pointer;
+}
+.cull-kw-word svg { visibility: hidden; }
+.cull-kw-word[aria-pressed="true"] { border-style: solid; background: var(--inset); color: var(--text); }
+.cull-kw-word[aria-pressed="true"] svg { visibility: visible; }
+.cull-kw-word:hover { background: var(--hover); }
+.cull-kw-word:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
+.cull-kw-row .kw-status { margin-top: 6px; }
+.cull-keywords .modal-foot { align-items: center; flex-wrap: wrap; }
+.cull-kw-sum { flex: 1 1 auto; color: var(--text-2); font-size: var(--fs-body); }
+.kw-status { margin: 6px 0; color: var(--text-3); font-size: var(--fs-small); }

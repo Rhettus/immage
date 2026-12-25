@@ -414,6 +414,10 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .kw-suggested { border: 1px dashed var(--text-3); background: none; }
 .kw-chip .kw-suggested-add { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; font-size: inherit; line-height: inherit; color: var(--text-2); }
 .kw-suggested-count { color: var(--text-3); }
+.kw-word { gap: 4px; padding: 2px 10px; min-block-size: 28px; border: 1px dashed var(--text-3); background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.kw-word[aria-pressed="true"] { border-style: solid; background: var(--inset); color: var(--text); }
+.kw-word span[aria-hidden] { visibility: hidden; }
+.kw-word[aria-pressed="true"] span[aria-hidden] { visibility: visible; }
 
 /* Histogram (S:256-289) */
 .histogram { position: relative; padding: 10px; background: var(--card); border-radius: var(--radius-card); }
