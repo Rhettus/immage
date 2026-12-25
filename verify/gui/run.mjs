@@ -263,7 +263,7 @@ try {
   // Program and Plugins Preferences cases a disposable home; XDG
   // data/config/cache/state stay isolated for every case, and the real home
   // is never written or scanned by these cases.
-  const isolatedHome = selectedCases.some(name => ['edit-in-plugin-add', 'edit-in-plugin-prefs'].includes(name)) ? join(out, 'home') : null;
+  const isolatedHome = selectedCases.some(name => ['edit-in-plugin-add', 'edit-in-plugin-prefs', 'first-export-walkthrough'].includes(name)) ? join(out, 'home') : null;
   if (isolatedHome) await mkdir(isolatedHome, { recursive: true });
   await mkdir(fixtures);
   for (const part of ['data', 'config', 'cache', 'state']) await mkdir(join(profile, part), { recursive: true });
@@ -1347,7 +1347,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   monitor = setInterval(sample, 2000);
   driver = new AppDriver(`http://127.0.0.1:${port}`, log);
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
-  await driver.open(binary, selectedCases.includes('startup-restore') ? undefined : copiedFixture);
+  await driver.open(binary, selectedCases.some(n => ['startup-restore', 'first-export-walkthrough'].includes(n)) ? undefined : copiedFixture);
   report.capabilities = driver.capabilities;
   await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
   console.log(`Visible app launched; evidence: ${out}`);
@@ -1405,7 +1405,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     const c = { name, definition: cases[name], status: 'running', measurements: [], subchecks: [], started: new Date().toISOString() };
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
-    const t = { driver,
+    const t = { driver, caseDir,
       restart: async (between, { restoreLibrary = false } = {}) => {
         // Only this runner's app/session, preserving its isolated profile.
         const viewport = await driver.observe(() => ({ width: innerWidth, height: innerHeight }));

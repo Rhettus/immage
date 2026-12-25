@@ -214,6 +214,9 @@ export const cases = {
     limitation: 'Not yet run live. Assumes the truncated file fails to decode in the engine; a JPEG cut to 2 KB is expected to, which the case reports as blocked if it opens.' },
   'photo-filter': { scope: 'a folder containing one photo and non-photo text, sidecar, partial-transfer and PDF files shows only the photo in the grid', fixture: 'any (decoy files added)', liveValidated: true,
     verification: 'Visible Linux system WebKitGTK, maximized workspace 9. Run 2026-11-15T04-29-48.082Z_f7ac19f_256b19fa.' },
+  'first-export-walkthrough': { scope: 'usability review screens: a true first launch (empty profile, no file argument) through the quick start guide, an Exposure edit, the grid and a first export into a subfolder of the sample folder, with a screenshot and the visible controls at each decision point', fixture: 'none: the app opens its own sample photo', liveValidated: true,
+    verification: 'Linux VM, system WebKitGTK, empty workspace 9 maximized, original workspace 1 restored. Run 2026-12-25T01-27-34.441Z_ed8c6008_acca802c (verify/results/gui/).',
+    limitation: 'Checks the guide notes do not overlap, the note beside a disabled Export, selector labels that spill, and the finished message (folder and button); the button is not clicked, as it opens the file manager. The rest only captures screens. Add folder and the export folder chooser are native dialogs and are not opened.' },
   'startup-restore': { scope: 'an isolated profile seeded with a saved folder/photo starts in the grid, restores the photo without a launch-file argument, and switches to the editor after the first rendered frame', fixture: 'stairs-to-mountain.jpg, copied', liveValidated: true,
     verification: 'Visible Linux system WebKitGTK, maximized viewport 1596x840, successful restored-photo startup. Run 2026-11-15T04-27-29.363Z_f7ac19f_101ddd6b.',
     limitation: 'The startup grid is recorded when seen, not required: a small JPEG can render its first frame before the first poll. Checks successful restoration only; open failure, missing-file and recent-folder fallback paths remain covered by headless startup-restore tests.' },
@@ -911,7 +914,7 @@ export const suites = {
 export function resolveCases(name) {
   // These two cases seed their own launch state and deliberately validate the
   // initial grid/thumbnail before a full-resolution editor frame exists.
-  const startupless = new Set(['startup-restore', 'dng-thumbnail']);
+  const startupless = new Set(['startup-restore', 'dng-thumbnail', 'first-export-walkthrough']);
   // launch with their own fixtures or state (RAW copies; the 9p scratch share and a private keychain; the right-button cases, after which WebKitWebDriver loses later presses): left out of 'all', and not mixed with other cases
   const aloneCases = new Set(['dng-stacks', 'dng-stacks-rename', 'dng-stacks-view', 'dng-stacks-cull', 'dng-stacks-move', 'find-ranges-exposure', 'ai-models-moved', 'marks-in-stack', 'rasterfile-loaded', 'capture-folder-watch', 'edit-in-refresh', 'edit-in-plugin-prefs', 'edit-in-plugin-add',
     'edit-in-program-choosers', 'library-index', 'local-search-index', 'thumbnail-backgrounds', 'preset-error-copy', 'job-notices', 'heal-native-forms', 'generative-remove', 'generative-remove-raw', 'generative-remove-virtual-copy', 'export-dng', 'export-hdr',
