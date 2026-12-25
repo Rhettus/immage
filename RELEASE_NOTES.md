@@ -32,7 +32,8 @@ Improvements
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words
-  from the picture can be wrong. Choose their language in **Preferences › New
+  from the picture need Smart search, or an Auto Cull with **Very accurate**
+  grouping. They can be wrong. Choose their language in **Preferences › New
   Photos**.
 - **Keyword keepers:** After an Auto Cull, give the photos you keep their
   keywords set by set. Tick the suggested words, type your own, and select
