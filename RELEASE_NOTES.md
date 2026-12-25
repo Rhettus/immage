@@ -46,6 +46,9 @@ Improvements
   curved horizon. Drag the new handle on its middle line, or use the
   **Curvature** slider in the mask's settings.
 - **Editing Presets:** Click a preset in Edit to apply it to the open photo.
+  There is no longer a second step to confirm it. In the Library grid, one
+  button applies it to the photos you selected. Immage still asks first when a
+  preset has metadata or a lens name.
 - **Unified Library Index:** The separate local photo cache is now merged into
   the **Library Index**. Local folders in the **Folders** list are indexed
   automatically by default, while network drives stay manual until you add
@@ -54,9 +57,6 @@ Improvements
   excluded folders, background Smart search analysis, and **Clear embeddings**
   together under **Preferences › General › Library Index**. Existing Smart
   search embeddings migrate automatically on startup.
-  There is no longer a second step to confirm it. In the Library grid, one
-  button applies it to the photos you selected. Immage still asks first when a
-  preset has metadata or a lens name.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.
