@@ -8,7 +8,8 @@ installed it:
 
     python3 app/scripts/keywords/generate.py <models>/clip-models/<revision>
 
-Writes app/src-tauri/data/keyword_words.tsv (revision, ids and labels) and
+Writes app/src-tauri/data/keyword_words.tsv (revision, ids, labels and
+general words) and
 keyword_vectors.f32 (little-endian, 512 per word, unit length).
 """
 import re
@@ -25,7 +26,8 @@ TAURI = HERE.parents[1] / "src-tauri"
 
 def words():
     lines = (HERE / "words.tsv").read_text(encoding="utf-8").splitlines()
-    return [line.split("\t") for line in lines if line and not line.startswith("#")]
+    rows = [line.split("\t") for line in lines if line and not line.startswith("#")]
+    return [row if len(row) == 4 else [*row, ""] for row in rows]
 
 
 def main():
@@ -40,7 +42,7 @@ def main():
     session = ort.InferenceSession(str(model / "onnx/text_model.onnx"))
     inputs = [i.name for i in session.get_inputs()]
     rows, vectors = words(), []
-    for _, _, prompt in rows:
+    for _, _, prompt, _ in rows:
         ids = tokenizer.encode(prompt).ids
         feed = {"input_ids": np.array([ids], np.int64)}
         if "attention_mask" in inputs:
@@ -50,7 +52,7 @@ def main():
     data = TAURI / "data"
     (data / "keyword_vectors.f32").write_bytes(np.array(vectors, dtype="<f4").tobytes())
     (data / "keyword_words.tsv").write_text(
-        f"# revision {revision}\n" + "".join(f"{i}\t{label}\n" for i, label, _ in rows), encoding="utf-8")
+        f"# revision {revision}\n" + "".join(f"{i}\t{label}\t{family}\n" for i, label, _, family in rows), encoding="utf-8")
     print(len(rows), "words")
 
 

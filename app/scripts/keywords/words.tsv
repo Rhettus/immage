@@ -1,39 +1,41 @@
 # The built-in words of Keywording's suggestions: id, English label, CLIP prompt.
+# Words with one label add up. An optional 4th field is the general word this one also
+# counts towards; it is then offered only when it clearly wins there. "+" skips that rule.
 # Ids never change. Regenerate the vectors after an edit: see generate.py.
-person	person	a photo of a person
-group-of-people	group of people	a photo of a group of people
-crowd	crowd	a photo of a crowd
-child	child	a photo of a child
-baby	baby	a photo of a baby
-portrait	portrait	a photo of a portrait of a person
-self-portrait	self-portrait	a photo of a selfie
-couple	couple	a photo of a couple together
-family	family	a photo of a family
+person	person	a photo of a person	+person
+group-of-people	group of people	a photo of a group of people	+person
+crowd	crowd	a photo of a crowd	+person
+child	child	a photo of a child	+person
+baby	baby	a photo of a baby	+person
+portrait	portrait	a photo of a portrait of a person	+person
+self-portrait	self-portrait	a photo of a selfie	+person
+couple	couple	a photo of a couple together	+person
+family	family	a photo of a family	+person
 hands	hands	a photo of hands close up
 silhouette	silhouette	a photo of a silhouette against the light
-musician	musician	a photo of a musician performing
-dancer	dancer	a photo of a dancer
-athlete	athlete	a photo of an athlete
-bride	bride	a photo of a bride
+musician	musician	a photo of a musician performing	+person
+dancer	dancer	a photo of a dancer	+person
+athlete	athlete	a photo of an athlete	+person
+bride	bride	a photo of a bride	+person
 dog	dog	a photo of a dog
 cat	cat	a photo of a cat
-bird	bird	a photo of a bird
+bird	bird	a photo of a bird	bird
 horse	horse	a photo of a horse
 cow	cow	a photo of a cow
 sheep	sheep	a photo of a sheep
 goat	goat	a photo of a goat
 pig	pig	a photo of a pig
-chicken	chicken	a photo of a chicken
-duck	duck	a photo of a duck
-swan	swan	a photo of a swan
-goose	goose	a photo of a goose
-gull	gull	a photo of a seagull
-eagle	eagle	a photo of an eagle or hawk
-owl	owl	a photo of an owl
-parrot	parrot	a photo of a parrot
-heron	heron	a photo of a heron
-hummingbird	hummingbird	a photo of a hummingbird
-penguin	penguin	a photo of a penguin
+chicken	chicken	a photo of a chicken	bird
+duck	duck	a photo of a duck	bird
+swan	swan	a photo of a swan	bird
+goose	goose	a photo of a goose	bird
+gull	gull	a photo of a seagull	bird
+eagle	bird of prey	a photo of an eagle or hawk	bird
+owl	owl	a photo of an owl	bird
+parrot	parrot	a photo of a parrot	bird
+heron	wading bird	a photo of a heron	bird
+hummingbird	hummingbird	a photo of a hummingbird	bird
+penguin	penguin	a photo of a penguin	bird
 elephant	elephant	a photo of an elephant
 lion	lion	a photo of a lion
 zebra	zebra	a photo of a zebra
@@ -53,16 +55,16 @@ turtle	turtle	a photo of a turtle
 fish	fish	a photo of a fish
 whale	whale	a photo of a whale
 seal	seal	a photo of a seal animal
-butterfly	butterfly	a photo of a butterfly
-bee	bee	a photo of a bee
-dragonfly	dragonfly	a photo of a dragonfly
+butterfly	butterfly	a photo of a butterfly	insect
+bee	bee	a photo of a bee	insect
+dragonfly	dragonfly	a photo of a dragonfly	insect
 spider	spider	a photo of a spider
-insect	insect	a photo of an insect
-flower	flower	a photo of a flower
-rose	rose	a photo of a rose
-tulip	tulip	a photo of tulips
-sunflower	sunflower	a photo of a sunflower
-cherry-blossom	cherry blossom	a photo of cherry blossom
+insect	insect	a photo of an insect	insect
+flower	flower	a photo of a flower	flower
+rose	rose	a photo of a rose	flower
+tulip	tulip	a photo of tulips	flower
+sunflower	sunflower	a photo of a sunflower	flower
+cherry-blossom	cherry blossom	a photo of cherry blossom	flower
 tree	tree	a photo of a tree
 palm-tree	palm tree	a photo of a palm tree
 forest	forest	a photo of a forest
@@ -175,10 +177,10 @@ tram	tram	a photo of a tram
 airplane	airplane	a photo of an airplane
 helicopter	helicopter	a photo of a helicopter
 hot-air-balloon	hot air balloon	a photo of a hot air balloon
-boat	boat	a photo of a boat
-sailboat	sailboat	a photo of a sailboat
-ship	ship	a photo of a ship
-kayak	kayak	a photo of a kayak
+boat	boat	a photo of a boat	boat
+sailboat	sailboat	a photo of a sailboat	boat
+ship	ship	a photo of a ship	boat
+kayak	kayak	a photo of a kayak	boat
 tractor	tractor	a photo of a tractor
 food	food	a photo of food
 fruit	fruit	a photo of fruit
@@ -198,24 +200,24 @@ festival	festival	a photo of a festival
 parade	parade	a photo of a parade
 christmas	Christmas	a photo of Christmas decorations
 sport	sport	a photo of a sporting event
-soccer	soccer	a photo of a soccer game
-football	football	a photo of an american football game
-basketball	basketball	a photo of a basketball game
-baseball	baseball	a photo of a baseball game
-tennis	tennis	a photo of a tennis match
-surfing	surfing	a photo of a person surfing
-skiing	skiing	a photo of a person skiing
-snowboarding	snowboarding	a photo of a person snowboarding
-skateboarding	skateboarding	a photo of a person skateboarding
-cycling	cycling	a photo of a cycling race
-running	running	a photo of a running race
-swimming	swimming	a photo of people swimming
-hiking	hiking	a photo of a person hiking
-climbing	climbing	a photo of a person rock climbing
-fishing	fishing	a photo of a person fishing
+soccer	soccer	a photo of a soccer game	+person
+football	football	a photo of an american football game	+person
+basketball	basketball	a photo of a basketball game	+person
+baseball	baseball	a photo of a baseball game	+person
+tennis	tennis	a photo of a tennis match	+person
+surfing	surfing	a photo of a person surfing	+person
+skiing	skiing	a photo of a person skiing	+person
+snowboarding	snowboarding	a photo of a person snowboarding	+person
+skateboarding	skateboarding	a photo of a person skateboarding	+person
+cycling	cycling	a photo of a cycling race	+person
+running	running	a photo of a running race	+person
+swimming	swimming	a photo of people swimming	+person
+hiking	hiking	a photo of a person hiking	+person
+climbing	climbing	a photo of a person rock climbing	+person
+fishing	fishing	a photo of a person fishing	+person
 camping	camping	a photo of camping with a tent
 motorsport	motorsport	a photo of a motor race
-dance	dance	a photo of people dancing
+dance	dance	a photo of people dancing	+person
 book	book	a photo of a book
 clock	clock	a photo of a clock
 computer	computer	a photo of a computer
@@ -279,17 +281,17 @@ donkey	donkey	a photo of a donkey
 bat	bat	a photo of a bat flying at night
 mouse	mouse	a photo of a small mouse animal
 hamster	hamster	a photo of a hamster
-pelican	pelican	a photo of a pelican
-flamingo	flamingo	a photo of a flamingo
-peacock	peacock	a photo of a peacock
-puffin	puffin	a photo of a puffin
-kingfisher	kingfisher	a photo of a kingfisher
-pigeon	pigeon	a photo of a pigeon
-crane	crane	a photo of a crane, the tall wading bird
-vulture	vulture	a photo of a vulture
-toucan	toucan	a photo of a toucan
-ostrich	ostrich	a photo of an ostrich
-turkey	turkey	a photo of a turkey bird
+pelican	pelican	a photo of a pelican	bird
+flamingo	flamingo	a photo of a flamingo	bird
+peacock	peacock	a photo of a peacock	bird
+puffin	puffin	a photo of a puffin	bird
+kingfisher	kingfisher	a photo of a kingfisher	bird
+pigeon	pigeon	a photo of a pigeon	bird
+crane	wading bird	a photo of a crane, the tall wading bird	bird
+vulture	bird of prey	a photo of a vulture	bird
+toucan	toucan	a photo of a toucan	bird
+ostrich	ostrich	a photo of an ostrich	bird
+turkey	bird	a photo of a turkey bird	bird
 dolphin	dolphin	a photo of a dolphin
 shark	shark	a photo of a shark
 octopus	octopus	a photo of an octopus
@@ -298,19 +300,19 @@ crab	crab	a photo of a crab
 starfish	starfish	a photo of a starfish
 coral	coral	a photo of a coral reef
 snail	snail	a photo of a snail
-ladybug	ladybug	a photo of a ladybird beetle
-ant	ant	a photo of ants close up
+ladybug	ladybug	a photo of a ladybird beetle	insect
+ant	ant	a photo of ants close up	insect
 kitten	kitten	a photo of a kitten
 puppy	puppy	a photo of a puppy
 feather	feather	a photo of a feather close up
 spider-web	spider web	a photo of a spider web
-daisy	daisy	a photo of a daisy
-lily	lily	a photo of a lily flower
-orchid	orchid	a photo of an orchid
-lavender	lavender	a photo of a field of lavender
-poppy	poppy	a photo of red poppy flowers
-dandelion	dandelion	a photo of a dandelion
-lotus	lotus	a photo of a lotus or water lily
+daisy	daisy	a photo of a daisy	flower
+lily	lily	a photo of a lily flower	flower
+orchid	orchid	a photo of an orchid	flower
+lavender	lavender	a photo of a field of lavender	flower
+poppy	poppy	a photo of red poppy flowers	flower
+dandelion	dandelion	a photo of a dandelion	flower
+lotus	lotus	a photo of a lotus or water lily	flower
 blossom	blossom	a photo of blossom on a tree branch
 bouquet	bouquet	a photo of a bouquet of flowers
 pine-tree	pine tree	a photo of a pine tree
@@ -417,12 +419,12 @@ steam-train	steam train	a photo of a steam locomotive
 fighter-jet	fighter jet	a photo of a military fighter jet
 drone	drone	a photo of a flying drone
 rocket	rocket	a photo of a rocket launch
-canoe	canoe	a photo of a canoe
-rowing-boat	rowing boat	a photo of a rowing boat
-yacht	yacht	a photo of a luxury yacht
-ferry	ferry	a photo of a ferry
-cruise-ship	cruise ship	a photo of a cruise ship
-fishing-boat	fishing boat	a photo of a fishing boat
+canoe	canoe	a photo of a canoe	boat
+rowing-boat	rowing boat	a photo of a rowing boat	boat
+yacht	yacht	a photo of a luxury yacht	boat
+ferry	ferry	a photo of a ferry	boat
+cruise-ship	cruise ship	a photo of a cruise ship	boat
+fishing-boat	fishing boat	a photo of a fishing boat	boat
 excavator	excavator	a photo of an excavator
 apple	apple	a photo of apples
 banana	banana	a photo of bananas
@@ -479,10 +481,10 @@ hockey	hockey	a photo of an ice hockey game
 boxing	boxing	a photo of a boxing match
 martial-arts	martial arts	a photo of martial arts
 gymnastics	gymnastics	a photo of a gymnast
-yoga	yoga	a photo of a person doing yoga
+yoga	yoga	a photo of a person doing yoga	+person
 weightlifting	weightlifting	a photo of a person lifting weights
 ice-skating	ice skating	a photo of a person ice skating
-horse-riding	horse riding	a photo of a person riding a horse
+horse-riding	horse riding	a photo of a person riding a horse	+person
 sailing	sailing	a photo of people sailing
 diving	diving	a photo of a scuba diver
 paragliding	paragliding	a photo of a paraglider
@@ -491,35 +493,35 @@ mountain-biking	mountain biking	a photo of mountain biking
 marathon	marathon	a photo of a crowd of marathon runners
 billiards	billiards	a photo of a billiards table
 chess	chess	a photo of a chess game
-farmer	farmer	a photo of a farmer working
-fisherman	fisherman	a photo of a fisherman at work
-chef	chef	a photo of a chef cooking
-cooking	cooking	a photo of a person cooking
+farmer	farmer	a photo of a farmer working	+person
+fisherman	fisherman	a photo of a fisherman at work	+person
+chef	chef	a photo of a chef cooking	+person
+cooking	cooking	a photo of a person cooking	+person
 baking	baking	a photo of a person baking
 gardening	gardening	a photo of a person gardening
 painting-artwork	painting artwork	a photo of an artist painting a picture
 pottery	pottery	a photo of a potter shaping clay
 carpentry	carpentry	a photo of woodworking
 welding	welding	a photo of a person welding
-construction-worker	construction worker	a photo of a construction worker
-firefighter	firefighter	a photo of a firefighter
-soldier	soldier	a photo of a soldier
-scientist	scientist	a photo of a scientist in a laboratory
-reading	reading	a photo of a person reading
-shopping	shopping	a photo of a person shopping
+construction-worker	construction worker	a photo of a construction worker	+person
+firefighter	firefighter	a photo of a firefighter	+person
+soldier	soldier	a photo of a soldier	+person
+scientist	scientist	a photo of a scientist in a laboratory	+person
+reading	reading	a photo of a person reading	+person
+shopping	shopping	a photo of a person shopping	+person
 tattoo	tattoo	a photo of a tattoo
 makeup	makeup	a photo of a person applying makeup
-sleeping	sleeping	a photo of a person sleeping
-eating	eating	a photo of a person eating
-smiling	smiling	a photo of a smiling face
-kissing	kissing	a photo of a couple kissing
-hugging	hugging	a photo of people hugging
-walking	walking	a photo of people walking
-jumping	jumping	a photo of a person jumping in the air
-elderly-person	elderly person	a photo of an elderly person
+sleeping	sleeping	a photo of a person sleeping	+person
+eating	eating	a photo of a person eating	+person
+smiling	smiling	a photo of a smiling face	+person
+kissing	kissing	a photo of a couple kissing	+person
+hugging	hugging	a photo of people hugging	+person
+walking	walking	a photo of people walking	+person
+jumping	jumping	a photo of a person jumping in the air	+person
+elderly-person	elderly person	a photo of an elderly person	+person
 eye	eye	a photo of a close-up of an eye
-model	model	a photo of a fashion model posing
-street-performer	street performer	a photo of a street performer
+model	model	a photo of a fashion model posing	+person
+street-performer	street performer	a photo of a street performer	+person
 barrel	barrel	a photo of a wooden barrel
 teapot	teapot	a photo of a teapot
 cup	cup	a photo of a cup or mug
@@ -584,3 +586,14 @@ sepia	sepia	a sepia toned photo
 illustration	illustration	a photo of a drawing or illustration
 menu	menu	a photo of a restaurant menu
 poster	poster	a photo of a poster
+stork	wading bird	a photo of a stork	bird
+egret	wading bird	a photo of a white egret	bird
+hawk	bird of prey	a photo of a hawk	bird
+falcon	bird of prey	a photo of a falcon, a bird of prey	bird
+sparrow	bird	a photo of a sparrow	bird
+crow	bird	a photo of a crow or raven	bird
+pheasant	bird	a photo of a pheasant	bird
+guineafowl	bird	a photo of a guineafowl	bird
+songbird	bird	a photo of a small songbird on a branch	bird
+shorebird	bird	a photo of a small shorebird	bird
+flock-of-birds	flock of birds	a photo of a flock of birds	bird

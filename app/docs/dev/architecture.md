@@ -1756,11 +1756,15 @@ runs in `spawn_blocking` and only looks up: no model, queue or lock of its own.
 A photo's vector is `SearchCache::visible_embedding` (the copy's own current
 `edited` analysis, else the `original` one), or the Accelerator's stored
 embedding under its folder, for requests of up to 20 photos. Immich gives no
-vector. A score is the softmax over all words of 100 x cosine; words from 0.05
-are returned. A request holds up to 200 photos.
+vector. A score is the softmax over all words of 100 x cosine, added up for
+rows with one label ("wading bird" is heron, crane, stork and egret); words from
+0.05 are returned. The words share one total, so a general word (`bird`,
+`flower`, `insect`, `boat`, `person`) takes the sum of its words and is returned
+from 0.15, and a specific one only with 0.6 of that sum. People words (`+person`)
+skip that last rule, as several can be true at once. A request holds up to 200 photos.
 
 The words are `app/scripts/keywords/words.tsv` (stable id, English label,
-English prompt). Labels are English only; translating them is a later change.
+English prompt, and optionally the general word it counts towards). Labels are English only; translating them is a later change.
 After editing the list, or moving the CLIP model revision, run
 `python3 app/scripts/keywords/generate.py <models>/clip-models/<revision>`
 (tokenizers 0.23.x), which writes `src-tauri/data/keyword_words.tsv` (revision,
