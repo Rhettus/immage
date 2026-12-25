@@ -128,6 +128,15 @@ test('on an inverted mask, modes read as shown', async () => {
   assert.equal(s.masks[0].shapes[2].mode, 'subtract');
 });
 
+test("a replaced gradient keeps its bend unless one is given, and darktable's soft fade", async () => {
+  const { s, ctx } = photo();
+  await addMask(ctx, { parts: [linear], name: 'A' });
+  s.masks[0].shapes[0] = { ...s.masks[0].shapes[0], curvature: 0.8, fade: 'sigmoid' };
+  const r = await editMask(ctx, { mask: 'A', replace_part: { index: 0, part: { ...linear, x: 0.2 } } });
+  assert.deepEqual([r.mask.parts[0].x, r.mask.parts[0].curvature, r.mask.parts[0].fade], [0.2, 0.8, 'sigmoid']);
+  assert.deepEqual([s.masks[0].shapes[0].curvature, s.masks[0].shapes[0].fade], [0.8, 'sigmoid']);
+});
+
 test('components that cannot be edited here are listed, kept as they are, or removed', async () => {
   const { s, ctx } = photo();
   const object = { type: 'object', paths: [{ hole: false, points: [[0, 0, 0, 0, 0, 0]] }], mode: 'add' };

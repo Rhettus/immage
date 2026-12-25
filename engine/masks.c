@@ -553,7 +553,10 @@ static void _to_input_vec(const float x, const float y, const float dx, const fl
 //            feather (0-1, inward)
 //   gradient: x, y (where it is half on), angle (degrees, the direction it
 //             fades toward), width (the fade, as a fraction of the shown
-//             image's diagonal)
+//             image's diagonal), curvature (the bend, 0 straight: at
+//             `across` from x, y along the edge, it lies curvature * across^2
+//             against the angle, both in shown diagonals), fade ("sigmoid"
+//             for darktable's soft fade, linear without it)
 //   brush:   points [[x, y], ...], size (fraction of the shown width),
 //            hardness (0-1), density (0-1)
 static dt_masks_form_t *_shape(JsonObject *o, char **err)
@@ -598,10 +601,14 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
     _to_input_vec(x, y, cosf(a) * 0.01f, sinf(a) * 0.01f * pw / ph, &len, &ang);
     g->rotation = -ang * 180.0f / M_PI + 90.0f;
     // darktable fades over twice the compression, in input diagonals
-    g->compression = width / 2.0f * hypotf(pw, ph) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    const float diag = hypotf(pw, ph) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    g->compression = width / 2.0f * diag;
     g->steepness = 0.0f;
-    g->curvature = 0.0f;
-    g->state = DT_MASKS_GRADIENT_STATE_LINEAR;
+    // a length over a length squared, so it scales the other way. not held to
+    // darktable's +-2: a crop takes the same bend past it
+    g->curvature = json_object_get_double_member_with_default(o, "curvature", 0.0) / diag;
+    g->state = g_strcmp0(json_object_get_string_member_with_default(o, "fade", ""), "sigmoid")
+      ? DT_MASKS_GRADIENT_STATE_LINEAR : DT_MASKS_GRADIENT_STATE_SIGMOIDAL;
     f->points = g_list_append(f->points, g);
     return f;
   }
@@ -1565,8 +1572,15 @@ static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean
     masks_add_num(b, "x", x);
     masks_add_num(b, "y", y);
     masks_add_num(b, "angle", ang);
-    masks_add_num(b, "width", g->compression * 2.0f * hypotf(_s.pipe.iwidth, _s.pipe.iheight)
-                         / hypotf(pw, _s.pipe.processed_height));
+    const float diag = hypotf(pw, _s.pipe.processed_height) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    masks_add_num(b, "width", g->compression * 2.0f / diag);
+    if(g->curvature != 0.0f) masks_add_num(b, "curvature", g->curvature * diag);
+    // as darktable's renderer reads it: anything but linear is the soft fade
+    if(g->state != DT_MASKS_GRADIENT_STATE_LINEAR)
+    {
+      json_builder_set_member_name(b, "fade");
+      json_builder_add_string_value(b, "sigmoid");
+    }
   }
   else if((f->type & DT_MASKS_BRUSH) && f->points)
   {

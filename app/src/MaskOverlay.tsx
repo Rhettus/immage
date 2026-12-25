@@ -243,6 +243,14 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
       const a = (s.angle * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a), half = (s.width * diag) / 2;
       const line = (off: number, cls: string) => {
         const cx = s.x * W + c * off, cy = s.y * H + sn * off;
+        if (s.curvature) {
+          // each edge of the fade bends as the middle does: a parabola, which
+          // one quadratic curve draws exactly, its control point as far
+          // beyond the middle as the ends fall short of it
+          const pt = (across: number, along: number) =>
+            `${cx + (c * along - sn * across) * diag},${cy + (sn * along + c * across) * diag}`;
+          return <path key={off} className={cls} d={`M${pt(-1, -s.curvature)} Q${pt(0, s.curvature)} ${pt(1, -s.curvature)}`} />;
+        }
         return <line key={off} className={cls} x1={cx - sn * diag} y1={cy + c * diag} x2={cx + sn * diag} y2={cy - c * diag} />;
       };
       return <g className="guide">{line(-half, "")}{line(0, "feather")}{line(half, "")}</g>;

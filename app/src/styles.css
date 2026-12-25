@@ -1997,7 +1997,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 
 
-.mask-svg .guide ellipse, .mask-svg .guide line {
+.mask-svg .guide ellipse, .mask-svg .guide line, .mask-svg .guide path {
   fill: none; stroke: rgba(var(--guide), 0.8); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7));
 }

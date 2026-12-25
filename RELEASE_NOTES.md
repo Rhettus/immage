@@ -74,6 +74,8 @@ Performance
 
 Bug fixes
 
+- **Masks:** A **Linear Gradient** you bent or softened in darktable keeps its
+  shape when you edit the mask in Immage. It became straight before.
 - **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**
   headings now all stay in view when you scroll down **By set**. An open
   section no longer covers the headings above it.

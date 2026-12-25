@@ -40,7 +40,12 @@ list of added and subtracted shapes, so an edit saved under the earlier
 pin, which darktable migrates on load, reopens with the shapes it was made
 with. Brush,
 linear and radial gradients become darktable's brush, gradient and ellipse
-forms. AI selections (Object, Subject, Sky, Depth Range and the rest) are
+forms. A linear gradient's `curvature` and `fade` are darktable's `curvature`
+and `state`; both are left out at their defaults. The bend is a length over a
+length squared in shown-image diagonals, so the engine scales it by the inverse
+of the width's factor (`_shape`, `_shape_json`), and a crop can take it past
+darktable's own limit of 2. The page's `coverage` (`masks.ts`) draws the same
+curve and soft fade for the overlay (`verify/curved-gradient.test.mjs`). AI selections (Object, Subject, Sky, Depth Range and the rest) are
 traced into path forms, so the model is needed only when the selection is
 made, never to render. A Subject, People or Object selection over a plain,
 colorful background is built so its feather stops at that color; see
