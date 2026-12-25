@@ -22,8 +22,8 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 
 Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
-`memory.py --compare`, `export-metadata.py`, `sidecar-safety.py` and
-`reject-stars.py`, and `new-photo-reopen.test.mjs` under Node, each with
+`memory.py --compare`, `base-memory.py`, `export-metadata.py`, `sidecar-safety.py` and
+`reject-stars.py`, and `new-photo-reopen.test.mjs` and `camera-bias.test.mjs` under Node, each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).
@@ -257,6 +257,15 @@ fails when RSS grows steadily (over 40 MB per edit or 8 MB per opened photo; the
 
 ```bash
 python3 -I verify/memory.py [--record] [--edits 24] [--opens 50] [--size 8000x6000]
+```
+
+`base-memory.py` checks the idle whole-image render alone, in under a minute: on
+a generated 24 MP photo with seven modules set, its peak must stay within six
+full-size buffers of the memory used before it (it took ten when every module's
+output was kept until the end), with the main pipe's pixels:
+
+```bash
+python3 -I verify/base-memory.py [--engine PATH]
 ```
 
 The stress check (headless, no GUI, CPU heavy) runs for `--duration` seconds

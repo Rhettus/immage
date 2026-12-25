@@ -166,6 +166,7 @@ jobs:
             verify/engine-state.test.mjs \
             verify/export-format.test.mjs \
             verify/export-presets-order.test.mjs \
+            verify/export-result.test.mjs \
             verify/file-menu.test.mjs \
             verify/filter-rejected.test.mjs \
             verify/find-model.test.mjs \

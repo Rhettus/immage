@@ -91,7 +91,7 @@ try {
  session=await Session.open(photo,null,()=>({width:512,height:512}),f=>frame=f,e=>errors.push(e));
  await session.settled();
  const before=new Uint8ClampedArray(frame.pixels),values={...session.values};
- session.setMany(Object.entries(session.neutral).filter(([id])=>!isModuleSetting(id)&&!['profile','exp_comp','orient'].includes(id)));
+ session.setMany(Object.entries(session.neutral).filter(([id])=>!isModuleSetting(id)&&!['profile','exp_comp','exp_bias','orient'].includes(id)));
  session.resetModules();
  await session.settled();assert.deepEqual(errors,[]);
  for(const op of ['velvia','filmicrgb']) {
@@ -107,7 +107,7 @@ try {
  await session.settled();assert.deepEqual(errors,[]);
  assert.deepEqual(frame.pixels,before,'Undo did not restore the saved processing');
  // Reset once more, then push exposure to the screenshot's setting.
- session.setMany(Object.entries(session.neutral).filter(([id])=>!isModuleSetting(id)&&!['profile','exp_comp','orient'].includes(id)));
+ session.setMany(Object.entries(session.neutral).filter(([id])=>!isModuleSetting(id)&&!['profile','exp_comp','exp_bias','orient'].includes(id)));
  session.resetModules();await session.settled();
  assert.deepEqual(frame.pixels,resetFrame,'repeated Reset changed its result');
  session.set('exposure',5);await session.settled();

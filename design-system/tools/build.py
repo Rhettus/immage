@@ -293,7 +293,9 @@ PREF_COPY = {
     'prefs.row.profile.hint': "the color look a raw starts with: one of AgX's own, or darktable's color balance rgb's; JPEGs keep the camera's",
     'prefs.row.lensMethod.summary': 'Where new RAW photos take their lens data from.',
     'prefs.row.lensMethod.hint': 'Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file. Photos already edited keep their method',
-    'prefs.row.expcomp.summary': 'Base exposure for new RAW photos.',
+    'prefs.row.undoBias.summary': 'Even out exposure compensation set on the camera.',
+    'prefs.row.undoBias.hint': "Off: a RAW photo shot at -1 EV opens darker and one shot at +1 EV opens brighter, as on the camera. On: Immage reverses that amount. Applies to photos without an edit; photos already edited keep their look",
+    'prefs.row.expcomp.summary': 'Added to every new RAW photo.',
     'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
     'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
     'prefs.row.autotone.hint': "Basic's Auto once a raw has rendered: Exposure, AgX's range, Contrast, Highlights, Shadows, Whites and Blacks",
@@ -782,7 +784,7 @@ def new_photos_prefs():
     profile_options = ''.join(f'<optgroup label="{group}">{options(labels)}</optgroup>'
                               for group, labels in profiles)
     exposure = ('<input type="checkbox" class="switch" data-new-photo-exposure '
-                'aria-label="Exposure compensation" aria-controls="new-photo-exposure-amount">')
+                'aria-label="Starting exposure" aria-controls="new-photo-exposure-amount">')
     amount = ('<input id="new-photo-exposure-amount" class="field prefs-photo-amount" type="number" '
               'aria-label="Amount" min="-3" max="3" step="0.1" value="1" disabled>')
     return (
@@ -791,7 +793,9 @@ def new_photos_prefs():
                   + pref_row('Lens correction method', photo_select('Lens correction method',
                              options(('Lensfun database', 'Embedded metadata'))),
                              copy_text('prefs.row.lensMethod.summary'), copy_text('prefs.row.lensMethod.hint')))
-        + pref_card('Exposure', pref_row('Exposure compensation', exposure,
+        + pref_card('Exposure', pref_row('Undo camera exposure bias', switch('Undo camera exposure bias'),
+                                         copy_text('prefs.row.undoBias.summary'), copy_text('prefs.row.undoBias.hint'))
+                    + pref_row('Starting exposure', exposure,
                                          copy_text('prefs.row.expcomp.summary'), copy_text('prefs.row.expcomp.hint'))
                     + pref_row('Amount', amount, 'in EV, from -3 to +3'))
         + pref_card('Auto Tone', pref_row('Apply Auto', switch('Apply Auto'),
@@ -1253,8 +1257,9 @@ C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tab
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
  [ex('Editor workspace',shell(),'stack')],
  'Keep the photo the brightest thing on screen.','Add chrome color that competes with the image.'))
-C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
- [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls='')],
+C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, CameraBiasNotice.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
+ [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls=''),
+  ex('Photo notice','<div class="update-banner"><b>This photo was shot at -1 EV, so it opens darker.</b><p class="note-plain">Immage now keeps the exposure compensation set on your camera. You can change this later in Preferences › New Photos.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Undo for new photos</button><button class="btn small on">Keep</button></div></div>',dcls='')],
  'Let the user dismiss and come back later.','Interrupt an edit with a modal update prompt.',seen='inferred from source'))
 
 OM_SLIDERS = outline('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>')

@@ -46,7 +46,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isExposureStart, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
@@ -119,12 +119,15 @@ import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings"
 import { DenoiseDialog } from "./DenoiseDialog";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
-import { Tour, tourSeen } from "./Tour";
+import { Tour } from "./Tour";
+import { tourSeen } from "./tourSeen";
 import { UpdateBanner } from "./UpdateBanner";
+import { CameraBiasNotice } from "./CameraBiasNotice";
+import { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias } from "./cameraBias";
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -1241,6 +1244,7 @@ export default function App() {
   useEffect(() => setRemoveSteps([]), [values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
+  const [biasPhoto, setBiasPhoto] = useState<number | null>(null);
   const syncSpots = () => {
     setSpots(session.current?.spots ?? []);
     setSpotLayers(session.current?.layers ?? [DEFAULT_FILL]);
@@ -2443,11 +2447,11 @@ export default function App() {
       // Capture native state before any reset slider writes, so undo has
       // the pre-reset conversion and profiles as well as unexposed params.
       s.resetModules();
-      // the tone mapper and exposure compensation are the photo's own, not
+      // the tone mapper and how its exposure starts are the photo's own, not
       // adjustments; the orientation stays too, as in Lightroom. each tool
       // goes back to the module Preferences picks
       changeMany([...Object.entries(s.neutral).filter(([id]) => !isModuleSetting(id)
-                                                             && id !== "exp_comp" && id !== "orient"),
+                                                             && !isExposureStart(id) && id !== "orient"),
                   ...s.preferredModules()]);
       if (s.look) applyLook(null);
       for (const m of s.masks) s.deleteMask(m.name);
@@ -7016,7 +7020,7 @@ export default function App() {
           const agx = await o.copyAgx().catch(() => undefined);
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
-          previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
+          previous.current = { values: o.copyValues(), look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
                                masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced, agx };
           await o.close();
           closed = true;
@@ -7236,6 +7240,10 @@ export default function App() {
         s.setMany([["tm_mode", TM_AGX]]);
         base.push({ op: "tonemapper", name: "agx", label: "tone mapper", enabled: true });
       }
+      // darktable undoes the exposure bias dialed in on the camera; a new raw
+      // keeps it unless Preferences says otherwise (exp_bias)
+      const keptBias = !s.wasEdited && !!s.values.exp_bias && !loadUndoCameraBias();
+      if (keptBias) s.setMany([["exp_bias", 0]]);
       // and a raw with Preferences' exposure compensation, on an instance of
       // its own (exp_comp), so Exposure still reads 0 and adds to it
       const comp = loadExposureCompNew();
@@ -7318,6 +7326,8 @@ export default function App() {
       const captureKey = captureEditsKey(parentDir(path), baseName(path));
       const captureEdits = !s.wasEdited && s.raw && !entry.version && settings.get(captureKey);
       const autoNew = !captureEdits && !s.wasEdited && raw && loadAutoToneNew();
+      // Auto evens the exposure out either way: nothing to tell then
+      setBiasPhoto(keptBias && !autoNew && cameraBiasNoticePending() ? s.imgid : null);
       if (autoNew) base.push({ op: "autotone", name: "auto tone", label: "auto tone", enabled: true });
       setHistoryBase(base);
       setValues({ ...s.values });
@@ -7533,7 +7543,7 @@ export default function App() {
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
+        clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -7554,7 +7564,7 @@ export default function App() {
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
-    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
+    clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -8026,7 +8036,7 @@ export default function App() {
     if (!s || croppingRef.current) return;
     const key = instanceKey(h), op = mapOpOf(h);
     if (how === "reset" && !s.isForeign(op)) {
-      const ids = [...new Set(mapsFor(op).flatMap((m) => m.controls))];
+      const ids = [...new Set(mapsFor(op).flatMap((m) => m.controls))].filter((id) => !isExposureStart(id));
       changeMany(ids.map((id) => [id, s.neutral[id]]), `Reset ${h.name}`);
       return;
     }
@@ -8448,10 +8458,10 @@ export default function App() {
   };
 
   // what the Before view keeps of the edit: the crop, the modules chosen,
-  // the orientation, and the exposure compensation a raw started with, which
+  // the orientation, and how a raw's exposure started, which
   // corrects the camera rather than adjusting the photo
   const keptBefore = (id: string) => id.startsWith("crop_") || isModuleSetting(id) || id === "orient"
-    || id === "exp_comp";
+    || isExposureStart(id);
   // the before/after views (Y cycles them): the before is a render with the
   // Before view's settings, kept on a layer of its own beside the edit,
   // clipped at a divider that can be dragged, or shown while the photo is
@@ -9210,6 +9220,24 @@ export default function App() {
     baseStale.current = true;
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
     session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
+  };
+
+  // the new photo whose camera exposure bias was kept, while its notice is owed
+  const answerBias = (goBack: boolean) => {
+    cameraBiasNoticeDone();
+    setBiasPhoto(null);
+    if (!goBack) return;
+    storeUndoCameraBias(true);
+    const s = session.current;
+    if (!s || s.imgid !== biasPhoto) return;
+    // on a photo still as it opened this is its starting point, not a step
+    if (s.wasEdited || undo.current.past.length) changeMany([["exp_bias", 1]]);
+    else {
+      userEdits.current++;
+      baseStale.current = true;
+      s.setMany([["exp_bias", 1]]);
+      setValues({ ...s.values });
+    }
   };
 
   // the bridge to the window's assistant (assistantLive.ts). Renewed every
@@ -12323,6 +12351,11 @@ export default function App() {
             </svg>
           )}
           <div className={`working${working ? " on" : ""}`} title={t("app.status.working")} aria-hidden={!working}><span /></div>
+          {biasPhoto !== null && biasPhoto === current?.imgid && !grid && !cropping && !preview && compare === null
+            && shotBias(currentEntry?.exif.exposure_bias) !== 0 && (
+            <CameraBiasNotice ev={shotBias(currentEntry?.exif.exposure_bias)}
+                              onKeep={() => answerBias(false)} onUndo={() => answerBias(true)} />
+          )}
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>

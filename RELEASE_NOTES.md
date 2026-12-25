@@ -5,6 +5,28 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.54.0
 
+**Some RAW photos will open darker or brighter than before.** Immage now keeps
+the exposure compensation you set on the camera.
+
+Before, Immage reversed that setting. If you shot at -1 EV to keep a dark scene
+dark, Immage made the photo 1 EV brighter when it opened. Now the photo opens
+as you exposed it: a photo shot at -1 EV opens darker than before, and a photo
+shot at +1 EV opens brighter. The result is usually closer to the camera's own
+JPEG.
+
+What changes, and what does not:
+
+- RAW photos without an edit change the next time you open them, if you used
+  exposure compensation on the camera.
+- Photos you have already edited do not change.
+- Photos shot at 0 EV do not change.
+
+You can choose. If you used Immage before, a message appears on the first photo
+this affects. Select **Keep** for the new behavior, or **Undo for new photos**
+for the old one. You can change this later with **Undo camera exposure bias** in
+**Preferences › New Photos**. The old behavior can suit you if you overexpose on
+purpose to record more shadow detail, or underexpose only to protect highlights.
+
 Improvements
 
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
@@ -15,10 +37,23 @@ Improvements
   keywords set by set. Tick the suggested words, type your own, and select
   **Apply**. **Undo** takes back what was added, and stays in **More** until
   you close the review.
+- **Preferences › New Photos:** The **Exposure compensation** setting is now
+  called **Starting exposure**. It adds the same amount to every new RAW photo.
+  Your amount does not change.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by
   @cjoliprsf (#168).
+- **Export:** The message after an export now has a button that shows the files
+  in Finder, Explorer or your file manager. When **Export** is not available
+  yet, a note beside it says what is missing, such as a folder. **Chosen
+  folder** is now called **Another folder**.
+
+Performance
+
+- **High-resolution RAW photos:** Immage uses much less memory while you pause
+  on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
+  fill the memory of a computer with 16 GB or less.
 
 Bug fixes
 
@@ -28,6 +63,12 @@ Bug fixes
 - **Auto Cull:** After you choose a filter such as **Reject**, Ctrl+A (⌘A on a
   Mac) selects the photos of the set you have open. It could open another set
   and select a photo there.
+- **Export:** The message after an export names the folder the files are in. It
+  could say "the original folders" when they were in a subfolder. Export
+  messages now also follow your language, and long choices such as **Immich
+  album** no longer spill out of their selector.
+- **Quick start guide:** The notes in the **Edit** step no longer cover each
+  other.
 
 ## 0.53.0
 

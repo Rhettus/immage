@@ -2475,6 +2475,14 @@ export class Session {
     return out;
   }
 
+  // the values Copy Settings takes. a rendered file has no exposure bias to
+  // undo, so its setting says nothing about a raw's
+  copyValues(): Values {
+    const values = { ...this.values };
+    if (!this.toneMappable) delete values.exp_bias;
+    return values;
+  }
+
   // a module's settings by name, the same for every photo: asked once
   private static paths = new Map<string, string[]>();
 
@@ -2502,7 +2510,7 @@ export class Session {
 
   private async beyondOf(i: Instance, key: string, { params, defaults, enabled }: ModuleInfo): Promise<AdvancedCopy | null> {
     const paths = Session.paths.get(i.op)!;
-    const said = this.moduleEdit(key, this.values, () => false);
+    const said = this.moduleEdit(key, this.copyValues(), () => false);
     const off = (a: number, b: number) => Math.abs(a - b) > 1e-6 + 5e-3 * Math.max(Math.abs(a), Math.abs(b));
     const held = paths.filter((p) => Number.isFinite(params[p]));
     if (enabled === said.enabled && (!enabled || !held.some((p) => off(params[p], said.params[p] ?? defaults[p])))) return null;

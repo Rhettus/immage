@@ -89,6 +89,17 @@ export function storeExposureComp(on: boolean, ev: number) {
   } catch { /* not kept */ }
 }
 
+// whether a new raw has the exposure compensation dialed in on the camera
+// undone (manifest.ts, exp_bias), as darktable does. off unless set: a photo
+// shot at -1 EV starts darker, as the camera showed it
+const UNDO_BIAS_KEY = "immage.undoCameraBiasNew";
+export function loadUndoCameraBias(): boolean {
+  try { return settings.get(UNDO_BIAS_KEY) === "1"; } catch { return false; }
+}
+export function storeUndoCameraBias(on: boolean): void {
+  try { settings.set(UNDO_BIAS_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
+
 // Basic's Auto on a new raw, as Lightroom's "apply auto tone"; off unless set
 const AUTO_TONE_KEY = "immage.autoToneNew";
 export function loadAutoToneNew(): boolean {

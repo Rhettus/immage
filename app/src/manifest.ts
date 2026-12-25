@@ -588,6 +588,9 @@ const MOD_TONEEQ = 0, MOD_SHADHI = 1;
 // the tone mapper (AgX, or sigmoid on a photo started under it), or another module
 export const TM_SIGMOID = 0;
 export const TM_AGX = 1;
+// how a raw's exposure starts, which corrects the camera rather than adjusting
+// the photo: Reset and the Before view keep it
+export const isExposureStart = (id: string) => id === "exp_comp" || id === "exp_bias";
 export const TM_NONE = 2;
 export const TONE_MAPPER_OPS = new Set(["agx", "sigmoid", "filmicrgb", "basecurve"]);
 export const TONE_MAPPER_ALL_OPS = new Set(["agx", "sigmoid", "filmicrgb", "filmic", "basecurve"]);
@@ -1272,6 +1275,16 @@ export const modules: ModuleMap[] = [
     fields: ["exposure"],
     read: (p, d) => ({ exposure: p.exposure - d.exposure }),
     write: (v, d) => ({ exposure: d.exposure + v.exposure }),
+  },
+  // whether the exposure compensation dialed in on the camera is undone, as
+  // darktable does on a raw's first instance (exposure.c, reload_defaults).
+  // a new raw starts without it (Preferences' Undo camera exposure bias)
+  {
+    op: "exposure", keepOn: true,
+    controls: ["exp_bias"],
+    fields: ["compensate_exposure_bias"],
+    read: (p) => ({ exp_bias: p.compensate_exposure_bias }),
+    write: (v): Params => (v.exp_bias === undefined ? {} : { compensate_exposure_bias: v.exp_bias }),
   },
   // Preferences' exposure compensation for new photos, on an instance of
   // its own so Exposure still starts at 0 and the photo keeps its amount.
@@ -2195,6 +2208,15 @@ export const panels: Panel[] = [
       title: "Exposure Compensation",
       controls: [{ id: "exp_comp", label: "Exposure Compensation", min: -3, max: 3, step: 0.01, neutral: 0,
                    format: signed(2, " EV") }],
+    }],
+  },
+  // whether the camera's own exposure compensation is undone; how the photo
+  // starts, not an adjustment. copied with Exposure (CopySettings.tsx)
+  {
+    id: "camera-exposure-bias", title: "Compensate camera exposure", hidden: true,
+    sections: [{
+      title: "Compensate camera exposure",
+      controls: [{ id: "exp_bias", label: "Compensate camera exposure", min: 0, max: 1, step: 1, format: plain(0) }],
     }],
   },
   // how scene light is fitted to the screen: AgX, set on a new raw photo,

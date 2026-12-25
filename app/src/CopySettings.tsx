@@ -34,7 +34,9 @@ export const COPY_GROUPS: CopyGroup[] = [
     ? p.sections.filter((s) => s.controls.length)
         .map((s) => ({ id: `${p.id}:${s.title}`, label: s.title,
                          // the vignette's center is dragged on the photo, not a slider
-                         ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"] : [c.id]) }))
+                         ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"]
+                           // and whether the camera's exposure bias is undone goes with Exposure
+                           : c.id === "exposure" ? [c.id, "exp_bias"] : [c.id]) }))
     : [{ id: p.id, label: p.title,
          ids: [...controlsOf(p.id), ...(p.id === "tonecurve" ? controlsOf("tonecurve-points") : [])] }]),
   { id: "crop", label: "Crop", ids: controlsOf("crop") },

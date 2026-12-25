@@ -1306,6 +1306,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .update-foot .btn { white-space: nowrap; }
 .update-foot:empty { display: none; }
 
+/* what changed about the open photo (CameraBiasNotice.tsx): over the photo,
+   beside the activity lines, under menus and dialogs */
+.bias-notice { position: absolute; left: 0; right: 0; bottom: 48px; margin-inline: auto; z-index: 26; width: min(440px, calc(100% - 32px)); }
+
 /* crop tool */
 .crop-overlay { position: absolute; z-index: 5; touch-action: none; }
 .crop-shade { position: absolute; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
@@ -3145,6 +3149,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
                                      text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .export-section-body { padding: 0 2px 12px; }
 .export-section-body .folder { flex: 1; min-width: 0; }
+/* no folder chosen yet: the one thing Export waits for */
+.export-section-body .folder.needed { box-shadow: 0 0 0 1px var(--accent); }
 .modal-body .export-pattern-row { align-items: baseline; }
 .export-filename-pattern { flex: 1; min-width: 0; }
 .export-filename-pattern .field { width: 100%; box-sizing: border-box; }
@@ -3174,6 +3180,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .export-preview .warn { color: var(--error); }
 .modal.export .modal-foot { align-items: center; border-top: 1px solid var(--inset, #262626); }
 .modal.export .modal-foot .scope { margin-right: auto; }
+.export-missing { color: var(--text-2); font-size: var(--fs-small); text-align: end; }
 .frame-editor { display: flex; flex-direction: column; gap: 14px; }
 .frame-part { display: flex; flex-direction: column; gap: 6px; }
 .frame-part-head { display: flex; align-items: center; justify-content: space-between; }
