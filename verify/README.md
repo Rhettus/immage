@@ -103,7 +103,9 @@ python3 -I verify/lama-apply-engine.py --raw /path/to/50mp.ORF --raw-only \
 preview/Apply sRGB consistency. `lama-apply-raw-geometry.py` checks identity,
 no-op and masked Apply on transformed real RAW files, including exact intended
 and committed rawprepare crop/black/white values, complete-grid or valid-domain
-CFA comparisons, and changes inside the unexpanded mask core. `--strict` makes every optional skip in `lama-apply-engine.py` a
+CFA comparisons, and changes inside the unexpanded mask core. Its identity step
+runs the pipeline with no model: samples no tile clipped, at that tile's own
+exposure, must come back within 1% of range. `--strict` makes every optional skip in `lama-apply-engine.py` a
 failure. `lama-apply-dtdata.py` checks editable raster inheritance and
 corrupt/merge failures after publication. All scripts return a nonzero status
 on failure and always shut down their engines.

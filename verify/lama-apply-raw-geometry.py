@@ -122,10 +122,10 @@ def run_identity(driver, fixture, mask, setup, prefix, case_dir):
     apply_engine.check(final.get('outside_max_adc') == 0,
                        f'{prefix}: identity leaves every outside CFA sample exact',
                        str(final.get('outside_max_adc')))
-    apply_engine.check(mean <= 0.01,
-                       f'{prefix}: valid-domain mean CFA error <= 0.01 of range', str(mean))
-    apply_engine.check(maximum <= 0.05,
-                       f'{prefix}: valid-domain max CFA error <= 0.05 of range', str(maximum))
+    apply_engine.check(mean <= 0.001,
+                       f'{prefix}: valid-domain mean CFA error <= 0.001 of range', str(mean))
+    apply_engine.check(maximum <= 0.01,
+                       f'{prefix}: valid-domain max CFA error <= 0.01 of range', str(maximum))
     apply_engine.check(final.get('pass') is True,
                        f'{prefix}: engine identity gate passes', str(final.get('pass')))
     apply_engine.check(final.get('work_crop_x', -1) == final.get('crop_x', -2)

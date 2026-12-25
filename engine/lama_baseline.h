@@ -205,6 +205,12 @@ const void *lama_baseline_source_pixels(const lama_baseline_t *b);
 // lama_baseline_working_info. Used by the native identity diagnostic.
 const float *lama_baseline_working_pixels(const lama_baseline_t *b);
 
+// For the identity diagnostic: call before Apply at native size, then read one
+// byte a working pixel, nonzero where the proxy clipped it in a tile it was in.
+// Each tile has its own exposure, so this cannot be told from the global one.
+void lama_baseline_track_clipped(lama_baseline_t *b);
+const uint8_t *lama_baseline_clipped(const lama_baseline_t *b);
+
 // Whole-working-image mean normalization and local-surround fallback used by
 // the proxy, valid after Apply. Individual RAW crops/tiles may refine it.
 float lama_baseline_exposure(const lama_baseline_t *b);

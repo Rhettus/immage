@@ -90,6 +90,9 @@ struct lama_baseline_t
 
   float *working_rgb;
   float exposure;  // computed from the working image for proxy normalization
+  // the working pixels the proxy clipped in any tile, for the identity probe
+  gboolean track_clipped;
+  uint8_t *clipped;
 };
 
 // ---------------------------------------------------------------- result strings
@@ -596,6 +599,16 @@ const float *lama_baseline_working_pixels(const lama_baseline_t *b)
   return b ? b->working_rgb : NULL;
 }
 
+void lama_baseline_track_clipped(lama_baseline_t *b)
+{
+  if(b) b->track_clipped = TRUE;
+}
+
+const uint8_t *lama_baseline_clipped(const lama_baseline_t *b)
+{
+  return b ? b->clipped : NULL;
+}
+
 float lama_baseline_exposure(const lama_baseline_t *b)
 {
   return b ? b->exposure : 0.0f;
@@ -1005,6 +1018,7 @@ void lama_baseline_close(lama_baseline_t *b)
   if(b->icc_src_profile) cmsCloseProfile(b->icc_src_profile);
   g_free(b->native_pixels);
   g_free(b->patched_pixels);
+  g_free(b->clipped);
   g_free(b->working_rgb);
   g_free(b->icc_profile);
   g_free(b);
@@ -1751,6 +1765,16 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
   const float exposure = lama_baseline_surround_exposure(sum, wnpix, 1.0f);
   b->exposure = exposure;
 
+  if(b->track_clipped)
+  {
+    b->clipped = g_try_malloc0(wnpix);
+    if(!b->clipped)
+    {
+      *err = g_strdup("out of memory for the clipped pixels");
+      return LAMA_BASELINE_ERR_MEMORY;
+    }
+  }
+
   uint16_t *patched = (uint16_t *)b->patched_pixels;
   const uint16_t *native = (const uint16_t *)b->native_pixels;
 
@@ -1837,6 +1861,9 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
         gboolean cn = FALSE, cw = FALSE;
         lama_baseline_proxy_forward(cam_rgb, wb, b->adobe_XYZ_to_CAM,
                                     crop_exposure, &crop_src[dst], &cn, &cw);
+        if(b->clipped && (cn || cw))
+          b->clipped[(size_t)CLAMP((int)(ny + 0.5f) - b->work_crop_y, 0, wh - 1) * ww
+                     + CLAMP((int)(nx + 0.5f) - b->work_crop_x, 0, ww - 1)] = 1;
         if(clamp_report)
         {
           if(cn) clamp_report->samples_clamped_negative++;
@@ -1966,6 +1993,7 @@ crop_cleanup:
               lama_baseline_proxy_forward(&b->working_rgb[src], wb,
                                           b->adobe_XYZ_to_CAM, tile_exposure,
                                           &tile_src[dst], &cn, &cw);
+              if(b->clipped && (cn || cw)) b->clipped[src / 3] = 1;
               if(clamp_report)
               {
                 if(cn) clamp_report->samples_clamped_negative++;
@@ -2560,6 +2588,8 @@ lama_baseline_result_t lama_baseline_apply(
   b->patched_pixels = NULL;
   g_free(b->working_rgb);
   b->working_rgb = NULL;
+  g_free(b->clipped);
+  b->clipped = NULL;
   b->work_valid = FALSE;
 
   if(b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16)

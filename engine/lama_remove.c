@@ -509,6 +509,7 @@ gboolean lama_remove_fill_native(lama_baseline_t *b,
   lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
   void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
   lama_baseline_clamp_report_t clamp_report;
+  if(identity_check) lama_baseline_track_clipped(b);
   // the identity probe measures the color round trip, which only the native
   // size leaves unsampled
   const int fill_edge = identity_check ? 0 : lama_baseline_fill_edge(b, native_mask, max_edge);
@@ -814,13 +815,8 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
   int work_w = 0, work_h = 0, work_crop_x = 0, work_crop_y = 0;
   lama_baseline_working_info(baseline, &work_w, &work_h, &work_crop_x, &work_crop_y);
   const float *working = lama_baseline_working_pixels(baseline);
+  const uint8_t *clipped = lama_baseline_clipped(baseline);
   const float exposure = lama_baseline_exposure(baseline);
-  float proxy_wb[3] = { 1.0f, 1.0f, 1.0f };
-  if(wb[0] > 0.0f && wb[1] > 0.0f && wb[2] > 0.0f)
-  {
-    proxy_wb[0] = wb[0] / wb[1];
-    proxy_wb[2] = wb[2] / wb[1];
-  }
 
   uint64_t masked = 0, changed = 0, full_masked = 0, full_changed = 0;
   uint64_t domain_masked = 0, domain_changed = 0, domain_excluded = 0;
@@ -865,22 +861,14 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
         g_array_append_val(full_values, normalized);
       }
 
-      // The proxy contract is exact only inside its documented valid domain.
+      // The proxy contract is exact only inside its documented valid domain:
+      // where no tile, at its own exposure, clipped the pixel.
       // Measure that domain independently and retain every clamp exclusion in
       // the reply; out-of-domain identity error is not a color-roundtrip pass.
       gboolean domain = FALSE;
       const int wx = x - work_crop_x, wy = y - work_crop_y;
-      if(working && wx >= 0 && wy >= 0 && wx < work_w && wy < work_h)
-      {
-        const size_t wi = ((size_t)wy * work_w + wx) * 3;
-        float srgb[3], recovered[3];
-        gboolean clamp_neg = FALSE, clamp_white = FALSE, inverse_clamped = FALSE;
-        lama_baseline_proxy_forward(working + wi, proxy_wb, matrix, exposure,
-                                    srgb, &clamp_neg, &clamp_white);
-        lama_baseline_proxy_inverse(srgb, proxy_wb, matrix, exposure,
-                                    recovered, &inverse_clamped);
-        domain = !clamp_neg && !clamp_white && !inverse_clamped;
-      }
+      if(clipped && wx >= 0 && wy >= 0 && wx < work_w && wy < work_h)
+        domain = !clipped[(size_t)wy * work_w + wx];
       if(domain)
       {
         domain_masked++;
@@ -935,7 +923,7 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
 
   const gboolean pass = domain_masked >= 100 && domain_masked * 100 >= masked
                      && tiles > 0 && outside_max == 0
-                     && domain_mean <= 0.01 && domain_max <= 0.05;
+                     && domain_mean <= 0.001 && domain_max <= 0.01;
 
   engine_add_int(b, "tiles", tiles);
   engine_add_int(b, "masked_samples", masked);
