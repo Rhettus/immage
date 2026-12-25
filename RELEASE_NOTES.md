@@ -39,6 +39,9 @@ Improvements
   keywords set by set. Tick the suggested words, type your own, and select
   **Apply**. **Undo** takes back what was added, and stays in **More** until
   you close the review.
+- **Fujifilm X-Trans RAWs:** Generative removal now works on them. AI Denoise
+  and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
+  Open the DNG to change the denoise amount or undo a removal.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

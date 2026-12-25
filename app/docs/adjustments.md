@@ -113,8 +113,9 @@ Reduce noise in a RAW photo and save the result beside the original.
 3. Click **Denoise**. Find the DNG beside the RAW or on top of its
    [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
 
-For Bayer RAWs, AI Denoise and [generative removal](heal.md#generative-removal)
-use the same `<name>-enhanced.dng`. The first enhancement copies the RAW’s
+For Bayer and Fujifilm X-Trans RAWs, AI Denoise and
+[generative removal](heal.md#generative-removal) use the same
+`<name>-enhanced.dng`. The first enhancement copies the RAW’s
 edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
 rating. Other supported RAWs keep their separate denoised DNGs.
 

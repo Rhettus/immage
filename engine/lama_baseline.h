@@ -21,7 +21,7 @@
  *
  * Implements the baseline-patch primitive shared by preview and Apply in
  * notes/lama-apply-editable-design.md (revision 4): read the job snapshot's
- * native baseline pixels (uint16 Bayer CFA from DT_MIPMAP_FULL, or 4-channel
+ * native baseline pixels (uint16 Bayer or X-Trans CFA from DT_MIPMAP_FULL, or 4-channel
  * uint8 stored-orientation JPEG from a direct decode), reproject the
  * shown-image mask onto the full native grid, run callback-supplied tiled
  * LaMa inference on a color-managed proxy, and composite only masked
@@ -29,8 +29,8 @@
  * bit-exact. The caller (lama_remove.c) owns the model pointers; this
  * library never touches ONNX Runtime.
  *
- * Supported baselines: uint16 Bayer CFA and 4-channel uint8 JPEG.
- * X-Trans, 4-color (4BAYER/CYGM/RGBE), monochrome, float/linear raw and
+ * Supported baselines: uint16 Bayer or X-Trans CFA and 4-channel uint8 JPEG.
+ * 4-color (4BAYER/CYGM/RGBE), monochrome, float/linear raw and
  * non-JPEG LDR formats return LAMA_BASELINE_ERR_UNSUPPORTED_* with a clear
  * message.
  *
@@ -67,16 +67,25 @@ G_BEGIN_DECLS
 
 typedef enum
 {
-  LAMA_BASELINE_KIND_RAW_BAYER_U16 = 0, // uint16 Bayer CFA, full sensor grid incl. margins
-  LAMA_BASELINE_KIND_JPEG_U8_4CH   = 1, // 4ch uint8 stored-orientation JPEG
+  LAMA_BASELINE_KIND_RAW_CFA_U16 = 0, // uint16 Bayer or X-Trans CFA, full sensor grid incl. margins
+  LAMA_BASELINE_KIND_JPEG_U8_4CH = 1, // 4ch uint8 stored-orientation JPEG
 } lama_baseline_kind_t;
+
+// ---------------------------------------------------------------- CFA
+
+// which color sits where on the full sensor grid, margins included
+typedef struct lama_baseline_cfa_t
+{
+  uint32_t filters;     // darktable's Bayer word, or 9 for X-Trans
+  uint8_t xtrans[6][6]; // X-Trans only, from the sensor's top left
+} lama_baseline_cfa_t;
 
 // ---------------------------------------------------------------- results
 
 typedef enum
 {
   LAMA_BASELINE_OK = 0,
-  LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR,   // X-Trans, 4-color, monochrome, Fuji Super CCD
+  LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR,   // 4-color, monochrome, Fuji Super CCD
   LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE, // float, linear raw, non-uint16 CFA
   LAMA_BASELINE_ERR_NOT_FOUND,
   LAMA_BASELINE_ERR_IO,
@@ -151,7 +160,7 @@ lama_baseline_t *lama_baseline_open_test(lama_baseline_kind_t kind,
                                          int width, int height,
                                          void *native_pixels,
                                          size_t native_bytes,
-                                         uint32_t filters,
+                                         const lama_baseline_cfa_t *cfa,
                                          const float black[4],
                                          const float range[4],
                                          float white,
@@ -203,7 +212,7 @@ float lama_baseline_exposure(const lama_baseline_t *b);
 // RAW metadata for writing/verification: image defaults at open, replaced by
 // the actual rawprepare snapshot params when the working image is built.
 gboolean lama_baseline_raw_info(const lama_baseline_t *b,
-                                uint32_t *filters,
+                                lama_baseline_cfa_t *cfa,
                                 float black[4],
                                 float range[4],
                                 float *white,
@@ -224,7 +233,7 @@ gboolean lama_baseline_jpeg_icc(const lama_baseline_t *b,
 // Forward-reproject a shown-image 8-bit mask onto the full native grid
 // (including margins) in bounded row blocks, using a private dev + dummy
 // geometry pipe and dt_dev_distort_transform_plus with DIR_ALL. No manual
-// Bayer rawprepare crop subtraction: the transform input grid is the full
+// rawprepare crop subtraction: the transform input grid is the full
 // native sensor/stored-image grid, exactly the pipe input.
 //
 // Half-pixel convention (matches engine/ai.c::_pixel_map): input centers
@@ -414,8 +423,8 @@ uint16_t lama_baseline_remosaic_site(int row, int col,
                                      float cam_value);
 
 // Which CFA channel (0=R, 1=G, 2=B) sits at (row, col) on the full sensor
-// filters grid. Wraps darktable's FC() bit layout for test convenience.
-int lama_baseline_fc(int row, int col, uint32_t filters);
+// grid: darktable's FC() for Bayer, its FCxtrans() for X-Trans.
+int lama_baseline_fc(int row, int col, const lama_baseline_cfa_t *cfa);
 
 // Bilinear mask sample with edge clamping. sx in [0, mw-1], sy in [0, mh-1].
 // Returns [0,1].
@@ -462,7 +471,7 @@ float lama_baseline_hanning_weight(int i, int n);
 // out_adc: result to write into the patched CFA
 // returns TRUE when the native sample was copied unchanged
 gboolean lama_baseline_composite_raw_site(
-    int row, int col, uint32_t filters,
+    int row, int col, const lama_baseline_cfa_t *cfa,
     const float black[4], const float range[4], float clip_max,
     const float orig_working[3], const float gen_working[3],
     float alpha, uint16_t native_adc,

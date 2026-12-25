@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Headless tests of the shared AI denoise and removal DNG (engine/enhance.c)
-on the real engine, with copies of benchmarking/corpus Bayer raws.
+on the real engine, with copies of benchmarking/corpus Bayer raws, or of an
+X-Trans one.
 
-    cmake --build build --target darktable-engine
-    python3 -I verify/enhance-apply.py [GROUP ...] [--keep]
+    cmake --build build --target darktable-engine immage-xtrans-dng-check
+    python3 -I verify/enhance-apply.py [GROUP ...] [--xtrans | --raf] [--keep]
+
+--xtrans takes a 1200 px square cut out of an X-Trans RAF, as a DNG with
+sensor margins that are not multiples of 6, in the Bayer raws' places; --raf
+takes the whole RAF.
 
 Groups, each on its own engine and folder, so they can run in parallel where
 memory allows (denoise and LaMa both run real inference): denoise, both,
 remove, keeps, stop, safety, kill, derived, and for undo and changed amount
-undo, ends, overlap, pair, amount, redo, toggle, combined, base, restop,
-growth. No group given runs them one by one.
+undo, ends, overlap, pair, amount, redo, toggle, order, edit, combined, base,
+restop, growth. No group given runs them one by one.
 
 Needs build/ai-models (rawdenoise-nind, lama), the exiv2 command and libraw's
 unprocessed_raw. Work files go under build/enhance-apply/. No GUI.
 """
 import argparse
+import array
+import atexit
 import base64
 import hashlib
 import json
@@ -36,6 +43,8 @@ ROOT = background.ROOT
 CORPUS = ROOT / 'benchmarking/corpus'
 ENGINE = ROOT / 'build/bin/darktable-engine'
 MODELS = ROOT / 'build/ai-models'
+WRITER = ROOT / 'build/bin/immage-xtrans-dng-check'
+RAF = CORPUS / 'xtrans/nind-books-gt.RAF'
 # a 10 MP Canon with sensor margins, and an Olympus with embedded lens
 # corrections
 CR2, ORF, JPEG = 'IMG_2588.CR2', 'P9222390.ORF', 'P9302166.JPG'
@@ -44,6 +53,25 @@ MAGIC = b'immage.enhance\0'
 RECTS = [[0.45, 0.45, 0.04, 0.04]], [[0.2, 0.3, 0.03, 0.03]], [[0.7, 0.6, 0.03, 0.04]]
 
 failures = []
+# None for the Bayer raws, 'cut' or 'raf' for X-Trans
+XTRANS = None
+
+
+def xtrans_source():
+    """The X-Trans raw of this run, making the cut once."""
+    if XTRANS == 'raf':
+        return RAF
+    folder = ROOT / 'build/xtrans-work/cuts'
+    folder.mkdir(parents=True, exist_ok=True)
+    cut = folder / f'cut-{os.getpid()}.dng'
+    if not cut.exists():
+        state = Path(tempfile.mkdtemp(dir=folder, prefix='dt-'))
+        done = subprocess.run([str(WRITER), str(state), str(RAF), str(cut), '--cut', '1800', '1200', '1200',
+                               '--crop', '7', '10'], capture_output=True, text=True, timeout=300)
+        shutil.rmtree(state, ignore_errors=True)
+        assert done.returncode == 0, done.stdout + done.stderr
+        atexit.register(lambda: cut.unlink(missing_ok=True))
+    return cut
 
 
 def check(ok, what, detail=''):
@@ -86,7 +114,11 @@ class Run:
 
     def copy(self, name, as_name=None):
         target = self.photos / (as_name or name)
-        shutil.copyfile(CORPUS / name, target)
+        source = CORPUS / name
+        if XTRANS and name in (CR2, ORF):
+            source = xtrans_source()
+            target = target.with_suffix(source.suffix)
+        shutil.copyfile(source, target)
         return target
 
     def ask(self, request, timeout=600):
@@ -235,9 +267,10 @@ def recipe_of(path):
 
 def metadata(path):
     """Every tag an update must leave alone: not the recipe, nor where the
-    data lies (exiv2's MakerNote.Offset is a position too)."""
-    return {k: v for k, v in tags(path).items()
-            if k != TAG and not k.endswith(('Offsets', 'ByteCounts', 'ExifTag', 'GPSTag', 'SubIFDs', 'MakerNote.Offset'))}
+    data lies (exiv2's MakerNote.Offset is a position too, and so is the
+    pointer to the Fuji files' interoperability directory)."""
+    positions = ('Offsets', 'ByteCounts', 'ExifTag', 'GPSTag', 'SubIFDs', 'MakerNote.Offset', 'InteroperabilityTag')
+    return {k: v for k, v in tags(path).items() if k != TAG and not k.endswith(positions)}
 
 
 def png_gray(data):
@@ -352,7 +385,8 @@ def group_both(run):
 def shared_with_removal(run):
     """An ORF with an edit and its shared DNG holding one removal."""
     raw = run.copy(ORF)
-    subprocess.run(['exiv2', '-M', 'set Exif.Image.Orientation Short 6', str(raw)], check=True)
+    if XTRANS != 'raf':
+        subprocess.run(['exiv2', '-M', 'set Exif.Image.Orientation Short 6', str(raw)], check=True)
     imgid = run.edit(raw)
     before = digest(raw), digest(f'{raw}.xmp')
     target = target_of(raw)
@@ -373,8 +407,10 @@ def group_remove(run):
     previous = run.cfa(target)
     outside_identical(original, previous, recipe['removals'], 'first removal against the raw')
     kept = metadata(target)
-    check(kept.get('Exif.Image.Orientation') == '6', 'orientation carried', kept.get('Exif.Image.Orientation'))
-    check('Exif.Image.OpcodeList3' in kept, 'lens opcodes present')
+    if XTRANS != 'raf':
+        check(kept.get('Exif.Image.Orientation') == '6', 'orientation carried', kept.get('Exif.Image.Orientation'))
+    if not XTRANS:
+        check('Exif.Image.OpcodeList3' in kept, 'lens opcodes present')
     for tag in ('Exif.Image.Make', 'Exif.Image.Model'):
         check(kept.get(tag) == tags(raw).get(tag), f'{tag} is the raw’s', f'{kept.get(tag)}')
 
@@ -615,30 +651,27 @@ def group_safety(run):
     check(not reply['ok'] and 'Bayer' in reply['error'] and not target_of(jpeg).exists(),
           'JPEG refused by the job', reply)
 
-    xtrans = run.photos / 'XTRANS.dng'
-    xtrans.write_bytes(xtrans_dng())
-    opened = run.open(xtrans)
+    linear = run.photos / 'LINEAR.dng'
+    linear.write_bytes(linear_dng())
+    opened = run.open(linear)
     run.ok({'cmd': 'close'})
     for label, kw in (('removal', {'rects': RECTS[0]}), ('denoise', {'denoise': 0.5})):
-        reply = run.enhance(opened['imgid'], target_of(xtrans), **kw)
-        check(not reply['ok'] and 'X-Trans' in reply['error'] and not target_of(xtrans).exists(),
-              f'X-Trans refused clearly ({label}, sensor {opened.get("sensor")})', reply)
+        reply = run.enhance(opened['imgid'], target_of(linear), **kw)
+        check(not reply['ok'] and reply['error'].startswith('enhance_unsupported') and 'linear' in reply['error']
+              and not target_of(linear).exists(), f'a linear raw is refused clearly ({label})', reply)
     run.clean('after the refusals')
 
 
-def xtrans_dng(width=384, height=384):
-    """A small uncompressed X-Trans DNG."""
-    pattern = bytes([1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1,
-                     1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 1])
-    pixels = struct.pack(f'<{width}H', *[(x * 97) % 4000 + 100 for x in range(width)]) * height
+def linear_dng(width=384, height=384):
+    """A small uncompressed linear (demosaiced) DNG."""
+    pixels = b''.join(struct.pack('<H', (x * 97) % 4000 + 100) * 3 for x in range(width)) * height
     matrix = [(10000, 10000) if i % 4 == 0 else (0, 10000) for i in range(9)]
     entries = [
-        (254, 4, [0]), (256, 4, [width]), (257, 4, [height]), (258, 3, [16]), (259, 3, [1]),
-        (262, 3, [32803]), (271, 2, b'Fujifilm\0'), (272, 2, b'X-T2\0'), (273, 4, None), (274, 3, [1]),
-        (277, 3, [1]), (278, 4, [height]), (279, 4, [len(pixels)]), (284, 3, [1]),
-        (33421, 3, [6, 6]), (33422, 1, pattern), (50706, 1, bytes([1, 4, 0, 0])),
-        (50708, 2, b'Fujifilm X-T2\0'), (50714, 3, [0]), (50717, 3, [4095]),
-        (50721, 10, matrix), (50778, 3, [21]),
+        (254, 4, [0]), (256, 4, [width]), (257, 4, [height]), (258, 3, [16, 16, 16]), (259, 3, [1]),
+        (262, 3, [34892]), (271, 2, b'Fujifilm\0'), (272, 2, b'X-T2\0'), (273, 4, None), (274, 3, [1]),
+        (277, 3, [3]), (278, 4, [height]), (279, 4, [len(pixels)]), (284, 3, [1]),
+        (50706, 1, bytes([1, 4, 0, 0])), (50708, 2, b'Fujifilm X-T2\0'), (50714, 3, [0, 0, 0]),
+        (50717, 3, [4095, 4095, 4095]), (50721, 10, matrix), (50778, 3, [21]),
     ]
     sizes = {1: 1, 2: 1, 3: 2, 4: 4, 10: 8}
     table = 8 + 2 + 12 * len(entries) + 4
@@ -773,6 +806,12 @@ def group_derived(run):
     old_path = Path(old['path'])
     held = digest(old_path)
     source = old['image']['imgid']
+    if XTRANS:
+        reply = run.enhance(source, target_of(old_path), rects=RECTS[1])
+        check(not reply['ok'] and reply['error'].startswith('enhance_unsupported')
+              and not target_of(old_path).exists() and digest(old_path) == held,
+              'an older linear X-Trans DNG starts no shared DNG', reply)
+        return
     asked = run.tagged({'cmd': 'enhance_check', 'imgid': source})
     check(asked['ok'] and asked['update'] is False, 'a never-opened DNG is not refused as non-raw', asked)
     reply = run.enhance(source, target_of(old_path), rects=RECTS[1])
@@ -977,6 +1016,53 @@ def group_toggle(run):
 
 
 
+def group_order(run):
+    """Denoise then remove, and remove then denoise, give one file's samples.
+
+    to 1 ADC under the mask: a removal added to a DNG is filled with the DNG's
+    own metadata, one inferred again with the raw's, and a few samples round
+    the other way (on Bayer too)."""
+    _, _, first, dng = build(run, 'FIRST.CR2', None, denoise=0.6)
+    reply = run.enhance(dng, first, rects=RECTS[0])
+    check(reply['ok'], 'remove after denoise', reply.get('error'))
+    _, _, second, dng = build(run, 'SECOND.CR2', (RECTS[0],))
+    reply = run.enhance(dng, second, denoise=0.6)
+    check(reply['ok'], 'denoise after remove', reply.get('error'))
+    one, two = run.cfa(first), run.cfa(second)
+    if one[2] != two[2]:
+        outside_identical(one, two, recipe_of(first)['removals'], 'both orders')
+    # 16-bit, big-endian
+    a, b = array.array('H', one[2]), array.array('H', two[2])
+    a.byteswap()
+    b.byteswap()
+    off = [abs(x - y) for x, y in zip(a, b) if x != y]
+    check(len(off) < 64 and max(off, default=0) <= 1, 'both orders give the same samples',
+          f'{len(off)} differ, by up to {max(off, default=0)}')
+    check(recipe_of(first)['denoise'] == recipe_of(second)['denoise'], 'and the same denoise in the recipe')
+
+
+def group_edit(run):
+    """A rebuild does not depend on what the raw's edit says by then."""
+    raw, imgid, target, dng = build(run, 'EDIT.CR2', (RECTS[0], RECTS[1]), denoise=0.8)
+    first, second = ids(target)
+    before = run.cfa(target)
+    removals = recipe_of(target)['removals']
+    run.open(raw)
+    xtrans = bool(XTRANS)
+    # highlights: clip; demosaic: another method of this sensor
+    run.ok({'cmd': 'set', 'op': 'highlights', 'params': {'mode': 0}, 'enabled': True})
+    run.ok({'cmd': 'set', 'op': 'demosaic',
+            'params': {'demosaicing_method': 1024 | 2 if xtrans else 0, 'color_smoothing': 3}, 'enabled': True})
+    run.ok({'cmd': 'set', 'op': 'temperature', 'params': {'red': 1.4, 'blue': 2.8}, 'enabled': True})
+    run.ok({'cmd': 'save'})
+    run.ok({'cmd': 'close'})
+    reply = run.enhance(dng, target, undo=first)
+    if not check(reply['ok'] and ids(target) == [second], "undo after the raw's edit changed", reply):
+        return
+    # everything but the undone mask: the denoised base and the kept fill
+    outside_identical(before, run.cfa(target), removals[:1], "changed raw edit, outside the undone removal's mask")
+
+
 def group_combined(run):
     raw, imgid, target, dng = build(run, 'BOTH.CR2', (RECTS[0], RECTS[1]))
     denoised = build(run, 'BASE.CR2', None, denoise=0.5)[2]
@@ -1026,7 +1112,7 @@ def group_base(run):
     raw.write_bytes(original)
 
     # renamed together, as Immage's Rename does: found by the DNG's own name
-    renamed = run.photos / 'HOLIDAY.CR2'
+    renamed = run.photos / f'HOLIDAY{raw.suffix}'
     raw.rename(renamed)
     Path(f'{raw}.xmp').rename(f'{renamed}.xmp')
     moved = target_of(renamed)
@@ -1111,7 +1197,9 @@ def group_growth(run):
         sizes.append(target.stat().st_size)
     print(f'       sizes over ten updates: {sizes}', flush=True)
     # the same recipe every other step: any pile of old tiles would show
-    check(max(sizes) < sizes[0] * 1.05, 'the file does not grow', sizes)
+    # a tile that no longer fits goes to the end of the file. the X-Trans cut is
+    # 25 tiles, so the two under a removal alone are 8% of it
+    check(max(sizes) < sizes[0] * (1.10 if XTRANS == 'cut' else 1.05), 'the file does not grow', sizes)
     check(abs(sizes[10] - sizes[2]) < 4096, 'nor creep between equal states', sizes)
 
 
@@ -1119,7 +1207,8 @@ GROUPS = {'denoise': group_denoise, 'both': group_both, 'remove': group_remove, 
           'stop': group_stop,
           'safety': group_safety, 'kill': group_kill, 'derived': group_derived,
           'undo': group_undo, 'ends': group_ends, 'overlap': group_overlap, 'pair': group_pair,
-          'amount': group_amount, 'redo': group_redo, 'toggle': group_toggle, 'combined': group_combined,
+          'amount': group_amount, 'redo': group_redo, 'toggle': group_toggle, 'order': group_order, 'edit': group_edit,
+          'combined': group_combined,
           'base': group_base, 'restop': group_restop, 'growth': group_growth}
 
 
@@ -1127,7 +1216,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('groups', nargs='*', help=', '.join(GROUPS))
     parser.add_argument('--keep', action='store_true', help='keep the work folders')
+    sensor = parser.add_mutually_exclusive_group()
+    sensor.add_argument('--xtrans', action='store_true', help='on a cut of an X-Trans raw')
+    sensor.add_argument('--raf', action='store_true', help='on a whole X-Trans raw')
     args = parser.parse_args()
+    global XTRANS
+    XTRANS = 'cut' if args.xtrans else 'raf' if args.raf else None
     unknown = set(args.groups) - set(GROUPS)
     assert not unknown, f'unknown groups {unknown}'
     top = ROOT / 'build/enhance-apply'
@@ -1136,7 +1230,7 @@ def main():
         available = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
                          if line.startswith('MemAvailable:'))
         assert available >= 4 * 1024 * 1024, f'only {available // 1024} MiB available'
-        work = Path(tempfile.mkdtemp(dir=top, prefix=f'{name}-'))
+        work = Path(tempfile.mkdtemp(dir=top, prefix=f'{name}-{XTRANS or "bayer"}-'))
         print(f'== {name} ({work})', flush=True)
         start, before = time.monotonic(), len(failures)
         run = Run(work)

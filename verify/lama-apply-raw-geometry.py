@@ -2,11 +2,19 @@
 """Real-RAW generative Apply geometry and native CFA verification.
 
 Runs no-op and real-inference Apply on disposable ORF copies with EXIF 6/8,
-flip, crop, crop+rotation, and an odd rawprepare crop with edited per-phase
-black levels and white point. Every case checks the complete native CFA grid
+flip, crop, crop+rotation, an odd rawprepare crop with edited per-phase black
+levels and white point, and `lens` (flip, crop and lens correction, for a
+source that carries correction data). Every case checks the complete native CFA grid
 for no-op, or geometry-backtransformed outside-mask equality and unexpanded
 mask-core change for inference, plus hold-time history, EXIF and external darktable
 rendering through verify/lama-apply-engine.py. No GUI is launched.
+
+An X-Trans source is a DNG of a whole RAF, as exiv2 cannot set a RAF's
+orientation:
+
+    build/bin/immage-xtrans-dng-check DIR SOURCE.RAF OUT.dng --crop 7 10
+    python3 -I verify/lama-apply-raw-geometry.py --raw OUT.dng --mask MASK.json \
+        --cases orient6-flip,orient8,orient6-croprot,lens,rawprepare-odd
 """
 import argparse
 import base64
@@ -65,6 +73,19 @@ def edited_rawprepare(e, opened):
     print(f'  rawprepare odd-crop/black/white edit: {edit}, black={changed_black}; '
           f'committed={after}')
     return expected
+
+
+def lens_correction(e, opened):
+    """Flip, crop and lens correction, shown to move the image."""
+    def corner():
+        return e.ok({'cmd': 'points', 'to': 'input', 'points': [0.05, 0.05]}, 60)['points']
+    e.ok({'cmd': 'set', 'op': 'flip', 'enabled': True, 'params': {'orientation': geometry.FLIP_ROT_CW}}, 60)
+    e.ok({'cmd': 'set', 'op': 'crop', 'enabled': True, 'params': geometry.CROP_PARAMS}, 60)
+    e.ok({'cmd': 'set', 'op': 'lens', 'enabled': False}, 60)
+    plain = corner()
+    e.ok({'cmd': 'set', 'op': 'lens', 'enabled': True}, 60)
+    moved = max(abs(a - b) for a, b in zip(plain, corner()))
+    apply_engine.check(moved > 1e-4, 'lens: the correction moves a corner of the photo', str(moved))
 
 
 def run_identity(driver, fixture, mask, setup, prefix, case_dir):
@@ -170,8 +191,8 @@ def main():
         print(f'FAIL fixture missing: raw={raw.exists()} engine={engine_bin.exists()} mask={mask_path.exists()}')
         return 2
     cli = apply_engine.find_darktable_cli()
-    if not cli or not shutil.which('exiv2') or not apply_engine.find_rawtextdump():
-        print(f'FAIL required tools: cli={cli} exiv2={shutil.which("exiv2")} rawtextdump={apply_engine.find_rawtextdump()}')
+    if not cli or not shutil.which('exiv2') or not shutil.which('unprocessed_raw'):
+        print(f'FAIL required tools: cli={cli} exiv2={shutil.which("exiv2")} unprocessed_raw={shutil.which("unprocessed_raw")}')
         return 2
 
     selected = args.cases.split(',')
@@ -179,6 +200,8 @@ def main():
     for name in selected:
         if name == 'rawprepare-odd':
             cases.append((name, 1, edited_rawprepare))
+        elif name == 'lens':
+            cases.append((name, 6, lens_correction))
         elif name in geometry.CASES:
             orientation, edits = geometry.CASES[name]
             def setup(e, opened, edits=edits):

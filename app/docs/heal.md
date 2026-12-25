@@ -111,7 +111,7 @@ the filled area. This color clamp is confined to the masked fill.
 
 ### Find the saved removal
 
-For a Bayer RAW, Immage creates or updates
+For a Bayer or Fujifilm X-Trans RAW, Immage creates or updates
 `<name>-enhanced.dng` beside the original. It is the same file that
 [AI Denoise](adjustments.md#ai-denoise) uses. The first enhancement copies
 the RAW’s edits, masks and metadata. Later enhancements keep the DNG’s
@@ -122,7 +122,8 @@ For a JPEG, **Save enhanced copy** saves a new `<name>-removed.jpg`.
 Multiple selected objects are saved as one removal. If an unrelated file
 already has the output name, Immage adds a number to the name. Older
 `_raw-denoise.dng` and `-removed.dng` files stay as they are. Enhancing
-one starts a shared DNG based on that file.
+one starts a shared DNG based on that file. For an X-Trans photo, an older
+`_raw-denoise.dng` cannot be used this way. Open the original RAW instead.
 
 With stacking on, the enhanced DNG appears on top of the original’s
 [stack](library.md#rawjpeg-pairs). Expand the stack to reach the original.
@@ -138,7 +139,7 @@ With stacking on, the enhanced DNG appears on top of the original’s
 4. If this is the last enhancement, Immage offers to move the DNG and its
    edits to the Trash. Cancel to keep the DNG as it is.
 
-RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
+RAW output supports 16-bit files from Bayer and X-Trans sensors. Linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
 are not supported. Immage also refuses RAW photos using **Flat field
 correction**, rather than risking an incorrect fill. Immage reports the

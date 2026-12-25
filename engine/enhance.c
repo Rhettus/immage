@@ -18,7 +18,7 @@
 */
 
 // the shared DNG of AI denoise and generative removal (recipe.h): one DNG a
-// Bayer raw, made or added to on the export thread. pixels go in a fixed
+// Bayer or X-Trans raw, made or added to on the export thread. pixels go in a fixed
 // order, base CFA, then denoise, then removals. adding a removal patches the
 // DNG's own CFA, so it needs no base and leaves every sample outside the
 // mask as it was. undoing a removal or changing the denoise rebuilds from the
@@ -311,9 +311,9 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err)
   gboolean ok = FALSE, denoises = FALSE;
   int undone = -1;
   // a DNG gets its raw flag only when it is first decoded, so one passes here:
-  // the job decodes it and refuses what is not Bayer
+  // the job decodes it and refuses what has no Bayer or X-Trans mosaic
   if(!raw && !_is_dng(source))
-    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer and X-Trans raw photos have an enhanced DNG");
   else if(_resolve(source, json_object_get_int_member_with_default(req, "job", 0), &target, &recipe, err)
           && _check_change(recipe, &change, &undone, &denoises, err))
   {
@@ -797,7 +797,7 @@ static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, c
   lama_baseline_t *dng = NULL;
   if(lama_baseline_open(snap, &dng, err) == LAMA_BASELINE_OK)
   {
-    if(lama_baseline_kind(dng) == LAMA_BASELINE_KIND_RAW_BAYER_U16 && lama_baseline_width(dng) == w
+    if(lama_baseline_kind(dng) == LAMA_BASELINE_KIND_RAW_CFA_U16 && lama_baseline_width(dng) == w
        && lama_baseline_height(dng) == h)
     {
       pixels = g_try_malloc((size_t)w * h * sizeof(uint16_t));
@@ -1093,7 +1093,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     }
     pixels_of = base_snap;
   }
-  // also the check of the sensor: X-Trans, linear and monochrome stop here
+  // also the check of the sensor: linear, 4-color and monochrome stop here
   const lama_baseline_result_t opened = lama_baseline_open(pixels_of, &baseline, err);
   if(opened != LAMA_BASELINE_OK)
   {
@@ -1121,9 +1121,9 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
       goto done;
     }
   }
-  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
-    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer and X-Trans raw photos have an enhanced DNG");
     goto done;
   }
   const int w = lama_baseline_width(baseline), h = lama_baseline_height(baseline);
