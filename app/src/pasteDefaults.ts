@@ -7,25 +7,26 @@ import { agxRuns, controlById, isColorBalanceProfile, profileSelection, TM_AGX, 
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
 import { presetValues, type Preset } from "./Presets";
-import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile } from "./profileDefault";
+import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile, loadUndoCameraBias } from "./profileDefault";
 
 export type PasteDefaults = {
-  profile: number; compensation: number; auto: boolean; lensMethod?: number;
+  profile: number; compensation: number; undoBias?: boolean; auto: boolean; lensMethod?: number;
   preset: { values: Values; customHsl?: CustomHslColor[]; rawOnly?: boolean; nonRaw?: boolean } | null;
 };
 // what Preferences gives a new photo, with `preset` its new-photos preset;
 // the app's paste and the command line both start a photo from it
 export function newPhotoDefaults(preset: Preset | undefined): PasteDefaults {
-  return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
+  return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), undoBias: loadUndoCameraBias(), auto: loadAutoToneNew(),
     preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
 }
 
 // Controls that only apply to a scene-referred tone mapper (AgX/Sigmoid)
-const TM_ONLY_IDS = new Set(["tm_mode", "agx_black", "agx_white", "whites_brilliance"]);
+const TM_ONLY_IDS = new Set(["tm_mode", "agx_black", "agx_white", "whites_brilliance", "exp_bias"]);
 
 // Strip tone-mapper-only controls and AgX profiles when targeting a display-referred
 // (already tone-mapped) photo so presets and paste never enable a tone mapper on LDR files,
 // and fall back from Embedded metadata to Lensfun when the photo has no embedded data.
+// The camera's exposure bias is left as such a photo has it: its file has the bias in it.
 export function filterValuesForPhoto(values: Values, toneMappable: boolean, lensEmbedded = true): Values {
   if (toneMappable && (lensEmbedded || values.lens_method !== 0)) return values;
   const out: Values = {};
@@ -73,6 +74,8 @@ export function newPhotoLensMethod(s: Session, method: number | undefined): numb
 export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
   if (s.wasEdited) return;
   const values: Values = s.toneMappable ? { tm_mode: TM_AGX } : {};
+  // darktable undoes the camera's exposure bias on a new raw; Immage keeps it
+  if (!defaults.undoBias && s.values.exp_bias) values.exp_bias = 0;
   if (s.raw) {
     if (defaults.compensation) values.exp_comp = defaults.compensation;
     values.capture = 1;

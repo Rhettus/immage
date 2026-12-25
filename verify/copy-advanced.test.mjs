@@ -18,7 +18,7 @@ const ALL = new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !['crop', 'masks
 const OPS = [...new Set(modules.map((m) => m.op))].filter((op) => !op.includes('#') && !ELSEWHERE.has(op));
 const near = (a, b) => Math.abs(a - b) <= 1e-6 + 5e-3 * Math.max(Math.abs(a), Math.abs(b));
 const clipOf = async (s, groups = ALL) =>
-  makeClip(groups, s.values, { name: null, path: null, amount: 100 }, [], await s.copyAdvanced(), s.customHsl, await s.copyAgx());
+  makeClip(groups, s.copyValues(), { name: null, path: null, amount: 100 }, [], await s.copyAdvanced(), s.customHsl, await s.copyAgx());
 
 // settings a paste changes on purpose
 const CHANGED = new Set([

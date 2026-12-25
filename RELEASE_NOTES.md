@@ -7,6 +7,13 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **New RAW photos keep the exposure you set on the camera:** A photo shot at
+  -1 EV now opens darker, and one shot at +1 EV opens brighter, closer to the
+  camera's own JPEG. Before, Immage reversed exposure compensation set on the
+  camera. Photos you have already edited do not change. RAW photos without an
+  edit can look different the next time you open them. To go back to the old
+  behavior, turn on **Undo camera exposure bias** in **Preferences › New
+  Photos**.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

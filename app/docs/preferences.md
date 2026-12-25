@@ -186,6 +186,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Profile** | Starting RAW color look (**AgX Default**). |
 | **Lens correction method** | **Lensfun database** (default) or **Embedded metadata**. |
 | **Crop like the camera JPEG** | Crops new RAW to camera JPEG aspect ratio (default on). |
+| **Undo camera exposure bias** | Reverses exposure compensation set on the camera (off by default). See [Camera exposure compensation](#camera-exposure-compensation). |
 | **Exposure compensation** | Starting RAW exposure. |
 | **Apply Auto** | Run Basic **Auto** on new RAW (off by default). |
 | **Apply preset** | Starting edits (default adds lens corrections). |
@@ -193,6 +194,26 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Save current settings…** | Save open photo settings as preset. |
 | **Keywords for edited photos** | Add keywords on edit. |
 | **Copyright** and **Creator** | Fill empty metadata fields on edit (`{year}` for capture year). |
+
+### Camera exposure compensation
+
+A new RAW photo keeps the exposure compensation you set on the camera. A photo
+shot at -1 EV opens darker. A photo shot at +1 EV opens brighter.
+
+Turn on **Undo camera exposure bias** to reverse that amount when a photo opens
+for the first time. This can help in these cases:
+
+- You overexpose on purpose to record more shadow detail, and want a normal
+  brightness to start from.
+- You underexpose only to protect the highlights.
+- You want bracketed photos to open at a similar brightness.
+
+The setting applies to RAW photos without an edit. Edited photos keep their
+look. To change one photo, open **Exposure** in Advanced mode and use
+**Compensate camera exposure**.
+
+Before version 0.54.0, Immage always reversed the camera's exposure
+compensation.
 
 ## Modules
 

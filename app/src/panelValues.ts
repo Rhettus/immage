@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isModuleSetting, MODULE_CHOICES, NEG_ROUTED, panels, type Panel, type Values } from "./manifest";
+import { isExposureStart, isModuleSetting, MODULE_CHOICES, NEG_ROUTED, panels, type Panel, type Values } from "./manifest";
 
 const modes = new Set(["neg_on", "sf_on", "bw_mode", "tc_mode", "tm_mode", ...MODULE_CHOICES.map(c => c.control)]);
 const controls = new WeakMap<Panel, Set<string>>();
@@ -16,7 +16,7 @@ export function peekIds(panel: Panel): string[] {
   let ids = peeks.get(panel);
   if (!ids) {
     ids = [...new Set([...own(panel.id), ...(PARTS[panel.id] ? own(PARTS[panel.id]) : [])])]
-      .filter((id) => !isModuleSetting(id) && !id.startsWith("crop_") && id !== "orient" && id !== "exp_comp");
+      .filter((id) => !isModuleSetting(id) && !id.startsWith("crop_") && id !== "orient" && !isExposureStart(id));
     peeks.set(panel, ids);
   }
   return ids;

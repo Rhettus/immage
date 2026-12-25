@@ -14,7 +14,7 @@
 #   python3 -I verify/run.py --skip-engine-scripts   leave out the headless engine scripts
 # between the harness and the timing: the headless engine scripts (export-output,
 # paths, hostile-inputs --count 5, memory, export-metadata, sidecar-safety,
-# reject-stars, new-photo-reopen.test.mjs)
+# reject-stars, new-photo-reopen.test.mjs, camera-bias.test.mjs)
 # exits 1 when anything failed; the report is in verify/results/<run>/
 import argparse
 import datetime
@@ -54,6 +54,7 @@ ENGINE_SCRIPTS = [
     ("sidecar-safety", []),
     ("reject-stars", []),
     ("new-photo-reopen.test.mjs", []),
+    ("camera-bias.test.mjs", []),
 ]
 EXTENDED_SCRIPTS = [("stress", [])]
 

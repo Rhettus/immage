@@ -293,6 +293,8 @@ PREF_COPY = {
     'prefs.row.profile.hint': "the color look a raw starts with: one of AgX's own, or darktable's color balance rgb's; JPEGs keep the camera's",
     'prefs.row.lensMethod.summary': 'Where new RAW photos take their lens data from.',
     'prefs.row.lensMethod.hint': 'Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file. Photos already edited keep their method',
+    'prefs.row.undoBias.summary': 'Even out exposure compensation set on the camera.',
+    'prefs.row.undoBias.hint': "Off: a RAW photo shot at -1 EV opens darker and one shot at +1 EV opens brighter, as on the camera. On: Immage reverses that amount. Applies to photos without an edit; photos already edited keep their look",
     'prefs.row.expcomp.summary': 'Base exposure for new RAW photos.',
     'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
     'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
@@ -791,7 +793,9 @@ def new_photos_prefs():
                   + pref_row('Lens correction method', photo_select('Lens correction method',
                              options(('Lensfun database', 'Embedded metadata'))),
                              copy_text('prefs.row.lensMethod.summary'), copy_text('prefs.row.lensMethod.hint')))
-        + pref_card('Exposure', pref_row('Exposure compensation', exposure,
+        + pref_card('Exposure', pref_row('Undo camera exposure bias', switch('Undo camera exposure bias'),
+                                         copy_text('prefs.row.undoBias.summary'), copy_text('prefs.row.undoBias.hint'))
+                    + pref_row('Exposure compensation', exposure,
                                          copy_text('prefs.row.expcomp.summary'), copy_text('prefs.row.expcomp.hint'))
                     + pref_row('Amount', amount, 'in EV, from -3 to +3'))
         + pref_card('Auto Tone', pref_row('Apply Auto', switch('Apply Auto'),

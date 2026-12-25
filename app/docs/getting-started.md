@@ -90,6 +90,8 @@ If the computer runs low on memory, try **Small** under [Preferences
 
 A photo with no prior edits starts with the **AgX** tone mapper, the
 **AgX Default** profile, and the **Default** preset for lens corrections.
+A RAW photo also keeps the [exposure compensation set on the
+camera](preferences.md#camera-exposure-compensation).
 Change the starting settings in [Preferences › New Photos](preferences.md#new-photos).
 Photos with an existing edit keep their settings.
 

@@ -44,8 +44,8 @@ export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
-export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw } from "./profileDefault";
-import { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompEv, loadExposureCompOn, loadNewPhotosNonRaw, storeAutoToneNew, storeExposureComp,
+export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias } from "./profileDefault";
+import { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompEv, loadExposureCompOn, loadNewPhotosNonRaw, loadUndoCameraBias, storeAutoToneNew, storeUndoCameraBias, storeExposureComp,
          storeNewPhotosNonRaw } from "./profileDefault";
 
 // the warning on opening the Negative panel, which says what converting
@@ -544,6 +544,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   const [presetNonRaw, setPresetNonRaw] = useState(loadNewPhotosNonRaw);
   const [negWarn, setNegWarn] = useState(loadNegWarn);
   const [negativeExportFormat, setNegativeExportFormat] = useState(loadNegativeExportFormat);
+  const [undoBias, setUndoBias] = useState(loadUndoCameraBias);
   const [expCompOn, setExpCompOn] = useState(loadExposureCompOn);
   const [expCompEv, setExpCompEv] = useState(loadExposureCompEv);
   // as typed, so "-" or "1." can be on the way to a number
@@ -750,6 +751,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   </PrefRow>
                 </PrefCard>
                 <PrefCard title={t("prefs.card.exposure")}>
+                  <PrefRow id="Undo camera exposure bias" label={t("prefs.row.undoBias")} summary={t("prefs.row.undoBias.summary")}
+                           hint={t("prefs.row.undoBias.hint")}>
+                    <PrefSwitch checked={undoBias} onChange={(on) => { setUndoBias(on); storeUndoCameraBias(on); }} />
+                  </PrefRow>
                   <PrefRow id="Exposure compensation" label={t("prefs.row.expcomp")} summary={t("prefs.row.expcomp.summary")}
                            hint={t("prefs.row.expcomp.hint")}>
                     <PrefSwitch checked={expCompOn}

@@ -119,7 +119,7 @@ has its own place in the Library, and can be exported.
 
 Choose **Reset all** at the top of Adjustments and confirm. This resets the
 sliders, crop, look, masks and spots, removes the New Photos preset, and turns
-Capture Sharpening off. It keeps the tone mapper, exposure compensation,
+Capture Sharpening off. It keeps the tone mapper, starting exposure,
 orientation and modules added in darktable. Undo restores the edit. To remove
 those too, use [Start over](#start-over).
 
@@ -140,6 +140,9 @@ remembered. Only checked groups change; other edits stay as they are.
 
 - **Profile** copies the Basic profile and tone mapper where supported. If you
   changed AgX in Advanced mode, all of its settings are copied.
+- **Tone** also copies whether the camera's exposure compensation is
+  [kept or reversed](preferences.md#camera-exposure-compensation), between RAW
+  photos.
 - **White Balance › Auto on Paste** calculates temperature and tint for each
   target. It skips black-and-white photos and photos without usable colors.
 - **Negative** copies the conversion. If combined with Auto on Paste, each
