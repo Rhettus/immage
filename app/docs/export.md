@@ -33,8 +33,8 @@ For a folder, choose from **Folder**:
 
 - **Same folder as original** saves each export beside its source.
 - **Subfolder beside original** creates a subfolder beside each source.
-- **Chosen folder** saves all exports to the path selected.
-- **Subfolder in a chosen folder** creates subfolders under the selected path.
+- **Another folder** saves all exports to the folder you choose under **Path**.
+- **Subfolder in another folder** creates subfolders under that folder.
 
 For subfolders, the default name is **Export**. Use file tokens (see
 [File Name](#file-name)) and `/` for nested folders (`{year}/{month}/{day}`).
@@ -43,8 +43,15 @@ Empty tokens are omitted.
 - **If a file exists**: **Ask me**, **Add a number**, **Replace it**, or **Skip it**.
   An existing file is replaced only once complete; locked or unresponsive shares
   stop exports beforehand. Conflicts within a batch get a number.
-- **Show in Finder when done**: opens the export location (says **Explorer** on
-  Windows, **File Manager** on Linux).
+- **Show in Finder when done**: opens the export location each time (says
+  **Explorer** on Windows, **File Manager** on Linux).
+
+**Export** is available once the destination is set. Until then, a note beside
+the button says what is missing, such as a folder.
+
+When the export is done, a message under the photo names the folder. Select
+**Show in Finder** in the message to see the files. The button is left out when
+**Show in Finder when done** is on, because the folder opens by itself.
 
 For Immich, choose an album or **New album…**. Existing photos join without duplicates.
 See [Immich](immich.md).

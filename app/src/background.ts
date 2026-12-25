@@ -21,7 +21,7 @@ export type Action = { label: string; run: () => void };
 
 export type Job = {
   id: number;
-  what: string;            // "Exporting", "Uploading"...
+  what: string;            // "Exporting", "Uploading"..., translated
   done: number;
   total: number;           // 0 for work with no count, as a denoise
   stage: string | null;    // past the count, as a panorama's "blending"
@@ -97,7 +97,7 @@ export async function runExport(what: string, total: number, run: (job: number) 
                                 summarize: (r: ExportReply) => Outcome): Promise<ExportReply | null> {
   await listenForExports();
   const id = start(what, total, "export");
-  return track(id, () => run(id), summarize, "Export failed");
+  return track(id, () => run(id), summarize, t("dialogs.export.job.failed"));
 }
 
 export async function runRenderedEditIn<R>(what: string, total: number, finishing: string,

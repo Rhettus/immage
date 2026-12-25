@@ -11,6 +11,10 @@ Improvements
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by
   @cjoliprsf (#168).
+- **Export:** The message after an export now has a button that shows the files
+  in Finder, Explorer or your file manager. When **Export** is not available
+  yet, a note beside it says what is missing, such as a folder. **Chosen
+  folder** is now called **Another folder**.
 
 Bug fixes
 
@@ -20,6 +24,10 @@ Bug fixes
 - **Auto Cull:** After you choose a filter such as **Reject**, Ctrl+A (⌘A on a
   Mac) selects the photos of the set you have open. It could open another set
   and select a photo there.
+- **Export:** The message after an export names the folder the files are in. It
+  could say "the original folders" when they were in a subfolder. Export
+  messages now also follow your language, and long choices such as **Immich
+  album** no longer spill out of their selector.
 
 ## 0.53.0
 

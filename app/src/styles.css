@@ -3140,6 +3140,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
                                      text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .export-section-body { padding: 0 2px 12px; }
 .export-section-body .folder { flex: 1; min-width: 0; }
+/* no folder chosen yet: the one thing Export waits for */
+.export-section-body .folder.needed { box-shadow: 0 0 0 1px var(--accent); }
 .modal-body .export-pattern-row { align-items: baseline; }
 .export-filename-pattern { flex: 1; min-width: 0; }
 .export-filename-pattern .field { width: 100%; box-sizing: border-box; }
@@ -3169,6 +3171,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .export-preview .warn { color: var(--error); }
 .modal.export .modal-foot { align-items: center; border-top: 1px solid var(--inset, #262626); }
 .modal.export .modal-foot .scope { margin-right: auto; }
+.export-missing { color: var(--text-2); font-size: var(--fs-small); text-align: end; }
 .frame-editor { display: flex; flex-direction: column; gap: 14px; }
 .frame-part { display: flex; flex-direction: column; gap: 6px; }
 .frame-part-head { display: flex; align-items: center; justify-content: space-between; }
