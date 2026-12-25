@@ -122,6 +122,14 @@ set_target_properties(immage-lama-baseline-check PROPERTIES
   LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 
+# writes a raw mosaic as a DNG and reopens it, for verify/xtrans-dng.py
+add_executable(immage-xtrans-dng-check EXCLUDE_FROM_ALL
+  "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-dng.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/strip.cc")
+target_include_directories(immage-xtrans-dng-check PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(immage-xtrans-dng-check lib_darktable ${Exiv2_LIBRARIES})
+set_target_properties(immage-xtrans-dng-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+
 # reads and writes a DNG's recipe for verify/enhance-recipe.py
 add_executable(immage-recipe-check EXCLUDE_FROM_ALL
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify/enhance-recipe.cc"

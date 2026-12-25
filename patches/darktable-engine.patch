@@ -1259,7 +1259,7 @@ index 55f7df6f6c..75bda2b8fa 100644
  gboolean dt_imageio_lookup_makermodel(const char *maker,
                                        const char *model,
 diff --git a/src/imageio/imageio_dng.c b/src/imageio/imageio_dng.c
-index ae52e12a36..ded8241e43 100644
+index ae52e12a36..81974819be 100644
 --- a/src/imageio/imageio_dng.c
 +++ b/src/imageio/imageio_dng.c
 @@ -31,6 +31,8 @@
@@ -1271,7 +1271,27 @@ index ae52e12a36..ded8241e43 100644
  #include <tiffio.h>
  
  #ifdef _WIN32
-@@ -327,6 +329,165 @@ static int _write_full_preview_subifd(TIFF *tif,
+@@ -105,6 +107,19 @@ static void _cfa_bytes_from_filters(uint32_t filters, uint8_t out[4])
+   out[3] = FC(1, 1, filters);
+ }
+ 
++// X-Trans CFAPattern. buf_dsc.xtrans starts at the sensor's top left, but the
++// tag counts from ActiveArea, and rawspeed (DngDecoder::parseCFA) shifts it
++// back by the ActiveArea origin on load
++static void _cfa_bytes_from_xtrans(const uint8_t xtrans[6][6],
++                                   const int crop_x,
++                                   const int crop_y,
++                                   uint8_t out[36])
++{
++  for(int y = 0; y < 6; y++)
++    for(int x = 0; x < 6; x++)
++      out[y * 6 + x] = xtrans[(y + crop_y) % 6][(x + crop_x) % 6];
++}
++
+ // shared DNG metadata block: written on whichever IFD readers consult
+ // first for camera/colour information. for single-IFD layouts that's
+ // the raw IFD; for the canonical preview-leading layout (IFD0 = JPEG
+@@ -327,6 +342,165 @@ static int _write_full_preview_subifd(TIFF *tif,
    return 0;
  }
  
@@ -1437,7 +1457,7 @@ index ae52e12a36..ded8241e43 100644
  int dt_imageio_dng_write_cfa_bayer(const char *filename,
                                     const uint16_t *cfa,
                                     int width,
-@@ -396,9 +557,24 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+@@ -396,9 +570,24 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_CFA);
    TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
@@ -1464,7 +1484,39 @@ index ae52e12a36..ded8241e43 100644
    // shared metadata only on single-IFD layout — canonical has it on IFD0
    if(!canonical)
      _set_dng_shared_metadata(tif, img);
-@@ -474,9 +650,13 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+@@ -415,18 +604,26 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+   const int dy = crop_y & 1;
+   const int dx = crop_x & 1;
+ 
+-  const uint16_t cfa_repeat_dim[2] = { 2, 2 };
+-  TIFFSetField(tif, TIFFTAG_CFAREPEATPATTERNDIM, cfa_repeat_dim);
+-
+-  uint8_t cfa_pattern[4];
++  if(img->buf_dsc.filters == 9u) // X-Trans
+   {
++    const uint16_t cfa_repeat_dim[2] = { 6, 6 };
++    TIFFSetField(tif, TIFFTAG_CFAREPEATPATTERNDIM, cfa_repeat_dim);
++    uint8_t cfa_pattern[36];
++    _cfa_bytes_from_xtrans(img->buf_dsc.xtrans, crop_x, crop_y, cfa_pattern);
++    TIFFSetField(tif, TIFFTAG_CFAPATTERN, 36, cfa_pattern);
++  }
++  else
++  {
++    const uint16_t cfa_repeat_dim[2] = { 2, 2 };
++    TIFFSetField(tif, TIFFTAG_CFAREPEATPATTERNDIM, cfa_repeat_dim);
++    uint8_t cfa_pattern[4];
+     uint8_t native[4];
+     _cfa_bytes_from_filters(img->buf_dsc.filters, native);
+     for(int yy = 0; yy < 2; yy++)
+       for(int xx = 0; xx < 2; xx++)
+         cfa_pattern[yy * 2 + xx] = native[((yy + dy) & 1) * 2 + ((xx + dx) & 1)];
++    TIFFSetField(tif, TIFFTAG_CFAPATTERN, 4, cfa_pattern);
+   }
+-  TIFFSetField(tif, TIFFTAG_CFAPATTERN, 4, cfa_pattern);
+ 
+   const uint8_t cfa_plane_color[3] = { 0, 1, 2 };   // R, G, B
+   TIFFSetField(tif, TIFFTAG_CFAPLANECOLOR, 3, cfa_plane_color);
+@@ -474,9 +671,13 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
    TIFFSetField(tif, TIFFTAG_DEFAULTCROPORIGIN, default_crop_origin);
    TIFFSetField(tif, TIFFTAG_DEFAULTCROPSIZE, default_crop_size);
  
@@ -1480,7 +1532,7 @@ index ae52e12a36..ded8241e43 100644
    {
      const uint16_t *row = cfa + (size_t)y * width;
      if(TIFFWriteScanline(tif, (void *)row, y, 0) < 0)
-@@ -582,9 +762,24 @@ int dt_imageio_dng_write_linear(const char *filename,
+@@ -582,9 +783,24 @@ int dt_imageio_dng_write_linear(const char *filename,
    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, 34892);  // LinearRaw
    TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
@@ -1507,7 +1559,7 @@ index ae52e12a36..ded8241e43 100644
    if(!canonical)
      _set_dng_shared_metadata(tif, img);
  
-@@ -613,32 +808,18 @@ int dt_imageio_dng_write_linear(const char *filename,
+@@ -613,32 +829,18 @@ int dt_imageio_dng_write_linear(const char *filename,
    TIFFSetField(tif, TIFFTAG_DEFAULTCROPORIGIN, default_crop_origin);
    TIFFSetField(tif, TIFFTAG_DEFAULTCROPSIZE, default_crop_size);
  
@@ -1549,6 +1601,34 @@ index ae52e12a36..ded8241e43 100644
      if(TIFFWriteScanline(tif, scan, y, 0) < 0) res = 1;
    }
    g_free(scan);
+diff --git a/src/imageio/imageio_dng.h b/src/imageio/imageio_dng.h
+index 1ea2ef3e97..e5c83ea83a 100644
+--- a/src/imageio/imageio_dng.h
++++ b/src/imageio/imageio_dng.h
+@@ -79,19 +79,20 @@ void dt_imageio_dng_write_float(const char *filename,
+                                 const dt_aligned_pixel_t wb_coeffs,
+                                 const float adobe_XYZ_to_CAM[4][3]);
+ 
+-// @brief Write a Bayer CFA mosaic as a DNG file.
++// @brief Write a Bayer or X-Trans CFA mosaic as a DNG file.
+ //
+ // The output file contains a single IFD with PhotometricInterpretation=CFA.
+ // All DNG metadata required for darktable re-import is sourced from @p img:
+ //   - BlackLevel[4]                from img->raw_black_level_separate
+ //   - WhiteLevel                   from img->raw_white_point
+-//   - CFAPattern / CFARepeatDim    from img->buf_dsc.filters (dcraw format)
++//   - CFAPattern / CFARepeatDim    from img->buf_dsc.filters (dcraw format),
++//                                  or buf_dsc.xtrans (6x6) when filters == 9
+ //   - AsShotNeutral                from img->wb_coeffs (inverted)
+ //   - ColorMatrix1                 from img->adobe_XYZ_to_CAM
+ //   - Make / Model / UniqueModel   from img->camera_maker / camera_model
+ //
+ // @param filename output path (UTF-8)
+-// @param cfa      Bayer mosaic (uint16, width * height samples, row-major)
++// @param cfa      CFA mosaic (uint16, width * height samples, row-major)
+ // @param width    image width in pixels (CFA samples per row)
+ // @param height   image height in rows
+ // @param img      source image, for DNG metadata
 diff --git a/src/imageio/imageio_jpeg.c b/src/imageio/imageio_jpeg.c
 index 01120a4b89..6912622ba5 100644
 --- a/src/imageio/imageio_jpeg.c
