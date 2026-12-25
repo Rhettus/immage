@@ -299,6 +299,18 @@ pub struct ScanOptions {
     pub light: bool,
     /// Ignore an interrupted run and start a new one.
     pub fresh: bool,
+    /// Relative paths under `root` (`'/'`-separated) to skip completely.
+    /// An empty string `""` excludes the entire root.
+    pub excluded: Vec<String>,
+}
+
+/// True if `rel` matches or lies under any relative path in `excluded`.
+pub(crate) fn is_rel_excluded(rel: &str, excluded: &[String]) -> bool {
+    excluded.iter().any(|ex| {
+        ex.is_empty()
+            || rel == ex
+            || (rel.len() > ex.len() && rel.starts_with(ex.as_str()) && rel.as_bytes()[ex.len()] == b'/')
+    })
 }
 
 pub(crate) const RUN: u8 = 0;
@@ -552,6 +564,10 @@ impl Walk<'_> {
     }
 
     fn process(&self, item: &Item) -> Vec<Item> {
+        if is_rel_excluded(&item.rel, &self.opts.excluded) {
+            self.dirs_done.fetch_add(1, Ordering::Relaxed);
+            return Vec::new();
+        }
         let abs = self.abs(&item.rel);
         let mut mtime = item.mtime_ns;
         // fingerprint skipping: a directory whose mtime is as stored is not listed
@@ -568,6 +584,7 @@ impl Walk<'_> {
                     return k
                         .children
                         .iter()
+                        .filter(|rel| !is_rel_excluded(rel, &self.opts.excluded))
                         .map(|rel| Item { rel: rel.clone(), depth: item.depth + 1, mtime_ns: None, dev: item.dev })
                         .collect();
                 }
@@ -644,6 +661,9 @@ impl Walk<'_> {
                 }),
                 EntryKind::Dir if self.opts.include_subfolders => {
                     let rel = join(&item.rel, name);
+                    if is_rel_excluded(&rel, &self.opts.excluded) {
+                        continue;
+                    }
                     if item.depth + 1 > MAX_DEPTH {
                         notes.push(Note { dir_rel: item.rel.clone(), name: name.into(), kind: "too_deep", detail: None });
                     } else if !self.cfg.cross_mounts && e.dev != 0 && root_dev != 0 && e.dev != root_dev {

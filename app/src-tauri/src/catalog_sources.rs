@@ -487,6 +487,15 @@ fn source_row(r: &rusqlite::Row) -> rusqlite::Result<Source> {
 
 pub fn list_sources(c: &Connection) -> Result<Vec<Source>, String> {
     let mut st = c
+        .prepare(&format!("SELECT {SOURCE_COLS} FROM sources s WHERE s.role != 'browsed' ORDER BY s.id"))
+        .map_err(|e| e.to_string())?;
+    let rows = st.query_map([], source_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Lists all sources including internal `role = 'browsed'` cache containers.
+pub fn list_all_sources(c: &Connection) -> Result<Vec<Source>, String> {
+    let mut st = c
         .prepare(&format!("SELECT {SOURCE_COLS} FROM sources s ORDER BY s.id"))
         .map_err(|e| e.to_string())?;
     let rows = st.query_map([], source_row).map_err(|e| e.to_string())?;
@@ -773,10 +782,12 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
     }
     let (opts, p) = (opts.clone(), planned);
     let replaced = p.replaces.clone();
+    let new_root = crate::catalog_settings::normalize_path(&norm);
     let id = db
         .exec(move |c| {
             // one transaction: re-verify no concurrent add created an overlap, then
-            // replace subsumed sources and insert the new one atomically
+            // replace subsumed sources (and any covered internal `browsed` rows)
+            // and insert the new one atomically
             let tx = c.transaction().map_err(|e| e.to_string())?;
             let current = list_sources(&tx)?;
             for s in &current {
@@ -789,6 +800,28 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
             }
             for old in &p.replaces {
                 delete_source(&tx, *old)?;
+            }
+            let browsed_ids: Vec<i64> = {
+                let mut st = tx
+                    .prepare("SELECT id, mount_path FROM sources WHERE role='browsed' AND mount_path IS NOT NULL")
+                    .map_err(|e| e.to_string())?;
+                let rows = st
+                    .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                    .map_err(|e| e.to_string())?;
+                rows.filter_map(Result::ok)
+                    .filter(|(_, mp)| {
+                        let bp = crate::catalog_settings::normalize_path(Path::new(mp));
+                        if opts.include_subfolders {
+                            crate::clip_providers::path_within(&bp, &new_root)
+                        } else {
+                            bp == new_root
+                        }
+                    })
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            for bid in browsed_ids {
+                delete_source(&tx, bid)?;
             }
             tx.execute(
                 "INSERT INTO sources(name,kind,volume_key,fs_type,host,host_hash,share,mount_path,rel_root,scan_policy,

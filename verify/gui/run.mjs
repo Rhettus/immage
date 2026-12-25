@@ -869,6 +869,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.catalog': JSON.stringify({ autoIndex: false }),
       'immage.library': JSON.stringify({ folders: [fixtures, paths.second, paths.gamma], expanded: [] }) }, null, 2));
     report.libraryIndexFixtures = { root: paths.root, second: paths.second, gamma: paths.gamma,
       first: paths.first, small: paths.small, bulk: paths.bulk, bulkCount: paths.bulkCount };
@@ -902,6 +903,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   if (selectedCases.includes('local-search-index') || selectedCases.includes('find-missing')) {
     const { libraryIndexSearchFixtures } = await import('./specs/local-search.mjs');
     report.libraryIndexSearchFixtures = await libraryIndexSearchFixtures(fixtures, copiedFixture);
+    if (selectedCases.includes('local-search-index')) {
+      const runtime = join(profile, 'data', 'app.immage');
+      await mkdir(runtime, { recursive: true });
+      await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+        'immage.tour.done': '1',
+        'immage.catalog': JSON.stringify({ autoIndex: false }),
+      }, null, 2));
+    }
   }
   // find-ranges: three copies of a sample that differ in exposure settings and focal length
   if (selectedCases.includes('find-ranges')) {

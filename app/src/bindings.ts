@@ -74,6 +74,10 @@ export const commands = {
 	/**  The last progress of every running scan. */
 	jobsActive: () => __TAURI_INVOKE<Progress[]>("jobs_active"),
 	catalogStatus: () => __TAURI_INVOKE<CatalogStatus>("catalog_status"),
+	catalogSettingsGet: () => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_settings_get"),
+	catalogSetAutoIndex: (enabled: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_auto_index", { enabled }),
+	catalogSetExcluded: (path: string, excluded: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_excluded", { path, excluded }),
+	catalogClearEmbeddings: () => __TAURI_INVOKE<null>("catalog_clear_embeddings"),
 	/**
 	 *  The folders under each of `parents` ("" is the source's root) with their photo counts, from the
 	 *  catalog alone: it never touches the source's path. `generation` is the one the last reply gave;
@@ -846,6 +850,13 @@ export type CaptureTimesReply = {
 export type CarryReport = {
 	carried: number,
 	dropped: number,
+};
+
+/**  User-configured Library Index settings and effective exclusions. */
+export type CatalogSettingsStatus = {
+	auto_index: boolean,
+	excluded: string[],
+	effective_excluded: string[],
 };
 
 /**

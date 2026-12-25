@@ -105,6 +105,171 @@ fn catalog_if_open() -> Option<Arc<Catalog>> {
     CATALOG.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+pub(crate) fn db_if_open() -> Option<Arc<CatalogDb>> {
+    catalog_if_open().map(|c| c.db.clone())
+}
+
+/// Registers the startup-opened `CatalogDb` so `catalog(app)` reuses the same
+/// handle instead of trying to acquire a second exclusive lock on `catalog.sqlite`.
+pub(crate) fn share_db(db: Arc<CatalogDb>) {
+    let accel_id = lookup_accel_source_id(&db);
+    let created = Arc::new(Catalog {
+        db,
+        scans: Mutex::new(Vec::new()),
+        metas: Mutex::new(Vec::new()),
+        accel_source_id: AtomicI64::new(accel_id),
+    });
+    let mut slot = CATALOG.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = slot.get_or_insert(created);
+}
+
+static SYNC_LOCK: Mutex<()> = Mutex::new(());
+
+/// Syncs `settings.json` (`immage.library.folders`, `immage.catalog.excluded`,
+/// `immage.catalog.autoIndex`) into `catalog.sqlite`.
+/// - Purges excluded paths from existing sources and updates `exclusions`.
+/// - When `autoIndex` is on, registers non-excluded, non-Accelerator Folders
+///   roots as `role = 'auto'` sources (local drives: `scan_policy = 'launch'`;
+///   network/NAS mounts: `scan_policy = 'manual'`).
+pub(crate) fn sync_auto_sources(
+    db: &CatalogDb,
+    settings: &crate::settings::Settings,
+    accelerator_root: Option<&Path>,
+) -> Result<Vec<i64>, String> {
+    let _sync_guard = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let cfg = crate::catalog_settings::load(settings);
+    let excluded = crate::catalog_settings::effective_excluded(settings);
+    let _ = purge_excluded_paths(db, &excluded)?;
+
+    let table = MountTable::current();
+    let existing = {
+        let conn = db.read().map_err(|e| e.to_string())?;
+        list_sources(&conn).map_err(|e| e.to_string())?
+    };
+
+    // Sync `exclusions` table for every non-accelerator source.
+    let excl_rows: Vec<(i64, Vec<String>)> = existing
+        .iter()
+        .filter(|s| s.kind != crate::catalog_container::KIND)
+        .map(|s| {
+            let root = crate::catalog_stats::root_of(s, &availability(&table, s, &system_uuid_of));
+            let rels = if root.is_empty() {
+                Vec::new()
+            } else {
+                crate::catalog_settings::excluded_rel_paths(Path::new(&root), &excluded)
+            };
+            (s.id, rels)
+        })
+        .collect();
+    db.exec_priority(move |c| {
+        let e = |e: rusqlite::Error| e.to_string();
+        let tx = c.transaction().map_err(e)?;
+        for (sid, rels) in excl_rows {
+            if rels.iter().any(|r| r.is_empty()) {
+                let removed = tx
+                    .execute("DELETE FROM sources WHERE id=?1 AND role='auto'", [sid])
+                    .map_err(e)?;
+                if removed > 0 {
+                    continue;
+                }
+            }
+            tx.execute("DELETE FROM exclusions WHERE source_id=?1", [sid]).map_err(e)?;
+            for rel in rels {
+                tx.execute("INSERT OR IGNORE INTO exclusions(source_id,rel_path) VALUES(?1,?2)", rusqlite::params![sid, rel])
+                    .map_err(e)?;
+            }
+        }
+        tx.commit().map_err(e)
+    })?;
+
+    if !cfg.auto_index {
+        return Ok(Vec::new());
+    }
+
+    let mut covered_roots: Vec<PathBuf> = existing
+        .iter()
+        .filter(|s| s.kind != crate::catalog_container::KIND)
+        .filter_map(|s| {
+            let r = crate::catalog_stats::root_of(s, &availability(&table, s, &system_uuid_of));
+            (!r.is_empty()).then(|| crate::catalog_settings::normalize_path(Path::new(&r)))
+        })
+        .collect();
+
+    // Also include existing auto/launch local sources that were never scanned yet.
+    let mut to_scan = Vec::new();
+    for s in &existing {
+        if s.kind == crate::catalog_container::KIND || s.scan_policy != "launch" || s.state != "never_indexed" {
+            continue;
+        }
+        let is_net = sources::treats_as_network(s, crate::volumes::is_network_fs(&s.fs_type));
+        if !is_net && matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. }) {
+            to_scan.push(s.id);
+        }
+    }
+
+    let mut added_local = to_scan;
+    for folder in crate::catalog_settings::library_folders(settings) {
+        let path = crate::catalog_settings::normalize_path(Path::new(&folder));
+        if !path.is_absolute()
+            || crate::catalog_settings::is_excluded(&path, &excluded)
+            || crate::catalog_container::accelerator_overlap(accelerator_root, &path).is_some()
+            || covered_roots.iter().any(|r| crate::clip_providers::path_within(&path, r))
+        {
+            continue;
+        }
+        if !crate::volumes::answering(&path) || !path.is_dir() {
+            continue;
+        }
+        let is_net = match sources::resolve(&table, &path, &system_uuid_of) {
+            sources::Resolved::Mounted { id, .. } => id.kind == "nas" || crate::volumes::is_network_fs(&id.fs_type),
+            sources::Resolved::Asleep { .. } => true,
+            sources::Resolved::Unknown => false,
+        };
+        let opts = AddOptions {
+            name: None,
+            policy: if is_net { "manual".into() } else { "launch".into() },
+            include_subfolders: true,
+            treat_as_network: is_net.then_some(true),
+            allow_offline: false,
+            accelerator: accelerator_root.map(Path::to_path_buf),
+            replace_inside: false,
+        };
+        if let Ok(src) = sources::add_source(db, &path, &opts) {
+            let sid = src.id;
+            let _ = db.exec_priority(move |c| {
+                c.execute("UPDATE sources SET role='auto' WHERE id=?1", [sid])
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            });
+            covered_roots.push(path);
+            if !is_net {
+                added_local.push(sid);
+            }
+        }
+    }
+    Ok(added_local)
+}
+
+/// Starts background scan + metadata jobs for newly registered or pending
+/// `auto` local sources. Never blocks the caller.
+pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
+    if ids.is_empty() {
+        return;
+    }
+    let Some(cat) = catalog_if_open() else {
+        return;
+    };
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("catalog-auto-scan".into())
+        .spawn(move || {
+            for id in ids {
+                scan_one(&app, &cat, id, false);
+                meta_one(&app, &cat, id);
+            }
+        });
+}
+
 /// Opens `catalog.sqlite` on first use (must be called from a blocking thread).
 /// Unlike `OnceLock<Result<...>>`, transient open errors such as `Locked` are not cached forever.
 fn catalog(app: &AppHandle) -> Result<Arc<Catalog>, String> {
@@ -392,12 +557,17 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
     let network = sources::treats_as_network(&src, crate::volumes::is_network_fs(&src.fs_type));
     let mut cfg = ScanConfig::for_network(network);
     cfg.progress_every = Duration::from_millis(250);
+    let excluded = {
+        let ex = crate::catalog_settings::effective_excluded(&app.state::<crate::settings::Settings>());
+        crate::catalog_settings::excluded_rel_paths(Path::new(&abs_root), &ex)
+    };
     let opts = ScanOptions {
         root: PathBuf::from(&abs_root),
         include_subfolders: src.include_subfolders,
         dir_skip: src.dir_skip,
         light,
         fresh: false,
+        excluded,
     };
     let fs = RealFs::new(PathBuf::from(&abs_root));
     let result = run_scan(&cat.db, &fs, &src, &opts, &cfg, &ctl, &mut |p| {
@@ -561,10 +731,16 @@ pub async fn jobs_active(_app: AppHandle) -> Result<Vec<Progress>, String> {
 /// reads every present photo again; sources, photos, ratings in sidecars
 /// and the files themselves are untouched. Returns the number of photos queued.
 pub fn reset_for_rebuild(db: &CatalogDb) -> Result<i64, String> {
-    db.exec(|c| {
-        c.execute("UPDATE photos SET meta_state=0 WHERE status='present'", [])
-            .map(|n| n as i64)
-            .map_err(|e| e.to_string())
+    db.exec_priority(|c| {
+        let e = |e: rusqlite::Error| e.to_string();
+        let tx = c.transaction().map_err(e)?;
+        let n = tx
+            .execute("UPDATE photos SET meta_state=0 WHERE status='present'", [])
+            .map_err(e)? as i64;
+        tx.execute("UPDATE variants SET metadata_json=NULL, metadata_refresh=1", [])
+            .map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(n)
     })
 }
 
@@ -634,8 +810,8 @@ pub async fn catalog_status(app: AppHandle) -> Result<CatalogStatus, String> {
             path: cat.db.path.to_string_lossy().into_owned(),
             schema: SCHEMA_VERSION,
             bytes: std::fs::metadata(&cat.db.path).map(|m| m.len()).unwrap_or(0),
-            photos: n("SELECT COUNT(*) FROM photos WHERE status='present'") + if accelerator(&app).is_some() { app.state::<AppState>().mirror.status().photos() as i64 } else { 0 },
-            missing: n("SELECT COUNT(*) FROM photos WHERE status='missing'"),
+            photos: n("SELECT COUNT(*) FROM photos p JOIN sources s ON s.id=p.source_id WHERE p.status='present' AND s.role != 'browsed'") + if accelerator(&app).is_some() { app.state::<AppState>().mirror.status().photos() as i64 } else { 0 },
+            missing: n("SELECT COUNT(*) FROM photos p JOIN sources s ON s.id=p.source_id WHERE p.status='missing' AND s.role != 'browsed'"),
             sources: list.len() as i64,
             online,
             offline: list.len() as i64 - online,
@@ -691,6 +867,185 @@ pub async fn catalog_stats(app: AppHandle) -> Result<CatalogStats, String> {
     .await
 }
 
+/// Purges indexed photos and directories under any excluded path from `db`.
+pub(crate) fn purge_excluded_paths(db: &CatalogDb, excluded: &[PathBuf]) -> Result<u64, String> {
+    if excluded.is_empty() {
+        return Ok(0);
+    }
+    let table = MountTable::current();
+    let targets: Vec<(i64, Vec<String>)> = {
+        let conn = db.read().map_err(|e| e.to_string())?;
+        sources::list_all_sources(&conn)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|s| s.kind != crate::catalog_container::KIND)
+            .filter_map(|s| {
+                let root = if s.volume_key.starts_with("browsed:") {
+                    s.mount_path.clone().unwrap_or_default()
+                } else {
+                    crate::catalog_stats::root_of(&s, &availability(&table, &s, &system_uuid_of))
+                };
+                if root.is_empty() {
+                    return None;
+                }
+                let rels = crate::catalog_settings::excluded_rel_paths(Path::new(&root), excluded);
+                (!rels.is_empty()).then_some((s.id, rels))
+            })
+            .collect()
+    };
+    if targets.is_empty() {
+        return Ok(0);
+    }
+    let touched: Vec<i64> = targets.iter().map(|(id, _)| *id).collect();
+    if let Some(cat) = catalog_if_open() {
+        cancel_and_drain(&cat, &touched);
+    }
+    let removed = db.exec_priority(move |c| {
+        let e = |e: rusqlite::Error| e.to_string();
+        let tx = c.transaction().map_err(e)?;
+        let mut total = 0u64;
+        for (source_id, rels) in targets {
+            if rels.iter().any(|r| r.is_empty()) {
+                total += tx.execute("DELETE FROM photos WHERE source_id=?1", [source_id]).map_err(e)? as u64;
+                tx.execute("DELETE FROM dirs WHERE source_id=?1", [source_id]).map_err(e)?;
+            } else {
+                for rel in rels {
+                    let prefix = format!("{rel}/");
+                    let hi = format!("{rel}0");
+                    total += tx
+                        .execute(
+                            "DELETE FROM photos WHERE source_id=?1 AND rel_path >= ?2 AND rel_path < ?3",
+                            rusqlite::params![source_id, prefix, hi],
+                        )
+                        .map_err(e)? as u64;
+                    tx.execute(
+                        "DELETE FROM dirs WHERE source_id=?1 AND (rel_path = ?2 OR (rel_path >= ?3 AND rel_path < ?4))",
+                        rusqlite::params![source_id, rel, prefix, hi],
+                    )
+                    .map_err(e)?;
+                }
+            }
+        }
+        tx.commit().map_err(e)?;
+        Ok(total)
+    })?;
+    for id in touched {
+        db.touch_shape(id);
+    }
+    Ok(removed)
+}
+
+/// User-configured Library Index settings and effective exclusions.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct CatalogSettingsStatus {
+    pub auto_index: bool,
+    pub excluded: Vec<String>,
+    pub effective_excluded: Vec<String>,
+}
+
+fn settings_status(settings: &crate::settings::Settings) -> CatalogSettingsStatus {
+    let cfg = crate::catalog_settings::load(settings);
+    let effective_excluded = crate::catalog_settings::effective_excluded(settings)
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    CatalogSettingsStatus {
+        auto_index: cfg.auto_index,
+        excluded: cfg.excluded,
+        effective_excluded,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_settings_get(app: AppHandle) -> Result<CatalogSettingsStatus, String> {
+    blocking(move || {
+        let s = app.state::<crate::settings::Settings>();
+        Ok(settings_status(&s))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_set_auto_index(app: AppHandle, enabled: bool) -> Result<CatalogSettingsStatus, String> {
+    blocking(move || {
+        let s = app.state::<crate::settings::Settings>();
+        crate::catalog_settings::set_auto_index(&s, enabled)?;
+        let accel = crate::catalog_container::accelerator_root(&app.state::<AppState>().runtime);
+        if let Some(db) = db_if_open() {
+            let added = sync_auto_sources(&db, &s, accel.as_deref())?;
+            start_auto_scans(&app, added);
+        }
+        Ok(settings_status(&s))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_set_excluded(app: AppHandle, path: String, excluded: bool) -> Result<CatalogSettingsStatus, String> {
+    blocking(move || {
+        let s = app.state::<crate::settings::Settings>();
+        crate::catalog_settings::set_excluded(&s, Path::new(&path), excluded)?;
+        let effective = crate::catalog_settings::effective_excluded(&s);
+        let state = app.state::<AppState>();
+        if let Some(cache) = state.search_cache.as_ref() {
+            cache.set_excluded(effective);
+        }
+        let accel = crate::catalog_container::accelerator_root(&state.runtime);
+        if let Some(db) = db_if_open() {
+            let added = sync_auto_sources(&db, &s, accel.as_deref())?;
+            start_auto_scans(&app, added);
+        }
+        Ok(settings_status(&s))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_clear_embeddings(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let _control = state
+            .search_clear_lock
+            .lock()
+            .map_err(|_| "Cache control lock poisoned")?;
+        let cache = state
+            .search_cache
+            .as_ref()
+            .ok_or("Library Index is unavailable")?;
+        state.analysis_queue.cancel();
+        cache.clear_embeddings()
+    })
+    .await
+}
+
+/// Reconciles `catalog.sqlite` after `settings.json` is restored from a backup.
+/// Opens the database only if it already exists (never creates one on restore).
+pub(crate) fn sync_after_settings_restore(runtime: &Path, settings: &crate::settings::Settings) {
+    let accel = crate::catalog_container::accelerator_root(runtime);
+    if let Some(cat) = catalog_if_open() {
+        if let Err(e) = sync_auto_sources(&cat.db, settings, accel.as_deref()) {
+            eprintln!("catalog restore sync: {e}");
+        }
+        return;
+    }
+    let path = runtime.join(FILE);
+    if !path.exists() {
+        return;
+    }
+    match CatalogDb::open(&path) {
+        Ok(db) => {
+            if let Err(e) = sync_auto_sources(&db, settings, accel.as_deref()) {
+                eprintln!("catalog restore sync: {e}");
+            }
+        }
+        Err(e) => eprintln!("catalog restore sync skipped: {e}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,7 +1066,7 @@ mod tests {
             fs.add_blob(n, vec![0u8; 64], BASE_MTIME);
         }
         let src = sources::get_source(&db.read().unwrap(), 1).unwrap().unwrap();
-        let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false };
+        let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
         let mut cfg = ScanConfig::for_network(false);
         cfg.workers = 2;
         run_scan(&db, &fs, &src, &o, &cfg, &ScanControl::default(), &mut |_| {}).unwrap();

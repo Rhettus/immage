@@ -36,7 +36,6 @@ mod people;
 mod faces_store;
 #[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
-mod search_reconcile;
 mod clip_models;
 mod packs;
 mod analysis_settings;
@@ -76,6 +75,8 @@ mod pinch;
 mod pinch_math;
 mod volumes;
 mod catalog_db;
+mod catalog_migrate_cache;
+mod catalog_settings;
 mod catalog_sources;
 mod catalog_scan;
 mod catalog_cmds;
@@ -484,11 +485,26 @@ fn main() {
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
             }
+            let startup_excluded = catalog_settings::effective_excluded(&settings);
+            let startup_accel = catalog_container::accelerator_root(&runtime);
             app.manage(settings);
-            let search_cache = match search_cache::SearchCache::open(&runtime.join("search-cache.sqlite")) {
-                Ok(cache) => Some(Arc::new(cache)),
-                Err(e) => { eprintln!("local search disabled for this session: {e}"); None }
+            let catalog_db = match catalog_db::CatalogDb::open_or_recover(&runtime.join(catalog_db::FILE)) {
+                Ok((db, recovered)) => {
+                    if recovered {
+                        eprintln!("catalog: recovered from corrupt database; rebuilding from settings");
+                    }
+                    let shared = Arc::new(db);
+                    catalog_cmds::share_db(shared.clone());
+                    Some(shared)
+                }
+                Err(e) => {
+                    eprintln!("catalog / local search disabled for this session: {e}");
+                    None
+                }
             };
+            let search_cache = catalog_db
+                .as_ref()
+                .map(|db| Arc::new(search_cache::SearchCache::from_catalog(db.clone(), startup_excluded.clone(), startup_accel.clone())));
             let resource_level = engine::resource_level(&runtime);
             let gpu_edits = engine::gpu_edits(&runtime);
             let engine = Engine::spawn(&bin, &runtime, &models_dir)
@@ -498,7 +514,29 @@ fn main() {
             engine.set_search_cache(search_cache.clone());
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
-            search_reconcile::startup(search_cache.clone(), &runtime, &analysis_queue, app.handle());
+            if let Some(db) = catalog_db.clone() {
+                let handle = app.handle().clone();
+                let rt = runtime.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let s = handle.state::<settings::Settings>();
+                    let accel = catalog_container::accelerator_root(&rt);
+                    match catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => catalog_cmds::start_auto_scans(&handle, added),
+                        Err(e) => eprintln!("catalog startup sync: {e}"),
+                    }
+                    let ex = catalog_settings::effective_excluded(&s);
+                    match catalog_migrate_cache::migrate_legacy_search_cache(&rt, &db, &ex, accel.as_deref()) {
+                        Ok(st) if !st.already_done && (st.assets_imported > 0 || st.legacy_deleted) => {
+                            eprintln!(
+                                "catalog: migrated {} assets, {} variants, {} analyses from search-cache.sqlite",
+                                st.assets_imported, st.variants_imported, st.analyses_imported
+                            );
+                        }
+                        Err(e) => eprintln!("catalog legacy cache migration: {e}"),
+                        _ => {}
+                    }
+                });
+            }
             let frame_output = Arc::new(frame_output::FrameOutput::new(&runtime));
             let engine_link = engine.link();
             let events = app.handle().clone();

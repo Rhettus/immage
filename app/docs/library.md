@@ -32,8 +32,8 @@ See [Tethering](tethering.md) for camera pairing, live view, capture review, sho
 <a id="cached-folder-metadata"></a>
 ### Folder details kept between visits
 
-- Keeps rebuildable local cache of metadata, ratings, labels, keywords, and camera details.
-- **Preferences > Performance > Local photo cache:** Manage cache, pause checks, clear/rebuild. Background Smart search uses **Preferences > General > Smart search (CLIP)**.
+- Keeps a rebuildable local index of metadata, ratings, labels, keywords, camera details, and Smart search embeddings.
+- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › Smart search (CLIP)**.
 - **Find:** Searches local metadata without servers. Smart search uses Accelerator, Immich, then local CLIP. **Show more like this** excludes the source photo and virtual copies.
 
 <a id="thumbnail-previews"></a>

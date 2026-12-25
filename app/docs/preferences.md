@@ -85,7 +85,7 @@ Use **Download or repair** in **Smart search (CLIP)** to get the local model (~6
 
 Immage uses Accelerator (if available), then Immich, then the local model.
 
-To pause local analysis, open **Performance › Local photo cache** and select **Pause**. See [Library](library.md).
+To pause local analysis or clear saved embeddings, open **General › Library Index**. See [Library Index](library-index.md).
 
 ### Set up optional models
 
@@ -160,12 +160,6 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 ### Cache
 
 The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails/previews. Immage stops caching when free disk space drops below 5 GB.
-
-### Local photo cache
-
-- **Clear**: Removes cached info and analysis. **Rebuild** rescans folders.
-- **Pause** / **Resume**: Controls background analysis.
-- **CLIP analysis**: Shows analyzed photo counts and service status.
 
 ### Measuring
 

@@ -13,7 +13,7 @@ import { keys } from "./keys";
 import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
-import { SearchPrefs, ClipPrefs } from "./SearchPrefs";
+import { ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
 import { CullLearnPrefs } from "./CullLearnPrefs";
 import { MapSearchPrefs } from "./MapSearchPrefs";
@@ -1163,7 +1163,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <CachePrefs />
-              <SearchPrefs />
               <PrefCard title={t("prefs.card.measuring")}>
                 <PrefRow id="Performance overlay" label={t("prefs.row.perfhud")} summary={t("prefs.row.perfhud.summary")}
                          hint={t("prefs.row.perfhud.hint")}>

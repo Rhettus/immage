@@ -537,11 +537,13 @@ impl Config {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn catalog_available(&self, path: &Path) -> Result<(), String> {
         let mut api = self.client(None)?;
         self.catalog_available_with_api(path, &mut api)
     }
 
+    #[cfg(test)]
     fn catalog_available_with_api(&self, path: &Path, api: &mut Api) -> Result<(), String> {
         let server_folder = self.server_folder(path)?;
         let folder = (server_folder != "/").then_some(server_folder.as_str());

@@ -150,9 +150,6 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                     emitted_pages += 1;
                     page_images.retain(|image| visible_morf_path(Path::new(&image.path), &dir, &skip));
                     overlay.apply(&mut page_images, &mut seen);
-                    if let Some(index) = state.search_cache.as_deref() {
-                        supplement_morf_folder_metadata(index, &mut page_images, cancelled);
-                    }
                     let mut batch = Vec::with_capacity(page_images.len());
                     for mut image in page_images {
                         identify_library_image(&state.tagged, &mut image);
@@ -180,10 +177,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                     let note = Some(SourceNote { local_copy: false, synced_at: None });
                     if stream_emit && emitted_pages > 0 {
                         // photos moved or copied in that no page named
-                        let mut extra = overlay.finish(&seen);
-                        if let Some(index) = state.search_cache.as_deref() {
-                            supplement_morf_folder_metadata(index, &mut extra, cancelled);
-                        }
+                        let extra = overlay.finish(&seen);
                         let mut batch = Vec::with_capacity(extra.len());
                         for mut image in extra {
                             identify_library_image(&state.tagged, &mut image);
@@ -204,9 +198,6 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         images.retain(|image| visible_morf_path(Path::new(&image.path), &dir, &skip));
                         overlay.apply(&mut images, &mut seen);
                         images.extend(overlay.finish(&seen));
-                        if let Some(index) = state.search_cache.as_deref() {
-                            supplement_morf_folder_metadata(index, &mut images, cancelled);
-                        }
                         for image in &mut images {
                             apply_video_metadata(&state.runtime, image);
                         }
@@ -594,9 +585,6 @@ fn mirror_supplied(handle: &AppHandle, listing: crate::morf_mirror::MirrorListin
     let synced_at = listing.synced_at;
     let mut images = listing.images;
     images.retain(|image| visible_morf_path(Path::new(&image.path), dir, skip));
-    if let Some(index) = state.search_cache.as_deref() {
-        supplement_morf_folder_metadata(index, &mut images, cancelled);
-    }
     for image in &mut images {
         if cancelled() { break; }
         apply_video_metadata(&state.runtime, image);
@@ -663,29 +651,6 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
         (target.file_width, target.file_height) = (source.file_width, source.file_height);
     }
     (target.sensor_width, target.sensor_height) = (source.sensor_width, source.sensor_height);
-}
-
-// API results place all versions of a photo together. Reuse their cache
-// lookup while they are consecutive, with no filesystem reads.
-fn supplement_morf_folder_metadata(index: &crate::search_cache::SearchCache,
-                                   images: &mut [LibraryImage], cancelled: impl Fn() -> bool) {
-    let mut current = String::new();
-    let mut rows = Vec::new();
-    for image in images {
-        if cancelled() { return; }
-        if current != image.path {
-            current.clone_from(&image.path);
-            rows = index.path_metadata(&current).unwrap_or_default();
-        }
-        let version = if image.version == 0 { String::new() } else { format!("version:{}", image.version) };
-        let Some((_, _, _, raw)) = rows.iter().find(|(v, _, _, _)| *v == version) else { continue };
-        let Ok(mut value) = serde_json::from_str::<Value>(raw) else { continue };
-        let Some(object) = value.as_object_mut() else { continue };
-        object.insert("imgid".into(), json!(0));
-        if let Ok(cached) = serde_json::from_value::<LibraryImage>(value) {
-            supplement_morf_metadata(image, &cached);
-        }
-    }
 }
 
 // A complete, validated group only: one unknown/new/deleted sidecar forces

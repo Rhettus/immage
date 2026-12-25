@@ -12,7 +12,7 @@ import type { FolderIndex } from "./FolderMenu";
 import { catalogSummary, folderCatalog, isAccelerator, sourceRoot, sourceState } from "./catalogModel";
 import { folderPath, keysFor, listedFolders, nodeAt, relUnder, rowIndex } from "./catalogTree";
 import { useCatalogTreeState, useCatalogTreeSync } from "./catalogTreeStore";
-import { addToCatalog, dismissEnded, getCatalog, indexSource, pauseSource, refresh, removeFromCatalog, resumeSource, stopSource, useCatalog } from "./catalogStore";
+import { addToCatalog, dismissEnded, getCatalog, indexSource, pauseSource, refresh, removeFromCatalog, resumeSource, setExcluded, stopSource, useCatalog } from "./catalogStore";
 import type { SectionStatusProps } from "./SectionStatus";
 import type { SourceStatus } from "./bindings";
 import { within } from "./paths";
@@ -102,6 +102,16 @@ export function useCatalogUi(env: {
       const hit = folderCatalog(path, sources);
       return hit.kind !== "none" && !isAccelerator(hit.source) && sourceState(hit.source, jobs[hit.source.source.id]) === "offline" ? hit.source : null;
     },
+    isExcluded: (path) => {
+      const norm = path.replace(/[\\/]+$/, "") || path;
+      return cat.settings.excluded.some((ex) => (ex.replace(/[\\/]+$/, "") || ex) === norm);
+    },
+    isAncestorExcluded: (path) => cat.settings.effective_excluded.some((ex) => within(path, ex)),
+    isAcceleratorPath: (path) => {
+      const hit = folderCatalog(path, sources);
+      return hit.kind !== "none" && isAccelerator(hit.source);
+    },
+    setExcluded: (path, excluded) => run(setExcluded(path, excluded)),
   };
 
   const source = shown && sources.find((s) => s.source.id === shown.id);

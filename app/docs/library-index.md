@@ -1,8 +1,8 @@
 # Library Index
 
-The **Library Index** stores folder lists, photo counts, and camera details read once by Immage. Indexed folders remain browsable in the **Folders** card when their drive or NAS is offline.
+The **Library Index** stores folder lists, photo counts, camera details, and Smart search analysis in one local index. Indexed folders remain browsable in the **Folders** card when their drive or NAS is offline.
 
-Indexing is optional per folder. Temporary folders like memory cards or downloads work as before without leaving index entries.
+Local folders in the **Folders** list are indexed automatically by default. Network drives stay manual until you add them. You can turn off automatic indexing in **Preferences › General › Library Index**, or exclude any folder or subfolder from its right-click menu.
 
 Immage only reads headers and sidecars. It never modifies, moves, or deletes your photos, sidecars, or adjacent files.
 
@@ -58,6 +58,13 @@ Progress also appears in the **Folders** card title when collapsed.
 
 Offline folders appear dimmed under their drive name with preserved counts and subfolders. Click for last-checked timestamps, or click **Check again** to reconnect. Photos cannot be opened or viewed in the grid until the drive reconnects.
 
+## Exclude a folder
+
+1. Right-click a folder or subfolder in the **Folders** card and choose **Exclude from Library Index**.
+2. Immage removes its entries from the index and skips it in future scans and visits.
+
+To index it again later, right-click it and choose **Include in Library Index**, or remove it from **Excluded folders** in **Preferences › General › Library Index**. Hidden folders are always excluded.
+
 ## Remove a folder
 
 - Click the icon or right-click the folder and choose **Remove from Library Index…** to keep the folder in your **Folders** list.
@@ -72,8 +79,7 @@ Files, sidecars, and edits are unaffected.
 
 ## Preferences
 
-- **Preferences › General › Library Index:** View index stats, disk usage, and **Rebuild the Library Index…** (re-reads all indexed file info after confirmation; disabled while indexing runs).
-- **Preferences › Performance › Local photo cache:** Separate cache used by Find.
+- **Preferences › General › Library Index:** Turn automatic local indexing on or off, view index stats and disk usage, pause or resume background Smart search analysis, **Clear embeddings**, manage **Excluded folders**, or **Rebuild the Library Index…** (re-reads all indexed file info after confirmation; disabled while indexing runs).
 
 ## Find
 

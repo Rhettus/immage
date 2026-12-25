@@ -160,7 +160,7 @@ def dataflow():
         "extension (webext/frames.c); render then replies with the 64-byte header alone. macOS replies with header + RGBA.",
         "The page calls only the typed commands.x(...) (commands.ts, generated bindings.ts); a command that uses the "
         "engine goes through AppState. Search, Auto Cull and the morfPhoto mirror run in Rust and keep their state in "
-        "the runtime folder (search-cache.sqlite, cull/, morfphoto-mirror.sqlite); clip_embed is the engine's CPU CLIP.",
+        "the runtime folder (catalog.sqlite, cull/, morfphoto-mirror.sqlite); clip_embed is the engine's CPU CLIP.",
         "The open window can serve one assistant (immage mcp) over a local socket or pipe that only this user reaches: "
         "Rust passes each tool call to the page as an event and renders through the engine's preview in the page's epoch. "
         "immage mcp picks the window or a private engine for each call, and starts that engine only when a call needs it.",

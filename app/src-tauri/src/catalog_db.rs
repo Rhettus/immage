@@ -14,16 +14,16 @@
 //! writing: an advisory lock file refuses it with [`CatalogError::Locked`].
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 pub const FILE: &str = "catalog.sqlite";
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 /// Rows (photos, plus one per directory) per write transaction. The NAS
 /// baseline recommends 500-2000.
 pub const BATCH_ROWS: usize = 1000;
@@ -82,7 +82,7 @@ pub type Step = fn(&Transaction) -> rusqlite::Result<()>;
 
 /// Step N takes the database from user_version N-1 to N. Append only: a step
 /// that has shipped is never edited.
-pub const LADDER: &[Step] = &[v1, v2_metadata];
+pub const LADDER: &[Step] = &[v1, v2_metadata, v3_search_and_variants];
 
 fn v1(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(
@@ -253,6 +253,68 @@ fn v2_metadata(tx: &Transaction) -> rusqlite::Result<()> {
     )
 }
 
+/// Consolidates search-cache state into `catalog.sqlite`: source roles,
+/// per-source directory exclusions, per-version `variants` (originals + virtual
+/// copies + engine-verified warm `metadata_json`), CLIP `analyses` (original is
+/// photo-scoped, edited is variant-scoped), and `render_failures`.
+fn v3_search_and_variants(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "
+        ALTER TABLE sources ADD COLUMN role TEXT NOT NULL DEFAULT 'explicit';
+        ALTER TABLE photos ADD COLUMN original_fingerprint TEXT;
+        ALTER TABLE photos ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'photo';
+
+        CREATE TABLE exclusions(
+          source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+          rel_path TEXT NOT NULL,
+          PRIMARY KEY(source_id, rel_path)
+        ) WITHOUT ROWID;
+
+        CREATE TABLE variants(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+          copy_key TEXT NOT NULL DEFAULT '',
+          edited_fingerprint TEXT NOT NULL,
+          capture_time_ns INTEGER,
+          capture_time_raw TEXT,
+          tz_offset INTEGER,
+          metadata_json TEXT,
+          metadata_refresh INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          UNIQUE(photo_id, copy_key)
+        );
+        CREATE INDEX variants_capture_time ON variants(capture_time_ns);
+        CREATE INDEX variants_photo ON variants(photo_id);
+
+        CREATE TABLE analyses(
+          photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+          variant_id INTEGER REFERENCES variants(id) ON DELETE CASCADE,
+          subject TEXT NOT NULL DEFAULT 'edited' CHECK(subject IN ('original','edited')),
+          analysis_version INTEGER NOT NULL,
+          model_version TEXT NOT NULL,
+          embedding BLOB NOT NULL,
+          analyzed_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          CHECK((subject='original' AND variant_id IS NULL) OR (subject='edited' AND variant_id IS NOT NULL))
+        );
+        CREATE UNIQUE INDEX original_analysis_key
+          ON analyses(photo_id, analysis_version, model_version) WHERE subject='original';
+        CREATE UNIQUE INDEX edited_analysis_key
+          ON analyses(variant_id, analysis_version, model_version) WHERE subject='edited';
+
+        CREATE TABLE render_failures(
+          subject TEXT NOT NULL CHECK(subject IN ('original','edited')),
+          owner_id INTEGER NOT NULL,
+          fingerprint TEXT NOT NULL,
+          analysis_version INTEGER NOT NULL,
+          model_version TEXT NOT NULL,
+          app_version TEXT NOT NULL,
+          failed_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          PRIMARY KEY(subject, owner_id)
+        ) WITHOUT ROWID;
+        ",
+    )
+}
+
 #[allow(dead_code)]
 pub struct MigrateReport {
     pub from: i64,
@@ -392,7 +454,7 @@ pub struct Finish {
     pub error: Option<String>,
 }
 
-type Exec = Box<dyn FnOnce(&mut Connection) + Send>;
+type Exec = Box<dyn FnOnce(&mut Connection, &AtomicU64) + Send>;
 
 enum Msg {
     Dir(Box<DirBatch>),
@@ -415,16 +477,115 @@ impl Msg {
     }
 }
 
+struct QueueState {
+    high: VecDeque<Msg>,
+    low: VecDeque<Msg>,
+    closed: bool,
+}
+
+/// Two-priority writer inbox: `high` (interactive `exec_priority`, `Stop`) is
+/// always drained before `low` (scan `DirBatch`, `Notes`, `Sync`, ordered `exec`).
+/// Only `low` applies backpressure (`QUEUE_DEPTH`), so a full NAS scan never
+/// stalls interactive invalidations or warm folder-open writes.
+struct Inbox {
+    state: Mutex<QueueState>,
+    not_empty: Condvar,
+    not_full: Condvar,
+}
+
+impl Inbox {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(QueueState {
+                high: VecDeque::new(),
+                low: VecDeque::new(),
+                closed: false,
+            }),
+            not_empty: Condvar::new(),
+            not_full: Condvar::new(),
+        }
+    }
+
+    fn send_high(&self, msg: Msg) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        if s.closed {
+            return Err("the catalog is closed".to_string());
+        }
+        s.high.push_back(msg);
+        self.not_empty.notify_one();
+        Ok(())
+    }
+
+    fn send_low(&self, msg: Msg) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        while !s.closed && s.low.len() >= QUEUE_DEPTH {
+            s = self.not_full.wait(s).unwrap();
+        }
+        if s.closed {
+            return Err("the catalog is closed".to_string());
+        }
+        s.low.push_back(msg);
+        self.not_empty.notify_one();
+        Ok(())
+    }
+
+    fn close(&self) {
+        let mut s = self.state.lock().unwrap();
+        if !s.closed {
+            s.closed = true;
+            s.high.push_back(Msg::Stop);
+            self.not_empty.notify_all();
+            self.not_full.notify_all();
+        }
+    }
+
+    /// Blocks until a message is available; prefers `high` over `low`.
+    fn recv(&self) -> Option<Msg> {
+        let mut s = self.state.lock().unwrap();
+        loop {
+            if let Some(m) = s.high.pop_front() {
+                return Some(m);
+            }
+            if let Some(m) = s.low.pop_front() {
+                self.not_full.notify_one();
+                return Some(m);
+            }
+            if s.closed {
+                return None;
+            }
+            s = self.not_empty.wait(s).unwrap();
+        }
+    }
+
+    /// Pops another batchable low-priority item only while `high` is empty.
+    fn try_recv_low_batchable(&self) -> Option<Msg> {
+        let mut s = self.state.lock().unwrap();
+        if !s.high.is_empty() {
+            return None;
+        }
+        if s.low.front().is_some_and(Msg::batchable) {
+            let m = s.low.pop_front();
+            self.not_full.notify_one();
+            m
+        } else {
+            None
+        }
+    }
+}
+
 // ---- the handle -----------------------------------------------------------
 
 pub struct CatalogDb {
     pub path: PathBuf,
-    tx: Mutex<Option<SyncSender<Msg>>>,
+    inbox: Arc<Inbox>,
     thread: Mutex<Option<JoinHandle<()>>>,
     failure: Arc<Mutex<Option<String>>>,
     /// Per source, counts the changes to which directories and photos exist (a scan batch, the end
     /// of a run, a removed source). The folder tree's cache (catalog_tree.rs) is valid for one value.
     shape: Arc<Mutex<HashMap<i64, u64>>>,
+    /// Monotonic revision token (instance UUID + commit counter) for Find pagination cursors.
+    instance: String,
+    revision: Arc<AtomicU64>,
     /// Held for the life of the handle; dropping it releases the lock.
     _lock: Option<std::fs::File>,
 }
@@ -444,6 +605,45 @@ impl CatalogDb {
         Self::open_with(path, LADDER)
     }
 
+    /// Opens `path`, recovering from `CatalogError::Corrupt` by moving the
+    /// damaged database (and its WAL/SHM sidecars) aside and creating a fresh
+    /// catalog. Returns `(db, recovered)`. Never deletes a `Newer` or `Locked` DB.
+    #[allow(dead_code)]
+    pub fn open_or_recover(path: &Path) -> Result<(Self, bool), CatalogError> {
+        match Self::open(path) {
+            Ok(db) => Ok((db, false)),
+            Err(CatalogError::Corrupt(why)) if path.exists() => {
+                let suffix = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let backup = path.with_file_name(format!("{name}.unusable-{suffix}"));
+                if let Err(re) = std::fs::rename(path, &backup) {
+                    return Err(CatalogError::Other(format!(
+                        "catalog corrupt ({why}) and could not move aside {}: {re}",
+                        path.display()
+                    )));
+                }
+                for suffix_ext in ["-wal", "-shm"] {
+                    let side = path.with_file_name(format!("{name}{suffix_ext}"));
+                    if side.exists() {
+                        let _ = std::fs::rename(
+                            &side,
+                            backup.with_file_name(format!(
+                                "{}{suffix_ext}",
+                                backup.file_name().unwrap_or_default().to_string_lossy()
+                            )),
+                        );
+                    }
+                }
+                eprintln!("catalog: reset after corrupt database ({why}); moved aside to {}", backup.display());
+                Self::open(path).map(|db| (db, true))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn open_with(path: &Path, ladder: &[Step]) -> Result<Self, CatalogError> {
         refuse_network(path)?;
         if let Some(dir) = path.parent() {
@@ -455,20 +655,25 @@ impl CatalogDb {
         migrate(&mut conn, ladder, Some(path))?;
         reconcile_on_open(&conn)?;
         let failure = Arc::new(Mutex::new(None));
-        let (tx, rx) = sync_channel::<Msg>(QUEUE_DEPTH);
+        let inbox = Arc::new(Inbox::new());
+        let writer_inbox = inbox.clone();
         let fail = failure.clone();
         let shape: Arc<Mutex<HashMap<i64, u64>>> = Arc::new(Mutex::new(HashMap::new()));
         let writer_shape = shape.clone();
+        let revision = Arc::new(AtomicU64::new(0));
+        let writer_rev = revision.clone();
         let thread = std::thread::Builder::new()
             .name("catalog-writer".into())
-            .spawn(move || writer(conn, rx, fail, writer_shape))
+            .spawn(move || writer(conn, writer_inbox, fail, writer_shape, writer_rev))
             .map_err(|e| CatalogError::Other(e.to_string()))?;
         Ok(Self {
             path: path.to_path_buf(),
-            tx: Mutex::new(Some(tx)),
+            inbox,
             thread: Mutex::new(Some(thread)),
             failure,
             shape,
+            instance: uuid::Uuid::new_v4().to_string(),
+            revision,
             _lock: lock,
         })
     }
@@ -502,8 +707,10 @@ impl CatalogDb {
         Self::open_readonly(&self.path)
     }
 
-    fn sender(&self) -> Result<SyncSender<Msg>, String> {
-        self.tx.lock().unwrap().clone().ok_or_else(|| "the catalog is closed".to_string())
+    /// Monotonic revision token for Find pagination cursors (`INDEX_CHANGED`).
+    #[allow(dead_code)]
+    pub fn revision(&self) -> String {
+        format!("{}:{}", self.instance, self.revision.load(Ordering::Acquire))
     }
 
     /// A source's shape counter: changes whenever its directories or photos were added, removed or marked.
@@ -522,20 +729,20 @@ impl CatalogDb {
     }
 
     pub fn send_dir(&self, batch: DirBatch) -> Result<(), String> {
-        self.sender()?.send(Msg::Dir(Box::new(batch))).map_err(|_| "the catalog writer stopped".to_string())
+        self.inbox.send_low(Msg::Dir(Box::new(batch)))
     }
 
     pub fn send_notes(&self, source_id: i64, run_id: i64, notes: Vec<Note>) -> Result<(), String> {
         if notes.is_empty() {
             return Ok(());
         }
-        self.sender()?.send(Msg::Notes(source_id, run_id, notes)).map_err(|_| "the catalog writer stopped".to_string())
+        self.inbox.send_low(Msg::Notes(source_id, run_id, notes))
     }
 
-    /// Waits until everything sent before is committed.
+    /// Waits until everything sent before on the low-priority queue is committed.
     pub fn sync(&self) -> Result<(), String> {
         let (tx, rx) = sync_channel(1);
-        self.sender()?.send(Msg::Sync(tx)).map_err(|_| "the catalog writer stopped".to_string())?;
+        self.inbox.send_low(Msg::Sync(tx))?;
         rx.recv().map_err(|_| "the catalog writer stopped".to_string())
     }
 
@@ -546,10 +753,35 @@ impl CatalogDb {
         f: impl FnOnce(&mut Connection) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let (tx, rx) = sync_channel(1);
-        let job: Exec = Box::new(move |c| {
-            let _ = tx.send(f(c));
+        let job: Exec = Box::new(move |c, rev| {
+            let before = c.total_changes();
+            let res = f(c);
+            if c.total_changes() != before {
+                rev.fetch_add(1, Ordering::Release);
+            }
+            let _ = tx.send(res);
         });
-        self.sender()?.send(Msg::Exec(job)).map_err(|_| "the catalog writer stopped".to_string())?;
+        self.inbox.send_low(Msg::Exec(job))?;
+        rx.recv().map_err(|_| "the catalog writer stopped".to_string())?
+    }
+
+    /// Runs `f` on the writer's connection ahead of any queued scan batches
+    /// (for interactive hot-path writes: edit invalidations, warm folder-open
+    /// metadata batches, move/rename rebases, embedding stores, exclusion purges).
+    pub fn exec_priority<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let (tx, rx) = sync_channel(1);
+        let job: Exec = Box::new(move |c, rev| {
+            let before = c.total_changes();
+            let res = f(c);
+            if c.total_changes() != before {
+                rev.fetch_add(1, Ordering::Release);
+            }
+            let _ = tx.send(res);
+        });
+        self.inbox.send_high(Msg::Exec(job))?;
         rx.recv().map_err(|_| "the catalog writer stopped".to_string())?
     }
 
@@ -563,9 +795,7 @@ impl CatalogDb {
     }
 
     pub fn close(&self) {
-        if let Some(tx) = self.tx.lock().unwrap().take() {
-            let _ = tx.send(Msg::Stop);
-        }
+        self.inbox.close();
         if let Some(t) = self.thread.lock().unwrap().take() {
             let _ = t.join();
         }
@@ -637,42 +867,50 @@ fn reconcile_on_open(conn: &Connection) -> rusqlite::Result<()> {
 
 // ---- the writer -----------------------------------------------------------
 
-fn writer(mut conn: Connection, rx: Receiver<Msg>, failure: Arc<Mutex<Option<String>>>, shape: Arc<Mutex<HashMap<i64, u64>>>) {
-    let mut carry: Option<Msg> = None;
-    loop {
-        let msg = match carry.take() {
-            Some(m) => m,
-            None => match rx.recv() {
-                Ok(m) => m,
-                Err(_) => break,
-            },
-        };
+struct InboxCloseGuard(Arc<Inbox>);
+impl Drop for InboxCloseGuard {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.closed = true;
+        self.0.not_empty.notify_all();
+        self.0.not_full.notify_all();
+    }
+}
+
+fn writer(
+    mut conn: Connection,
+    inbox: Arc<Inbox>,
+    failure: Arc<Mutex<Option<String>>>,
+    shape: Arc<Mutex<HashMap<i64, u64>>>,
+    revision: Arc<AtomicU64>,
+) {
+    let _close_guard = InboxCloseGuard(inbox.clone());
+    while let Some(msg) = inbox.recv() {
         match msg {
             Msg::Stop => break,
             Msg::Sync(tx) => {
                 let _ = tx.send(());
             }
-            Msg::Exec(f) => f(&mut conn),
+            Msg::Exec(f) => f(&mut conn, &revision),
             first => {
-                // a transaction of about BATCH_ROWS rows, ended by a barrier or an empty queue
+                // a transaction of about BATCH_ROWS rows, ended by an empty low queue,
+                // a non-batchable low message, or any pending high-priority message
                 let mut rows = first.rows();
                 let mut batch = vec![first];
                 while rows < BATCH_ROWS {
-                    match rx.try_recv() {
-                        Ok(m) if m.batchable() => {
+                    match inbox.try_recv_low_batchable() {
+                        Some(m) => {
                             rows += m.rows();
                             batch.push(m);
                         }
-                        Ok(m) => {
-                            carry = Some(m);
-                            break;
-                        }
-                        Err(_) => break,
+                        None => break,
                     }
                 }
                 if let Err(e) = apply(&mut conn, &batch) {
                     eprintln!("catalog: write failed: {e}");
                     *failure.lock().unwrap() = Some(e.to_string());
+                } else {
+                    revision.fetch_add(1, Ordering::Release);
                 }
                 // after the commit, so a reader that sees the new value sees the rows
                 let mut shape = shape.lock().unwrap();
@@ -1256,5 +1494,96 @@ mod tests {
         assert_eq!((js.as_str(), rs.as_str(), ss.as_str()), ("interrupted", "interrupted", "interrupted"));
         let job = interrupted_job(&c, 1).unwrap().unwrap();
         assert!(job.checkpoint.unwrap().contains("frontier"));
+    }
+
+    #[test]
+    fn v2_migrates_to_v3_with_backup_and_cascades_variants_and_analyses() {
+        let dir = temp();
+        let path = dir.path().join(FILE);
+        // create a v2 database with one source and one photo
+        {
+            let db = CatalogDb::open_with(&path, &[v1, v2_metadata]).unwrap();
+            let s = add_source(&db);
+            db.exec(move |c| {
+                c.execute("INSERT INTO dirs(source_id,parent_id,rel_path) VALUES(?1,NULL,'')", [s]).unwrap();
+                c.execute(
+                    "INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at) VALUES(?1,1,'a.jpg','a.jpg','jpg',10,1,1,1)",
+                    [s],
+                )
+                .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        }
+        // upgrade to v3
+        let db = CatalogDb::open(&path).unwrap();
+        assert!(dir.path().join("catalog.sqlite.pre-v2.bak").exists());
+        let rev0 = db.revision();
+        db.exec_priority(|c| {
+            let e = |e: rusqlite::Error| e.to_string();
+            c.execute("INSERT INTO exclusions(source_id,rel_path) VALUES(1,'Exports')", []).map_err(e)?;
+            c.execute("INSERT INTO variants(photo_id,copy_key,edited_fingerprint,metadata_json) VALUES(1,'','ef1','{}')", [])
+                .map_err(e)?;
+            let vid = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO analyses(photo_id,variant_id,subject,analysis_version,model_version,embedding) VALUES(1,NULL,'original',1,'m1',X'0102')",
+                [],
+            )
+            .map_err(e)?;
+            c.execute(
+                "INSERT INTO analyses(photo_id,variant_id,subject,analysis_version,model_version,embedding) VALUES(1,?1,'edited',1,'m1',X'0304')",
+                [vid],
+            )
+            .map_err(e)?;
+            c.execute(
+                "INSERT INTO render_failures(subject,owner_id,fingerprint,analysis_version,model_version,app_version) VALUES('edited',?1,'ef1',1,'m1','0.54.0')",
+                [vid],
+            )
+            .map_err(e)?;
+            Ok(())
+        })
+        .unwrap();
+        assert_ne!(db.revision(), rev0, "mutations advance revision()");
+        // deleting the photo cascades variants and analyses
+        db.exec_priority(|c| c.execute("DELETE FROM photos WHERE id=1", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
+        let c = db.read().unwrap();
+        assert_eq!(count(&c, "variants"), 0);
+        assert_eq!(count(&c, "analyses"), 0);
+    }
+
+    #[test]
+    fn priority_exec_preempts_queued_low_batches() {
+        let dir = temp();
+        let db = CatalogDb::open(&dir.path().join(FILE)).unwrap();
+        let s = add_source(&db);
+        let run = db.exec(move |c| { let j = create_job(c, "scan", s, "{}").unwrap(); Ok(start_run(c, s, j, "full").unwrap()) }).unwrap();
+        let k = Arc::new(Counters::default());
+        // queue 10 low-priority batches (each > BATCH_ROWS so they cannot coalesce into one transaction)
+        for d in 0..10 {
+            let files = (0..1001).map(|i| rec(&format!("{i}.jpg"), i)).collect();
+            db.send_dir(batch(s, run, &format!("d{d}"), None, files, &k)).unwrap();
+        }
+        // priority exec runs before all 10 low batches finish
+        let seen_during_priority = db.exec_priority(|c| Ok(count(c, "photos"))).unwrap();
+        db.sync().unwrap();
+        let seen_after_sync = count(&db.read().unwrap(), "photos");
+        assert_eq!(seen_after_sync, 10_010);
+        assert!(seen_during_priority < seen_after_sync, "priority exec ran ahead of low queue ({seen_during_priority} < {seen_after_sync})");
+    }
+
+    #[test]
+    fn open_or_recover_moves_corrupt_db_aside_and_recreates() {
+        let dir = temp();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, vec![0x41u8; 5000]).unwrap();
+        let (db, recovered) = CatalogDb::open_or_recover(&path).unwrap();
+        assert!(recovered);
+        assert_eq!(user_version(&db.read().unwrap()).unwrap(), SCHEMA_VERSION);
+        let backups: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with("catalog.sqlite.unusable-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
     }
 }

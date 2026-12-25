@@ -211,7 +211,29 @@ pub async fn settings_set(
         return Err(format!("settings: {key} is set by the app, not the page"));
     }
     let immich_map_changed = changes.contains_key("immage.immichPathMap");
+    let library_changed = changes.contains_key(crate::catalog_settings::LIBRARY_KEY);
     settings.apply(changes)?;
+    if library_changed {
+        if let Some(state) = tauri::Manager::try_state::<crate::AppState>(&app) {
+            let runtime = state.runtime.clone();
+            let cache = state.search_cache.clone();
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let s = tauri::Manager::state::<Settings>(&app);
+                let effective = crate::catalog_settings::effective_excluded(&s);
+                if let Some(cache) = cache.as_ref() {
+                    cache.set_excluded(effective);
+                }
+                let accel = crate::catalog_container::accelerator_root(&runtime);
+                if let Some(db) = crate::catalog_cmds::db_if_open() {
+                    match crate::catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => crate::catalog_cmds::start_auto_scans(&app, added),
+                        Err(e) => eprintln!("catalog settings sync: {e}"),
+                    }
+                }
+            });
+        }
+    }
     if immich_map_changed {
         if let Some(state) = tauri::Manager::try_state::<crate::AppState>(&app) {
             state.clip_providers.invalidate_immich();

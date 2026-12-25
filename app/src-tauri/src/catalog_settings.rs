@@ -1,0 +1,265 @@
+#![allow(dead_code)] // Helpers are wired across Stages 1-6 of the search-cache migration.
+
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+//! User-configured Library Index preferences in `settings.json`.
+//!
+//! `catalog.sqlite` is 100% derived and rebuildable; user intent (whether
+//! automatic indexing is enabled, which directories are excluded, and per-root
+//! scan overrides) lives here in `settings.json` so it survives catalog
+//! rebuilds and is included automatically in Backup & Restore (`"settings"`).
+
+use crate::clip_providers::path_within;
+use crate::settings::Settings;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
+pub const CATALOG_KEY: &str = "immage.catalog";
+pub const LIBRARY_KEY: &str = "immage.library";
+
+fn default_true() -> bool {
+    true
+}
+
+/// Optional per-folder overrides for an indexed root.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SourcePrefs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan_policy: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub treat_as_network: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_subfolders: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir_skip: Option<bool>,
+}
+
+/// User-authored Library Index configuration stored under `immage.catalog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CatalogSettings {
+    /// Automatically index local folders from the Folders sidebar (on by default).
+    /// Network/NAS mounts still start with `scan_policy = "manual"` until opted in.
+    #[serde(default = "default_true")]
+    pub auto_index: bool,
+    /// Directories excluded from the Library Index (strict: never scanned,
+    /// never persisted to `catalog.sqlite` even when browsed).
+    #[serde(default)]
+    pub excluded: Vec<String>,
+    /// Per-root overrides keyed by normalized root path.
+    #[serde(default)]
+    pub source_prefs: BTreeMap<String, SourcePrefs>,
+}
+
+impl Default for CatalogSettings {
+    fn default() -> Self {
+        Self {
+            auto_index: true,
+            excluded: Vec::new(),
+            source_prefs: BTreeMap::new(),
+        }
+    }
+}
+
+/// Normalizes a path lexically (strips redundant `.` and trailing separators).
+pub fn normalize_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        if c != Component::CurDir {
+            out.push(c.as_os_str());
+        }
+    }
+    out
+}
+
+pub fn load(settings: &Settings) -> CatalogSettings {
+    settings
+        .get(CATALOG_KEY)
+        .and_then(|raw| serde_json::from_str::<CatalogSettings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn load_from_runtime(runtime: &Path) -> CatalogSettings {
+    crate::settings::read_key(runtime, CATALOG_KEY)
+        .and_then(|raw| serde_json::from_str::<CatalogSettings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(settings: &Settings, cfg: &CatalogSettings) -> Result<(), String> {
+    let text = serde_json::to_string(cfg).map_err(|e| e.to_string())?;
+    settings.set(CATALOG_KEY, &text)
+}
+
+fn library_list(settings: &Settings, field: &str) -> Vec<String> {
+    let Some(raw) = settings.get(LIBRARY_KEY) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    val[field]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Folders configured in the Folders sidebar (`immage.library.folders`).
+pub fn library_folders(settings: &Settings) -> Vec<String> {
+    library_list(settings, "folders")
+}
+
+/// Hidden folders in `immage.library.hidden` (always treated as excluded).
+pub fn library_hidden(settings: &Settings) -> Vec<String> {
+    library_list(settings, "hidden")
+}
+
+/// Effective excluded directories: user exclusions unioned with hidden folders.
+pub fn effective_excluded(settings: &Settings) -> Vec<PathBuf> {
+    let cfg = load(settings);
+    let mut out: Vec<PathBuf> = Vec::new();
+    for raw in cfg.excluded.into_iter().chain(library_hidden(settings)) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let norm = normalize_path(Path::new(trimmed));
+        if norm.is_absolute() && !out.contains(&norm) {
+            out.push(norm);
+        }
+    }
+    out
+}
+
+/// True if `path` equals or lies inside any excluded directory.
+pub fn is_excluded(path: &Path, excluded: &[PathBuf]) -> bool {
+    let norm = normalize_path(path);
+    excluded.iter().any(|ex| path_within(&norm, ex))
+}
+
+/// Excluded paths expressed relative to `source_root` (`'/'`-separated).
+/// Returns `[""]` when `source_root` itself (or an ancestor) is excluded.
+pub fn excluded_rel_paths(source_root: &Path, excluded: &[PathBuf]) -> Vec<String> {
+    let root = normalize_path(source_root);
+    if !root.is_absolute() {
+        return Vec::new();
+    }
+    let mut rels = Vec::new();
+    for ex in excluded {
+        if path_within(&root, ex) {
+            return vec![String::new()];
+        }
+        if path_within(ex, &root) {
+            if let Ok(rel) = ex.strip_prefix(&root) {
+                let s = rel.to_string_lossy().replace('\\', "/");
+                let s = s.trim_matches('/').to_string();
+                if s.is_empty() {
+                    return vec![String::new()];
+                }
+                if !rels.contains(&s) {
+                    rels.push(s);
+                }
+            }
+        }
+    }
+    rels.sort();
+    rels
+}
+
+/// Adds or removes a directory from `immage.catalog.excluded` and persists it.
+pub fn set_excluded(settings: &Settings, path: &Path, exclude: bool) -> Result<CatalogSettings, String> {
+    let norm = normalize_path(path);
+    if !norm.is_absolute() {
+        return Err("excluded directory must be an absolute path".into());
+    }
+    let key = norm.to_string_lossy().into_owned();
+    let mut cfg = load(settings);
+    if exclude {
+        if !cfg.excluded.iter().any(|p| normalize_path(Path::new(p)) == norm) {
+            cfg.excluded.push(key);
+            cfg.excluded.sort();
+        }
+    } else {
+        cfg.excluded.retain(|p| normalize_path(Path::new(p)) != norm);
+    }
+    save(settings, &cfg)?;
+    Ok(cfg)
+}
+
+/// Updates `immage.catalog.autoIndex` and persists it.
+pub fn set_auto_index(settings: &Settings, enabled: bool) -> Result<CatalogSettings, String> {
+    let mut cfg = load(settings);
+    cfg.auto_index = enabled;
+    save(settings, &cfg)?;
+    Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_settings(name: &str) -> (tempfile::TempDir, Settings) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings::load(&dir.path().join(name));
+        (dir, s)
+    }
+
+    #[test]
+    fn default_auto_index_is_on() {
+        let (_d, s) = temp_settings("default");
+        let cfg = load(&s);
+        assert!(cfg.auto_index);
+        assert!(cfg.excluded.is_empty());
+        assert!(cfg.source_prefs.is_empty());
+    }
+
+    #[test]
+    fn round_trip_settings_and_exclusions() {
+        let (_d, s) = temp_settings("rt");
+        set_auto_index(&s, false).unwrap();
+        set_excluded(&s, Path::new("/photos/Exports/"), true).unwrap();
+        set_excluded(&s, Path::new("/photos/Temp"), true).unwrap();
+        // duplicate with trailing slash does not add a second entry
+        set_excluded(&s, Path::new("/photos/Exports"), true).unwrap();
+
+        let cfg = load(&s);
+        assert!(!cfg.auto_index);
+        assert_eq!(cfg.excluded, vec!["/photos/Exports", "/photos/Temp"]);
+
+        set_excluded(&s, Path::new("/photos/Exports"), false).unwrap();
+        assert_eq!(load(&s).excluded, vec!["/photos/Temp"]);
+    }
+
+    #[test]
+    fn effective_excluded_merges_hidden_and_respects_boundaries() {
+        let (_d, s) = temp_settings("merge");
+        s.set(LIBRARY_KEY, r#"{"folders":["/photos"],"hidden":["/photos/Private"]}"#).unwrap();
+        set_excluded(&s, Path::new("/photos/Exports"), true).unwrap();
+
+        let ex = effective_excluded(&s);
+        assert!(is_excluded(Path::new("/photos/Exports"), &ex));
+        assert!(is_excluded(Path::new("/photos/Exports/2026/img.jpg"), &ex));
+        assert!(is_excluded(Path::new("/photos/Private/a.raw"), &ex));
+        // sibling prefix must not match
+        assert!(!is_excluded(Path::new("/photos/Exports2/img.jpg"), &ex));
+        assert!(!is_excluded(Path::new("/photos/Keep/img.jpg"), &ex));
+    }
+
+    #[test]
+    fn excluded_rel_paths_for_root_and_subfolders() {
+        let ex = vec![PathBuf::from("/photos/Exports"), PathBuf::from("/photos/2026/Scratch"), PathBuf::from("/other/Temp")];
+        assert_eq!(excluded_rel_paths(Path::new("/photos"), &ex), vec!["2026/Scratch", "Exports"]);
+        // root itself excluded -> [""]
+        assert_eq!(excluded_rel_paths(Path::new("/photos/Exports"), &ex), vec![""]);
+        // descendant of excluded dir -> [""]
+        assert_eq!(excluded_rel_paths(Path::new("/photos/Exports/Web"), &ex), vec![""]);
+        // unrelated root -> empty
+        assert!(excluded_rel_paths(Path::new("/archive"), &ex).is_empty());
+    }
+}

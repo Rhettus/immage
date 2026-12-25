@@ -43,6 +43,14 @@ Improvements
   and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
   Open the DNG to change the denoise amount or undo a removal.
 - **Editing Presets:** Click a preset in Edit to apply it to the open photo.
+- **Unified Library Index:** The separate local photo cache is now merged into
+  the **Library Index**. Local folders in the **Folders** list are indexed
+  automatically by default, while network drives stay manual until you add
+  them. Right-click any folder or subfolder to choose **Exclude from Library
+  Index** or **Include in Library Index**, and manage automatic indexing,
+  excluded folders, background Smart search analysis, and **Clear embeddings**
+  together under **Preferences › General › Library Index**. Existing Smart
+  search embeddings migrate automatically on startup.
   There is no longer a second step to confirm it. In the Library grid, one
   button applies it to the photos you selected. Immage still asks first when a
   preset has metadata or a lens name.
