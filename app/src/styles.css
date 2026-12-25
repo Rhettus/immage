@@ -478,6 +478,21 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 
 .denoise-tools { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+/* AI Denoise's status line: one fixed height whatever it says, so the
+   sliders under it never move; the bar fades in only while preparing */
+.aidn { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; }
+.aidn-status { position: relative; display: flex; align-items: center; gap: 8px; height: 22px;
+  font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; overflow: hidden; }
+.aidn-status .aidn-text { overflow: hidden; text-overflow: ellipsis; }
+.aidn-status.ok { color: var(--success); }
+.aidn-status.bad { color: var(--warn); }
+.aidn-bar { position: absolute; left: 0; right: 0; bottom: 1px; height: 2px; background: transparent; }
+.aidn-bar > span { display: block; height: 100%; background: var(--text-2); transform-origin: left;
+  transition: transform 0.4s linear, opacity 0.2s; }
+.aidn-hint { margin: 0; }
+.aidn-error { color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; }
+.aidn-dng { align-self: flex-start; }
 /* AI Denoise's dialog: the piece at 1:1, and the small photo that moves it */
 .modal.denoise { width: min(860px, calc(100vw - 32px)); }
 .modal.hdr-merge { width: min(440px, calc(100vw - 32px)); }

@@ -243,7 +243,7 @@ export async function rollbackBatch(token: number, e: unknown, saved: (update: P
 // nothing the decode provides, which the library's record alone serves.
 // verify/batch-paste.test.mjs compares the saved edits of both opens.
 const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "channelmixerrgb#negative", "colorin", "demosaic",
-  "hotpixels", "cacorrectrgb", "denoiseprofile", "highlights", "rawprepare", "vignette", "negadoctor",
+  "hotpixels", "cacorrectrgb", "denoiseprofile", "aidenoise", "highlights", "rawprepare", "vignette", "negadoctor",
   "crop", "ashift", "lens", "flip"]);
 // a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));

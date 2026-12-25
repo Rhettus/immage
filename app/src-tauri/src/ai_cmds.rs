@@ -16,16 +16,30 @@ use crate::frame_output;
 // the open photo, and a thread of the engine's then answers with the tag:
 // AI Denoise and the AI selections, whose models take seconds to a
 // minute, while the engine is free for editing
-async fn on_engine_thread(state: &AppState, mut req: Value) -> Result<Value, String> {
+async fn on_engine_thread(state: &AppState, req: Value) -> Result<Value, String> {
+    on_engine_thread_with(state, req, None).await
+}
+
+// what a job's progress lines are handed to
+type ProgressFn = Box<dyn Fn(&Value) + Send + 'static>;
+
+// on_engine_thread with the job's progress lines handed to `progress`
+async fn on_engine_thread_with(state: &AppState, mut req: Value, progress: Option<ProgressFn>)
+    -> Result<Value, String> {
     let tagged = state.tagged.clone();
     let tag = tagged.tag();
     req["tag"] = json!(tag);
     let answer = tagged.expect(tag)?;
+    let watched = progress.is_some();
+    if let Some(f) = progress { tagged.watch(tag, f); }
     if let Err(e) = state.request("on_engine_thread", req) {
         tagged.forget(tag);
+        if watched { tagged.unwatch(tag); }
         return Err(e);
     }
-    tauri::async_runtime::spawn_blocking(move || answer.wait()).await.map_err(|e| e.to_string())?
+    let reply = tauri::async_runtime::spawn_blocking(move || answer.wait()).await.map_err(|e| e.to_string())?;
+    if watched { state.tagged.unwatch(tag); }
+    reply
 }
 
 // select an object with the AI model: clicks [[x, y, include]] and/or a
@@ -389,6 +403,20 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
   "task": "mask", "arch": "depthanything", "backend": "onnx", "version": "1.0" }"#,
     also: &[],
 }, ExtraModel {
+    id: "rawforge-xtrans",
+    // RawForge's TreeNet X-Trans denoiser by rymuelle, MIT
+    // (https://github.com/rymuelle/RawForge), from its onnx_v1.0.0 release.
+    // AI Denoise uses it for X-Trans raws when it is installed, else
+    // RawNIND's linear model (engine/ai.c, _plane_model)
+    url: "https://github.com/rymuelle/RawForge/releases/download/onnx_v1.0.0/xtrans_fixed_exposure_no_conditioning_400.onnx",
+    sha256: "51c47cfcda0170ebb8d83ee76b92748016cb81a85ab811ab92af1cd0e1a20f55",
+    size: 9996092,
+    mb: 10,
+    config: r#"{ "id": "rawforge-xtrans", "name": "rawforge x-trans denoise",
+  "description": "TreeNet raw denoiser for Fujifilm X-Trans sensors, from RawForge (MIT)",
+  "task": "rawforge", "arch": "treenet", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
+}, ExtraModel {
     id: "mask-face-parsing",
     // SegFormer-B1 face parsing by yakhyo (code MIT), from its release. The
     // weights are trained on CelebAMask-HQ (non-commercial research only)
@@ -659,6 +687,50 @@ pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, pl
         original: original.into(), result: result.into(), plugin: "ai-denoise".into(), applied: false,
     })?;
     serde_json::from_value(reply).map_err(|e| format!("ai_denoise: unexpected reply: {e}"))
+}
+
+// AI Denoise as an edit: darktable's aidenoise module mixes in a photo's
+// plane, the network's result prepared once per photo into the cache folder
+// (engine ai.c). this prepares one on the engine's denoise thread; the page
+// queues the photos (aidenoiseQueue.ts)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>, imgid: i64)
+    -> Result<crate::typed_export::DenoisePlaneReply, String> {
+    // the `aidenoise-progress` event: the photo and its share done, 0 to 1
+    let progress = move |p: &Value| { let _ = app.emit("aidenoise-progress", json!({ "imgid": imgid, "done": p["done"] })); };
+    let reply = on_engine_thread_with(&state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
+                                      Some(Box::new(progress))).await?;
+    serde_json::from_value(reply).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))
+}
+
+// stops the plane being prepared, which then fails
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_cancel(state: State<'_, AppState>) -> Result<(), String> {
+    state.request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel" })).map(|_| ())
+}
+
+// which of `imgids` have a plane. `refresh` synchs the open photo's pipes,
+// so a plane that has just become ready shows in the next render
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_status(state: State<'_, AppState>, imgids: Vec<i64>, refresh: bool)
+    -> Result<crate::typed_export::DenoisePlaneStates, String> {
+    let reply = state.request("aidenoise_status",
+                              json!({ "cmd": "aidenoise_status", "imgids": imgids, "refresh": refresh }))?;
+    serde_json::from_value(reply).map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))
+}
+
+// the cache folder's planes: the oldest removed past `limit_mb` (0: no
+// limit), all of them with `clear`
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_cache(state: State<'_, AppState>, clear: bool, limit_mb: u32)
+    -> Result<crate::typed_export::DenoiseCache, String> {
+    let reply = state.request("aidenoise_cache",
+                              json!({ "cmd": "aidenoise_cache", "clear": clear, "limit_mb": limit_mb }))?;
+    serde_json::from_value(reply).map_err(|e| format!("aidenoise_cache: unexpected reply: {e}"))
 }
 
 // AI Denoise's preview: a crop about `size` pixels square centered on (u, v)
@@ -1039,7 +1111,7 @@ mod tests {
             install_extra(&log, &dir, m).expect(m.id);
         }
         for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite", "lama",
-                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing"] {
+                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing", "rawforge-xtrans"] {
             assert!(dir.join(id).join("config.json").exists(), "{id} has no config.json");
         }
         // a 404 is not tried again, and leaves no file

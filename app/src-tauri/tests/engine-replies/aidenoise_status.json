@@ -1,0 +1,16 @@
+[
+ {
+  "label": "1 empty / aidenoise_status unknown",
+  "reply": {
+   "ms": 0.0,
+   "ok": true,
+   "photos": [
+    {
+     "imgid": 0,
+     "state": "unsupported",
+     "wanted": false
+    }
+   ]
+  }
+ }
+]

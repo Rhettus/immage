@@ -29,7 +29,7 @@ import { type WB, WB_PRESETS } from "./wb";
 import { bandWeights, useProbe } from "./probe";
 import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panelValues, peekIds } from "./panelValues";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
@@ -116,7 +116,7 @@ export type PanelProps = {
   presenceLoupe?: React.ReactNode;
   wbTools?: React.ReactNode;   // the picker and presets, above Temp
   toneTools?: React.ReactNode;   // Auto, above Exposure
-  denoiseTools?: React.ReactNode;   // AI Denoise's button, its section's only content
+  denoiseTools?: React.ReactNode;   // AI Denoise's status line, under its switch; alone for a photo with no switch
   onPreview: (values: Values | null) => void;   // a swatch under the pointer
   onOptionPreview?: (preview: OptionPreview | null) => void;   // a slider ⌥-dragged
   onAdvancedEdit?: AdvancedEdit;   // records an Advanced card edit for undo
@@ -462,7 +462,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                   <div className="note">{t("fields.panel.wbModuleNote")}</div>
                 )}
                 {s.title === "Tone" && toneTools}
-                {s.title === "AI Denoise" && denoiseTools}
+                {s.title === "AI Denoise" && !s.controls.some(shown) && denoiseTools}
                 {detailRows(s.controls.filter(shown), (c) => {
                   if (c.id.startsWith("ce_")) return c.id === "ce_0_0"
                     ? <ContrastEqualizer key="contrast-equalizer" values={values} disabled={disabled} onChange={onChangeMany}
@@ -476,6 +476,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                     disabled={disabled || values.lens_profile !== 1}
                     onChange={(v) => onChangeMany([["lens_pick", v], ["lens_method", v ? 1 : session?.neutral.lens_method ?? 1]])} />;
                   const props = controlProps(c);
+                  // the status line sits under AI Denoise's switch
+                  if (c.id === "aidn_on") return <Fragment key={c.id}><Toggle {...props} />{denoiseTools}</Fragment>;
                   return c.kind === "toggle" ? <Toggle key={c.id} {...props} />
                     : c.kind === "choice" ? <Choice key={c.id} {...props} />
                     : <Slider key={c.id} {...props} />;

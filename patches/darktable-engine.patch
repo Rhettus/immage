@@ -1,8 +1,16 @@
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 7ec40992ce..8d595f19f4 100644
+index 1f631fe8f1..e860978e46 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -1358,6 +1358,12 @@ if(USE_MCP)
+@@ -19,6 +19,7 @@ include(CheckCXXSymbolExists)
+ FILE(GLOB SOURCE_FILES
+   "bauhaus/bauhaus.c"
+   "common/act_on.c"
++  "common/aidenoise_plane.c"
+   "common/atomic.c"
+   "common/bilateral.c"
+   "common/bilateralcl.c"
+@@ -1359,6 +1360,12 @@ if(USE_MCP)
    add_subdirectory(mcp)
  endif()
  
@@ -104,7 +112,7 @@ index 30f0812a73..9839c70e3f 100644
      g_free(filename);
      CloseHandle(h);
 diff --git a/src/common/exif.cc b/src/common/exif.cc
-index af5673480a..4806ff0412 100644
+index dc10ef6d06..f62875df31 100644
 --- a/src/common/exif.cc
 +++ b/src/common/exif.cc
 @@ -30,6 +30,9 @@
@@ -117,7 +125,7 @@ index af5673480a..4806ff0412 100644
  #include <cassert>
  #include <cmath>
  #include <cstdlib>
-@@ -432,6 +435,227 @@ public:
+@@ -433,6 +436,227 @@ public:
    image->writeMetadata();                                     \
  }
  
@@ -345,7 +353,7 @@ index af5673480a..4806ff0412 100644
  static void _exif_import_tags(dt_image_t *img, Exiv2::XmpData::iterator &pos);
  
  static void _read_xmp_timestamps(Exiv2::XmpData &xmpData,
-@@ -2117,9 +2341,11 @@ void dt_exif_img_check_additional_tags(dt_image_t *img,
+@@ -2118,9 +2342,11 @@ void dt_exif_img_check_additional_tags(dt_image_t *img,
  
    try
    {
@@ -359,7 +367,7 @@ index af5673480a..4806ff0412 100644
      Exiv2::ExifData &exifData = image->exifData();
      if(!exifData.empty())
      {
-@@ -3273,19 +3499,157 @@ gboolean dt_exif_read_from_blob(dt_image_t *img,
+@@ -3274,19 +3500,157 @@ gboolean dt_exif_read_from_blob(dt_image_t *img,
    }
  }
  
@@ -525,7 +533,7 @@ index af5673480a..4806ff0412 100644
  
      // Get a list of preview images available in the image. The list is sorted
      // by the preview image pixel size, starting with the smallest preview.
-@@ -3298,10 +3662,14 @@ gboolean dt_exif_get_thumbnail(const char *path,
+@@ -3299,10 +3663,14 @@ gboolean dt_exif_get_thumbnail(const char *path,
        return TRUE;
      }
  
@@ -543,7 +551,7 @@ index af5673480a..4806ff0412 100644
  
      // Get the selected preview image
      Exiv2::PreviewImage preview = loader.getPreviewImage(selected);
-@@ -3332,6 +3700,11 @@ gboolean dt_exif_get_thumbnail(const char *path,
+@@ -3333,6 +3701,11 @@ gboolean dt_exif_get_thumbnail(const char *path,
    }
  }
  
@@ -555,7 +563,7 @@ index af5673480a..4806ff0412 100644
  /* Read the metadata of an image.
   * XMP data trumps IPTC data trumps EXIF data.
   */
-@@ -3354,9 +3727,28 @@ gboolean dt_exif_read(dt_image_t *img,
+@@ -3355,9 +3728,28 @@ gboolean dt_exif_read(dt_image_t *img,
  
    try
    {
@@ -587,7 +595,7 @@ index af5673480a..4806ff0412 100644
      bool res = true;
  
      // EXIF metadata
-@@ -3419,9 +3811,9 @@ gboolean dt_exif_get_dimensions(const char *path, int *width, int *height)
+@@ -3420,9 +3812,9 @@ gboolean dt_exif_get_dimensions(const char *path, int *width, int *height)
  {
    try
    {
@@ -599,7 +607,7 @@ index af5673480a..4806ff0412 100644
      const int w = (int)image->pixelWidth();
      const int h = (int)image->pixelHeight();
      if(w <= 0 || h <= 0) return FALSE;
-@@ -3446,7 +3838,6 @@ gboolean dt_exif_xmp_write_neural_restore(const char *path, const char *task)
+@@ -3447,7 +3839,6 @@ gboolean dt_exif_xmp_write_neural_restore(const char *path, const char *task)
    {
      std::unique_ptr<Exiv2::Image> image(Exiv2::ImageFactory::open(WIDEN(path)));
      if(!image.get()) return FALSE;
@@ -607,7 +615,7 @@ index af5673480a..4806ff0412 100644
      image->xmpData()["Xmp.darktable.neural_restore"] = task;
      write_metadata_threadsafe(image);
      return TRUE;
-@@ -3469,7 +3860,6 @@ int dt_exif_write_blob(uint8_t *blob,
+@@ -3470,7 +3861,6 @@ int dt_exif_write_blob(uint8_t *blob,
    {
      std::unique_ptr<Exiv2::Image> image(Exiv2::ImageFactory::open(WIDEN(path)));
      assert(image.get() != 0);
@@ -615,7 +623,7 @@ index af5673480a..4806ff0412 100644
      Exiv2::ExifData &imgExifData = image->exifData();
      Exiv2::ExifData blobExifData;
      Exiv2::ExifParser::decode(blobExifData, blob, size);
-@@ -3550,7 +3940,8 @@ int dt_exif_read_blob(uint8_t **buf,
+@@ -3551,7 +3941,8 @@ int dt_exif_read_blob(uint8_t **buf,
    *buf = NULL;
    try
    {
@@ -625,7 +633,7 @@ index af5673480a..4806ff0412 100644
      assert(image.get() != 0);
      read_metadata_threadsafe(image);
      Exiv2::ExifData &exifData = image->exifData();
-@@ -6649,8 +7040,9 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
+@@ -6653,8 +7044,9 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
      try
      {
        // Initialize XMP and IPTC data with the one from the original file.
@@ -636,7 +644,7 @@ index af5673480a..4806ff0412 100644
        if(input_image.get() != 0)
        {
          read_metadata_threadsafe(input_image);
-@@ -7117,6 +7509,15 @@ void dt_exif_get_basic_data(const uint8_t *data,
+@@ -7121,6 +7513,15 @@ void dt_exif_get_basic_data(const uint8_t *data,
  static void _exif_log_handler(const int log_level,
                                const char *message)
  {
@@ -855,7 +863,7 @@ index 20358e4796..8ca2e03b66 100644
  void dt_dev_pixelpipe_invalidate_cacheline(const struct dt_dev_pixelpipe_t *pipe, const void *data, const char *info);
  
 diff --git a/src/develop/pixelpipe_hb.c b/src/develop/pixelpipe_hb.c
-index ed901b838e..fa325dc274 100644
+index df32b5c526..b65baf209d 100644
 --- a/src/develop/pixelpipe_hb.c
 +++ b/src/develop/pixelpipe_hb.c
 @@ -290,6 +290,8 @@ static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
@@ -867,7 +875,15 @@ index ed901b838e..fa325dc274 100644
    pipe->output_imgid = NO_IMGID;
  
    memset(&pipe->scharr, 0, sizeof(dt_dev_detail_mask_t));
-@@ -2392,6 +2394,19 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
+@@ -633,6 +635,7 @@ static void _dev_pixelpipe_synch(dt_dev_pixelpipe_t *pipe,
+           piece->enabled = FALSE;
+       }
+       else if((dt_iop_module_is(piece->module, "rawdenoise"))
++              || (dt_iop_module_is(piece->module, "aidenoise"))
+               || (dt_iop_module_is(piece->module, "hotpixels"))
+               || (dt_iop_module_is(piece->module, "cacorrect")))
+       {
+@@ -2400,6 +2403,19 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
        && !pipe->nocache
        && dt_dev_pixelpipe_cache_available(pipe, hash, bufsize);
  
@@ -887,7 +903,7 @@ index ed901b838e..fa325dc274 100644
    if(cache_available)
    {
      dt_dev_pixelpipe_cache_get(pipe, hash, bufsize,
-@@ -2721,14 +2736,25 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
+@@ -2729,14 +2745,25 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
  
    */
    const gboolean has_focus = module == dt_dev_gui_module() && module->enabled;
@@ -916,7 +932,7 @@ index ed901b838e..fa325dc274 100644
  
  #ifdef HAVE_OPENCL
  
-@@ -3535,12 +3561,15 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
+@@ -3543,12 +3570,15 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
    if(important_input && input)
    {
      dt_print_pipe(DT_DEBUG_PIPE,
@@ -934,7 +950,7 @@ index ed901b838e..fa325dc274 100644
    }
  
    if(dt_pipe_mask_display(pipe))
-@@ -3998,7 +4027,15 @@ restart:
+@@ -4005,7 +4035,15 @@ restart:
    // terminate. a screen pipe publishes a frame, a copy: the cache line it
    // comes from is not pinned and changes with the next run
    dt_frame_t *frame = NULL;
@@ -951,7 +967,7 @@ index ed901b838e..fa325dc274 100644
    {
      dt_frame_geometry_t geometry = { .width = width, .height = height, .scale = scale };
      for(int i = 0; i < 6; i++) geometry.zoom_pos[i] = pts[i] * pipe->iscale;
-@@ -4016,14 +4053,16 @@ restart:
+@@ -4023,14 +4061,16 @@ restart:
  
    dt_pthread_mutex_lock(&pipe->backbuf_mutex);
    pipe->backbuf_hash = dt_dev_pixelpipe_cache_hash(&roi, pipe, pos);
@@ -970,7 +986,7 @@ index ed901b838e..fa325dc274 100644
      pipe->backbuf = buf;
    pipe->backbuf_width = width;
    pipe->backbuf_height = height;
-@@ -4034,6 +4073,8 @@ restart:
+@@ -4041,6 +4081,8 @@ restart:
    if(!claimed)
      dt_dev_pixelpipe_cache_report(pipe);
  
@@ -979,7 +995,7 @@ index ed901b838e..fa325dc274 100644
    dt_print_pipe(DT_DEBUG_PIPE, "pipe finished",
                  pipe, NULL, old_devid, &roi, NULL, "'%s' ID=%i",
                  pipe->image.filename, pipe->image.id);
-@@ -4271,6 +4312,28 @@ static inline gboolean _distort_piece_roi(const dt_dev_pixelpipe_iop_t *piece)
+@@ -4278,6 +4320,28 @@ static inline gboolean _distort_piece_roi(const dt_dev_pixelpipe_iop_t *piece)
    return missing;
  }
  
@@ -1008,7 +1024,7 @@ index ed901b838e..fa325dc274 100644
  static inline gboolean _empty_finalscale(const dt_dev_pixelpipe_iop_t *piece)
  {
    return dt_iop_module_is_finalscale(piece->module)
-@@ -4468,6 +4531,11 @@ float *dt_dev_get_raster_mask(dt_dev_pixelpipe_iop_t *piece,
+@@ -4475,6 +4539,11 @@ float *dt_dev_get_raster_mask(dt_dev_pixelpipe_iop_t *piece,
              dt_iop_roi_t *roo = &it_piece->processed_roi_out;
              const size_t num_floats = (size_t)roo->width * roo->height;
  
@@ -1020,7 +1036,7 @@ index ed901b838e..fa325dc274 100644
              float *out = _ensure_distort_buf(piece->pipe, buf_idx, num_floats);
              if(!out)
              {
-@@ -4770,6 +4838,8 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+@@ -4777,6 +4846,8 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
      start_data = src;
      start_roi = &pipe->scharr.roi;
    }
@@ -1029,7 +1045,7 @@ index ed901b838e..fa325dc274 100644
  
    // walk forward using ping-pong buffers
    int buf_idx = 0;
-@@ -4786,6 +4856,9 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+@@ -4793,6 +4864,9 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
          dt_iop_roi_t *roo = &it_piece->processed_roi_out;
          const size_t num_floats = (size_t)roo->width * roo->height;
  
@@ -1039,7 +1055,7 @@ index ed901b838e..fa325dc274 100644
          float *out = _ensure_distort_buf(pipe, buf_idx, num_floats);
          if(!out)
            goto failure;
-@@ -4804,6 +4877,7 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+@@ -4811,6 +4885,7 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
          _update_detail_mask_cache(it_piece, out, roo, src_hash);
  
          inmask = out;
@@ -1637,7 +1653,7 @@ index b92768d02c..20c006236a 100644
  
    if(tiff == NULL) return 0;
 diff --git a/src/iop/spektrafilm.c b/src/iop/spektrafilm.c
-index 6dc3283cf3..cf49ef79f6 100644
+index f99d04e8bf..69745a299d 100644
 --- a/src/iop/spektrafilm.c
 +++ b/src/iop/spektrafilm.c
 @@ -4154,6 +4154,29 @@ static void _stamp_lut_hash(dt_iop_module_t *self)
@@ -1683,15 +1699,16 @@ index 6dc3283cf3..cf49ef79f6 100644
  {
    /* The scene-referred preset below exists only under one workflow, so the
 diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
+index eccf8f1ddf..fabd798043 100644
 --- a/src/iop/toneequal.c
 +++ b/src/iop/toneequal.c
-@@ -202,7 +202,20 @@
+@@ -202,8 +202,21 @@ typedef struct dt_iop_toneequalizer_data_t
    int iterations;
    dt_iop_luminance_mask_method_t method;
    dt_iop_toneequalizer_filter_t details;
 +  gboolean immage_display_mask;
  } dt_iop_toneequalizer_data_t;
-+
+ 
 +#pragma GCC visibility push(default)
 +void immage_toneequal_display_mask(dt_dev_pixelpipe_iop_t *piece, gboolean display);
 +gboolean immage_toneequal_histogram(const dt_dev_pixelpipe_iop_t *piece, const float *rgb,
@@ -1703,15 +1720,17 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 +  dt_iop_toneequalizer_data_t *data = piece->data;
 +  data->immage_display_mask = display;
 +}
-
-
++
+ 
  typedef struct dt_iop_toneequalizer_global_data_t
-@@ -1179,15 +1192,10 @@
+ {
+@@ -1179,15 +1192,10 @@ void toneeq_process(dt_iop_module_t *self,
    }
-
+ 
    // Display output
 -  if(self->dev->gui_attached && dt_pipe_is_full(piece->pipe))
--  {
++  if(d->immage_display_mask || (mask_display && self->dev->gui_attached && dt_pipe_is_full(piece->pipe)))
+   {
 -    if(mask_display)
 -    {
 -      display_luminance_mask(in, luminance, out, roi_in, roi_out);
@@ -1719,19 +1738,15 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 -    }
 -    else
 -      apply_toneequalizer(in, luminance, out, roi_in, roi_out, d);
-+  if(d->immage_display_mask || (mask_display && self->dev->gui_attached && dt_pipe_is_full(piece->pipe)))
-+  {
 +    display_luminance_mask(in, luminance, out, roi_in, roi_out);
 +    piece->pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
    }
    else
    {
-@@ -2096,6 +2104,29 @@
-     // store the max numbers of elements in bins for later normalization
-     *max_histogram = histogram[i] > *max_histogram ? histogram[i] : *max_histogram;
+@@ -2098,6 +2106,29 @@ static inline void compute_log_histogram_and_stats(const float *const restrict l
    }
-+}
-+
+ }
+ 
 +gboolean immage_toneequal_histogram(const dt_dev_pixelpipe_iop_t *piece, const float *rgb,
 +                                    const dt_iop_roi_t *roi, int *bins, size_t count)
 +{
@@ -1753,68 +1768,32 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 +  compute_log_histogram_and_stats(mask, bins, pixels, &peak, &low, &high);
 +  dt_free_align(mask);
 +  return TRUE;
- }
-
++}
++
  static inline void update_histogram(dt_iop_module_t *const self)
-@@ -2468,48 +2499,12 @@
+ {
+   dt_iop_toneequalizer_gui_data_t *const g = self->gui_data;
+@@ -2468,6 +2499,109 @@ static void smoothing_callback(GtkWidget *slider, dt_iop_module_t *self)
    dt_iop_color_picker_reset(self, TRUE);
  }
-
--static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
--{
--  dt_iop_toneequalizer_params_t *p = self->params;
--  dt_iop_toneequalizer_gui_data_t *g = self->gui_data;
--
--  DT_GUARD_GUI_UPDATE();
--
--  dt_iop_request_focus(self);
--
--  if(!self->enabled)
--  {
--    // activate module and do nothing
--    DT_ENTER_GUI_UPDATE();
--    dt_bauhaus_slider_set(g->exposure_boost, p->exposure_boost);
--    DT_LEAVE_GUI_UPDATE();
--
--    invalidate_luminance_cache(self);
--    dt_dev_add_history_item(darktable.develop, self, TRUE);
--    return;
--  }
--
--  dt_iop_gui_enter_critical_section(self);
--  if(!g->luminance_valid || dt_pipe_processing(self->dev->full.pipe) || !g->histogram_valid)
--  {
--    dt_iop_gui_leave_critical_section(self);
--    dt_control_log(_("wait for the preview to finish recomputing"));
--    return;
--  }
--
--  // The goal is to get the exposure distribution centered on the equalizer view
--  // to spread it over as many nodes as possible for better exposure control.
--  // Controls nodes are between -8 and 0 EV,
--  // so we aim at centering the exposure distribution on -4 EV
--
--  g->histogram_valid = FALSE;
--
--  update_histogram(self);
--  dt_iop_gui_leave_critical_section(self);
--
+ 
 +static float _auto_exposure_boost(const dt_iop_toneequalizer_params_t *p,
 +                                  const float low, const float high)
 +{
-   // calculate exposure correction
--  const float fd_new = exp2f(g->histogram_first_decile);
--  const float ld_new = exp2f(g->histogram_last_decile);
++  // calculate exposure correction
 +  const float fd_new = exp2f(low);
 +  const float ld_new = exp2f(high);
-   const float e = exp2f(p->exposure_boost);
-   const float c = exp2f(p->contrast_boost);
-   // revert current transformation
-@@ -2521,7 +2516,132 @@
-   const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
-   const float mix = fd_old * s2 +  ld_old * s1;
-
--  p->exposure_boost = log2f(CONTRAST_FULCRUM * (s1 + s2) / mix);
++  const float e = exp2f(p->exposure_boost);
++  const float c = exp2f(p->contrast_boost);
++  // revert current transformation
++  const float fd_old = ((fd_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
++  const float ld_old = ((ld_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
++
++  // calculate correction
++  const float s1 = CONTRAST_FULCRUM - exp2f(-7.0);
++  const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
++  const float mix = fd_old * s2 +  ld_old * s1;
++
 +  return log2f(CONTRAST_FULCRUM * (s1 + s2) / mix);
 +}
 +
@@ -1901,53 +1880,36 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 +  return TRUE;
 +}
 +
-+static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
-+{
-+  dt_iop_toneequalizer_params_t *p = self->params;
-+  dt_iop_toneequalizer_gui_data_t *g = self->gui_data;
-+
-+  DT_GUARD_GUI_UPDATE();
-+
-+  dt_iop_request_focus(self);
-+
-+  if(!self->enabled)
-+  {
-+    // activate module and do nothing
-+    DT_ENTER_GUI_UPDATE();
-+    dt_bauhaus_slider_set(g->exposure_boost, p->exposure_boost);
-+    DT_LEAVE_GUI_UPDATE();
-+
-+    invalidate_luminance_cache(self);
-+    dt_dev_add_history_item(darktable.develop, self, TRUE);
-+    return;
-+  }
-+
-+  dt_iop_gui_enter_critical_section(self);
-+  if(!g->luminance_valid || dt_pipe_processing(self->dev->full.pipe) || !g->histogram_valid)
-+  {
-+    dt_iop_gui_leave_critical_section(self);
-+    dt_control_log(_("wait for the preview to finish recomputing"));
-+    return;
-+  }
-+
-+  // The goal is to get the exposure distribution centered on the equalizer view
-+  // to spread it over as many nodes as possible for better exposure control.
-+  // Controls nodes are between -8 and 0 EV,
-+  // so we aim at centering the exposure distribution on -4 EV
-+
-+  g->histogram_valid = FALSE;
-+
-+  update_histogram(self);
-+  dt_iop_gui_leave_critical_section(self);
-+
-+  p->exposure_boost = _auto_exposure_boost(p, g->histogram_first_decile, g->histogram_last_decile);
-
-   // Update the GUI stuff
-   DT_ENTER_GUI_UPDATE();
-@@ -2570,37 +2690,7 @@
+ static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
+ {
+   dt_iop_toneequalizer_params_t *p = self->params;
+@@ -2507,21 +2641,7 @@ static void auto_adjust_exposure_boost(GtkWidget *quad, dt_iop_module_t *self)
    update_histogram(self);
    dt_iop_gui_leave_critical_section(self);
-
+ 
+-  // calculate exposure correction
+-  const float fd_new = exp2f(g->histogram_first_decile);
+-  const float ld_new = exp2f(g->histogram_last_decile);
+-  const float e = exp2f(p->exposure_boost);
+-  const float c = exp2f(p->contrast_boost);
+-  // revert current transformation
+-  const float fd_old = ((fd_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
+-  const float ld_old = ((ld_new - CONTRAST_FULCRUM) / c + CONTRAST_FULCRUM) / e;
+-
+-  // calculate correction
+-  const float s1 = CONTRAST_FULCRUM - exp2f(-7.0);
+-  const float s2 = exp2f(-1.0) - CONTRAST_FULCRUM;
+-  const float mix = fd_old * s2 +  ld_old * s1;
+-
+-  p->exposure_boost = log2f(CONTRAST_FULCRUM * (s1 + s2) / mix);
++  p->exposure_boost = _auto_exposure_boost(p, g->histogram_first_decile, g->histogram_last_decile);
+ 
+   // Update the GUI stuff
+   DT_ENTER_GUI_UPDATE();
+@@ -2570,37 +2690,7 @@ static void auto_adjust_contrast_boost(GtkWidget *quad, dt_iop_module_t *self)
+   update_histogram(self);
+   dt_iop_gui_leave_critical_section(self);
+ 
 -  // calculate contrast correction
 -  const float fd_new = exp2f(g->histogram_first_decile);
 -  const float ld_new = exp2f(g->histogram_last_decile);
@@ -1980,7 +1942,7 @@ diff --git a/src/iop/toneequal.c b/src/iop/toneequal.c
 -
 -  p->contrast_boost += c;
 +  p->contrast_boost = _auto_contrast_boost(p, g->histogram_first_decile, g->histogram_last_decile);
-
+ 
    // Update the GUI stuff
    DT_ENTER_GUI_UPDATE();
 diff --git a/src/iop/agx.c b/src/iop/agx.c
@@ -1990,7 +1952,7 @@ index afc732a245..9628549843 100644
 @@ -1315,31 +1315,71 @@ static void _read_exposure_params_callback(GtkWidget *widget,
    }
  }
-
+ 
 -// move only the pivot's relative (input) exposure, and recalculate its output based on mid-gray
 +// Immage's SDR preview graph and metadata-based level calculation.
 +#pragma GCC visibility push(default)
@@ -2077,13 +2039,13 @@ index afc732a245..9628549843 100644
 +  if(!immage_agx_pick_pivot(self, self->picked_color, profile, &x, &y)) return;
 +  p->curve_pivot_x = x;
 +  p->curve_pivot_y_linear_output = y;
-
+ 
    DT_ENTER_GUI_UPDATE();
    dt_bauhaus_slider_set(g->basic_curve_controls.curve_pivot_x,
 @@ -1355,13 +1395,9 @@ static void _apply_auto_pivot_x(dt_iop_module_t *self, const dt_iop_order_iccpro
    dt_iop_agx_params_t *p = self->params;
    const dt_iop_agx_gui_data_t *g = self->gui_data;
-
+ 
 -  const float picked_input_luminance = _luminance_from_profile(self->picked_color, profile);
 -  const float picked_ev = CLAMPF(log2f(fmaxf(_epsilon, picked_input_luminance) / 0.18f),
 -                                  p->range_black_relative_ev,
@@ -2094,17 +2056,17 @@ index afc732a245..9628549843 100644
 +  float x;
 +  if(!immage_agx_pick_pivot(self, self->picked_color, profile, &x, NULL)) return;
 +  p->curve_pivot_x = x;
-
+ 
    // Update the slider visually
    DT_ENTER_GUI_UPDATE();
 diff --git a/src/iop/exposure.c b/src/iop/exposure.c
-index 4c8975c63d..18bf5269d3 100644
+index 4c8975c63d..f3e6d43032 100644
 --- a/src/iop/exposure.c
 +++ b/src/iop/exposure.c
 @@ -862,6 +862,59 @@ static float _exposure_proxy_get_effective_exposure(dt_iop_module_t *self)
    return _total_adjustment_ev(self, p);
  }
-
+ 
 +// The headless editor has no darkroom exposure proxy. Use the same accessor.
 +#pragma GCC visibility push(default)
 +float immage_effective_exposure(dt_iop_module_t *self)
@@ -2162,35 +2124,35 @@ index 4c8975c63d..18bf5269d3 100644
                                           gdouble delta,
                                           GdkModifierType state,
 diff --git a/src/iop/retouch.c b/src/iop/retouch.c
-index 0dc96d9aa9..d17beb10d5 100644
+index 2d88e252d5..f1d30939c2 100644
 --- a/src/iop/retouch.c
 +++ b/src/iop/retouch.c
 @@ -172,7 +172,11 @@ typedef struct dt_iop_retouch_gui_data_t
    GtkWidget *sl_mask_opacity; // draw mask opacity
  } dt_iop_retouch_gui_data_t;
-
+ 
 -typedef struct dt_iop_retouch_params_t dt_iop_retouch_data_t;
 +typedef struct dt_iop_retouch_data_t
 +{
 +  dt_iop_retouch_params_t params;
 +  int headless_display_scale;
 +} dt_iop_retouch_data_t;
-
+ 
  typedef struct dt_iop_retouch_global_data_t
  {
-@@ -2278,7 +2282,7 @@ void init_pipe(dt_iop_module_t *self,
+@@ -2338,7 +2342,7 @@ void init_pipe(dt_iop_module_t *self,
                 dt_dev_pixelpipe_t *pipe,
                 dt_dev_pixelpipe_iop_t *piece)
  {
 -  piece->data = malloc(sizeof(dt_iop_retouch_data_t));
 +  piece->data = calloc(1, sizeof(dt_iop_retouch_data_t));
  }
-
+ 
  void cleanup_pipe(dt_iop_module_t *self,
-@@ -3692,6 +3696,16 @@ cleanup:
+@@ -3752,6 +3756,16 @@ cleanup:
    dt_free_align(img_dest);
  }
-
+ 
 +// The headless engine uses a follower piece for a single CPU display
 +// request. Its live module parameters and history remain untouched.
 +#pragma GCC visibility push(default)
@@ -2204,23 +2166,23 @@ index 0dc96d9aa9..d17beb10d5 100644
  static void rt_process_forms(float *layer, dwt_params_t *const wt_p, const int scale1)
  {
    int scale = scale1;
-@@ -3914,6 +3928,9 @@ void process(dt_iop_module_t *self,
+@@ -3974,6 +3988,9 @@ void process(dt_iop_module_t *self,
    retouch_user_data_t usr_data = { 0 };
    dwt_params_t *dwt_p = NULL;
-
+ 
 +  const dt_iop_retouch_data_t *data = piece->data;
 +  const gboolean headless_preview = !g && data->headless_display_scale > 0;
 +  const int display_scale = headless_preview ? data->headless_display_scale : p->curr_scale;
    const gboolean display_wavelet_scale = g && dt_iop_has_focus(self) ? g->display_wavelet_scale : FALSE;
-
+ 
    // we will do all the clone, heal, etc on the input image,
-@@ -3935,28 +3952,26 @@ void process(dt_iop_module_t *self,
+@@ -3995,28 +4012,26 @@ void process(dt_iop_module_t *self,
                              && g->suppress_mask
                              && dt_iop_has_focus(self)
                              && (piece->pipe == self->dev->full.pipe));
 -  usr_data.display_scale = p->curr_scale;
 +  usr_data.display_scale = display_scale;
-
+ 
    // init the decompose routine
    dwt_p = dt_dwt_init(in_retouch, roi_rt->width, roi_rt->height, 4, p->num_scales,
 -                      (!display_wavelet_scale
@@ -2232,7 +2194,7 @@ index 0dc96d9aa9..d17beb10d5 100644
                        p->merge_from_scale, &usr_data,
                        roi_in->scale / piece->iscale);
    if(dwt_p == NULL) goto cleanup;
-
+ 
    // check if this module should expose mask.
 -  if(dt_pipe_is_full(piece->pipe) && g
 +  if(headless_preview || (dt_pipe_is_full(piece->pipe) && g
@@ -2242,7 +2204,7 @@ index 0dc96d9aa9..d17beb10d5 100644
    {
      for(size_t j = 0; j < (size_t)roi_rt->width * roi_rt->height * 4; j += 4)
        in_retouch[j + 3] = 0.f;
-
+ 
      piece->pipe->mask_display =
 -      g->mask_display ? DT_DEV_PIXELPIPE_DISPLAY_MASK : DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
 +      g && g->mask_display ? DT_DEV_PIXELPIPE_DISPLAY_MASK : DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
@@ -2367,7 +2329,7 @@ index d193f62018..0cb672a252 100644
 -          copy_pixel(color, d->checker_color_2);
 +          copy_pixel(color, checker_color_2);
        }
-
+ 
        float opacity = opacities[mask_type];
 diff --git a/src/iop/filmicrgb.c b/src/iop/filmicrgb.c
 index d202766821..fe709a1cd7 100644
@@ -2563,7 +2525,7 @@ index f13722ad47..7b8192f036 100644
  
  void cleanup_pipe(dt_iop_module_t *self,
 diff --git a/src/iop/satcurvergb.c b/src/iop/satcurvergb.c
-index a932d590ba..5dc8b24cc4 100644
+index b4cb6f01a8..3001944538 100644
 --- a/src/iop/satcurvergb.c
 +++ b/src/iop/satcurvergb.c
 @@ -115,6 +115,7 @@ typedef struct dt_iop_satcurve_data_t
@@ -2784,3 +2746,637 @@ index e241b2985b..12d1ce310f 100644
  
    if(image->buf_dsc.datatype != TYPE_UINT16 || !image->buf_dsc.filters) piece->enabled = FALSE;
  }
+diff --git a/src/common/ai/restore.c b/src/common/ai/restore.c
+index b2020312ef..41d9ef97db 100644
+--- a/src/common/ai/restore.c
++++ b/src/common/ai/restore.c
+@@ -876,7 +876,8 @@ int dt_restore_run_user_pipe_roi(dt_imgid_t imgid,
+   for(GList *n = pipe.nodes; n; n = g_list_next(n))
+   {
+     dt_dev_pixelpipe_iop_t *piece = n->data;
+-    if(dt_iop_module_is(piece->module, "rawdenoise"))
++    if(dt_iop_module_is(piece->module, "rawdenoise")
++       || dt_iop_module_is(piece->module, "aidenoise"))
+       piece->enabled = FALSE;
+   }
+ 
+diff --git a/src/common/ai/restore_raw_linear.c b/src/common/ai/restore_raw_linear.c
+index ecf2b64cf6..d817bc3e38 100644
+--- a/src/common/ai/restore_raw_linear.c
++++ b/src/common/ai/restore_raw_linear.c
+@@ -307,8 +307,11 @@ static int _run_demosaic_pipe(const dt_imgid_t imgid,
+   for(GList *n = pipe.nodes; n; n = g_list_next(n))
+   {
+     dt_dev_pixelpipe_iop_t *piece = n->data;
++    // aidenoise too: a plane is prepared from the raw itself, never from
++    // an earlier plane
+     if(dt_iop_module_is(piece->module, "temperature")
+-       || dt_iop_module_is(piece->module, "rawdenoise"))
++       || dt_iop_module_is(piece->module, "rawdenoise")
++       || dt_iop_module_is(piece->module, "aidenoise"))
+       piece->enabled = FALSE;
+   }
+ 
+@@ -354,6 +357,16 @@ static int _run_demosaic_pipe(const dt_imgid_t imgid,
+   return 0;
+ }
+ 
++int dt_restore_raw_demosaic(const dt_imgid_t imgid,
++                            float **out_rgba,
++                            int *out_w,
++                            int *out_h)
++{
++  if(!out_rgba || !out_w || !out_h) return 1;
++  *out_rgba = NULL;
++  return _run_demosaic_pipe(imgid, out_rgba, out_w, out_h);
++}
++
+ int dt_restore_raw_linear(dt_restore_context_t *ctx,
+                           const dt_imgid_t imgid,
+                           float **out_rgb,
+diff --git a/src/common/aidenoise_plane.c b/src/common/aidenoise_plane.c
+new file mode 100644
+index 0000000000..8779248138
+--- /dev/null
++++ b/src/common/aidenoise_plane.c
+@@ -0,0 +1,27 @@
++/*
++    This file is part of darktable,
++    Copyright (C) 2026 darktable developers.
++
++    darktable is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    darktable is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#include "common/aidenoise_plane.h"
++
++dt_aidenoise_hooks_t dt_aidenoise_hooks = { NULL, NULL, NULL };
++
++// clang-format off
++// modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py
++// vim: shiftwidth=2 expandtab tabstop=2 cindent
++// kate: tab-indents: off; indent-width 2; replace-tabs on; indent-mode cstyle; remove-trailing-spaces modified;
++// clang-format on
+diff --git a/src/common/aidenoise_plane.h b/src/common/aidenoise_plane.h
+new file mode 100644
+index 0000000000..f06b15de22
+--- /dev/null
++++ b/src/common/aidenoise_plane.h
+@@ -0,0 +1,85 @@
++/*
++    This file is part of darktable,
++    Copyright (C) 2026 darktable developers.
++
++    darktable is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    darktable is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#pragma once
++
++#include "common/image.h"
++
++#include <math.h>
++#include <stdint.h>
++
++// the AI denoise module (iop/aidenoise.c) does not run a network itself: it
++// reads a photo's denoise plane, the network's result for every photosite,
++// prepared beforehand by the host application. the plane is in the module's
++// input space: the raw after rawprepare (black subtracted, divided by the
++// white level, cropped), one value per photosite, stored as
++// round(clamp(v, 0, 2) * DT_AIDENOISE_PLANE_SCALE)
++
++#define DT_AIDENOISE_BANDS 5
++#define DT_AIDENOISE_PLANE_SCALE 32767.5f
++
++typedef struct dt_aidenoise_plane_t
++{
++  int width, height;                       // rawprepare's output, at full size
++  float threshold[DT_AIDENOISE_BANDS];     // detail recovery's wavelet thresholds
++  const uint16_t *data;                    // width * height, row-major
++} dt_aidenoise_plane_t;
++
++// set by the host. `acquire` returns the plane of `imgid` if one is ready
++// for a mosaic of that size (and notes that one is wanted otherwise), to be
++// handed back with `release`. both NULL outside a host: the module then
++// passes the raw through
++typedef struct dt_aidenoise_hooks_t
++{
++  const dt_aidenoise_plane_t *(*acquire)(dt_imgid_t imgid, int width, int height);
++  void (*release)(const dt_aidenoise_plane_t *plane);
++  // which plane `acquire` would give now (0 for none). it enters the
++  // module's hash in the pipe (imageop.c, dt_iop_commit_params), so a plane
++  // that becomes ready replaces the cached pass-through without a change of
++  // parameters
++  uint64_t (*generation)(dt_imgid_t imgid);
++} dt_aidenoise_hooks_t;
++
++extern dt_aidenoise_hooks_t dt_aidenoise_hooks;
++
++// detail recovery works on the difference between the raw and the plane
++// after a square root, which makes shot noise about as strong in the
++// highlights as in the shadows, so one threshold per band holds across the
++// photo. the offset keeps the slope finite at black
++#define DT_AIDENOISE_VST_OFFSET 0.0005f
++
++static inline float dt_aidenoise_vst(const float x)
++{
++  return sqrtf(fmaxf(x, 0.0f) + DT_AIDENOISE_VST_OFFSET);
++}
++
++static inline float dt_aidenoise_ivst(const float y)
++{
++  return y * y - DT_AIDENOISE_VST_OFFSET;
++}
++
++// the thresholds, as multiples of that difference's standard deviation
++// over the whole photo: the finest band, mostly noise, is cut hardest
++// (darktable's neural_restore uses the same for its RGB detail recovery)
++static const float dt_aidenoise_band_mul[DT_AIDENOISE_BANDS] = { 0.25f, 0.15f, 0.05f, 0.02f, 0.01f };
++
++// clang-format off
++// modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py
++// vim: shiftwidth=2 expandtab tabstop=2 cindent
++// kate: tab-indents: off; indent-width 2; replace-tabs on; indent-mode cstyle; remove-trailing-spaces modified;
++// clang-format on
+diff --git a/src/common/iop_order.c b/src/common/iop_order.c
+index 58bc689b40..03f9345d1e 100644
+--- a/src/common/iop_order.c
++++ b/src/common/iop_order.c
+@@ -80,6 +80,7 @@ const char *dt_iop_order_string(const dt_iop_order_t order)
+ 
+ const dt_iop_order_entry_t legacy_order[] = {
+   { { 1.0f }, "rawprepare", 0},
++  { { 1.5f }, "aidenoise", 0},
+   { { 2.0f }, "invert", 0},
+   { { 3.0f }, "temperature", 0},
+   { { 3.1f }, "rasterfile", 0},
+@@ -182,6 +183,7 @@ const dt_iop_order_entry_t legacy_order[] = {
+ // default order for RAW files, assumed to be linear from start
+ const dt_iop_order_entry_t v30_order[] = {
+   { { 1.0 }, "rawprepare", 0},
++  { { 1.5 }, "aidenoise", 0},
+   { { 2.0 }, "invert", 0},
+   { { 3.0f }, "temperature", 0},
+   { { 3.1f }, "rasterfile", 0},
+@@ -305,6 +307,7 @@ const dt_iop_order_entry_t v30_order[] = {
+ 
+ const dt_iop_order_entry_t v50_order[] = {
+   { { 1.0 }, "rawprepare", 0},
++  { { 1.5 }, "aidenoise", 0},
+   { { 2.0 }, "invert", 0},
+   { { 3.0f }, "temperature", 0},
+   { { 3.1f }, "rasterfile", 0},
+@@ -430,6 +433,7 @@ const dt_iop_order_entry_t v50_order[] = {
+ const dt_iop_order_entry_t v30_jpg_order[] = {
+   // the following modules are not used anyway for non-RAW images :
+   { { 1.0 }, "rawprepare", 0 },
++  { { 1.5 }, "aidenoise", 0 },
+   { { 2.0 }, "invert", 0 },
+   { { 3.0f }, "temperature", 0 },
+   { { 3.1f }, "rasterfile", 0},
+@@ -556,6 +560,7 @@ const dt_iop_order_entry_t v30_jpg_order[] = {
+ const dt_iop_order_entry_t v50_jpg_order[] = {
+   // the following modules are not used anyway for non-RAW images :
+   { { 1.0 }, "rawprepare", 0 },
++  { { 1.5 }, "aidenoise", 0 },
+   { { 2.0 }, "invert", 0 },
+   { { 3.0f }, "temperature", 0 },
+   { { 3.1f }, "rasterfile", 0},
+@@ -826,7 +831,8 @@ GList *dt_ioppr_get_iop_order_rules(void)
+   GList *rules = NULL;
+ 
+   const dt_iop_order_rule_t rule_entry[] = {
+-    { .op_prev = "rawprepare",  .op_next = "invert"      },
++    { .op_prev = "rawprepare",  .op_next = "aidenoise"   },
++    { .op_prev = "aidenoise",   .op_next = "invert"      },
+     { .op_prev = "invert",      .op_next = "temperature" },
+     { .op_prev = "temperature", .op_next = "highlights"  },
+     { .op_prev = "highlights",  .op_next = "cacorrect"   },
+diff --git a/src/develop/imageop.c b/src/develop/imageop.c
+index a155181e79..cb7950573b 100644
+--- a/src/develop/imageop.c
++++ b/src/develop/imageop.c
+@@ -16,6 +16,7 @@
+     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include "common/aidenoise_plane.h"
+ #include "common/gdk_event_utils.h"
+ 
+ #include "develop/imageop.h"
+@@ -2575,6 +2576,11 @@ void dt_iop_commit_params(dt_iop_module_t *module,
+     phash = dt_hash(DT_INITHASH, &module->so->op, strlen(module->so->op));
+     phash = dt_hash(phash, &module->instance, sizeof(int32_t));
+     phash = dt_hash(phash, params, module->params_size);
++    if(dt_aidenoise_hooks.generation && !strcmp(module->so->op, "aidenoise"))
++    {
++      const uint64_t generation = dt_aidenoise_hooks.generation(pipe->image.id);
++      phash = dt_hash(phash, &generation, sizeof(generation));
++    }
+ 
+     if(is_blending)
+     {
+diff --git a/src/iop/CMakeLists.txt b/src/iop/CMakeLists.txt
+index 92cb002ab6..7bc0f76bec 100644
+--- a/src/iop/CMakeLists.txt
++++ b/src/iop/CMakeLists.txt
+@@ -140,6 +140,7 @@ add_iop(spots "spots.c")
+ add_iop(retouch "retouch.c")
+ add_iop(liquify "liquify.c")
+ add_iop(rawdenoise "rawdenoise.c")
++add_iop(aidenoise "aidenoise.c")
+ add_iop(borders "borders.c")
+ add_iop(nlmeans "nlmeans.c")
+ add_iop(colorcontrast "colorcontrast.c")
+diff --git a/src/iop/aidenoise.c b/src/iop/aidenoise.c
+new file mode 100644
+index 0000000000..b066379583
+--- /dev/null
++++ b/src/iop/aidenoise.c
+@@ -0,0 +1,303 @@
++/*
++    This file is part of darktable,
++    Copyright (C) 2026 darktable developers.
++
++    darktable is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    darktable is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// AI denoise on the raw mosaic, before white balance and demosaic.
++//
++// the network is too slow to run per render (a 40 MP photo takes minutes on
++// a CPU), so the host prepares a denoise plane once per photo and this
++// module mixes it in: Amount moves from the raw to the denoised raw, and
++// Detail puts back the part of the difference that stands above the noise
++// in each wavelet band, the texture the network smoothed away. both are a
++// few passes over the region, so the sliders stay live. without a plane
++// (none prepared yet, or no host) the raw passes through unchanged
++
++#include "bauhaus/bauhaus.h"
++#include "common/aidenoise_plane.h"
++#include "common/dwt.h"
++#include "common/imagebuf.h"
++#include "develop/imageop.h"
++#include "develop/imageop_gui.h"
++#include "develop/tiling.h"
++#include "gui/gtk.h"
++#include "iop/iop_api.h"
++
++#include <gtk/gtk.h>
++#include <stdlib.h>
++
++DT_MODULE_INTROSPECTION(1, dt_iop_aidenoise_params_t)
++
++typedef struct dt_iop_aidenoise_params_t
++{
++  float amount; // $MIN: 0.0 $MAX: 100.0 $DEFAULT: 100.0 $DESCRIPTION: "amount"
++  float detail; // $MIN: 0.0 $MAX: 100.0 $DEFAULT: 50.0 $DESCRIPTION: "detail"
++} dt_iop_aidenoise_params_t;
++
++typedef struct dt_iop_aidenoise_gui_data_t
++{
++  GtkWidget *amount, *detail;
++} dt_iop_aidenoise_gui_data_t;
++
++typedef struct dt_iop_aidenoise_data_t
++{
++  float amount, detail;
++} dt_iop_aidenoise_data_t;
++
++// the wavelet transform's widest step is 2^(bands-1) = 16 photosites, and
++// its five passes reach about 2 * (1 + 2 + 4 + 8 + 16) = 62 away; 72 is a
++// multiple of the X-Trans period (6) and of the Bayer one (2)
++#define MARGIN 72
++
++const char *name()
++{
++  return _("AI denoise");
++}
++
++const char **description(dt_iop_module_t *self)
++{
++  return dt_iop_set_description(self, _("remove noise from the raw with a neural network,\n"
++                                        "prepared once per photo"),
++                                      _("corrective"),
++                                      _("linear, raw, scene-referred"),
++                                      _("reconstruction, raw"),
++                                      _("linear, raw, scene-referred"));
++}
++
++int default_group()
++{
++  return IOP_GROUP_CORRECT | IOP_GROUP_TECHNICAL;
++}
++
++int flags()
++{
++  return IOP_FLAGS_ONE_INSTANCE;
++}
++
++dt_iop_colorspace_type_t default_colorspace(dt_iop_module_t *self,
++                                            dt_dev_pixelpipe_t *pipe,
++                                            dt_dev_pixelpipe_iop_t *piece)
++{
++  return IOP_CS_RAW;
++}
++
++void modify_roi_in(dt_iop_module_t *self,
++                   dt_dev_pixelpipe_iop_t *piece,
++                   const dt_iop_roi_t *const roi_out,
++                   dt_iop_roi_t *roi_in)
++{
++  *roi_in = *roi_out;
++  // only the full-size mosaic is denoised (process()), so only it needs
++  // the margin the wavelets read
++  if(!piece->pipe->dsc.filters || roi_out->scale != 1.0f) return;
++  const int fw = piece->buf_in.width, fh = piece->buf_in.height;
++  const int x0 = MAX(0, roi_out->x - MARGIN), y0 = MAX(0, roi_out->y - MARGIN);
++  const int x1 = MIN(fw, roi_out->x + roi_out->width + MARGIN);
++  const int y1 = MIN(fh, roi_out->y + roi_out->height + MARGIN);
++  roi_in->x = x0;
++  roi_in->y = y0;
++  roi_in->width = x1 - x0;
++  roi_in->height = y1 - y0;
++}
++
++static void _copy_out(const float *const in, float *const out,
++                      const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out)
++{
++  const int dx = roi_out->x - roi_in->x, dy = roi_out->y - roi_in->y;
++  DT_OMP_FOR()
++  for(int r = 0; r < roi_out->height; r++)
++    memcpy(out + (size_t)r * roi_out->width, in + (size_t)(r + dy) * roi_in->width + dx,
++           sizeof(float) * roi_out->width);
++}
++
++void process(dt_iop_module_t *self,
++             dt_dev_pixelpipe_iop_t *piece,
++             const void *const ivoid,
++             void *const ovoid,
++             const dt_iop_roi_t *const roi_in,
++             const dt_iop_roi_t *const roi_out)
++{
++  const dt_iop_aidenoise_data_t *const d = piece->data;
++  const float *const in = ivoid;
++  float *const out = ovoid;
++
++  // the preview pipe starts from a small demosaiced copy: nothing to do
++  // there, and too small for the noise to show
++  const gboolean mosaic = piece->pipe->dsc.filters && piece->dsc_in.channels == 1
++                          && roi_in->scale == 1.0f;
++  const dt_aidenoise_plane_t *plane
++    = mosaic && dt_aidenoise_hooks.acquire
++      ? dt_aidenoise_hooks.acquire(piece->pipe->image.id, piece->buf_in.width, piece->buf_in.height)
++      : NULL;
++  if(!plane
++     || roi_in->x < 0 || roi_in->y < 0
++     || roi_in->x + roi_in->width > plane->width || roi_in->y + roi_in->height > plane->height)
++  {
++    if(plane) dt_aidenoise_hooks.release(plane);
++    if(piece->dsc_in.channels == 1)
++      _copy_out(in, out, roi_in, roi_out);
++    else
++      dt_iop_copy_image_roi(out, in, piece->colors, roi_in, roi_out);
++    return;
++  }
++
++  const int iw = roi_in->width, ih = roi_in->height;
++  const int dx = roi_out->x - roi_in->x, dy = roi_out->y - roi_in->y;
++  const float amount = d->amount, detail = d->detail;
++  const float scale = 1.0f / DT_AIDENOISE_PLANE_SCALE;
++  const uint16_t *const pd = plane->data;
++  const size_t pw = plane->width;
++
++  // the difference after the square root, for the texture to put back
++  float *texture = NULL;
++  if(detail > 0.0f && (texture = dt_alloc_align_float((size_t)iw * ih)))
++  {
++    DT_OMP_FOR()
++    for(int r = 0; r < ih; r++)
++    {
++      const uint16_t *const prow = pd + (size_t)(r + roi_in->y) * pw + roi_in->x;
++      const float *const irow = in + (size_t)r * iw;
++      float *const trow = texture + (size_t)r * iw;
++      for(int c = 0; c < iw; c++)
++        trow[c] = dt_aidenoise_vst(irow[c]) - dt_aidenoise_vst(prow[c] * scale);
++    }
++    dwt_denoise(texture, iw, ih, DT_AIDENOISE_BANDS, plane->threshold);
++    // each photosite has one colour, so texture kept per photosite comes
++    // back as colour speckle after demosaic. averaged over 3x3, which holds
++    // all three colours on Bayer and X-Trans alike, it returns as brightness
++    float *box = dt_alloc_align_float((size_t)iw * ih);
++    if(box)
++    {
++      DT_OMP_FOR()
++      for(int r = 0; r < ih; r++)
++        for(int c = 0; c < iw; c++)
++        {
++          float sum = 0.0f;
++          int n = 0;
++          for(int dr = -1; dr <= 1; dr++)
++            for(int dc = -1; dc <= 1; dc++)
++            {
++              const int rr = r + dr, cc = c + dc;
++              if(rr < 0 || rr >= ih || cc < 0 || cc >= iw) continue;
++              sum += texture[(size_t)rr * iw + cc];
++              n++;
++            }
++          box[(size_t)r * iw + c] = sum / n;
++        }
++      dt_free_align(texture);
++      texture = box;
++    }
++  }
++
++  DT_OMP_FOR()
++  for(int r = 0; r < roi_out->height; r++)
++  {
++    const int ir = r + dy;
++    const uint16_t *const prow = pd + (size_t)(ir + roi_in->y) * pw + roi_in->x;
++    const float *const irow = in + (size_t)ir * iw;
++    const float *const trow = texture ? texture + (size_t)ir * iw : NULL;
++    float *const orow = out + (size_t)r * roi_out->width;
++    for(int c = 0; c < roi_out->width; c++)
++    {
++      const int ic = c + dx;
++      const float p = prow[ic] * scale;
++      const float denoised
++        = trow ? dt_aidenoise_ivst(dt_aidenoise_vst(p) + detail * trow[ic]) : p;
++      orow[c] = irow[ic] + amount * (denoised - irow[ic]);
++    }
++  }
++  dt_free_align(texture);
++  dt_aidenoise_hooks.release(plane);
++}
++
++void tiling_callback(dt_iop_module_t *self,
++                     dt_dev_pixelpipe_iop_t *piece,
++                     const dt_iop_roi_t *roi_in,
++                     const dt_iop_roi_t *roi_out,
++                     dt_develop_tiling_t *tiling)
++{
++  // in, out, the texture, its average and the wavelets' two working buffers
++  tiling->factor = 6.0f;
++  tiling->factor_cl = 6.0f;
++  tiling->maxbuf = 1.0f;
++  tiling->maxbuf_cl = 1.0f;
++  tiling->overhead = 0;
++  tiling->overlap = MARGIN;
++  tiling->align = 6;
++}
++
++void reload_defaults(dt_iop_module_t *self)
++{
++  self->hide_enable_button = !dt_image_is_raw(&self->dev->image_storage);
++  self->default_enabled = FALSE;
++  if(self->widget)
++    gtk_stack_set_visible_child_name(GTK_STACK(self->widget),
++                                     self->hide_enable_button ? "non_raw" : "raw");
++}
++
++void commit_params(dt_iop_module_t *self,
++                   dt_iop_params_t *params,
++                   dt_dev_pixelpipe_t *pipe,
++                   dt_dev_pixelpipe_iop_t *piece)
++{
++  const dt_iop_aidenoise_params_t *const p = (dt_iop_aidenoise_params_t *)params;
++  dt_iop_aidenoise_data_t *d = piece->data;
++  d->amount = CLAMP(p->amount, 0.0f, 100.0f) / 100.0f;
++  d->detail = CLAMP(p->detail, 0.0f, 100.0f) / 100.0f;
++  if(!dt_image_is_raw(&pipe->image) || d->amount <= 0.0f) piece->enabled = FALSE;
++}
++
++void init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece)
++{
++  piece->data = calloc(1, sizeof(dt_iop_aidenoise_data_t));
++}
++
++void cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece)
++{
++  free(piece->data);
++  piece->data = NULL;
++}
++
++void gui_update(dt_iop_module_t *self)
++{
++  self->hide_enable_button = !dt_image_is_raw(&self->dev->image_storage);
++  gtk_stack_set_visible_child_name(GTK_STACK(self->widget),
++                                   self->hide_enable_button ? "non_raw" : "raw");
++}
++
++void gui_init(dt_iop_module_t *self)
++{
++  dt_iop_aidenoise_gui_data_t *g = IOP_GUI_ALLOC(aidenoise);
++  GtkWidget *box_raw = self->widget = dt_gui_vbox();
++  g->amount = dt_bauhaus_slider_from_params(self, "amount");
++  dt_bauhaus_slider_set_format(g->amount, "%");
++  gtk_widget_set_tooltip_text(g->amount, _("how much of the noise is removed"));
++  g->detail = dt_bauhaus_slider_from_params(self, "detail");
++  dt_bauhaus_slider_set_format(g->detail, "%");
++  gtk_widget_set_tooltip_text(g->detail, _("how much of the fine texture the network smoothed is put back"));
++
++  self->widget = gtk_stack_new();
++  gtk_stack_set_homogeneous(GTK_STACK(self->widget), FALSE);
++  gtk_stack_add_named(GTK_STACK(self->widget),
++                      dt_ui_label_new(_("AI denoise\nonly works for raw images.")), "non_raw");
++  gtk_stack_add_named(GTK_STACK(self->widget), box_raw, "raw");
++}
++
++// clang-format off
++// modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py
++// vim: shiftwidth=2 expandtab tabstop=2 cindent
++// kate: tab-indents: off; indent-width 2; replace-tabs on; indent-mode cstyle; remove-trailing-spaces modified;
++// clang-format on
+diff --git a/src/control/jobs.c b/src/control/jobs.c
+index 44a5373587..1abd6f4139 100644
+--- a/src/control/jobs.c
++++ b/src/control/jobs.c
+@@ -150,6 +150,20 @@ dt_job_t *dt_control_job_create(dt_job_execute_callback execute,
+   return job;
+ }
+ 
++dt_job_t *dt_control_job_create_unqueued(const char *msg)
++{
++  // the headless engine runs no job threads, so dt_control_job_create()
++  // gives it nothing. running from the start: a cancel then leaves the
++  // progress alone (_control_job_set_state) while the work still reads it
++  _dt_job_t *job = calloc(1, sizeof(_dt_job_t));
++  if(!job) return NULL;
++  g_strlcpy(job->description, msg, DT_CONTROL_DESCRIPTION_LEN);
++  job->state = DT_JOB_STATE_RUNNING;
++  dt_pthread_mutex_init(&job->state_mutex);
++  dt_pthread_mutex_init(&job->wait_mutex);
++  return job;
++}
++
+ dt_view_type_flags_t dt_control_job_get_view_creator(const dt_job_t *job)
+ {
+   return job && job->view_creator;
+diff --git a/src/control/jobs.h b/src/control/jobs.h
+index 2fc46ac1c2..967cf6753b 100644
+--- a/src/control/jobs.h
++++ b/src/control/jobs.h
+@@ -60,6 +60,8 @@ typedef void (*dt_job_destroy_callback)(void *data);
+ 
+ /** create a new initialized job */
+ dt_job_t *dt_control_job_create(dt_job_execute_callback execute, const char *msg, ...) __attribute__((format(printf, 2, 3)));
++/** a job that is never queued, only for its progress and cancel; free it with dt_control_job_dispose() */
++dt_job_t *dt_control_job_create_unqueued(const char *msg);
+ /** destroy a job object and free its memory. this does NOT remove it from any job queues! */
+ void dt_control_job_dispose(dt_job_t *job);
+ /** cancel a job, running or in queue. */
+diff --git a/src/common/ai/restore_raw_linear.h b/src/common/ai/restore_raw_linear.h
+index ca6dcad1b6..5a9fffa9a3 100644
+--- a/src/common/ai/restore_raw_linear.h
++++ b/src/common/ai/restore_raw_linear.h
+@@ -79,6 +79,20 @@ int dt_restore_raw_linear(dt_restore_context_t *ctx,
+                           float strength,
+                           struct _dt_job_t *control_job);
+ 
++// @brief The minimal pipeline alone (rawprepare + highlights + demosaic,
++// no temperature, no rawdenoise or aidenoise): camRGB without white
++// balance, in rawprepare's scale, for a model with its own preprocessing.
++//
++// @param imgid     image id
++// @param out_rgba  caller-frees with dt_free_align. 4ch interleaved
++// @param out_w     out: width
++// @param out_h     out: height
++// @return 0 on success
++int dt_restore_raw_demosaic(const dt_imgid_t imgid,
++                            float **out_rgba,
++                            int *out_w,
++                            int *out_h);
++
+ // @brief Once-per-image demosaic + WB + camRGB->lin_rec2020 prep.
+ //
+ // Runs the same minimal pipeline as dt_restore_raw_linear (rawprepare +

@@ -1989,6 +1989,57 @@ static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// AI Denoise's module (darktable's aidenoise) and its planes (ai.c): prepare
+// one on the denoise thread (tagged; progress lines first), cancel it, ask
+// which photos have one, and keep the cache folder under a size
+static gboolean _cmd_aidenoise_prepare(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_prepare(json_object_get_int_member_with_default(req, "imgid", 0),
+                          json_object_get_int_member_with_default(req, "tag", 0), b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+static gboolean _cmd_aidenoise_cancel(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_cancel(b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+// with `refresh`, the open photo's pipes synch again, so a plane that has
+// become ready replaces the pass-through in the next render
+static gboolean _cmd_aidenoise_status(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  JsonArray *ids = json_object_has_member(req, "imgids") ? json_object_get_array_member(req, "imgids") : NULL;
+  if(!ai_plane_status(ids, b, err)) return FALSE;
+  if(json_object_get_boolean_member_with_default(req, "refresh", FALSE) && _s.open)
+    session_changed(DT_DEV_PIPE_SYNCH);
+  return TRUE;
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+static gboolean _cmd_aidenoise_cache(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_cache(json_object_get_boolean_member_with_default(req, "clear", FALSE),
+                        json_object_get_int_member_with_default(req, "limit_mb", 0), b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
 static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
@@ -2341,6 +2392,10 @@ static const eng_cmd_t _commands[] =
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },
   { "ai_denoise", _cmd_ai_denoise, 0 },
   { "ai_denoise_preview", _cmd_ai_denoise_preview, 0 },
+  { "aidenoise_prepare", _cmd_aidenoise_prepare, 0 },
+  { "aidenoise_cancel", _cmd_aidenoise_cancel, 0 },
+  { "aidenoise_status", _cmd_aidenoise_status, 0 },
+  { "aidenoise_cache", _cmd_aidenoise_cache, 0 },
   { "dtdata_sweep", _cmd_dtdata_sweep, 0 },
   { "ai_depth", _cmd_ai_depth, _CMD_NEEDS_OPEN },
   { "ai_mask", _cmd_ai_mask, _CMD_NEEDS_OPEN },
@@ -2799,6 +2854,7 @@ int main(int argc, char **argv)
   g_thread_pool_set_sort_function(library_import_pool, library_import_order, NULL);
 #ifdef HAVE_AI
   ai_denoise_pool = g_thread_pool_new(ai_denoise_run, out, 1, TRUE, NULL);
+  ai_planes_init();
   ai_pool = g_thread_pool_new(ai_run, out, 1, FALSE, NULL);
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
   g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));
