@@ -11783,7 +11783,7 @@ export default function App() {
         <div className="left-scroll" ref={leftScroll}>
         {/* these act on the photos of the grid, which Statistics covers */}
         <div style={{ display: statsOpen ? "none" : "contents" }}>
-        <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
+        <EditingPresets entries={editingEntries} grid={grid} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
                         targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}
                         canCreate={!grid && !!session.current && !cropping}
                         open={editingPresetsOpen} onToggle={(alt) => toggleLeft("editingPresets", alt)}
@@ -12895,11 +12895,13 @@ export default function App() {
                           onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }}
                           onLook={applyLook}
                           onApply={(preset) => {
-                            if (preset.modulePresets?.length || Object.keys(getPresetMetadata(preset)).length) {
+                            const entry = editingEntries.find(({ id }) => id === preset.id);
+                            if (Object.keys(getPresetMetadata(preset)).length) {
                               showLeftCard("editingPresets");
                               if (!layoutRef.current.left) toggleSide("left");
                               setEditingPresetPick(preset.id);
-                            } else applyPreset(preset);
+                            } else if (preset.modulePresets?.length && entry) applyEditingPreset(entry, false, false, false);
+                            else applyPreset(preset);
                           }}
                           onHover={hoverTile}
                           lookAmount={lookAmount}

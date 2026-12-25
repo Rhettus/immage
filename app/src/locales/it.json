@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "Sostituisci i nomi obiettivo esistenti",
   "editingPresets.fillMissing": "Compila i nomi obiettivo mancanti, incluso Nessun obiettivo.",
   "editingPresets.apply": "Applica preimpostazione",
+  "editingPresets.applyTo_one": "Applica a {count} foto",
+  "editingPresets.applyTo_other": "Applica a {count} foto",
   "editingPresets.looks": "Look",
   "editingPresets.openPhoto": "Apri foto",
   "editingPresets.incompatible": "La preimpostazione {preset} del modulo non è disponibile per {name}.",

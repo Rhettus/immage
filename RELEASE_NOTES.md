@@ -42,6 +42,10 @@ Improvements
 - **Fujifilm X-Trans RAWs:** Generative removal now works on them. AI Denoise
   and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
   Open the DNG to change the denoise amount or undo a removal.
+- **Editing Presets:** Click a preset in Edit to apply it to the open photo.
+  There is no longer a second step to confirm it. In the Library grid, one
+  button applies it to the photos you selected. Immage still asks first when a
+  preset has metadata or a lens name.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

@@ -121,6 +121,25 @@ export async function editingPresets(t) {
   await click(t, heading);
   await until(() => has(t, `${heading}[aria-expanded="false"]`), 'darktable group collapsed again');
 
+  // a click applies a built-in preset to the open photo; one Undo takes it back
+  const vivid = `${immageGroup} .editing-preset-row[data-preset="Vivid"]`;
+  const plain = await settledPhoto(t);
+  await click(t, vivid);
+  await settledPhoto(t, p => p.hash !== plain.hash);
+  assert.equal(await has(t, '.editing-presets-dialog[open]'), false, 'no review for a preset without metadata');
+  assert.equal(await has(t, `${left} .editing-presets-apply`), false, 'no apply button in Edit');
+  // a second click keeps Amount working from the edit before the preset
+  await click(t, vivid);
+  const amount = `${left} .editing-presets-amount input[type="range"]`;
+  await click(t, amount);
+  await t.driver.keys('\uE011');
+  await settledPhoto(t, p => p.hash === plain.hash);
+  await click(t, amount, 2);
+  await settledPhoto(t, p => p.hash !== plain.hash);
+  await t.evidence('editing-presets-click-applied');
+  await undoRedo(t, 'undo');
+  await settledPhoto(t, p => p.hash === plain.hash);
+
   await click(t, `${left} .panel-title .panel-action[aria-label="New preset…"]`);
   const dialog = '.modal-backdrop .modal.new-preset';
   await until(() => has(t, dialog), 'new editing preset dialog');

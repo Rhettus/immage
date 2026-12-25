@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "Replace existing lens names",
   "editingPresets.fillMissing": "Fill missing lens names, including No Lens.",
   "editingPresets.apply": "Apply preset",
+  "editingPresets.applyTo_one": "Apply to {count} photo",
+  "editingPresets.applyTo_other": "Apply to {count} photos",
   "editingPresets.looks": "Looks",
   "editingPresets.openPhoto": "Open photo",
   "editingPresets.incompatible": "The module preset {preset} is unavailable for {name}.",

@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "Substituir nomes de lentes existentes",
   "editingPresets.fillMissing": "Preencher nomes de lentes em falta, incluindo Sem lente.",
   "editingPresets.apply": "Aplicar predefinição",
+  "editingPresets.applyTo_one": "Aplicar a {count} foto",
+  "editingPresets.applyTo_other": "Aplicar a {count} fotos",
   "editingPresets.looks": "Aparências",
   "editingPresets.openPhoto": "Abrir foto",
   "editingPresets.incompatible": "A predefinição {preset} do módulo não está disponível para {name}.",

@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "Vorhandene Objektivnamen ersetzen",
   "editingPresets.fillMissing": "Fehlende Objektivnamen einschließlich „Kein Objektiv“ ergänzen.",
   "editingPresets.apply": "Vorgabe anwenden",
+  "editingPresets.applyTo_one": "Auf {count} Foto anwenden",
+  "editingPresets.applyTo_other": "Auf {count} Fotos anwenden",
   "editingPresets.looks": "Looks",
   "editingPresets.openPhoto": "Foto öffnen",
   "editingPresets.incompatible": "Die Modulvorgabe {preset} ist für {name} nicht verfügbar.",

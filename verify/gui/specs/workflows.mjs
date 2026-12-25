@@ -603,8 +603,8 @@ export async function film(t) {
   const presetRow = `${editing} .editing-preset-row[data-preset="Film simulation round trip"]`;
   assert(await t.driver.observe(s => !!document.querySelector(s), presetRow), 'saved Film Simulation recipe is listed');
   await click(t, presetRow);
-  await textButton(t, editing, 'Review and apply…');
-  await textButton(t, '.editing-presets-dialog[open]', 'Apply preset');
+  assert.equal(await t.driver.observe(() => !!document.querySelector('.editing-presets-dialog[open]')), false,
+    'a preset without metadata applies on click');
   await settledPhoto(t, p => p.hash === savedFilm.hash);
   await t.evidence('develop-film-preset-applied');
   const amount = `${editing} .editing-presets-amount input[type="range"]`;

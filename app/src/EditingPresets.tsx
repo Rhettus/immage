@@ -20,6 +20,7 @@ export type EditingPresetEntry = {
 
 export function EditingPresets({
   entries,
+  grid,
   targetCount,
   targetLabel,
   targetIdentity,
@@ -36,6 +37,9 @@ export function EditingPresets({
   onHover,
 }: {
   entries: EditingPresetEntry[];
+  // the Library grid: a click chooses a row and a button applies it to the
+  // selection; in Edit the click itself applies it to the open photo
+  grid: boolean;
   targetCount: number;
   targetLabel?: string;
   targetIdentity: string;
@@ -52,7 +56,7 @@ export function EditingPresets({
   // a row under the pointer, to preview on the open photo; null clears
   onHover?: (entry: EditingPresetEntry | null) => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(entries[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [review, setReview] = useState<EditingPresetEntry | null>(null);
   const [reviewTargets, setReviewTargets] = useState("");
@@ -62,7 +66,7 @@ export function EditingPresets({
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
-  const selected = entries.find((entry) => entry.id === (presetPick ?? selectedId)) ?? entries[0] ?? null;
+  const selected = entries.find((entry) => entry.id === (presetPick ?? selectedId)) ?? null;
   const collator = useMemo(() => new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }), []);
   const hasSearch = query.trim().length > 0;
   const groups = useMemo(() => {
@@ -97,13 +101,32 @@ export function EditingPresets({
     return () => element.close();
   }, [review]);
 
-  const beginReview = () => {
-    if (!selected || targetCount < 1) return;
+  // stored metadata or a lens name is the user's to opt in to, so it is asked
+  const needsReview = (entry: EditingPresetEntry) => !!entry.lensName || !!entry.metadata?.length;
+
+  const beginReview = (entry: EditingPresetEntry) => {
     setApplyLens(false);
     setReplaceLens(false);
     setApplyMetadata(false);
     setReviewTargets(targetIdentity);
-    setReview(selected);
+    setReview(entry);
+  };
+
+  const apply = (entry: EditingPresetEntry) => {
+    if (targetCount < 1) return;
+    if (needsReview(entry)) beginReview(entry);
+    else if (entry.details) onApply(entry, false, false, false);
+  };
+
+  const pick = (entry: EditingPresetEntry, clicks: number) => {
+    hover(null);
+    // Amount scales from the edit before the preset: applying it again would
+    // take the preset itself as that edit and leave Amount without effect
+    const again = entry.source === "editing" && selected?.id === entry.id && amount?.name === entry.name;
+    onPick();
+    setSelectedId(entry.id);
+    // the second click of a double-click must not apply twice
+    if (!grid && clicks < 2 && !again) apply(entry);
   };
 
   const canApplyReview = (entry: EditingPresetEntry, lens: boolean, metadata: boolean) => {
@@ -138,7 +161,7 @@ export function EditingPresets({
     <button key={entry.id} type="button" aria-pressed={selected?.id === entry.id}
       className="editing-preset-row" data-preset={entry.name} title={entry.details || entry.name}
       onMouseEnter={() => hover(entry)} onMouseLeave={() => hover(null)}
-      onClick={() => { hover(null); onPick(); setSelectedId(entry.id); }}>
+      onClick={(event) => pick(entry, event.detail)}>
       <span className="name">{entry.name}</span>
       {entry.lensName && <Aperture className="editing-preset-mark" size={13} aria-hidden="true" />}
       {!!entry.metadata?.length && <Tag className="editing-preset-mark" size={13} aria-hidden="true" />}
@@ -182,11 +205,14 @@ export function EditingPresets({
               <input type="range" min={0} max={200} value={applied ? amount!.value : 100} disabled={!applied}
                 onChange={(event) => onAmount(Number(event.target.value))} onDoubleClick={() => onAmount(100)} />
             </label>}
-            <button type="button" className="btn primary editing-presets-apply" disabled={targetCount < 1}
-              onClick={beginReview}>{t("editingPresets.review")}</button>
-            <p className="editing-presets-target">{targetLabel ?? t("editingPresets.targetCount", {
+            {(grid || needsReview(selected)) && <button type="button" className="btn primary editing-presets-apply"
+              disabled={targetCount < 1} onClick={() => apply(selected)}>
+              {needsReview(selected) ? t("editingPresets.review")
+                : t("editingPresets.applyTo", { n: targetCount, count: formatNumber(targetCount) })}
+            </button>}
+            {needsReview(selected) && <p className="editing-presets-target">{targetLabel ?? t("editingPresets.targetCount", {
               n: targetCount, count: formatNumber(targetCount),
-            })}</p>
+            })}</p>}
           </div>}
         </div>
       </Collapse>

@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "既存のレンズ名を置き換える",
   "editingPresets.fillMissing": "「レンズなし」を含む不足したレンズ名を補完します。",
   "editingPresets.apply": "プリセットを適用",
+  "editingPresets.applyTo_one": "{count} 枚に適用",
+  "editingPresets.applyTo_other": "{count} 枚に適用",
   "editingPresets.looks": "ルック",
   "editingPresets.openPhoto": "写真を開く",
   "editingPresets.incompatible": "モジュールプリセット{preset}は{name}では利用できません。",

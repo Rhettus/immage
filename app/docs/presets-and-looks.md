@@ -33,10 +33,14 @@ Save and import darktable presets in an Advanced module's
 
 Apply a preset to the open photo or a selection in the grid.
 
-1. Select a preset in **Editing Presets** and check its contents.
-2. In Edit, click **Review and apply…** to apply it to the open photo. In the
-   Library grid, select the photos first, then click **Review and apply…**.
-3. Check the target count and click **Apply preset**.
+- **In Edit:** Click a preset in **Editing Presets**. The open photo changes at
+  once. The contents of the preset appear below the list. Use **Undo** to go back.
+- **In the Library grid:** Select the photos, click a preset, and check its
+  contents below the list. Then click **Apply to … photos**.
+
+A preset with metadata or a lens name asks first. Choose what to include, then
+click **Apply preset**. In the grid, click **Review and apply…** to see these
+choices.
 
 Grid batches use one undo step (Undo, Redo, or regular shortcuts). Camera and format
 filters are checked for each photo.
@@ -58,8 +62,8 @@ open photo. Move away, scroll, or press **Esc** to return to your edit.
   contents, or metadata using the search field at the top. User presets and
   built-in Immage presets have separate alphabetical groups with counts.
 - **Amount:** (0–200%) sets the strength of an applied adjustment preset.
-  Double-click for 100%. Sits above **Review and apply…** and stays dimmed
-  until you select a preset.
+  Double-click for 100%. Sits below the preset list and stays dimmed
+  until you apply a preset.
 - **Built-in presets:** **Default** (Import) for lens corrections and chromatic
   aberration on raws; **Basics** (**Vivid**, **Soft**, **Bright & Airy**, **Moody**,
   **B&W Contrast**).

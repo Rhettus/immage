@@ -7335,6 +7335,8 @@
   "editingPresets.replaceLens": "Remplacer les noms d’objectif existants",
   "editingPresets.fillMissing": "Renseigner les noms d’objectif manquants, y compris Sans objectif.",
   "editingPresets.apply": "Appliquer le préréglage",
+  "editingPresets.applyTo_one": "Appliquer à {count} photo",
+  "editingPresets.applyTo_other": "Appliquer à {count} photos",
   "editingPresets.looks": "Rendus",
   "editingPresets.openPhoto": "Ouvrir la photo",
   "editingPresets.incompatible": "Le préréglage {preset} du module n’est pas disponible pour {name}.",

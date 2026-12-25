@@ -94,7 +94,10 @@ Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; ch
 
 1. [Select photos in the grid](#select-photos).
 2. Expand **Editing Presets** in the left panel and choose a preset.
-3. Select **Review and apply…**, check counts/adjustments, and select **Apply preset**. (Undoes as one action).
+3. Select **Apply to … photos**. If the preset has metadata or a lens name, select
+   **Review and apply…** instead, choose what to include, and select **Apply preset**.
+
+One **Undo** takes the preset off all the photos.
 
 <a id="picks"></a>
 ## Mark picks
