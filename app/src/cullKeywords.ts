@@ -4,9 +4,10 @@
 // Keyword keepers, pure: the rows of a cull's keepers, the words each row is
 // offered and which start ticked, what Apply writes to each photo and what its
 // Undo takes back (CullKeywordsDialog.tsx)
-import type { CullPlan, KeywordScores } from "./bindings";
+import type { CullPlan } from "./bindings";
 import { compareFrameKeys, setNumbers } from "./cullModel";
-import { mergeSuggestions, suggestFor, type NearbyIndex, type SuggestPhoto } from "./keywordRanking";
+import { mergeSuggestions, namesOf, suggestFor, type NearbyIndex, type SuggestPhoto } from "./keywordRanking";
+import type { LocalScores } from "./keywordWords";
 
 // a row of photos with no look-alikes ends at a longer pause than this
 export const ROW_GAP_SECONDS = 60 * 60;
@@ -67,7 +68,7 @@ export function keywordRows(
 }
 
 export type WordContext = {
-  scores: ReadonlyMap<number, KeywordScores>;
+  scores: ReadonlyMap<number, LocalScores>;
   index: NearbyIndex;
   known: readonly string[];
   recent: readonly string[];
@@ -90,7 +91,7 @@ export function rowWords(row: KeywordRow, c: WordContext): RowWord[] {
     let ticked: boolean;
     if (row.photos.length === 1) {
       const leaf = lower(keyword.slice(keyword.lastIndexOf("|") + 1));
-      const word = c.scores.get(row.photos[0].id)?.words.find((w) => lower(w.word) === leaf);
+      const word = c.scores.get(row.photos[0].id)?.words.find((w) => namesOf(w).includes(leaf));
       ticked = (word?.score ?? 0) >= TICK_SCORE;
     } else {
       const fits = scored.filter((p) => ids.includes(p.id) || p.keywords.some((k) => lower(k) === lower(keyword))).length;

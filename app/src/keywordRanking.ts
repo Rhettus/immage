@@ -9,8 +9,10 @@ export type SuggestPhoto = {
   datetime: string;              // capture time "YYYY:MM:DD HH:MM:SS", or ""
   keywords: readonly string[];
 };
-// score is null only as the bindings type a float
-export type WordScore = { word: string; score: number | null };
+// score is null only as the bindings type a float. `also`: the word's other
+// names, which find the user's own keyword but are never offered
+export type WordScore = { word: string; score: number | null; also?: string[] };
+export const namesOf = (w: WordScore) => [w.word, ...w.also ?? []].map(lower);
 export type Suggestion = { keyword: string; source: number; score: number };
 export type Suggested = { keyword: string; ids: number[] };
 
@@ -94,6 +96,7 @@ export function suggestFor(photo: SuggestPhoto, {
   };
   // a word the photo or an earlier suggestion already says is not said again
   const said = (word: string) => attachedLeaves.has(word) || takenLeaves.has(word);
+  const names = words.map(namesOf);
 
   const byLeaf = new Map<string, string[]>();
   for (const keyword of known) {
@@ -102,17 +105,17 @@ export function suggestFor(photo: SuggestPhoto, {
     else byLeaf.set(leaf(keyword), [keyword]);
   }
   let count = 0;
-  for (const { word, score } of words) {
+  for (const [i, { score }] of words.entries()) {
     if (count >= KNOWN_MAX) break;
-    if (said(lower(word))) continue;
-    if (byLeaf.get(lower(word))?.some((k) => offer(k, KNOWN, score ?? 0))) count++;
+    if (names[i].some(said)) continue;
+    if (names[i].some((name) => byLeaf.get(name)?.some((k) => offer(k, KNOWN, score ?? 0)))) count++;
   }
   count = 0;
   for (const keyword of nearby(photo, index)) {
     if (count >= NEARBY_MAX) break;
     if (offer(keyword, NEARBY, 0)) count++;
   }
-  const scores = new Map(words.map((w) => [lower(w.word), w.score ?? 0]));
+  const scores = new Map(words.flatMap((w, i) => names[i].map((name) => [name, w.score ?? 0] as const)));
   count = 0;
   for (const keyword of recent) {
     if (count >= RECENT_MAX) break;
@@ -120,8 +123,8 @@ export function suggestFor(photo: SuggestPhoto, {
     if (score !== undefined && !said(leaf(keyword)) && offer(keyword, RECENT, score)) count++;
   }
   // a word the user has a keyword for is only ever offered as theirs
-  for (const { word, score } of words)
-    if (!said(lower(word)) && !byLeaf.has(lower(word))) offer(word, WORD, score ?? 0);
+  for (const [i, { word, score }] of words.entries())
+    if (!names[i].some((name) => said(name) || byLeaf.has(name))) offer(word, WORD, score ?? 0);
   return out;
 }
 

@@ -266,6 +266,7 @@ and one undo after Done.
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
 | [KeywordSuggestions.tsx](../../src/KeywordSuggestions.tsx), [keywordRanking.ts](../../src/keywordRanking.ts) (pure, `verify/keyword-ranking.test.mjs`) | Keywording's Suggested chips. See [Keyword suggestions](#keyword-suggestions). |
 | [keywordScores.ts](../../src/keywordScores.ts) | `readScores`: word scores read 20 photos at a time, the photos on screen first, stopping once stale. |
+| [keywordWords.ts](../../src/keywordWords.ts), [keywordWords.json](../../src/keywordWords.json), [keywordLanguage.ts](../../src/keywordLanguage.ts) | The picture words in the other interface languages, `translateScores`, and the language chosen for them in Preferences (`immage.keywordLanguage`). |
 | [CullKeywordsDialog.tsx](../../src/CullKeywordsDialog.tsx), [cullKeywords.ts](../../src/cullKeywords.ts) (pure, `verify/cull-keywords.test.mjs`) | Auto Cull's Keyword keepers: rows, ticked words, what Apply writes and Undo takes back. See [Keyword suggestions](#keyword-suggestions). |
 | [BatchMetadataDialog.tsx](../../src/BatchMetadataDialog.tsx) | The confirmation before applying or clearing a text or lens field across several selected photos (`BatchMetadataDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation` (`immage.skipBatchMetadataConfirmation`). Mounted by MetadataPanel.tsx from `pendingBatch`. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
@@ -1791,7 +1792,11 @@ Undo key when no review edit or grid preset came after it (`keywordUndoNext`,
 `undoLast`). It takes no lock and yields between requests.
 
 The words are `app/scripts/keywords/words.tsv` (stable id, English label,
-English prompt, and optionally the general word it counts towards). Labels are English only; translating them is a later change.
+English prompt, and optionally the general word it counts towards). The labels'
+other languages are in `app/src/keywordWords.json`: keywordLanguage.ts
+`keywordScores` translates each answer to the language chosen in Preferences
+(keywordWords.ts `translateScores`), keeping the English word to match the
+user's own keywords. A new label needs a name in every catalog's language.
 After editing the list, or moving the CLIP model revision, run
 `python3 app/scripts/keywords/generate.py <models>/clip-models/<revision>`
 (tokenizers 0.23.x), which writes `src-tauri/data/keyword_words.tsv` (revision,

@@ -253,8 +253,10 @@ to offer, unless the photo is not analyzed yet.
   [Smart search](preferences.md#set-up-smart-search) or from an
   [Auto Cull](#auto-cull) with **Very accurate** grouping. A photo that is still
   waiting gets them later.
-- Words from the picture are in English for now, unless they match one of your
-  keywords. They can be wrong.
+- Words from the picture are in the language of Immage. To use another language,
+  choose it in **Preferences › New Photos › Language of suggested keywords**. A
+  word that matches one of your keywords, in that language or in English, is
+  suggested as you wrote it. Words from the picture can be wrong.
 - Photos that Immich searches may get only keywords from nearby photos, unless
   an Auto Cull with **Very accurate** grouping analyzed them.
 - With Immage Accelerator, a long selection takes longer to check.

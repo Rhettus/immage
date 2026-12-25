@@ -7,7 +7,7 @@
 // so writing does not move them (the rules are in cullKeywords.ts)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
-import { commands, type KeywordScores } from "./commands";
+import { commands } from "./commands";
 import { Modal } from "./CullEditDialogs";
 import { reviewBridge } from "./cullEdits";
 import {
@@ -20,7 +20,9 @@ import { formatDate, formatNumber, t } from "./i18n";
 import { isRemote } from "./immich";
 import { KeywordInput, loadExcludedKeywords, loadRecentKeywords, parseKeyword, rememberKeywords } from "./Keywording";
 import { dismissalKey, nearbyIndex } from "./keywordRanking";
+import { keywordScores } from "./keywordLanguage";
 import { readScores } from "./keywordScores";
+import type { LocalScores } from "./keywordWords";
 import { dismissedKeywords } from "./KeywordSuggestions";
 import { isVideo, type ImageEntry } from "./library";
 import { videoIdentity } from "./VideoMedia";
@@ -97,7 +99,7 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
   const [{ rows, entries, index, recent, excluded, dismissed }] = useState(() => snapshot(access.all));
   const live = useRef(access);
   live.current = access;
-  const [scores, setScores] = useState<ReadonlyMap<number, KeywordScores>>(new Map());
+  const [scores, setScores] = useState<ReadonlyMap<number, LocalScores>>(new Map());
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [typed, setTyped] = useState<ReadonlyMap<string, string[]>>(new Map());
   const [everywhere, setEverywhere] = useState<string[]>([]);
@@ -113,7 +115,7 @@ export function CullKeywordsDialog({ access, onClose }: { access: KeywordingAcce
   useEffect(() => {
     let stale = false;
     // after the thumbnails on screen have said so
-    const timer = window.setTimeout(() => void readScores(asked, commands.keywordScores,
+    const timer = window.setTimeout(() => void readScores(asked, keywordScores,
       (answers) => setScores(answers), () => stale, () => onScreen.current), 50);
     return () => { stale = true; window.clearTimeout(timer); };
   }, [asked]);

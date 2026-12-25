@@ -193,6 +193,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Also apply to JPEGs** | Apply preset to non-RAW formats. |
 | **Save current settings…** | Save open photo settings as preset. |
 | **Keywords for edited photos** | Add keywords on edit. |
+| **Language of suggested keywords** | The language of the words Immage suggests from the picture. **Same as Immage** by default. |
 | **Copyright** and **Creator** | Fill empty metadata fields on edit (`{year}` for capture year). |
 
 ### Camera exposure compensation

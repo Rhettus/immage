@@ -6,13 +6,14 @@
 // asked for a moment after the selection settles
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
-import { commands, type KeywordScores } from "./commands";
 import { settings } from "./settings";
 import { formatNumber, t } from "./i18n";
 import {
   addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor, type Suggestion, type SuggestPhoto,
 } from "./keywordRanking";
+import { keywordLanguage, keywordScores } from "./keywordLanguage";
 import { readScores } from "./keywordScores";
+import type { LocalScores } from "./keywordWords";
 
 const DISMISSED_KEY = "immage.dismissedKeywordSuggestions";
 const DEBOUNCE_MS = 250;
@@ -53,7 +54,7 @@ function dismiss(keys: string[]) {
 
 type Scores = {
   key: string;
-  scores: Map<number, KeywordScores>;
+  scores: Map<number, LocalScores>;
   done: number;
   running: boolean;
 };
@@ -61,18 +62,18 @@ type Scores = {
 // the word scores of the analyzable photos, by id; null until there is
 // something to show or say
 function useScores(photos: SuggestTarget[]): Scores | null {
-  const key = photos.map((p) => `${p.id}:${p.version}:${p.path}`).join("\n");
+  const key = photos.length ? [keywordLanguage(), ...photos.map((p) => `${p.id}:${p.version}:${p.path}`)].join("\n") : "";
   const [state, setState] = useState<Scores>();
   useEffect(() => {
     if (!key) return;
     let stale = false;
     let timer: number | undefined, wait: number | undefined;
     const asked = photos.filter((p) => p.analyzable);
-    const empty = { key, scores: new Map<number, KeywordScores>(), done: 0 };
+    const empty = { key, scores: new Map<number, LocalScores>(), done: 0 };
     const nothing = (running: boolean) => setState((s) => (s?.key === key ? s : { ...empty, running }));
     const ask = async (retries: number) => {
-      let last: Map<number, KeywordScores> | undefined;
-      await readScores(asked, commands.keywordScores, (scores, done) => {
+      let last: Map<number, LocalScores> | undefined;
+      await readScores(asked, keywordScores, (scores, done) => {
         last = scores;
         window.clearTimeout(wait);
         setState({ key, scores, done, running: done < asked.length });

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -16,6 +16,7 @@ registerHooks({
 const { applyWrites, keywordRows, keywordWrites, rowWords, undoWrites, writeCounts, WRITES_AT_ONCE } =
   await import('../app/src/cullKeywords.ts');
 const { readScores, SCORE_CHUNK } = await import('../app/src/keywordScores.ts');
+const { translateScores } = await import('../app/src/keywordWords.ts');
 const { nearbyIndex } = await import('../app/src/keywordRanking.ts');
 
 const HOUR = 3600;
@@ -175,4 +176,26 @@ test('reading stops once stale, and a failed request leaves its photos unanalyze
     (scores) => { last = scores; }, () => false);
   assert.equal(last.size, 25);
   assert.equal(last.get(25).analyzed, false);
+});
+
+test('every picture word has a name in every other interface language', async () => {
+  const { default: table } = await import('../app/src/keywordWords.json', { with: { type: 'json' } });
+  const lines = readFileSync(new URL('../app/scripts/keywords/words.tsv', import.meta.url), 'utf8').split('\n');
+  const labels = new Set(lines.filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[1]));
+  const catalogs = readdirSync(new URL('../app/src/locales/', import.meta.url)).map((f) => f.replace('.json', '')).filter((l) => l !== 'en');
+  assert.deepEqual(table.languages, catalogs.sort());
+  assert.deepEqual(Object.keys(table.words).sort(), [...labels].sort());
+  for (const [word, names] of Object.entries(table.words))
+    assert.ok(names.length === catalogs.length && names.every((n) => n && n === n.trim() && !/[|>,]/.test(n)), word);
+});
+
+test('a translated word finds the keyword the user has, in either language', () => {
+  const de = translateScores(answer({ word: 'bird', score: 0.6 }, { word: 'sea', score: 0.4 }), 'de');
+  assert.deepEqual(de.words.map((w) => w.word), ['Vogel', 'Meer']);
+  const offered = (known, keywords = []) => rowWords(row(1, [1, keywords]), context({ 1: de }, { known }));
+  assert.deepEqual(offered([]).map((w) => w.keyword), ['Vogel', 'Meer']);
+  assert.deepEqual(offered(['Tiere|Vogel']).map((w) => w.keyword), ['Tiere|Vogel', 'Meer']);
+  assert.deepEqual(offered(['Bird']).map((w) => [w.keyword, w.ticked]), [['Bird', true], ['Meer', true]]);
+  assert.deepEqual(offered([], ['bird']).map((w) => w.keyword), ['Meer'], 'already on the photo in English');
+  assert.deepEqual(translateScores(answer('bird'), 'en').words, [{ word: 'bird', score: 0.5 }]);
 });

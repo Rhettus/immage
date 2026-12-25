@@ -42,6 +42,7 @@ import { FOCUS_MODE_KEY, settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
+import { loadKeywordLanguage, SAME, storeKeywordLanguage } from "./keywordLanguage";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
 export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias, storeUndoCameraBias } from "./profileDefault";
@@ -520,6 +521,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
     return () => cancelAnimationFrame(frame);
   }, []);
   const [chosenLanguage, setChosenLanguage] = useState(loadLanguage);
+  const [suggestLanguage, setSuggestLanguage] = useState(loadKeywordLanguage);
   const [languageBusy, setLanguageBusy] = useState(false);
   const [languageError, setLanguageError] = useState("");
   const restartForLanguage = async () => {
@@ -797,6 +799,14 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                       <KeywordInput attached={new Set(editedKeywords)} known={knownKeywords}
                                     onAdd={addEditedKeywords} addOnBlur />
                     </div>
+                  </PrefRow>
+                  <PrefRow id="Language of suggested keywords" label={t("prefs.row.keywordLanguage")} summary={t("prefs.row.keywordLanguage.summary")}
+                           hint={t("prefs.row.keywordLanguage.hint")}>
+                    <select className="field" aria-label={t("prefs.row.keywordLanguage")} value={suggestLanguage}
+                            onChange={(e) => { storeKeywordLanguage(e.target.value); setSuggestLanguage(e.target.value); }}>
+                      <option value={SAME}>{t("prefs.row.keywordLanguage.same")}</option>
+                      {Object.entries(LOCALES).map(([code, l]) => <option key={code} value={code}>{l.name}</option>)}
+                    </select>
                   </PrefRow>
                 </PrefCard>
                 <PrefCard title={t("prefs.card.copyright")}>
