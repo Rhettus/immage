@@ -213,7 +213,10 @@ look. To change one photo, open **Exposure** in Advanced mode and use
 **Compensate camera exposure**.
 
 Before version 0.54.0, Immage always reversed the camera's exposure
-compensation.
+compensation. If you used an earlier version, a message appears on the first
+photo this change affects. Choose **Keep** to keep the camera's exposure. Choose
+**Undo for new photos** to turn on **Undo camera exposure bias**. The open photo
+changes too.
 
 ## Modules
 

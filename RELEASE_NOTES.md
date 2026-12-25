@@ -13,7 +13,8 @@ Improvements
   camera. Photos you have already edited do not change. RAW photos without an
   edit can look different the next time you open them. To go back to the old
   behavior, turn on **Undo camera exposure bias** in **Preferences › New
-  Photos**.
+  Photos**. If you used Immage before, a message on the first photo this affects
+  lets you choose.
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

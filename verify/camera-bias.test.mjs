@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { batch, commands, fixture, makeClip, open, rawPhoto, restorePaste, runPaste } from './paste-fixture.mjs';
 const { newPhotoDefaults, preparePastePhoto } = await import('../app/src/pasteDefaults.ts');
 const { storeUndoCameraBias } = await import('../app/src/profileDefault.ts');
+const { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias, startCameraBiasNotice } = await import('../app/src/cameraBias.ts');
+const { settings } = await import('../app/src/settings.ts');
 const { isExposureStart, isModuleSetting } = await import('../app/src/manifest.ts');
 
 const FLAG = 'compensate_exposure_bias';
@@ -102,3 +104,20 @@ test('copying Exposure carries the bias setting between raws only', { timeout: 1
   await paste(old, fromJpeg, 1, 1, 'a JPEG onto a raw');
   await paste(kept, fromJpeg, 0, 0, 'a JPEG onto a new raw');
 }));
+
+test('the notice is owed once, to a profile from an earlier version', () => {
+  const KEY = 'immage.cameraBiasNotice', TOUR = 'immage.tour.done';
+  settings.remove(KEY); settings.remove(TOUR);
+  startCameraBiasNotice();
+  assert.equal(cameraBiasNoticePending(), false, 'new to Immage');
+  settings.set(TOUR, '1'); startCameraBiasNotice();
+  assert.equal(cameraBiasNoticePending(), false, 'and still not after the quick start guide');
+  settings.remove(KEY);
+  startCameraBiasNotice();
+  assert.equal(cameraBiasNoticePending(), true, 'used before');
+  startCameraBiasNotice();
+  assert.equal(cameraBiasNoticePending(), true, 'owed until it is answered');
+  cameraBiasNoticeDone(); startCameraBiasNotice();
+  assert.equal(cameraBiasNoticePending(), false, 'answered');
+  assert.deepEqual([-1, 0.33, 0, undefined, NaN, -3.4e38].map(shotBias), [-1, 0.33, 0, 0, 0, 0]);
+});

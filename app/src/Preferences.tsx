@@ -31,7 +31,7 @@ import { useDialogFocus } from "./useDialogFocus";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
 import { CatalogPrefs } from "./CatalogPrefs";
 import { DEFAULT_PRESET_ID, type Preset } from "./Presets";
-import { setTourSeen, tourSeen } from "./Tour";
+import { setTourSeen, tourSeen } from "./tourSeen";
 import { OVERLAY_COLORS, OVERLAY_OPACITY, type Rgb } from "./masks";
 import { loadSharedFrames, sharedFramesAvailable, storeSharedFrames } from "./sharedFrames";
 import { loadScreenScale, screenScale, storeScreenScale, loadSettledScale, storeSettledScale } from "./pixelRatio";
@@ -44,7 +44,7 @@ export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
-export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias } from "./profileDefault";
+export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias, storeUndoCameraBias } from "./profileDefault";
 import { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompEv, loadExposureCompOn, loadNewPhotosNonRaw, loadUndoCameraBias, storeAutoToneNew, storeUndoCameraBias, storeExposureComp,
          storeNewPhotosNonRaw } from "./profileDefault";
 

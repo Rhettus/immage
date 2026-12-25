@@ -9,7 +9,7 @@
 // and points an arrow at each member from its own note
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { keys } from "./keys";
-import { settings } from "./settings";
+import { setTourSeen, tourSeen } from "./tourSeen";
 import { t } from "./i18n";
 
 type Callout = { target: string; title: string; body: string };
@@ -287,9 +287,3 @@ function SketchArrow({ from, to, seed }: { from: { x: number; y: number }; to: {
     </g>
   );
 }
-
-const TOUR_KEY = "immage.tour.done";
-export const tourSeen = () => { try { return settings.get(TOUR_KEY) === "1"; } catch { return false; } };
-export const setTourSeen = (seen: boolean) => {
-  try { if (seen) settings.set(TOUR_KEY, "1"); else settings.remove(TOUR_KEY); } catch { /* as it was */ }
-};

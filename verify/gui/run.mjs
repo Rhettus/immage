@@ -1347,6 +1347,13 @@ with sqlite3.connect(sys.argv[1]) as db:
   monitor = setInterval(sample, 2000);
   driver = new AppDriver(`http://127.0.0.1:${port}`, log);
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
+  // the notice about the camera's exposure compensation is answered already, or
+  // it would lie over the photo of any case with such a RAW
+  if (!selectedCases.includes('camera-bias')) {
+    const file = join(profile, 'data', 'app.immage', 'settings.json');
+    const seeded = await readFile(file, 'utf8').then(JSON.parse, e => { if (e.code === 'ENOENT') return null; throw e; });
+    if (seeded) await writeFile(file, JSON.stringify({ 'immage.cameraBiasNotice': 'done', ...seeded }, null, 2));
+  }
   await driver.open(binary, selectedCases.some(n => ['startup-restore', 'first-export-walkthrough'].includes(n)) ? undefined : copiedFixture);
   report.capabilities = driver.capabilities;
   await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });

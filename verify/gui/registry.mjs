@@ -124,6 +124,7 @@ import { editedCullingPreview } from './specs/edited-culling-preview.mjs';
 import { openFailureRecovery } from './specs/open-failure.mjs';
 import { photoFilter } from './specs/photo-filter.mjs';
 import { startupRestore } from './specs/startup-restore.mjs';
+import { cameraBias } from './specs/camera-bias.mjs';
 import { firstExportWalkthrough } from './specs/first-export-walkthrough.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
@@ -181,6 +182,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'portuguese-screens': portugueseScreens,
   'export-dng': exportDng,
   'export-hdr': exportHdr,
+  'camera-bias': cameraBias,
   'assistant-off': assistantOff,
   'assistant-live': assistantLive,
   'assistant-noop': assistantNoop,

@@ -118,12 +118,15 @@ import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings"
 import { DenoiseDialog } from "./DenoiseDialog";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
-import { Tour, tourSeen } from "./Tour";
+import { Tour } from "./Tour";
+import { tourSeen } from "./tourSeen";
 import { UpdateBanner } from "./UpdateBanner";
+import { CameraBiasNotice } from "./CameraBiasNotice";
+import { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias } from "./cameraBias";
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -1240,6 +1243,7 @@ export default function App() {
   useEffect(() => setRemoveSteps([]), [values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
+  const [biasPhoto, setBiasPhoto] = useState<number | null>(null);
   const syncSpots = () => {
     setSpots(session.current?.spots ?? []);
     setSpotLayers(session.current?.layers ?? [DEFAULT_FILL]);
@@ -7237,7 +7241,8 @@ export default function App() {
       }
       // darktable undoes the exposure bias dialed in on the camera; a new raw
       // keeps it unless Preferences says otherwise (exp_bias)
-      if (!s.wasEdited && s.values.exp_bias && !loadUndoCameraBias()) s.setMany([["exp_bias", 0]]);
+      const keptBias = !s.wasEdited && !!s.values.exp_bias && !loadUndoCameraBias();
+      if (keptBias) s.setMany([["exp_bias", 0]]);
       // and a raw with Preferences' exposure compensation, on an instance of
       // its own (exp_comp), so Exposure still reads 0 and adds to it
       const comp = loadExposureCompNew();
@@ -7320,6 +7325,8 @@ export default function App() {
       const captureKey = captureEditsKey(parentDir(path), baseName(path));
       const captureEdits = !s.wasEdited && s.raw && !entry.version && settings.get(captureKey);
       const autoNew = !captureEdits && !s.wasEdited && raw && loadAutoToneNew();
+      // Auto evens the exposure out either way: nothing to tell then
+      setBiasPhoto(keptBias && !autoNew && cameraBiasNoticePending() ? s.imgid : null);
       if (autoNew) base.push({ op: "autotone", name: "auto tone", label: "auto tone", enabled: true });
       setHistoryBase(base);
       setValues({ ...s.values });
@@ -9211,6 +9218,24 @@ export default function App() {
     baseStale.current = true;
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
     session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
+  };
+
+  // the new photo whose camera exposure bias was kept, while its notice is owed
+  const answerBias = (goBack: boolean) => {
+    cameraBiasNoticeDone();
+    setBiasPhoto(null);
+    if (!goBack) return;
+    storeUndoCameraBias(true);
+    const s = session.current;
+    if (!s || s.imgid !== biasPhoto) return;
+    // on a photo still as it opened this is its starting point, not a step
+    if (s.wasEdited || undo.current.past.length) changeMany([["exp_bias", 1]]);
+    else {
+      userEdits.current++;
+      baseStale.current = true;
+      s.setMany([["exp_bias", 1]]);
+      setValues({ ...s.values });
+    }
   };
 
   // the bridge to the window's assistant (assistantLive.ts). Renewed every
@@ -12307,6 +12332,11 @@ export default function App() {
             </svg>
           )}
           <div className={`working${working ? " on" : ""}`} title={t("app.status.working")} aria-hidden={!working}><span /></div>
+          {biasPhoto !== null && biasPhoto === current?.imgid && !grid && !cropping && !preview && compare === null
+            && shotBias(currentEntry?.exif.exposure_bias) !== 0 && (
+            <CameraBiasNotice ev={shotBias(currentEntry?.exif.exposure_bias)}
+                              onKeep={() => answerBias(false)} onUndo={() => answerBias(true)} />
+          )}
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>

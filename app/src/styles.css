@@ -1301,6 +1301,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .update-foot .btn { white-space: nowrap; }
 .update-foot:empty { display: none; }
 
+/* what changed about the open photo (CameraBiasNotice.tsx): over the photo,
+   beside the activity lines, under menus and dialogs */
+.bias-notice { position: absolute; left: 0; right: 0; bottom: 48px; margin-inline: auto; z-index: 26; width: min(440px, calc(100% - 32px)); }
+
 /* crop tool */
 .crop-overlay { position: absolute; z-index: 5; touch-action: none; }
 .crop-shade { position: absolute; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
