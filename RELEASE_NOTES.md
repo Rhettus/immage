@@ -41,6 +41,12 @@ Improvements
   yet, a note beside it says what is missing, such as a folder. **Chosen
   folder** is now called **Another folder**.
 
+Performance
+
+- **High-resolution RAW photos:** Immage uses much less memory while you pause
+  on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
+  fill the memory of a computer with 16 GB or less.
+
 Bug fixes
 
 - **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**

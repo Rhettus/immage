@@ -3379,6 +3379,22 @@ dt_dev_pixelpipe_iop_t *session_piece(dt_dev_pixelpipe_t *pipe, const dt_iop_mod
 // with less a rotate drag reran 13 modules, not 9
 #define _WHOLE_PIPE_FRACTION 32
 
+// checkmem holds a pipe to that fraction only between runs, and a run keeps
+// every module's output until then: 760 MB each at 50 megapixels, 7 GB and
+// more before the base was done. so the whole-image pipes get no more lines
+// than the fraction holds, and at least two beside the two every pipe has:
+// the cache never hands out the line it gave last, the running module's
+// input (pixelpipe_cache.c, _get_oldest_cacheline). the lines are counted
+// for the full raw, the largest a module's output gets but for an enlarging one
+static void _limit_lines(dt_dev_pixelpipe_t *pipe)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const size_t line = MAX((size_t)1, sizeof(float) * 4 * pipe->iwidth * pipe->iheight);
+  const size_t lines = dt_get_available_mem() / _WHOLE_PIPE_FRACTION / line;
+  // the lines past the new count are still empty: the pipe has not run
+  cache->entries = MIN((size_t)cache->entries, DT_PIPECACHE_MIN + MAX((size_t)2, lines));
+}
+
 // the preview pipe, made on first use, with nodes for every instance and
 // the edit as it stands
 gboolean session_ppipe_ready(char **err)
@@ -3439,6 +3455,7 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   dt_dev_pixelpipe_set_icc(&f->pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
   dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
                              _s.buf.width, _s.buf.height, _s.buf.iscale);
+  if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_get_dimensions(&f->pipe, &_s.dev, f->pipe.iwidth, f->pipe.iheight,

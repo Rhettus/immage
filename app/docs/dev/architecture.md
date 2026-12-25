@@ -1382,6 +1382,12 @@ holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
 The preview pipe exists so trying a setting never touches the edit or the
 main pipe's cache.
 
+The base renders the whole raw, so each module's output is large (760 MB at
+50 megapixels). darktable holds a pipe's cache to its share of memory only
+between runs, so `_limit_lines` (session.c) also gives the base and the GPU
+check pipe no more cache lines than that share holds, and at least two beside
+the two every pipe has. The share follows the Memory level.
+
 Printing and soft proofing are in [engine/print.c](../../../engine/print.c):
 printer profiles added to darktable's output list at run time, colorout's
 soft proof mode (`softproof`, with every pipe recommitted from colorout and

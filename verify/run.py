@@ -50,6 +50,7 @@ ENGINE_SCRIPTS = [
     ("paths", []),
     ("hostile-inputs", ["--count", "5"]),
     ("memory", None),  # --compare, or --record with --accept
+    ("base-memory", []),
     ("export-metadata", []),
     ("sidecar-safety", []),
     ("reject-stars", []),
