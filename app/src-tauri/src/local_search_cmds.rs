@@ -136,7 +136,8 @@ fn supports_morfphoto_filters(args: &LocalSearchArgs, ranges: bool) -> bool {
     !args.filters.unrated
         && !args.filters.no_keywords
         && !args.filters.no_metadata_text
-        && args.filters.edited != "edited"
+        // versions with edits are listed among the others, with no way to ask for one kind
+        && !matches!(args.filters.edited.as_str(), "edited" | "unedited")
         && matches!(args.filters.gps.as_str(), "" | "any")
         && args.filters.taken_from.len() <= 10
         && args.filters.taken_to.len() <= 10
@@ -1942,5 +1943,15 @@ mod seed_tests {
         );
         assert_eq!(seed(&cache, "/photos/a.jpg", 1).unwrap(), None);
         assert_eq!(seed(&cache, "/photos/missing.jpg", 0).unwrap(), None);
+    }
+
+    #[test]
+    fn the_accelerator_is_not_asked_for_unedited_photos_only() {
+        let mut args = LocalSearchArgs::default();
+        assert!(supports_morfphoto_filters(&args, true));
+        for edited in ["edited", "unedited"] {
+            args.filters.edited = edited.into();
+            assert!(!supports_morfphoto_filters(&args, true), "{edited}");
+        }
     }
 }

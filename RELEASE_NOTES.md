@@ -344,6 +344,8 @@ Bug fixes
   its name or folder has a "#", a "%" or an accented letter.
 - **Find:** Smart search over all folders no longer shows photos of a hidden
   folder that Immage Accelerator serves.
+- **Find:** **Unedited only** works in Smart search on folders that Immage
+  Accelerator serves.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
