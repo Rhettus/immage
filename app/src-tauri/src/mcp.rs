@@ -982,6 +982,16 @@ mod tests {
         assert_eq!(read_message(&mut Cursor::new(b"Content-Length: 5\r\n\r\n{}".to_vec())).map_err(|e| e.kind()), Err(std::io::ErrorKind::UnexpectedEof));
         // a multi-byte character in a header's place does not split a boundary
         assert!(read_message(&mut Cursor::new("ééééééééé\n".as_bytes().to_vec())).unwrap().is_some());
+        // Content-Length above MAX_MESSAGE is refused without allocating
+        let huge = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE + 1);
+        let err = read_message(&mut Cursor::new(huge.into_bytes())).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("too long"));
+        // Invalid UTF-8 on a line is an I/O error
+        let bad_utf8 = read_message(&mut Cursor::new(vec![0xff, 0xfe, b'\n'])).unwrap_err();
+        assert_eq!(bad_utf8.kind(), std::io::ErrorKind::InvalidData);
+        // EOF while reading headers ends cleanly with None
+        assert_eq!(read_message(&mut Cursor::new(b"Content-Length: 2\r\nX-Only: 1".to_vec())).unwrap(), None);
     }
 
     #[test]
