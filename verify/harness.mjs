@@ -74,6 +74,8 @@ const { startEngine, stopEngine, request, requestTagged, invoke, sent, models, s
 const { settings } = await import("../app/src/settings.ts");
 await settings.ready;
 const { Session, framePlace } = await import("../app/src/session.ts");
+// the copy checks below need the copy whatever this machine's speed
+Session.copyBudgetMs = Infinity;
 const { withModel } = await import("../app/src/aiModel.ts");
 const m = await import("../app/src/manifest.ts");
 const { canMerge } = await import("../app/src/localMerge.ts");

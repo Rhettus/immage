@@ -470,6 +470,26 @@ export class ThumbLoader {
   private inFlight = 0;
   private rendering = new Set<Id>();
   private wake: (() => void) | null = null;
+  // the photo in the editor is being worked on: only thumbnails on screen
+  // and those asked for first are fetched, the rest of the folder waits.
+  // on a computer rendering on its CPU, the engine's thumbnail threads took
+  // the cores the photo's own render needed, and every thumbnail that
+  // arrived was work for the page
+  private held = false;
+  holdOffscreen(on: boolean) {
+    if (this.held === on) return;
+    this.held = on;
+    this.progressed();
+    this.poke();
+    if (!on) void this.run();
+  }
+  get holding() { return this.held; }
+  // run() sleeping for want of work it may do wakes to look again
+  private poke() {
+    const wake = this.wake;
+    this.wake = null;
+    wake?.();
+  }
   // edited images whose cached thumbnail is out of date; it stays on show
   // until the fresh one is ready, so the filmstrip does not flicker
   private stale = new Set<number>();
@@ -579,6 +599,7 @@ export class ThumbLoader {
     }
     if (first && queued.length) this.hurry(queued);
     if (wanted.length) this.progressed();
+    if (first && this.held) this.poke();
     void this.run();
   }
 
@@ -623,6 +644,7 @@ export class ThumbLoader {
   show(ids: Id[], on: boolean) {
     for (const id of ids) {
       if (on) {
+        if (this.held && !this.visible.has(id)) this.poke();
         this.visible.add(id);
         this.seen.set(id, ++this.clock);
       } else {
@@ -709,6 +731,7 @@ export class ThumbLoader {
     this.refreshTimers.clear();
     [...this.watchers.keys()].forEach((id) => this.changed(id));
     this.progressed();
+    this.poke();
   }
 
   // up to eight from `from` still to be looked for on disk, with their
@@ -803,7 +826,7 @@ export class ThumbLoader {
         let id = disk.length ? undefined : this.firstIn(this.visible, this.toEngine);
         if (!disk.length && id === undefined) {
           disk = this.nextOnDisk(this.urgent);
-          if (!disk.length) disk = this.nextOnDisk(this.toDisk);
+          if (!disk.length && !this.held) disk = this.nextOnDisk(this.toDisk);
         }
         if (disk.length) {
           const generation = this.generation;
@@ -844,9 +867,11 @@ export class ThumbLoader {
           await new Promise<void>((r) => { this.wake = r; });
           continue;
         }
-        id ??= this.firstIn(this.urgent, this.toEngine, true) ?? this.firstIn(this.toEngine, this.toEngine);
+        id ??= this.firstIn(this.urgent, this.toEngine, true) ?? (this.held ? undefined : this.firstIn(this.toEngine, this.toEngine));
         if (id === undefined) {
-          if (this.toEngine.size) await new Promise<void>((r) => { this.wake = r; });
+          // held, the rest of the folder waits for holdOffscreen(false), a
+          // cell coming on screen or a request asked first
+          if (this.toEngine.size || this.held) await new Promise<void>((r) => { this.wake = r; });
           continue;
         }
         this.toEngine.delete(id);

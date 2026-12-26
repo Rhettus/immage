@@ -144,6 +144,15 @@ Improvements
 
 Performance
 
+- **Slower computers:** Immage no longer prepares a full-size copy of a photo
+  in the background when that would take more than a few seconds. Before, on
+  a computer without a usable graphics card, a 42 MP photo kept Immage busy
+  for more than a minute after it opened, and edits waited. Zooming in now
+  renders the part you look at.
+- **Editing in a large folder:** While you edit a photo, Immage loads only the
+  thumbnails you can see in the filmstrip. The rest of the folder loads after
+  you pause for a few seconds, or when you open the grid. Before, the whole
+  folder loaded at once and slowed editing.
 - **High-resolution RAW photos:** Immage uses much less memory while you pause
   on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
   fill the memory of a computer with 16 GB or less.

@@ -2985,11 +2985,15 @@ export class Session {
                                   setStart: cycle?.setStart ?? t0, setEnd: t0, r0: t0,
                                   width: kept?.width ?? u(0), height: kept?.height ?? u(1) }, buf);
     if (kept) return { ...kept, view, ms: performance.now() - t0, trace };
-    return {
+    const frame: Frame = {
       width: u(0), height: u(1), fullWidth: u(2), fullHeight: u(3), x: u(4), y: u(5),
       view, pixels: new Uint8ClampedArray(buf, FRAME_HEAD), hash,
       ms: performance.now() - t0, trace,
     };
+    // the engine's own pixelpipe time (session_cmds.rs, render: the third
+    // f32 timing, after the six u32)
+    this.notePipeTime(frame, view, buf.byteLength >= FRAME_HEAD ? new DataView(buf).getFloat32(32, true) : 0);
+    return frame;
   }
 
   // full frames shown, by view and darktable's hash, oldest first. the
@@ -3072,10 +3076,44 @@ export class Session {
   // a copy and the window it is shown in come to twice its pixels; past
   // this a large raw keeps rendering its windows
   private static COPY_PIXELS = 64e6;
+  // the copy is made only when this engine would render it in about this
+  // long: an edit during it waits for the module under way, and on a slow
+  // machine (CPU only, a 42 MP raw: 81 s) one module took 10-30 s. a
+  // photo without a copy renders its zoomed windows, as one past
+  // COPY_PIXELS does. the release check sets it to Infinity
+  static copyBudgetMs = 8000;
+  // the engine's pixelpipe time per megapixel, the slowest seen for this
+  // photo (a render after an edit may redo only the modules after it, and
+  // underestimating brings back the long wait): of whole fitted frames, and
+  // of windows at 100% or more, which measure the copy's own cost and
+  // replace the fitted estimate once there is one. a fitted frame scales
+  // the image down early and so costs less per megapixel: on an i7-9750H
+  // without OpenCL a 3072 fit took 2.4 s/MP and the 42 MP copy 1.9 s/MP, a
+  // 1500 x 1000 fit 0.46 s/MP. 0: none yet
+  private fitMsPerMp = 0;
+  private fullMsPerMp = 0;
+  private notePipeTime(f: Frame, view: View, processMs: number) {
+    if (view.draft || view.detail || !f.width || !f.height || !(processMs > 0)) return;
+    const rate = processMs / ((f.width * f.height) / 1e6);
+    if (view.scale === undefined) this.fitMsPerMp = Math.max(this.fitMsPerMp, rate);
+    else if (view.scale >= 1) this.fullMsPerMp = Math.max(this.fullMsPerMp, rate);
+  }
+  // how long the engine would take for the whole image at this many
+  // pixels, or null before a frame has been timed
+  predictRenderMs(pixels: number): number | null {
+    const rate = this.fullMsPerMp || this.fitMsPerMp;
+    return rate ? (rate * pixels) / 1e6 : null;
+  }
 
   requestCopy(scale: number, full: { w: number; h: number }) {
     if (this.viewing || this.copy?.view.scale === scale || this.copyScale === scale) return;
-    if (Math.floor(full.w * scale) * Math.floor(full.h * scale) > Session.COPY_PIXELS) return;
+    const pixels = Math.floor(full.w * scale) * Math.floor(full.h * scale);
+    if (pixels > Session.COPY_PIXELS) return;
+    const predicted = this.predictRenderMs(pixels);
+    if (predicted === null || predicted > Session.copyBudgetMs) {
+      perf.event("copy.skipped", { predicted, pixels });
+      return;
+    }
     this.copyScale = scale;
     // the engine trims the box to the image at that scale
     this.copySize = { width: Math.ceil(full.w * scale), height: Math.ceil(full.h * scale) };
@@ -3868,6 +3906,13 @@ export class Session {
   private async closeNow(confirmSave: boolean) {
     const epoch = this.readoutEpoch;
     this.leaving = true;
+    // a base or copy of the photo being left would hold the engine from
+    // the save and the next photo's open, and one asked for and not yet
+    // begun would start during the save
+    this.stopBase();
+    this.needCopy = false;
+    this.copyScale = null;
+    this.fitView = null;
     this.readoutEpoch = () => null;
     try {
       await this.finish(confirmSave, true);

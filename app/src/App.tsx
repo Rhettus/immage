@@ -743,6 +743,25 @@ export default function App() {
   const [statsOpen, setStatsOpen] = useState(false);
   const statsOpenRef = useRef(false);
   statsOpenRef.current = statsOpen;
+  // a photo in the editor: the folder's other thumbnails wait while it is
+  // worked on (ThumbLoader.holdOffscreen), those on screen load as ever, and
+  // the rest load once the photo has been idle 10 s. reads in-memory state
+  // only, once a second
+  const holdKey = !grid && current ? current.path : null;
+  useEffect(() => {
+    const l = loader.current;
+    if (!l || holdKey === null) return;
+    let idleSince = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (!session.current?.idle) idleSince = 0;
+      else idleSince ||= now;
+      l.holdOffscreen(!idleSince || now - idleSince < 10_000);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => { window.clearInterval(timer); l.holdOffscreen(false); };
+  }, [holdKey]);
   // whatever shows the grid or the photo leaves Statistics
   const setGrid = (on: boolean) => {
     statsOpenRef.current = false;
