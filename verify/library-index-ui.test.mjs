@@ -19,6 +19,7 @@ const store = await import('../app/src/catalogStore.ts');
 const M = await import('../app/src/catalogModel.ts');
 const { IndexCard } = await import('../app/src/IndexCard.tsx');
 const { indexTitle } = await import('../app/src/IndexPopover.tsx');
+const { rowIndex } = await import('../app/src/catalogTree.ts');
 globalThis.DOMRect ??= class { constructor(...a) { this.a = a; } };
 
 const nodes = (n) => Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : [];
@@ -139,4 +140,33 @@ test('it does not count in the progress of the others', () => {
   assert.deepEqual([both.state, both.done, both.total, both.fraction], ['indexing', 50, 200, 0.25]);
   const alone = M.catalogSummary([stopped()], {});
   assert.deepEqual([alone.state, alone.total, alone.fraction], ['paused', null, null]);
+});
+
+test('when Resume cannot go on, the card, the row and the header give the reason', () => {
+  const actions = Object.fromEntries(['onPause', 'onResume', 'onStop', 'onRetry', 'onOpen', 'onDismiss'].map((k) => [k, () => asked.push(k)]));
+  let asked = [];
+  const scan = (state, error = null) => ({ scan: { source_id: 1, state, elapsed_s: 0, found: 0, folders: 0, incomplete_dirs: [], error } });
+  for (const [ended, why] of [
+    [scan('offline'), /Lost the connection/],
+    [scan('accelerator', 'The Accelerator has it'), /The Accelerator has it/],
+    [scan('failed', 'no space'), /Indexing stopped: no space/],
+  ]) {
+    asked = [];
+    const card = nodes(IndexCard({ source: stopped(), jobs: undefined, ended, actions }));
+    assert.equal(card.find((n) => n.props['data-variant']).props['data-variant'], 'problem', ended.scan.state);
+    assert.match(card.find((n) => n.props.className === 'cat-foot-a').props.children, why);
+    const buttons = card.filter((n) => n.type === 'button' && n.props.className === 'btn small');
+    assert.deepEqual(buttons.map((b) => b.props.children), ['Try again']);
+    buttons[0].props.onClick();
+    assert.deepEqual(asked, ['onRetry']);
+    assert.deepEqual(card.filter((n) => n.props?.p).map((n) => n.props.p.status), ['waiting', 'waiting'], 'still nothing is finished');
+    const row = rowIndex('/p/Trip', true, [stopped()], {}, { 1: ended });
+    assert.equal(row.state, 'attention');
+    assert.match(indexTitle(stopped(), row.state, undefined, null, ended), why);
+    const sum = M.catalogSummary([stopped()], {}, { 1: ended });
+    assert.deepEqual([sum.state, sum.attention], ['idle', 1]);
+  }
+  // stopping it again is no problem, and a new scan comes first
+  assert.equal(M.sourceState(stopped(), undefined, scan('cancelled')), 'paused');
+  assert.equal(M.sourceState(stopped(), { pipeline: true }, scan('offline')), 'indexing');
 });

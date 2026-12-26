@@ -18,8 +18,8 @@ import type { SourceStatus } from "./bindings";
 import { within } from "./paths";
 
 /** The folded Folders card's header status: the indexing across all folders, and a warning if any needs attention. */
-function headerStatus(...[sources, jobs]: Parameters<typeof catalogSummary>): SectionStatusProps {
-  const m = catalogSummary(sources, jobs);
+function headerStatus(...[sources, jobs, ended]: Parameters<typeof catalogSummary>): SectionStatusProps {
+  const m = catalogSummary(sources, jobs, ended);
   const n = (x: number) => formatNumber(x);
   const text = m.state === "paused" ? t("catalog.sum.paused")
     : m.total === null ? t("catalog.sum.finding")
@@ -50,7 +50,7 @@ export function useCatalogUi(env: {
   onMessage(message: string): void;
 }) {
   const cat = useCatalog();
-  const { sources, jobs } = cat;
+  const { sources, jobs, ended } = cat;
   const { trees } = useCatalogTreeState();
   const [shown, setShown] = useState<{ id: number; at: DOMRect } | null>(null);
   const [partly, setPartly] = useState<{ path: string; offline: boolean; at: DOMRect } | null>(null);
@@ -71,7 +71,7 @@ export function useCatalogUi(env: {
   const closePartly = useCallback(() => setPartly(null), []);
 
   const index: FolderIndex = {
-    row: (path, listed) => rowIndex(path, listed, sources, jobs),
+    row: (path, listed) => rowIndex(path, listed, sources, jobs, ended),
     count: (path) => {
       const hit = folderCatalog(path, sources);
       if (hit.kind === "none") return null;
@@ -87,7 +87,7 @@ export function useCatalogUi(env: {
         ?.map((n) => ({ path: folderPath(root, n.rel), name: n.name, has_children: n.has_children })) ?? null;
     },
     icon: (row, name, path, offline, fallback) => (
-      <IndexIcon row={row} path={path} name={name} offline={offline} accelerator={part} jobs={jobs} fallback={fallback}
+      <IndexIcon row={row} path={path} name={name} offline={offline} accelerator={part} jobs={jobs} ended={ended} fallback={fallback}
                  onShow={index.show} onAdd={(at) => index.add(path, at)} onInside={(at) => setPartly({ path, offline, at })} />
     ),
     show: (source, at) => setShown({ id: source.source.id, at }),
@@ -116,12 +116,12 @@ export function useCatalogUi(env: {
 
   const source = shown && sources.find((s) => s.source.id === shown.id);
   const id = shown?.id ?? 0;
-  const parts = partly && rowIndex(partly.path, true, sources, jobs);
+  const parts = partly && rowIndex(partly.path, true, sources, jobs, ended);
   const overlays = <>
-    {partly && parts?.kind === "holds" && <PartlyPopover key={partly.path} at={partly.at} path={partly.path} row={parts} jobs={jobs} accelerator={part} offline={partly.offline}
+    {partly && parts?.kind === "holds" && <PartlyPopover key={partly.path} at={partly.at} path={partly.path} row={parts} jobs={jobs} ended={ended} accelerator={part} offline={partly.offline}
       onPick={(s, at) => { if (index.away(sourceRoot(s))) index.show(s, at); else env.openFolder(sourceRoot(s)); }}
       onWhole={() => index.add(partly.path, partly.at, true)} onClose={closePartly} />}
-    {shown && source && <IndexPopover key={id} at={shown.at} source={source} jobs={jobs[id]} ended={cat.ended[id]} accelerator={part}
+    {shown && source && <IndexPopover key={id} at={shown.at} source={source} jobs={jobs[id]} ended={ended[id]} accelerator={part}
       actions={{
         onPause: () => run(pauseSource(id)), onResume: () => run(resumeSource(id)), onStop: () => run(stopSource(id)),
         onRetry: () => run(indexSource(id)), onOpen: () => { dismissEnded(id); env.openFolder(sourceRoot(source)); },
@@ -142,7 +142,7 @@ export function useCatalogUi(env: {
     volumePaths,
     /** how many folders and photos the index holds, or null while it holds none */
     totals: any ? { folders: sources.length, photos: sources.reduce((n, s) => n + s.source.photos, 0) } : null,
-    status: headerStatus(sources, jobs),
+    status: headerStatus(sources, jobs, ended),
     /** takes an indexed folder off the list, after asking; false when the folder is not an indexed one */
     askUnlist(path: string): boolean {
       const hit = folderCatalog(path, sources);

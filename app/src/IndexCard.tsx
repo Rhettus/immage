@@ -6,7 +6,7 @@
 // Presentational: the Library Index popover gives it the jobs and what they reported.
 import { formatNumber, t } from "./i18n";
 import {
-  durationText, etaOf, isReady, isUnfinished, overallFraction, phases, problemOf, sourceState,
+  durationText, etaOf, isReady, isUnfinished, overallFraction, phases, problemOf, sourceState, wasCut,
   type Ended, type Jobs, type PhaseView,
 } from "./catalogModel";
 import type { SourceStatus } from "./bindings";
@@ -60,13 +60,28 @@ function Phase({ p, n }: { p: PhaseView; n: number }) {
   );
 }
 
+const hostName = ({ source: src }: SourceStatus) =>
+  src.host ?? (src.kind === "nas" ? t("catalog.storage.network") : src.kind === "drive" ? t("catalog.storage.drive") : t("catalog.storage.local"));
+
+/** Why the last index of a source ended badly, in words; empty when it did not. */
+export function problemText(s: SourceStatus, ended: Ended | undefined): string {
+  switch (problemOf(ended)) {
+    case "accelerator": return ended?.scan?.error ?? ended?.meta?.error ?? "";
+    case "offline": return t("catalog.problem.offline", { host: hostName(s) });
+    case "disk_full": return t("catalog.problem.diskFull");
+    case "partial": return t("catalog.problem.partial", { n: ended?.scan?.incomplete_dirs.length ?? 0 });
+    case "failed": return t("catalog.problem.failed", { why: ended?.scan?.error ?? ended?.meta?.error ?? t("catalog.problem.unknown") });
+    default: return "";
+  }
+}
+
 export function IndexCard({ source, jobs, ended, actions }: {
   source: SourceStatus; jobs: Jobs | undefined; ended: Ended | undefined; actions: IndexActions;
 }) {
-  const state = sourceState(source, jobs);
+  const state = sourceState(source, jobs, ended);
   const src = source.source;
-  const host = src.host ?? (src.kind === "nas" ? t("catalog.storage.network") : src.kind === "drive" ? t("catalog.storage.drive") : t("catalog.storage.local"));
-  const unfinished = isUnfinished(state, jobs);
+  const host = hostName(source);
+  const unfinished = isUnfinished(state, jobs) || (state === "attention" && wasCut(source));
   const found = phases(jobs, ended, src.photos);
   const view = unfinished ? found.map((p): PhaseView => ({ ...p, status: "waiting" })) : found;
   const running = state === "indexing" || state === "paused";
@@ -106,13 +121,6 @@ export function IndexCard({ source, jobs, ended, actions }: {
     return <button className="btn small" onClick={actions.onRetry}>{t(src.photos > 0 ? "catalog.act.rescan" : "catalog.act.index")}</button>;
   })();
 
-  const problemText = problem === "accelerator" ? (ended?.scan?.error ?? ended?.meta?.error ?? "")
-    : problem === "offline" ? t("catalog.problem.offline", { host })
-    : problem === "disk_full" ? t("catalog.problem.diskFull")
-    : problem === "partial" ? t("catalog.problem.partial", { n: ended?.scan?.incomplete_dirs.length ?? 0 })
-    : problem === "failed" ? t("catalog.problem.failed", { why: ended?.scan?.error ?? ended?.meta?.error ?? t("catalog.problem.unknown") })
-    : "";
-
   let foot1: string, foot2: string;
   if (state === "paused") { foot1 = unfinished ? t("catalog.sum.paused") : t("catalog.foot.paused", { done: fmt(reading.done), total: reading.total ? fmt(reading.total) : "-" }); foot2 = t("catalog.foot.safe"); }
   else if (running) {
@@ -125,7 +133,7 @@ export function IndexCard({ source, jobs, ended, actions }: {
       failed > 0 ? t("catalog.foot.failed", { n: fmt(failed) }) : "",
       noDetails > 0 ? t("catalog.foot.noDetails", { n: fmt(noDetails) }) : ""].filter(Boolean).join(" ");
     foot2 = t("catalog.foot.next");
-  } else if (variant === "problem") { foot1 = problemText; foot2 = t("catalog.foot.again"); }
+  } else if (variant === "problem") { foot1 = problemText(source, ended); foot2 = t("catalog.foot.again"); }
   else if (offline) { foot1 = t("catalog.foot.offlineStay"); foot2 = t("catalog.foot.offlineBrowse"); }
   else { foot1 = t("catalog.foot.idle"); foot2 = " "; }
 

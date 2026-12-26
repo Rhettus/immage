@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { Database, Zap } from "lucide-react";
 import { catalogSummary, isAccelerator, isUnfinished, overallFraction, phases, sourceRoot, sourceState, type Ended, type Jobs, type SourceState } from "./catalogModel";
 import { relUnder, type RowIndex } from "./catalogTree";
-import { IndexCard, type IndexActions } from "./IndexCard";
+import { IndexCard, problemText, type IndexActions } from "./IndexCard";
 import type { AcceleratorPart, SourceStatus } from "./bindings";
 import { formatDate, formatNumber, t } from "./i18n";
 import { baseName } from "./paths";
@@ -24,14 +24,14 @@ export function acceleratorLine(part: AcceleratorPart | null): string {
 }
 
 /** A row's state in words: the icon's tooltip and its name to a screen reader. */
-export function indexTitle(s: SourceStatus, state: SourceState, jobs: Jobs | undefined, accel: AcceleratorPart | null): string {
+export function indexTitle(s: SourceStatus, state: SourceState, jobs: Jobs | undefined, accel: AcceleratorPart | null, ended?: Ended): string {
   if (isAccelerator(s)) return acceleratorLine(accel);
   if (isUnfinished(state, jobs)) return t("catalog.sum.paused");
   if (state === "indexing" || state === "paused") {
     const fraction = overallFraction(phases(jobs, undefined, s.source.photos));
     return fraction === null ? t("catalog.tip.finding") : t(state === "paused" ? "catalog.tip.paused" : "catalog.tip.indexing", { pct: Math.round(fraction * 100) });
   }
-  if (state === "attention") return t("catalog.tip.attention", { why: s.source.error ?? t("catalog.problem.unknown") });
+  if (state === "attention") return t("catalog.tip.attention", { why: s.source.error ?? (problemText(s, ended) || t("catalog.problem.unknown")) });
   if (state === "online") return t("catalog.tip.whole", { n: s.source.photos, count: formatNumber(s.source.photos) });
   if (state === "offline" || state === "asleep") return t(`catalog.tip.${state}`);
   return t("catalog.state.never");
@@ -122,8 +122,8 @@ function SourceGlyph({ source, state, jobs }: { source: SourceStatus; state: Sou
 }
 const glyphClass = (s: SourceStatus, state: SourceState) => `idx-icon ${isAccelerator(s) ? "accelerator" : "indexed"} ${state}`;
 
-export function IndexIcon({ row, path, jobs, accelerator, offline, name, fallback, onShow, onAdd, onInside }: {
-  row: RowIndex; path: string; jobs: Record<number, Jobs>; accelerator: AcceleratorPart | null;
+export function IndexIcon({ row, path, jobs, ended, accelerator, offline, name, fallback, onShow, onAdd, onInside }: {
+  row: RowIndex; path: string; jobs: Record<number, Jobs>; ended: Record<number, Ended>; accelerator: AcceleratorPart | null;
   /** the folder's drive does not answer, so it cannot be added */
   offline: boolean;
   name: string;
@@ -158,7 +158,7 @@ export function IndexIcon({ row, path, jobs, accelerator, offline, name, fallbac
   if (row.kind !== "in" && row.kind !== "under") return <>{fallback}</>;
   const { source, state } = row, j = jobs[source.source.id];
   // a folder listed by itself inside an indexed one: the photo count is the whole one's, so it is not given
-  const title = state === "online" && relUnder(sourceRoot(source), path) ? t("catalog.tip.within", { name: source.source.name }) : indexTitle(source, state, j, accelerator);
+  const title = state === "online" && relUnder(sourceRoot(source), path) ? t("catalog.tip.within", { name: source.source.name }) : indexTitle(source, state, j, accelerator, ended[source.source.id]);
   return (
     <button type="button" className={`${glyphClass(source, state)} idx-folder-btn`} aria-label={`${name}: ${title}`} title={title} aria-haspopup="dialog"
             onClick={(e) => { e.stopPropagation(); onShow(source, e.currentTarget.getBoundingClientRect()); }}>
@@ -191,8 +191,8 @@ function Popover({ at, label, onClose, children }: { at: DOMRect; label: string;
 }
 
 /** A partly indexed folder: the indexed folders inside it, and indexing all of it in their place. */
-export function PartlyPopover({ at, path, row, jobs, accelerator, offline, onPick, onWhole, onClose }: {
-  at: DOMRect; path: string; row: RowIndex & { kind: "holds" }; jobs: Record<number, Jobs>; accelerator: AcceleratorPart | null; offline: boolean;
+export function PartlyPopover({ at, path, row, jobs, ended, accelerator, offline, onPick, onWhole, onClose }: {
+  at: DOMRect; path: string; row: RowIndex & { kind: "holds" }; jobs: Record<number, Jobs>; ended: Record<number, Ended>; accelerator: AcceleratorPart | null; offline: boolean;
   onPick(source: SourceStatus, at: DOMRect): void; onWhole(): void; onClose(): void;
 }) {
   const name = baseName(path), n = row.inside.length;
@@ -205,8 +205,8 @@ export function PartlyPopover({ at, path, row, jobs, accelerator, offline, onPic
       </div>
       <ul className="idx-parts">
         {row.inside.map((s) => {
-          const root = sourceRoot(s), state = sourceState(s, jobs[s.source.id]);
-          const what = indexTitle(s, state, jobs[s.source.id], accelerator);
+          const root = sourceRoot(s), state = sourceState(s, jobs[s.source.id], ended[s.source.id]);
+          const what = indexTitle(s, state, jobs[s.source.id], accelerator, ended[s.source.id]);
           return (
             <li key={s.source.id}>
               <button type="button" title={root} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); close(false); onPick(s, r); }}>
