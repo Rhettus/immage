@@ -666,6 +666,10 @@ fn run_library_smart_search_with(
     hidden: &[PathBuf],
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<LocalPage, String> {
+    // the Accelerator knows nothing of the folders hidden here
+    let drop_hidden = |page: &mut LocalPage| {
+        page.items.retain(|hit| !hidden.iter().any(|h| Path::new(&hit.image.path).starts_with(h)));
+    };
     let sig = multi_signature(args, roots, hidden, seed)?;
     let parsed_multi: Option<MultiCursor> = if let Some(next) = args.next.as_deref() {
         if let Some(raw) = next.strip_prefix("multi:") {
@@ -701,6 +705,7 @@ fn run_library_smart_search_with(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
+            drop_hidden(&mut page);
             if indexed < eligible {
                 backend.emit_morfphoto_coverage(indexed, eligible);
             }
@@ -833,6 +838,7 @@ fn run_library_smart_search_with(
         match backend.morfphoto_page(&scope, &scope_args, seed) {
             Ok((mut page, indexed, eligible)) if !cancelled() => {
                 attempted = true;
+                drop_hidden(&mut page);
                 if indexed < eligible {
                     backend.emit_morfphoto_coverage(indexed, eligible);
                 }
@@ -1711,6 +1717,32 @@ mod tests {
         // the local cursor is signed with its page size, so another size would restart the search
         assert_eq!(*backend.calls.borrow(),
             vec!["morf:/nas:10:", "local:10::ex=1", "local:10:local:more:ex=1", "local:10:local:more:ex=1"]);
+    }
+
+    #[test]
+    fn a_hidden_subfolder_of_an_accelerator_folder_stays_out_of_all_folders() {
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(|_, args| {
+            let next = args.next.is_none().then_some("morfphoto:2");
+            Ok((page_of(&["/nas/a.jpg", "/nas/private/b.jpg", "/nas/private-not/c.jpg"], next), 10, 10))
+        });
+        backend.local_fn = Box::new(|_, _| Ok(page_of(&["/local/x.jpg"], None)));
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let hidden = vec![PathBuf::from("/nas/private")];
+        let mut args = LocalSearchArgs { text: "bird".into(), size: 20, ..Default::default() };
+        let paths = |p: &LocalPage| { let mut v: Vec<_> = p.items.iter().map(|h| h.image.path.clone()).collect(); v.sort(); v };
+        // the Accelerator alone, and its next page
+        let one = vec![PathBuf::from("/nas")];
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &one, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/nas/a.jpg", "/nas/private-not/c.jpg"]);
+        args.next = page.next;
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &one, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/nas/a.jpg", "/nas/private-not/c.jpg"]);
+        // with another source
+        args.next = None;
+        let two = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &two, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/local/x.jpg", "/nas/a.jpg", "/nas/private-not/c.jpg"]);
     }
 
     #[test]

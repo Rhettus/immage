@@ -342,6 +342,8 @@ Bug fixes
   makes two folders when you sort photos into folders by lens.
 - **Drag and drop:** On Linux, a photo dragged to another program arrives when
   its name or folder has a "#", a "%" or an accented letter.
+- **Find:** Smart search over all folders no longer shows photos of a hidden
+  folder that Immage Accelerator serves.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
