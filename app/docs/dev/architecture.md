@@ -267,6 +267,8 @@ and one undo after Done.
 | [tonecurve.ts](../../src/tonecurve.ts) | Parametric and point curves and tonecurve nodes. |
 | [transform.ts](../../src/transform.ts), [colorgrading.ts](../../src/colorgrading.ts) | Rotate/ashift and auto-crop; color balance hues (`verify/color-math.test.mjs` covers `colorgrading.ts`, `colorharmonizer.ts`, `bwauto.ts`, `maskSliders.ts`, `liquify.ts`, and `probe.ts`). |
 | [colorequal.ts](../../src/colorequal.ts) | HSL and the B&W Mix at the hues their bands are named for: the mix of the color equalizer's eight nodes each slider sets (`toNodes`) and back (`fromNodes`), fitted to darktable's own curve through them. |
+| [lookPadModel.ts](../../src/lookPadModel.ts) | Basic's Look pad, pure: `lookAdds(x, y)` (the one table, `LOOK_TABLE`, eased by `ease`) gives what the pad adds to each Basic control in that control's units; `lookYFromExposure` and `lookXFromClarity` invert the two anchors; `lookLayer` is the share a slider draws; `mapOrder` orders the live map's renders and `blendAt` picks the frames a drag mixes. Its `#look` maps are in manifest.ts. See [Look pad and Colors](#look-pad-and-colors). |
+| [palette.ts](../../src/palette.ts) | Basic's Colors squares, pure: `extractPalette` (up to three main colors from a frame by hue window), `pickSwatch`, and `squareWrite` / `squareRead`, a square as the HSL panel's Luminance and Saturation of its two nearest bands (`hueBandWeights` in probe.ts). |
 | [GuideOverlay.tsx](../../src/GuideOverlay.tsx) | The Transform grid and Guided Upright's guides on the photo. |
 | [engineTurn.ts](../../src/engineTurn.ts) | `EngineTurns`: the queue for the engine's one open photo, whose requests name no photo. App.tsx asks through `engineTurn` (opens, Copy Settings, taking a snapshot, compressing the history, leaving a photo for a move, rename or deletion, an engine restart's reopening) and `batchTurn` (paste, reset, turn, roll calibration, Discard History, restoring a snapshot, and undoing any of them), which also blocks the page until its turn ends. What a turn acts on is read inside it, as an open asked for before may have changed it. A turn must not wait for another: inside one, `openFileNow`, `closePhotoNow` and `reopenAfterBatch` are called directly. |
 | [pendingAutoMix.ts](../../src/pendingAutoMix.ts) | The B&W Mix's Auto between the click and the color frame it reads. It holds the Session it was asked for: a photo being left, closed or put aside for a batch drops it and gets its conversion back, so the next photo's first frame is never read for it. |
@@ -278,6 +280,8 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
+| [LookPad.tsx](../../src/LookPad.tsx) | The Look pad: pointer, keyboard and double-click, the edge labels, and the live map (`useLookMap`: its own `PreviewCache`, keyed by `lookMapKey`). PanelWidget renders it for `look_x`; `look_y` has no row. |
+| [ColorSquares.tsx](../../src/ColorSquares.tsx) | Basic > Look's Colors, under the pad: the squares (kept per photo in memory only), their drag and keyboard, and **+**, a point pick through `Session.onModuleAreaPick` sampled from the histogram's small frame. |
 | [CropTool.tsx](../../src/CropTool.tsx) ([cropGuides.ts](../../src/cropGuides.ts), [cropRotate.ts](../../src/cropRotate.ts)), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [metaBatch.ts](../../src/metaBatch.ts) (pure: shared or mixed values of several photos, `verify/meta-batch.test.mjs`), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. The Lens field commits through `meta_set` and stores a per-version override in `Xmp.immage.lensOverride` in the usual sidecar. The engine keeps the detected `exif.lens` separate for Lens Corrections. The common JPEG export path updates `Exif.Photo.LensModel` after encoding via `strip_metadata`, choosing the override, usable source EXIF, or usable detected name in that order. The same pass preserves usable `Exif.Photo.SubjectDistance` or fills it from the imported `exif_focus_distance` in meters. The Camera and lens option controls inclusion of both tags. |
@@ -1905,6 +1909,116 @@ Rust test fails when they disagree with the list or the pinned revision. On
 1,000 COCO photos the list was right for 85 to 89% of the labelled words it
 offered, at 2.9 words a photo.
 
+## Look pad and Colors
+
+Basic has two views, chosen by tabs at its top (`BasicView` in PanelView.tsx,
+`immage.basic.view`, default `sliders`): **Sliders** leaves the Look section
+out, **Look** shows it, with Colors under the pad. The view is only what is
+shown: the pad's instances render in both, and **Sliders** names a pad that
+adds something (`look-elsewhere`).
+
+Basic's **Look** section holds two mapped controls, `look_x` (Soft -100 to
+Sharp +100) and `look_y` (Dark -100 to Bright +100). Being mapped controls they
+get undo, Copy Settings (`basic:Look`, labelled Look pad beside the applied
+look's `look` row; a selection saved as a bare list before the pad gets it
+ticked: `readCopyGroups` in CopySettings.tsx), presets and batch paste with no extra
+code. Their share renders in named instances `op#look` (manifest.ts, the
+`#look` maps, `LOOK_OPS`), never in the user's own instances, so the user's
+sliders read back unchanged on reopen. A third mapped control, `look_strength`
+(50 to 200, neutral 100, the **Strength** slider under the pad), scales every amount `lookAdds` gives. It
+is kept in the `exposure#look` instance's `deflicker_percentile` (unused in
+manual mode) as half the percent, so that instance is on whenever the pad is
+off center (at 0 EV when only `look_x` moved) or Strength is not 100% (then
+neutral). Reading it first lets the
+anchors divide by it: `lookYFromExposure` and `lookXFromClarity` take the
+strength. An instance from before Strength holds darktable's default 50, which
+reads as 100%. Reset sets it back to 100.
+
+The map's renders go through `PreviewCache` (Presets.tsx), shared with the
+preset tiles: `invalidate()` drops the queued jobs (built for the old size and
+values), `clear()` also drops a render still running for the previous photo,
+and neither renders while the Before view or a peek is on (`Session.comparing`).
+A bitmap replaced by a new render or dropped by `clear()` is closed at once
+(a map is nine frames of up to 1800 px); a Look pad drag `hold`s the frames it
+blends, and those are closed when the drag ends.
+A map render that creates the `#look` instances rebuilds the engine's pipes
+afterwards (`session_preview`), so the next slider change after it takes
+longer than usual.
+
+- `exposure#look` (exposure and black level from `look_y` alone) and
+  `contrastntexture#look` (medium and fine details from `look_x` alone) are the
+  anchors: their `read` inverts the param to the pad position.
+- `colorbalancergb#look` (contrast, vibrance, saturation, highlights
+  brilliance for Whites), `toneequal#look` (Highlights and Shadows),
+  `hazeremoval#look` and `vignette#look` follow both axes; their `read` returns
+  the position the anchors gave (they are read after them, at the end of
+  `modules`), so none is taken as foreign.
+- The instances work as a mask's sliders do over the whole photo (`localMaps`):
+  the tone mapper cannot run as a second instance, so Contrast, Whites and
+  Saturation use color balance rgb rather than AgX or sigmoid. At the center
+  every instance is neutral and off; the engine prunes it on save.
+- A converted negative turns them off (`NEG_OFF`) and greys the pad.
+- Basic's Auto (`runAutoTone` in App.tsx, and the new-photo Auto in
+  pasteDefaults.ts) sets the pad to the center with the sliders it zeroes,
+  measures, and puts the position back in the same undo step (`lookHeld`,
+  `lookCentered`), so the pad's exposure and tone are not measured as the
+  photo's and undone by Auto.
+
+The slider markers (`layer` on `SliderWidget`) are `lookLayer`: the pad
+instance's own amounts in each slider's units, drawn as an orange knob where
+the pad takes the slider, a bar from the user's knob, and the effective value
+in the readout. They are painted in the range input's track (grown to the
+thumb's height, with the 3px line drawn in it), so the knob, the bar and the
+line share one center; with the user's value at its neutral the thumb's ring
+is transparent (still draggable) and the orange knob stands alone. During a blended drag PanelWidget feeds them the dot's live
+position (`onLive`). **Reset** under the pad (`lookResetEntries`) sets the pad
+to 0, 0 at 100% and the HSL sliders the Main colors squares moved back to the
+values they had before the squares first moved them on that photo this
+session, as one undo step. Only sliders still at the value a square last
+wrote are put back: one changed since by hand, a reset of the photo, undo or
+a paste is left alone (`noteSquareWrite` / `squaresResetEntries` in
+palette.ts, kept in memory by ColorSquares.tsx).
+
+The live map is a `PreviewCache` of its own inside LookPad.tsx: 3 x 3 renders
+at the long side the photo is shown at (App's `lookViewSize`, 800 to 1800 px,
+in 200 px steps; `Session.preview` with `look_x`/`look_y` replaced; the engine
+rolls back named instances a preview makes), the center first, then the
+corners. The pad's surface is one photo at its own screen size, each ninth of
+it drawn from the frame of that part of the pad, with faint lines between the
+parts and an SVG over it with dashed center lines and a line from the center
+to the dot, so the photo shows every look at once in place; a part whose frame is
+not in yet shows the center frame's, and **Preparing live preview** counts
+them. Once all nine are fresh (`PreviewCache.isFresh`), a drag sends
+nothing to the engine: `drawBlend` mixes the four frames around the dot
+(`blendAt`, in the pad's eased units) with canvas alpha, once per animation
+frame, and App's `lookShow` paints it into the hover-preview canvas over the
+photo. On release the position goes to the session as one edit, and the blend
+stays until `Session.idle`, so the render replaces it. Before the nine are in,
+a drag edits live as any slider does.
+Its key (`lookMapKey`) is every value but the pad's, masks, Custom HSL, the look
+and the photo, so moving the dot never re-renders it. PanelView makes it only
+while Basic is open on its Look tab (it keeps the tab, `basicView`), since a
+key from every panel's values changes with every edit and would render Basic
+again past its memo on the Sliders tab. The map runs only while the Basic
+panel and its Look section are open and the window is visible. No locks,
+threads or Rust commands: the queue holds the engine for at most one preview at
+a time, each job waits for `Session.idle`, so it yields to every edit, drag,
+hover preview and render; `invalidate`/`clear` drop pending jobs and an
+in-flight result is discarded by version.
+
+Colors (ColorSquares.tsx, palette.ts) is a view of the HSL sliders, not state:
+a square at hue h writes its two nearest bands' `hsl_lum_*` and `hsl_sat_*`
+(the nearer band the full amount, the other its share by `hueBandWeights`) as
+one `changeMany` labelled Main colors, and reads back the nearer band. The colors
+come from the histogram's small frame (`Histogram.small`): `extractPalette`
+counts each colorful pixel once (by chroma, a large faint sky buried a small
+vivid subject) and shows each square as the chroma-squared mean of its hue
+window. They are found again with every frame after a photo opens, or its
+Profile or Treatment changes, for at least 2 s and until the session is idle,
+so they come from the photo with its saved edit, and no longer once a square
+of that photo has been used; squares added with **+** live in
+memory per photo. Hidden in B&W.
+
 ## Where data lives
 
 In a release the runtime folder is the app data folder; in a dev build it is
@@ -1989,6 +2103,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/upscale-depth.py](../../../verify/upscale-depth.py) | An AI upscaled export is the same picture as PNG, TIFF and JPEG XL at 8 and 16 bits: `export.c` (`_up_row`) fills the buffer the format's `bpp()` asks for. Uses a stand-in model it writes itself, on the CPU through `IMMAGE_TEST_UPSCALE_CPU`. Headless, needs ImageMagick. |
 | [verify/xmp-read.py](../../../verify/xmp-read.py) | `xmp_read` (`immage process --xmp`): the given edit is exported and saved, although opening a known photo reads its sidecar again (`_given_edits` in library.c), and the photo's metadata stays |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
+| [verify/look-pad.test.mjs](../../../verify/look-pad.test.mjs) | `node --test`, no engine (in CI): `lookAdds` at the center and corners, the anchors' inverses and monotony, the `#look` maps' reads, the map's order, layout and blend, the squares' split and read, and palette extraction on a synthetic frame. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |
 | `build/spike/*.py` | Untracked, local scripts that drive the engine headless, one per feature (masks, zones, frames, spots, AI). Useful patterns, not a suite. |
 | `darktable/src/tests/integration/` | darktable's pixel tests; run them when a change reaches the pixelpipe or `src/iop/`. |

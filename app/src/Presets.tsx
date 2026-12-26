@@ -281,10 +281,19 @@ export class PreviewCache {
   private queue: PreviewJob[] = [];
   private running = false;
   private version = 0;
+  // bumped by clear(): a render that was running then is another photo's
+  private generation = 0;
+  // bitmaps a caller still draws (a Look pad drag's frames), and those of
+  // them replaced or cleared meanwhile: closed when the last hold ends
+  private held = new Map<ImageBitmap, number>();
+  private retired = new Set<ImageBitmap>();
 
   constructor(private isIdle: () => boolean, private onLoaded: () => void) {}
 
   get(key: string) { return this.bitmaps.get(key); }
+
+  // the bitmap was rendered for the current version, not an earlier one
+  isFresh(key: string) { return this.fresh.has(key) && this.bitmaps.has(key); }
 
   // these, in this order, in place of whatever was waiting
   request(jobs: PreviewJob[]) {
@@ -292,9 +301,38 @@ export class PreviewCache {
     void this.run();
   }
 
-  invalidate() { this.version++; this.fresh.clear(); }
+  // stale: what was waiting is dropped too, as its jobs were made for the
+  // old state (sizes, values); the callers request again
+  invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
 
-  clear() { this.invalidate(); this.bitmaps.clear(); this.queue = []; }
+  clear() {
+    this.invalidate();
+    this.generation++;
+    for (const b of this.bitmaps.values()) this.retire(b);
+    this.bitmaps.clear();
+  }
+
+  // keep these open until the returned release is called, even if replaced
+  // or cleared meanwhile; each bitmap is up to 1800 px, so a replaced one is
+  // closed at once rather than left for the collector
+  hold(bitmaps: ImageBitmap[]): () => void {
+    for (const b of bitmaps) this.held.set(b, (this.held.get(b) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      for (const b of bitmaps) {
+        const n = (this.held.get(b) ?? 1) - 1;
+        if (n > 0) { this.held.set(b, n); continue; }
+        this.held.delete(b);
+        if (this.retired.delete(b)) b.close();
+      }
+    };
+  }
+
+  private retire(b: ImageBitmap) {
+    if (this.held.has(b)) this.retired.add(b); else b.close();
+  }
 
   private async run() {
     if (this.running) return;
@@ -302,12 +340,19 @@ export class PreviewCache {
     try {
       while (this.queue.length) {
         while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
-        const job = this.queue.shift()!;
+        // invalidate() or clear() may have emptied the queue during the wait
+        const job = this.queue.shift();
+        if (!job) break;
         if (this.fresh.has(job.key)) continue;
-        const version = this.version;
+        const version = this.version, generation = this.generation;
         try {
           const f = await job.run();
-          this.bitmaps.set(job.key, await createImageBitmap(new ImageData(f.pixels, f.width, f.height)));
+          const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
+          // cleared while it rendered: another photo's, never shown
+          if (generation !== this.generation) { bitmap.close(); continue; }
+          const old = this.bitmaps.get(job.key);
+          if (old && old !== bitmap) this.retire(old);
+          this.bitmaps.set(job.key, bitmap);
           if (version === this.version) this.fresh.add(job.key);
           this.onLoaded();
         } catch {

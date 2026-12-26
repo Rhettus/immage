@@ -34,6 +34,9 @@ export type ControlProps = {
   onJump?: () => void;
   // the row's picker or auto button (RowAction), before the value; a menu choice takes one too
   action?: ReactNode;
+  // the Look pad's share of this control, in its units (lookPadModel.ts): a bar
+  // from the value to where the pad takes it, and the share after the value
+  layer?: number;
 };
 
 // a picker or auto button on the row it sets; a picker is lit while it waits for the photo
@@ -61,7 +64,7 @@ export function Slider({ values, onChange, onOption, onModule, onJump, ...props 
                        onModule={onModule ? module : undefined} onJump={onJump ? jump : undefined} />;
 }
 
-export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump, action }:
+export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump, action, layer = 0 }:
   Omit<ControlProps, "values"> & { track?: string; moduleOp?: string }) {
   perf.count("react.sliderRenderAttempts");
   const s = c.slider;
@@ -219,6 +222,14 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // a plain track shares its label's row; a colored one keeps the full
   // width under it, as does a label too long for the row or a wide one
   const compact = !track && !c.wide && c.label.length <= 11;
+  // the Look pad's share: where on the track the value is and where the
+  // pad takes it, 0-1, and the share as the readout writes a change
+  const lo = s ? s.min : c.min, hi = s ? s.max : c.max;
+  const at = (v: number) => Math.min(1, Math.max(0, ((s ? s.toPos(v) : v) - lo) / (hi - lo || 1)));
+  const layerText = layer ? (layer > 0 && !c.format(layer).startsWith("+") ? "+" : "") + c.format(layer) : "";
+  const layerStyle = layer ? { ["--layer-from" as string]: Math.min(at(value), at(value + layer)),
+                               ["--layer-to" as string]: Math.max(at(value), at(value + layer)),
+                               ["--layer-pos" as string]: at(value + layer) } : undefined;
   return (
     <div ref={box} data-control-id={c.id} className={`slider${compact ? " compact" : ""}${disabled ? " disabled" : ""}`
                               + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}${action ? " has-action" : ""}`}
@@ -272,8 +283,8 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                }} />
       ) : (
         // double-click or press Enter/Space on the readout to type a value; Backspace/Delete resets
-        <span className="value" role="button" tabIndex={disabled ? -1 : 0}
-              aria-label={`${fieldText(c.label)}: ${c.format(value)}`}
+        <span className={`value${layer ? " layered" : ""}`} role="button" tabIndex={disabled ? -1 : 0}
+              aria-label={`${fieldText(c.label)}: ${c.format(value)}${layer ? `, ${t("fields.look.layerAria", { value: layerText })}` : ""}`}
               title={t("fields.control.typeValue")}
               onDoubleClick={() => { if (!disabled) setEditing(true); }}
               onKeyDown={(e) => {
@@ -287,7 +298,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                   e.stopPropagation();
                   reset();
                 }
-              }}>{c.format(value)}</span>
+              }}>{layer ? c.format(value + layer) : c.format(value)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
              onContextMenu={(e) => e.preventDefault()}
@@ -303,8 +314,8 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  setEditing(true);
                }
              }}
-             style={track ? { ["--track" as string]: track } : undefined}
-             className={track ? "custom-track" : ""}
+             style={track || layer ? { ...(track ? { ["--track" as string]: track } : {}), ...layerStyle } : undefined}
+             className={`${track ? "custom-track" : ""}${layer ? " layered" : ""}`.trim()}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}
              // a mapped track's position on its own step: WebKit's range ignores
              // End from a position just off one (Temp's 0.99999...)

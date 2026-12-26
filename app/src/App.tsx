@@ -76,6 +76,7 @@ import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type Advanced
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone";
+import { lookCentered, lookHeld } from "./lookPadModel";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
@@ -1347,7 +1348,7 @@ export default function App() {
   const presetHoverBusy = useRef(false);
   const previews = useRef<PreviewCache | null>(null);
   if (!previews.current)
-    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
+    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !session.current?.comparing && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
   const wantedTiles = useRef<string[]>([]);
   const PREVIEW_SIZE = 220;
   // the film panel's tiles share the cache: only one of the two panels is on
@@ -2513,6 +2514,45 @@ export default function App() {
       if (isStockKey(key!)) { const v = stockValues(s, key!); return v ? s.preview(size, v) : null; }
       return p ? s.preview(size, resolvedPresetValues(p, s)) : null;
     }, !!key && isStockKey(key));
+  };
+  // the Look pad's drag, blended in the page from its map's frames, shown
+  // over the photo at once; when the drag ends the engine renders the look
+  // and the blend stays until that render is in (the session idle again)
+  const lookWait = useRef(0);
+  const lookShow = (frame: HTMLCanvasElement | null) => {
+    const c = hoverCanvas.current;
+    const token = ++hoverToken.current;
+    window.clearTimeout(lookWait.current);
+    if (!frame) {
+      const started = performance.now();
+      const done = () => {
+        if (token !== hoverToken.current) return;
+        // a render that never settles (an error) hides the blend after 20 s
+        if (session.current?.idle === false && performance.now() - started < 20000) {
+          lookWait.current = window.setTimeout(done, 60);
+          return;
+        }
+        hoverFrom.current = null;
+        setHoverShown(false);
+      };
+      lookWait.current = window.setTimeout(done, 60);
+      return;
+    }
+    if (!c) return;
+    if (c.width !== frame.width || c.height !== frame.height) { c.width = frame.width; c.height = frame.height; }
+    c.getContext("2d")!.drawImage(frame, 0, 0);
+    if (hoverFrom.current !== "panel") {
+      hoverFrom.current = "panel";
+      placeLayers();
+      setHoverShown("panel");
+    }
+  };
+  // the long side the photo is shown at, for the Look pad's map frames
+  const lookViewSize = () => {
+    const f = full.current, z = viewZ.current;
+    const shown = f && z ? Math.round(Math.max(f.w, f.h) * z) : 0;
+    // rounded, so a small zoom or window change keeps the map
+    return Math.min(1800, Math.max(800, Math.round((shown || 1600) / 200) * 200));
   };
   const hoverValues = (values: Values | null) =>
     showHover(values && "panel", (s, size) => s.preview(size, values!), true);
@@ -4028,7 +4068,7 @@ export default function App() {
   // Basic's Auto: the sliders follow the first frame rendered with AgX's
   // new range. `quiet` is a new photo's, its starting point rather than an
   // undo step; a photo opened meanwhile drops it
-  const tonePending = useRef<{ s: Session; quiet: boolean; key: SceneKey } | null>(null);
+  const tonePending = useRef<{ s: Session; quiet: boolean; key: SceneKey; look: [string, number][] } | null>(null);
   const quietly = (f: () => void) => {
     holdRecord.current = true;
     try { f(); } finally { holdRecord.current = false; }
@@ -4036,37 +4076,52 @@ export default function App() {
   const applyAutoTone = (px: Uint8ClampedArray, width: number, height: number) => {
     const pending = tonePending.current;
     tonePending.current = null;
-    if (!pending || pending.s !== session.current) return;
+    if (!pending) return;
+    if (pending.s !== session.current) {
+      if (pending.look.length) try { pending.s.setMany(pending.look); } catch { /* the photo is closing */ }
+      return;
+    }
     const v = autoTone(px, width, height, pending.key);
-    if (!v) { setStatus(t("app.status.autoNothingToMeasure")); return; }
-    // part of the step Auto began
-    quietly(() => changeMany(Object.entries(v)));
+    // part of the step Auto began, the Look pad's position back with it
+    if (!v) {
+      if (pending.look.length) quietly(() => changeMany(pending.look));
+      setStatus(t("app.status.autoNothingToMeasure"));
+      return;
+    }
+    quietly(() => changeMany([...Object.entries(v), ...pending.look]));
   };
   const runAutoTone = async (quiet = false) => {
     const s = session.current;
     if (!s || tonePending.current) return;
     const gone = () => !isLive(s);
-    // AgX measures, and the sliders are judged, without the sliders' own work
-    const zero = AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]);
+    // AgX measures, and the sliders are judged, without the sliders' own
+    // work or the Look pad's, which goes back on top at the end
+    const look = lookHeld(s.values);
+    const putLookBack = () => {
+      if (!look.length) return;
+      if (!gone()) quietly(() => changeMany(look));
+      else try { s.setMany(look); } catch { /* the photo is closing */ }
+    };
+    const zero = [...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)];
     if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
     try {
       // exposure before AgX measures its range, which follows it
       await s.settled();
-      if (gone()) return;
+      if (gone()) { putLookBack(); return; }
       // the scene's tones at the tone mapper's input, where exposure lands
       const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
-      if (gone()) return;
+      if (gone()) { putLookBack(); return; }
       const { exposure, ...key } = autoExposure(s.values.exposure, z);
       if (exposure !== s.values.exposure) quietly(() => changeMany([["exposure", exposure]]));
       let range: [string, number][] = [];
       if (agxRuns(s.values)) {
         await s.settled();
-        if (gone()) return;
+        if (gone()) { putLookBack(); return; }
         const r = await commands.agxAuto();
-        if (gone()) return;
+        if (gone()) { putLookBack(); return; }
         range = [["agx_black", r.black_ev], ["agx_white", r.white_ev]];
       }
-      tonePending.current = { s, quiet, key };
+      tonePending.current = { s, quiet, key, look };
       baseStale.current = true;
       const changed = range.filter(([id, v]) => Math.abs(s.values[id] - v) >= 0.005);
       if (changed.length) {
@@ -4078,10 +4133,11 @@ export default function App() {
         if (bc?.width && !gone()) {
           const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
           applyAutoTone(img.data, img.width, img.height);
-        } else tonePending.current = null;
+        } else { tonePending.current = null; putLookBack(); }
       }
     } catch (e) {
       tonePending.current = null;
+      putLookBack();
       if (!gone()) setStatus(t("app.status.autoError", { error: e }));
     }
   };
@@ -13488,6 +13544,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}

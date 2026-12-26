@@ -1894,6 +1894,12 @@ export class Session {
     return !!this.before;
   }
 
+  // the Before view or a peek is on screen and sent to the engine: a render
+  // made now is not of the edit (preview tiles wait it out)
+  get comparing() {
+    return this.viewing;
+  }
+
   // show the image as it was before any edit, or back as edited
   showBefore(keep: ((id: string) => boolean) | null) {
     if (keep && this.closing) return;
