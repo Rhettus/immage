@@ -35,7 +35,7 @@ registerHooks({
 await import('./load-app-ts.mjs');
 const { runCullApply } = await import('../app/src/background.ts');
 const { createCullBarActions } = await import('../app/src/cullBarActions.ts');
-const { cullState } = await import('../app/src/cullStore.ts');
+const { cullState, showPlan, updatePlan } = await import('../app/src/cullStore.ts');
 
 function emit(event, payload) {
   for (const fn of listeners.get(event) ?? []) fn({ payload });
@@ -111,6 +111,7 @@ test('createCullBarActions apply persists defaults, reports changes/skipped/plan
     cullUndo: async () => { throw new Error('unused'); },
     cullSession: async (id) => (id === 11 ? refreshedPlan : null),
     updatePlan: (p) => { updatedPlans.push(p); },
+    isOpen: () => true, announce: () => {},
   });
 
   await actions.apply(5, 0);
@@ -144,6 +145,7 @@ test('createCullBarActions undo restores, respects busy guard, and surfaces fail
     cullUndo: async () => { called++; return { rejected: 0, highlighted: 0, byYou: 0, restored: 3, changes: [], skipped: [] }; },
     cullSession: async () => null,
     updatePlan: () => {},
+    isOpen: () => true, announce: () => {},
   });
 
   // Busy guard ignores re-entrant calls
@@ -164,4 +166,31 @@ test('createCullBarActions undo restores, respects busy guard, and surfaces fail
   assert.equal(busy, false);
   assert.equal(notes.at(-1).kind, 'error');
   assert.match(notes.at(-1).text, /disk full/);
+});
+
+test('an Apply that ends after its review was closed does not bring the review back, and still reports trouble', async () => {
+  const plan = (id) => ({ session: { id, state: 'planned' }, decisions: [], sets: [], history: { cursor: 0, entries: [] } });
+  const result = { rejected: 1, highlighted: 0, byYou: 0, restored: 0, changes: [], skipped: [] };
+  for (const after of [null, plan(21)]) {
+    for (const [work, says] of [
+      [async () => result, null],
+      [async () => ({ ...result, skipped: [{ path: '/a/locked.raw', error: 'x' }] }), /locked\.raw/],
+      [async () => { throw new Error('disk full'); }, /disk full/],
+    ]) {
+      showPlan(plan(20));
+      const notes = [], announced = [];
+      const actions = createCullBarActions({
+        sessionId: 20, isBusy: () => false, setBusy: () => {}, setNote: (n) => { if (n) notes.push(n); }, onChanges: () => {},
+        loadDefaults: () => ({}), storeDefaults: () => {}, runApply: (_id, _kind, run) => run(),
+        cullApply: async () => { showPlan(after); return work(); },
+        cullUndo: async () => result, cullSession: async (id) => plan(id), updatePlan,
+        isOpen: () => cullState().plan?.session.id === 20, announce: (text) => announced.push(text),
+      });
+      await actions.apply(0, 0);
+      assert.equal(cullState().plan?.session.id ?? null, after?.session.id ?? null, 'the review on show stays');
+      assert.deepEqual(notes, [], 'no note on a bar that shows another review');
+      if (says) { assert.equal(announced.length, 1); assert.match(announced[0], says); } else assert.deepEqual(announced, []);
+    }
+  }
+  showPlan(null);
 });

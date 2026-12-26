@@ -284,6 +284,8 @@ Bug fixes
   the results after one source has run out.
 - **Auto Cull:** A cull that finishes after you opened another folder no longer
   shows its review over that folder. Find it in the Auto Cull card.
+- **Auto Cull:** When you leave a review while **Apply** or **Undo** still runs,
+  it stays closed. Photos that could not be changed are named in the status line.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

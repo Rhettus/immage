@@ -12844,7 +12844,7 @@ export default function App() {
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area, but a press on it leaves the review's keys on (useCullKeys.ts, BAR) */}
-          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview}
+          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} announce={setStatus}
             keywording={{ all: images, known: knownKeywords, write: (changes) => writeKeywordChangesRef.current(changes) }} />}
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
