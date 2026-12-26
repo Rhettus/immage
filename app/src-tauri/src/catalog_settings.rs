@@ -212,7 +212,11 @@ fn canonical_path(path: &Path) -> Option<PathBuf> {
 /// roots, which `catalog_sources::add_source` canonicalizes). Blocking: call only
 /// on worker/blocking threads.
 pub fn effective_excluded_resolved(settings: &Settings) -> Vec<PathBuf> {
-    let mut out = effective_excluded(settings);
+    resolve_excluded(effective_excluded(settings))
+}
+
+/// `effective_excluded_resolved` of a list already read. Blocking, as that is.
+pub fn resolve_excluded(mut out: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut extra = Vec::new();
     for p in &out {
         if let Some(real) = canonical_path(p) {

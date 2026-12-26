@@ -37,6 +37,38 @@ struct Active {
     ctl: Arc<ScanControl>,
     progress: Arc<Mutex<Option<Progress>>>,
     done: Arc<(Mutex<bool>, Condvar)>,
+    /// The exclusions the scan works with; None until it has read them. Taken alone, or after
+    /// `Catalog.scans`; no disk, database or settings call while it is held.
+    using: Arc<Mutex<Option<Using>>>,
+}
+
+/// The exclusions a scan was started with.
+struct Using {
+    /// The list as the settings have it, sorted (`plain_excluded`).
+    plain: Vec<PathBuf>,
+    /// What of it lies in the scan's source (`excluded_rel_paths`).
+    rels: Vec<String>,
+}
+
+/// The excluded folders as the settings have them, to tell one list from another. Reads no disk.
+fn plain_excluded(settings: &crate::settings::Settings) -> Vec<PathBuf> {
+    let mut v = crate::catalog_settings::effective_excluded(settings);
+    v.sort();
+    v
+}
+
+/// What a scan of the source at `root` leaves out, noted in `using` for a sync to compare with.
+/// A sync that finds nothing noted yet leaves the scan alone: it runs after its change was saved,
+/// so the second look here, which comes after the note, sees that change.
+fn take_exclusions(settings: &crate::settings::Settings, root: &Path, using: &Mutex<Option<Using>>) -> Vec<String> {
+    loop {
+        let plain = plain_excluded(settings);
+        let rels = crate::catalog_settings::excluded_rel_paths(root, &crate::catalog_settings::resolve_excluded(plain.clone()));
+        *using.lock().unwrap_or_else(|e| e.into_inner()) = Some(Using { plain: plain.clone(), rels: rels.clone() });
+        if plain_excluded(settings) == plain {
+            return rels;
+        }
+    }
 }
 
 struct ActiveMeta {
@@ -124,10 +156,14 @@ pub(crate) fn share_db(db: Arc<CatalogDb>) {
     let _ = slot.get_or_insert(created);
 }
 
+/// One sync, or one Remove from Library Index, at a time. Taken before every other lock here: the settings'
+/// (catalog_settings.rs, `WRITE`), then `Catalog.scans` with `Active.using`, or `Catalog.metas`, each let go before the
+/// sync waits for a job or uses the database. No job takes it, so the wait cannot be for itself.
 static SYNC_LOCK: Mutex<()> = Mutex::new(());
 
 /// Syncs `settings.json` (`immage.library.folders`, `immage.catalog.excluded`,
 /// `immage.catalog.autoIndex`) into `catalog.sqlite`.
+/// - Cancels the scans that work with other exclusions, and offers their sources again.
 /// - Purges excluded paths from existing sources and updates `exclusions`.
 /// - When `autoIndex` is on, registers non-excluded, non-Accelerator Folders
 ///   roots as `role = 'auto'` sources (local drives: `scan_policy = 'launch'`;
@@ -137,32 +173,51 @@ pub(crate) fn sync_auto_sources(
     settings: &crate::settings::Settings,
     accelerator_root: Option<&Path>,
 ) -> Result<Vec<i64>, String> {
+    sync_sources(catalog_if_open().as_deref(), db, settings, accelerator_root)
+}
+
+/// `sync_auto_sources` with the jobs running on `db`, if any can.
+fn sync_sources(
+    jobs: Option<&Catalog>,
+    db: &CatalogDb,
+    settings: &crate::settings::Settings,
+    accelerator_root: Option<&Path>,
+) -> Result<Vec<i64>, String> {
     let _sync_guard = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cfg = crate::catalog_settings::prune_removed(settings)?;
-    let excluded = crate::catalog_settings::effective_excluded_resolved(settings);
-    let _ = purge_excluded_paths(db, &excluded)?;
+    let plain = plain_excluded(settings);
+    let excluded = crate::catalog_settings::resolve_excluded(plain.clone());
 
     let table = MountTable::current();
-    let existing = {
+    let (existing, auto) = {
         let conn = db.read().map_err(|e| e.to_string())?;
-        list_sources(&conn).map_err(|e| e.to_string())?
+        (list_sources(&conn).map_err(|e| e.to_string())?, auto_sources(&conn).map_err(|e| e.to_string())?)
     };
-
-    // Sync `exclusions` for every non-accelerator source. A folder that is no longer excluded has
-    // no rows left, so its source is marked for a full scan, until one ends (`rescan_key`).
-    let excl_rows: Vec<(i64, Vec<String>)> = existing
+    let excl_rows: Vec<Exclusions> = existing
         .iter()
         .filter(|s| s.kind != crate::catalog_container::KIND)
         .filter_map(|s| {
             let root = crate::catalog_stats::root_of(s, &availability(&table, s, &system_uuid_of));
             // not known where it is: nothing says its exclusions changed
-            (!root.is_empty()).then(|| (s.id, crate::catalog_settings::excluded_rel_paths(Path::new(&root), &excluded)))
+            (!root.is_empty()).then(|| Exclusions {
+                source_id: s.id,
+                auto: auto.contains(&s.id),
+                rels: crate::catalog_settings::excluded_rel_paths(Path::new(&root), &excluded),
+            })
         })
         .collect();
+    let cancelled = match jobs {
+        Some(cat) => cancel_outdated(cat, db, &plain, &excl_rows)?,
+        None => Vec::new(),
+    };
+    let _ = purge_excluded_paths(db, &excluded)?;
+
+    // Sync `exclusions` for every non-accelerator source. A folder that is no longer excluded has
+    // no rows left, so its source is marked for a full scan, until one ends (`rescan_key`).
     db.exec_priority(move |c| {
         let e = |e: rusqlite::Error| e.to_string();
         let tx = c.transaction().map_err(e)?;
-        for (sid, rels) in excl_rows {
+        for Exclusions { source_id: sid, rels, .. } in excl_rows {
             if rels.iter().any(|r| r.is_empty()) {
                 let removed = tx
                     .execute("DELETE FROM sources WHERE id=?1 AND role='auto'", [sid])
@@ -176,7 +231,8 @@ pub(crate) fn sync_auto_sources(
                 let rows = q.query_map([sid], |r| r.get(0)).map_err(e)?;
                 rows.collect::<Result<_, _>>().map_err(e)?
             };
-            if before.iter().any(|b| !crate::catalog_scan::is_rel_excluded(b, &rels)) {
+            // one cancelled above has its mark, or Stop has changed that since
+            if !cancelled.contains(&sid) && before.iter().any(|b| !crate::catalog_scan::is_rel_excluded(b, &rels)) {
                 mark_rescan(&tx, sid).map_err(e)?;
             }
             tx.execute("DELETE FROM exclusions WHERE source_id=?1", [sid]).map_err(e)?;
@@ -275,8 +331,57 @@ pub(crate) fn sync_auto_sources(
     Ok(added_local)
 }
 
-/// In `meta`: the source's next scan has to read all of it, for example because it holds a folder
-/// that was excluded and is not any more. Kept until a scan with it ends; the value says who starts that scan.
+/// The sources automatic indexing added.
+fn auto_sources(c: &rusqlite::Connection) -> rusqlite::Result<Vec<i64>> {
+    let mut q = c.prepare("SELECT id FROM sources WHERE role='auto'")?;
+    let rows = q.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
+
+/// What the current settings exclude of a source.
+struct Exclusions {
+    source_id: i64,
+    /// Added by automatic indexing: its row goes when all of it is excluded.
+    auto: bool,
+    rels: Vec<String>,
+}
+
+/// Cancels the scans working with other exclusions than `now`, marks their sources to be scanned
+/// again, paused ones too, and waits (bounded) for them to end. Returns those sources.
+///
+/// A scan is outdated only if the settings' list and what of it lies in its source both changed:
+/// the first alone is about another source, the second alone a drive that did not answer when a
+/// link was resolved. Any other scan never writes below a folder excluded now, so purging beside it is safe,
+/// and so is a metadata job, which skips the photos that are gone.
+fn cancel_outdated(cat: &Catalog, db: &CatalogDb, plain: &[PathBuf], now: &[Exclusions]) -> Result<Vec<i64>, String> {
+    // the whole folder of an automatic source: its row is about to go
+    let going: Vec<i64> = now.iter().filter(|x| x.auto && x.rels.iter().any(|r| r.is_empty())).map(|x| x.source_id).collect();
+    let mut waits = cancel_jobs(cat, &going);
+    let mut again = Vec::new();
+    for a in cat.scans.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        // one the user stopped is not started again
+        if going.contains(&a.source_id) || a.ctl.stopped() != crate::catalog_scan::RUN {
+            continue;
+        }
+        let Some(x) = now.iter().find(|x| x.source_id == a.source_id) else { continue };
+        let using = a.using.lock().unwrap_or_else(|e| e.into_inner());
+        if using.as_ref().is_some_and(|u| u.plain != plain && u.rels != x.rels) {
+            a.ctl.cancel();
+            again.push(a.source_id);
+            waits.push(a.done.clone());
+        }
+    }
+    if !again.is_empty() {
+        // before the wait: the app can be quit, or the user press Stop, during it
+        let ids = again.clone();
+        db.exec_priority(move |c| ids.iter().try_for_each(|id| mark_rescan(c, *id)).map_err(|e| e.to_string()))?;
+    }
+    drain(waits);
+    Ok(again)
+}
+
+/// In `meta`: the source's next scan has to read all of it, because it holds a folder that was
+/// excluded and is not any more, or because the exclusions changed under its last scan. Kept until a scan with it ends; the value says who starts that scan.
 fn rescan_key(id: i64) -> String {
     format!("rescan:{id}")
 }
@@ -390,10 +495,16 @@ fn catalog(app: &AppHandle) -> Result<Arc<Catalog>, String> {
     Ok(slot.get_or_insert(created).clone())
 }
 
+type Done = Arc<(Mutex<bool>, Condvar)>;
+
 /// Cancels active scan and metadata workers for `ids` and waits (bounded) for them to exit
 /// before their source rows are deleted from SQLite.
 fn cancel_and_drain(cat: &Catalog, ids: &[i64]) {
-    let mut waits: Vec<Arc<(Mutex<bool>, Condvar)>> = Vec::new();
+    drain(cancel_jobs(cat, ids));
+}
+
+fn cancel_jobs(cat: &Catalog, ids: &[i64]) -> Vec<Done> {
+    let mut waits: Vec<Done> = Vec::new();
     {
         let scans = cat.scans.lock().unwrap_or_else(|e| e.into_inner());
         for a in scans.iter().filter(|a| ids.contains(&a.source_id)) {
@@ -408,6 +519,12 @@ fn cancel_and_drain(cat: &Catalog, ids: &[i64]) {
             waits.push(a.done.clone());
         }
     }
+    waits
+}
+
+/// Waits for cancelled jobs to exit, five seconds in all. Called with neither list of jobs locked: a job
+/// takes its list to leave it.
+fn drain(waits: Vec<Done>) {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     for w in waits {
         let (lock, cv) = &*w;
@@ -619,12 +736,13 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'stat
     let ctl = Arc::new(ScanControl::default());
     let progress = Arc::new(Mutex::new(None));
     let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let using = Arc::new(Mutex::new(None));
     {
         let mut scans = cat.scans.lock().unwrap();
         if scans.iter().any(|a| a.source_id == id) {
             return fail("A scan of this source is already running.".into());
         }
-        scans.push(Active { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone() });
+        scans.push(Active { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone(), using: using.clone() });
     }
     let _guard = ActiveScanGuard { cat: cat.clone(), source_id: id, done };
     let table = MountTable::current();
@@ -661,10 +779,7 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'stat
     let network = sources::treats_as_network(&src, crate::volumes::is_network_fs(&src.fs_type));
     let mut cfg = ScanConfig::for_network(network);
     cfg.progress_every = Duration::from_millis(250);
-    let excluded = {
-        let ex = crate::catalog_settings::effective_excluded_resolved(&app.state::<crate::settings::Settings>());
-        crate::catalog_settings::excluded_rel_paths(Path::new(&abs_root), &ex)
-    };
+    let excluded = take_exclusions(&app.state::<crate::settings::Settings>(), Path::new(&abs_root), &using);
     let opts = scan_options(&cat.db, &src, Path::new(&abs_root), light, excluded);
     let fs = RealFs::new(PathBuf::from(&abs_root));
     let result = run_scan(&cat.db, &fs, &src, &opts, &cfg, &ctl, &mut |p| {
@@ -1010,7 +1125,8 @@ pub async fn catalog_stats(app: AppHandle) -> Result<CatalogStats, String> {
     .await
 }
 
-/// Purges indexed photos and directories under any excluded path from `db`.
+/// Purges indexed photos and directories under any excluded path from `db`. Scans that may still
+/// write there are cancelled first (`cancel_outdated`).
 pub(crate) fn purge_excluded_paths(db: &CatalogDb, excluded: &[PathBuf]) -> Result<u64, String> {
     if excluded.is_empty() {
         return Ok(0);
@@ -1040,9 +1156,6 @@ pub(crate) fn purge_excluded_paths(db: &CatalogDb, excluded: &[PathBuf]) -> Resu
         return Ok(0);
     }
     let touched: Vec<i64> = targets.iter().map(|(id, _)| *id).collect();
-    if let Some(cat) = catalog_if_open() {
-        cancel_and_drain(&cat, &touched);
-    }
     let removed = db.exec_priority(move |c| {
         let e = |e: rusqlite::Error| e.to_string();
         let tx = c.transaction().map_err(e)?;
@@ -1405,7 +1518,9 @@ mod tests {
             source_id,
             ctl: ctl.clone(),
             progress: Arc::new(Mutex::new(Some(p))),
-            done: Arc::new((Mutex::new(false), Condvar::new())),
+            // nothing runs, so nothing is waited for
+            done: Arc::new((Mutex::new(true), Condvar::new())),
+            using: Arc::default(),
         });
         ctl
     }
@@ -1490,6 +1605,136 @@ mod tests {
         let r = scan();
         assert!(!r.resumed && r.run_id != old);
         assert_eq!(count(&db, "SELECT COUNT(*) FROM photos WHERE status='present'"), 2);
+    }
+
+    /// `photos` and a second folder, both indexed, with Exports excluded, and a scan of each
+    /// that has read its exclusions.
+    struct Two {
+        _dir: tempfile::TempDir,
+        settings: crate::settings::Settings,
+        cat: Catalog,
+        photos: PathBuf,
+        other: PathBuf,
+        ids: [i64; 2],
+        ctls: [Arc<ScanControl>; 2],
+    }
+    impl Two {
+        fn new() -> Two {
+            let (_dir, settings, db, photos) = rig();
+            let other = photos.with_file_name("Other");
+            std::fs::create_dir_all(other.join("Drafts")).unwrap();
+            list(&settings, &[&photos, &other], &[]);
+            crate::catalog_settings::set_excluded(&settings, &photos.join("Exports"), true).unwrap();
+            let cat = catalog_of(db);
+            let ids: [i64; 2] = sync_auto_sources(&cat.db, &settings, None).unwrap().try_into().unwrap();
+            cat.db.exec(|c| c.execute("UPDATE sources SET state='indexing'", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
+            let ctls = [scanning(&cat, ids[0], 1), scanning(&cat, ids[1], 2)];
+            let t = Two { _dir, settings, cat, photos, other, ids, ctls };
+            for (i, root) in [&t.photos, &t.other].into_iter().enumerate() {
+                let using = t.cat.scans.lock().unwrap()[i].using.clone();
+                take_exclusions(&t.settings, root, &using);
+            }
+            t
+        }
+        fn exclude(&self, path: &Path, on: bool) {
+            crate::catalog_settings::set_excluded(&self.settings, path, on).unwrap();
+        }
+        /// What a sync offers, and which of the two scans are cancelled after it.
+        fn sync(&self) -> (Vec<i64>, [bool; 2]) {
+            let offered = sync_sources(Some(&self.cat), &self.cat.db, &self.settings, None).unwrap();
+            (offered, [0, 1].map(|i| self.ctls[i].stopped() != crate::catalog_scan::RUN))
+        }
+    }
+
+    #[test]
+    fn opening_a_photo_leaves_a_running_scan_alone() {
+        let t = Two::new();
+        for image in ["a.jpg", "b.jpg"] {
+            // what the page saves for each photo opened
+            let v = serde_json::json!({ "folders": [&t.photos, &t.other], "hidden": [], "image": image });
+            t.settings.set(crate::catalog_settings::LIBRARY_KEY, &v.to_string()).unwrap();
+            assert_eq!(t.sync(), (vec![], [false, false]));
+        }
+    }
+
+    #[test]
+    fn a_scan_whose_exclusions_change_is_started_again() {
+        // a folder hidden, and one shown again: also when it was the last, with nothing left to purge
+        for (folder, on) in [("Later", true), ("Exports", false)] {
+            let t = Two::new();
+            // paused or not
+            t.ctls[0].pause();
+            t.exclude(&t.photos.join(folder), on);
+            assert_eq!(t.sync(), (vec![t.ids[0]], [true, false]), "{folder}");
+            assert!(still_offered(&t.cat.db, t.ids[0]));
+            // offered until it is started, but Stop on the way there counts
+            assert_eq!(t.sync().0, [t.ids[0]]);
+            stop_jobs(&t.cat, Some(1));
+            assert!(t.sync().0.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_scan_is_cancelled_only_for_its_own_exclusions() {
+        // another source's
+        let t = Two::new();
+        t.exclude(&t.other.join("Drafts"), true);
+        assert_eq!(t.sync(), (vec![t.ids[1]], [false, true]));
+        // changed and changed back before the sync
+        let t = Two::new();
+        t.exclude(&t.photos.join("Exports"), false);
+        t.exclude(&t.photos.join("Exports"), true);
+        assert_eq!(t.sync(), (vec![], [false, false]));
+        // a scan that has not read them yet: it will read the new ones
+        let t = Two::new();
+        *t.cat.scans.lock().unwrap()[0].using.lock().unwrap() = None;
+        t.exclude(&t.photos.join("Later"), true);
+        assert_eq!(t.sync(), (vec![], [false, false]));
+        // a drive that did not answer: the settings are the same
+        let t = Two::new();
+        t.cat.scans.lock().unwrap()[0].using.lock().unwrap().as_mut().unwrap().rels.push("Linked".into());
+        assert_eq!(t.sync(), (vec![], [false, false]));
+        // one the user stopped, still on its way out
+        let t = Two::new();
+        stop_jobs(&t.cat, Some(1));
+        t.exclude(&t.photos.join("Later"), true);
+        assert_eq!(t.sync(), (vec![], [true, false]));
+    }
+
+    #[test]
+    fn a_scan_sees_a_folder_excluded_while_it_reads_the_exclusions() {
+        let (_d, s, _db, photos) = rig();
+        let using = Mutex::new(None);
+        let rels = std::thread::scope(|scope| {
+            // the scan has read the old list and cannot note it yet
+            let held = using.lock().unwrap();
+            let scan = scope.spawn(|| take_exclusions(&s, &photos, &using));
+            std::thread::sleep(Duration::from_millis(100));
+            crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), true).unwrap();
+            drop(held);
+            scan.join().unwrap()
+        });
+        assert_eq!(rels, ["Exports"]);
+        assert_eq!(using.lock().unwrap().as_ref().unwrap().rels, ["Exports"]);
+    }
+
+    #[test]
+    fn a_metadata_job_ends_only_with_its_source() {
+        let t = Two::new();
+        let ctls = t.ids.map(|source_id| {
+            let ctl = Arc::new(ScanControl::default());
+            let done = Arc::new((Mutex::new(true), Condvar::new()));
+            t.cat.metas.lock().unwrap().push(ActiveMeta { source_id, ctl: ctl.clone(), progress: Arc::default(), done });
+            ctl
+        });
+        let ended = || [0, 1].map(|i| ctls[i].stopped() != crate::catalog_scan::RUN);
+        t.exclude(&t.photos.join("Later"), true);
+        t.sync();
+        assert_eq!(ended(), [false, false]);
+        t.exclude(&t.photos, true);
+        assert_eq!(t.sync(), (vec![], [true, false]), "nothing of it is left to scan");
+        assert_eq!(ended(), [true, false]);
+        assert_eq!(roles(&t.cat.db).len(), 1);
     }
 
     #[test]
