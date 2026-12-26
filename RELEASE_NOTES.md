@@ -288,6 +288,8 @@ Bug fixes
   it stays closed. Photos that could not be changed are named in the status line.
 - **Auto Cull:** **Undo** waits for a large change to an applied cull to finish,
   so no photo stays rejected after it.
+- **Auto Cull:** Photos are grouped by the time you set with **Adjust Capture
+  Time**, not by the time the camera first wrote.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

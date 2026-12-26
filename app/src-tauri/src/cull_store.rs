@@ -260,11 +260,15 @@ pub struct Cached {
     pub layout: Vec<u8>,
     pub histogram: Vec<u8>,
     pub captured: Option<i64>,
+    /// the modified time of the photo's sidecar when `captured` was read, None without one; a sidecar
+    /// written since may hold a corrected capture time
+    #[serde(default)]
+    pub sidecar_ms: Option<i64>,
 }
 
 impl Cached {
-    pub fn of(features: &Features, captured: Option<i64>) -> Self {
-        Self { reading: features.reading.clone(), layout: features.layout.clone(), histogram: features.histogram.clone(), captured }
+    pub fn of(features: &Features, captured: Option<i64>, sidecar_ms: Option<i64>) -> Self {
+        Self { reading: features.reading.clone(), layout: features.layout.clone(), histogram: features.histogram.clone(), captured, sidecar_ms }
     }
 
     /// The measurements back, None when the cached fingerprint, layout or histogram no longer
@@ -1300,11 +1304,11 @@ mod tests {
         let (_dir, store) = store();
         let target = CullTarget { path: "/p/a.jpg".into(), version: 0 };
         let frame = features_of(&sharp_scene(64, 64, 0));
-        let cached = Cached::of(&frame, Some(1_000));
+        let cached = Cached::of(&frame, Some(1_000), Some(7));
         store.cache_put(&target, 100, 200, &cached).unwrap();
         let back = store.cached(&target, 100, 200).unwrap();
         assert_eq!(back.reading, frame.reading);
-        assert_eq!((back.layout.clone(), back.histogram.clone(), back.captured), (frame.layout, frame.histogram, Some(1_000)));
+        assert_eq!((back.layout.clone(), back.histogram.clone(), back.captured, back.sidecar_ms), (frame.layout, frame.histogram, Some(1_000), Some(7)));
         assert!(back.into_features().is_some());
         // a record whose fingerprint or histogram does not read is measured again
         let mut bad = cached.clone();
@@ -1515,7 +1519,7 @@ mod tests {
         let (dir, store) = store();
         let target = CullTarget { path: "/p/a.jpg".into(), version: 0 };
         let frame = features_of(&sharp_scene(64, 64, 0));
-        store.cache_put(&target, 1, 2, &Cached::of(&frame, None)).unwrap();
+        store.cache_put(&target, 1, 2, &Cached::of(&frame, None, None)).unwrap();
         Store::forget(&dir_of(&dir));
         let store = Store::open(&dir_of(&dir)).unwrap();
         assert!(store.cached(&target, 1, 2).is_some());
