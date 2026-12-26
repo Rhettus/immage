@@ -1295,4 +1295,28 @@ mod tests {
         assert_eq!(caches.morfphoto_thumbs.read("sample.jpg").as_deref(), Some(&b"\xff\xd8"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn is_analysis_camera_frame_rejects_bad_dimensions_and_byte_lengths() {
+        let w = ANALYSIS_PREVIEW_EDGE;
+        let h = 4u32;
+        let rgba = vec![42u8; 4 * (w as usize) * (h as usize)];
+        assert!(is_analysis_camera_frame(w, h, &rgba));
+        assert!(is_analysis_camera_frame(h, w, &rgba));
+        let frame = analysis_camera_frame(w, h, &rgba).expect("valid frame");
+        assert_eq!(&frame[..4], &w.to_le_bytes());
+        assert_eq!(&frame[4..8], &h.to_le_bytes());
+        assert_eq!(&frame[8..], &rgba[..]);
+
+        // Zero dimension
+        assert!(!is_analysis_camera_frame(0, w, &[]));
+        assert!(!is_analysis_camera_frame(w, 0, &[]));
+        assert!(analysis_camera_frame(w, 0, &[]).is_none());
+        // Wrong long edge (too small or too large)
+        assert!(!is_analysis_camera_frame(512, 512, &vec![0u8; 4 * 512 * 512]));
+        assert!(!is_analysis_camera_frame(w + 1, 1, &vec![0u8; 4 * (w as usize + 1)]));
+        // Mismatched RGBA byte length (short or long)
+        assert!(!is_analysis_camera_frame(w, h, &rgba[..rgba.len() - 4]));
+        assert!(!is_analysis_camera_frame(w, h, &[rgba.as_slice(), &[0, 0, 0, 0]].concat()));
+    }
 }
