@@ -132,6 +132,7 @@ jobs:
             verify/catalog-tree-store.test.mjs \
             verify/capture-time-activity.test.mjs \
             verify/stats-catalog.test.mjs \
+            verify/stats-grid-normalize.test.mjs \
             verify/stats-degenerate.test.mjs \
             verify/stats-exposure.test.mjs \
             verify/stats-model.test.mjs \
