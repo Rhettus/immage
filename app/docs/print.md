@@ -144,7 +144,8 @@ the printer. **Save PDF…** asks where to save the PDF. The PDF holds the
 photo (or each page of a sheet) at the chosen resolution, tagged with its color profile: the printer
 profile, or sRGB when the printer manages color. The panel says when the
 job is sent or the file is saved, or what went wrong. You can keep editing
-while it renders.
+while it renders. If you save over an existing PDF, the old file is replaced
+only once the new one is complete.
 
 On Windows, the job goes to the printer with its default driver settings
 plus the paper and orientation you chose.

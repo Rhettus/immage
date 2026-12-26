@@ -144,7 +144,10 @@ Export and thumbnail pipes never do.
    `_win_build_print_ticket`), and the ICC data. The engine has no window,
    so it never shows the driver's settings dialog.
 6. Save PDF writes the same page to the chosen file, tagged with the
-   printer profile or sRGB.
+   printer profile or sRGB. It is written beside it as `.immage-<hash>.part`
+   and renamed over it once whole (`_pdf_part`, `_pdf_publish`). darktable's
+   writer ignores failed writes, so `_pdf_whole` checks that the finished
+   file's cross reference table is where its last lines say.
 
 `print_sheet` prints the Cells layout. darktable's page holds 20 image
 boxes (`MAX_IMAGE_PER_PAGE`), too few for 38 photos and their names, so the

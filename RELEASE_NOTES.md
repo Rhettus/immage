@@ -206,6 +206,9 @@ Bug fixes
   you choose its own folder. The export gets a number instead.
 - **Export:** When you answer **Replace it** for all files, a RAW and a JPEG with
   the same name are now both exported. Before, the second replaced the first.
+- **Print:** A **Save PDF…** that you stop, or that fails, no longer damages the
+  PDF you were replacing. A full disk is now reported instead of leaving an
+  incomplete PDF.
 - **HDR Merge:** A photo that cannot be read now stops the merge, and the message
   names it. Before, Immage merged the others without telling you.
 - **Export:** Two exports running at the same time no longer replace each
