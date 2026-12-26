@@ -165,6 +165,7 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **Windows and Linux:** **File › Quit** and **Ctrl+Q** close Immage again.
 - **B&W Mix:** **Auto** no longer changes the wrong photo. If you selected it
   and moved to the next photo at once, the next photo could lose its own mix.
 - **Copy, paste and batch changes:** Immage now waits for a photo that is still

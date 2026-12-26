@@ -117,6 +117,7 @@ jobs:
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \
             verify/engine-turn.test.mjs \
+            verify/capabilities.test.mjs \
             verify/ai-packs.test.mjs \
             verify/mcp-film.test.mjs \
             verify/film-panel-steps.test.mjs \
