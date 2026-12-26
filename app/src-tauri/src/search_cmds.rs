@@ -111,6 +111,8 @@ pub async fn search_cache_clear(app: AppHandle, rebuild: bool) -> Result<(), Str
                 }
             }
         }
+        // cancel() dropped it, and a rebuild cleared what it found
+        crate::search_discovery::submit_for(&app, None);
         Ok(())
     })
     .await

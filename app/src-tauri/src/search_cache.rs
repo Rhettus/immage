@@ -298,7 +298,7 @@ impl SearchCache {
         &self.db
     }
 
-    fn is_blocked_path(&self, path: &str) -> bool {
+    pub(crate) fn is_blocked_path(&self, path: &str) -> bool {
         let p = Path::new(path);
         let ex = self.excluded.read().unwrap_or_else(|e| e.into_inner());
         if is_excluded(p, &ex) {
@@ -350,6 +350,58 @@ impl SearchCache {
     /// in one high-priority transaction. Excluded and Accelerator paths are
     /// skipped (`None`).
     pub fn upsert_metadata_batch(&self, items: &[BatchItem<'_>]) -> Result<Vec<Option<Variant>>, String> {
+        self.upsert_batch(items, true)
+    }
+
+    /// As `upsert_metadata_batch`, behind the writes a user waits for.
+    pub fn upsert_metadata_in_background(&self, items: &[BatchItem<'_>]) -> Result<Vec<Option<Variant>>, String> {
+        self.upsert_batch(items, false)
+    }
+
+    /// The Library Index's sources that hold photos of this computer's own index.
+    pub fn indexed_sources(&self) -> Result<Vec<i64>, String> {
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let sources = crate::catalog_sources::list_sources(&conn)?;
+        Ok(sources.into_iter().filter(|s| s.kind != ACCELERATOR && s.enabled).map(|s| s.id).collect())
+    }
+
+    /// The folders a scan found in a source: `(dir_id, path)`.
+    pub fn source_dirs(&self, source_id: i64) -> Result<Vec<(i64, String)>, String> {
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let roots = root_map(&conn)?;
+        let Some(root) = roots.get(&source_id) else { return Ok(Vec::new()) };
+        let mut q = conn
+            .prepare("SELECT id,rel_path FROM dirs WHERE source_id=?1 AND status != 'gone' ORDER BY rel_path")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([source_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.map(|r| r.map(|(id, rel)| (id, if rel.is_empty() { root.clone() } else { join_path(root, &rel) })).map_err(|e| e.to_string()))
+            .collect()
+    }
+
+    /// What is known of a folder's photos: file name, copy key, `(original, edited)` fingerprints.
+    #[allow(clippy::type_complexity)]
+    pub fn dir_versions(&self, dir_id: i64) -> Result<HashMap<String, HashMap<String, (String, String)>>, String> {
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let mut q = conn
+            .prepare(
+                "SELECT p.name,v.copy_key,COALESCE(p.original_fingerprint,''),v.edited_fingerprint
+                 FROM photos p JOIN variants v ON v.photo_id=p.id WHERE p.dir_id=?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([dir_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(|e| e.to_string())?;
+        let mut out: HashMap<String, HashMap<String, (String, String)>> = HashMap::new();
+        for row in rows {
+            let (name, key, original, edited) = row.map_err(|e| e.to_string())?;
+            out.entry(name).or_default().insert(key, (original, edited));
+        }
+        Ok(out)
+    }
+
+    fn upsert_batch(&self, items: &[BatchItem<'_>], priority: bool) -> Result<Vec<Option<Variant>>, String> {
         if items.is_empty() {
             return Ok(Vec::new());
         }
@@ -378,7 +430,7 @@ impl SearchCache {
                 metadata: i.metadata.map(str::to_string),
             })
             .collect();
-        self.db.exec_priority(move |conn| {
+        let write = move |conn: &mut Connection| {
             let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
             let mut out = Vec::with_capacity(owned.len());
             for item in owned {
@@ -432,7 +484,8 @@ impl SearchCache {
             }
             tx.commit().map_err(|e| e.to_string())?;
             Ok(out)
-        })
+        };
+        if priority { self.db.exec_priority(write) } else { self.db.exec(write) }
     }
 
     #[allow(clippy::too_many_arguments)]

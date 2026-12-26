@@ -66,8 +66,9 @@ Improvements
   them. Right-click any folder or subfolder to choose **Exclude from Library
   Index** or **Include in Library Index**, and manage automatic indexing,
   excluded folders, background Smart search analysis, and **Clear embeddings**
-  together under **Preferences › General › Library Index**. Existing Smart
-  search embeddings migrate automatically on startup.
+  together under **Preferences › General › Library Index**. Smart search
+  analyzes indexed folders in the background, even if you never opened them.
+  Existing Smart search embeddings migrate automatically on startup.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

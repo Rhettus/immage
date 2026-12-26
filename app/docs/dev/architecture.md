@@ -2813,8 +2813,15 @@ sidecars. Export metadata’s history switch does not control rendered edits.
 
 `search_analysis.rs` polls locally installed model availability every five seconds
 and submits a bounded keyset scan (32 variants) to the shared background queue.
+It takes its work from `variants`. An opened folder writes those rows; for indexed
+folders nobody opened, `search_discovery.rs` does, as one job per Library Index
+source on the same queue (`search:discover:<id>`): at startup, after a source's
+metadata job, and after a clear, whose `cancel()` drops it. It lists the folders the
+scan recorded, writes only versions whose fingerprints are new or changed, 200 rows
+at a time in the writer's low-priority lane inside `Job::commit`, and stops at a
+cancel or a drive that no longer answers; a pause holds the jobs not yet started.
 Missing metadata is imported on separate bounded jobs after model opt-in;
-startup reconciliation alone does not import photos. Row identity and fingerprint
+discovery alone does not import photos. Row identity and fingerprint
 compare-and-swap prevent metadata backfill recreating cleared or changed records. Original jobs deduplicate by asset, edited jobs by variant.
 The scan wraps its keyset so failed rows cannot permanently starve later rows.
 Models are verified before any photo import. Live source/edit stamps are checked

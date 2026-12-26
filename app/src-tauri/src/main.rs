@@ -9,6 +9,7 @@ mod cache;
 mod stall_watch;
 mod search_cache;
 mod search_analysis;
+mod search_discovery;
 mod library_ids;
 mod analysis_queue;
 mod analysis_image;
@@ -517,6 +518,7 @@ fn main() {
             if let Some(db) = catalog_db.clone() {
                 let handle = app.handle().clone();
                 let rt = runtime.clone();
+                let discovery = search_cache.clone().map(|cache| (cache, analysis_queue.clone()));
                 tauri::async_runtime::spawn_blocking(move || {
                     let s = handle.state::<settings::Settings>();
                     let accel = catalog_container::accelerator_root(&rt);
@@ -534,6 +536,10 @@ fn main() {
                         }
                         Err(e) => eprintln!("catalog legacy cache migration: {e}"),
                         _ => {}
+                    }
+                    // after the import, whose rows it would otherwise make first
+                    if let Some((cache, queue)) = discovery {
+                        search_discovery::submit(&cache, &queue, &rt, None);
                     }
                 });
             }

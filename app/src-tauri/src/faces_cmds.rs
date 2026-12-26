@@ -494,7 +494,13 @@ pub async fn faces_delete_all(app: AppHandle, ai: State<'_, AiState>, state: Sta
     state.analysis_queue.cancel();
     ai.people.store()?.delete_all()?;
     let dir = ai.faces_crops.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || clear_crops(&dir)).await;
+    let again = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _ = clear_crops(&dir);
+        // cancel() dropped it, if it was running
+        crate::search_discovery::submit_for(&again, None);
+    })
+    .await;
     let _ = app.emit("faces-changed", ());
     Ok(())
 }

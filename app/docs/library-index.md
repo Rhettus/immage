@@ -72,6 +72,12 @@ To index it again later, right-click it and choose **Include in Library Index**,
 
 Files, sidecars, and edits are unaffected.
 
+## Smart search analysis
+
+When [Smart search](preferences.md#set-up-smart-search) is set up, Immage analyzes the photos of indexed folders in the background. You do not need to open the folders first. Photos in folders that are not indexed are analyzed after you open the folder.
+
+New subfolders are analyzed after you open them or index the folder again. The analysis of a photo is kept when you index a larger folder around it.
+
 ## Immage Accelerator and Immich
 
 - **Immage Accelerator:** When active, its folder is indexed automatically using the local Accelerator index. It is removed when the Accelerator is disabled. Nested or parent folders cannot be added separately, but other folders can.
@@ -98,6 +104,6 @@ With **Search in** set to **All folders**, [Find](library.md) searches the Libra
 
 ## Not in this version
 
-- **Smart** search for unanalyzed photos (index contains file info, not visual content).
+- **Smart** search for photos that are not analyzed yet.
 - Grid display of photos from offline folders.
 - Automatic background change checking.

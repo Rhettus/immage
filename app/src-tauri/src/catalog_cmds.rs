@@ -746,6 +746,7 @@ fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
         Ok(r) => app.emit(EVENT_META_FINISHED, MetaSummary::from(&r)),
         Err(e) => app.emit(EVENT_META_FINISHED, summary("failed", Some(e))),
     };
+    crate::search_discovery::submit_for(app, Some(vec![id]));
 }
 
 /// The last progress of every running metadata job.
@@ -1085,7 +1086,10 @@ pub async fn catalog_clear_embeddings(app: AppHandle) -> Result<(), String> {
             .as_ref()
             .ok_or("Library Index is unavailable")?;
         state.analysis_queue.cancel();
-        cache.clear_embeddings()
+        cache.clear_embeddings()?;
+        // cancel() dropped it, if it was running
+        crate::search_discovery::submit_for(&app, None);
+        Ok(())
     })
     .await
 }
@@ -1303,7 +1307,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: only opening a folder queues its photos for Smart search"]
     fn a_scan_gives_smart_search_the_photos_of_folders_never_opened() {
         let dir = tempfile::tempdir().unwrap();
         let photos = std::fs::canonicalize(dir.path()).unwrap().join("Photos");
@@ -1317,6 +1320,8 @@ mod tests {
         assert_eq!(run_scan(&db, &fs, &src, &o, &ScanConfig::for_network(false), &ctl, &mut |_| {}).unwrap().state, "complete");
         run_metadata(&db, &fs, &src, &MetaConfig::for_network(false), &ctl, &mut |_| {}).unwrap();
         let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = Arc::new(cache);
+        crate::search_discovery::tests::run_all(&cache);
         assert_eq!(cache.pending_analyses(0, 8).unwrap().len(), 2);
     }
 
