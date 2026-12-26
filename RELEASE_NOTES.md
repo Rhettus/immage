@@ -42,7 +42,10 @@ Improvements
   in the lightbox or on highlighted grid tiles, zoom to 100% with **Z** or a
   click, and enable **Only import picked or rated** under **Pre-cull** to copy
   only the keepers. Your card stays read-only, and picks and star ratings are
-  saved to each imported photo's XMP sidecar.
+  saved to each imported photo's XMP sidecar. The zoom and position stay the
+  same from one photo to the next, so you can compare sharpness.
+- **Import screen redesign:** **Import** now looks like the rest of Immage and
+  follows your theme. Explanations moved behind a **?** next to each option.
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words

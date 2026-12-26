@@ -21,7 +21,8 @@ shortcut while it is open, to refresh the current source.
    source list. Immage shows supported GVfs/gPhoto2 cameras and USB storage
    cameras, such as Panasonic Lumix, by camera name. Card space appears when
    the camera reports it.
-4. Set the source options:
+4. Set the source options. Rest the pointer on the **?** beside an option to
+   read what it does:
 
 | Option | What it includes |
 | --- | --- |
@@ -50,7 +51,8 @@ New photos are checked automatically. Existing photos are dimmed and labeled
   highlighted tile, and choose **Mark as imported**. Immage remembers the mark
   for both files in a RAW+JPEG pair. Choose **Clear imported mark** to restore
   duplicate checking. Marked photos appear under **Duplicates** on later scans.
-- Choose **All**, **New**, or **Duplicates**, or hide duplicates. Sort by
+- Choose **All**, **New**, **Picked / Rated**, **Rejected**, or
+  **Duplicates**, or hide duplicates with the eye button. Sort by
   capture time, file name, or folder.
 
 An imported mark stores file name, size, capture details, and modification
@@ -67,7 +69,8 @@ copying files from your card.
    **Preview (Enter)** expand button in the tile's top-right corner, or
    pressing **Enter** or **E** on a highlighted tile.
 2. Inspect the photo. Click the image or press **Z** to switch between **Fit**
-   and 100% zoom, drag to pan, or scroll to zoom. Use the left and right arrows
+   and 100% zoom, drag to pan, or scroll to zoom. The zoom and position stay
+   the same when you move to another photo. Use the left and right arrows
    (**←** and **→**) to move between photos, or turn on **Auto-advance (A)**
    (**A**) to step to the next photo automatically after marking.
 3. Mark the photo with the bottom bar controls or keyboard shortcuts:

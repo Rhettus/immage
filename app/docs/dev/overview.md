@@ -50,12 +50,9 @@ and marks the photos already in the destination or in Immich. After an
 import, the destination joins Immage's folder list and the new photos
 open. Its source is cloned into `immporter/` (ignored by this
 repository's git); `app/immporter.rev` pins the commit Immage builds
-against. `app/scripts/fetch_immporter.sh` checks out that commit and applies
-[`patches/immporter-scan.patch`](../../../patches/immporter-scan.patch)
-followed by
-[`patches/immporter-workflow.patch`](../../../patches/immporter-workflow.patch).
-When bumping the pin, rebase the patches or remove those whose changes
-have shipped upstream.
+against, and `app/scripts/fetch_immporter.sh` checks out that commit.
+Changes to the importer are committed in its own repository first; Immage
+then moves the pin. It carries no patches for it.
 Immage uses only Immporter's plugin and its `embed`, `api` and
 `immich-form` modules, so check those for changes when updating the pin.
 The optional backup copy (`ImportOpts.backup_root`, `import::backup_file`) runs

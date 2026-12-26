@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// End-to-end GUI verification of Import pre-culling (patches/immporter-precull.patch):
+// End-to-end GUI verification of Import pre-culling (immporter/):
 // 1. Autoloads a disposable 4-RAW fixture card + disposable destination (via
 //    TAURI_WEBVIEW_AUTOMATION + SDI_AUTOLOAD_SOURCE/DEST).
 // 2. Opens ImportLightbox on a real RAW file, verifies the embedded JPEG loads via
@@ -20,7 +20,7 @@ import { pause, until } from '../support/webdriver.mjs';
 
 const importView = '.import-view';
 const immporter = `${importView} .immporter`;
-const options = `${immporter} aside:has(button[role="switch"])`;
+const options = `${immporter} main ~ aside`;
 const lightbox = `${immporter} div[role="dialog"][aria-modal="true"]`;
 const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(sel), selector);
 
@@ -59,15 +59,14 @@ const findPrecullToggle = async (t) => t.driver.observe((sel) => {
   if (!precull) return null;
   const button = precull.querySelector('button[role="switch"]');
   if (!button) return null;
-  const wrapper = button.closest('label');
-  const spans = wrapper?.querySelectorAll(':scope > span > span');
-  const heading = precull.querySelector('h2, h3, .section-title')?.textContent?.trim() ?? null;
+  const row = button.closest('.im-toggle');
+  const heading = precull.querySelector('h3')?.textContent?.trim() ?? null;
   button.setAttribute('data-gui-precull-toggle', '1');
   return {
     heading,
     checked: button.getAttribute('aria-checked'),
-    label: spans?.[0]?.textContent?.trim() ?? null,
-    hint: spans?.[1]?.textContent?.trim() ?? null,
+    label: row?.querySelector('label')?.textContent?.trim() ?? null,
+    hint: row?.querySelector('.im-help')?.getAttribute('aria-label') ?? null,
   };
 }, options);
 
@@ -95,8 +94,8 @@ export async function importPrecull(t) {
 
   // Verify initial checked count is 4.
   const initialChecked = await t.driver.observe((sel) => {
-    const header = document.querySelector(`${sel} main header`);
-    return header?.textContent ?? '';
+    const footer = document.querySelector(`${sel} main footer`);
+    return footer?.textContent ?? '';
   }, immporter);
   assert(initialChecked.includes('4 checked'), `expected 4 checked initially, got: ${initialChecked}`);
   t.subcheck('grid-loaded', true, { tiles: files.length });
@@ -248,7 +247,7 @@ export async function importPrecull(t) {
   await click(t, precullToggle);
   await until(async () => (await t.driver.observe((sel) => document.querySelector(sel)?.getAttribute('aria-checked'), precullToggle)) === 'true', 'Only import picked or rated turned on');
   await until(async () => {
-    const txt = await t.driver.observe((sel) => document.querySelector(`${sel} main header`)?.textContent ?? '', immporter);
+    const txt = await t.driver.observe((sel) => document.querySelector(`${sel} main footer`)?.textContent ?? '', immporter);
     return txt.includes('2 checked');
   }, 'checked count dropped to 2 checked');
   await t.evidence('import-precull-grid');
@@ -269,7 +268,7 @@ export async function importPrecull(t) {
   assert(destSelected, `granted destination ${dest} selectable in Destination dropdown`);
 
   await until(async () => t.driver.observe((sel) => {
-    const btn = [...document.querySelectorAll(`${sel} button`)].find((b) => /^import$/i.test((b.textContent ?? '').trim()));
+    const btn = [...document.querySelectorAll(`${sel} button`)].find((b) => /^import\b/i.test((b.textContent ?? '').trim()));
     if (!btn || btn.disabled) return false;
     btn.setAttribute('data-gui-import-btn', '1');
     return true;

@@ -27,7 +27,7 @@
 //   outside the run's fixture directory, crossing the app-only boundary.
 //   The verified copy (fsync, re-read, hash check, no-clobber rename), the
 //   per-file failure reporting and the summary's backup counts are covered by
-//   the immporter's own Rust tests (patches/immporter-workflow.patch:
+//   the immporter's own Rust tests (src-tauri/plugin in its repository:
 //   backup_copy_is_written_and_verified, corrupt_backup_is_rejected_and_cleaned,
 //   backup_failure_leaves_main_import_intact). Not driven here; manual check.
 // - The backup folder validation (must not equal, sit inside or contain the
@@ -40,13 +40,8 @@ import { until } from '../support/webdriver.mjs';
 
 const importView = '.import-view';
 const immporter = `${importView} .immporter`;
-// The OptionsPanel is the immporter's rightmost column. It is the only aside
-// containing a button[role="switch"] (the Toggle component); VolumeList uses
-// plain checkbox inputs (Check), and ImportProgressDialog/VideoThumbs render
-// no aside (Overlay is a fixed div; VideoThumbs returns null). Using :has
-// instead of :last-of-type is robust against future columns added after the
-// OptionsPanel in the Shell's flex row.
-const options = `${immporter} aside:has(button[role="switch"])`;
+// The OptionsPanel is the aside after the grid; the source panel is the one before it.
+const options = `${immporter} main ~ aside`;
 // the Destination section is the first section in the options scroll area
 const destination = `${options} section:first-of-type`;
 const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(sel), selector);
@@ -71,12 +66,11 @@ export async function importBackup(t) {
   await reveal(t, backupToggle);
   const label = await t.driver.observe(sel => {
     const button = document.querySelector(sel);
-    const wrapper = button?.closest('label');
-    const spans = wrapper?.querySelectorAll(':scope > span > span');
+    const row = button?.closest('.im-toggle');
     return {
       checked: button?.getAttribute('aria-checked'),
-      label: spans?.[0]?.textContent ?? null,
-      hint: spans?.[1]?.textContent ?? null,
+      label: row?.querySelector('label')?.textContent ?? null,
+      hint: row?.querySelector('.im-help')?.getAttribute('aria-label') ?? null,
     };
   }, backupToggle);
   assert.equal(label.checked, 'false', 'the backup toggle starts off');
@@ -92,7 +86,7 @@ export async function importBackup(t) {
   // isolate the backupRoot term of canImport (see header comment)
   const importButton = await t.driver.observe(sel => {
     const buttons = [...document.querySelectorAll(sel)];
-    const button = buttons.find(b => /^import$/i.test((b.textContent ?? '').trim()));
+    const button = buttons.find(b => /^import\b/i.test((b.textContent ?? '').trim()));
     return button ? { disabled: button.disabled, text: button.textContent?.trim() } : null;
   }, `${options} button`);
   t.measure({ name: 'import-button-fresh-profile', ...importButton,
@@ -139,7 +133,7 @@ export async function importBackup(t) {
   // not asserted as isolating backupRoot (fresh profile: already disabled)
   const importWithBackup = await t.driver.observe(sel => {
     const buttons = [...document.querySelectorAll(sel)];
-    const button = buttons.find(b => /^import$/i.test((b.textContent ?? '').trim()));
+    const button = buttons.find(b => /^import\b/i.test((b.textContent ?? '').trim()));
     return button ? button.disabled : null;
   }, `${options} button`);
   t.measure({ name: 'import-button-backup-no-folder', disabled: importWithBackup,

@@ -3060,7 +3060,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   --app-danger: var(--error);
   --app-highlight: var(--hover);
   --app-highlight-ring: var(--focus);
-  font-family: inherit;
+  --app-warning: var(--warn);
+  --app-card: var(--card);
+  --app-well: var(--ui-window-161616, #161616);
+  --app-text-tertiary: var(--text-3);
+  --app-track: var(--track);
+  --app-thumb: var(--thumb);
+  --app-thumb-off: var(--ui-hover-9a9a9a, #9a9a9a);
+  font: inherit;
 }
 /* Immage's own element rules (button, section, h3, range inputs) are
    unlayered and would beat the importer's layered utilities: give those

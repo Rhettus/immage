@@ -674,10 +674,7 @@ emits its own (`import-done`, `volumes-changed`, ...).
 
 ### Import pre-cull
 
-Immage patches the embedded `immporter` plugin via
-`patches/immporter-precull.patch` (applied by
-[fetch_immporter.sh](../../scripts/fetch_immporter.sh)) to support read-only
-pre-culling before import:
+The embedded `immporter` plugin supports read-only pre-culling before import:
 
 - **Full-resolution preview protocol**: `preview://<gen>/<item>` serves full
   embedded JPEGs from RAW files or paired/standalone JPEGs read-only without
@@ -685,7 +682,16 @@ pre-culling before import:
 - **Lightbox & read-ahead**: `ImportLightbox.tsx` decodes previews through a
   9-frame `ImageBitmap` LRU cache with read-ahead (3 forward, 1 backward),
   supporting Fit/100% zoom, pan, wheel zoom, and Pick/Reject/Star/Auto-advance
-  shortcuts.
+  shortcuts. The zoom and the point in the middle of the view belong to the
+  lightbox, not the photo: they carry over between photos, and a rebuilt item
+  list (every scan batch and every mark) must not touch them. A mark that
+  filters the open photo out moves on to its neighbor (`photoToShow` in the
+  importer's `lightbox.ts`).
+- **Look**: the importer's own `ui.css` holds its controls (`im-*` classes) in
+  Tailwind's `components` layer. `.import-view .immporter` in `styles.css` maps
+  its `--app-*` colors to the theme's tokens.
+- **Checks**: `verify/import-lightbox.test.mjs` runs `ImportView` with the real
+  importer over a pretend card (`app/harness/importview.html`).
 - **Local persistence & XMP carryover**: `set_precull_marks` is an async Tauri
   command that updates in-memory scan state and persists flags/ratings via
   `spawn_blocking` to the `precull_marks` table in `immporter`'s
@@ -1995,7 +2001,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [build_engine_windows.sh](../../scripts/build_engine_windows.sh), [bundle_engine_windows.sh](../../scripts/bundle_engine_windows.sh), [WINDOWS.md](../../WINDOWS.md) | The Windows (MSYS2 UCRT64) build. |
 | [prune_target.mjs](../../scripts/prune_target.mjs) | Frees `src-tauri/target` of earlier builds, which cargo never removes: keeps what the last two builds of each profile use, as cargo lists it. npm runs it before and after every `npm run tauri ...`. |
 | [build_opencv.sh](../../scripts/build_opencv.sh) | OpenCV for HDR Merge's alignment and Panorama Merge: the five modules darktable links and stitching, which the engine links, static, into `build/opencv/install`, which `scripts/build.sh` and `build_engine_windows.sh` hand darktable as `OpenCV_ROOT`. |
-| [fetch_immporter.sh](../../scripts/fetch_immporter.sh), [immporter.rev](../../immporter.rev) | The importer, cloned into the gitignored `immporter/` at a pinned commit and patched (`patches/immporter-scan.patch`, `patches/immporter-workflow.patch`, `patches/immporter-precull.patch`). |
+| [fetch_immporter.sh](../../scripts/fetch_immporter.sh), [immporter.rev](../../immporter.rev) | The importer, cloned into the gitignored `immporter/` at a pinned commit. |
 | [app/docs/](../README.md) | The user guide, for photographers. |
 | [benchmarking/README.md](../../../benchmarking/README.md) | Performance suite, results and findings. |
 | [darktable/dev-doc/](../../../darktable/dev-doc/README.md) | darktable's own developer docs: the module API, pixelpipe, introspection. Read them before changing the engine's calls into darktable. |

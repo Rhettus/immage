@@ -83,6 +83,7 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
             zoomHint: t("library.import.labels.zoomHint"),
             preview: t("library.import.labels.preview"),
             close: t("library.import.labels.close"),
+            help: (label: string) => t("prefs.help", { label }),
             previous: t("library.import.labels.previous"),
             next: t("library.import.labels.next"),
             loadingPreview: t("library.import.labels.loadingPreview"),
