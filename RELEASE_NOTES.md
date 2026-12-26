@@ -274,6 +274,8 @@ Bug fixes
   analysis no longer leaves the cull waiting forever. It ends with a message.
 - **Library Index:** After a disk was full once, scans and metadata reading work
   again as soon as there is room, without a restart.
+- **Move and Copy:** A transfer cut short by a crash or a lost network drive no
+  longer makes each later move or copy of that photo fail.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
