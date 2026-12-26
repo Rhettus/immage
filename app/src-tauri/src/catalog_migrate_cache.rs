@@ -434,15 +434,20 @@ pub fn migrate_legacy_search_cache(
                 };
                 let dir_rel = b.rel_path.rsplit_once('/').map_or("", |(d, _)| d);
                 let dir_id = ensure_dir_chain(&tx, sid, dir_rel).map_err(e)?;
-                let photo_id: i64 = match tx
+                let known: Option<(i64, Option<String>)> = tx
                     .query_row(
-                        "SELECT id FROM photos WHERE source_id=?1 AND rel_path=?2",
+                        "SELECT id,original_fingerprint FROM photos WHERE source_id=?1 AND rel_path=?2",
                         params![sid, b.rel_path],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .optional()
-                    .map_err(e)?
-                {
+                    .map_err(e)?;
+                // its folder was opened before the import got here, and the file is not the one
+                // these rows describe
+                if known.as_ref().and_then(|(_, f)| f.as_ref()).is_some_and(|f| *f != b.asset.original_fingerprint) {
+                    continue;
+                }
+                let photo_id: i64 = match known.map(|(id, _)| id) {
                     Some(id) => {
                         tx.execute(
                             "UPDATE photos SET original_fingerprint=COALESCE(original_fingerprint,?2), media_kind=?3 WHERE id=?1",
@@ -465,6 +470,18 @@ pub fn migrate_legacy_search_cache(
 
                 let mut variant_map: HashMap<i64, i64> = HashMap::new();
                 for v in b.variants {
+                    // edited since: what the open found is newer than this row and its analysis
+                    let edited: Option<String> = tx
+                        .query_row(
+                            "SELECT edited_fingerprint FROM variants WHERE photo_id=?1 AND copy_key=?2",
+                            params![photo_id, v.copy_key],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .map_err(e)?;
+                    if edited.is_some_and(|f| f != v.edited_fingerprint) {
+                        continue;
+                    }
                     tx.execute(
                         "INSERT INTO variants(photo_id,copy_key,edited_fingerprint,capture_time_ns,capture_time_raw,tz_offset,metadata_json,metadata_refresh,updated_at)
                          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -769,7 +786,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: the import does not compare fingerprints"]
     fn an_analysis_of_a_photo_that_changed_since_is_not_imported() {
         let dir = tempfile::tempdir().unwrap();
         seed_legacy_v7(&dir.path().join(LEGACY_FILE));
@@ -780,6 +796,22 @@ mod tests {
         migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
         assert_eq!(cache.analysis(v.id, "original", 1, "m1").unwrap(), None);
         assert_eq!(cache.variant("/photos/2026/keep.jpg", "").unwrap().unwrap().edited_fingerprint, "edit-new");
+    }
+
+    #[test]
+    fn an_edit_since_keeps_its_version_and_only_the_original_s_analysis_is_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        let original: String = Connection::open(&legacy).unwrap()
+            .query_row("SELECT original_fingerprint FROM assets WHERE id=1", [], |r| r.get(0)).unwrap();
+        let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap());
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let v = cache.upsert_variant("/photos/2026/keep.jpg", "", &original, "edit-new", None, None, None).unwrap();
+        migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert_eq!(cache.variant("/photos/2026/keep.jpg", "").unwrap().unwrap().edited_fingerprint, "edit-new");
+        assert_eq!(cache.analysis(v.id, "edited", 1, "m1").unwrap(), None);
+        assert!(cache.analysis(v.id, "original", 1, "m1").unwrap().is_some());
     }
 
     #[test]
