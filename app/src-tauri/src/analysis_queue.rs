@@ -134,24 +134,28 @@ impl AnalysisQueue {
     /// False means duplicate, full or stopping; callers retain their own retry
     /// source (the cache). Capacity includes queued and running jobs.
     pub fn submit(&self, key: String, work: impl FnOnce(Job) + Send + 'static) -> bool {
+        self.enqueue(key, false, work).is_ok()
+    }
+    /// `submit`, giving a job it does not take back to the caller, for work whose drop means something.
+    pub fn submit_or_return<W: FnOnce(Job) + Send + 'static>(&self, key: String, work: W) -> Result<(), W> {
         self.enqueue(key, false, work)
     }
     pub fn submit_foreground(&self, key: String, work: impl FnOnce(Job) + Send + 'static) -> bool {
-        self.enqueue(key, true, work)
+        self.enqueue(key, true, work).is_ok()
     }
-    fn enqueue(
+    fn enqueue<W: FnOnce(Job) + Send + 'static>(
         &self,
         key: String,
         foreground: bool,
-        work: impl FnOnce(Job) + Send + 'static,
-    ) -> bool {
+        work: W,
+    ) -> Result<(), W> {
         let mut state = self.inner.state.lock().unwrap();
         let epoch = state.epoch;
         if state.stopped
             || state.keys.len() >= self.inner.capacity
             || !state.keys.insert((epoch, key.clone()))
         {
-            return false;
+            return Err(work);
         }
         state.queue.push_back(Pending {
             key,
@@ -159,7 +163,7 @@ impl AnalysisQueue {
             work: Box::new(work),
         });
         self.inner.changed.notify_all();
-        true
+        Ok(())
     }
     pub fn pause(&self, paused: bool) {
         self.inner.state.lock().unwrap().paused = paused;
