@@ -1172,8 +1172,43 @@ pub(crate) fn raster_candidate(path: &Path) -> bool {
 // and packages are left out, and so are the subfolders in `skip`
 // each file's stamp, sidecars' too, goes in `listed`, so its thumbnail is
 // checked without asking the disk again (cache::listed_thumb_name)
+// a link to a folder is followed, but no folder is listed twice, so a link
+// to a folder above it ends there
 fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut Vec<PathBuf>,
                 listed: &mut cache::Listed) {
+    let real = if recursive { std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()) } else { dir.to_path_buf() };
+    let mut seen = Seen { trees: vec![real.clone()], folders: HashSet::new() };
+    walk_folder(dir, real, recursive, skip, out, listed, &mut seen);
+}
+
+// the folders a read has gone through, by their real paths
+struct Seen {
+    // the folder read, and each folder a link led to
+    trees: Vec<PathBuf>,
+    folders: HashSet<PathBuf>,
+}
+
+impl Seen {
+    // where a link leads, when its photos are not listed under their own
+    // folder: a hidden folder in a tree is not
+    fn follow(&mut self, link: &Path) -> Option<PathBuf> {
+        let real = std::fs::canonicalize(link).ok()?;
+        let listed = self.trees.iter().any(|tree| real.strip_prefix(tree).is_ok_and(|rel| {
+            !rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        }));
+        if listed || self.folders.contains(&real) {
+            return None;
+        }
+        self.trees.push(real.clone());
+        Some(real)
+    }
+}
+
+fn walk_folder(dir: &Path, real: PathBuf, recursive: bool, skip: &HashSet<PathBuf>, out: &mut Vec<PathBuf>,
+               listed: &mut cache::Listed, seen: &mut Seen) {
+    if !seen.folders.insert(real.clone()) {
+        return;
+    }
     let (mut files, mut dirs, mut stamps) = (Vec::new(), Vec::new(), Vec::new());
     let Some(entries) = listing::list_within(dir, LIST_WAIT) else {
         listed.stalled.push(dir.to_path_buf());
@@ -1200,7 +1235,7 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
         };
         if is_dir {
             if recursive && !skip.contains(&p) && !is_package(&p) {
-                dirs.push((name, p));
+                dirs.push((name, p, real.join(&e.name), matches!(e.kind, listing::Kind::Other)));
             }
             continue;
         }
@@ -1213,8 +1248,9 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
     files.sort();
     dirs.sort();
     out.extend(files.into_iter().map(|(_, p)| p));
-    for (_, d) in dirs {
-        folder_files(&d, true, skip, out, listed);
+    for (_, d, real, link) in dirs {
+        let Some(real) = (if link { seen.follow(&d) } else { Some(real) }) else { continue };
+        walk_folder(&d, real, true, skip, out, listed, seen);
     }
 }
 
@@ -2319,8 +2355,10 @@ mod tests {
             std::fs::write(&p, "").unwrap();
         }
         // a link to a folder is listed as one, though the listing calls it a link
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("c.jpg"), "").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.join("sub"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("link")).unwrap();
         let mut got = Vec::new();
         folder_files(&dir, true, &HashSet::new(), &mut got, &mut cache::Listed::default());
         let names: Vec<String> = got.iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned()).collect();
@@ -2336,6 +2374,33 @@ mod tests {
         }
         want.push("sub/c.jpg");
         assert_eq!(names, want);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_folders_list_each_photo_once() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("photos");
+        for f in ["photos/a.jpg", "photos/sub/b.jpg", "outside/c.jpg", "outside/deep/d.jpg"] {
+            let p = temp.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+        // to itself, to its parent, to a folder that is listed anyway, and twice to one outside
+        symlink(".", root.join("latest")).unwrap();
+        symlink("..", root.join("sub/up")).unwrap();
+        symlink(root.join("sub"), root.join("again")).unwrap();
+        symlink(temp.path().join("outside"), root.join("link")).unwrap();
+        symlink(temp.path().join("outside"), root.join("link2")).unwrap();
+        let mut got = Vec::new();
+        folder_files(&root, true, &HashSet::new(), &mut got, &mut cache::Listed::default());
+        let names: Vec<_> = got.iter().map(|p| p.strip_prefix(&root).unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["a.jpg", "link/c.jpg", "link/deep/d.jpg", "sub/b.jpg"]);
+        // a folder opened through a link lists its photos under that name
+        let mut got = Vec::new();
+        folder_files(&root.join("link"), true, &HashSet::new(), &mut got, &mut cache::Listed::default());
+        assert_eq!(got, [root.join("link/c.jpg"), root.join("link/deep/d.jpg")]);
     }
 
     #[test]
