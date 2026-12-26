@@ -772,7 +772,8 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
         // the automount may just have mounted
         table = MountTable::current();
     }
-    let norm = if reachable { std::fs::canonicalize(&norm).unwrap_or(norm) } else { norm };
+    // plain: the mount table names Windows' drives without \\?\
+    let norm = if reachable { std::fs::canonicalize(&norm).map(crate::cli_process::plain_path).unwrap_or(norm) } else { norm };
     let conn = db.read().map_err(|e| AddError::Db(e.to_string()))?;
     let known = list_sources(&conn).map_err(AddError::Db)?;
     let planned = plan_add(&table, &norm, reachable, &known, opts, &system_uuid_of)?;

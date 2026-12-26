@@ -490,12 +490,12 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-      # the Windows pipe code has no other test; x64 only. --release reuses what
-      # the build above compiled
-      - name: the assistant link's tests
+      # the Windows pipe code and Windows' own form of a real path have no other
+      # test; x64 only. --release reuses what the build above compiled
+      - name: the assistant link's tests, and folders added to the Library Index
         if: ${{ matrix.arch == 'x64' }}
         working-directory: app/src-tauri
-        run: cargo test --release --locked assistant_link
+        run: cargo test --release --locked -- assistant_link add_source_on_a_real_local_folder
       - name: the command line answers through its console program
         run: |
           $said = & app\src-tauri\target\release\immage-cli.exe --version

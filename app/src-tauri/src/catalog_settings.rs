@@ -190,7 +190,7 @@ fn canonical_path(path: &Path) -> Option<PathBuf> {
         return None;
     }
     if let Ok(real) = std::fs::canonicalize(path) {
-        return Some(normalize_path(&real));
+        return Some(normalize_path(&crate::cli_process::plain_path(real)));
     }
     // If the excluded directory itself does not exist yet, still resolve a symlinked ancestor.
     let mut cur = path;
@@ -201,7 +201,7 @@ fn canonical_path(path: &Path) -> Option<PathBuf> {
             for part in tail.into_iter().rev() {
                 real.push(part);
             }
-            return Some(normalize_path(&real));
+            return Some(normalize_path(&crate::cli_process::plain_path(real)));
         }
         cur = parent;
     }

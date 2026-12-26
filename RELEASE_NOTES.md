@@ -235,6 +235,8 @@ Bug fixes
   **Opacity** or **Refine** after adding the color.
 - Restoring a backup now refuses a file whose name holds a colon or a drive
   letter.
+- **Library Index:** On Windows, folders on a local drive can be added to the
+  index. Before, Immage could refuse them.
 - **Library Index:** A file name with non-English characters no longer keeps
   the photos in its folder from being indexed.
 - **Library Index:** A folder now shows as paused when you stop indexing before

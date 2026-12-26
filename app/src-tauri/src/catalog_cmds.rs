@@ -456,7 +456,8 @@ fn remove_and_keep_out(db: &CatalogDb, settings: &crate::settings::Settings, id:
             crate::clip_providers::path_within(&path, &root)
                 // a source keeps the real path of a folder listed through a link
                 || (crate::volumes::answering(&path)
-                    && std::fs::canonicalize(&path).is_ok_and(|p| crate::clip_providers::path_within(&p, &root)))
+                    && std::fs::canonicalize(&path)
+                        .is_ok_and(|p| crate::clip_providers::path_within(&crate::cli_process::plain_path(p), &root)))
         };
         let folders: Vec<String> = crate::catalog_settings::library_folders(settings).into_iter().filter(inside).collect();
         crate::catalog_settings::keep_out(settings, &folders)?;
