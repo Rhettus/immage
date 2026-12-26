@@ -530,7 +530,7 @@ The page files for editing a cull by hand and reading its decisions, beside the 
 
 | File | Responsibility |
 |---|---|
-| [localSearch.ts](../../src/localSearch.ts) | The local search source: queries over the metadata cache and, once the CLIP model is installed, text and image similarity; paging and the "Show more like this" image query. |
+| [localSearch.ts](../../src/localSearch.ts) | The local search source: queries over the metadata cache and, once the CLIP model is installed, text and image similarity; paging and the "Show more like this" image query; tested with `clipStatus.ts`, `useExportFormats.ts`, and `assistantInfo.ts` by `verify/search-export-assistant.test.mjs`. |
 | [clipStatus.ts](../../src/clipStatus.ts) | Whether the local CLIP package is installed (`search_status`'s `model_installed`), asked by App after the first paint, when Preferences closes and during a download; decides Find's Smart switch, its CLIP tip (`smartAvailable`, `clipTipVisible` in findModel.ts) and Show more like this |
 | [combinedSearch.ts](../../src/combinedSearch.ts) | Frontend-only coordinator over independent sources (local, Immich): each keeps its own results, errors and pagination; it knows neither backend, callers pass adapters. |
 | [searchIdentity.ts](../../src/searchIdentity.ts) | Merging a local and an Immich result only on an exact indexed local path (Immich mapping canonicalizes the file); virtual copies stay separate. It is path identity, not proof the bytes are equal. |
