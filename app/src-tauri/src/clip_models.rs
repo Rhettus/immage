@@ -479,6 +479,55 @@ mod tests {
         assert!(verify_package(dir.path(), &assets).is_err());
     }
 
+    #[test]
+    fn damaged_install_is_renamed_to_invalid_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let final_dir = dir.path().join(REVISION);
+        std::fs::create_dir(&final_dir).unwrap();
+        std::fs::write(final_dir.join("model"), "corrupt").unwrap();
+        std::fs::write(final_dir.join("marker"), "diagnostic").unwrap();
+
+        let models = Models::new(dir.path().into());
+        let assets = [SHA, GIT];
+        models
+            .install_with(&assets, |_, path| {
+                std::fs::write(path, "abc").map_err(|e| e.to_string())
+            })
+            .unwrap();
+
+        assert!(models.installed());
+        assert!(verify_package(&final_dir, &assets).is_ok());
+        assert!(final_dir.join("engine/config.json").is_file());
+        assert!(!final_dir.join("marker").exists());
+
+        let entries: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(entries.iter().all(|n| !n.starts_with(".download-")), "staging left behind: {entries:?}");
+        let invalid: Vec<&String> = entries.iter().filter(|n| n.starts_with(".invalid-")).collect();
+        assert_eq!(invalid.len(), 1, "damaged install must be moved to .invalid-*: {entries:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(invalid[0]).join("marker")).unwrap(),
+            "diagnostic"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verify_package_rejects_symlink_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("real_model");
+        std::fs::write(&target, "abc").unwrap();
+        let pkg = dir.path().join("pkg");
+        std::fs::create_dir(&pkg).unwrap();
+        std::os::unix::fs::symlink(&target, pkg.join("model")).unwrap();
+        assert!(
+            verify_package(&pkg, &[SHA]).is_err(),
+            "symlinks must be rejected even when target bytes match"
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "downloads pinned CLIP assets; requires explicit opt-in, engine, and CPU ONNX Runtime"]
