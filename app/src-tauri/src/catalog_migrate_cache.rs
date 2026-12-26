@@ -830,4 +830,38 @@ mod tests {
         crate::catalog_sources::add_source(&db, &photos, &Default::default()).unwrap();
         assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses a JOIN photos p ON p.id=a.photo_id WHERE p.name='keep.jpg'"), 2);
     }
+
+    #[test]
+    fn duplicate_normalized_paths_with_distinct_copies_merge_and_preserve_video_and_original_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_FILE);
+        seed_legacy_v7(&legacy);
+        Connection::open(&legacy)
+            .unwrap()
+            .execute_batch(
+                "DELETE FROM render_failures; DELETE FROM analyses; DELETE FROM variants; DELETE FROM assets;
+                 INSERT INTO assets(id, path, original_fingerprint) VALUES
+                   (1, '/photos/2026/./clip.mp4', 'orig-v'),
+                   (2, '/photos/2026/clip.mp4', 'orig-v');
+                 INSERT INTO variants(id, asset_id, copy_key, edited_fingerprint, metadata_json) VALUES
+                   (10, 1, '', 'edit-0', '{\"media_kind\":\"video\"}'),
+                   (20, 2, 'version:1', 'edit-1', '{\"media_kind\":\"video\"}');
+                 INSERT INTO analyses(asset_id, variant_id, subject, analysis_version, model_version, embedding) VALUES
+                   (1, NULL, 'original', 1, 'm1', X'0102'),
+                   (2, 20, 'edited', 1, 'm1', X'0304');
+                 INSERT INTO render_failures(subject, owner_id, fingerprint, analysis_version, model_version, app_version) VALUES
+                   ('original', 1, 'orig-v', 1, 'm1', '0.53.0');",
+            )
+            .unwrap();
+
+        let db = CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap();
+        let stats = migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
+        assert!(stats.legacy_deleted);
+        assert_eq!((stats.variants_imported, stats.analyses_imported, stats.failures_imported), (2, 2, 1));
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM photos"), 1);
+        assert_eq!(one::<String>(&db, "SELECT media_kind FROM photos"), "video");
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM variants"), 2);
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM analyses"), 2);
+        assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM render_failures WHERE subject='original'"), 1);
+    }
 }
