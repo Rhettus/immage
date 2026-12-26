@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Engine-free tests for ThumbLoader in app/src/library.ts: queue ordering,
+// generation guards across clear(), stale-after-edit invalidate(), adopt(),
+// trim()/release() eviction without touching visible bitmaps, and display-size
+// upgrades.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire, registerHooks } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { withNodeLocales } from './vite-locales.mjs';
+
+const require = createRequire(new URL('../app/package.json', import.meta.url));
+const { transformSync } = await import(require.resolve('rolldown/experimental'));
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=(c,a)=>globalThis.__invoke(c,a);', shortCircuit: true };
+    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      for (const ext of ['.ts', '.tsx']) {
+        const url = new URL(spec + ext, ctx.parentURL);
+        if (existsSync(url)) return next(url.href, ctx);
+      }
+    }
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    if (!url.startsWith('file:') || !/\.tsx?$/.test(url)) return next(url, ctx);
+    const p = fileURLToPath(url);
+    const source = withNodeLocales(url, readFileSync(p, 'utf8'));
+    return { format: 'module', source: transformSync(p, source, { jsx: { runtime: 'automatic' } }).code, shortCircuit: true };
+  },
+});
+
+// Minimal browser globals used by ThumbLoader / fetchThumb / fetchCachedThumb.
+class FakeImageData {
+  constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
+}
+class FakeBitmap {
+  constructor(width, height, tag = '') {
+    this.width = width; this.height = height; this.tag = tag; this.closed = false;
+  }
+  close() { this.closed = true; }
+}
+globalThis.ImageData = FakeImageData;
+globalThis.createImageBitmap = async (src) => {
+  if (src instanceof FakeImageData) return new FakeBitmap(src.width, src.height, 'engine');
+  // Blob from JPEG bytes: encode width,height as first 8 bytes (Uint32LE) in our stub.
+  const buf = await src.arrayBuffer();
+  const dv = new DataView(buf);
+  const w = dv.byteLength >= 8 ? dv.getUint32(0, true) : 240;
+  const h = dv.byteLength >= 8 ? dv.getUint32(4, true) : 160;
+  return new FakeBitmap(w, h, 'disk');
+};
+globalThis.window = {
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id),
+};
+globalThis.__invoke = async () => { throw new Error('unscripted invoke'); };
+
+const { ThumbLoader, knownKey } = await import('../app/src/library.ts');
+
+function rawThumb(w, h) {
+  const buf = new ArrayBuffer(8 + w * h * 4);
+  const dv = new DataView(buf);
+  dv.setUint32(0, w, true);
+  dv.setUint32(4, h, true);
+  return buf;
+}
+function jpegThumb(w, h) {
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  dv.setUint32(0, w, true);
+  dv.setUint32(4, h, true);
+  return buf;
+}
+const entry = (imgid, name = `IMG_${imgid}.RAF`, extra = {}) => ({
+  imgid, filename: name, path: `/photos/${name}`, version: 0, edited: false, copy: false,
+  rating: 0, rejected: false, exif: {}, ...extra,
+});
+const flush = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+test('queue priority: visible and urgent (first=true) load before background items, and disk misses fall through to engine', async () => {
+  const entries = new Map([1, 2, 3, 4].map((id) => [id, entry(id)]));
+  const order = [];
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') {
+      order.push(`disk:${args.path}`);
+      return args.path.endsWith('2.RAF') ? new ArrayBuffer(0) : jpegThumb(240, 160);
+    }
+    if (cmd === 'thumb') {
+      order.push(`engine:${args.imgid}:${args.background ? 'bg' : 'fg'}`);
+      return rawThumb(240, 160);
+    }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 10_000_000);
+  loader.show([2], true);
+  loader.request([1, 2, 3]);
+  loader.request([4], true);
+  await flush(40);
+  // Visible item 2 is checked on disk first, misses, and renders on the engine as foreground.
+  assert.equal(order[0], 'disk:/photos/IMG_2.RAF');
+  assert.ok(order.includes('engine:2:fg'), `expected foreground engine render for visible item: ${order}`);
+  assert.equal(loader.get(2)?.tag, 'engine');
+  assert.equal(loader.get(1)?.tag, 'disk');
+  assert.equal(loader.get(4)?.tag, 'disk');
+  assert.deepEqual(loader.progress(), { done: 4, total: 4 });
+  loader.clear();
+});
+
+test('clear() during in-flight disk and engine reads discards stale results and closes stale engine bitmaps', async () => {
+  const entries = new Map([[1, entry(1)], [2, entry(2)]]);
+  let releaseDisk, releaseEngine;
+  const created = [];
+  const origCreate = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async (src) => {
+    const b = await origCreate(src);
+    created.push(b);
+    return b;
+  };
+  try {
+    globalThis.__invoke = async (cmd, args) => {
+      if (cmd === 'thumb_cached') {
+        if (args.path.endsWith('1.RAF')) return new Promise((r) => { releaseDisk = () => r(jpegThumb(240, 160)); });
+        return new ArrayBuffer(0);
+      }
+      if (cmd === 'thumb') {
+        return new Promise((r) => { releaseEngine = () => r(rawThumb(240, 160)); });
+      }
+      throw new Error(`unexpected ${cmd}`);
+    };
+    const loader = new ThumbLoader((id) => entries.get(id), () => 10_000_000);
+    loader.request([1, 2]);
+    await flush(15);
+    // Item 1 is waiting on disk; item 2 missed disk and is waiting on engine (actually disk batch runs Promise.all, so release disk after clear).
+    loader.clear();
+    releaseDisk();
+    await flush(25);
+    assert.equal(loader.get(1), undefined, 'disk read resolved after clear() must not populate cache');
+    assert.equal(loader.get(2), undefined);
+
+    // Now test clear() during an in-flight engine render.
+    globalThis.__invoke = async (cmd) => {
+      if (cmd === 'thumb_cached') return new ArrayBuffer(0);
+      if (cmd === 'thumb') return new Promise((r) => { releaseEngine = () => r(rawThumb(240, 160)); });
+      throw new Error(`unexpected ${cmd}`);
+    };
+    loader.request([2]);
+    await flush(15);
+    assert.ok(releaseEngine, 'engine render should be in flight');
+    loader.clear();
+    releaseEngine();
+    await flush(25);
+    assert.equal(loader.get(2), undefined, 'engine render resolved after clear() must not populate cache');
+    assert.ok(created.at(-1).closed, 'discarded engine bitmap must be closed');
+  } finally {
+    globalThis.createImageBitmap = origCreate;
+  }
+});
+
+test('adopt(): known thumbnail moves to imgid, keeps aspect ratio, and re-verifies from disk/engine', async () => {
+  const e = entry(7, 'A.RAF');
+  const k = knownKey(e);
+  let diskCalls = 0;
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_known') return jpegThumb(300, 200);
+    if (cmd === 'thumb_cached') { diskCalls++; return jpegThumb(240, 160); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => (id === 7 ? e : undefined), () => 10_000_000);
+  loader.requestKnown([e]);
+  await flush(30);
+  const knownBmp = loader.get(k);
+  assert.ok(knownBmp, 'known thumbnail loaded');
+  assert.equal(loader.aspectRatio(k), 1.5);
+
+  // Adopting transfers the known bitmap to imgid 7 immediately and verifies it on disk.
+  const watched = [];
+  loader.watch(7, () => watched.push(loader.get(7)));
+  loader.request([7]);
+  assert.equal(loader.get(k), undefined, 'known key removed on adopt');
+  assert.equal(loader.get(7), knownBmp, 'imgid adopts the known bitmap immediately');
+  assert.equal(loader.aspectRatio(7), 1.5, 'aspect ratio transfers on adopt');
+  await flush(30);
+  assert.equal(diskCalls, 1, 'adopted bitmap is verified against disk cache');
+  assert.equal(loader.get(7).width, 240);
+  assert.ok(knownBmp.closed, 'replaced known bitmap is closed');
+  assert.ok(watched.length >= 2);
+  loader.clear();
+});
+
+test('invalidate(): stale-after-edit debounces, discards in-flight disk read, and forces fresh engine render', async () => {
+  const e = entry(5);
+  let releaseDisk;
+  let engineCount = 0;
+  const timers = new Map();
+  let nextTimer = 1;
+  const origWin = globalThis.window;
+  globalThis.window = {
+    setTimeout: (fn) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+  };
+  try {
+    globalThis.__invoke = async (cmd) => {
+      if (cmd === 'thumb_cached') return new Promise((r) => { releaseDisk = () => r(jpegThumb(240, 160)); });
+      if (cmd === 'thumb') { engineCount++; return rawThumb(240, 160); }
+      throw new Error(`unexpected ${cmd}`);
+    };
+    const loader = new ThumbLoader((id) => (id === 5 ? e : undefined), () => 10_000_000);
+    loader.request([5]);
+    await flush(15);
+    assert.ok(releaseDisk, 'disk read in flight');
+
+    // Two rapid invalidate() calls debounce to one timer.
+    loader.invalidate(5);
+    loader.invalidate(5);
+    assert.equal(timers.size, 1, 'rapid invalidations debounce to one timer');
+    assert.equal(loader.refreshing(), true);
+    assert.equal(loader.refreshPending(5), true);
+
+    // Fire the debounce timer while disk read is still in flight -> marks stale.
+    const [tid, fn] = [...timers.entries()][0];
+    timers.delete(tid);
+    fn();
+    // Now disk read returns: because item 5 is stale, disk bitmap must be closed and replaced by engine render.
+    releaseDisk();
+    await flush(30);
+    assert.equal(engineCount, 1, 'stale item must render fresh on engine');
+    assert.equal(loader.get(5)?.tag, 'engine');
+    assert.equal(loader.refreshPending(5), false);
+    assert.equal(loader.refreshing(), false);
+    loader.clear();
+  } finally {
+    globalThis.window = origWin;
+  }
+});
+
+test('trim() and release(): evict oldest off-screen bitmaps, never evict visible ones, and preserve aspect ratios', async () => {
+  const entries = new Map([1, 2, 3, 4].map((id) => [id, entry(id)]));
+  globalThis.__invoke = async (cmd) => {
+    if (cmd === 'thumb_cached') return jpegThumb(100, 50); // 100 * 50 * 4 = 20_000 bytes each
+    throw new Error(`unexpected ${cmd}`);
+  };
+  // Limit of 40_000 bytes holds 2 bitmaps; adding 3rd and 4th triggers trim down to 90% (<= 36_000 -> 1 off-screen).
+  const loader = new ThumbLoader((id) => entries.get(id), () => 40_000);
+  loader.show([1], true); // item 1 is visible -> must NEVER be evicted
+  loader.show([2], true); loader.show([2], false); // seen clock=2 (oldest off-screen)
+  loader.show([3], true); loader.show([3], false); // seen clock=3
+  loader.show([4], true); loader.show([4], false); // seen clock=4 (newest off-screen)
+  loader.request([1, 2, 3, 4]);
+  await flush(40);
+
+  assert.ok(loader.get(1), 'visible bitmap must survive trim');
+  assert.equal(loader.get(1).closed, false);
+  assert.equal(loader.get(2), undefined, 'oldest off-screen bitmap is evicted');
+  assert.equal(loader.aspectRatio(2), 2, 'aspect ratio survives bitmap eviction');
+
+  // release() (trim(0)) evicts every remaining off-screen bitmap, keeping visible ones.
+  loader.release();
+  assert.ok(loader.get(1), 'visible bitmap survives release()');
+  assert.equal(loader.get(3), undefined);
+  assert.equal(loader.get(4), undefined);
+  loader.clear();
+});
+
+test('requestDisplaySize(): upgrades visible thumbnail to next tier and skips upgrade when scrolled away or invalidated', async () => {
+  const e = entry(9);
+  const sizesAsked = [];
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') {
+      sizesAsked.push(`disk:${args.size}`);
+      return args.size === 240 ? jpegThumb(240, 160) : new ArrayBuffer(0);
+    }
+    if (cmd === 'thumb') {
+      sizesAsked.push(`engine:${args.size}`);
+      return rawThumb(args.size, Math.round(args.size * 2 / 3));
+    }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => (id === 9 ? e : undefined), () => 10_000_000);
+  loader.show([9], true);
+  loader.request([9]);
+  await flush(30);
+  assert.equal(loader.get(9)?.width, 240);
+
+  // Ask for 600px -> rounds up to JUSTIFIED_THUMB_SIZES tier 900.
+  loader.requestDisplaySize(9, 600);
+  await flush(30);
+  assert.ok(sizesAsked.includes('disk:900') && sizesAsked.includes('engine:900'), `expected 900 tier upgrade: ${sizesAsked}`);
+  assert.equal(loader.get(9)?.width, 900);
+
+  // Ask for 1100px (tier 1200) but hide item 9 before disk check finishes -> must not hit engine.
+  let releaseDisk;
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') return new Promise((r) => { releaseDisk = () => r(new ArrayBuffer(0)); });
+    if (cmd === 'thumb') { sizesAsked.push(`engine:${args.size}`); return rawThumb(args.size, 800); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  loader.requestDisplaySize(9, 1100);
+  await flush(15);
+  loader.show([9], false);
+  releaseDisk();
+  await flush(25);
+  assert.ok(!sizesAsked.includes('engine:1200'), 'scrolled-away tile must not run engine upgrade');
+  loader.clear();
+});

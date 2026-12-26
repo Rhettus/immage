@@ -232,6 +232,7 @@ jobs:
             verify/settings-store.test.mjs \
             verify/startup-restore.test.mjs \
             verify/theme.test.mjs \
+            verify/thumb-loader.test.mjs \
             verify/tonemapper-guard.test.mjs \
             verify/preset-modules.test.mjs \
             verify/search-identity.test.mjs \
