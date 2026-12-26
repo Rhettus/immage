@@ -581,6 +581,11 @@ fn main() {
             let engine_link = engine.link();
             let events = app.handle().clone();
             engine_link.set_events(move |event| { let _ = events.emit("engine-state", event); });
+            // listed now, before a download can start: what is removed is an earlier run's
+            let left = clip_models::leftovers(&model_dirs::clip(&runtime));
+            if !left.is_empty() {
+                std::thread::spawn(move || clip_models::remove_leftovers(left));
+            }
             let clip_models = Arc::new(clip_models::Models::new(model_dirs::clip(&runtime)));
             // model packs (Preferences > General > AI models): Faces, with its optional eye model
             let faces_models = Arc::new(faces_models::Models::new(model_dirs::faces(&runtime), model_dirs::faces_eyes(&runtime)));

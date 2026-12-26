@@ -354,6 +354,8 @@ Bug fixes
   sidecar, no longer stays in searches and statistics.
 - **Library Index:** A short read error on a network drive no longer marks
   photos as missing.
+- **Smart search:** A model download cut short by quitting Immage no longer
+  leaves up to 608 MB on the disk.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
