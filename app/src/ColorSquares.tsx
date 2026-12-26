@@ -8,7 +8,8 @@
 // view of those sliders, not settings of its own. + then a click on the
 // photo adds the color there, up to five
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Plus } from "lucide-react";
+import { RemoveButton } from "./RemoveButton";
 import type { Values } from "./manifest";
 import type { Histogram } from "./histogram";
 import type { Session } from "./session";
@@ -115,9 +116,8 @@ function Square({ entry, values, disabled, onSet, onRemove }: {
                        background: `rgb(${dot.map(Math.round).join(",")})` }} />
       </div>
       {/* on the square's corner, so the name has the full width under it */}
-      <button type="button" className="color-square-remove" disabled={disabled}
-              aria-label={t("fields.colors.remove", { name })} title={t("fields.colors.remove", { name })}
-              onClick={onRemove}><X size={10} strokeWidth={2.5} /></button>
+      <RemoveButton className="color-square-remove" disabled={disabled} label={t("fields.colors.remove", { name })}
+                    onClick={onRemove} />
       <div className="color-square-name" title={name}>{name}</div>
     </div>
   );
@@ -225,7 +225,7 @@ export function ColorSquares({ values, histograms, session, disabled, onChange }
         {list.length < MAX_SWATCHES && (
           <button type="button" className={`color-square-add${picking ? " on" : ""}`} disabled={disabled || !session}
                   aria-pressed={picking} aria-label={t("fields.colors.add")} title={t("fields.colors.addHint")}
-                  onClick={pick}>+</button>
+                  onClick={pick}><Plus size={16} aria-hidden="true" /></button>
         )}
       </div>
       {list.length === 0 && !status && <div className="note-plain">{t("fields.colors.none")}</div>}
