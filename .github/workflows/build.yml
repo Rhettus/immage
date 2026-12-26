@@ -199,6 +199,7 @@ jobs:
             verify/batch-transform.test.mjs \
             verify/clip-luminance.test.mjs \
             verify/cull-actions.test.mjs \
+            verify/cull-apply-ui.test.mjs \
             verify/cull-lightbox.test.mjs \
             verify/compare-align.test.mjs \
             verify/custom-hsl.test.mjs \
