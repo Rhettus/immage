@@ -33,8 +33,9 @@ const M = await import('../app/src/menu.ts');
 const walk = (items, f) => items.forEach(i => { f(i); if (i.kind === 'submenu') walk(i.items, f); });
 const ids = (menus) => { const r = []; menus.forEach(m => walk(m.items, i => { if (i.kind === 'item') r.push(i.id); })); return r; };
 
-// mac uses predefined roles for these; Windows/Linux has About only as an item
-const MAC_ROLES = ['quit', 'cut', 'copy', 'paste', 'about'];
+// mac uses predefined roles for these; Windows/Linux has About only as an item. Quit is an item everywhere, as
+// Immage saves the edit first
+const MAC_ROLES = ['cut', 'copy', 'paste', 'about'];
 
 test('every action appears once per platform', () => {
   for (const mac of [true, false]) {
