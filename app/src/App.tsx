@@ -246,7 +246,7 @@ const placed = (f: Frame): Placed => ({ x: f.x, y: f.y, view: f.view, fullWidth:
 // the before/after views, in the order the button and Y step through them
 type BaMode = "off" | "side" | "vsplit" | "hsplit" | "overlay";
 // a modal is open: the menus' actions wait, and the window's assistant edits nothing
-const MODAL_OPEN = ".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
+const MODAL_OPEN = ".modal-backdrop, .reset-photos-dialog[open], .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
 const BA_MODES: BaMode[] = ["off", "side", "vsplit", "hsplit", "overlay"];
 const BA_NAMES: Record<BaMode, string> = {
   off: t("app.beforeAfter.off"), side: t("app.beforeAfter.side"), vsplit: t("app.beforeAfter.vertical"),
@@ -1459,6 +1459,7 @@ export default function App() {
         const random = crypto.getRandomValues(new Uint32Array(1))[0];
         made = { ...spot, sx, sy, form_id: 1 + (random >>> 2) } as Spot;
       }
+      if (!isLive(s)) return;
       record(["spot:create"]);
       s.setSpots([...s.spots, made]);
       setSpotSel(s.spots.indexOf(made));
@@ -1629,6 +1630,7 @@ export default function App() {
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
+      if (!isLive(s)) return;
       const r: Range = sampledRange(tool, v);
       const m = s.masks.find((q) => q.name === maskSel);
       // on a mask with a Parametric component, the pick sets its channels
@@ -3145,6 +3147,14 @@ export default function App() {
   // that leads to one. session.current alone stays the old photo's until the
   // next one is open
   const isLive = (s: Session | null | undefined): s is Session => !!s && session.current === s && !s.closing;
+  // edits the user asked for whose values are still being worked out (a turn
+  // behind a render, a cropped negative's levels): they belong to the photo
+  // being left, which waits for them and takes them through finishEdit()
+  const pendingEdits = useRef(new Set<Promise<void>>());
+  const pendingEdit = (run: Promise<void>) => {
+    pendingEdits.current.add(run);
+    return run.finally(() => pendingEdits.current.delete(run));
+  };
   // a preset saved on the AgX card joins Basic › Profile after the open
   // photo's values were read: match the photo's profile again
   const agxRevisionSeen = useRef(agxRevision);
@@ -7037,6 +7047,11 @@ export default function App() {
         kept.release();
         // what the panels showed of a refused edit
         setValues({ ...kept.values });
+        setLookState(kept.look);
+        setLookAmount(kept.lookAmount);
+        setCustomHsl([...kept.customHsl]);
+        syncMasks();
+        syncSpots();
       }
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
@@ -7078,6 +7093,7 @@ export default function App() {
     try {
       if (session.current) {
         const o = session.current;
+        await Promise.allSettled([...pendingEdits.current]);
         if (!o.abandoned) {
           // Advanced modules only when Copy Settings ticks them: one more
           // engine read on the way to the next photo
@@ -7092,7 +7108,11 @@ export default function App() {
           } catch (e) {
             // the engine went meanwhile: its restart reads the photo again
             if (o.abandoned) throw e;
-            if (!await leaveUnsaved(baseName(cur?.path ?? path), e)) {
+            const leave = await leaveUnsaved(baseName(cur?.path ?? path), e);
+            if (o.abandoned) throw e;
+            if (!leave) {
+              // nor to a photo asked for meanwhile
+              openGen.current++;
               restoreViewer();
               editedPreviews.release();
               return false;
@@ -7618,9 +7638,9 @@ export default function App() {
     if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
       // Read the selected grid photo's settings in a background session without
       // rendering it into the hidden viewer or writing any sidecar.
-      await closePhoto();
       let s: Session | null = null;
       try {
+        await closePhoto();
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
@@ -9106,7 +9126,7 @@ export default function App() {
   const [before, setBeforeState] = useState(false);
   const beforeRef = useRef(false);
   const setBefore = (on: boolean) => {
-    if (!session.current || beforeRef.current === on) return;
+    if (!session.current || beforeRef.current === on || (on && session.current.closing)) return;
     beforeRef.current = on;
     setBeforeState(on);
     baseStale.current = true;
@@ -10288,16 +10308,17 @@ export default function App() {
   }, [grid]);
   // the cropped picture as the photo area: read uncropped, like a picked box,
   // and its auto values go into the crop's undo step
-  const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
+  const negAreaFromCrop = (s: Session, box: [number, number, number, number]) => pendingEdit(negAreaFromCropNow(s, box));
+  const negAreaFromCropNow = async (s: Session, box: [number, number, number, number]) => {
     setNegBusy(true);
     s.bypass("crop", true);
     let balance = false;
     try {
       await s.settled();
       const stats = await negSample(box);
-      if (!isLive(s) || negAreaRef.current) return;
+      if (session.current !== s || negAreaRef.current) return;
       const entries = toValues(autoArea(fromValues(s.values), stats)).filter(([id, v]) => s.values[id] !== v);
-      quietly(() => changeMany(entries));
+      s.finishEdit(() => quietly(() => changeMany(entries)));
       setNegArea(box);
       setNegNote(t("app.negative.areaFromCrop"));
       // Temp and Tint the user has not set are balanced once on the cropped
@@ -10321,16 +10342,19 @@ export default function App() {
 
   // Lightroom's Rotate Left and Right (⌘[ and ⌘]), Flip Horizontal and
   // Vertical: darktable's flip, with the crop carried along
-  const turn = async (how: Turn) => {
+  const turn = (how: Turn) => pendingEdit(turnNow(how));
+  const turnNow = async (how: Turn) => {
     const s = session.current;
-    if (!s) return;
+    if (!isLive(s)) return;
     endRotate();
     // a shape still on its way is sent in the frame it was drawn in
     // an error is reported where it happens (onError)
     try { await s.settled(); } catch { return; }
-    if (!isLive(s)) return;
-    changeMany(s.turned(how));
-    s.reloadShapes();
+    if (session.current !== s) return;
+    s.finishEdit(() => {
+      changeMany(s.turned(how));
+      s.reloadShapes();
+    });
     if (croppingRef.current) {
       setCropRect((r) => turnRect(r, how));
       if (how === "cw" || how === "ccw") setCropPortrait((p) => !p);
@@ -10597,7 +10621,7 @@ export default function App() {
       if (pastingRef.current) { e.preventDefault(); return; }
       const t = e.target;
       // a dialog owns the keyboard while it is open
-      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
+      if (document.querySelector(".modal-backdrop, .reset-photos-dialog[open], .editing-presets-dialog[open]")) return;
       // Escape during a turn puts the angle back and leaves the crop tool open
       if (e.key === "Escape" && rotateRef.current) { e.preventDefault(); endRotateRef.current(true); return; }
       if (t instanceof HTMLElement && t.closest("[data-mark-controls]") && e.code === "Tab") return;
@@ -11179,7 +11203,7 @@ export default function App() {
   openCullDialogRef.current = openCullDialog;
   useEffect(() => {
     const open = (e: Event) => {
-      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
+      if (document.querySelector(".modal-backdrop, .reset-photos-dialog[open], .editing-presets-dialog[open]")) return;
       const d = (e as CustomEvent<{ folder?: string }>).detail;
       void openCullDialogRef.current(d?.folder);
     };

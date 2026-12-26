@@ -1210,11 +1210,21 @@ export class Session {
   private held = false;
   private leaving = false;
   private over = false;
-  get closing() { return this.held || this.leaving || this.over; }
+  // finishEdit() is running
+  private finishing = false;
+  get closing() { return this.over || (!this.finishing && (this.held || this.leaving)); }
 
   // refuse edits from now on, and take them again (the photo stays open)
   hold() { this.held = true; }
   release() { this.held = false; }
+
+  // an edit asked for before the hold, whose values were only ready now. the
+  // one leaving the photo waits for it before close(). `f` must not wait
+  finishEdit(f: () => void) {
+    if (this.gone) return;
+    this.finishing = true;
+    try { f(); } finally { this.finishing = false; }
+  }
 
   // the engine no longer has this session's photo open
   private get gone() { return this.dead || this.over; }
@@ -2140,8 +2150,10 @@ export class Session {
   // edit the engine refuses (Composite's photo that composites this one) leaves
   // the card's state as the engine has it
   async reloadAdvanced(op: string, priority: number, refreshRender = false) {
+    // an error with more still queued ends the wait: the card is read all the same
+    await this.settled().catch(() => {});
+    if (this.gone) return;
     try {
-      await this.settled();
       const fields = this.advancedFields.get(`${op}#${priority}`);
       if (fields) {
         await this.loadAdvanced(op, priority, fields);
@@ -3837,8 +3849,14 @@ export class Session {
   flush(confirm = true) { return this.finish(confirm); }
 
   // final once it succeeds: this session sends the engine nothing more
-  async close(confirmSave = false) {
-    if (this.gone) return;
+  // one at a time: a second caller gets the first one's outcome
+  private closeRun: Promise<void> | null = null;
+  close(confirmSave = false): Promise<void> {
+    if (this.gone) return Promise.resolve();
+    return this.closeRun ??= this.closeNow(confirmSave).finally(() => { this.closeRun = null; });
+  }
+
+  private async closeNow(confirmSave: boolean) {
     const epoch = this.readoutEpoch;
     this.leaving = true;
     this.readoutEpoch = () => null;

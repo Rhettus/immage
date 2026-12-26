@@ -82,6 +82,35 @@ const READS = {
   saveForSnapshot: (s) => s.saveForSnapshot(), flush: (s) => s.flush(), close: (s) => s.close(), closeConfirmed: (s) => s.close(true),
   requestRender: (s) => s.requestRender(), redraw: (s) => s.redraw(), reloadShapes: (s) => s.reloadShapes(),
 };
+// nothing to do on this JPEG with no AgX preset, no other tone mapper, and its baseline over
+const IDLE_HERE = ['addNamedModule', 'commitBaseline', 'disableOtherToneMappers', 'endBaseline', 'refreshModuleChoices',
+  'replaceAgxLook'];
+// public or private, these change no edit by themselves or are reached only through the methods above
+const NOT_EDITS = new Set([
+  'startingCrop', 'uncropped', 'adjustedModules', 'skipToneMapper', 'resolveModuleChoice', 'syncNoTmChoices',
+  'activeToneMappers', 'inheritUndo', 'chooseModules', 'preferredModules', 'snap', 'submitEdits', 'flushEdits',
+  'conversionChanged', 'orient', 'turned', 'turnedTo', 'markUnsaved', 'settled', 'agxAutoLevels',
+  'filmicDiagnostics', 'filmicMask', 'rgbLevelsAuto', 'rgbLevelsPick', 'filmicAuto', 'filmicPick',
+  'agxDiagnostics', 'toneequalAuto', 'toneequalHistogram', 'satcurvergbHistogram', 'toneequalMask',
+  'colorequalMask', 'colorzonesMask', 'satcurvergbMask', 'contrastntextureMask', 'colorBalanceMask',
+  'profilegammaAuto', 'exposureInfo', 'exposurePick', 'agxPick', 'profilegammaPick', 'colorequalHuePick',
+  'colorbalancePick', 'colorequalWhitePick', 'monochromePick', 'colorharmonizerAuto', 'colorharmonizerPick',
+  'graduatedndPick', 'channelmixerrgbPick', 'splittoningPick', 'colorizePick', 'pickRgbColor', 'pickVec3Range',
+  'bordersPick', 'watermarkPick', 'colorbalanceLggPick', 'colorcheckerPick', 'tonecurvePick', 'rgbcurvePick',
+  'colorzonesPick', 'satcurvergbPick', 'rgbcurveSetValues', 'graduatedndPoints', 'pickModuleArea',
+  'readModule', 'setFillPreviewHidden', 'hold', 'release', 'finishEdit', 'direct', 'readSpots', 'loadMasks',
+  'mask', 'dirtyCustomHsl', 'setMaskModuleEnabled', 'markLocal', 'sendMasks', 'sendMaskQueues', 'preview',
+  'sent', 'queueModuleState', 'setInstances', 'loadInstances', 'maskCardEnabled', 'loadAdvanced',
+  'loadLiquify', 'historyLiquify', 'reloadAdvanced', 'rasterfileEditNow', 'changesFields',
+  'historyColorBalance', 'historyAdvanced', 'markNamedAdded', 'setAdvanced', 'loadPresets',
+  'importModulePreset', 'instanceLayout', 'moduleOrder', 'layoutOrder', 'sendInstance', 'loadNewCards',
+  'staleAdvanced', 'copyValues', 'basicBeyond', 'beyondOf', 'pasteAdvancedNow', 'isForeign',
+  'hasUnmappedAgxProfile', 'agxBeyondBasic', 'reread', 'moduleEdit', 'mappedEdit', 'rememberColorBalance',
+  'requestLoupe', 'draftView', 'draftTimed', 'warmDrafts', 'stopBase', 'requestThumb', 'renderView',
+  'frameKey', 'keepFrame', 'trimFrames', 'heldFor', 'changed', 'requestCopy', 'requestFit', 'cut',
+  'idleRender', 'pumpTyped', 'pump', 'scheduleSave', 'saveFailed', 'saveNow', 'settledAndSaved',
+  'compressHistoryNow', 'abandon', 'closeNow', 'finish',
+]);
 const state = (s) => JSON.stringify([s.values, s.masks, s.spots, s.layers, s.customHsl, s.look, s.lookAmount,
   [...s.advanced], [...s.liquify], [...s.moduleStates], s.baseline]);
 
@@ -100,12 +129,26 @@ test('switching photos', { timeout: 300000 }, async (t) => {
   await fixture(async ({ images }) => {
     const [, a, b] = images;
 
-    await t.test('the edits above are every one the session has', () => {
-      const source = readFileSync(new URL('../app/src/session.ts', import.meta.url), 'utf8');
-      const guarded = [...source.matchAll(/^ {2}(?!private )(?:async )?(\w+)\([^\n]*\{\n(?: {4}[^\n]*\n)?? {4}if \((?:\w+ && )?this\.closing(?: \|\| this\.dead)?\)/gm)].map((m) => m[1]);
-      const missing = guarded.filter((n) => !(n in EDITS) && n !== 'direct');
-      assert.deepEqual(missing, []);
-      assert.ok(guarded.length > 35, String(guarded.length));
+    await t.test('the lists above name every method the session has', () => {
+      const names = Object.entries(Object.getOwnPropertyDescriptors(Session.prototype))
+        .filter(([, d]) => typeof d.value === 'function').map(([n]) => n);
+      const unlisted = names.filter((n) => !(n in EDITS) && !(n in DIRECT) && !(n in READS) && !NOT_EDITS.has(n));
+      assert.deepEqual(unlisted, [], 'a method that edits belongs in EDITS, any other in NOT_EDITS');
+    });
+
+    await t.test('the edits above do edit a photo in use', async () => {
+      const idle = [];
+      for (const [name, edit] of Object.entries(EDITS)) {
+        const { s } = await live(a);
+        const was = state(s), before = sent.length;
+        await edit(s);
+        await s.settled().catch(() => {});
+        const asked = sent.slice(before).filter((c) => c !== 'render' && c !== 'get_params');
+        if (state(s) === was && !asked.length) idle.push(name);
+        s.abandon();
+        await request({ cmd: 'close' });
+      }
+      assert.deepEqual(idle.sort(), IDLE_HERE);
     });
 
     await t.test('a held photo refuses edits, and sends those made before', async () => {
@@ -194,6 +237,52 @@ test('switching photos', { timeout: 300000 }, async (t) => {
       s.setMany([['exposure', -.9]]);
       assert.equal(s.values.exposure, -.9);
       await s.close();
+    });
+
+    await t.test('an edit asked for before the switch still lands on its photo', async () => {
+      const { s } = await live(a);
+      s.hold();
+      s.finishEdit(() => s.setMany([['exposure', 1.7]]));
+      assert.equal(s.values.exposure, 1.7);
+      s.setMany([['exposure', .1]]);
+      assert.equal(s.values.exposure, 1.7);
+      await s.close();
+      const again = await live(a);
+      assert.ok(Math.abs(again.s.values.exposure - 1.7) < .01);
+      await again.s.close();
+      s.finishEdit(() => assert.fail('ran after the close'));
+    });
+
+    await t.test('two closes at once share one outcome', async () => {
+      const { s } = await live(a);
+      const epoch = () => 7;
+      s.readoutEpoch = epoch;
+      const real = commands.save;
+      let calls = 0;
+      commands.save = async () => { calls++; await wait(200); throw 'error: disk full'; };
+      s.setMany([['exposure', .3]]);
+      try {
+        const [one, two] = await Promise.allSettled([s.close(), s.close(true)]);
+        assert.equal(one.status, 'rejected'); assert.equal(two.status, 'rejected');
+        assert.equal(calls, 1);
+      } finally { commands.save = real; }
+      assert.equal(s.closing, false);
+      assert.equal(s.readoutEpoch, epoch);
+      await s.close();
+    });
+
+    await t.test('a card shows the engine again after an edit it refused', async () => {
+      const { s } = await live(a);
+      await s.loadAdvanced('exposure', 0, ['exposure']);
+      const was = s.advanced.get('exposure#0').params.exposure, real = commands.setParams;
+      commands.setParams = () => Promise.reject('error: refused');
+      try {
+        s.setFields('exposure', 0, { exposure: 2.5 });
+        await s.reloadAdvanced('exposure', 0);
+      } finally { commands.setParams = real; }
+      assert.equal(s.advanced.get('exposure#0').params.exposure, was);
+      s.abandon();
+      await request({ cmd: 'close' });
     });
   });
 });
