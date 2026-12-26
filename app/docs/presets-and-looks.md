@@ -45,6 +45,11 @@ choices.
 Grid batches use one undo step (Undo, Redo, or regular shortcuts). Camera and format
 filters are checked for each photo.
 
+**Clarity** and **Texture** can each use one of two darktable modules. If a
+preset sets Clarity or Texture with a different module than the photo uses, the
+photo switches to the preset's module, so the preset looks the same on every
+photo. The module menu beside the slider shows which one is in use.
+
 When a preset includes metadata, check **Apply saved metadata** to apply
 stored ratings, labels, location, capture time, and text fields. Check
 **Apply saved lens name** to fill missing lens names, or **Replace existing lens

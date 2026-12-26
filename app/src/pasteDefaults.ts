@@ -3,7 +3,7 @@
 import { commands } from "./commands";
 import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
-import { agxRuns, controlById, isColorBalanceProfile, profileSelection, TM_AGX, type Values } from "./manifest";
+import { agxRuns, controlById, isColorBalanceProfile, MODULE_CHOICES, preferredChoice, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
 import { presetValues, type Preset } from "./Presets";
@@ -34,6 +34,28 @@ export function filterValuesForPhoto(values: Values, toneMappable: boolean, lens
     if (!toneMappable && (TM_ONLY_IDS.has(id) || (id === "profile" && v !== 0 && !isColorBalanceProfile(v))))
       continue;
     out[id] = id === "lens_method" && v === 0 && !lensEmbedded ? 1 : v;
+  }
+  return out;
+}
+
+// a preset carries no module choices (presetValues), so a value written for
+// one of a tool's modules did nothing on a photo whose tool runs on another:
+// the built-in presets' Clarity (local contrast) under the preferred
+// contrast & texture, or a preset saved with contrast & texture's details on
+// a photo set to local contrast. when the values move the own controls of
+// exactly one of a tool's modules, the photo's tool switches to it, as
+// picking it in the module menu does; applying the preset replaces that
+// tool's setting anyway. values that name the choice (a Copy Settings clip)
+// are left as they are
+export function withModuleChoices(values: Values, current: Values): Values {
+  let out = values;
+  for (const c of MODULE_CHOICES) {
+    if (c.control in values) continue;
+    const moved = c.options.filter((o) =>
+      o.controls.some((id) => id in values && values[id] !== (controlById.get(id)?.neutral ?? 0)));
+    if (moved.length !== 1 || (current[c.control] ?? preferredChoice(c)) === moved[0].value) continue;
+    if (out === values) out = { ...values };
+    out[c.control] = moved[0].value;
   }
   return out;
 }
@@ -82,7 +104,7 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
   }
   const preset = defaults.preset && (s.raw || !defaults.preset.rawOnly)
     ? newPhotoPresetValues(defaults.preset.values, s.raw, !!defaults.preset.nonRaw, s.toneMappable) : null;
-  if (preset) Object.assign(values, preset);
+  if (preset) Object.assign(values, withModuleChoices(preset, s.values));
   // Preferences' profile wins over a preset's, AgX Default (0) included
   if (s.toneMappable && (defaults.profile || values.profile !== undefined))
     Object.assign(values, profileSelection(defaults.profile, s.toneMappable));

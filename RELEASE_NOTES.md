@@ -93,6 +93,10 @@ Performance
 
 Bug fixes
 
+- **Presets:** **Clarity** and **Texture** in a preset now change the photo. The
+  built-in **Vivid**, **Moody**, **Soft** and **B&W Contrast** presets, and your
+  own presets saved with a different Clarity or Texture module, left them
+  unchanged on most photos.
 - **Masks:** A **Linear Gradient** you bent or softened in darktable keeps its
   shape when you edit the mask in Immage. It became straight before.
 - **Masks, Heal and Liquify:** On a photo you rotated or flipped, shapes and

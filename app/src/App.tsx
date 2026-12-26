@@ -27,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -2555,7 +2555,7 @@ export default function App() {
   // Simulation panel does: on, it turns off a converted negative, asking
   // first; off, its tools go back to the modules Preferences picks
   const resolvedPresetValues = (preset: Preset, s: Session) => {
-    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded);
+    const values = withModuleChoices(filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded), s.values);
     if (values.sf_on === 1 && s.values.neg_on === 1) {
       Object.assign(values, Object.fromEntries(negOffEntries(s)), SF_CHOICES);
     }
@@ -7288,8 +7288,9 @@ export default function App() {
       const plugin = pano ? { values: { lens_profile: 0, lens_ca: 0 }, labels: [] }
         : !denoised && !s.wasEdited && back && !back.applied
         ? returnValues(back.plugin.split(":")[0], plugins.find((p) => p.id === back.plugin)) : null;
-      const presetVals = preset && (raw || !preset.rawOnly)
+      const presetNew = preset && (raw || !preset.rawOnly)
         ? newPhotoPresetValues(presetValues(preset), raw, loadNewPhotosNonRaw(), toneMappable) : null;
+      const presetVals = presetNew && withModuleChoices(presetNew, s.values);
       if (preset && presetVals) {
         s.setMany(Object.entries({ ...presetVals, ...plugin?.values }));
         if (preset.customHsl?.length) {
