@@ -25,6 +25,7 @@ import { SLOP } from "./photoDrag";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
+import { usePlane, want } from "./aidenoiseQueue";
 import { exportSummary } from "./exportResult";
 import {
   BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, colorOptionsFor,
@@ -481,10 +482,30 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   // the first photo's folder from a subfolder pattern with tokens, shown under it
   const exampleFolder = s.useSubfolder && shownImage && /\{/.test(s.subfolder)
     ? subdirFor(shownImage, previewMeta?.meta ?? EMPTY_META, 1, items.length || 1) : "";
+  // AI Denoise on but not prepared: the preview would leave it out, so the
+  // photo is prepared in the background (the export then reuses it,
+  // aidenoise_for_export) and the preview drawn again once it is ready
+  const [denoiseWanted, setDenoiseWanted] = useState<number | null>(null);
+  useEffect(() => {
+    if (!shownImage) return;
+    const { imgid, path } = shownImage;
+    let live = true;
+    commands.aidenoiseStatus([imgid], false).then((r) => {
+      const p = r.photos[0];
+      if (!live || !p?.enabled || p.state !== "missing") return;
+      setDenoiseWanted(imgid);
+      void want(imgid, true, path, !p.rgb);
+    }, () => {});
+    return () => { live = false; };
+  }, [shownImage?.imgid]);
+  const plane = usePlane(denoiseWanted);
+  const denoiseShown = denoiseWanted !== null && denoiseWanted === shownImage?.imgid;
+  const denoisePending = denoiseShown && (plane.kind === "unknown" || plane.kind === "waiting" || plane.kind === "preparing");
   const previewFrame = shownImage && previewMeta?.imgid === shownImage.imgid
     ? frameFor(s, shownImage, previewMeta.meta) : undefined;
   const previewKey = shownImage && previewFrame !== undefined
-    ? JSON.stringify({ imgid: shownImage.imgid, frame: previewFrame, longEdge }) : null;
+    ? JSON.stringify({ imgid: shownImage.imgid, frame: previewFrame, longEdge, denoised: denoiseShown && plane.kind === "ready" })
+    : null;
   const [preview, setPreview] = useState<{ url: string; key: string } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewSeq = useRef(0);
@@ -1116,12 +1137,19 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               ) : (
                 <div className="note-plain">{shownImage ? t("dialogs.export.rendering") : t("dialogs.export.noPhoto")}</div>
               )}
+              {/* over the preview, so nothing moves when it goes */}
+              {denoisePending && (
+                <div className="denoise-pending" data-denoise-pending>
+                  {t("dialogs.export.denoisePending", { pct: plane.kind === "preparing" ? Math.round(plane.done * 100) : 0 })}
+                </div>
+              )}
             </div>
             <div className="preview-caption">
               {previewError ? <span className="warn">{previewError}</span>
                 : shownImage ? <>{stemFor(shownImage, previewMeta?.meta ?? EMPTY_META, 1, items.length || 1)}
                     .{ext(s.format)}{items.length > 1 ? t("dialogs.export.firstOf", { count: items.length }) : ""}</> : null}
             </div>
+
           </div>
         </div>
 

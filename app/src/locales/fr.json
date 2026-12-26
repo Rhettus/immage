@@ -6055,6 +6055,7 @@
   "dialogs.export.none": "aucun",
   "dialogs.export.pixels": "px",
   "dialogs.export.rendering": "rendu…",
+  "dialogs.export.denoisePending": "La réduction du bruit IA est en préparation, {pct}% : l'aperçu l'affichera une fois prête",
   "dialogs.export.sameAsOriginalLower": "identique à l’original",
   "dialogs.export.saveChanges": "Enregistrer les modifications dans le préréglage choisi",
   "dialogs.export.saveChangesNamed": "Enregistrer les modifications de « {name} »",

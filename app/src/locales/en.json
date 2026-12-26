@@ -6055,6 +6055,7 @@
   "dialogs.export.none": "none",
   "dialogs.export.pixels": "px",
   "dialogs.export.rendering": "rendering…",
+  "dialogs.export.denoisePending": "AI Denoise is being prepared, {pct}%: the preview shows it once it is ready",
   "dialogs.export.sameAsOriginalLower": "same as original",
   "dialogs.export.saveChanges": "Save changes to the chosen preset",
   "dialogs.export.saveChangesNamed": "Save changes to “{name}”",

@@ -6059,6 +6059,7 @@
   "dialogs.export.none": "なし",
   "dialogs.export.pixels": "px",
   "dialogs.export.rendering": "レンダリング中…",
+  "dialogs.export.denoisePending": "AI ノイズ除去を準備中 {pct}%：準備ができるとプレビューに反映されます",
   "dialogs.export.sameAsOriginalLower": "オリジナルと同じ",
   "dialogs.export.saveChanges": "選択したプリセットに変更を保存",
   "dialogs.export.saveChangesNamed": "「{name}」に変更を保存",

@@ -34,11 +34,19 @@ pub(crate) async fn export_formats(state: State<'_, AppState>) -> Result<ExportF
 // overwrite.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn positive_export(state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
+pub(crate) async fn positive_export(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
                          imgid: i64, original: String, format: String, kind: String) -> Result<GeneratedReply, String> {
     if format != "dng" && format != "tiff" {
         return Err("choose DNG or TIFF for generated positives".into());
     }
+    // AI Denoise on but not prepared: prepared first, as for an export, its
+    // progress on the photo's AI Denoise status line (aidenoiseQueue.ts)
+    let emitter = app.clone();
+    let progress: crate::ai_cmds::ProgressFn = Box::new(move |p: &Value| {
+        let _ = emitter.emit("aidenoise-progress", json!({ "imgid": imgid, "done": p["done"] }));
+    });
+    crate::ai_cmds::aidenoise_for_export(&app, &state, imgid, Some(&original), Default::default(), progress).await
+        .map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
     let (name, plugin) = match kind.as_str() {
         "negative" => ("positive", "negative-positive"),
         "film" => ("film", "film-positive"),

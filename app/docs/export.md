@@ -162,4 +162,6 @@ Choose **Current image**, **Selected (N)**, or **All shown (N)**.
 A photo with [AI Denoise](adjustments.md#ai-denoise) on that has not been prepared
 yet is prepared before it exports, so it never exports without the denoise. The
 progress message shows **preparing AI Denoise** and its percentage meanwhile:
-from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU.
+from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. The
+preview starts preparing its photo when the dialog opens, and shows the denoise
+once it is ready.

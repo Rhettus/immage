@@ -5786,6 +5786,7 @@
   "dialogs.export.none": "nenhum",
   "dialogs.export.pixels": "px",
   "dialogs.export.rendering": "renderizando…",
+  "dialogs.export.denoisePending": "A redução de ruído IA está sendo preparada, {pct}%: a prévia a mostra quando estiver pronta",
   "dialogs.export.sameAsOriginalLower": "igual ao original",
   "dialogs.export.saveChanges": "Salvar alterações na predefinição escolhida",
   "dialogs.export.saveChangesNamed": "Salvar alterações em “{name}”",

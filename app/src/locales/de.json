@@ -6053,6 +6053,7 @@
   "dialogs.export.none": "keine",
   "dialogs.export.pixels": " px",
   "dialogs.export.rendering": "wird berechnet…",
+  "dialogs.export.denoisePending": "KI-Rauschreduzierung wird vorbereitet, {pct}%: die Vorschau zeigt sie, sobald sie fertig ist",
   "dialogs.export.sameAsOriginalLower": "wie Original",
   "dialogs.export.saveChanges": "Änderungen im gewählten Preset speichern",
   "dialogs.export.saveChangesNamed": "Änderungen in „{name}“ speichern",

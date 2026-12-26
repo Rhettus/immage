@@ -5786,6 +5786,7 @@
   "dialogs.export.none": "nessuno",
   "dialogs.export.pixels": "px",
   "dialogs.export.rendering": "elaborazione…",
+  "dialogs.export.denoisePending": "Riduzione rumore IA in preparazione, {pct}%: l'anteprima la mostra quando è pronta",
   "dialogs.export.sameAsOriginalLower": "come l'originale",
   "dialogs.export.saveChanges": "Salva le modifiche nel preset scelto",
   "dialogs.export.saveChangesNamed": "Salva le modifiche in “{name}”",
