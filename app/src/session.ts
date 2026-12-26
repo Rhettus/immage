@@ -188,6 +188,8 @@ export class Session {
   private needRender = false;
   private busy = false;
   private backgroundFailure: string | null = null;
+  // what stopped the pump last, until it runs again
+  private pumpFailure: string | null = null;
   private saveTimer: number | undefined;
   // edits not yet in the sidecar; saving also drops the cached thumbnail,
   // so an untouched image is not saved on close
@@ -760,10 +762,13 @@ export class Session {
     this.scheduleSave();
   }
 
-  // nothing queued or in flight
+  // nothing queued or in flight. an error stops the pump with the rest still
+  // queued, and only the next edit or render starts it again: that error ends
+  // the wait
   async settled() {
     while (!this.idle && !this.dead) {
       if (this.backgroundFailure && !this.busy) throw Error(this.backgroundFailure);
+      if (this.pumpFailure && !this.busy && this.editFrame === null && !this.baseInFlight) throw Error(this.pumpFailure);
       await new Promise((r) => setTimeout(r, 20));
     }
     if (this.backgroundFailure) throw Error(this.backgroundFailure);
@@ -1171,7 +1176,8 @@ export class Session {
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
       && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
       && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
-      && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending;
+      && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending
+      && !this.instancePending.length && !this.maskStatesPending.size && !this.maskResetPending.size;
   }
 
   // every edit made so far has reached the engine; the view's renders,
@@ -1181,7 +1187,8 @@ export class Session {
     return !this.busy && !this.dirty.size && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
       && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
       && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
-      && !this.modulePending.length && !this.resetModulesPending;
+      && !this.modulePending.length && !this.resetModulesPending
+      && !this.instancePending.length && !this.maskStatesPending.size && !this.maskResetPending.size;
   }
 
   // the engine this session's photo was open in is gone (abandon)
@@ -3079,6 +3086,7 @@ export class Session {
     }
     if (this.editFrame !== null) return;
     this.busy = true;
+    this.pumpFailure = null;
     // the viewer's busy indicator: from now until a frame is back
     let job = begin();
     try {
@@ -3097,7 +3105,14 @@ export class Session {
             window.clearTimeout(this.saveTimer);
             this.unsaved = false;
           }
-          await this.pumpTyped("baseline_end", () => commands.baselineEnd());
+          // the baseline is over even when its save fails (_cmd_baseline_end):
+          // the edits go on, and their own save tries the sidecar again
+          try { await this.pumpTyped("baseline_end", () => commands.baselineEnd()); }
+          catch (e) {
+            if (this.dead) break;
+            this.unsaved = true;
+            this.saveFailed(e);
+          }
           continue;
         }
         // the engine saves on quitting, but never the Before view's settings:
@@ -3643,6 +3658,7 @@ export class Session {
       }
     } catch (e) {
       if (this.background) this.backgroundFailure = String(e);
+      this.pumpFailure = String(e);
       this.sendError = { error: String(e) };
       this.onError(String(e));
     } finally {
@@ -3657,10 +3673,43 @@ export class Session {
     this.saveTimer = window.setTimeout(() => {
       // the engine holds the Before view's settings; save once it is gone
       if (this.viewing) { this.scheduleSave(); return; }
-      this.unsaved = false;
-      traced("save", () => commands.save()).then((r) => this.onSaved?.(r.edited))
-        .catch((e) => this.onSaveError ? this.onSaveError(String(e)) : this.onError(String(e)));
+      void this.saveNow(true).catch((e) => this.saveFailed(e));
     }, 600);
+  }
+
+  private saveFailed(e: unknown) {
+    if (this.onSaveError) this.onSaveError(String(e)); else this.onError(String(e));
+  }
+
+  // the save under way, if any
+  private saving: Promise<void> | null = null;
+
+  // every save of the session. an edit is unsaved until its save has
+  // succeeded: the mark goes first, so an edit made meanwhile sets it again,
+  // and comes back when the save fails. the next edit or the close then saves
+  // again. one runs at a time: Rust's engine lock keeps no order, so a second
+  // request, or the next photo's open, could overtake it
+  // `due`: only what is still unsaved, for the autosave, which may have waited
+  // here while the close saved, and would save the next photo
+  private async saveNow(due = false) {
+    while (this.saving) await this.saving.catch(() => {});
+    if (this.dead || (due && !this.unsaved)) return;
+    window.clearTimeout(this.saveTimer);
+    this.unsaved = false;
+    const run = (async () => {
+      let r;
+      try { r = await traced("save", () => commands.save()); }
+      catch (e) { if (!this.dead) this.unsaved = true; throw e; }
+      this.onSaved?.(r.edited);
+    })();
+    this.saving = run;
+    try { await run; } finally { this.saving = null; }
+  }
+
+  // everything sent, and no save under way
+  private async settledAndSaved() {
+    await this.settled();
+    while (this.saving) await this.saving.catch(() => {});
   }
 
   // darktable's compress history stack: the edit saved now, which compresses
@@ -3669,10 +3718,7 @@ export class Session {
     if (this.before) this.showBefore(null);
     this.peek(null);
     await this.settled();
-    window.clearTimeout(this.saveTimer);
-    this.unsaved = false;
-    const r = await traced("save", () => commands.save());
-    this.onSaved?.(r.edited);
+    await this.saveNow();
     this.history = await traced("history", () => commands.history(true));
     // nothing is left to undo, and a deleted instance is gone from it
     this.moduleStates.clear();
@@ -3695,36 +3741,25 @@ export class Session {
   }
 
   async saveForPreview() {
-    if (!this.unsaved && !this.dirty.size && !this.modulePending.length && !this.liquifyDirty.size) return;
+    if (!this.unsaved && !this.saving && !this.dirty.size && !this.modulePending.length && !this.liquifyDirty.size) return;
     this.flushEdits();
-    await this.settled();
-    if (this.before || this.viewing) return;
-    window.clearTimeout(this.saveTimer);
-    if (!this.unsaved) return;
-    const r = await traced("save", () => commands.save());
-    this.unsaved = false;
-    this.onSaved?.(r.edited);
+    await this.settledAndSaved();
+    if (this.before || this.viewing || !this.unsaved) return;
+    await this.saveNow();
   }
 
   // a History snapshot copies the stored edit, so everything goes there first: a new photo's defaults too, which
   // stay its unedited baseline (no endBaseline())
   async saveForSnapshot() {
     this.flushEdits();
-    await this.settled();
+    await this.settledAndSaved();
     if (this.dead || this.viewing) throw Error("the photo is showing another view");
-    window.clearTimeout(this.saveTimer);
     if (!this.unsaved && !this.baseline) return;
-    // cleared first: an edit made while this saves marks itself again
-    const was = this.unsaved;
-    this.unsaved = false;
-    try {
-      const r = await traced("save", () => commands.save());
-      this.onSaved?.(r.edited);
-    } catch (e) {
-      this.unsaved ||= was;
-      throw e;
-    }
+    await this.saveNow();
   }
+
+  // the edit saved for certain, the photo left open
+  flush() { return this.finish(true); }
 
   async close(confirmSave = false) {
     if (this.dead) return;
@@ -3743,14 +3778,22 @@ export class Session {
 
   private async finish(confirmSave: boolean) {
     this.requestRender();
-    window.clearTimeout(this.saveTimer);
     if (this.before) this.showBefore(null);
     this.peek(null);
-    await this.settled();
-    // Rename needs a save acknowledgment even if the autosave already started.
-    if (!this.unsaved && !confirmSave) return;
-    const r = await traced("save", () => commands.save());
-    this.unsaved = false;
-    this.onSaved?.(r.edited);
+    // a module switched off only to look at the photo (the crop, under the
+    // crop tool) is saved as the edit has it
+    for (const op of this.bypassed) this.dirty.add(op);
+    if (this.bypassed.size) { this.bypassed.clear(); void this.pump(); }
+    for (;;) {
+      await this.settledAndSaved();
+      // Rename needs a save acknowledgment even if the autosave already ran.
+      if (!this.unsaved && !confirmSave) return;
+      if (this.dead) {
+        if (confirmSave) throw Error("the engine restarted before the photo was saved");
+        return;
+      }
+      await this.saveNow();
+      confirmSave = false;
+    }
   }
 }

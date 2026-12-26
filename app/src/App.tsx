@@ -32,6 +32,7 @@ import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runRe
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
+import { UnsavedPhotoDialog, type UnsavedPhoto } from "./UnsavedPhotoDialog";
 import { FolderMoveDialog } from "./FolderMoveDialog";
 import { MoveDialog } from "./MoveDialog";
 import { ModuleOrderDialog } from "./ModuleOrderDialog";
@@ -5443,6 +5444,17 @@ export default function App() {
   const [engineNotice, setEngineNotice] = useState<EngineNotice>(null);
   // the last background save's failure, until a save works
   const [saveError, setSaveError] = useState<string | null>(null);
+  // a failed save as the user reads it
+  const saveReason = (e: unknown) => {
+    const why = String(e).replace(/^error:\s*/i, "");
+    return why.charAt(0).toUpperCase() + why.slice(1);
+  };
+  // the open photo cannot be saved and another is being opened: whether to
+  // leave it all the same. the open waits for the answer
+  const [unsavedPhoto, setUnsavedPhoto] = useState<UnsavedPhoto | null>(null);
+  const leaveUnsaved = (name: string, e: unknown) => new Promise<boolean>((resolve) => {
+    setUnsavedPhoto({ name, error: saveReason(e), answer: (leave) => { setUnsavedPhoto(null); resolve(leave); } });
+  });
   // the "keeps stopping" message faded away; shown again by the next failure
   const [failedHidden, setFailedHidden] = useState(false);
   useEffect(() => { if (engineNotice?.kind !== "failed") setFailedHidden(false); }, [engineNotice?.kind]);
@@ -5847,7 +5859,7 @@ export default function App() {
         if (beforeRef.current) setBefore(false);
         endDragRef.current();
         ask.denoiseSource.flushEdits();
-        await ask.denoiseSource.close(true);
+        await ask.denoiseSource.flush();
       }
       const plan = await commands.movePlan(req);
       setMoveDialog((d) => (d?.req === req ? { ...d, plan } : d));
@@ -7061,7 +7073,20 @@ export default function App() {
           await o.refreshFilmPackIdentity().catch(() => undefined);
           previous.current = { values: o.copyValues(), look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
                                masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced, agx };
-          await o.close();
+          try {
+            await o.close();
+          } catch (e) {
+            // the engine went meanwhile: its restart reads the photo again
+            if (o.abandoned) throw e;
+            if (!await leaveUnsaved(baseName(cur?.path ?? path), e)) {
+              restoreViewer();
+              editedPreviews.release();
+              setValues({ ...o.values });
+              return false;
+            }
+            o.abandon();
+            setSaveError(null);
+          }
           closed = true;
           // the save is on disk: render its culling preview ahead, behind everything else
           const left = imagesRef.current.find((i) => i.imgid === o.imgid);
@@ -7202,8 +7227,7 @@ export default function App() {
       // shown for a while (it fades after 15 seconds) or until a save works
       s.onSaveError = (e) => {
         if (session.current !== s) return;
-        const why = e.replace(/^error:\s*/i, "");
-        setSaveError(why.charAt(0).toUpperCase() + why.slice(1));
+        setSaveError(saveReason(e));
       };
       s.onShapes = (spotMembershipChanged) => {
         if (spotMembershipChanged) setSpotSel(null);
@@ -7387,6 +7411,8 @@ export default function App() {
       // for one more render of the photo that failed, and nothing was edited
       if (fresh && session.current !== fresh) fresh.abandon();
       editedPreviews.release();
+      // still open: its frames paint again
+      if (!closed && old && session.current === old) restoreViewer();
       // the engine closes the old photo before it opens the next, so a failed
       // open leaves none: drop the old session rather than send it edits
       if (closed && old && session.current === old) {
@@ -10277,7 +10303,8 @@ export default function App() {
     if (!s) return;
     endRotate();
     // a shape still on its way is sent in the frame it was drawn in
-    await s.settled();
+    // an error is reported where it happens (onError)
+    try { await s.settled(); } catch { return; }
     if (session.current !== s) return;
     changeMany(s.turned(how));
     s.reloadShapes();
@@ -13366,6 +13393,7 @@ export default function App() {
       </nav>
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+    {unsavedPhoto && <UnsavedPhotoDialog {...unsavedPhoto} />}
     {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count} sidecar={resetConfirmation.sidecar}
       onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation, deleteSidecar) => {
         setResetConfirmation(null);

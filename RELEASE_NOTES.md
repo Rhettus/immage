@@ -171,6 +171,10 @@ Bug fixes
   letter.
 - **Library Index:** A file name with non-English characters no longer keeps
   the photos in its folder from being indexed.
+- **Saving edits:** When Immage cannot save an edit, for example because a network
+  drive dropped out, it tries again at your next edit and when you open another
+  photo. If the save still fails, Immage asks before it leaves the photo. Before,
+  the edit was lost without a question.
 - On macOS and Windows, a module you switch on or off, reset, or give a preset
   just before you quit now keeps that change.
 

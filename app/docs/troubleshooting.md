@@ -86,6 +86,20 @@ If the engine stops again after every start, create a
 If the engine stops answering instead of restarting, use the restart button in
 the message that appears.
 
+## An edit is not saved
+
+Immage saves each edit beside the photo. If it cannot, **Edits are not being
+saved** appears under the photo with the reason. Common causes are a full disk, a
+read-only folder and a network drive that is not connected.
+
+1. Fix the cause. For example, free some space or connect the drive.
+2. Make another edit, or open another photo. Immage saves all your edits again.
+
+If the save still fails when you open another photo, Immage asks what to do:
+
+- **Stay on this photo** keeps the photo open, with your edit.
+- **Leave without saving** opens the other photo. You can lose the edit.
+
 ## Support bundle
 
 **Help > Create Support Bundle…** collects what a bug report needs into one

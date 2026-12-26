@@ -2184,9 +2184,11 @@ static gboolean _cmd_save(JsonObject *req, JsonBuilder *b, char **err)
 // defaults goes into the baseline first, and later saves leave it be
 static gboolean _cmd_baseline_end(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(_s.open && _s.baseline && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  const gboolean ok = !_s.open || !_s.baseline || !_s.unsaved || _s.before || session_save(err);
+  // over even when the sidecar cannot be written (a read-only folder): the
+  // library has the baseline by then, and the photo stays unsaved
   _s.baseline = FALSE;
-  return TRUE;
+  return ok;
 }
 
 static gboolean _cmd_before(JsonObject *req, JsonBuilder *b, char **err)

@@ -63,6 +63,13 @@ python3 -I verify/engine-protocol.py --record /tmp/golden.json   # on the known-
 python3 -I verify/engine-protocol.py --compare /tmp/golden.json  # exits 1 on any difference
 ```
 
+What the page does when a save fails or overlaps another runs headless on a real
+engine:
+
+```bash
+node --test verify/session-save.test.mjs
+```
+
 An edit not saved yet must survive the engine's end. This headless check sends
 each kind of edit, ends the engine by `quit` and by closing its input, and reads
 the sidecar. Requests that only read must save nothing:
