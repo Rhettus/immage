@@ -18,6 +18,9 @@ JPEG LensModel also covers source, detected and manually entered names,
 including a sidecar round trip, clearing and the Camera and lens option.
 JPEG SubjectDistance covers finite and infinity EXIF values, missing distance,
 and MakerNote fallback when the local ORF fixture is available.
+Fields that other programs write (IPTC, place names, people, keyword lists and
+lens profiles) are checked in JPEG, TIFF, PNG and WebP with each option off in
+turn, in a photo of their own.
 Needs the exiv2 command. No GUI is launched.
 
     python3 -I verify/export-metadata.py [--engine build/bin/darktable-engine]"""
@@ -92,6 +95,28 @@ VALUES = {
     'camera': ['ILCE-7M4', 'FE 35mm F1.8'],
     'description': ['xmp title', 'xmp description', 'XMP Creator', 'xmp rights'],
     'keywords': ['xmpkeyword', KEYWORD],
+}
+
+
+# what other programs write: each value starts with the option that decides it
+OTHERS = {
+    'location': [
+        'Iptc.Application2.City', 'Iptc.Application2.SubLocation', 'Iptc.Application2.ProvinceState',
+        'Iptc.Application2.CountryName', 'Xmp.photoshop.City', 'Xmp.photoshop.State', 'Xmp.photoshop.Country',
+        'Xmp.iptc.Location', 'Xmp.iptc.CountryCode', 'Xmp.iptcExt.LocationShown[1]/iptcExt:City',
+        'Xmp.iptcExt.LocationCreated[1]/iptcExt:City'],
+    'camera': ['Xmp.crs.LensProfileName', 'Xmp.crs.CameraProfile'],
+    'description': [
+        'Iptc.Application2.ObjectName', 'Iptc.Application2.Headline', 'Iptc.Application2.Caption',
+        'Iptc.Application2.Byline', 'Iptc.Application2.BylineTitle', 'Iptc.Application2.Credit',
+        'Iptc.Application2.Source', 'Iptc.Application2.Copyright', 'Iptc.Application2.Contact',
+        'Iptc.Application2.Writer', 'Iptc.Application2.SpecialInstructions',
+        'Xmp.iptc.CreatorContactInfo/Iptc4xmpCore:CiEmailWork', 'Xmp.tiff.Artist', 'Xmp.acdsee.caption'],
+    'tags': [
+        'Iptc.Application2.Keywords', 'Iptc.Application2.SuppCategory', 'Xmp.digiKam.TagsList',
+        'Xmp.MicrosoftPhoto.LastKeywordXMP', 'Xmp.mediapro.CatalogSets', 'Xmp.acdsee.keywords',
+        'Xmp.iptcExt.PersonInImage', 'Xmp.mwg-rs.Regions/mwg-rs:RegionList[1]/mwg-rs:Name',
+        'Xmp.MP.RegionInfo/MPRI:Regions[1]/MPReg:PersonDisplayName'],
 }
 
 
@@ -276,6 +301,49 @@ def check_jpeg_subject_distance(binary, work):
     print('JPEG SubjectDistance checked')
 
 
+def others_problems(binary, work):
+    """What another program wrote about the photo goes with the option it belongs to, and only then."""
+    photo = work / 'others.tif'
+    photo.write_bytes(background.tiff(320, 240))
+    edits = []
+    for option, keys in OTHERS.items():
+        for n, key in enumerate(keys):
+            if '[1]' in key:
+                edits.append(f'set {key.split("[1]")[0]} XmpText type=Bag')
+            edits.append(f'set {key} {option}-{n:02d}-')
+    done = exiv2(*(arg for edit in edits for arg in ('-M', edit)), str(photo))
+    values = {f'{option}-{n:02d}-': key for option, keys in OTHERS.items() for n, key in enumerate(keys)}
+    _, text = listing(photo)
+    missing = [key for value, key in values.items() if value not in text]
+    assert done.returncode == 0 and not missing, f'the fixture lacks {missing}: {done.stderr}'
+
+    found = []
+    cases = [dict.fromkeys(FLAGS, True), dict.fromkeys(FLAGS, False)]
+    cases += [dict.fromkeys(FLAGS, True) | {flag: False} for flag in OTHERS]
+    engine = background.Engine(binary, work)
+    try:
+        imgid = engine.call({'cmd': 'open', 'path': str(photo)})['imgid']
+        for fmt in ('jpeg', 'tiff', 'png', 'webp'):
+            for n, asked in enumerate(cases):
+                out = work / f'others-{n}.{EXT.get(fmt, fmt)}'
+                engine.call({'cmd': 'export', 'imgid': imgid, 'out': str(out), 'format': fmt, 'color_space': 'srgb',
+                             'long_edge': 160, 'draft': True} | asked)
+                _, text = listing(out)
+                data = out.read_bytes()  # a TIFF can hold a packet a second time, undecoded
+                off = '+'.join(f for f in FLAGS if not asked[f]) or 'nothing'
+                for value, key in values.items():
+                    want = asked[value.split('-')[0]]
+                    # exiv2 has no IPTC in a WebP
+                    if want and value not in text and not (fmt == 'webp' and key.startswith('Iptc.')):
+                        found.append(f'{fmt} without {off}: lost {key}')
+                    if not want and (value in text or value.encode() in data):
+                        found.append(f'{fmt} without {off}: holds {key}')
+    finally:
+        engine.close()
+    print(f"{4 * len(cases)} exports with other programs' fields checked")
+    return found
+
+
 def exr_problems(engine, imgid, work):
     """An OpenEXR is written whichever fields are left out, and never holds any of them."""
     found = []
@@ -349,6 +417,9 @@ def main():
         if failures:
             print('\n'.join(failures))
             sys.exit(f'{len(failures)} of {len(runs)} exports kept or lost the wrong fields')
+        others = others_problems(args.engine, work)
+        if others:
+            sys.exit('\n'.join(others))
         print('every field was kept or left out as asked')
         check_jpeg_lens(args.engine, work)
         check_jpeg_subject_distance(args.engine, work)

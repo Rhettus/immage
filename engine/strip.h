@@ -33,10 +33,10 @@ typedef enum strip_t
 {
   STRIP_SERIALS = 1 << 0,     // the camera's, lens's and accessories' serial numbers, the owner's name
   STRIP_CAMERA = 1 << 1,      // the camera, lens and exposure settings, makernotes included
-  STRIP_DESCRIPTION = 1 << 2, // the source's own title, description, artist and copyright
-  STRIP_KEYWORDS = 1 << 3,    // the source's own keywords
+  STRIP_DESCRIPTION = 1 << 2, // the source's own title, description, creator and copyright, in EXIF, XMP and IPTC
+  STRIP_KEYWORDS = 1 << 3,    // the source's own keywords and the names of people in the picture
   STRIP_HISTORY = 1 << 4,     // darktable's edit history in XMP; strip_jxl() only
-  STRIP_LOCATION = 1 << 5,    // GPS in EXIF and XMP; strip_jxl() only
+  STRIP_LOCATION = 1 << 5,    // GPS and the names of places
   STRIP_LENS_OVERRIDE = 1 << 6, // the sidecar's private lens name; strip_jxl() only
 } strip_t;
 

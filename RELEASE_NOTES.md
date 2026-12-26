@@ -127,6 +127,10 @@ Bug fixes
 - **Export:** A photo enlarged with **AI 2x** or **AI 4x** now exports correctly
   as a 16-bit TIFF or PNG. The file showed only noise before. If you have such
   exports, make them again.
+- **Export:** Turning off an option under **Metadata** now also leaves out what
+  other programs saved in the photo: IPTC captions and keywords, place names,
+  the names of tagged people, and lens profile names. Before, these stayed in
+  the exported file.
 - In Library Grid view, Rotate Left and Rotate Right turn the photos you
   selected. Before, they turned the photo you had open last, which the grid
   hides. **Discard History**, **Reset all**, the histogram and the Heal keys

@@ -147,14 +147,17 @@ Keywords added here merge with photo keywords for export.
 
 Choose what data to include:
 
-- **Camera and lens**: make, model, lens name, and exposure.
+- **Camera and lens**: make, model, lens name, lens profile, and exposure.
 - **Serial numbers and owner name**: gear identifiers (off by default).
-- **Location (GPS)**
-- **Title, caption, creator, copyright**
-- **Keywords**
+- **Location (GPS)**: coordinates, and place names such as city and country.
+- **Title, caption, creator, copyright**: also the creator's contact details.
+- **Keywords**: also the names of people tagged in the photo.
 - **darktable edit history**: stored edit data (off by default).
 
 Capture date is always included.
+
+An option that is off also leaves out what other programs saved in the photo,
+such as IPTC fields.
 
 **OpenEXR** files do not include any of this data, whichever options are on.
 

@@ -1434,7 +1434,8 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   strip_t strip = 0;
   if(!json_object_get_boolean_member_with_default(req, "serials", TRUE)) strip |= STRIP_SERIALS;
   if(!json_object_get_boolean_member_with_default(req, "camera", TRUE)) strip |= STRIP_CAMERA;
-  // the JPEG XL encoder embeds the whole sidecar XMP, history and GPS included
+  // the JPEG XL encoder embeds the whole sidecar XMP, history and GPS included;
+  // elsewhere darktable leaves out the coordinates but not the names of places
   if(!json_object_get_boolean_member_with_default(req, "location", TRUE)) strip |= STRIP_LOCATION;
   if(!json_object_get_boolean_member_with_default(req, "history", FALSE)) strip |= STRIP_HISTORY;
   if(!json_object_get_boolean_member_with_default(req, "description", TRUE))
@@ -1560,7 +1561,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
       // (imageio.c, md_flags_set), and exiv2 cannot open one: only the check
       // for a recipe is left
       const strip_t what = !g_strcmp0(format, "exr") ? (strip_t)0
-                                                     : (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION));
+                                                     : (strip_t)(strip & ~STRIP_HISTORY);
       *err = strip_metadata(out, what,
                             jpeg_camera ? detected : NULL, jpeg_camera ? override : NULL,
                             detected_distance);
