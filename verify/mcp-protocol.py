@@ -243,7 +243,9 @@ def mask_tools(env, args, work, photos, source):
         assert redness(inverted, 0.85, 1) > redness(plain, 0.85, 1) + 40, 'the overlay is not inverted'
         print('ok  edit_mask: opacity and invert')
 
-        # an inverted mask with no adjustment yet is drawn inverted too
+        # an inverted mask with no adjustment yet is drawn inverted too. the picture
+        # under it is another than before: Sky now darkens the bottom, not the top
+        plain = ppm_of(overlay(None))
         j(s.tool('add_mask', parts=[gradient], name='Bare', invert=True))
         bare = ppm_of(overlay('Bare'))
         assert redness(bare, 0.85, 1) > redness(plain, 0.85, 1) + 40 and abs(redness(bare, 0, 0.15) - redness(plain, 0, 0.15)) < 3
@@ -767,13 +769,46 @@ def save_tool(env, args, work, photos, source, runtime):
     print('ok  save_edits: nothing to save, app open, written, second save, stale')
 
 
+def failed_open(env, args, work, photos, source):
+    """A photo that could not be opened is read again, sidecar included, the next time."""
+    mine = photos / f'broken{source.suffix}'
+    side = Path(f'{mine}.xmp')
+    s = Server([args.immage, 'mcp', '--allow-save'], env, work)
+    try:
+        s.rpc('initialize', {})
+        # an edit in a sidecar, from this server's own save
+        shutil.copy(source, mine)
+        exposure = lambda: j(s.tool('get_adjustments', ids=['exposure']))['adjustments'][0]['value']
+        j(s.tool('open_photo', path=str(mine), defaults=False))
+        first = exposure()
+        j(s.tool('set_adjustments', values={'exposure': 1.5}))
+        j(s.tool('save_edits'))
+        s.tool('close_photo')
+        # the photo cannot be read now
+        whole = mine.read_bytes()
+        mine.write_bytes(whole[:2000])
+        assert s.tool('open_photo', path=str(mine), defaults=False)['isError']
+        # reset in the app since, which removes the sidecar: the edit must not come back
+        mine.write_bytes(whole)
+        side.unlink()
+        j(s.tool('open_photo', path=str(mine), defaults=False))
+        assert exposure() == first != 1.5, (exposure(), first)
+        assert s.end() == 0, b''.join(s.err)
+    finally:
+        s.timer.cancel()
+        s.p.kill()
+        for p in (mine, side):
+            p.unlink(missing_ok=True)
+    print('ok  a photo that failed to open is read again with its sidecar')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('photo', type=Path)
     ap.add_argument('--immage', type=Path, default=ROOT / 'app/src-tauri/target/debug/immage')
     ap.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
     ap.add_argument('--work', type=Path, default=None)
-    ap.add_argument('--only', choices=('ai',), help='run one section alone')
+    ap.add_argument('--only', choices=('ai', 'failed-open'), help='run one section alone')
     args = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix='immage-mcp-', dir=args.work))
@@ -803,6 +838,9 @@ def main():
         existing = set(left())
         if args.only == 'ai':
             ai_masks(env, args, work, photos, args.photo)
+            return
+        if args.only == 'failed-open':
+            failed_open(env, args, work, photos, args.photo)
             return
 
         s = servers.append(Server([args.immage, 'mcp'], env, work)) or servers[-1]
@@ -897,6 +935,8 @@ def main():
         print('ok  shutdown')
 
         save_tool(env, args, work, photos, args.photo, RUNTIME)
+
+        failed_open(env, args, work, photos, args.photo)
 
         mask_tools(env, args, work, photos, args.photo)
 

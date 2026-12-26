@@ -600,14 +600,35 @@ impl Live {
         let sidecar = sidecar_of(&full);
         let reply = self.engine.borrow_mut().request(json!({ "cmd": "import", "files": [&full] }))?;
         let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let opened = self.open_imported(&full, images, defaults);
+        let (imgid, info) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                // no photo is open, so nothing else would drop these records: the
+                // engine keeps a known photo's edit when its sidecar is gone, so an
+                // edit reset meanwhile would come back, and save_edits would write it
+                let _ = self.mcp("close", &Value::Null);
+                let mut engine = self.engine.borrow_mut();
+                let _ = engine.request(json!({ "cmd": "close" }));
+                for id in images.iter().filter_map(|i| i["imgid"].as_i64()) {
+                    engine.request(json!({ "cmd": "forget", "imgid": id }))
+                        .map_err(|e| format!("{error} (and the photo could not be let go: {e})"))?;
+                }
+                return Err(error);
+            }
+        };
+        self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
+        Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
+    }
+
+    fn open_imported(&self, full: &Path, images: &[Value], defaults: bool) -> Result<(i64, Value), String> {
         // the photo itself (version 0, whose sidecar is <photo>.xmp, the one
         // save_edits watches), not a virtual copy
         let imgid = images.iter().find(|i| i["version"].as_i64() == Some(0) && i["copy"] != json!(true))
             .and_then(|i| i["imgid"].as_i64())
             .ok_or("this photo could not be read as itself: only a virtual copy of it was found")?;
-        let info = self.mcp("open", &json!({ "path": &full, "imgid": imgid, "defaults": defaults }))?;
-        self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
-        Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
+        let info = self.mcp("open", &json!({ "path": full, "imgid": imgid, "defaults": defaults }))?;
+        Ok((imgid, info))
     }
 
     // the engine's record of the photo that was open goes with it, so opening
