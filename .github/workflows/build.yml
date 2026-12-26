@@ -270,6 +270,7 @@ jobs:
             verify/shortcuts-search.test.mjs \
             verify/typed-commands.test.mjs \
             verify/undo-stack.test.mjs \
+            verify/basic-past-range.test.mjs \
             verify/ui-updates.test.mjs \
             verify/ui-controls-helpers.test.mjs \
             verify/updates.test.mjs \

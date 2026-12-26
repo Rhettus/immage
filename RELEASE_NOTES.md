@@ -251,6 +251,9 @@ Bug fixes
 - **Masks:** Dragging a point of a mask's **Saturation curve**, or **Reset** on its
   **Contrast equalizer**, is now one step in the undo history. Before, a short
   drag pushed out all your earlier steps.
+- **Basic sliders:** Moving a slider no longer changes the module's other settings
+  when they lie past Basic's range, for example a sharpen radius of 8 set in
+  darktable or in Advanced. The slider now shows the real value.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

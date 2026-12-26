@@ -84,10 +84,8 @@ export type Control = {
   // a non-linear track: the input works in positions, the value is derived
   slider?: { min: number; max: number; step: number; toPos: (v: number) => number;
              fromPos: (p: number) => number };
-  // read back past min and max rather than clamped: an HSL band set in
-  // darktable or by an older Immage reads as a mix of sliders
-  // (colorequal.ts), and clamping one would change the photo's other
-  // colors at the next edit
+  // a control other than a slider read back past min and max rather than
+  // clamped, as every slider is (session.ts, snap)
   readsPast?: boolean;
 };
 
@@ -740,7 +738,6 @@ export const hslControls = (prefix: string, t: typeof HSL_TABS[number]): Control
   BANDS.map(([band, label, h]) =>
     lr(`${prefix}_${t === "Hue" ? "hue" : t === "Saturation" ? "sat" : "lum"}_${band}`, label, {
       track: t === "Hue" ? hueRamp(h, 100 * HSL_HUE_DEG) : t === "Saturation" ? satRamp(h) : lumRamp(h),
-      readsPast: true,
     }));
 const BW_IDS = BANDS.map(([b]) => `bw_${b}`);
 
@@ -1597,7 +1594,7 @@ export const modules: ModuleMap[] = [
     controls: ["sharp_amount", "sharp_radius", "sharp_sensitivity", "sharp_masking", "mod_sharpening"],
     fields: [...Object.keys(SHARPEN_FIXED), "iterations", "radius", "regularization", BLEND_DETAILS],
     read: (p) => ({ mod_sharpening: MOD_DIFFUSE, sharp_amount: p.iterations, sharp_radius: p.radius,
-                    sharp_sensitivity: p.regularization, sharp_masking: Math.max(0, p[BLEND_DETAILS] * 100) }),
+                    sharp_sensitivity: p.regularization, sharp_masking: p[BLEND_DETAILS] * 100 }),
     write: (v) => ({ ...SHARPEN_FIXED, iterations: Math.max(1, v.sharp_amount), radius: v.sharp_radius,
                      regularization: v.sharp_sensitivity, [BLEND_DETAILS]: v.sharp_masking / 100 }),
     enabled: (v) => v.sharp_amount > 0,
@@ -1609,7 +1606,7 @@ export const modules: ModuleMap[] = [
     controls: ["usm_amount", "usm_radius", "usm_threshold", "sharp_masking", "mod_sharpening"],
     fields: ["amount", "radius", "threshold", BLEND_DETAILS],
     read: (p) => ({ mod_sharpening: MOD_SHARPEN, usm_amount: p.amount * USM_AMOUNT, usm_radius: p.radius,
-                    usm_threshold: p.threshold * USM_THRESHOLD, sharp_masking: Math.max(0, p[BLEND_DETAILS] * 100) }),
+                    usm_threshold: p.threshold * USM_THRESHOLD, sharp_masking: p[BLEND_DETAILS] * 100 }),
     write: (v) => ({ amount: v.usm_amount / USM_AMOUNT, radius: v.usm_radius, threshold: v.usm_threshold / USM_THRESHOLD,
                      [BLEND_DETAILS]: v.sharp_masking / 100 }),
     enabled: (v) => v.usm_amount > 0,
@@ -1981,8 +1978,7 @@ export const panels: Panel[] = [
     sections: [{
       title: "Black & White Mix",
       controls: BANDS.map(([band, label, h]) =>
-        lr(`bw_${band}`, label, { neutral: 0, track: `linear-gradient(90deg, #111, ${hsl(h, 65, 45)})`,
-                                  readsPast: true })),
+        lr(`bw_${band}`, label, { neutral: 0, track: `linear-gradient(90deg, #111, ${hsl(h, 65, 45)})` })),
     }],
   },
   // Immage's own module: zones and zone masks, drawn by ZoneSystem.tsx
