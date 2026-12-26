@@ -11312,7 +11312,7 @@ export default function App() {
     const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
       : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
     const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
-    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), carryFrom };
+    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), earlier: earlier?.id ?? null, carryFrom };
   };
   const pinnedFolder = () => {
     const pin = cullFolderPin.current;
@@ -11390,7 +11390,7 @@ export default function App() {
     if (next !== null) openSetCompare(next);
     else document.querySelector<HTMLElement>(".cull-bar .btn.primary")?.focus();
   };
-  const runCullFor = async (settings: CullSettings, keepMine: boolean) => {
+  const runCullFor = async (settings: CullSettings) => {
     // the selection may have changed since the options were shown
     const ask = await cullScope(pinnedFolder());
     if (!ask) { setCullAsk(null); return; }
@@ -11403,8 +11403,8 @@ export default function App() {
       (plan) => {
         // the grid stays as the user arranged it and the review bar appears over it; the Culling card has done its work and folds
         showPlan(plan);
-        // the carried changes, when the folder's last cull had some
-        if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
+        // the user's changes to the folder's last cull, those made while this one ran included
+        if (ask.earlier !== null) void carryOver(ask.earlier, plan.session.id);
         setCullingExpanded(false);
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
@@ -11896,7 +11896,7 @@ export default function App() {
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
           subjectReady: cullModels?.subject ?? null, eyesReady: cullModels?.eyes ?? null,
           onSetUpModels: () => { setPrefsCard("ai-models"); setPrefsOpen("general"); },
-          onRun: (st, keep) => { void runCullFor(st, keep); },
+          onRun: (st) => { void runCullFor(st); },
         }} />
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}

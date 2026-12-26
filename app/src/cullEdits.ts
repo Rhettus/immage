@@ -519,8 +519,11 @@ export function runKey(key: CullKey): boolean {
 export const keyOf = (d: Pick<CullDecision, "path" | "version">) => decisionKey(d.path, d.version);
 
 // a new cull of the same folder keeps the user's changes where the same photos still belong together: the backend
-// carries them (one history entry, "Carried over from the earlier cull") and reports what it kept and dropped
-export async function carryOver(from: number, to: number) {
+// carries them (one history entry, "Carried over from the earlier cull") and reports what it kept and dropped. Asked for
+// every re-run: only the backend knows, once the new cull is there, whether the user had changed the earlier one. It
+// waits for an edit still being sent, and edits made meanwhile wait for it
+export const carryOver = (from: number, to: number) => serial(() => sendCarry(from, to));
+async function sendCarry(from: number, to: number) {
   try {
     const r = await commands.cullCarryEdits(from, to);
     if (r.carried + r.dropped === 0) return;
@@ -529,6 +532,8 @@ export async function carryOver(from: number, to: number) {
     const text = t("cull.carry.kept", { kept: r.carried, total: r.carried + r.dropped });
     showToast({ text, notes: r.dropped > 0 ? [t("cull.carry.dropped", { n: r.dropped })] : [], undo: r.carried > 0, error: false });
   } catch (e) {
+    // the earlier cull was discarded, so there is nothing to carry
+    if (String(e) === "no such cull session") return;
     showToast({ text: errorText(e), notes: [], undo: false, error: true });
   }
 }

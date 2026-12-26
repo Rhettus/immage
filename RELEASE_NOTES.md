@@ -219,6 +219,8 @@ Bug fixes
   when you change the **Server URL**. Enter the key of the new server instead.
 - **Auto Cull:** A review change made just before you open another cull no longer
   goes to a photo in that other cull.
+- **Auto Cull:** Changes you make to the review just before or during a new run of
+  the same folder are now always carried over. Before, they could be lost.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

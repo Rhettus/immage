@@ -848,3 +848,29 @@ test('an edit or undo still waiting when another cull is shown is not sent to th
   assert.equal(calls.length, 1, 'only the edit already on its way');
   S.showPlan(null);
 });
+
+test('a re-run carries what was changed while it ran, and says nothing when there was nothing', async () => {
+  const order = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f } = world({ reply: async (cmd) => {
+    order.push(cmd);
+    if (cmd === 'cull_edit') { await gate; order.push('edit saved'); return reply({ history: hist() }); }
+    if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 0 };
+    throw new Error(`unexpected ${cmd}`);
+  } });
+  // an edit of the earlier cull is still being saved when the new one is there
+  const edit = E.runEdit({ type: 'setStatus', decisionIds: [1], status: 'keep' });
+  await new Promise((r) => setTimeout(r, 0));
+  const carried = E.carryOver(f.plan.session.id, 7);
+  release();
+  await Promise.all([edit, carried]);
+  assert.deepEqual(order, ['cull_edit', 'edit saved', 'cull_carry_edits']);
+
+  // the earlier cull was discarded meanwhile
+  world({ reply: () => { throw 'no such cull session'; } });
+  S.setCull({ toast: null });
+  await E.carryOver(1, 7);
+  assert.equal(S.cullState().toast, null);
+  S.showPlan(null);
+});

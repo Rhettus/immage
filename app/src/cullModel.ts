@@ -164,7 +164,8 @@ export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
   items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string;
-  carryFrom: number | null;    // the folder's last cull, when it has changes of the user's to keep
+  earlier: number | null;      // the folder's last cull, which a run replaces
+  carryFrom: number | null;    // the same, when it has changes of the user's to keep: the card says so
 };
 
 // what a run sends: the planner's settings
