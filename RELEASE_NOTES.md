@@ -317,6 +317,8 @@ Bug fixes
 - **Statistics:** Dates or a folder without photos now say that no photo
   matches. Before, the page said that your folders were still being read, and
   hid the filters.
+- **Culling lightbox:** A rating, color label, reject or Pick on a collapsed
+  stack now changes every file in the stack, as in the grid.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

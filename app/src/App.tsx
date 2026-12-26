@@ -12221,7 +12221,7 @@ export default function App() {
       refreshPending={id => loader.current?.refreshPending(id) ?? false}
       prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
-      onTogglePick={(photo) => void togglePick([photo])}
+      onTogglePick={(photos) => void togglePick(photos)}
       onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && !statsOpen && cull.plan && <CullMenus />}
