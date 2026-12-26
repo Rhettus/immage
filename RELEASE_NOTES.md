@@ -245,6 +245,9 @@ Bug fixes
 - **Auto Cull:** If **Undo** cannot reach some photos, for example because the
   drive is disconnected, you can now run it again when the drive is back. Before,
   those photos kept their reject flags for good.
+- **Updates and Relaunch:** Immage now asks before it restarts while an export, a
+  merge, AI Denoise or an Auto Cull is still running. Before, the restart stopped
+  that work without telling you.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

@@ -5,6 +5,36 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import type { QuitView } from "./quitting";
 
+// Immage is about to start again, for an update or a setting, while `work`
+// (background.ts) still runs, which that would cut off
+export type StopWork = { work: string[]; answer: (go: boolean) => void };
+
+export function StopWorkDialog({ work, answer }: StopWork) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    keep.current?.focus();
+    return () => element.close();
+  }, []);
+
+  return <dialog ref={dialog} className="modal reset-photos-dialog" data-stop-work role="alertdialog"
+    aria-labelledby="stop-work-title" aria-describedby="stop-work-message"
+    onKeyDown={(e) => e.stopPropagation()}
+    onCancel={(e) => { e.preventDefault(); answer(false); }}>
+    <div className="modal-head"><h2 id="stop-work-title">{t("app.stopWork.title")}</h2></div>
+    <div className="modal-body">
+      <p id="stop-work-message">{t("app.stopWork.message")}</p>
+      {work.map((what, n) => <p className="note-plain" key={n}>{what}</p>)}
+    </div>
+    <div className="modal-foot">
+      <button className="btn danger" onClick={() => answer(true)}>{t("app.stopWork.anyway")}</button>
+      <button ref={keep} className="btn" onClick={() => answer(false)}>{t("app.quit.keep")}</button>
+    </div>
+  </dialog>;
+}
+
 // most quits are over before this, and show nothing
 const SHOW_AFTER_MS = 1000;
 

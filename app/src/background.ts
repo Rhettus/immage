@@ -342,6 +342,9 @@ export function dismissJob(id: number) {
   emit();
 }
 
+// what is still running, for the question before Immage starts again
+export const runningWork = (): Pick<Job, "id" | "what">[] => jobs.filter((j) => j.summary === null);
+
 export function useJobs(): Job[] {
   const [shown, setShown] = useState(jobs);
   useEffect(() => {

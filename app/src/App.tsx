@@ -97,10 +97,10 @@ import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { PendingAutoMix } from "./pendingAutoMix";
 import { EngineTurns } from "./engineTurn";
-import { QuitDialog } from "./QuitDialog";
+import { QuitDialog, StopWorkDialog, type StopWork } from "./QuitDialog";
 import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runningWork, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
@@ -6391,8 +6391,26 @@ export default function App() {
     }
     await commands.engineQuit();
   });
+  // an export, a merge, a denoise or a cull ends with the engine: the user says
+  // whether it may be cut off. work the user already gave up is not asked about twice
+  const [stopWork, setStopWork] = useState<StopWork | null>(null);
+  const givenUpWork = useRef<number[]>([]);
+  const mayStopWork = async () => {
+    const work = runningWork();
+    if (work.every((j) => givenUpWork.current.includes(j.id))) return true;
+    const go = await new Promise<boolean>((answer) => setStopWork({ work: work.map((j) => j.what), answer }));
+    setStopWork(null);
+    givenUpWork.current = go ? work.map((j) => j.id) : [];
+    return go;
+  };
   // a relaunch cannot wait for a shot once it began
   const saveAndRelaunch = async () => {
+    givenUpWork.current = [];
+    if (!await mayStopWork()) {
+      const kept = t("app.stopWork.kept");
+      setStatus(kept);
+      throw kept;
+    }
     try {
       await commands.cameraFinish();
       await stopEngine();
@@ -13794,7 +13812,8 @@ export default function App() {
       onOverlay={setPerfHud}
       onRelaunch={saveAndRelaunch}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
-    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} resume={() => { void commands.cameraResume(); }} />
+    {stopWork && <StopWorkDialog {...stopWork} />}
+    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} mayStop={mayStopWork} resume={() => { void commands.cameraResume(); }} />
     {newPreset && (
       <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}

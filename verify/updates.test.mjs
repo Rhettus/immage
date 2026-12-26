@@ -240,3 +240,30 @@ test('installUpdate: download failure allows retry, prepare timeout keeps engine
     globalThis.window = origWin;
   }
 });
+
+test('installUpdate: work still running is asked about before the download and before the engine stops', async () => {
+  const u = fakeUpdate('0.57.0', { download: async () => { steps.push('download'); }, install: async () => { steps.push('install'); } });
+  let steps = [], answers = [];
+  const run = () => U.installUpdate(async () => { steps.push('prepare'); }, {
+    mayStop: async () => { steps.push('ask'); return answers.shift(); },
+    resume: () => { steps.push('resume'); },
+  });
+  globalThis.__check = async () => u;
+  await U.checkForUpdate(true);
+  // no: nothing is downloaded, and the update is still offered
+  answers = [false];
+  await run();
+  assert.deepEqual([steps, readState().state.kind], [['ask'], 'available']);
+  // work started during the download, and no to that
+  steps = []; answers = [true, false];
+  await run();
+  assert.deepEqual([steps, readState().state.kind], [['ask', 'download', 'ask', 'resume'], 'available']);
+  // a second click while the question is open does not start another install
+  steps = []; answers = [false];
+  await Promise.all([run(), run()]);
+  assert.deepEqual(steps, ['ask']);
+  // yes
+  steps = []; answers = [true, true];
+  await run();
+  assert.deepEqual(steps, ['ask', 'download', 'ask', 'prepare', 'install']);
+});
