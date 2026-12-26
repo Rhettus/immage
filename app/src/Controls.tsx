@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel, typedNumber, typedValue } from "./manifest";
+import { AGX_USER_FIRST, type Control, type CurveChannel, DELETE_PRESET, editedValue, editorText, LOAD_PRESET, type ModuleChoice, localMapOf, mapOf, moduleName, moduleOpFor, parametricOf, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { type CurveMark, CurveMarkView } from "./PointCurve";
 import { DELETE_AGX_PRESET_EVENT, importedProfiles, LOAD_AGX_PRESET_EVENT, useAgxProfiles } from "./agxProfiles";
 import { type Histogram, histogramPath } from "./histogram";
@@ -274,10 +274,8 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  if (e.key === "Escape") { cancel.current = true; (e.target as HTMLInputElement).blur(); }
                }}
                onBlur={(e) => {
-                 const typed = typedNumber(e.target.value);
-                 if (!cancel.current && Number.isFinite(typed)) {
-                   send(typedValue(c, typed));
-                 }
+                 const v = editedValue(c, e.target.defaultValue, e.target.value);
+                 if (!cancel.current && v !== null) send(v);
                  cancel.current = false;
                  setEditing(false);
                }} />

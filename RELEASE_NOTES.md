@@ -373,6 +373,8 @@ Bug fixes
   it. The AI assistant asks for the conversion to be turned off first.
 - **AI assistant:** Choosing an AgX profile switches the photo to AgX, and one of
   your own profiles sets its black and white, as in the **Profile** menu.
+- **Sliders:** Opening a slider's value and leaving it as it is no longer rounds
+  the value or adds an undo step.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

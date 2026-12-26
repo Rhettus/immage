@@ -176,6 +176,7 @@ jobs:
             verify/cull-keys.test.mjs \
             verify/cull-strings.test.mjs \
             verify/culling.test.mjs \
+            verify/app-handlers.test.mjs \
             verify/selection-identity.test.mjs \
             verify/culling-zoom.test.mjs \
             verify/crop-corner.test.mjs \
