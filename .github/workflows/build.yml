@@ -298,6 +298,7 @@ jobs:
             verify/preset-menu.test.mjs \
             verify/module-order-dialog.test.mjs \
             verify/module-card-actions.test.mjs \
+            verify/agx-snapshot-dialogs.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
