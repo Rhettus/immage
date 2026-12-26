@@ -437,8 +437,25 @@ gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean for
   return _write_sidecar_location(imgid, FALSE, force);
 }
 
-// another sidecar's edit, rating and metadata in place of the photo's own, in
-// the library only, as darktable-cli's xmp argument does (cli/main.c)
+static GMutex _import_lock;
+
+// photos whose edit library_xmp_read() gave: importing one again, as opening
+// does, would read its own sidecar back over it. _import_lock guards it
+static GHashTable *_given_edits = NULL;
+
+static gboolean _any_history(const dt_imgid_t imgid)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT 1 FROM main.history WHERE imgid = ?1 LIMIT 1", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  const gboolean any = sqlite3_step(stmt) == SQLITE_ROW;
+  sqlite3_finalize(stmt);
+  return any;
+}
+
+// another sidecar's edit in place of the photo's own, in the library only.
+// the rating, keywords and other metadata stay the photo's own
 gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err)
 {
   if(!path || !dt_is_valid_imgid(imgid) || !dt_image_exists(imgid))
@@ -454,10 +471,18 @@ gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err)
   // its history would be written over the one read here
   if(_s.open && _s.imgid == imgid) session_close_session();
   dt_image_t *image = dt_image_cache_get(imgid, 'w');
-  const gboolean failed = !image || dt_exif_xmp_read(image, path, FALSE);
+  const gboolean failed = !image || dt_exif_xmp_read(image, path, TRUE);
   if(image) dt_image_cache_write_release(image, DT_IMAGE_CACHE_RELAXED);
-  if(failed) *err = g_strdup_printf("could not read the sidecar '%s'", path);
-  return !failed;
+  if(failed || !_any_history(imgid))
+  {
+    *err = g_strdup_printf(failed ? "could not read the sidecar '%s'" : "there is no edit in '%s'", path);
+    return FALSE;
+  }
+  eng_lock(&_import_lock, ENG_LOCK_IMPORT);
+  if(!_given_edits) _given_edits = g_hash_table_new(NULL, NULL);
+  g_hash_table_add(_given_edits, GINT_TO_POINTER(imgid));
+  eng_unlock(&_import_lock, ENG_LOCK_IMPORT);
+  return TRUE;
 }
 
 // an export's copy of a photo's edit as it was when the export was asked
@@ -470,8 +495,7 @@ static dt_imgid_t _real_version(const dt_imgid_t imgid);
 // the main loop, the import thread (library_import_run) and the denoise thread
 // (ai_denoise_run) all import. a film roll and an image are each looked up,
 // then inserted when missing, so two imports into one folder at once could
-// make two of either
-static GMutex _import_lock;
+// make two of either (_import_lock, declared above)
 
 // "stem_01.ext.xmp" or ".dtdata" is also what a photo named "stem_01.ext"
 // calls its own: with that photo in the folder, the sidecar is that photo's
@@ -548,8 +572,10 @@ static dt_imgid_t _import_own(const dt_filmid_t filmid, const char *path)
   // a known photo is read again from its sidecars. an original without one
   // would be given the first numbered one's edit in place of its own
   gchar *xmp = g_strconcat(path, ".xmp", NULL);
-  const gboolean keep = before && _version_of(GPOINTER_TO_INT(before->data)) == 0
-                        && !g_file_test(xmp, G_FILE_TEST_EXISTS);
+  gboolean keep = before && _version_of(GPOINTER_TO_INT(before->data)) == 0
+                  && !g_file_test(xmp, G_FILE_TEST_EXISTS);
+  for(const GList *l = before; l && _given_edits && !keep; l = g_list_next(l))
+    keep = g_hash_table_contains(_given_edits, l->data);
   g_free(xmp);
   // only the import reads this, and _import_lock keeps imports apart
   const gboolean prefer = darktable.prefer_library_history;

@@ -219,6 +219,14 @@ was asked for, and the capture date always:
 python3 -I verify/export-metadata.py
 ```
 
+The check of another photo's sidecar (headless, no GUI, needs ImageMagick) gives
+a photo the edit of another one's sidecar, as `immage process --xmp` does. That
+edit must be the one exported and saved, and the photo's rating and title stay:
+
+```bash
+python3 -I verify/xmp-read.py
+```
+
 The sidecar safety check (headless, no GUI, needs exiv2 and a C compiler)
 fails a save in each way it can fail: a read-only folder and sidecar, a full
 disk while the copy is made and while darktable writes it, and the engine

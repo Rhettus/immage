@@ -124,6 +124,10 @@ Bug fixes
 - **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
   edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
   photo's edit, rating and keywords, or show a virtual copy you did not make.
+- **Command line:** `immage process --xmp FILE` with `--save-edits` now uses the
+  edit in the file for photos that already have an edit. Before, it kept the
+  photo's own edit without a message. Each photo now also keeps its own rating,
+  title and keywords, and a file without an edit is reported.
 - **Export:** A photo enlarged with **AI 2x** or **AI 4x** now exports correctly
   as a 16-bit TIFF or PNG. The file showed only noise before. If you have such
   exports, make them again.
