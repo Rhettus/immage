@@ -278,6 +278,7 @@ jobs:
             verify/color-equalizer.test.mjs \
             verify/color-math.test.mjs \
             verify/spots-helpers.test.mjs \
+            verify/plugins.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
