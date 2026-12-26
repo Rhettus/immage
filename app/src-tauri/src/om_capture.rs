@@ -1521,4 +1521,126 @@ mod tests {
     fn jpeg_only_does_not_fire() {
         simulated_shot(false, true);
     }
+
+    #[test]
+    fn wifi_transport_rejects_hostile_lengths_and_malformed_events() {
+        use std::net::TcpListener;
+        use std::thread;
+
+        // parse_ptpip_event: short body rejected, 6-byte defaults param1=0, 10-byte parses param1
+        assert_eq!(parse_ptpip_event(&[1, 2, 3, 4, 5]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let ev6 = parse_ptpip_event(&[0x02, 0xC1, 1, 0, 0, 0]).unwrap();
+        assert_eq!(ev6, PtpEvent { code: 0xC102, param1: 0 });
+        let ev10 = parse_ptpip_event(&[0x02, 0xC1, 1, 0, 0, 0, 0x2A, 0, 0, 0]).unwrap();
+        assert_eq!(ev10, PtpEvent { code: 0xC102, param1: 42 });
+
+        let handshake = |listener: &TcpListener| -> (Channel, Channel) {
+            let (cmd_sock, _) = listener.accept().unwrap();
+            let mut cmd = Channel { socket: cmd_sock.try_clone().unwrap(), deadline: Instant::now() + Duration::from_secs(5), idle_timeout: Duration::from_secs(5) };
+            let _ = cmd.expect(1).unwrap();
+            let mut ack = 1u32.to_le_bytes().to_vec();
+            ack.extend([0u8; 22]);
+            cmd.send(2, &ack).unwrap();
+            let (evt_sock, _) = listener.accept().unwrap();
+            let mut evt = Channel { socket: evt_sock, deadline: Instant::now() + Duration::from_secs(5), idle_timeout: Duration::from_secs(5) };
+            let _ = evt.expect(3).unwrap();
+            evt.send(4, &[]).unwrap();
+            let _ = cmd_sock.set_nodelay(true);
+            (cmd, evt)
+        };
+
+        // 1) Hostile packet header length < 8 (4 bytes)
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let _ = cmd.expect(6).unwrap();
+                let mut raw = 4u32.to_le_bytes().to_vec();
+                raw.extend(7u32.to_le_bytes());
+                cmd.socket.write_all(&raw).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1002, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 2) Hostile packet header length > MAX_PACKET
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let _ = cmd.expect(6).unwrap();
+                let mut raw = ((MAX_PACKET as u32) + 16).to_le_bytes().to_vec();
+                raw.extend(7u32.to_le_bytes());
+                cmd.socket.write_all(&raw).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1002, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 3) Hostile StartData (kind 9) announced size exceeding limit
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(2048u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 4) Hostile EndData (kind 12) shorter than announced size
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(16u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+                let mut end = id.to_le_bytes().to_vec();
+                end.extend([0xAAu8; 4]);
+                cmd.send(12, &end).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 5) Hostile EndData (kind 12) longer than announced size
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(4u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+                let mut end = id.to_le_bytes().to_vec();
+                end.extend([0xBBu8; 10]);
+                cmd.send(12, &end).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+    }
 }
