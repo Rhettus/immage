@@ -309,6 +309,9 @@ Bug fixes
 - **Command line and assistant:** Choosing the subject, sky or an object with AI
   no longer crashes on a slow or busy computer. The crash lost the unsaved
   edits.
+- **Auto Cull:** If a photo's capture time could not be read once, for example
+  on a slow drive, the next cull reads it again. Before, that photo was grouped
+  as if it had no time.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
