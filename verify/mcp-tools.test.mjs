@@ -227,3 +227,23 @@ test('applyPreset: a film simulation does not replace a negative conversion unas
   await assert.rejects(T.applyPreset(ctx, { name: 'FilmPreset' }), /converted negative/);
   assert.deepEqual([ctx.s.values.neg_on, ctx.s.values.sf_on, ctx.mutatedCount], [1, 0, 0]);
 });
+
+test('setAdjustments: an AgX profile switches the photo to AgX, as the Profile menu does', async () => {
+  const { setUserProfiles, AGX_USER_FIRST } = await import('../app/src/manifest.ts');
+  const ctx = makeCtx({ values: { tm_mode: TM_SIGMOID } });
+  const reply = await T.setAdjustments(ctx, { values: { profile: 12 } });
+  assert.deepEqual([ctx.s.values.profile, ctx.s.values.tm_mode], [12, TM_AGX]);
+  assert.deepEqual(ctx.s.disabledOtherTm, [{ op: 'agx', priority: 0 }]);
+  assert.deepEqual(reply.applied, ['profile']);
+  // a color balance profile leaves the tone mapper
+  const kept = makeCtx({ values: { tm_mode: TM_SIGMOID, profile: 0 } });
+  await T.setAdjustments(kept, { values: { exposure: 1 } });
+  assert.equal(kept.s.values.tm_mode, TM_SIGMOID);
+  // a user's own comes with its black and white, unless the call gives them
+  setUserProfiles([{ value: AGX_USER_FIRST, label: 'Mine', params: { range_black_relative_ev: -7, range_white_relative_ev: 5 } }]);
+  try {
+    const own = makeCtx({ values: { agx_black: -10, agx_white: 6.5 } });
+    await T.setAdjustments(own, { values: { profile: AGX_USER_FIRST, agx_white: 4 } });
+    assert.deepEqual([own.s.values.agx_black, own.s.values.agx_white], [-7, 4]);
+  } finally { setUserProfiles([]); }
+});

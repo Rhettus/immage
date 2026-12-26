@@ -14,7 +14,7 @@ import { presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "./presets";
 import { applyClip } from "../batchPaste";
 import type { Session } from "../session";
-import { TONE_MAPPER_ALL_OPS, agxRuns } from "../manifest";
+import { TM_AGX, TONE_MAPPER_ALL_OPS, agxRuns, isAgxProfile, profileSelection } from "../manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "../autoTone";
 import { lookCentered, lookHeld } from "../lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "../zones";
@@ -101,7 +101,13 @@ export async function setAdjustments(ctx: Ctx, request: Request) {
   const checked = check(s, request.values);
   if (checked.rejected.length) throw new Error(`nothing was changed; rejected: ${checked.rejected.join("; ")}`);
   const before = { ...s.values }, shownBefore = new Set(listed(s).keys());
-  setValues(ctx, checked.entries);
+  const profile = checked.entries.find(([id]) => id === "profile")?.[1];
+  // as the Profile menu (App.tsx, change): an AgX profile, a user's own with its range, comes with AgX as the
+  // tone mapper; what the call sets itself stands
+  const agx = profile !== undefined && s.toneMappable && !checked.entries.some(([id]) => id === "tm_mode")
+    && (isAgxProfile(profile) || (profile === 0 && s.values.tm_mode !== TM_AGX));
+  if (agx) ctx.mutate(() => s.disableOtherToneMappers({ op: "agx", priority: 0 }));
+  setValues(ctx, agx ? Object.entries({ ...profileSelection(profile), tm_mode: TM_AGX, ...Object.fromEntries(checked.entries) }) : checked.entries);
   await ctx.step();
   if (Object.keys(s.values).some((id) => before[id] !== undefined && Math.abs(before[id] - s.values[id]) > 1e-9)) ctx.touched();
   const now = listed(s), given = new Set(checked.entries.map(([id]) => id));
