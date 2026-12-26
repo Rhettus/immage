@@ -292,6 +292,7 @@ jobs:
             verify/pano-dialog.test.mjs \
             verify/capture-time-dialog.test.mjs \
             verify/reset-unsaved-dialogs.test.mjs \
+            verify/edit-in-choice-dialog.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
