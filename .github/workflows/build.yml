@@ -81,6 +81,8 @@ jobs:
         run: python3 -I scripts/test_fetch_onnxruntime.py
       - name: lensfun database fetch checks
         run: python3 -I scripts/test_fetch_lensfun_db.py
+      - name: AI diagnostics script checks
+        run: python3 -I scripts/test_ai_diagnostics.py
       - name: gitleaks
         run: |
           v=8.30.1
@@ -146,6 +148,8 @@ jobs:
             verify/keyword-suggestions.test.mjs \
             verify/library-index-ui.test.mjs \
             verify/editing-presets.test.mjs \
+            verify/editing-presets-state.test.mjs \
+            verify/prefs-search.test.mjs \
             verify/cull-keywords.test.mjs \
             verify/blocking-commands.test.mjs \
             verify/background-jobs.test.mjs \
