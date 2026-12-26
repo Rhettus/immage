@@ -121,6 +121,9 @@ Bug fixes
   copy of it. Now Immage keeps the file while one of its virtual copies is not
   rejected, and tells you which. The same applies when you undo the last
   enhancement of a photo.
+- **History:** The entries in the **History** card no longer pile up on one line
+  after you open **Import**. Thanks to @fourdogslong and @J-GMann for the
+  reports.
 - **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
   edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
   photo's edit, rating and keywords, or show a virtual copy you did not make.

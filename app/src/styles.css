@@ -1804,7 +1804,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 
 /* adjustment panels ease open and shut, as the side panels slide */
+/* visibility: the importer's Tailwind utilities, loaded once it opens and kept,
+   have a .collapse of their own, which hid the body of every panel */
 .collapse {
+  visibility: inherit;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -2840,9 +2843,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the History panel: newest step at the top; those above the current one
    are undone, and come back with Redo or a click. every step is shown and
-   the Library column scrolls them: a list scrolling inside the scrolling
-   column was painted by WebKitGTK with its rows piled on one line below the
-   card (#41) */
+   the Library column scrolls them */
 /* the History panel's snapshots, above its steps (SnapshotList.tsx) */
 .snapshots { padding: 0 8px 6px; }
 .snapshot-list { list-style: none; margin: 0; padding: 0; }
@@ -2874,8 +2875,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .history-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-list .note { color: var(--text-2); font-size: var(--fs-small); }
 .history-list .off { flex: none; color: var(--text-3); font-size: var(--fs-micro); }
-/* darktable's stack below this session's steps: shown, not a place to go */
-.history-list button.fixed { color: var(--text-2); }
+/* darktable's stack below this session's steps: shown, not a place to go.
+   not .fixed: the importer's Tailwind utilities, loaded once it opens and
+   kept, made that position: fixed, and the rows piled up on one line below
+   the card (#41, #172) */
+.history-list button.opened { color: var(--text-2); }
 .history-list button:disabled { cursor: default; }
 /* Keep the label within the available width when hover actions appear.
    Keep both columns in flow to avoid WebKit's overlapping row paint bug. */
