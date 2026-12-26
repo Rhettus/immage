@@ -1096,7 +1096,7 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
 // a mask's refinements in an instance's blend parameters, from `refine`'s
 // feather (px, 0-250), blur (px, 0-100), detail and contrast (-1-1); a
 // missing one is left
-static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 {
   if(!refine) return;
   if(json_object_has_member(refine, "feather"))
@@ -1111,7 +1111,7 @@ static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 
 // with `instance`, the instance of that name (made when missing) instead
 // of the first; with `mask`, the mask group of that name drives it, at
-// `opacity` (0-100; negative leaves it) and with `refine` (_refine_into())
+// `opacity` (0-100; negative leaves it) and with `refine` (session_refine_into())
 // the module a placement names: "op" is its first instance, "op#name" the
 // instance so named; one not made yet is no constraint
 static dt_iop_module_t *_place_target(const char *name)
@@ -1254,7 +1254,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   else if(any) mod->enabled = TRUE;
   if(mask && !masks_attach_mask(mod, mask, invert, err)) return FALSE;
   if(mask && opacity >= 0.0) mod->blend_params->opacity = CLAMP(opacity, 0.0, 100.0);
-  if(mask) _refine_into(mod->blend_params, refine);
+  if(mask) session_refine_into(mod->blend_params, refine);
   // a client may send a module it keeps off and at neutral alongside the
   // one doing the work, as the app does for a tool's unchosen module. an
   // item for it would split the other module's items, which darktable

@@ -165,6 +165,8 @@ Bug fixes
   example after you go back to an older version, it now says so and keeps the
   file as it is. Before, saving, importing or renaming a preset replaced all
   your presets with that one.
+- A mask's custom HSL colors now follow the mask when you change **Invert**,
+  **Opacity** or **Refine** after adding the color.
 
 ## 0.53.0
 

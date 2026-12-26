@@ -5,6 +5,7 @@ use serde_json::{json, Number, Value};
 use std::path::Path;
 use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, LiquifyNode, LiquifyState, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, RasterfileInfo, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
 use crate::typed_export::LookInfo;
+use crate::typed_session::Refine;
 use tauri::{ipc::Response, AppHandle, State};
 use crate::AppState;
 use crate::bindings;
@@ -445,11 +446,13 @@ pub(crate) async fn spots_fill(state: State<'_, AppState>, layer: Option<u32>, b
 
 // custom-picked HSL color adjustments, globally (`mask` none) or attached to a
 // mask: replaces them when `colors` is given, toggles global custom HSL with
-// `bw_mode`, and returns the resulting list
+// `bw_mode`, and returns the resulting list. `invert`, `opacity` and `refine`
+// are the mask's own, for its colors to follow
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn hsl_custom(state: State<'_, AppState>, mask: Option<String>,
-                               colors: Option<Vec<CustomHslColor>>, bw_mode: Option<bool>) -> Result<HslCustomReply, String> {
+                               colors: Option<Vec<CustomHslColor>>, bw_mode: Option<bool>, invert: Option<bool>,
+                               opacity: Option<Number>, refine: Option<Refine>) -> Result<HslCustomReply, String> {
     let mut req = json!({ "cmd": "hsl_custom" });
     if let Some(m) = mask {
         req["mask"] = json!(m);
@@ -459,6 +462,15 @@ pub(crate) async fn hsl_custom(state: State<'_, AppState>, mask: Option<String>,
     }
     if let Some(bw) = bw_mode {
         req["bwMode"] = json!(bw);
+    }
+    if let Some(i) = invert {
+        req["invert"] = json!(i);
+    }
+    if let Some(o) = opacity {
+        req["opacity"] = json!(o);
+    }
+    if let Some(r) = refine {
+        req["refine"] = json!(r);
     }
     let reply = state.request("hsl_custom", req)?;
     serde_json::from_value::<HslCustomReply>(reply).map_err(|e| format!("hsl_custom: unexpected reply: {e}"))

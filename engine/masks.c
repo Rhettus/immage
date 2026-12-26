@@ -2796,6 +2796,12 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
   if(root)
     _hsl_parent_blend_props(root, mask, &mask_invert, &mask_opacity, &mask_feather,
                             &mask_blur, &mask_detail, &mask_contrast);
+  // the request's are newer than the instances': with a custom color as the
+  // mask's only adjustment, the instance read back would be the color's own
+  mask_invert = json_object_get_boolean_member_with_default(req, "invert", mask_invert);
+  mask_opacity = CLAMP(json_object_get_double_member_with_default(req, "opacity", mask_opacity), 0.0, 100.0);
+  JsonObject *refine = json_object_has_member(req, "refine")
+    ? json_object_get_object_member(req, "refine") : NULL;
 
   dt_iop_module_t *prev = mask ? dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0)
                                : dt_iop_get_module_by_op_priority(_s.dev.iop, "colorequal", 0);
@@ -2925,6 +2931,7 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
     bp->blur_radius = root ? mask_blur : 0.0f;
     bp->details = root ? mask_detail : 0.0f;
     bp->contrast = root ? mask_contrast : 0.0f;
+    if(root) session_refine_into(bp, refine);
 
     const gboolean muted = hidden || (!mask && bw_mode);
     const gboolean has_adj = fabs(hue) > 1e-6 || fabs(sat) > 1e-6 || fabs(light) > 1e-6 || unif > 1e-6;

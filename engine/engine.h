@@ -540,6 +540,9 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);
+// a mask's refinements into an instance's blend parameters; a NULL `refine`
+// or a missing field is left
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine);
 gboolean session_set(const char *op, const char *field, JsonNode *value,
                      JsonObject *params, const gboolean has_enabled,
                      const gboolean enabled, const char *after, const char *before,

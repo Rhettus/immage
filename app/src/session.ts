@@ -530,7 +530,7 @@ export class Session {
     if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
     if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null, null)));
-    if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null))).colors;
+    if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null, null, null, null))).colors;
     await s.refreshWb();
     s.requestRender();
     return s;
@@ -1430,11 +1430,13 @@ export class Session {
 
   setInvert(name: string, invert: boolean) {
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, invert } : m));
+    this.dirtyCustomHsl(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
   setOpacity(name: string, opacity: number) {
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, opacity } : m));
+    this.dirtyCustomHsl(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
@@ -1445,6 +1447,12 @@ export class Session {
     // stay off and it never had
     this.markLocal(name, [...new Set([...(this.maskOps.get(name) ?? []), ...localMaps.map((l) => l.op),
       ...(this.mask(name)?.extra ?? [])])]);
+    this.dirtyCustomHsl(name);
+  }
+
+  // a mask's custom colors have their own instances, to be written again when
+  // what the mask's instances share changes
+  private dirtyCustomHsl(name: string) {
     if (this.mask(name)?.customHsl?.length) this.customHslDirty.add(name);
   }
 
@@ -1491,6 +1499,7 @@ export class Session {
 
   setRefine(name: string, refine: Refine) {
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, refine } : m));
+    this.dirtyCustomHsl(name);
     const ops = this.maskOps.get(name);
     this.markLocal(name, ops?.size ? [...ops] : [REFINE_CARRIER]);
   }
@@ -3198,17 +3207,18 @@ export class Session {
               const muted = this.peeked?.has("custom_hsl") || (!!this.before && !this.before("custom_hsl"));
               const colors = muted ? mutedColors(this.customHsl) : this.customHsl;
               const bw = this.values.bw_mode === 1;
-              await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, colors, bw));
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, colors, bw, null, null, null));
             } else {
               const mask = this.mask(key);
               if (!mask) continue;
               // a hidden mask, and the Before view, keep the colors but send them off
               const colors = mask.hidden || this.before ? mutedColors(mask.customHsl ?? []) : (mask.customHsl ?? []);
-              await this.pumpTyped("hsl_custom", () => commands.hslCustom(key, colors, null));
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(key, colors, null,
+                mask.invert, mask.opacity ?? 100, mask.refine ?? null));
             }
           }
           if (bwMode !== null && !dirtyKeys.includes("")) {
-            await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, null, bwMode));
+            await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, null, bwMode, null, null, null));
           }
           this.changed();
           if (!this.before && !this.peeked) this.markUnsaved();
