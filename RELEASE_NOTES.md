@@ -346,6 +346,8 @@ Bug fixes
   folder that Immage Accelerator serves.
 - **Find:** **Unedited only** works in Smart search on folders that Immage
   Accelerator serves.
+- **Find:** Photos of a drive that is mounted at another place are found again
+  without opening their folder first.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
