@@ -763,3 +763,69 @@ test('Undo takes the keywords back first, unless an edit was made since', async 
   S.showPlan(null);
   assert.equal(S.cullState().keywordUndo, null, 'gone with the review');
 });
+
+test('carryOver: updates the active plan, reports kept/dropped counts, skips when closed or empty, and reports errors', async () => {
+  const { f, calls } = world({
+    reply: (cmd, args) => {
+      if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 0 };
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  await E.carryOver(10, 1);
+  assert.equal(calls.length, 1, 'nothing carried or dropped does not reload the session');
+  assert.equal(S.cullState().toast, null);
+
+  const reloaded = { ...f.plan, session: session({ id: 1, editCount: 2 }), history: hist(1) };
+  world({
+    reply: (cmd, args) => {
+      if (cmd === 'cull_carry_edits') return { carried: 2, dropped: 1 };
+      if (cmd === 'cull_session') { assert.equal(args.sessionId, 1); return reloaded; }
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  await E.carryOver(10, 1);
+  assert.equal(S.cullState().plan, reloaded);
+  assert.equal(S.cullState().toast.undo, true);
+  assert.equal(S.cullState().toast.notes.length, 1, 'dropped count is shown as a note');
+  assert.equal(S.cullState().toast.error, false);
+
+  // if the user switched away before cullSession resolves, carryOver does not overwrite the new plan
+  const other = { ...f.plan, session: session({ id: 2 }) };
+  let finishSession;
+  world({
+    reply: (cmd) => {
+      if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 2 };
+      if (cmd === 'cull_session') return new Promise((r) => { finishSession = () => r(reloaded); });
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  const pending = E.carryOver(10, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  S.showPlan(other);
+  finishSession();
+  await pending;
+  assert.equal(S.cullState().plan.session.id, 2, 'stale carryOver reload must not replace the newer plan');
+  assert.equal(S.cullState().toast.undo, false, 'nothing carried means no Undo');
+
+  world({ reply: () => { throw 'carry failed'; } });
+  await E.carryOver(10, 1);
+  assert.deepEqual([S.cullState().toast.text, S.cullState().toast.error], ['carry failed', true]);
+  S.showPlan(null);
+});
+
+test('applyEdit ignores a reply from another session, and loadUnfinished keeps only the latest reply', async () => {
+  const { f } = world({ reply: () => reply() });
+  const before = S.cullState().plan;
+  S.applyEdit(reply({ decisions: [{ ...f.decisions[1], status: 'reject' }], session: session({ id: 99 }) }));
+  assert.equal(S.cullState().plan, before, 'reply for session 99 must not touch session 1');
+
+  let resolveFirst, resolveSecond;
+  const p1 = S.loadUnfinished(() => new Promise((r) => { resolveFirst = r; }));
+  const p2 = S.loadUnfinished(() => new Promise((r) => { resolveSecond = r; }));
+  resolveSecond([{ id: 2, folder: '/b' }]);
+  await p2;
+  resolveFirst([{ id: 1, folder: '/a' }]);
+  await p1;
+  assert.deepEqual(S.cullState().unfinished, [{ id: 2, folder: '/b' }], 'stale unfinished reply is ignored');
+  S.showPlan(null);
+});
