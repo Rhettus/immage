@@ -1444,7 +1444,9 @@ const QUIT_WAIT: Duration = Duration::from_secs(5);
 const QUIT_RID: u64 = (1 << 53) - 1;
 
 // EOF alone cannot stop an engine stuck in an import or driver call. Linux
-// must kill it even when Immage aborts and no Rust destructors run.
+// sends the child SIGTERM when the thread that started it ends, so also when
+// Immage aborts and no Rust destructors run. The engine then saves the open
+// photo and is gone in 5 s at most (main.c, _end_soon).
 fn kill_with_parent(cmd: &mut Command) {
     #[cfg(target_os = "linux")]
     {
@@ -1453,7 +1455,7 @@ fn kill_with_parent(cmd: &mut Command) {
         // Only async-signal-safe calls in the child before exec.
         unsafe {
             cmd.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 // The parent could have died before prctl was installed.

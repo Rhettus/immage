@@ -1984,7 +1984,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/capabilities.test.mjs](../../../verify/capabilities.test.mjs) | Every method the page calls on its Tauri window has its permission in `src-tauri/capabilities/`. No engine needed (it is in CI). |
 | [verify/pending-auto-mix.test.mjs](../../../verify/pending-auto-mix.test.mjs) | The B&W Mix's Auto asked for just before a photo is left does not reach the next one. No engine needed (it is in CI). |
 | [verify/session-save.test.mjs](../../../verify/session-save.test.mjs) | The page's Session on a real engine when saving goes wrong: a failed autosave retried on close, a close that waits for a save under way, an edit made during a save, an engine error with edits queued, a folder that cannot be written. |
-| [verify/quit-save.py](../../../verify/quit-save.py) | An edit the page has not saved yet survives the engine's end, by `quit` or by its input closing, for each kind of edit; a request that only reads saves nothing. A command that sometimes edits and sometimes reads (`module_state`, `hsl_custom`) sets `_s.unsaved` where it edits; the others carry `_CMD_EDITS`. Headless. |
+| [verify/quit-save.py](../../../verify/quit-save.py) | An edit the page has not saved yet survives the engine's end, by `quit`, by its input closing or by an app crash, for each kind of edit, and a stuck engine is gone in five seconds; a request that only reads saves nothing. A command that sometimes edits and sometimes reads (`module_state`, `hsl_custom`) sets `_s.unsaved` where it edits; the others carry `_CMD_EDITS`. Headless. |
 | [verify/engine-commands.test.mjs](../../../verify/engine-commands.test.mjs) | `node --test`, no engine needed (it is in CI): every command the Rust layer, the release checks and the benchmarks send is in the engine's `_commands[]` table. |
 | [benchmarking/](../../../benchmarking/README.md) | The engine benchmark (driven with the app's own manifest), the GUI benchmark's reports, the dashboard. |
 | `build/spike/*.py` | Untracked, local scripts that drive the engine headless, one per feature (masks, zones, frames, spots, AI). Useful patterns, not a suite. |
@@ -2331,7 +2331,8 @@ can be edited. Successful activity notifications expire after 30 seconds.
 Folder reads use a token to reject stale progress/results and time out an
 engine batch after 30 seconds. FolderTree loads expanded branches independently.
 Engine shutdown in Rust is bounded to five seconds even without a quit reply;
-Linux parent-death handling also terminates an orphan engine after an app crash.
+on Linux an app crash or a logout sends it SIGTERM (`kill_with_parent`), and it
+saves the open photo and is gone in five seconds at most (`_end_soon` in main.c).
 
 ## Batch settings paste
 

@@ -157,6 +157,15 @@ static void _crash(int sig)
   signal(sig, SIG_DFL);
   raise(sig);
 }
+
+// Immage is gone (engine.rs, kill_with_parent) or the user is logging out. the
+// input closes with it, and the main loop then saves the open photo. SIGALRM
+// ends an engine that is stuck; a new Immage waits little longer than this for
+// the old engine's lock on its data
+static void _end_soon(int sig)
+{
+  alarm(5);
+}
 #endif
 
 double engine_ms_since(const gint64 t0)
@@ -2766,6 +2775,12 @@ int main(int argc, char **argv)
 #ifndef _WIN32
   const int fatal[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
   for(size_t k = 0; k < G_N_ELEMENTS(fatal); k++) signal(fatal[k], _crash);
+  // not signal(): its handler can be for one signal only, and Linux sends one
+  // for each of Immage's threads that is given this process as the others end
+  struct sigaction ending = { .sa_handler = _end_soon, .sa_flags = SA_RESTART };
+  sigemptyset(&ending.sa_mask);
+  sigaction(SIGTERM, &ending, NULL);
+  sigaction(SIGHUP, &ending, NULL);
 #endif
 
   // edits persist only through the sidecar, which the engine writes itself

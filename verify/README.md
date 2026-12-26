@@ -71,8 +71,8 @@ node --test verify/session-save.test.mjs verify/session-switch.test.mjs
 ```
 
 An edit not saved yet must survive the engine's end. This headless check sends
-each kind of edit, ends the engine by `quit` and by closing its input, and reads
-the sidecar. Requests that only read must save nothing:
+each kind of edit, ends the engine by `quit`, by closing its input and as an
+app crash does, and reads the sidecar. Requests that only read must save nothing:
 
 ```bash
 python3 verify/quit-save.py

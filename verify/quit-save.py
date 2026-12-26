@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 the Immage authors
 """An edit the client has not saved yet survives the engine's end, whether by
-`quit` or by its input closing, for each kind of edit; a request that only
+`quit`, by its input closing or by Immage crashing, for each kind of edit; a request that only
 reads leaves the photo as saved. Headless, on build/bin/darktable-engine.
 
     python3 verify/quit-save.py [--engine PATH]
 """
-import argparse, sys, tempfile
+import argparse, signal, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +65,17 @@ def run(binary, name, request, end):
                 engine.call(one)
             if end == 'quit':
                 engine.send({'cmd': 'quit'})
+            elif end == 'crash':
+                # its pipes close, with a reply nobody will read on its way, and
+                # Linux sends the signal engine.rs asks for (kill_with_parent)
+                engine.send(STATE)
+                engine.child.stdout.close()
+                engine.child.stdin.close()
+                # once for each of Immage's threads that is given the engine
+                # as the others end
+                for _ in range(3):
+                    engine.child.send_signal(signal.SIGTERM)
+                    time.sleep(0.002)
             else:
                 engine.child.stdin.close()
             engine.child.wait(30)
@@ -74,22 +86,45 @@ def run(binary, name, request, end):
                 engine.child.wait()
 
 
+def stuck(binary):
+    """How long an engine that does not end by itself outlives SIGTERM."""
+    with tempfile.TemporaryDirectory(prefix='quit-save-') as folder:
+        engine = base.Engine(binary, Path(folder))
+        try:
+            engine.call({'cmd': 'version'})
+            started = time.monotonic()
+            engine.child.send_signal(signal.SIGTERM)
+            engine.child.wait(30)
+            return time.monotonic() - started
+        finally:
+            if engine.child.poll() is None:
+                engine.child.kill()
+                engine.child.wait()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
     binary = parser.parse_args().engine
+    ends = ('quit', 'closed input') + (('crash',) if sys.platform != 'win32' else ())
+    cases = [(name, request, end) for end in ends for name, request in (EDITS | READS).items()]
     failed = 0
-    for end in ('quit', 'closed input'):
-        for name, request in EDITS.items():
-            saved, left = run(binary, name, request, end)
-            ok = left is not None and left != saved
+    # one engine per case, a few at a time
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for (name, _, end), (saved, left) in zip(cases, pool.map(lambda c: run(binary, *c), cases)):
+            if name in EDITS:
+                ok = left is not None and left != saved
+                said = f"the edit is {'saved' if ok else 'lost'}"
+            else:
+                ok = left is None
+                said = f"{'nothing' if ok else 'the photo'} saved"
             failed += not ok
-            print(f"{'ok  ' if ok else 'FAIL'} {name}, {end}: the edit is {'saved' if ok else 'lost'}")
-        for name, request in READS.items():
-            _, left = run(binary, name, request, end)
-            ok = left is None
-            failed += not ok
-            print(f"{'ok  ' if ok else 'FAIL'} {name}, {end}: {'nothing' if ok else 'the photo'} saved")
+            print(f"{'ok  ' if ok else 'FAIL'} {name}, {end}: {said}")
+    if sys.platform != 'win32':
+        took = stuck(binary)
+        ok = 4 < took < 8
+        failed += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} a stuck engine is gone {took:.1f} s after the signal")
     sys.exit(1 if failed else 0)
 
 
