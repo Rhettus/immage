@@ -1958,8 +1958,8 @@ longer than usual.
   Saturation use color balance rgb rather than AgX or sigmoid. At the center
   every instance is neutral and off; the engine prunes it on save.
 - A converted negative turns them off (`NEG_OFF`) and greys the pad.
-- Basic's Auto (`runAutoTone` in App.tsx, and the new-photo Auto in
-  pasteDefaults.ts) sets the pad to the center with the sliders it zeroes,
+- Basic's Auto (`runAutoTone` in App.tsx, the new-photo Auto in
+  pasteDefaults.ts and the assistant's in mcp/tools.ts) sets the pad to the center with the sliders it zeroes,
   measures, and puts the position back in the same undo step (`lookHeld`,
   `lookCentered`), so the pad's exposure and tone are not measured as the
   photo's and undone by Auto.
