@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-// The film packs a user adds (engine/film.c, spektra_packs; app/src/filmPacks.ts):
+// The film packs a user adds (engine/film.c, spektra_packs; app/src/filmPacksModel.ts):
 // which one new edits use, and that switching leaves edited photos alone.
 // The first tests need no engine. The last runs the app's Session on the
 // engine with packs made from darktable's own, given in IMMAGE_FILM_PACK or
@@ -47,7 +47,7 @@ globalThis.cancelAnimationFrame = clearTimeout;
 const { Session } = await import("../app/src/session.ts");
 const { SF_CHOICES } = await import("../app/src/manifest.ts");
 const { availablePresets, packIdentityValues, presetValues, SF_PACK_FIELDS, SF_PRESETS, stockHash } = await import("../app/src/spektrafilm.ts");
-const { missingStocks, packErrorKey, packSiteUrl, PACK_SITE, photoPack } = await import("../app/src/filmPacks.ts");
+const { missingStocks, packErrorKey, packSiteUrl, PACK_SITE, photoPack } = await import("../app/src/filmPacksModel.ts");
 const { startEngine, stopEngine, request, invoke } = await import("./shim.mjs");
 
 const own = { id: "aaaaaaaa", dir: "/own", added: false, extra: false, current: false, stocks: ["kodak_gold_200", "kodak_2383"] };

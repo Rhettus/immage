@@ -3,12 +3,12 @@
 
 // the Film Simulation panel's Film Packs section: films from outside
 // darktable's data. it opens the site that makes packs, installs one, and
-// chooses which pack new edits use (filmPacks.ts)
+// chooses which pack new edits use (filmPacksModel.ts)
 import { useEffect, useRef, useState } from "react";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands, type FilmPackIdentity, type FilmPacks } from "./commands";
-import { chosenPack, missingStocks, packErrorKey, packSiteUrl, photoPack, storeFilmPack } from "./filmPacks";
+import { chosenPack, missingStocks, packErrorKey, packSiteUrl, photoPack, storeFilmPack } from "./filmPacksModel";
 import { formatNumber, t } from "./i18n";
 
 export function FilmPacksSection({ refresh, disabled, on, photoDir, photoStocks, onChanged, onUseInPhoto }: {

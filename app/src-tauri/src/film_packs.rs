@@ -9,7 +9,7 @@
 //! The pack is checked and written under a name darktable passes over, then
 //! renamed into place, so a refused or interrupted one leaves nothing in use.
 //! A pack added here carries MARK, and only such a pack is ever removed.
-//! Errors the user can act on are the codes of `film_packs.ts`.
+//! Errors the user can act on are the codes of `filmPacksModel.ts`.
 
 use crate::{typed_edit::FilmPacks, AppState};
 use serde_json::{json, Value};
