@@ -78,6 +78,13 @@ app crash does, and reads the sidecar. Requests that only read must save nothing
 python3 verify/quit-save.py
 ```
 
+A photo named `a_01.tif` in the same folder must keep its sidecar to itself: it
+is no virtual copy of `a.tif`, although darktable reads it as one:
+
+```bash
+python3 verify/numbered-neighbor.py
+```
+
 The generative-removal Apply checks are headless and use disposable copies of
 real photos. The native baseline and foundation checks need no model download;
 real inference needs the optional LaMa package in `build/ai-models/`, and the

@@ -22,6 +22,7 @@
 #include "engine.h"
 #include "common/colorspaces.h"
 #include "common/exif.h"
+#include "develop/lightroom.h"
 #include "develop/imageop_math.h"
 #include "imageio/imageio_jpeg.h"
 
@@ -472,6 +473,120 @@ static dt_imgid_t _real_version(const dt_imgid_t imgid);
 // make two of either
 static GMutex _import_lock;
 
+// "stem_01.ext.xmp" or ".dtdata" is also what a photo named "stem_01.ext"
+// calls its own: with that photo in the folder, the sidecar is that photo's
+static gboolean _has_own_photo(const char *sidecar)
+{
+  gchar *photo = g_strndup(sidecar, strrchr(sidecar, '.') - sidecar);
+  const gboolean found = g_file_test(photo, G_FILE_TEST_IS_REGULAR);
+  g_free(photo);
+  return found;
+}
+
+static gboolean _metadata_as_imported(const dt_imgid_t imgid, const char *path);
+
+// TRUE when version `version` of the photo at `path` would have the name of
+// another photo in the folder
+static gboolean _version_is_photo(const char *path, const int version)
+{
+  if(version <= 0) return FALSE;
+  const char *base = strrchr(path, G_DIR_SEPARATOR);
+  const char *dot = strrchr(base ? base : path, '.');
+  const int stem = dot ? (int)(dot - path) : (int)strlen(path);
+  // as dt_image_path_append_version() names it
+  gchar *sidecar = g_strdup_printf("%.*s_%02d%s.xmp", stem, path, version, dot ? dot : "");
+  const gboolean found = _has_own_photo(sidecar);
+  g_free(sidecar);
+  return found;
+}
+
+static int _version_of(const dt_imgid_t imgid)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  const int version = img ? img->version : 0;
+  dt_image_cache_read_release(img);
+  return version;
+}
+
+// the row as an import makes it for a photo without a sidecar
+static void _row_as_unedited(const dt_imgid_t imgid, const char *path)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "UPDATE main.images SET version = 0, max_version = 0 WHERE id = ?1",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+  dt_image_t *img = dt_image_cache_get(imgid, 'w');
+  if(img)
+  {
+    img->version = 0;
+    img->flags |= DT_IMAGE_NO_LEGACY_PRESETS;
+    img->exif_datetime_taken = 0;
+  }
+  dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+  dt_history_delete_on_image_ext(imgid, FALSE, TRUE);
+  dt_tag_detach_by_string("darktable|changed", imgid, FALSE, FALSE);
+  _metadata_as_imported(imgid, path);
+  // looked for only when no sidecar was read (image.c, _image_import_internal())
+  dt_lightroom_import(imgid, NULL, TRUE);
+}
+
+// darktable's import of `path`, without the versions it makes of a numbered
+// neighbor's sidecars: it reads "stem_01.ext.xmp" as version 1 of "stem.ext",
+// also when "stem_01.ext" is a photo of its own (image.c,
+// _image_read_duplicates()), and makes the photo itself that version when it
+// has no sidecar. _import_lock is held
+static dt_imgid_t _import_own(const dt_filmid_t filmid, const char *path)
+{
+  gchar *base = g_path_get_basename(path);
+  const dt_imgid_t known = dt_image_get_id(filmid, base);
+  g_free(base);
+  GList *before = dt_is_valid_imgid(known) ? library_image_versions(known) : NULL;
+
+  // a known photo is read again from its sidecars. an original without one
+  // would be given the first numbered one's edit in place of its own
+  gchar *xmp = g_strconcat(path, ".xmp", NULL);
+  const gboolean keep = before && _version_of(GPOINTER_TO_INT(before->data)) == 0
+                        && !g_file_test(xmp, G_FILE_TEST_EXISTS);
+  g_free(xmp);
+  // only the import reads this, and _import_lock keeps imports apart
+  const gboolean prefer = darktable.prefer_library_history;
+  if(keep) darktable.prefer_library_history = TRUE;
+  dt_imgid_t imgid = dt_image_import(filmid, path, TRUE, FALSE);
+  darktable.prefer_library_history = prefer;
+
+  // rows that were there already stay: one can be a copy made before a photo
+  // of that name arrived, and be open
+  GList *versions = dt_is_valid_imgid(imgid) ? library_image_versions(imgid) : NULL;
+  GList *foreign = NULL;
+  dt_imgid_t own = NO_IMGID;
+  for(const GList *l = versions; l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    if(!g_list_find(before, l->data) && _version_is_photo(path, _version_of(id)))
+      foreign = g_list_append(foreign, l->data);
+    else if(!dt_is_valid_imgid(own))
+      own = id;
+  }
+  if(foreign && !dt_is_valid_imgid(own))
+  {
+    own = GPOINTER_TO_INT(foreign->data);
+    foreign = g_list_delete_link(foreign, foreign);
+    _row_as_unedited(own, path);
+  }
+  for(const GList *l = foreign; l; l = g_list_next(l))
+  {
+    if(GPOINTER_TO_INT(l->data) == imgid) imgid = own;
+    dt_image_remove(GPOINTER_TO_INT(l->data));
+  }
+  g_list_free(foreign);
+  g_list_free(versions);
+  g_list_free(before);
+  return imgid;
+}
+
 // file the image under an in-memory film roll, the way darktable-mcp does;
 // importing reads an existing sidecar, so earlier edits come back.
 // the body of library_import() with _import_lock (rank 2) held
@@ -496,7 +611,7 @@ static dt_imgid_t _import_locked(const char *path, drives_t *drive)
   const gboolean fresh = dt_is_valid_filmid(filmid) && !dt_is_valid_imgid(dt_image_get_id(filmid, base))
                          && _stamp_now(path, &read_at);
   g_free(base);
-  const dt_imgid_t imgid = dt_is_valid_filmid(filmid) ? dt_image_import(filmid, path, TRUE, FALSE) : NO_IMGID;
+  const dt_imgid_t imgid = dt_is_valid_filmid(filmid) ? _import_own(filmid, path) : NO_IMGID;
   if(dt_is_valid_imgid(imgid))
   {
     GList *versions = library_image_versions(imgid);
@@ -1416,7 +1531,19 @@ gboolean library_copy(const dt_imgid_t src, JsonBuilder *b, char **err)
     *err = g_strdup("could not write the XMP sidecar");
     return FALSE;
   }
-  const dt_imgid_t newid = dt_image_duplicate(src);
+  // numbered past any photo that has the copy's name, whose sidecar the
+  // copy's would replace
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(src, path, sizeof(path), &from_cache);
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT max_version FROM main.images WHERE id = ?1", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, src);
+  int version = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) + 1 : 1;
+  sqlite3_finalize(stmt);
+  while(_version_is_photo(path, version)) version++;
+  const dt_imgid_t newid = dt_image_duplicate_with_version(src, version);
   if(!dt_is_valid_imgid(newid))
   {
     *err = g_strdup("could not create the copy");
@@ -1540,16 +1667,6 @@ gboolean library_forget_folder(const char *path, char **err)
   if(step == SQLITE_DONE) return TRUE;
   *err = g_strdup(sqlite3_errmsg(db));
   return FALSE;
-}
-
-// "stem_01.ext.xmp" or ".dtdata" is also what a photo named "stem_01.ext"
-// calls its own: with that photo in the folder, the sidecar is that photo's
-static gboolean _has_own_photo(const char *sidecar)
-{
-  gchar *photo = g_strndup(sidecar, strrchr(sidecar, '.') - sidecar);
-  const gboolean found = g_file_test(photo, G_FILE_TEST_IS_REGULAR);
-  g_free(photo);
-  return found;
 }
 
 // every sidecar of the file `imgid` belongs to, all versions' and any left

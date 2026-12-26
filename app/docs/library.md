@@ -177,6 +177,8 @@ A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Den
 
 Press ⌘' or right-click **Create Virtual Copy**. Has its own sidecar. Remove via right-click **Remove Virtual Copy** (sidecar moves to Trash).
 
+The sidecar of a virtual copy has a number in its name. The first copy of **IMG.jpg** uses **IMG_01.jpg.xmp**. If the folder has a photo named **IMG_01.jpg**, that sidecar belongs to that photo, and the copy gets the next free number.
+
 <a id="generated-photos"></a>
 ## Work with generated photos
 

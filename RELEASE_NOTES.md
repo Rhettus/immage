@@ -121,6 +121,9 @@ Bug fixes
   copy of it. Now Immage keeps the file while one of its virtual copies is not
   rejected, and tells you which. The same applies when you undo the last
   enhancement of a photo.
+- **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
+  edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
+  photo's edit, rating and keywords, or show a virtual copy you did not make.
 - In Library Grid view, Rotate Left and Rotate Right turn the photos you
   selected. Before, they turned the photo you had open last, which the grid
   hides. **Discard History**, **Reset all**, the histogram and the Heal keys
