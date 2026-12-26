@@ -15,6 +15,7 @@ use std::{
     ffi::{c_char, c_int, c_void, CStr, CString},
     path::{Path, PathBuf},
     ptr,
+    time::{Duration, Instant},
 };
 
 pub(super) mod preview;
@@ -589,6 +590,19 @@ struct CameraFilePath {
     folder: [c_char; 1024],
 }
 
+// Values from libgphoto2's CameraEventType. FILE_ADDED's data is a
+// CameraFilePath; UNKNOWN's is a text.
+const EVENT_TIMEOUT: c_int = 1;
+const EVENT_FILE_ADDED: c_int = 2;
+// A camera set to RAW+JPEG announces its second file after the capture call.
+// Once it says nothing for QUIET_MS there is no more to come. One that never
+// stops telling of other things is not listened to for longer than MORE_FILES.
+const QUIET_MS: c_int = 500;
+const MORE_FILES: Duration = Duration::from_secs(3);
+
+// one file the camera made: its extension, and the bytes
+type Fetched = (String, Vec<u8>);
+
 impl Object<'_> {
     fn capture(
         &self,
@@ -598,6 +612,32 @@ impl Object<'_> {
     ) -> Result<SavedCapture, String> {
         let capture: unsafe extern "C" fn(Handle, c_int, *mut CameraFilePath, Handle) -> c_int =
             self.api.function(b"gp_camera_capture\0")?;
+        if self.operations()? & 1 == 0 {
+            return Err("unsupported".into());
+        }
+
+        let staged = crate::capture_file::staging(folder, ".part").map_err(|_| "destination")?;
+        let mut path = CameraFilePath {
+            name: [0; 128],
+            folder: [0; 1024],
+        };
+        let _ = progress.send(CaptureProgress::WaitingForCamera);
+        check(unsafe { capture(self.handle, 0, &mut path, ptr::null_mut()) })?;
+        let (extension, data) = self.fetch(&path)?;
+        let _ = progress.send(CaptureProgress::Saving);
+        // the other file is fetched whatever became of this one: the camera
+        // may hold it only in its memory
+        let first = save_capture(staged, folder, &extension, &data, naming, None);
+        drop(data);
+        let mut until = Instant::now() + MORE_FILES;
+        save_companions(first, folder, naming, || {
+            let next = self.next_file(&path, until);
+            until = Instant::now() + MORE_FILES;
+            next
+        })
+    }
+
+    fn fetch(&self, path: &CameraFilePath) -> Result<Fetched, String> {
         let fetch: unsafe extern "C" fn(
             Handle,
             *const c_char,
@@ -611,25 +651,9 @@ impl Object<'_> {
             *mut *const c_char,
             *mut std::ffi::c_ulong,
         ) -> c_int = self.api.function(b"gp_file_get_data_and_size\0")?;
-        if self.operations()? & 1 == 0 {
-            return Err("unsupported".into());
-        }
-
-        let staged = crate::capture_file::staging(folder, ".part").map_err(|_| "destination")?;
         let file = self.api.object(b"gp_file_new\0", b"gp_file_free\0")?;
-        let mut path = CameraFilePath {
-            name: [0; 128],
-            folder: [0; 1024],
-        };
-        let _ = progress.send(CaptureProgress::WaitingForCamera);
-        check(unsafe { capture(self.handle, 0, &mut path, ptr::null_mut()) })?;
         let name = bounded_cstr(&path.name).ok_or("noRaw")?;
         let camera_folder = bounded_cstr(&path.folder).ok_or("noRaw")?;
-        let extension = Path::new(name.to_str().map_err(|_| "save")?)
-            .extension()
-            .and_then(|value| value.to_str())
-            .ok_or("save")?
-            .to_ascii_lowercase();
         check(unsafe {
             fetch(
                 self.handle,
@@ -648,24 +672,93 @@ impl Object<'_> {
             return Err("noRaw".into());
         }
         let data = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), size) };
-        let _ = progress.send(CaptureProgress::Saving);
-        save_capture(staged, folder, &extension, data, naming)
+        Ok((camera_extension(&name.to_string_lossy()), data.to_vec()))
+    }
+
+    // The next file the camera tells of, other than `first`, or None once it is
+    // quiet or `until` has passed.
+    fn next_file(&self, first: &CameraFilePath, until: Instant) -> Result<Option<Fetched>, String> {
+        let wait: unsafe extern "C" fn(Handle, c_int, *mut c_int, *mut *mut c_void, Handle) -> c_int =
+            self.api.function(b"gp_camera_wait_for_event\0")?;
+        while Instant::now() < until {
+            let (mut event, mut data) = (EVENT_TIMEOUT, ptr::null_mut());
+            // a camera that cannot tell has no more to give
+            if check(unsafe { wait(self.handle, QUIET_MS, &mut event, &mut data, ptr::null_mut()) }).is_err() {
+                return Ok(None);
+            }
+            let added = (event == EVENT_FILE_ADDED && !data.is_null())
+                .then(|| unsafe { ptr::read(data.cast::<CameraFilePath>()) });
+            unsafe { libc::free(data) };
+            match added {
+                Some(path) if path.name != first.name || path.folder != first.folder => {
+                    return self.fetch(&path).map(Some);
+                }
+                None if event == EVENT_TIMEOUT => return Ok(None),
+                _ => {}
+            }
+        }
+        Ok(None)
     }
 }
 
-// Saves what the camera sent. Whatever goes wrong, the bytes stay in the
-// folder: the camera may have held them only in its memory.
+// The extension of a camera's file. One without a usable extension still has
+// to be written somewhere, and capture_signature refuses "dat".
+fn camera_extension(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| value.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map_or_else(|| "dat".into(), str::to_ascii_lowercase)
+}
+
+// Saves the files that `next` gives after the first one, each under the first
+// one's name. The result is the RAW of the shot when there is one, as that is
+// the photo to open.
+fn save_companions(
+    first: Result<SavedCapture, String>,
+    folder: &Path,
+    naming: Option<&CaptureNaming>,
+    mut next: impl FnMut() -> Result<Option<Fetched>, String>,
+) -> Result<SavedCapture, String> {
+    let is_raster = |saved: &SavedCapture| crate::library_cmds::raster_candidate(Path::new(&saved.filename));
+    let mut result = first;
+    loop {
+        let saved = match next() {
+            Ok(None) => return result,
+            Ok(Some((extension, data))) => crate::capture_file::staging(folder, ".part")
+                .map_err(|_| "save".to_string())
+                .and_then(|staged| save_capture(staged, folder, &extension, &data, naming, result.as_ref().ok())),
+            // announced, but it did not arrive
+            Err(_) => return Err("save".into()),
+        };
+        result = match (result, saved) {
+            (Ok(had), Ok(new)) => Ok(if is_raster(&had) && !is_raster(&new) { new } else { had }),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        };
+    }
+}
+
+// Saves what the camera sent, under the name of `beside` when that is another
+// file of the same shot. Whatever goes wrong, the bytes stay in the folder: the
+// camera may have held them only in its memory.
 fn save_capture(
     mut staged: tempfile::NamedTempFile,
     folder: &Path,
     extension: &str,
     data: &[u8],
     naming: Option<&CaptureNaming>,
+    beside: Option<&SavedCapture>,
 ) -> Result<SavedCapture, String> {
     use std::io::Write;
     let written = staged.write_all(data).and_then(|()| staged.as_file().sync_all());
     if written.is_ok() && capture_signature(extension, data) {
-        while let Ok((path, saved)) = crate::om_capture::first_destination(folder, extension, naming) {
+        let mut same_name = beside.map(|first| {
+            let path = folder.join(&first.filename).with_extension(extension);
+            let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            (path, SavedCapture { filename, next_sequence: first.next_sequence })
+        });
+        while let Some((path, saved)) = same_name.take()
+            .or_else(|| crate::om_capture::first_destination(folder, extension, naming).ok()) {
             match crate::capture_file::place(staged, &path) {
                 Ok(()) => return Ok(saved),
                 Err((error, file)) => {
@@ -688,16 +781,20 @@ fn bounded_cstr(bytes: &[c_char]) -> Option<&CStr> {
     CStr::from_bytes_until_nul(bytes).ok()
 }
 
+// Whether the data can be what its extension says. A type without a check here
+// (.3fr, .iiq, .x3f, .rwl, ...) is taken as it is: libgphoto2 has reported the
+// whole file as read. Some cameras pad a JPEG after its end.
 fn capture_signature(extension: &str, data: &[u8]) -> bool {
     match extension {
-        "jpg" | "jpeg" => data.starts_with(b"\xff\xd8\xff") && data.ends_with(b"\xff\xd9"),
+        "jpg" | "jpeg" => data.starts_with(b"\xff\xd8\xff"),
         "raf" => data.starts_with(b"FUJIFILMCCD-RAW"),
         "rw2" => data.starts_with(b"IIU\0"),
         "cr3" | "heif" | "heic" | "hif" => data.get(4..8) == Some(b"ftyp"),
         "arw" | "cr2" | "dng" | "nef" | "nrw" | "pef" | "srw" | "tif" | "tiff" => {
             data.starts_with(b"II*\0") || data.starts_with(b"MM\0*")
         }
-        _ => false,
+        "dat" => false,
+        _ => true,
     }
 }
 
@@ -760,9 +857,70 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("a999999999.jpg"), b"other").unwrap();
             let staged = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-            assert_eq!(save_capture(staged, dir.path(), "jpg", &data, naming).unwrap_err(), "save", "{case}");
+            assert_eq!(save_capture(staged, dir.path(), "jpg", &data, naming, None).unwrap_err(), "save", "{case}");
             assert!(dir.path().read_dir().unwrap()
                 .any(|f| std::fs::read(f.unwrap().path()).unwrap() == data), "{case}");
         }
+    }
+
+    fn save(dir: &Path, name: &str, data: &[u8], naming: Option<&CaptureNaming>) -> Result<SavedCapture, String> {
+        let staged = crate::capture_file::staging(dir, ".part").unwrap();
+        save_capture(staged, dir, &camera_extension(name), data, naming, None)
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = dir.read_dir().unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    fn numbered(sequence: u32) -> CaptureNaming {
+        serde_json::from_value(serde_json::json!({ "pattern": "a{seq}", "sequence": sequence })).unwrap()
+    }
+
+    #[test]
+    fn a_type_without_a_check_and_a_padded_jpeg_are_saved_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let naming = numbered(1);
+        assert_eq!(save(dir.path(), "B0001.3FR", b"any", Some(&naming)).unwrap().filename, "a0001.3fr");
+        assert_eq!(save(dir.path(), "IMG.JPG", b"\xff\xd8\xffdata\xff\xd9\0\0", Some(&naming)).unwrap().filename, "a0001.jpg");
+        // a name that gives no type: kept, and reported
+        assert_eq!(save(dir.path(), "IMG", b"any", Some(&naming)).unwrap_err(), "save");
+        assert!(names(dir.path()).iter().any(|n| n.starts_with("Recovered-") && n.ends_with(".dat")));
+    }
+
+    #[test]
+    fn both_files_of_a_shot_are_saved_and_the_raw_is_the_one_to_open() {
+        let (jpeg, raw) = (b"\xff\xd8\xffdata\xff\xd9".as_slice(), b"II*\0raw".as_slice());
+        for files in [[("x.jpg", jpeg), ("y.cr2", raw)], [("x.cr2", raw), ("y.jpg", jpeg)]] {
+            let dir = tempfile::tempdir().unwrap();
+            let naming = numbered(7);
+            let first = save(dir.path(), files[0].0, files[0].1, Some(&naming));
+            let mut more = vec![(camera_extension(files[1].0), files[1].1.to_vec())].into_iter();
+            let saved = save_companions(first, dir.path(), Some(&naming), || Ok(more.next())).unwrap();
+            assert_eq!(saved, SavedCapture { filename: "a0007.cr2".into(), next_sequence: Some(8) });
+            assert_eq!(names(dir.path()), ["a0007.cr2", "a0007.jpg"]);
+        }
+    }
+
+    #[test]
+    fn a_second_file_never_replaces_another_and_a_lost_one_is_reported() {
+        let (jpeg, raw) = (b"\xff\xd8\xffdata\xff\xd9".as_slice(), b"II*\0raw".as_slice());
+        let dir = tempfile::tempdir().unwrap();
+        let naming = numbered(7);
+        std::fs::write(dir.path().join("a0007.cr2"), b"other").unwrap();
+        let first = save(dir.path(), "x.jpg", jpeg, Some(&naming));
+        let mut more = vec![("cr2".to_string(), raw.to_vec())].into_iter();
+        let saved = save_companions(first, dir.path(), Some(&naming), || Ok(more.next())).unwrap();
+        assert_eq!(saved, SavedCapture { filename: "a0008.cr2".into(), next_sequence: Some(9) });
+        assert_eq!(std::fs::read(dir.path().join("a0007.cr2")).unwrap(), b"other");
+        // the first file is there, and the user is told of the other
+        let first = save(dir.path(), "x.jpg", jpeg, None);
+        assert_eq!(save_companions(first, dir.path(), None, || Err("busy".into())).unwrap_err(), "save");
+        // a first file that failed does not keep the second from being saved
+        let mut more = vec![("nef".to_string(), raw.to_vec())].into_iter();
+        assert_eq!(save_companions(Err("save".into()), dir.path(), None, || Ok(more.next())).unwrap_err(), "save");
+        assert!(names(dir.path()).iter().any(|n| n.ends_with(".nef")));
     }
 }

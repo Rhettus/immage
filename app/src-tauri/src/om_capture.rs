@@ -1132,8 +1132,8 @@ impl CaptureNaming {
 #[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedCapture {
-    filename: String,
-    next_sequence: Option<u32>,
+    pub(crate) filename: String,
+    pub(crate) next_sequence: Option<u32>,
 }
 
 pub(crate) async fn take_om_photo(

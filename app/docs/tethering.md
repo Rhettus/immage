@@ -32,6 +32,7 @@ Linux.
    on the camera.
 4. Open a writable destination folder and turn on **Capture watch**. When the
    camera supports remote capture, its shutter appears and shots open in review.
+   With RAW+JPEG, both files are saved under the same name and the RAW opens.
 
 Camera controls depend on the model and mode (still capture, timer, interval,
 live view, autofocus, manual focus, bracketing). Close other tethering software

@@ -149,6 +149,10 @@ Bug fixes
 - **Tethering:** If you quit Immage while a photo is still coming from the
   camera, Immage saves the photo first and then closes. Before, a slow transfer,
   such as a High Res Shot over Wi-Fi, or a shot without live view could be lost.
+- **Tethering, other USB cameras:** With the camera set to RAW+JPEG, Immage now
+  saves both files. Before, it saved only one of them. Photos in formats such as
+  Hasselblad 3FR, Phase One IIQ, Sigma X3F and Leica RWL are now saved under
+  their intended name.
 - **Tethering:** A photo that reaches the computer but cannot be saved under its
   intended name is no longer deleted. It stays in the destination folder in a
   file whose name starts with **Recovered-**. Photos can also be saved to drives,
