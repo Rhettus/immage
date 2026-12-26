@@ -258,3 +258,32 @@ test('Copy Settings: a selection saved before the pad copies it, and the rows ha
   assert.equal(labels.filter((l) => l === 'Look').length, 1);
   assert.equal(C.COPY_GROUPS.find((g) => g.id === 'basic:Look').label, 'Look pad');
 });
+
+test('PreviewCache: emptied while it waits for an idle session, it stops without an error', async () => {
+  const { PreviewCache } = await import('../app/src/Presets.tsx');
+  let idle = false, ran = 0, loaded = 0;
+  const failures = [];
+  const onRejection = (e) => failures.push(e);
+  process.on('unhandledRejection', onRejection);
+  try {
+    globalThis.ImageData ??= class { constructor(p, w, h) { this.data = p; this.width = w; this.height = h; } };
+    globalThis.createImageBitmap ??= async (img) => ({ width: img.width, height: img.height, close() {} });
+    const frame = { pixels: new Uint8ClampedArray(4), width: 1, height: 1 };
+    const cache = new PreviewCache(() => idle, () => loaded++);
+    cache.request([{ key: 'a', run: async () => { ran++; return frame; } }]);
+    await new Promise((r) => setTimeout(r, 30));
+    cache.invalidate();
+    idle = true;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(ran, 0);
+    assert.deepEqual(failures, []);
+    // and it renders the next request
+    cache.request([{ key: 'b', run: async () => { ran++; return frame; } }]);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(ran, 1);
+    assert.equal(loaded, 1);
+    assert.ok(cache.isFresh('b'));
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+});

@@ -309,7 +309,9 @@ export class PreviewCache {
     try {
       while (this.queue.length) {
         while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
-        const job = this.queue.shift()!;
+        // invalidate() or clear() may have emptied the queue during the wait
+        const job = this.queue.shift();
+        if (!job) break;
         if (this.fresh.has(job.key)) continue;
         const version = this.version, generation = this.generation;
         try {
