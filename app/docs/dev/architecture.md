@@ -2489,7 +2489,8 @@ saves before advancing. Each target is opened once, as opening is the
 batch's main cost (a full raw decode and pipe sync). In that same session,
 `pasteDefaults.preparePastePhoto` first establishes an unedited baseline for a
 never-opened photo using the frozen new-photo profile, exposure compensation,
-capture sharpening, preset and Auto preferences, saved as its baseline; the
+capture sharpening, preset, camera JPEG crop and Auto preferences, saved as its
+baseline; the
 batch's `rebase` then retakes that photo's undo snapshot, so undo returns to
 the defaults. Existing saved edits are untouched. A new photo's raw is always
 decoded: rawspeed measures many raws' black levels from their masked pixels,

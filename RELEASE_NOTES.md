@@ -362,6 +362,8 @@ Bug fixes
   search results, closes it instead of leaving a photo that cannot be edited.
 - **Copy and paste:** Pasting HSL from a photo without custom colors removes the
   custom colors of the photos you paste onto.
+- **Crop:** A new RAW photo first edited by pasting settings or by rotating it in
+  the grid gets the crop of its camera JPEG too.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

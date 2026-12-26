@@ -271,7 +271,7 @@ export function editOnlyMode(c: Clip): "decoded" | "any" | null {
 export async function runPaste(targets: PasteTarget[], clip: Clip,
                                progress: (done: number, total: number) => void,
                                saved: (update: PasteUpdate) => void,
-                               prepare?: (s: Session) => Promise<void>,
+                               prepare?: (s: Session, path: string) => Promise<void>,
                                options: PasteOptions = {}) {
   const c = structuredClone(clip);
   validateAiPaste(c);
@@ -313,7 +313,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           continue;
         }
         if (prepare && !s.wasEdited) {
-          await prepare(s);
+          await prepare(s, target.path);
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }
@@ -412,7 +412,7 @@ export async function runTransform(
   how: Turn,
   progress: (done: number, total: number) => void,
   saved: (update: PasteUpdate) => void,
-  prepare?: (s: Session) => Promise<void>,
+  prepare?: (s: Session, path: string) => Promise<void>,
 ) {
   const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
@@ -424,7 +424,7 @@ export async function runTransform(
         () => {}, e => { failure ??= e; }, true, "decoded");
       try {
         if (prepare && !s.wasEdited) {
-          await prepare(s);
+          await prepare(s, target.path);
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }

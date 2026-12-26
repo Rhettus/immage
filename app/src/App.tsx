@@ -27,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, jpegCropValues, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -81,7 +81,7 @@ import { lookCentered, lookHeld } from "./lookPadModel";
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
-import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
+import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
@@ -7605,22 +7605,20 @@ export default function App() {
       // raw has one beside it; the crop tool changes it like any other
       // the folder's listing has its size; a raw opened before the listing
       // arrives (from a file argument, or clicked early) reads it from disk
-      let jpegSize: [number, number] | null = null;
+      let crop: Values | null = null;
       if (!s.wasEdited && s.raw && !("remote" in entry && entry.remote) && loadNewPhotosJpegCrop()) {
         const listed = imagesRef.current.some((i) => i.imgid === s.imgid);
         const jpeg = imagesRef.current.find((i) =>
           i.imgid !== s.imgid && !i.copy && fileKind(i.filename) === "JPEG" && pairKey(i.path) === pairKey(path));
-        jpegSize = jpeg ? [jpeg.exif.file_width ?? 0, jpeg.exif.file_height ?? 0]
-          : listed ? null : await commands.pairedJpegSize(path).catch(() => null);
+        crop = jpegCropValues(s, jpeg ? [jpeg.exif.file_width ?? 0, jpeg.exif.file_height ?? 0]
+          : listed ? null : await commands.pairedJpegSize(path).catch(() => null));
       }
-      const fit = jpegSize && jpegCrop(s.context.sensorWidth, s.context.sensorHeight,
-                                       jpegSize[0], jpegSize[1], (s.context.orientation & 4) !== 0);
-      if (fit) {
-        s.setMany([["crop_l", fit.l], ["crop_t", fit.t], ["crop_r", fit.r], ["crop_b", fit.b],
-                   ["crop_rd", fit.rd], ["crop_rn", fit.rn]]);
+      if (crop) {
+        s.setMany(Object.entries(crop));
+        const { crop_rd: long, crop_rn: short } = crop;
         // shown as the crop tool's aspects are: 16 × 9, or 1 × 2.71 when finer
-        const ratio = fit.rd <= 100 ? `${formatNumber(fit.rn)} × ${formatNumber(fit.rd)}`
-          : `1 × ${formatNumber(fit.rd / fit.rn, { maximumFractionDigits: 2 })}`;
+        const ratio = long <= 100 ? `${formatNumber(short)} × ${formatNumber(long)}`
+          : `1 × ${formatNumber(long / short, { maximumFractionDigits: 2 })}`;
         base.push({ op: "crop", name: t("app.history.jpegCrop"), label: ratio, enabled: true });
       }
       if (back && plugin) {
@@ -7967,8 +7965,10 @@ export default function App() {
   const stillOpen = (photo: { path: string; imgid: number | null }) =>
     isLive(session.current) && currentRef.current?.path === photo.path && currentRef.current.imgid === photo.imgid;
   // what Preferences gives a new photo, for a photo set up without the viewer
-  const newPhotoDefaults = () =>
-    newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
+  const newPhotoDefaults = () => ({
+    ...newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current)),
+    jpegCrop: loadNewPhotosJpegCrop(),
+  });
   const pasteSettings = async (previousClip?: Clip | (() => Clip | undefined), editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
@@ -7998,7 +7998,7 @@ export default function App() {
       try {
         if (hadSession) await pauseForPaste();
         const result = await runPaste(targets, frozen,
-          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
+          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path), editingPreset?.options);
         if (result.token !== null) {
           if (editingPreset?.grid) {
             const gridUndo = gridPresetUndo.current;
@@ -8104,7 +8104,7 @@ export default function App() {
                                            toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
             offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
           },
-          prepare: s => preparePastePhoto(s, defaults),
+          prepare: (s, path) => preparePastePhoto(s, defaults, path),
           progress: (phase, done, total) => {
             if (rollCancelRef.current) return;
             const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
@@ -8166,7 +8166,7 @@ export default function App() {
           const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
           pasteSaved({ imgid: target.imgid, error: null, ...r });
           const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-          try { await preparePastePhoto(s, defaults); }
+          try { await preparePastePhoto(s, defaults, target.path); }
           finally { await s.close(); }
           await commands.pasteBatch("commit", token, null);
         } catch (e) {
@@ -8243,7 +8243,7 @@ export default function App() {
       try {
         if (hadSession) await pauseForPaste();
         else await commands.closeImage();
-        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path));
         if (result.token !== null) {
           if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
           else void commands.pasteBatch("release", result.token, null).catch(() => {});
