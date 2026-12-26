@@ -355,6 +355,70 @@ mod tests {
         let mut held = left(&packs.join(ID));
         held.sort();
         assert_eq!(held, [MARK, "pack.json", "profiles", "spectra_lut.f32"]);
+        assert_eq!(left(&packs.join(ID)).len(), 4);
         assert_eq!(left(&packs.join(ID).join("profiles")).len(), 2);
+    }
+
+    #[test]
+    fn enforces_file_count_total_size_and_duplicate_entry_limits() {
+        // take() rejects when MAX_FILES is reached
+        let mut files = Files::new();
+        for i in 0..MAX_FILES {
+            files.insert(format!("profiles/f{i}.json"), vec![]);
+        }
+        let mut total = 0u64;
+        assert_eq!(take(&mut files, &mut total, "profiles/extra.json".into(), &b"{}"[..]).unwrap_err(), TOO_LARGE);
+
+        // take() rejects when unpacking would exceed MAX_TOTAL
+        let mut files = Files::new();
+        let mut total = MAX_TOTAL - 4;
+        assert_eq!(take(&mut files, &mut total, "pack.json".into(), &b"12345"[..]).unwrap_err(), TOO_LARGE);
+
+        // take() rejects duplicate names
+        let mut files = Files::new();
+        let mut total = 0u64;
+        take(&mut files, &mut total, "pack.json".into(), &b"{}"[..]).unwrap();
+        assert_eq!(take(&mut files, &mut total, "pack.json".into(), &b"{}"[..]).unwrap_err(), NOT_PACK);
+
+        // read_zip() rejects multiple pack.json roots
+        let t = tempfile::tempdir().unwrap();
+        let mut two_tops = list(pack(3));
+        two_tops.push(("other/pack.json".into(), b"{}".to_vec()));
+        let two_path = t.path().join("two.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&two_path).unwrap());
+            for (n, d) in &two_tops {
+                let full = if n.starts_with("other/") { n.clone() } else { format!("89d780cd/{n}") };
+                z.start_file(full, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(d).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        assert_eq!(read_zip(&two_path).unwrap_err(), NOT_PACK);
+
+        // read_zip() rejects archives with more than 4 * MAX_FILES entries
+        let many_path = t.path().join("many.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&many_path).unwrap());
+            let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for i in 0..=(4 * MAX_FILES) {
+                z.start_file(format!("junk/{i}"), opt).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        assert_eq!(read_zip(&many_path).unwrap_err(), TOO_LARGE);
+    }
+
+    #[test]
+    fn installs_format_2_pack_and_keeps_licenses() {
+        let t = tempfile::tempdir().unwrap();
+        let packs = t.path().join("packs");
+        let mut files = pack(2);
+        files.insert("licenses/MIT.txt".into(), b"MIT".to_vec());
+        files.insert("licenses/NOTICE.md".into(), b"notice".to_vec());
+        let z = zip(t.path(), "", &list(files));
+        assert_eq!(install(&z, &packs).unwrap(), ID);
+        assert_eq!(std::fs::read(packs.join(ID).join("licenses/MIT.txt")).unwrap(), b"MIT");
+        assert_eq!(std::fs::read(packs.join(ID).join("licenses/NOTICE.md")).unwrap(), b"notice");
     }
 }
