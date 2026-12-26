@@ -162,6 +162,9 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **Export:** Two exports running at the same time no longer replace each
+  other's files. When both have a photo with the same name, the second file gets
+  a number.
 - **Smart search:** With **Sync thumbnails for offline browsing** on, unedited
   photos on your NAS now show their synced thumbnail in every search of all
   folders. When Immich answered for the Immage Accelerator, some thumbnails

@@ -44,7 +44,11 @@ Empty tokens are omitted.
 
 - **If a file exists**: **Ask me**, **Add a number**, **Replace it**, or **Skip it**.
   An existing file is replaced only once complete; locked or unresponsive shares
-  stop exports beforehand. Conflicts within a batch get a number.
+  stop exports beforehand.
+- **When Immage adds a number**: with **Add a number**, when the file exists.
+  With **Replace it** and **Skip it** too, when another photo in the same export,
+  or in an export that is still running, has the same name. A **Replace it** or
+  **Skip it** you choose when Immage asks about a photo applies to that photo.
 - **Show in Finder when done**: opens the export location each time (says
   **Explorer** on Windows, **File Manager** on Linux).
 

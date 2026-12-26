@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 use serde_json::{json, Number, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -853,29 +853,85 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
     }).await.unwrap_or_default()
 }
 
-// a target's key among this export's, without case: macOS and Windows names ignore it
+// a target's key among the exports', without case: macOS and Windows names ignore it
 pub(crate) fn target_key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
-// the target for one image, or None when an existing file is to be left alone.
-// `taken` holds the targets this export has already given out: overwrite and
-// skip are for files that were there before, so a second photo with the same
-// name (a raw and its JPEG, a virtual copy) gets a number instead of
-// replacing the first or being dropped. `asked` is a choice the dialog asked
-// the user for that photo, which stands
-pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
-                 taken: &std::collections::HashSet<String>) -> Option<PathBuf> {
-    let first = dir.join(format!("{stem}.{ext}"));
-    let repeat = !asked && taken.contains(&target_key(&first));
-    if !repeat && (!first.exists() || conflict == "overwrite") {
-        return Some(first);
+// the targets each running export has given out, by its `held` tag. a photo
+// is written under its name only once it is complete, so until then the disk
+// does not show that the name is in use.
+// lock order: none. the lock is a leaf, held for one lookup and insert, and
+// never together with another lock (export_cancels included), a look at the
+// disk or an engine request
+pub(crate) type ExportClaims = Arc<Mutex<HashMap<u64, HashSet<String>>>>;
+
+// one export's targets among them, let go when the export ends, however it ends
+struct ClaimEntry {
+    map: ExportClaims,
+    held: u64,
+}
+
+impl ClaimEntry {
+    // whether `p` is now this export's: false when this export or another one
+    // has it. `replace` takes it all the same
+    fn claim(&self, p: &Path, replace: bool) -> bool {
+        let key = target_key(p);
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if !replace && map.values().any(|keys| keys.contains(&key)) {
+            return false;
+        }
+        map.entry(self.held).or_default().insert(key);
+        true
     }
-    if !repeat && conflict == "skip" {
+
+    fn release(&self, p: &Path) {
+        if let Some(keys) = self.map.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.held) {
+            keys.remove(&target_key(p));
+        }
+    }
+}
+
+impl Drop for ClaimEntry {
+    fn drop(&mut self) {
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.held);
+    }
+}
+
+// the target for one image, or None when an existing file is to be left alone.
+// `claim` takes a name, and is false for one a running export has already given
+// out: overwrite and skip are for files that were there before, so a second
+// photo with the same name (a raw and its JPEG, a virtual copy, the same photo
+// in another export) gets a number instead of replacing the first or being
+// dropped. `asked` is a choice the dialog asked the user for that photo: its
+// overwrite takes the name from whoever has it, and its skip stands for any
+// file that is there. a name is claimed before the disk is looked at, and let
+// go with `release` when a file has it: the other way round, an export that
+// finishes in between would lose its new file.
+// looks at the disk, so it is not for an async thread
+pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
+                 claim: &dyn Fn(&Path, bool) -> bool, release: &dyn Fn(&Path)) -> Option<PathBuf> {
+    let first = dir.join(format!("{stem}.{ext}"));
+    let claimed = claim(&first, asked && conflict == "overwrite");
+    if claimed {
+        if conflict == "overwrite" || !first.exists() {
+            return Some(first);
+        }
+        release(&first);
+    }
+    if conflict == "skip" && (claimed || (asked && first.exists())) {
         return None;
     }
-    (1..).map(|n| dir.join(format!("{stem}-{n}.{ext}")))
-        .find(|p| !p.exists() && !taken.contains(&target_key(p)))
+    (1..).map(|n| dir.join(format!("{stem}-{n}.{ext}"))).find(|p| {
+        if !claim(p, false) {
+            return false;
+        }
+        let free = !p.exists();
+        if !free {
+            release(p);
+        }
+        free
+    })
 }
 
 // export images one at a time on the engine's export thread (main.c,
@@ -945,8 +1001,8 @@ pub(crate) async fn export_images(
     // removed on every exit, including an early return, a panic or a dropped future
     let _registered = CancelEntry { map: &state.export_cancels, job };
     let mut cancelled = false;
-    let mut taken = std::collections::HashSet::<String>::new();
-    let originals: std::collections::HashSet<_> = items.iter()
+    let claims = Arc::new(ClaimEntry { map: state.export_claims.clone(), held });
+    let originals: HashSet<_> = items.iter()
         .filter_map(|item| item.source_path.as_deref())
         .map(|path| target_key(Path::new(path)))
         .collect();
@@ -963,33 +1019,33 @@ pub(crate) async fn export_images(
         // to Immich every image renders into the one cache folder
         let item_dir = match &immich {
             Some(_) => Ok(dir.clone()),
-            None => item_dir(&dir, item).and_then(|folder| {
-                if item.source_path.is_some() && !crate::volumes::answering(&folder) {
-                    Err(format!("the export folder is not answering: {}", folder.display()))
-                } else {
-                    Ok(folder)
-                }
-            }),
-        };
-        let item_dir = match item_dir {
-            Ok(d) => d,
-            Err(error) => {
-                failed.push(ExportFailure { file: path_text(&dir.join(format!("{stem}.{ext}"))), error });
-                let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
-                continue;
-            }
+            None => item_dir(&dir, item),
         };
         let asked = immich.is_none() && item.conflict.is_some();
-        let first = item_dir.join(format!("{stem}.{ext}"));
-        let conflict = if conflict == "overwrite" && originals.contains(&target_key(&first)) {
-            "unique"
-        } else {
-            conflict
+        // the folder may be on a share, so it is looked at on a blocking thread
+        let chosen = match item_dir {
+            Ok(folder) => {
+                let first = folder.join(format!("{stem}.{ext}"));
+                let conflict = if conflict == "overwrite" && originals.contains(&target_key(&first)) {
+                    "unique"
+                } else {
+                    conflict
+                }.to_string();
+                let (stem, ext, beside, claims) = (stem.clone(), ext.to_string(), item.source_path.is_some(), claims.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    if beside && !crate::volumes::answering(&folder) {
+                        return Err(format!("the export folder is not answering: {}", folder.display()));
+                    }
+                    Ok((first, export_target(&folder, &stem, &ext, &conflict, asked,
+                        &|p, replace| claims.claim(p, replace), &|p| claims.release(p))))
+                }).await.map_err(|e| e.to_string()).and_then(|r| r)
+            }
+            Err(e) => Err(e),
         };
-        match export_target(&item_dir, &stem, ext, conflict, asked, &taken) {
-            None => skipped.push(path_text(&item_dir.join(format!("{stem}.{ext}")))),
-            Some(target) => {
-                taken.insert(target_key(&target));
+        match chosen {
+            Err(error) => failed.push(ExportFailure { file: path_text(&dir.join(format!("{stem}.{ext}"))), error }),
+            Ok((first, None)) => skipped.push(path_text(&first)),
+            Ok((_, Some(target))) => {
                 let mut req = json!({
                     "cmd": "export", "job": held, "imgid": item.imgid, "out": target, "format": options.format,
                     "color_space": options.color_space,
@@ -1057,6 +1113,8 @@ pub(crate) async fn export_images(
         }
         let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
     }
+    // every file is written or failed, so the names are free for other exports
+    drop(claims);
     // the photos not reached, and their snapshots; after the last export,
     // on the same thread
     drop(_registered);
@@ -1378,31 +1436,103 @@ mod tests {
         assert!(!files[1].exists);
     }
 
+    // one export's choice of a name, as export_images makes it
+    fn choose(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> Option<String> {
+        export_target(dir, stem, "jpg", conflict, asked, &|p, replace| claims.claim(p, replace), &|p| claims.release(p))
+            .map(|t| t.file_name().unwrap().to_string_lossy().into_owned())
+    }
+
+    fn chosen(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> String {
+        choose(claims, dir, stem, conflict, asked).unwrap()
+    }
+
     #[test]
     fn photos_named_alike_in_one_export_all_get_a_file() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         std::fs::write(dir.join("old.jpg"), b"x").unwrap();
         for conflict in ["overwrite", "skip", "unique"] {
-            let mut taken = std::collections::HashSet::new();
-            let mut got = vec![];
+            let one = ClaimEntry { map: ExportClaims::default(), held: 1 };
             // a raw and its JPEG, and a virtual copy: three photos, one name
-            for _ in 0..3 {
-                let t = export_target(dir, "IMG_1", "jpg", conflict, false, &taken).unwrap();
-                taken.insert(target_key(&t));
-                got.push(t.file_name().unwrap().to_string_lossy().into_owned());
-            }
+            let got: Vec<_> = (0..3).map(|_| chosen(&one, dir, "IMG_1", conflict, false)).collect();
             assert_eq!(got, ["IMG_1.jpg", "IMG_1-1.jpg", "IMG_1-2.jpg"], "{conflict}");
         }
-        // a file there before the export still follows the choice
-        let none = std::collections::HashSet::new();
-        assert_eq!(export_target(dir, "old", "jpg", "overwrite", false, &none).unwrap(), dir.join("old.jpg"));
-        assert!(export_target(dir, "old", "jpg", "skip", false, &none).is_none());
+        let one = ClaimEntry { map: ExportClaims::default(), held: 1 };
+        // a file there before the export still follows the choice, and a skip
+        // does not keep the name for the next photo
+        assert_eq!(choose(&one, dir, "old", "skip", false), None);
+        assert_eq!(choose(&one, dir, "old", "skip", false), None);
+        assert_eq!(chosen(&one, dir, "old", "overwrite", false), "old.jpg");
         // and an answer the dialog asked for stands, even for a repeat
-        let taken = std::collections::HashSet::from([target_key(&dir.join("IMG_1.jpg"))]);
-        assert_eq!(export_target(dir, "IMG_1", "jpg", "overwrite", true, &taken).unwrap(), dir.join("IMG_1.jpg"));
+        assert_eq!(chosen(&one, dir, "IMG_1", "overwrite", false), "IMG_1.jpg");
+        assert_eq!(chosen(&one, dir, "IMG_1", "overwrite", true), "IMG_1.jpg");
+        assert_eq!(choose(&one, dir, "old", "skip", true), None);
         // names differing only in case are one name
-        assert_eq!(export_target(dir, "img_1", "jpg", "overwrite", false, &taken).unwrap(), dir.join("img_1-1.jpg"));
+        assert_eq!(chosen(&one, dir, "img_1", "overwrite", false), "img_1-1.jpg");
+    }
+
+    #[test]
+    fn exports_running_at_once_never_share_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // `asked` too: with "Ask me", the dialog sends every photo a choice
+        for (conflict, asked) in [("overwrite", false), ("skip", false), ("unique", false), ("unique", true), ("skip", true)] {
+            let map = ExportClaims::default();
+            let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+            // a is still rendering, so there is no file yet
+            assert_eq!(chosen(&a, dir, "IMG_1", conflict, asked), "IMG_1.jpg");
+            assert_eq!(chosen(&b, dir, "IMG_1", conflict, asked), "IMG_1-1.jpg", "{conflict} {asked}");
+            assert_eq!(chosen(&a, dir, "IMG_1", conflict, asked), "IMG_1-2.jpg", "{conflict} {asked}");
+        }
+        // Replace it, answered for this photo, takes the name
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+        assert_eq!(chosen(&a, dir, "IMG_1", "unique", false), "IMG_1.jpg");
+        assert_eq!(chosen(&b, dir, "IMG_1", "overwrite", true), "IMG_1.jpg");
+        // and it stays taken for the others when the first export ends
+        drop(a);
+        let c = ClaimEntry { map: map.clone(), held: 3 };
+        assert_eq!(chosen(&c, dir, "IMG_1", "overwrite", false), "IMG_1-1.jpg");
+    }
+
+    #[test]
+    fn a_name_let_go_after_its_file_is_written_is_not_given_out_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+        assert_eq!(chosen(&a, dir, "IMG_1", "unique", false), "IMG_1.jpg");
+        // a writes its file and ends just before b asks for the name. had b looked
+        // at the disk before that, it would have seen no file
+        let a = std::cell::RefCell::new(Some(a));
+        let target = export_target(dir, "IMG_1", "jpg", "unique", false, &|p, replace| {
+            if a.borrow().is_some() {
+                std::fs::write(dir.join("IMG_1.jpg"), b"a").unwrap();
+                a.borrow_mut().take();
+            }
+            b.claim(p, replace)
+        }, &|p| b.release(p));
+        assert_eq!(target.unwrap(), dir.join("IMG_1-1.jpg"));
+        let c = ClaimEntry { map, held: 3 };
+        assert_eq!(chosen(&c, dir, "IMG_1", "unique", false), "IMG_1-2.jpg");
+        // c let go of the name it found on disk
+        assert_eq!(chosen(&c, dir, "IMG_1", "overwrite", false), "IMG_1.jpg");
+    }
+
+    #[test]
+    fn claims_are_let_go_on_drop_and_unwind() {
+        let map = ExportClaims::default();
+        let other = ClaimEntry { map: map.clone(), held: 1 };
+        assert!(other.claim(Path::new("/x/other.jpg"), false));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mine = ClaimEntry { map: map.clone(), held: 2 };
+            assert!(mine.claim(Path::new("/x/mine.jpg"), false));
+            panic!("boom");
+        }));
+        assert!(r.is_err());
+        assert_eq!(map.lock().unwrap().keys().copied().collect::<Vec<_>>(), [1]);
+        drop(other);
+        assert!(map.lock().unwrap().is_empty());
     }
 
     #[test]

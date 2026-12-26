@@ -182,6 +182,8 @@ struct AppState {
     tagged: Tagged,
     // export_images' running jobs, which export_cancel stops
     export_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    // the file names export_images' running jobs have given out
+    export_claims: export_cmds::ExportClaims,
     // move_files' running jobs, which move_cancel stops
     move_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
     presets_path: PathBuf,
@@ -620,6 +622,7 @@ fn main() {
                 base_cancel: engine.base_cancel(),
                 tagged: engine.tagged(),
                 export_cancels: Mutex::new(HashMap::new()),
+                export_claims: Default::default(),
                 move_cancels: Mutex::new(HashMap::new()),
                 engine: perf_trace::TracedMutex::new(engine),
                 frame_path: frame_output.path("frame.rgba"),
