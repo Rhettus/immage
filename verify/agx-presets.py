@@ -81,6 +81,28 @@ with tempfile.TemporaryDirectory(prefix='immage-agx-') as tmp:
                 + '</op_params></preset></darktable_preset>')
             assert req({'cmd': 'agx_presets', 'file': str(preset), 'fields': fields})['presets'] == [
                 {'name': 'Compressed', 'params': params}]
+            # a style exported again under the same name: the file picked counts, not the style read before
+            blob = list(struct.unpack(f'<{len(raw) // 4}f', raw))
+            style = p / 'mine.dtstyle'
+            def picked(params_blob):
+                style.write_text('<?xml version="1.0" encoding="UTF-8"?><darktable_style version="1.0"><info><name>My AgX style</name>'
+                    '<description></description></info><style><plugin><num>0</num><module>8</module><operation>agx</operation>'
+                    '<op_params>' + params_blob.hex() + '</op_params><enabled>1</enabled><blendop_params></blendop_params>'
+                    '<blendop_version>13</blendop_version><multi_priority>0</multi_priority><multi_name></multi_name>'
+                    '<multi_name_hand_edited>0</multi_name_hand_edited></plugin></style></darktable_style>')
+                got = req({'cmd': 'agx_presets', 'file': str(style), 'fields': fields})['presets']
+                assert len(got) == 1 and got[0]['name'] == 'My AgX style', got
+                return got[0]['params']
+            assert picked(raw) == params
+            i = blob.index(params['look_brightness'], 0) if params['look_brightness'] in blob else None
+            assert i is not None
+            same = [k for k, v in enumerate(blob) if v == params['look_brightness']]
+            changed = []
+            for k in same:
+                other = bytearray(raw)
+                struct.pack_into('<f', other, 4 * k, .65)
+                changed.append(picked(bytes(other)))
+            assert any(abs(c['look_brightness'] - .65) < 1e-6 for c in changed), 'the older style was read again'
             preset.write_text('<wrong/>')
             req({'cmd': 'agx_presets', 'file': str(preset), 'fields': fields}, ok=False)
             assert req({'cmd': 'module_state', 'op': 'agx'})['now'] == before, 'Import changed photo'
