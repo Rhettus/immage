@@ -21,7 +21,7 @@ use crate::typed_catalog::*;
 use crate::AppState;
 use rusqlite::OptionalExtension;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -76,6 +76,17 @@ struct ActiveMeta {
     ctl: Arc<ScanControl>,
     progress: Arc<Mutex<Option<MetaProgress>>>,
     done: Arc<(Mutex<bool>, Condvar)>,
+    /// A scan of the source ended while this job read: it runs once more, for photos it may have
+    /// passed. Changed and looked at only with `Catalog.metas` locked.
+    again: AtomicBool,
+}
+
+impl ActiveMeta {
+    /// Ends the job, with the run it still owed. A scan that ends later can ask for one again.
+    fn cancel(&self) {
+        self.again.store(false, Ordering::Relaxed);
+        self.ctl.cancel();
+    }
 }
 
 struct ActiveScanGuard {
@@ -95,13 +106,13 @@ impl Drop for ActiveScanGuard {
 
 struct ActiveMetaGuard {
     cat: Arc<Catalog>,
-    source_id: i64,
     done: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl Drop for ActiveMetaGuard {
     fn drop(&mut self) {
-        self.cat.metas.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| a.source_id != self.source_id);
+        // by the job, not the source: `read_in_turn` took this one off, and another may be there by now
+        self.cat.metas.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| !Arc::ptr_eq(&a.done, &self.done));
         let (lock, cv) = &*self.done;
         *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
         cv.notify_all();
@@ -515,7 +526,7 @@ fn cancel_jobs(cat: &Catalog, ids: &[i64]) -> Vec<Done> {
     {
         let metas = cat.metas.lock().unwrap_or_else(|e| e.into_inner());
         for a in metas.iter().filter(|a| ids.contains(&a.source_id)) {
-            a.ctl.cancel();
+            a.cancel();
             waits.push(a.done.clone());
         }
     }
@@ -791,6 +802,10 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'stat
     }
     drop(_guard);
     let state = result.as_ref().map_or("failed", |r| r.state);
+    if matches!(state, "complete" | "incomplete") {
+        // before the page hears of it, which then asks for the metadata too
+        read_again(cat, id);
+    }
     let _ = match result {
         Ok(r) => app.emit(EVENT_FINISHED, ScanSummary::from(&r)),
         Err(e) => app.emit(EVENT_FINISHED, summary("failed", Some(e))),
@@ -814,16 +829,20 @@ fn scan_options(db: &CatalogDb, src: &Source, root: &Path, light: bool, excluded
 }
 
 fn for_jobs(cat: &Catalog, job_id: Option<i64>, f: impl Fn(&ScanControl)) {
+    each_job(cat, job_id, |a| f(&a.ctl), |a| f(&a.ctl));
+}
+
+fn each_job(cat: &Catalog, job_id: Option<i64>, scan: impl Fn(&Active), meta: impl Fn(&ActiveMeta)) {
     for a in cat.scans.lock().unwrap().iter() {
         let this = a.progress.lock().unwrap().as_ref().map(|p| p.job_id);
         if job_id.is_none() || this == job_id {
-            f(&a.ctl);
+            scan(a);
         }
     }
     for a in cat.metas.lock().unwrap().iter() {
         let this = a.progress.lock().unwrap().as_ref().map(|p| p.job_id);
         if job_id.is_none() || this == job_id {
-            f(&a.ctl);
+            meta(a);
         }
     }
 }
@@ -850,25 +869,71 @@ pub async fn metadata_start(app: AppHandle, source_ids: Vec<i64>) -> Result<(), 
     .await
 }
 
+type MetaProgressSlot = Arc<Mutex<Option<MetaProgress>>>;
+
+/// Runs a metadata job of source `id`, and runs it once more for each scan that ends meanwhile
+/// (`read_again`). Returns what the last run did; the page is told of the job's end once. None: a job of the source is
+/// running already, and does or will read what this one was for, so it is no failure.
+///
+/// Leaving the list and looking at `again` is one step under the lock, so a scan either finds the
+/// job there and is heard, or finds it gone and starts its own.
+fn read_in_turn<T>(cat: &Arc<Catalog>, id: i64, mut run: impl FnMut(&Arc<ScanControl>, &MetaProgressSlot) -> T) -> Option<T> {
+    let mut ctl = Arc::new(ScanControl::default());
+    let progress: MetaProgressSlot = Arc::default();
+    let done: Done = Arc::default();
+    {
+        let mut metas = cat.metas.lock().unwrap_or_else(|e| e.into_inner());
+        if metas.iter().any(|a| a.source_id == id) {
+            return None;
+        }
+        metas.push(ActiveMeta { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone(), again: AtomicBool::new(false) });
+    }
+    let _guard = ActiveMetaGuard { cat: cat.clone(), done: done.clone() };
+    loop {
+        let result = run(&ctl, &progress);
+        let mut metas = cat.metas.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = metas.iter().position(|a| Arc::ptr_eq(&a.done, &done)) else { return Some(result) };
+        if !metas[at].again.swap(false, Ordering::Relaxed) {
+            metas.remove(at);
+            return Some(result);
+        }
+        // a paused job stays paused; one stopped before that scan ended gets a new start
+        if ctl.stopped() != crate::catalog_scan::RUN {
+            ctl = Arc::new(ScanControl::default());
+            metas[at].ctl = ctl.clone();
+        }
+    }
+}
+
+/// A scan of the source got to its end: a metadata job that is running reads once more after this run.
+fn read_again(cat: &Catalog, id: i64) {
+    for a in cat.metas.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|a| a.source_id == id) {
+        a.again.store(true, Ordering::Relaxed);
+    }
+}
+
 fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
+    let mut ran = false;
+    let ended = read_in_turn(cat, id, |ctl, progress| {
+        let (summary, read) = read_metadata(app, cat, id, ctl, progress);
+        ran |= read;
+        summary
+    });
+    if let Some(summary) = ended {
+        let _ = app.emit(EVENT_META_FINISHED, summary);
+    }
+    if ran {
+        crate::search_discovery::submit_for(app, Some(vec![id]));
+    }
+}
+
+/// One run of a metadata job: how it ended, and whether it got as far as reading.
+fn read_metadata(app: &AppHandle, cat: &Catalog, id: i64, ctl: &ScanControl, progress: &MetaProgressSlot) -> (MetaSummary, bool) {
     let summary = |state: &str, error: Option<String>| MetaSummary {
         source_id: id, job_id: 0, state: state.into(), resumed: false, elapsed_s: 0.0, total: 0, done: 0, sidecar_only: 0, failed: 0,
         unparsed: 0, skipped: 0, now_failed: 0, now_unparsed: 0, reads: 0, escalations: 0, bytes_read: 0, per_s: 0.0, p50_ms: 0.0, p95_ms: 0.0, relinked: 0, ambiguous: 0, error,
     };
-    let fail = |m: String| {
-        let _ = app.emit(EVENT_META_FINISHED, summary("failed", Some(m)));
-    };
-    let ctl = Arc::new(ScanControl::default());
-    let progress = Arc::new(Mutex::new(None));
-    let done = Arc::new((Mutex::new(false), Condvar::new()));
-    {
-        let mut metas = cat.metas.lock().unwrap();
-        if metas.iter().any(|a| a.source_id == id) {
-            return fail("The metadata of this source is already being read.".into());
-        }
-        metas.push(ActiveMeta { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone() });
-    }
-    let _guard = ActiveMetaGuard { cat: cat.clone(), source_id: id, done };
+    let fail = |m: String| (summary("failed", Some(m)), false);
     let table = MountTable::current();
     let statuses = match sources::reconcile(&cat.db, &table, &system_uuid_of) {
         Ok(s) => s,
@@ -877,8 +942,7 @@ fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
     let Some(st) = statuses.into_iter().find(|s| s.source.id == id) else { return fail("No such source.".into()) };
     let (src, avail) = (st.source, st.availability);
     if let Some(why) = covered(app, &table, &src) {
-        let _ = app.emit(EVENT_META_FINISHED, summary(COVERED, Some(why)));
-        return;
+        return (summary(COVERED, Some(why)), false);
     }
     let avail = match avail {
         Availability::Asleep { mount_point } => {
@@ -895,22 +959,20 @@ fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
             abs_root
         }
         _ => {
-            let _ = app.emit(EVENT_META_FINISHED, summary("offline", Some("The source is not reachable.".into())));
-            return;
+            return (summary("offline", Some("The source is not reachable.".into())), false);
         }
     };
     let network = sources::treats_as_network(&src, crate::volumes::is_network_fs(&src.fs_type));
     let fs = RealFs::new(PathBuf::from(&abs_root));
-    let result = run_metadata(&cat.db, &fs, &src, &MetaConfig::for_network(network), &ctl, &mut |p| {
+    let result = run_metadata(&cat.db, &fs, &src, &MetaConfig::for_network(network), ctl, &mut |p| {
         *progress.lock().unwrap() = Some(p.clone());
         let _ = app.emit(EVENT_META_PROGRESS, p);
     });
-    drop(_guard);
-    let _ = match result {
-        Ok(r) => app.emit(EVENT_META_FINISHED, MetaSummary::from(&r)),
-        Err(e) => app.emit(EVENT_META_FINISHED, summary("failed", Some(e))),
+    let summary = match result {
+        Ok(r) => MetaSummary::from(&r),
+        Err(e) => summary("failed", Some(e)),
     };
-    crate::search_discovery::submit_for(app, Some(vec![id]));
+    (summary, true)
 }
 
 /// The last progress of every running metadata job.
@@ -973,7 +1035,7 @@ fn stop_jobs(cat: &Catalog, job_id: Option<i64>) {
             eprintln!("catalog: the stopped scan may start again: {e}");
         }
     }
-    for_jobs(cat, job_id, |c| c.cancel());
+    each_job(cat, job_id, |a| a.ctl.cancel(), |a| a.cancel());
 }
 
 /// The last progress of every running scan.
@@ -1724,7 +1786,7 @@ mod tests {
         let ctls = t.ids.map(|source_id| {
             let ctl = Arc::new(ScanControl::default());
             let done = Arc::new((Mutex::new(true), Condvar::new()));
-            t.cat.metas.lock().unwrap().push(ActiveMeta { source_id, ctl: ctl.clone(), progress: Arc::default(), done });
+            t.cat.metas.lock().unwrap().push(ActiveMeta { source_id, ctl: ctl.clone(), progress: Arc::default(), done, again: AtomicBool::new(false) });
             ctl
         });
         let ended = || [0, 1].map(|i| ctls[i].stopped() != crate::catalog_scan::RUN);
@@ -1735,6 +1797,100 @@ mod tests {
         assert_eq!(t.sync(), (vec![], [true, false]), "nothing of it is left to scan");
         assert_eq!(ended(), [true, false]);
         assert_eq!(roles(&t.cat.db).len(), 1);
+    }
+
+    /// `photos` indexed with one photo, and what a scan and a metadata job do with it.
+    struct Reading {
+        _dir: tempfile::TempDir,
+        cat: Arc<Catalog>,
+        photos: PathBuf,
+        src: Source,
+    }
+    impl Reading {
+        fn new() -> Reading {
+            let (_dir, _s, db, photos) = rig();
+            let src = sources::add_source(&db, &photos, &AddOptions::default()).unwrap();
+            let t = Reading { _dir, cat: Arc::new(catalog_of(db)), photos, src };
+            t.scan("a.jpg");
+            t
+        }
+        /// A scan that finds a new photo, up to where `scan_one` ends.
+        fn scan(&self, name: &str) {
+            std::fs::write(self.photos.join(name), b"x").unwrap();
+            let opts = scan_options(&self.cat.db, &self.src, &self.photos, false, Vec::new());
+            let fs = RealFs::new(self.photos.clone());
+            let r = run_scan(&self.cat.db, &fs, &self.src, &opts, &ScanConfig::for_network(false), &ScanControl::default(), &mut |_| {}).unwrap();
+            assert_eq!(r.state, "complete");
+            read_again(&self.cat, self.src.id);
+        }
+        fn read(&self, ctl: &ScanControl) -> &'static str {
+            let fs = RealFs::new(self.photos.clone());
+            run_metadata(&self.cat.db, &fs, &self.src, &MetaConfig::for_network(false), ctl, &mut |_| {}).unwrap().state
+        }
+        fn unread(&self) -> i64 {
+            count(&self.cat.db, "SELECT COUNT(*) FROM photos WHERE meta_state=0")
+        }
+    }
+
+    #[test]
+    fn photos_found_while_metadata_is_read_are_read_too() {
+        let t = Reading::new();
+        let mut runs = 0;
+        let ended = read_in_turn(&t.cat, t.src.id, |ctl, _| {
+            runs += 1;
+            let state = t.read(ctl);
+            if runs == 1 {
+                // the job has closed its queue, and is still in the list
+                t.scan("b.jpg");
+                assert!(read_in_turn(&t.cat, t.src.id, |_, _| ()).is_none(), "the scan's own job leaves it to this one");
+            }
+            state
+        });
+        assert_eq!((ended, runs, t.unread()), (Some("complete"), 2, 0));
+        assert!(t.cat.metas.lock().unwrap().is_empty());
+        // asked for twice after one scan, by the page and the automatic index: read once
+        let mut runs = 0;
+        read_in_turn(&t.cat, t.src.id, |_, _| {
+            runs += 1;
+            read_in_turn(&t.cat, t.src.id, |_, _| ());
+        });
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn stop_on_a_metadata_job_drops_the_run_it_still_owed() {
+        let t = Reading::new();
+        let mut runs = 0;
+        let ended = read_in_turn(&t.cat, t.src.id, |ctl, _| {
+            runs += 1;
+            if runs == 1 {
+                t.scan("b.jpg");
+                stop_jobs(&t.cat, None);
+            }
+            t.read(ctl)
+        });
+        assert_eq!((ended, runs), (Some("cancelled"), 1));
+        // a scan that ends after the Stop has its photos read, by a run that is not stopped
+        let mut runs = 0;
+        let ended = read_in_turn(&t.cat, t.src.id, |ctl, _| {
+            runs += 1;
+            if runs == 1 {
+                stop_jobs(&t.cat, None);
+                t.scan("c.jpg");
+            }
+            t.read(ctl)
+        });
+        assert_eq!((ended, runs, t.unread()), (Some("complete"), 2, 0));
+        // paused stays paused
+        let mut paused = Vec::new();
+        read_in_turn(&t.cat, t.src.id, |ctl, _| {
+            if paused.is_empty() {
+                for_jobs(&t.cat, None, |c| c.pause());
+                read_again(&t.cat, t.src.id);
+            }
+            paused.push(ctl.is_paused());
+        });
+        assert_eq!(paused, [true, true]);
     }
 
     #[test]
