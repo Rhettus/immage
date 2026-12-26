@@ -853,9 +853,10 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
     }).await.unwrap_or_default()
 }
 
-// a target's key among the exports', without case: macOS and Windows names ignore it
+// a target's key among the exports', without case: macOS and Windows names ignore it.
+// by its parts, so that Windows' two separators give one key
 pub(crate) fn target_key(p: &Path) -> String {
-    p.to_string_lossy().to_lowercase()
+    p.components().collect::<PathBuf>().to_string_lossy().to_lowercase()
 }
 
 // the targets each running export has given out, by its `held` tag. a photo
@@ -885,6 +886,12 @@ impl ClaimEntry {
         true
     }
 
+    // whether a running export has `p`, this one included
+    fn held(&self, p: &Path) -> bool {
+        let key = target_key(p);
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).values().any(|keys| keys.contains(&key))
+    }
+
     fn release(&self, p: &Path) {
         if let Some(keys) = self.map.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.held) {
             keys.remove(&target_key(p));
@@ -905,25 +912,35 @@ impl Drop for ClaimEntry {
 // in another export) gets a number instead of replacing the first or being
 // dropped. `asked` is a choice the dialog asked the user for that photo: its
 // overwrite takes the name from whoever has it, and its skip stands for any
-// file that is there. a name is claimed before the disk is looked at, and let
-// go with `release` when a file has it: the other way round, an export that
-// finishes in between would lose its new file.
+// file that is there. a file seen there is not claimed, only asked for with
+// `held`: a claim would make another export number a file nobody is writing. a
+// name that looks free is claimed and looked at again, and let go with
+// `release` when a file has it by then: without the second look, an export
+// that finishes in between would lose its new file.
 // looks at the disk, so it is not for an async thread
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
-                 claim: &dyn Fn(&Path, bool) -> bool, release: &dyn Fn(&Path)) -> Option<PathBuf> {
+                 claim: &dyn Fn(&Path, bool) -> bool, held: &dyn Fn(&Path) -> bool,
+                 release: &dyn Fn(&Path)) -> Option<PathBuf> {
     let first = dir.join(format!("{stem}.{ext}"));
-    let claimed = claim(&first, asked && conflict == "overwrite");
-    if claimed {
-        if conflict == "overwrite" || !first.exists() {
+    let (replace, skip) = (conflict == "overwrite", conflict == "skip");
+    if !replace && first.exists() {
+        if skip && (asked || !held(&first)) {
+            return None;
+        }
+    } else if claim(&first, asked && replace) {
+        if replace || !first.exists() {
             return Some(first);
         }
         release(&first);
-    }
-    if conflict == "skip" && (claimed || (asked && first.exists())) {
+        if skip {
+            return None;
+        }
+    } else if skip && asked && first.exists() {
         return None;
     }
     (1..).map(|n| dir.join(format!("{stem}-{n}.{ext}"))).find(|p| {
-        if !claim(p, false) {
+        if p.exists() || !claim(p, false) {
             return false;
         }
         let free = !p.exists();
@@ -945,9 +962,10 @@ fn first_immich_export() -> SystemTime {
 // folder of another. first deletes what an app that was killed left there
 // over a day before `first`, this run's first such export: later things may
 // belong to an export that is still running, however long the computer slept
-fn immich_folder(root: &Path, first: SystemTime) -> std::io::Result<tempfile::TempDir> {
+fn immich_folder(root: &Path, first: SystemTime, now: SystemTime) -> std::io::Result<tempfile::TempDir> {
     std::fs::create_dir_all(root)?;
-    if let Some(before) = first.checked_sub(Duration::from_secs(24 * 60 * 60)) {
+    // a clock set back since then must not make a running export's folder look old
+    if let Some(before) = first.min(now).checked_sub(Duration::from_secs(24 * 60 * 60)) {
         sweep_older(root, before);
     }
     tempfile::Builder::new().prefix("export-").tempdir_in(root)
@@ -1025,7 +1043,7 @@ pub(crate) async fn export_images(
     let staging = match &immich {
         Some(_) => {
             let root = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("immich-export");
-            Some(tauri::async_runtime::spawn_blocking(move || immich_folder(&root, first_immich_export()))
+            Some(tauri::async_runtime::spawn_blocking(move || immich_folder(&root, first_immich_export(), SystemTime::now()))
                 .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?)
         }
         None => None,
@@ -1087,7 +1105,7 @@ pub(crate) async fn export_images(
                         return Err(format!("the export folder is not answering: {}", folder.display()));
                     }
                     Ok((first, export_target(&folder, &stem, &ext, &conflict, asked,
-                        &|p, replace| claims.claim(p, replace), &|p| claims.release(p))))
+                        &|p, replace| claims.claim(p, replace), &|p| claims.held(p), &|p| claims.release(p))))
                 }).await.map_err(|e| e.to_string()).and_then(|r| r)
             }
             Err(e) => Err(e),
@@ -1491,12 +1509,48 @@ mod tests {
 
     // one export's choice of a name, as export_images makes it
     fn choose(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> Option<String> {
-        export_target(dir, stem, "jpg", conflict, asked, &|p, replace| claims.claim(p, replace), &|p| claims.release(p))
+        export_target(dir, stem, "jpg", conflict, asked, &|p, replace| claims.claim(p, replace), &|p| claims.held(p), &|p| claims.release(p))
             .map(|t| t.file_name().unwrap().to_string_lossy().into_owned())
     }
 
     fn chosen(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> String {
         choose(claims, dir, stem, conflict, asked).unwrap()
+    }
+
+    // another export that looks at the same name while this one does
+    #[test]
+    fn a_name_only_looked_at_is_not_taken() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("IMG.jpg"), "last week's").unwrap();
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map, held: 2 });
+        // B chooses at every step A takes
+        for conflict in ["skip", "overwrite"] {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let look = || {
+                let name = choose(&b, dir, "IMG", conflict, false);
+                if let Some(n) = &name { b.release(&dir.join(n)); }
+                seen.borrow_mut().push(name);
+            };
+            let got = export_target(dir, "IMG", "jpg", "skip", false,
+                &|p, replace| { let c = a.claim(p, replace); look(); c }, &|p| { look(); a.held(p) }, &|p| { look(); a.release(p) });
+            assert_eq!(got, None);
+            let want = (conflict == "overwrite").then(|| "IMG.jpg".to_string());
+            assert!(!seen.borrow().is_empty() && seen.borrow().iter().all(|n| *n == want), "{conflict}: {:?}", seen.borrow());
+        }
+        // a file a running export has written is not skipped: the photo gets a number
+        assert!(a.claim(&dir.join("IMG.jpg"), false));
+        assert_eq!(choose(&b, dir, "IMG", "skip", false).as_deref(), Some("IMG-1.jpg"));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_sweep_a_running_export() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ahead = SystemTime::now() + Duration::from_secs(3 * 24 * 60 * 60);
+        let a = immich_folder(tmp.path(), ahead, SystemTime::now()).unwrap();
+        let _b = immich_folder(tmp.path(), ahead, SystemTime::now()).unwrap();
+        assert!(a.path().is_dir());
     }
 
     #[test]
@@ -1564,7 +1618,7 @@ mod tests {
                 a.borrow_mut().take();
             }
             b.claim(p, replace)
-        }, &|p| b.release(p));
+        }, &|p| b.held(p), &|p| b.release(p));
         assert_eq!(target.unwrap(), dir.join("IMG_1-1.jpg"));
         let c = ClaimEntry { map, held: 3 };
         assert_eq!(chosen(&c, dir, "IMG_1", "unique", false), "IMG_1-2.jpg");
@@ -1593,7 +1647,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("cache/immich-export");
         let now = SystemTime::now();
-        let (a, b) = (immich_folder(&root, now).unwrap(), immich_folder(&root, now).unwrap());
+        let (a, b) = (immich_folder(&root, now, now).unwrap(), immich_folder(&root, now, now).unwrap());
         assert_ne!(a.path(), b.path());
         assert!(a.path().parent() == Some(&root) && b.path().parent() == Some(&root));
         std::fs::write(a.path().join("IMG_1.jpg"), b"a").unwrap();
@@ -1607,7 +1661,7 @@ mod tests {
         // and an export between two photos keeps its empty folder
         std::fs::remove_file(b.path().join("IMG_1.jpg")).unwrap();
         std::fs::remove_file(b.path().join("IMG_2.jpg")).unwrap();
-        drop(immich_folder(&root, now).unwrap());
+        drop(immich_folder(&root, now, now).unwrap());
         assert!(b.path().is_dir());
     }
 
@@ -1630,9 +1684,9 @@ mod tests {
         }
         let made = SystemTime::now();
         let hours = |n: u64| made + Duration::from_secs(n * 60 * 60);
-        drop(immich_folder(&root, hours(23)).unwrap());
+        drop(immich_folder(&root, hours(23), hours(23)).unwrap());
         assert!(root.join("IMG_1.jpg").exists() && root.join("export-killed/deeper/IMG_1.jpg").exists());
-        let new = immich_folder(&root, hours(25)).unwrap();
+        let new = immich_folder(&root, hours(25), hours(25)).unwrap();
         assert!(!root.join("IMG_1.jpg").exists() && !root.join("export-killed").exists());
         assert!(new.path().is_dir());
         // nothing outside the folder, and nothing through a link
@@ -1643,7 +1697,7 @@ mod tests {
             // the folder being a link itself: exported to, but not swept
             let linked = tmp.path().join("linked");
             std::os::unix::fs::symlink(&beside, &linked).unwrap();
-            drop(immich_folder(&linked, hours(25)).unwrap());
+            drop(immich_folder(&linked, hours(25), hours(25)).unwrap());
             assert!(beside.join("keep.jpg").exists());
         }
     }

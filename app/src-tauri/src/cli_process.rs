@@ -539,7 +539,7 @@ impl Job<'_> {
             return Err(format!("export will not replace {}, which is a photo; give another name or folder", first.display()));
         }
         let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false,
-            &|p, _| !self.taken.contains(&target_key(p)), &|_| ()) else {
+            &|p, _| !self.taken.contains(&target_key(p)), &|p| self.taken.contains(&target_key(p)), &|_| ()) else {
             return Ok(Done::Skipped(first));
         };
         let mut req = json!({ "cmd": "export", "imgid": imgid, "out": out, "format": self.target.format,
