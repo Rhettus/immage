@@ -139,13 +139,12 @@ pub fn known(id: &str) -> Result<(), String> {
     if COMPONENTS.iter().any(|c| c.0 == id) { Ok(()) } else { Err(format!("unknown backup component \"{id}\"")) }
 }
 
-// one name inside a component's folder: no separators, no dots-only names
+// one name inside a component's folder: exactly one ordinary path component,
+// with no colon or backslash on any system
 fn safe_leaf(name: &str) -> Result<(), String> {
-    let bad = name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains(['/', '\\', '\0'])
-        || name.chars().any(|c| c.is_control());
+    let mut parts = Path::new(name).components();
+    let one = matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(p)), None) if p == name);
+    let bad = !one || name.contains([':', '\\', '\0']) || name.chars().any(|c| c.is_control());
     if bad { Err(format!("unsafe file name \"{}\" in the backup", name.escape_debug())) } else { Ok(()) }
 }
 
@@ -1314,7 +1313,8 @@ mod tests {
     fn hostile_names_are_refused() {
         let (r, s) = runtime("evil", "one");
         for name in ["../x", "/abs", "settings/../../x", "settings/..", "unknown/x", "looks\\a.dtstyle", "looks/..", "looks/a/b",
-                     "settings/other.json", "presets.json", "looks//a", "looks/./a", "C:/x"] {
+                     "settings/other.json", "presets.json", "looks//a", "looks/./a", "C:/x",
+                     "looks/C:x", "looks/a:b"] {
             let zip = r.join("evil.zip");
             raw_zip(&zip, &[(MANIFEST, MAN.as_bytes()), (name, b"{}")]);
             let before = snapshot_of(&r);

@@ -167,6 +167,8 @@ Bug fixes
   your presets with that one.
 - A mask's custom HSL colors now follow the mask when you change **Invert**,
   **Opacity** or **Refine** after adding the color.
+- Restoring a backup now refuses a file whose name holds a colon or a drive
+  letter.
 
 ## 0.53.0
 
