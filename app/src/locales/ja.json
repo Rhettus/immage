@@ -7207,6 +7207,7 @@
   "cull.error.backingChanged": "一緒に保存されているファイルが分析後に変更されました。",
   "cull.error.changedSince": "カリング後に変更されたため、そのままにされました。",
   "cull.error.deleteApplied": "このカリングは適用されています。削除する前に元に戻してください。",
+  "cull.error.deleteHalfApplied": "このカリングの適用中に Immage が終了しました。削除する前に、もう一度適用してから元に戻してください。",
   "cull.error.analysisReset": "カリング実行中にスマート検索の分析がリセットされました。自動カリングを再実行してください。",
   "cull.error.queueUnavailable": "分析キューを利用できません。しばらくしてからもう一度お試しください。",
   "cull.error.nothingRead": "写真を1枚も読み込めなかったため、選別は行われませんでした。フォルダーのドライブが接続されているか確認して、もう一度 Auto Cull を実行してください。",

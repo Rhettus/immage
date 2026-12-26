@@ -6944,6 +6944,7 @@
   "cull.error.backingChanged": "Un file collegato è cambiato dopo l'analisi.",
   "cull.error.changedSince": "È stato modificato dopo la selezione, quindi è stato lasciato com'è.",
   "cull.error.deleteApplied": "Questa selezione è applicata. Annullala prima di eliminarla.",
+  "cull.error.deleteHalfApplied": "Immage si è interrotto mentre applicava questa selezione. Applicala di nuovo, poi annullala, prima di eliminarla.",
   "cull.error.analysisReset": "L'analisi della Ricerca intelligente è stata reimpostata mentre la selezione era in corso. Avvia di nuovo Selezione automatica.",
   "cull.error.queueUnavailable": "La coda di analisi non è disponibile. Riprova tra poco.",
   "cull.error.nothingRead": "Non è stato possibile leggere alcuna foto, quindi non è stata fatta alcuna selezione. Controlla che l'unità della cartella sia collegata, poi esegui di nuovo Auto Cull.",

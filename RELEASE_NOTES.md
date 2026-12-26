@@ -242,6 +242,9 @@ Bug fixes
   dialog from opening. The settings Immage cannot use are left out.
 - **Command line:** `immage process` now reports a photo whose name is not UTF-8
   as failed and goes on with the others. Before, it stopped there.
+- **Auto Cull:** If **Undo** cannot reach some photos, for example because the
+  drive is disconnected, you can now run it again when the drive is back. Before,
+  those photos kept their reject flags for good.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

@@ -6934,6 +6934,7 @@
   "cull.error.backingChanged": "Um arquivo armazenado com ele foi alterado após ser analisado.",
   "cull.error.changedSince": "Foi alterado após a triagem, portanto foi deixado como está.",
   "cull.error.deleteApplied": "Esta triagem está aplicada. Desfaça-a antes de excluí-la.",
+  "cull.error.deleteHalfApplied": "O Immage parou enquanto aplicava esta triagem. Aplique-a novamente e depois desfaça-a antes de excluí-la.",
   "cull.error.analysisReset": "A análise da Pesquisa inteligente foi redefinida enquanto a triagem era executada. Execute a Seleção automática novamente.",
   "cull.error.queueUnavailable": "A fila de análise não está disponível. Tente novamente em instantes.",
   "cull.error.nothingRead": "Nenhuma foto pôde ser lida, por isso nada foi selecionado. Verifique se a unidade da pasta está conectada e execute o Auto Cull novamente.",

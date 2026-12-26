@@ -7217,6 +7217,7 @@
   "cull.error.backingChanged": "Eine dazugehörige Datei hat sich nach der Analyse geändert.",
   "cull.error.changedSince": "Es wurde nach dem Cull geändert und blieb deshalb unverändert.",
   "cull.error.deleteApplied": "Dieser Cull ist angewendet. Machen Sie ihn rückgängig, bevor Sie ihn löschen.",
+  "cull.error.deleteHalfApplied": "Immage wurde beendet, während dieser Cull angewendet wurde. Wenden Sie ihn erneut an und machen Sie ihn dann rückgängig, bevor Sie ihn löschen.",
   "cull.error.analysisReset": "Die Analyse der intelligenten Suche wurde zurückgesetzt, während der Cull lief. Starten Sie Auto Cull erneut.",
   "cull.error.queueUnavailable": "Die Analysewarteschlange ist nicht verfügbar. Versuchen Sie es gleich noch einmal.",
   "cull.error.nothingRead": "Kein Foto konnte gelesen werden, daher wurde nichts aussortiert. Prüfen Sie, ob das Laufwerk des Ordners verbunden ist, und starten Sie Auto Cull erneut.",

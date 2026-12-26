@@ -329,6 +329,7 @@ pub fn undo_session_with(
     }
     store.flush()?;
     let (mut changes, mut skipped, mut restored_photos) = (Vec::new(), Vec::new(), 0);
+    let mut pending = false;
     let applied: Vec<CullDecision> = store.decisions(session_id)?.into_iter().filter(|d| d.applied).collect();
     let total = applied.len();
     let mut wanted_targets: Vec<CullTarget> = Vec::new();
@@ -338,49 +339,77 @@ pub fn undo_session_with(
     library.prepare(&wanted_targets, &|done, of| progress(Stage::Prepare, done, of));
     for (n, decision) in applied.into_iter().enumerate() {
         progress(Stage::Write, n, total);
-        match restore(store, &decision, library) {
-            Ok(restored) => {
-                restored_photos += i64::from(!restored.is_empty());
-                changes.extend(change_list(restored));
-            }
-            Err(error) => skipped.push(CullFailure { path: decision.path.clone(), error }),
+        let Restored { back, mut failed, problem, .. } = put_back(store, &decision, library)?;
+        // this Undo is done with a photo changed since, or gone. One that could not be read or written keeps its
+        // records, for another Undo
+        failed.retain(|r| !gone(&r.target));
+        store.set_applied(decision.id, &failed)?;
+        pending |= !failed.is_empty();
+        match problem {
+            Some(error) if back.is_empty() || !failed.is_empty() => skipped.push(CullFailure { path: decision.path.clone(), error }),
+            _ => {}
         }
+        restored_photos += i64::from(!back.is_empty());
+        changes.extend(change_list(back));
     }
     progress(Stage::Write, total, total);
     library.finish(&changes.iter().map(|c| c.target.clone()).collect::<Vec<_>>());
     store.flush()?;
-    store.set_state(session_id, CullSessionState::Undone)?;
+    // with photos left to restore (a drive that went away, an engine that stopped) the cull stays applied, which keeps
+    // its records and its Undo
+    if !pending {
+        store.set_state(session_id, CullSessionState::Undone)?;
+    }
     Ok(CullApplyResult { session: store.session(session_id)?.ok_or("session vanished")?, changes, skipped, rejected: 0, highlighted: 0, restored: restored_photos, by_you: store.edit_count(session_id) })
 }
 
-fn restore(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Vec<(CullTarget, CullLibraryState)>, String> {
-    let records = store.applied_records(decision.id)?;
-    let mut restored = Vec::new();
-    let mut left = Vec::new();
-    let mut problem = None;
-    for record in records {
-        match library.read(&record.target) {
-            Ok(now) if same_marks(&now, &record.after) => match library.write(&record.target, &record.before) {
-                Ok(()) => restored.push((record.target, record.before)),
-                Err(error) => {
-                    problem = Some(error);
-                    left.push(record);
-                }
-            },
+/// What putting a decision's photos back came to.
+#[derive(Default)]
+struct Restored {
+    back: Vec<(CullTarget, CullLibraryState)>,
+    /// changed since by something else, which keeps its change
+    changed: Vec<CullApplied>,
+    /// could not be read or written
+    failed: Vec<CullApplied>,
+    problem: Option<String>,
+}
+
+fn put_back(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Restored, String> {
+    let mut out = Restored::default();
+    for record in store.applied_records(decision.id)? {
+        let wrote = match library.read(&record.target) {
+            Ok(now) if same_marks(&now, &record.after) => library.write(&record.target, &record.before),
             Ok(_) => {
-                problem = Some("cull.error.changedSince".to_string());
-                left.push(record);
+                out.problem = Some("cull.error.changedSince".to_string());
+                out.changed.push(record);
+                continue;
             }
+            Err(error) => Err(error),
+        };
+        match wrote {
+            Ok(()) => out.back.push((record.target, record.before)),
             Err(error) => {
-                problem = Some(error);
-                left.push(record);
+                out.problem = Some(error);
+                out.failed.push(record);
             }
         }
     }
-    store.set_applied(decision.id, &left)?;
+    Ok(out)
+}
+
+/// Whether the photo is gone for good: its file is missing from a folder that is there. A folder that is missing too
+/// may be on a drive that is not connected.
+fn gone(target: &CullTarget) -> bool {
+    let path = Path::new(&target.path);
+    path.parent().is_some_and(|folder| crate::volumes::answering(folder) && folder.is_dir()) && matches!(path.try_exists(), Ok(false))
+}
+
+fn restore(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Vec<(CullTarget, CullLibraryState)>, String> {
+    let Restored { back, changed, failed, problem } = put_back(store, decision, library)?;
+    store.set_applied(decision.id, &[changed, failed].concat())?;
     match problem {
-        Some(error) if restored.is_empty() => Err(error),
-        _ => Ok(restored),
+        Some(error) if back.is_empty() => Err(error),
+        _ => Ok(back),
     }
 }
 
@@ -633,8 +662,37 @@ pub(crate) mod tests {
         // the user rated it again after the cull
         f.library.0.lock().unwrap().insert(f.soft.clone(), state(5, false, 0));
         let undone = undo_session(&f.store, f.session, &f.library).unwrap();
-        assert_eq!(undone.skipped.len(), 1);
+        assert_eq!((undone.session.state, undone.skipped.len()), (CullSessionState::Undone, 1));
         assert_eq!(lib(&f, &f.soft), state(5, false, 0));
+        // nothing of it is left to undo, so the cull can be deleted
+        assert!(f.store.delete_session(f.session).unwrap());
+    }
+
+    #[test]
+    fn an_undo_that_could_not_reach_a_photo_can_be_run_again() {
+        let mut f = fixture();
+        let (session, extra) = pair_session(&mut f);
+        apply_session(&f.store, session, &CullApplyOptions::default(), &f.library).unwrap();
+        // the drive with one file of the pair does not answer during the undo
+        let undone = undo_session(&f.store, session, &Flaky(&f.library, Mutex::new(vec![extra.clone()]))).unwrap();
+        assert_eq!((undone.session.state, undone.restored, undone.skipped.len()), (CullSessionState::Applied, 1, 1));
+        assert_eq!(lib(&f, &extra), state(1, true, 0));
+        assert!(f.store.delete_session(session).is_err());
+        // and is back for the next one
+        let undone = undo_session(&f.store, session, &f.library).unwrap();
+        assert_eq!((undone.session.state, undone.restored, undone.skipped.len()), (CullSessionState::Undone, 1, 0));
+        assert_eq!(lib(&f, &extra), state(1, false, 0));
+        assert!(f.store.delete_session(session).unwrap());
+    }
+
+    #[test]
+    fn an_undo_does_not_wait_for_a_deleted_photo() {
+        let f = fixture();
+        apply_session(&f.store, f.session, &CullApplyOptions::default(), &f.library).unwrap();
+        f.library.0.lock().unwrap().remove(&f.soft);
+        std::fs::remove_file(&f.soft).unwrap();
+        let undone = undo_session(&f.store, f.session, &f.library).unwrap();
+        assert_eq!((undone.session.state, undone.skipped.len()), (CullSessionState::Undone, 1));
     }
 
     #[test]
