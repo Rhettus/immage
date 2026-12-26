@@ -292,7 +292,10 @@ test('runTransform rolls back via abort and release on failure, and keeps token 
 
 test('App closes the active engine session and paints progress before transforming', () => {
   const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const batchTurnMatch = app.match(/const batchTurn = async [\s\S]*?\n  \};/);
+  assert.ok(batchTurnMatch, 'batchTurn found in App.tsx');
+  assert.match(batchTurnMatch[0], /setPasting\([\s\S]*return await run\(\);/);
   const transformMatch = app.match(/const transformPhotos = async \([\s\S]*?\n  \};/);
   assert.ok(transformMatch, 'transformPhotos found in App.tsx');
-  assert.match(transformMatch[0], /setPasting\([\s\S]*if \(hadSession\) await pauseForPaste\(\);\s*else await commands\.closeImage\(\);/);
+  assert.match(transformMatch[0], /await batchTurn\([\s\S]*if \(hadSession\) await pauseForPaste\(\);\s*else await commands\.closeImage\(\);/);
 });

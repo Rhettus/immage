@@ -92,7 +92,7 @@ test('localSearch: abort before request, abort during request sends cancel, and 
 
   // 1. Aborted before request (while waiting on pendingMetadata) never calls local_search.
   const calls = [];
-  globalThis.__invoke = async (cmd, args) => { calls.push({ cmd, args }); return { items: [], next: null }; };
+  globalThis.__invoke = async (command, args) => { calls.push({ command, args }); return { items: [], next: null }; };
   const ac1 = new AbortController();
   ac1.abort();
   await assert.rejects(
@@ -103,9 +103,9 @@ test('localSearch: abort before request, abort during request sends cancel, and 
 
   // 2. Aborted mid-flight sends local_search_cancel with the matching request id and throws even if search resolves.
   let resolveSearch;
-  globalThis.__invoke = (cmd, args) => {
-    calls.push({ cmd, args });
-    if (cmd === 'local_search') return new Promise((r) => { resolveSearch = r; });
+  globalThis.__invoke = (command, args) => {
+    calls.push({ command, args });
+    if (command === 'local_search') return new Promise((r) => { resolveSearch = r; });
     return Promise.resolve({});
   };
   const ac2 = new AbortController();
@@ -115,7 +115,7 @@ test('localSearch: abort before request, abort during request sends cancel, and 
   const reqId = calls[0].args.requestId;
   ac2.abort();
   await flush();
-  assert.deepEqual(calls[1], { cmd: 'local_search_cancel', args: { requestId: reqId } });
+  assert.deepEqual(calls[1], { command: 'local_search_cancel', args: { requestId: reqId } });
   resolveSearch({ items: [], next: null });
   await assert.rejects(p, /Search cancelled/);
 

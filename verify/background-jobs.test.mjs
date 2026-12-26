@@ -180,8 +180,8 @@ test('runMerge: stage mapping, created callback, last clears cancel, stopped vs 
 test('runMove, runPhotoBatch, runInBackground, and stopJob dispatch', async () => {
   const view = subscribeJobs();
   const cancels = [];
-  globalThis.__invoke = async (cmd, args) => {
-    cancels.push({ cmd, args });
+  globalThis.__invoke = async (command, args) => {
+    cancels.push({ command, args });
     return {};
   };
   try {
@@ -199,7 +199,7 @@ test('runMove, runPhotoBatch, runInBackground, and stopJob dispatch', async () =
       return 'moved';
     }, () => ({ text: 'Moved 2', ok: true }), 'Move failed');
     assert.equal(rm, 'moved');
-    assert.deepEqual(cancels, [{ cmd: 'move_cancel', args: { job: moveId } }]);
+    assert.deepEqual(cancels, [{ command: 'move_cancel', args: { job: moveId } }]);
 
     // stopJob dispatches export/merge/cull cancel commands and ignores cancel:null jobs.
     cancels.length = 0;
@@ -208,9 +208,9 @@ test('runMove, runPhotoBatch, runInBackground, and stopJob dispatch', async () =
     BG.stopJob({ id: 12, cancel: 'cull' });
     BG.stopJob({ id: 13, cancel: null });
     assert.deepEqual(cancels, [
-      { cmd: 'export_cancel', args: { job: 10 } },
-      { cmd: 'merge_cancel', args: { job: 11 } },
-      { cmd: 'cull_cancel', args: { job: 12 } },
+      { command: 'export_cancel', args: { job: 10 } },
+      { command: 'merge_cancel', args: { job: 11 } },
+      { command: 'cull_cancel', args: { job: 12 } },
     ]);
 
     // runPhotoBatch updates done via advance callback.
