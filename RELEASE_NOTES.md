@@ -229,6 +229,8 @@ Bug fixes
   When you overwrite a photo, the list also shows the edit files that only the
   destination has, so that the new photo does not take over the old one's
   edits.
+- After an import with a backup folder, the summary says how many files were
+  copied to it. Before, it showed an internal text name instead.
 
 ## 0.53.0
 
