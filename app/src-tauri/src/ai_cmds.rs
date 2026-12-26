@@ -697,8 +697,12 @@ pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, pl
 #[specta::specta]
 pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>, imgid: i64)
     -> Result<crate::typed_export::DenoisePlaneReply, String> {
-    // the `aidenoise-progress` event: the photo and its share done, 0 to 1
-    let progress = move |p: &Value| { let _ = app.emit("aidenoise-progress", json!({ "imgid": imgid, "done": p["done"] })); };
+    // the `aidenoise-progress` event: the photo and its share done, 0 to 1;
+    // `partial` once the area in view is ready, before the rest
+    let progress = move |p: &Value| {
+        let _ = app.emit("aidenoise-progress",
+                         json!({ "imgid": imgid, "done": p["done"], "partial": p["partial"].as_bool().unwrap_or(false) }));
+    };
     let reply = on_engine_thread_with(&state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
                                       Some(Box::new(progress))).await?;
     serde_json::from_value(reply).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))

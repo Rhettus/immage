@@ -54,8 +54,14 @@ const set = (imgid: number, s: PlaneState) => {
   listeners.forEach((l) => l());
 };
 
-void listen<{ imgid: number; done: number }>("aidenoise-progress", (e) => {
-  if (running === e.payload.imgid) set(running, { kind: "preparing", done: e.payload.done ?? 0 });
+void listen<{ imgid: number; done: number; partial?: boolean }>("aidenoise-progress", (e) => {
+  const { imgid, done, partial } = e.payload;
+  if (running === imgid) set(running, { kind: "preparing", done: done ?? 0 });
+  // the area in view is ready before the rest (ai.c, the quick plane): the
+  // open photo renders with it while the rest is prepared
+  if (partial) {
+    void commands.aidenoiseStatus([imgid], true).then(() => onReady(imgid), () => {});
+  }
 });
 
 export function setOnReady(f: (imgid: number) => void) {

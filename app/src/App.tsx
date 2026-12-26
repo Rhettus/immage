@@ -13085,7 +13085,6 @@ export default function App() {
                              busy={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
                              onExportDng={session.current && !session.current.raw ? undefined
                                : () => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }} />
-                           {session.current?.raw !== false && <span className="note-plain">{t("app.enhance.denoiseHint")}</span>}
                          </>)
                        ) : undefined}
                        wbTools={p.id === "basic" ? (

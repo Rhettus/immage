@@ -140,6 +140,29 @@ void modify_roi_in(dt_iop_module_t *self,
   roi_in->height = y1 - y0;
 }
 
+// how much of the plane a pixel at (x, y), in the full size, takes: all of
+// it, but within DT_AIDENOISE_FEATHER of an edge of a quick plane's area
+// that is not the photo's, fading to none at it and outside
+static inline float _plane_weight(const dt_aidenoise_plane_t *pl, const float x, const float y)
+{
+  float d = DT_AIDENOISE_FEATHER;
+  if(pl->x > 0) d = fminf(d, x - pl->x);
+  if(pl->y > 0) d = fminf(d, y - pl->y);
+  if(pl->x + pl->width < pl->full_width) d = fminf(d, pl->x + pl->width - 1 - x);
+  if(pl->y + pl->height < pl->full_height) d = fminf(d, pl->y + pl->height - 1 - y);
+  return CLAMP(d / DT_AIDENOISE_FEATHER, 0.0f, 1.0f);
+}
+
+// a mosaic's photosite (x, y) as the plane has it, mixed with its input
+// value `in` by the weight
+static inline float _plane_at(const dt_aidenoise_plane_t *pl, const int x, const int y, const float in)
+{
+  const float w = _plane_weight(pl, x, y);
+  if(w <= 0.0f) return in;
+  const float p = pl->data[(size_t)(y - pl->y) * pl->width + x - pl->x] * (1.0f / DT_AIDENOISE_PLANE_SCALE);
+  return in + w * (p - in);
+}
+
 static void _copy_out(const float *const in, float *const out,
                       const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out)
 {
@@ -164,7 +187,7 @@ static void _process_rgb(const dt_iop_aidenoise_data_t *const d,
   const float amount = d->amount, detail = d->detail;
   const float scale = 1.0f / DT_AIDENOISE_PLANE_SCALE;
   const uint16_t *const pd = plane->data;
-  const int pw = plane->width, ph = plane->height;
+  const int pw = plane->width, ph = plane->height, ox = plane->x, oy = plane->y;
 
   float *den = dt_alloc_align_float((size_t)iw * ih * 3);
   if(!den)
@@ -175,12 +198,20 @@ static void _process_rgb(const dt_iop_aidenoise_data_t *const d,
   DT_OMP_FOR()
   for(int r = 0; r < ih; r++)
   {
-    const int y0 = MIN(ph - 1, (int)((r + roi_in->y) / s));
-    const int y1 = CLAMP((int)((r + roi_in->y + 1) / s), y0 + 1, ph);
+    const int y0 = CLAMP((int)((r + roi_in->y) / s) - oy, 0, ph - 1);
+    const int y1 = CLAMP((int)((r + roi_in->y + 1) / s) - oy, y0 + 1, ph);
     for(int c = 0; c < iw; c++)
     {
-      const int x0 = MIN(pw - 1, (int)((c + roi_in->x) / s));
-      const int x1 = CLAMP((int)((c + roi_in->x + 1) / s), x0 + 1, pw);
+      const float *const ip = in + ((size_t)r * iw + c) * 4;
+      float *const dp = den + ((size_t)r * iw + c) * 3;
+      const float w = _plane_weight(plane, (c + roi_in->x + 0.5f) / s, (r + roi_in->y + 0.5f) / s);
+      if(w <= 0.0f)
+      {
+        for(int k = 0; k < 3; k++) dp[k] = ip[k];
+        continue;
+      }
+      const int x0 = CLAMP((int)((c + roi_in->x) / s) - ox, 0, pw - 1);
+      const int x1 = CLAMP((int)((c + roi_in->x + 1) / s) - ox, x0 + 1, pw);
       float acc[3] = { 0.0f, 0.0f, 0.0f };
       for(int y = y0; y < y1; y++)
         for(int x = x0; x < x1; x++)
@@ -189,7 +220,7 @@ static void _process_rgb(const dt_iop_aidenoise_data_t *const d,
           for(int k = 0; k < 3; k++) acc[k] += px[k];
         }
       const float norm = scale / ((y1 - y0) * (x1 - x0));
-      for(int k = 0; k < 3; k++) den[((size_t)r * iw + c) * 3 + k] = acc[k] * norm;
+      for(int k = 0; k < 3; k++) dp[k] = ip[k] + w * (acc[k] * norm - ip[k]);
     }
   }
 
@@ -236,11 +267,21 @@ void process(dt_iop_module_t *self,
   const gboolean rgb = _rgb(piece) && piece->dsc_in.channels == 4;
   const dt_aidenoise_plane_t *plane
     = (mosaic || rgb) && dt_aidenoise_hooks.acquire
-      ? dt_aidenoise_hooks.acquire(piece->pipe->image.id, piece->buf_in.width, piece->buf_in.height)
+      ? dt_aidenoise_hooks.acquire(piece->pipe->image.id, piece->buf_in.width, piece->buf_in.height,
+                                   piece->pipe)
       : NULL;
+  // what the render reads, in the plane's full size: RGB renders at the
+  // pipe's scale, a mosaic at full size
+  const float s = rgb && roi_in->scale > 0.0f ? roi_in->scale : 1.0f;
+  const int rx0 = (int)(roi_in->x / s), ry0 = (int)(roi_in->y / s);
+  const int rx1 = (int)ceilf((roi_in->x + roi_in->width) / s);
+  const int ry1 = (int)ceilf((roi_in->y + roi_in->height) / s);
+  const gboolean part = plane && (plane->width != plane->full_width || plane->height != plane->full_height);
   if(!plane || plane->channels != (rgb ? 3 : 1)
      || roi_in->x < 0 || roi_in->y < 0
-     || roi_in->x + roi_in->width > plane->width || roi_in->y + roi_in->height > plane->height)
+     || (part ? rx1 <= plane->x || ry1 <= plane->y || rx0 >= plane->x + plane->width
+                || ry0 >= plane->y + plane->height
+              : roi_in->x + roi_in->width > plane->width || roi_in->y + roi_in->height > plane->height))
   {
     if(plane) dt_aidenoise_hooks.release(plane);
     if(piece->dsc_in.channels == 1)
@@ -260,9 +301,6 @@ void process(dt_iop_module_t *self,
   const int iw = roi_in->width, ih = roi_in->height;
   const int dx = roi_out->x - roi_in->x, dy = roi_out->y - roi_in->y;
   const float amount = d->amount, detail = d->detail;
-  const float scale = 1.0f / DT_AIDENOISE_PLANE_SCALE;
-  const uint16_t *const pd = plane->data;
-  const size_t pw = plane->width;
 
   // the difference after the square root, for the texture to put back
   float *texture = NULL;
@@ -271,11 +309,11 @@ void process(dt_iop_module_t *self,
     DT_OMP_FOR()
     for(int r = 0; r < ih; r++)
     {
-      const uint16_t *const prow = pd + (size_t)(r + roi_in->y) * pw + roi_in->x;
       const float *const irow = in + (size_t)r * iw;
       float *const trow = texture + (size_t)r * iw;
       for(int c = 0; c < iw; c++)
-        trow[c] = dt_aidenoise_vst(irow[c]) - dt_aidenoise_vst(prow[c] * scale);
+        trow[c] = dt_aidenoise_vst(irow[c])
+                  - dt_aidenoise_vst(_plane_at(plane, c + roi_in->x, r + roi_in->y, irow[c]));
     }
     dwt_denoise(texture, iw, ih, DT_AIDENOISE_BANDS, plane->threshold);
     // each photosite has one colour, so texture kept per photosite comes
@@ -309,14 +347,13 @@ void process(dt_iop_module_t *self,
   for(int r = 0; r < roi_out->height; r++)
   {
     const int ir = r + dy;
-    const uint16_t *const prow = pd + (size_t)(ir + roi_in->y) * pw + roi_in->x;
     const float *const irow = in + (size_t)ir * iw;
     const float *const trow = texture ? texture + (size_t)ir * iw : NULL;
     float *const orow = out + (size_t)r * roi_out->width;
     for(int c = 0; c < roi_out->width; c++)
     {
       const int ic = c + dx;
-      const float p = prow[ic] * scale;
+      const float p = _plane_at(plane, ic + roi_in->x, ir + roi_in->y, irow[ic]);
       const float denoised
         = trow ? dt_aidenoise_ivst(dt_aidenoise_vst(p) + detail * trow[ic]) : p;
       orow[c] = irow[ic] + amount * (denoised - irow[ic]);

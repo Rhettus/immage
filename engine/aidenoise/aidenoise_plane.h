@@ -37,7 +37,9 @@
 
 typedef struct dt_aidenoise_plane_t
 {
-  int width, height;                       // rawprepare's output, at full size
+  int width, height;                       // the area the data covers
+  int x, y;                                // where it starts in the full size
+  int full_width, full_height;             // rawprepare's output, at full size
   int channels;                            // 1 for a raw, 3 for RGB
   float threshold[DT_AIDENOISE_BANDS];     // detail recovery's wavelet thresholds
   const uint16_t *data;                    // width * height * channels, row-major
@@ -46,10 +48,16 @@ typedef struct dt_aidenoise_plane_t
 // set by the host. `acquire` returns the plane of `imgid` if one is ready
 // for a mosaic of that size (and notes that one is wanted otherwise), to be
 // handed back with `release`. both NULL outside a host: the module then
-// passes the raw through
+// passes the raw through. a plane may cover part of the photo only, the
+// area in view, prepared first: the module mixes it in there, fading out
+// over DT_AIDENOISE_FEATHER pixels at its edge, and passes the rest
+// through. the host hands one out only to the pipes on screen (`pipe`),
+// never to an export
+#define DT_AIDENOISE_FEATHER 48
+
 typedef struct dt_aidenoise_hooks_t
 {
-  const dt_aidenoise_plane_t *(*acquire)(dt_imgid_t imgid, int width, int height);
+  const dt_aidenoise_plane_t *(*acquire)(dt_imgid_t imgid, int width, int height, const void *pipe);
   void (*release)(const dt_aidenoise_plane_t *plane);
 } dt_aidenoise_hooks_t;
 

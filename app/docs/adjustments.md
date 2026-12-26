@@ -39,7 +39,9 @@ The first panel, as noise is best removed before everything else: AI Denoise wor
 AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
 
 1. Open a photo and turn on **Denoise › AI Denoise › Enable**.
-2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%**, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes about a minute and a half for a 40 MP raw on the CPU. You can keep editing meanwhile, and the photo shows denoised as soon as it is ready.
+2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%** with a progress bar, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. You can keep editing meanwhile.
+   - If you are zoomed in when you turn it on, the part of the photo in view is denoised first, in a few seconds, so you can judge the result straight away; the rest follows. Until then, the rest of the photo shows without AI Denoise: pan away, or zoom out, and the denoised area fades into the rest.
+   - Exports and thumbnails use AI Denoise only once the whole photo is ready.
 3. Adjust:
    - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
    - **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, that the model smoothed, without bringing its noise back. Higher values keep more texture.
