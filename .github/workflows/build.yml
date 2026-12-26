@@ -214,6 +214,7 @@ jobs:
             verify/negative-adjust.test.mjs \
             verify/negative-profiles.test.mjs \
             verify/snap-module-edit.test.mjs \
+            verify/session-module-reads.test.mjs \
             verify/shared-frames.test.mjs \
             verify/negative-wb.test.mjs \
             verify/photo-marks.test.mjs \
