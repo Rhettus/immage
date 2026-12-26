@@ -589,6 +589,8 @@ impl Live {
         }
         let full = plain_path(given.canonicalize().map_err(|e| format!("cannot read {path}: {e}"))?);
         if !full.is_file() || !photo_candidate(&full) { return Err(format!("{path} is not a photo")); }
+        // a link can lead to one
+        crate::cli_process::sendable(&full)?;
         self.open_path(full, defaults)
     }
 

@@ -240,6 +240,8 @@ Bug fixes
   into the folder you chose, as **Smith_Jones-001**.
 - **Export:** A shared preset with damaged settings no longer keeps the **Export**
   dialog from opening. The settings Immage cannot use are left out.
+- **Command line:** `immage process` now reports a photo whose name is not UTF-8
+  as failed and goes on with the others. Before, it stopped there.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

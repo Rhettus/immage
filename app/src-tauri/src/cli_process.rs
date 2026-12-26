@@ -256,6 +256,12 @@ pub(crate) fn plain_path(path: PathBuf) -> PathBuf {
     path
 }
 
+// the engine's requests are JSON, which holds Unicode only: a path in another
+// encoding (an old Linux or NAS folder) cannot be sent
+pub(crate) fn sendable(path: &Path) -> Result<&Path, String> {
+    path.to_str().map(|_| path).ok_or_else(|| format!("the name {} is not UTF-8; rename it first", path.display()))
+}
+
 // a look by its file, its name, or "group/name" where two share one
 fn look_file(look: &str, shipped: &Path, user: &Path) -> Result<PathBuf, Failure> {
     let file = Path::new(look);
@@ -488,6 +494,7 @@ struct Job<'a> {
 
 impl Job<'_> {
     fn photo(&mut self, engine: &RefCell<Engine>, script: Option<&Script>, photo: &Path) -> Result<Done, String> {
+        sendable(photo)?;
         // one request at a time: the script sends its own in between
         let send = |req: Value| engine.borrow_mut().request(req);
         let reply = send(json!({ "cmd": "import", "files": [photo] }))?;
@@ -604,6 +611,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     } else { None };
     std::fs::create_dir_all(&to.dir).map_err(|e| failed(format!("cannot make {}: {e}", to.dir.display())))?;
     let dir = to.dir.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot use {}: {e}", to.dir.display())))?;
+    for path in [Some(&dir), look.as_ref(), xmp.as_ref()].into_iter().flatten() { sendable(path).map_err(failed)?; }
 
     let mut private = {
         // waits, as another run asking whether the app is open has it alone for a moment
@@ -799,6 +807,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d.canonicalize().unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_path_that_is_not_utf8_is_refused_by_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = |b: &'static [u8]| Path::new(std::ffi::OsStr::from_bytes(b));
+        assert!(sendable(name("/p/café.jpg".as_bytes())).is_ok());
+        let e = sendable(name(b"/p/caf\xe9.jpg")).unwrap_err();
+        assert!(e.contains("caf") && e.contains("not UTF-8"), "{e}");
     }
 
     #[test]
