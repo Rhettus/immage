@@ -267,9 +267,13 @@ fn sync_sources(
         }
         (list_sources(&conn).map_err(|e| e.to_string())?, rescan)
     };
-    let online = |s: &Source| matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. });
+    // one that overlaps the Accelerator's folder would be refused (`covered`), and offered for ever
+    let can_scan = |s: &Source| {
+        matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. })
+            && source_root(&table, s).is_some_and(|at| crate::catalog_container::accelerator_overlap(accelerator_root, &at).is_none())
+    };
     // asked for by name, so a network folder too, and with automatic indexing off
-    let mut to_scan: Vec<i64> = existing.iter().filter(|s| rescan.contains(&s.id) && online(s)).map(|s| s.id).collect();
+    let mut to_scan: Vec<i64> = existing.iter().filter(|s| rescan.contains(&s.id) && can_scan(s)).map(|s| s.id).collect();
 
     if !cfg.auto_index {
         return Ok(to_scan);
@@ -294,7 +298,7 @@ fn sync_sources(
             continue;
         }
         let is_net = sources::treats_as_network(s, crate::volumes::is_network_fs(&s.fs_type));
-        if !is_net && online(s) {
+        if !is_net && can_scan(s) {
             to_scan.push(s.id);
         }
     }
@@ -1645,6 +1649,24 @@ mod tests {
             assert_eq!(next, id, "the id is used again");
             assert_eq!(rescan_mark(&db.read().unwrap(), next).unwrap(), None);
         }
+    }
+
+    #[test]
+    fn a_source_the_accelerator_covers_is_not_offered() {
+        let (_d, s, db, photos, id) = included_again();
+        for accel in [photos.join("Exports"), photos.clone(), photos.parent().unwrap().to_path_buf()] {
+            assert!(sync_auto_sources(&db, &s, Some(&accel)).unwrap().is_empty(), "{}", accel.display());
+        }
+        // one beside it is, and this one when the Accelerator is turned off
+        assert_eq!(sync_auto_sources(&db, &s, Some(&photos.with_file_name("Else"))).unwrap(), [id]);
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), [id]);
+        // the same for one that was never scanned
+        db.exec(move |c| {
+            c.execute_batch("DELETE FROM meta WHERE key LIKE 'rescan:%'; UPDATE sources SET state='never_indexed';").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert!(sync_auto_sources(&db, &s, Some(&photos)).unwrap().is_empty());
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), [id]);
     }
 
     #[test]
