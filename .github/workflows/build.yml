@@ -222,6 +222,7 @@ jobs:
             verify/mask-module-flags.test.mjs \
             verify/mask-modules.test.mjs \
             verify/module-others.test.mjs \
+            verify/move-dialog.test.mjs \
             verify/perf-diagnostics.test.mjs \
             verify/performance-tuner.test.mjs \
             verify/perf-tracing.test.mjs \
