@@ -967,6 +967,8 @@ static const char *_upscale_provider(const char *asked)
     if(!g_strcmp0(asked, _gpu_providers[k].id) && device_gpu_usable(_gpu_providers[k].p)) return asked;
   for(size_t k = 0; k < G_N_ELEMENTS(_gpu_providers); k++)
     if(device_gpu_usable(_gpu_providers[k].p)) return _gpu_providers[k].id;
+  // test only (verify/upscale-depth.py): a small model is quick enough there
+  if(g_getenv("IMMAGE_TEST_UPSCALE_CPU")) return "CPU";
   return NULL;
 }
 
@@ -1022,8 +1024,8 @@ static int _up_levels(dt_imageio_module_data_t *data) { return IMAGEIO_RGB | IMA
 
 typedef struct _up_rows_t
 {
-  void *out;            // the real format's buffer: 8-bit or float RGBA
-  gboolean u8;
+  void *out;            // the real format's buffer, RGBA
+  int bpp;              // what its bpp() asks for: 8 or 16-bit integers, else 32, floats
   cmsHTRANSFORM xform;  // linear Rec.2020 to the export's space, NULL if the same
   float *row;           // one converted scanline
 } _up_rows_t;
@@ -1037,13 +1039,22 @@ static int _up_row(const float *scanline, const int out_w, const int y, void *us
     cmsDoTransform(r->xform, scanline, r->row, out_w);
     src = r->row;
   }
-  if(r->u8)
+  if(r->bpp == 8)
   {
     uint8_t *dst = (uint8_t *)r->out + (size_t)y * out_w * 4;
     for(int x = 0; x < out_w; x++)
     {
       for(int c = 0; c < 3; c++) dst[4 * x + c] = (uint8_t)roundf(CLAMP(src[3 * x + c], 0.0f, 1.0f) * 255.0f);
       dst[4 * x + 3] = 255;
+    }
+  }
+  else if(r->bpp == 16)
+  {
+    uint16_t *dst = (uint16_t *)r->out + (size_t)y * out_w * 4;
+    for(int x = 0; x < out_w; x++)
+    {
+      for(int c = 0; c < 3; c++) dst[4 * x + c] = (uint16_t)roundf(CLAMP(src[3 * x + c], 0.0f, 1.0f) * 65535.0f);
+      dst[4 * x + 3] = 65535;
     }
   }
   else
@@ -1065,8 +1076,8 @@ static int _up_write_image(dt_imageio_module_data_t *data, const char *filename,
 {
   const int w = data->width, h = data->height, S = _up.scale;
   const int ow = w * S, oh = h * S;
-  _up_rows_t r = { .u8 = _up.real->bpp(data) == 8 };
-  r.out = g_try_malloc((size_t)ow * oh * 4 * (r.u8 ? 1 : sizeof(float)));
+  _up_rows_t r = { .bpp = _up.real->bpp(data) };
+  r.out = g_try_malloc((size_t)ow * oh * 4 * (r.bpp == 8 ? 1 : r.bpp == 16 ? sizeof(uint16_t) : sizeof(float)));
   r.row = g_try_malloc((size_t)ow * 3 * sizeof(float));
   if(!r.out || !r.row)
   {

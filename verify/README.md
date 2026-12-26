@@ -85,6 +85,13 @@ is no virtual copy of `a.tif`, although darktable reads it as one:
 python3 verify/numbered-neighbor.py
 ```
 
+An AI upscaled export must hold the same picture as PNG, TIFF and JPEG XL at
+each bit depth. The check writes a small model of its own and runs it on the CPU:
+
+```bash
+python3 verify/upscale-depth.py
+```
+
 The generative-removal Apply checks are headless and use disposable copies of
 real photos. The native baseline and foundation checks need no model download;
 real inference needs the optional LaMa package in `build/ai-models/`, and the

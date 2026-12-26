@@ -124,6 +124,9 @@ Bug fixes
 - **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
   edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
   photo's edit, rating and keywords, or show a virtual copy you did not make.
+- **Export:** A photo enlarged with **AI 2x** or **AI 4x** now exports correctly
+  as a 16-bit TIFF or PNG. The file showed only noise before. If you have such
+  exports, make them again.
 - In Library Grid view, Rotate Left and Rotate Right turn the photos you
   selected. Before, they turned the photo you had open last, which the grid
   hides. **Discard History**, **Reset all**, the histogram and the Heal keys
