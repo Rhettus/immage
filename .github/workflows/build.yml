@@ -249,6 +249,7 @@ jobs:
             verify/preset-modules.test.mjs \
             verify/search-identity.test.mjs \
             verify/search-export-assistant.test.mjs \
+            verify/library-facets.test.mjs \
             verify/search-query-lifecycle.test.mjs \
             verify/combined-search.test.mjs \
             verify/local-search-ui.test.mjs \
