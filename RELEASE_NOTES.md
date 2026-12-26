@@ -338,6 +338,8 @@ Bug fixes
   slow USB drive or memory card that is still writing it.
 - **Map search:** Opening its settings no longer freezes the window while the
   system asks for your keyring password.
+- **Import:** A lens name with a slash, such as "EF24-105mm f/4L", no longer
+  makes two folders when you sort photos into folders by lens.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
