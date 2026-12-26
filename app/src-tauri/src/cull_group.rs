@@ -898,6 +898,65 @@ mod tests {
     }
 
     #[test]
+    fn hash_bucket_pairs_finds_shared_bands_and_caps_large_buckets() {
+        let mut a = shot("/h/a.jpg", None, 10, 0, 0.5);
+        let mut b = shot("/h/b.jpg", None, 11, 0, 0.5);
+        let mut c = shot("/h/c.jpg", None, 12, 0, 0.5);
+        a.hash = vec![0x10; 4];
+        b.hash = vec![0x20; 4];
+        b.hash[0] = 0x10; // shares band 0 with a
+        c.hash = vec![0x30; 4]; // disjoint from a and b
+        let shots = vec![a, b, c];
+        let it = items(&shots);
+        let order = vec![0, 1, 2];
+        let prep = Prep::new(&it, &order, Tier::Hash, STEPS[DEFAULT_STEP].ceil);
+        let mut pairs = hash_bucket_pairs(&prep, &[0]);
+        pairs.sort_unstable();
+        pairs.dedup();
+        assert_eq!(pairs, vec![(0, 1)], "only the photo sharing a band with the target is paired");
+        assert!(hash_bucket_pairs(&prep, &[2]).is_empty(), "disjoint hash produces no pairs");
+
+        // A bucket larger than 2 * BUCKET_SPAN + 1 caps neighbors per target to BUCKET_SPAN on each side
+        let mut big: Vec<Shot> = (0..50)
+            .map(|i| {
+                let mut s = shot(&format!("/big/{i:02}.jpg"), None, 100 + i as u64, 0, 0.5);
+                s.hash = vec![0x42]; // single band, all 50 photos collide
+                s
+            })
+            .collect();
+        let big_it = items(&big);
+        let big_order: Vec<usize> = (0..big.len()).collect();
+        let big_prep = Prep::new(&big_it, &big_order, Tier::Hash, STEPS[DEFAULT_STEP].ceil);
+        let mid_pairs = hash_bucket_pairs(&big_prep, &[25]);
+        assert_eq!(mid_pairs.len(), 2 * BUCKET_SPAN, "middle element is capped to BUCKET_SPAN neighbors on each side");
+        big.clear();
+    }
+
+    #[test]
+    fn blocks_splits_uniform_oversized_component_into_timeline_chunks() {
+        let n = BLOCK_CAP + 50;
+        let floor = -2.0f32;
+        // Chain of n nodes whose edges all sit at `floor`: raising by LEVEL_STEP empties `kept`
+        let edges: Vec<Edge> = (0..n - 1).map(|i| Edge { a: i as u32, b: (i + 1) as u32, score: floor }).collect();
+        // Reverse timeline order so chunking by timeline groups high indices together
+        let (list, split) = blocks(n, &edges, floor, |c| ((n as i64) - c as i64, c));
+        assert!(split);
+        let mut sizes: Vec<usize> = list.iter().map(Vec::len).collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, vec![50, CHUNK_RUN, CHUNK_RUN]);
+        // Every node appears exactly once and each chunk is sorted
+        let mut all: Vec<u32> = Vec::new();
+        for chunk in &list {
+            assert!(chunk.windows(2).all(|w| w[0] < w[1]));
+            all.extend_from_slice(chunk);
+        }
+        all.sort_unstable();
+        assert_eq!(all, (0..n as u32).collect::<Vec<_>>());
+        // The first timeline chunk holds the highest indices (n - CHUNK_RUN .. n)
+        assert!(list.iter().any(|c| c.len() == CHUNK_RUN && *c.first().unwrap() == (n - CHUNK_RUN) as u32));
+    }
+
+    #[test]
     fn a_gap_past_the_ceiling_forbids_the_join() {
         let shots = vec![shot("/g/a.jpg", Some(T0), 9, 0, 0.5), shot("/g/b.jpg", Some(T0 + 2000), 9, 1, 0.5)];
         for step in 0..7 {
