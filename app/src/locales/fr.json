@@ -5461,7 +5461,7 @@
   "app.library.omNoRaw": "Aucun RAW n’a été téléchargé. Vérifiez l’appareil photo et l’état du transfert avant de déclencher de nouveau.",
   "app.library.omAmbiguous": "Plusieurs nouveaux RAW sont apparus. Vérifiez la carte avant de déclencher de nouveau.",
   "app.library.omReleaseUnconfirmed": "Le relâchement du déclencheur n’a pas été confirmé. Vérifiez l’appareil et la carte avant de déclencher de nouveau.",
-  "app.library.omSaveFailed": "La photo a été prise, mais Immage n’a pas pu l’enregistrer. Vérifiez la carte.",
+  "app.library.omSaveFailed": "La photo a été prise, mais Immage n’a pas pu l’enregistrer comme d’habitude. Ce qui a été reçu se trouve dans le dossier de destination, dans un fichier dont le nom commence par « Recovered- ». Vérifiez aussi la carte.",
   "app.library.omUncertain": "Le résultat de la prise de vue est incertain. Vérifiez l’appareil photo et le dossier de destination avant de déclencher de nouveau.",
   "app.library.addFolder": "+ Ajouter un dossier…",
   "app.beforeAfter.before": "Avant",

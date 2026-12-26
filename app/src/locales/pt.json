@@ -5198,7 +5198,7 @@
   "app.library.omNoRaw": "Nenhum RAW foi baixado. Verifique a câmera e seu status de transferência antes de fotografar novamente.",
   "app.library.omAmbiguous": "Vários novos arquivos RAW apareceram. Verifique o cartão da câmera antes de fotografar novamente.",
   "app.library.omReleaseUnconfirmed": "O disparo do obturador não foi confirmado. Verifique a câmera e o cartão antes de fotografar novamente.",
-  "app.library.omSaveFailed": "A foto foi tirada, mas o Immage não pôde salvá-la. Verifique o cartão da câmera.",
+  "app.library.omSaveFailed": "A foto foi tirada, mas o Immage não pôde salvá-la como de costume. O que foi recebido está na pasta de destino, em um arquivo cujo nome começa com “Recovered-”. Verifique também o cartão da câmera.",
   "app.library.omUncertain": "Resultado da captura incerto. Verifique a câmera e a pasta de destino antes de fotografar novamente.",
   "app.library.addFolder": "+ Adicionar pasta…",
   "app.beforeAfter.before": "Antes",

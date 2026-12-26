@@ -67,15 +67,16 @@ fn read_item<W: io::Write>(
     while offset < item.size {
         let size = CHUNK_SIZE.min(item.size - offset);
         let clear = u32::from(offset + size == item.size);
-        let status = camera
-            .operation(
-                READ_ITEM,
-                &[item.handle, offset, size, clear],
-                &mut transfer,
-                u64::from(size),
-            )
-            .map_err(|_| "uncertain")?;
-        if status != OK || transfer.received != offset + size {
+        let status = camera.operation(
+            READ_ITEM,
+            &[item.handle, offset, size, clear],
+            &mut transfer,
+            u64::from(size),
+        );
+        // Once every byte of the RAW is here the camera may have dropped its
+        // copy, so a lost or failed reply does not discard the file.
+        let complete = matches!(item.file, CaptureFile::Raw) && transfer.received == item.size;
+        if !complete && (!matches!(status, Ok(OK)) || transfer.received != offset + size) {
             return Err("uncertain");
         }
         offset += size;
@@ -168,7 +169,18 @@ mod tests {
         check_transfer(false);
     }
 
+    // the last chunk tells the camera to clear the item, so a reply lost
+    // after every byte arrived must not lose the file
+    #[test]
+    fn a_lost_reply_after_the_last_byte_keeps_the_raw() {
+        check_transfer_reply(false, false);
+    }
+
     fn check_transfer(high_res: bool) {
+        check_transfer_reply(high_res, true);
+    }
+
+    fn check_transfer_reply(high_res: bool, last_reply: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let deadline = Instant::now() + IO_TIMEOUT;
@@ -183,7 +195,7 @@ mod tests {
                 deadline,
                 idle_timeout: IO_TIMEOUT,
             };
-            let mut expect = |opcode: u16, args: &[u32], payload: &[u8]| {
+            let mut expect = |opcode: u16, args: &[u32], payload: &[u8], reply: bool| {
                 let request = commands.expect(6).unwrap();
                 assert_eq!(request[4..6], opcode.to_le_bytes());
                 assert_eq!(
@@ -203,13 +215,15 @@ mod tests {
                         .unwrap();
                     commands.send(12, &[id, payload].concat()).unwrap();
                 }
-                commands
-                    .send(7, &[&OK.to_le_bytes()[..], id].concat())
-                    .unwrap();
+                if reply {
+                    commands
+                        .send(7, &[&OK.to_le_bytes()[..], id].concat())
+                        .unwrap();
+                }
             };
-            expect(ITEM_INFO, &[], &[]);
-            expect(SHUTTER, &[3], &[]);
-            expect(SHUTTER, &[6], &[]);
+            expect(ITEM_INFO, &[], &[], true);
+            expect(SHUTTER, &[3], &[], true);
+            expect(SHUTTER, &[6], &[], true);
             let items = [
                 (5u32, b"GPJ.", &b"jpeg"[..]),
                 (4u32, b"IRO.", &b"reference"[..]),
@@ -228,8 +242,9 @@ mod tests {
                     &[0; 2],
                 ]
                 .concat();
-                expect(ITEM_INFO, &[], &info);
-                expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload);
+                expect(ITEM_INFO, &[], &info, true);
+                let reply = last_reply || kind != 3;
+                expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload, reply);
             }
         });
         let mut camera = Camera::from_wifi_channels(

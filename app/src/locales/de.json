@@ -5459,7 +5459,7 @@
   "app.library.omNoRaw": "Es wurde keine RAW-Datei übertragen. Prüfe die Kamera und ihren Übertragungsstatus vor der nächsten Aufnahme.",
   "app.library.omAmbiguous": "Es sind mehrere neue RAWs erschienen. Prüfe die Speicherkarte vor der nächsten Aufnahme.",
   "app.library.omReleaseUnconfirmed": "Das Loslassen des Auslösers wurde nicht bestätigt. Prüfe Kamera und Speicherkarte vor der nächsten Aufnahme.",
-  "app.library.omSaveFailed": "Das Foto wurde aufgenommen, konnte aber nicht gespeichert werden. Prüfe die Speicherkarte.",
+  "app.library.omSaveFailed": "Das Foto wurde aufgenommen, konnte aber nicht wie gewohnt gespeichert werden. Alles, was Immage empfangen hat, liegt im Zielordner in einer Datei, deren Name mit „Recovered-“ beginnt. Prüfe auch die Speicherkarte.",
   "app.library.omUncertain": "Der Ausgang der Aufnahme ist unklar. Prüfe die Kamera und den Zielordner vor der nächsten Aufnahme.",
   "app.library.addFolder": "+ Ordner hinzufügen…",
   "app.beforeAfter.before": "Vorher",

@@ -107,6 +107,11 @@ in **Wi-Fi Connection → PC Connection** on the same local network.
 3. Select the large shutter button and keep Immage open until saved. Live view
    pauses during transfer.
 
+If a photo arrives but Immage cannot save it under its intended name, Immage
+keeps it in the destination folder in a file whose name starts with
+**Recovered-**. Such a file can be incomplete if the drive ran out of space or
+disconnected. Check that it opens before you format the camera card or move on.
+
 Exposure compensation uses step buttons from -5 to +5 EV. Additional settings
 open from icons for **Bracketing**, **Shooting**, **Focus**, **Image**, **White
 balance**, and **Flash**. Live view pauses while the camera menu is open.

@@ -110,6 +110,10 @@ Performance
 
 Bug fixes
 
+- **Tethering:** A photo that reaches the computer but cannot be saved under its
+  intended name is no longer deleted. It stays in the destination folder in a
+  file whose name starts with **Recovered-**. Photos can also be saved to drives,
+  such as some exFAT drives on macOS, where saving could fail every time.
 - **Immich downloads:** HDR and panorama merges, exports to the same folder or a
   subfolder, and **Edit In** files made from a downloaded photo you had not
   edited are no longer deleted when you clear the cache or when it fills up.

@@ -596,7 +596,6 @@ impl Object<'_> {
         naming: Option<&CaptureNaming>,
         progress: &tauri::ipc::Channel<CaptureProgress>,
     ) -> Result<SavedCapture, String> {
-        use std::io::Write;
         let capture: unsafe extern "C" fn(Handle, c_int, *mut CameraFilePath, Handle) -> c_int =
             self.api.function(b"gp_camera_capture\0")?;
         let fetch: unsafe extern "C" fn(
@@ -616,10 +615,7 @@ impl Object<'_> {
             return Err("unsupported".into());
         }
 
-        let mut staged = tempfile::Builder::new()
-            .suffix(".part")
-            .tempfile_in(folder)
-            .map_err(|_| "destination")?;
+        let staged = crate::capture_file::staging(folder, ".part").map_err(|_| "destination")?;
         let file = self.api.object(b"gp_file_new\0", b"gp_file_free\0")?;
         let mut path = CameraFilePath {
             name: [0; 128],
@@ -652,25 +648,37 @@ impl Object<'_> {
             return Err("noRaw".into());
         }
         let data = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), size) };
-        if !capture_signature(&extension, data) {
-            return Err("save".into());
-        }
         let _ = progress.send(CaptureProgress::Saving);
-        staged
-            .write_all(data)
-            .and_then(|_| staged.as_file().sync_all())
-            .map_err(|_| "save")?;
-        loop {
-            let (path, saved) = crate::om_capture::first_destination(folder, &extension, naming)?;
-            match staged.persist_noclobber(path) {
-                Ok(_) => return Ok(saved),
-                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    staged = error.file
+        save_capture(staged, folder, &extension, data, naming)
+    }
+}
+
+// Saves what the camera sent. Whatever goes wrong, the bytes stay in the
+// folder: the camera may have held them only in its memory.
+fn save_capture(
+    mut staged: tempfile::NamedTempFile,
+    folder: &Path,
+    extension: &str,
+    data: &[u8],
+    naming: Option<&CaptureNaming>,
+) -> Result<SavedCapture, String> {
+    use std::io::Write;
+    let written = staged.write_all(data).and_then(|()| staged.as_file().sync_all());
+    if written.is_ok() && capture_signature(extension, data) {
+        while let Ok((path, saved)) = crate::om_capture::first_destination(folder, extension, naming) {
+            match crate::capture_file::place(staged, &path) {
+                Ok(()) => return Ok(saved),
+                Err((error, file)) => {
+                    staged = file;
+                    if error.kind() != std::io::ErrorKind::AlreadyExists {
+                        break;
+                    }
                 }
-                Err(_) => return Err("save".into()),
             }
         }
     }
+    crate::capture_file::keep(staged, extension);
+    Err("save".into())
 }
 
 fn bounded_cstr(bytes: &[c_char]) -> Option<&CStr> {
@@ -710,7 +718,9 @@ pub(super) async fn capture(
             return Err("destination".into());
         }
         let folder = folder.canonicalize().map_err(|_| "destination")?;
-        if crate::volumes::on_network(&folder) || !folder.is_dir() {
+        if crate::volumes::on_network(&folder) || !folder.is_dir()
+            || crate::cache::free_space(&folder).is_none_or(|free| free < crate::om_capture::MAX_RAW)
+        {
             return Err("destination".into());
         }
         Ok::<_, String>((folder, naming))
@@ -731,4 +741,28 @@ pub(super) async fn capture(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // the fetched bytes can be the only copy: the camera may hold it in RAM
+    #[test]
+    fn a_fetched_capture_that_cannot_be_published_is_kept() {
+        let jpeg = b"\xff\xd8\xffdata\xff\xd9".to_vec();
+        let taken: CaptureNaming =
+            serde_json::from_value(serde_json::json!({ "pattern": "a{seq}", "sequence": 999_999_999 })).unwrap();
+        for (case, data, naming) in [
+            ("unrecognized type", b"unknown".to_vec(), None),
+            ("no name left", jpeg, Some(&taken)),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("a999999999.jpg"), b"other").unwrap();
+            let staged = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            assert_eq!(save_capture(staged, dir.path(), "jpg", &data, naming).unwrap_err(), "save", "{case}");
+            assert!(dir.path().read_dir().unwrap()
+                .any(|f| std::fs::read(f.unwrap().path()).unwrap() == data), "{case}");
+        }
+    }
 }

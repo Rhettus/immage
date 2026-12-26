@@ -5198,7 +5198,7 @@
   "app.library.omNoRaw": "Nessun RAW è stato scaricato. Controlla la fotocamera e lo stato del trasferimento prima di scattare di nuovo.",
   "app.library.omAmbiguous": "Sono apparsi più RAW nuovi. Controlla la scheda della fotocamera prima di scattare di nuovo.",
   "app.library.omReleaseUnconfirmed": "Lo scatto non è stato confermato. Controlla la fotocamera e la scheda prima di scattare di nuovo.",
-  "app.library.omSaveFailed": "La foto è stata scattata, ma Immage non è riuscito a salvarla. Controlla la scheda della fotocamera.",
+  "app.library.omSaveFailed": "La foto è stata scattata, ma Immage non è riuscito a salvarla come di consueto. Quanto ricevuto si trova nella cartella di destinazione, in un file il cui nome inizia con “Recovered-”. Controlla anche la scheda della fotocamera.",
   "app.library.omUncertain": "Esito dello scatto incerto. Controlla la fotocamera e la cartella di destinazione prima di scattare di nuovo.",
   "app.library.addFolder": "+ Aggiungi cartella…",
   "app.beforeAfter.before": "Prima",

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_PACKET: usize = 8 * 1024 * 1024;
-const MAX_RAW: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_RAW: u64 = 128 * 1024 * 1024;
 const SHUTTER: u16 = 0x9481;
 const OK: u16 = 0x2001;
 
@@ -1159,9 +1159,7 @@ pub(crate) async fn take_om_photo(
             return Err("destination");
         }
         let first = first_destination(&folder, OM_RAW_EXT, naming.as_ref())?;
-        let staged = tempfile::Builder::new()
-            .suffix(&staging_suffix(OM_RAW_EXT))
-            .tempfile_in(&folder)
+        let staged = crate::capture_file::staging(&folder, &staging_suffix(OM_RAW_EXT))
             .map_err(|_| "destination")?;
         Ok((folder, staged, (first, naming)))
     })
@@ -1172,8 +1170,8 @@ pub(crate) async fn take_om_photo(
     let staged_handle = staged.as_file().try_clone().map_err(|_| "destination")?;
     match preview::try_capture(staged_handle, on_progress.clone()).await {
         preview::SessionDispatch::Completed(result) => {
-            let expected_size = result.map_err(String::from)?;
             tauri::async_runtime::spawn_blocking(move || {
+                let (expected_size, staged) = transferred(result, staged)?;
                 let _ = on_progress.send(CaptureProgress::Saving);
                 let destinations = std::iter::once(first).chain(
                     naming
@@ -1258,6 +1256,23 @@ pub(crate) fn first_destination(
     }
 }
 
+// "save" is a transfer that reached us and could not be written out: what did
+// land is kept. Other errors are of a transfer that did not finish.
+fn transferred(
+    captured: Result<u32, &'static str>,
+    staged: tempfile::NamedTempFile,
+) -> Result<(u32, tempfile::NamedTempFile), &'static str> {
+    match captured {
+        Ok(size) => Ok((size, staged)),
+        Err(error) => {
+            if error == "save" {
+                crate::capture_file::keep(staged, OM_RAW_EXT);
+            }
+            Err(error)
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shoot_staged(
     target: &ConnectionTarget,
@@ -1268,10 +1283,11 @@ fn shoot_staged(
     naming: Option<&CaptureNaming>,
     report: ReportProgress<'_>,
 ) -> Result<SavedCapture, &'static str> {
-    let expected_size = {
+    let captured = {
         let mut writer = io::BufWriter::with_capacity(256 * 1024, staged.as_file_mut());
-        capture(target, recovery, &mut writer, report)?
+        capture(target, recovery, &mut writer, report)
     };
+    let (expected_size, staged) = transferred(captured, staged)?;
     report(CaptureProgress::Saving);
     let destinations = std::iter::once(first).chain(
         naming
@@ -1302,9 +1318,7 @@ fn shoot(
         naming.validate()?;
     }
     let first = first_destination(folder, OM_RAW_EXT, naming)?;
-    let staged = tempfile::Builder::new()
-        .suffix(&staging_suffix(OM_RAW_EXT))
-        .tempfile_in(folder)
+    let staged = crate::capture_file::staging(folder, &staging_suffix(OM_RAW_EXT))
         .map_err(|_| "destination")?;
     shoot_staged(target, folder, staged, first, recovery, naming, report)
 }
@@ -1321,6 +1335,17 @@ pub(super) fn clear_closing_for_test() {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_transfer_that_could_not_be_written_out_is_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        for (error, kept) in [("uncertain", 0), ("save", 1)] {
+            let staged = crate::capture_file::staging(directory.path(), ".orf.part").unwrap();
+            std::fs::write(staged.path(), b"raw").unwrap();
+            assert_eq!(transferred(Err(error), staged).unwrap_err(), error);
+            assert_eq!(directory.path().read_dir().unwrap().count(), kept, "{error}");
+        }
+    }
 
     fn simulated_shot(second_raw: bool, jpeg_only: bool) {
         let _simulation = TEST_LOCK.lock().unwrap();

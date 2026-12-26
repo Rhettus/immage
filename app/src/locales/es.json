@@ -5459,7 +5459,7 @@
   "app.library.omNoRaw": "No se descargó ningún RAW. Comprueba la cámara y el estado de la transferencia antes de volver a disparar.",
   "app.library.omAmbiguous": "Aparecieron varios RAW nuevos. Comprueba la tarjeta antes de volver a disparar.",
   "app.library.omReleaseUnconfirmed": "No se confirmó que se soltara el obturador. Comprueba la cámara y la tarjeta antes de volver a disparar.",
-  "app.library.omSaveFailed": "La foto se tomó, pero Immage no pudo guardarla. Comprueba la tarjeta.",
+  "app.library.omSaveFailed": "La foto se tomó, pero Immage no pudo guardarla como de costumbre. Lo que haya recibido está en la carpeta de destino, en un archivo cuyo nombre empieza por «Recovered-». Comprueba también la tarjeta.",
   "app.library.omUncertain": "El resultado de la captura es incierto. Comprueba la cámara y la carpeta de destino antes de volver a disparar.",
   "app.library.addFolder": "+ Añadir carpeta…",
   "app.beforeAfter.before": "Antes",

@@ -5471,7 +5471,7 @@
   "app.library.omNoRaw": "RAWがダウンロードされませんでした。再度撮影する前にカメラと転送状態を確認してください。",
   "app.library.omAmbiguous": "複数の新しいRAWファイルが検出されました。再度撮影する前にカメラのカードを確認してください。",
   "app.library.omReleaseUnconfirmed": "シャッターレリーズが確認されませんでした。再度撮影する前にカメラとカードを確認してください。",
-  "app.library.omSaveFailed": "写真は撮影されましたが、Immageが保存できませんでした。カメラのカードを確認してください。",
+  "app.library.omSaveFailed": "写真は撮影されましたが、Immageは通常どおり保存できませんでした。受信したデータは、保存先フォルダ内の「Recovered-」で始まる名前のファイルにあります。カメラのカードも確認してください。",
   "app.library.omUncertain": "撮影結果が不確実です。再度撮影する前にカメラと保存先フォルダを確認してください。",
   "app.library.addFolder": "+ フォルダを追加…",
   "app.beforeAfter.before": "編集前",

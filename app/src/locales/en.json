@@ -5461,7 +5461,7 @@
   "app.library.omNoRaw": "No RAW was downloaded. Check the camera and its transfer status before shooting again.",
   "app.library.omAmbiguous": "Several new RAWs appeared. Check the camera card before shooting again.",
   "app.library.omReleaseUnconfirmed": "Shutter release was not confirmed. Check the camera and card before shooting again.",
-  "app.library.omSaveFailed": "The photo was taken, but Immage could not save it. Check the camera card.",
+  "app.library.omSaveFailed": "The photo was taken, but Immage could not save it as usual. Anything it received is in the destination folder, in a file whose name starts with “Recovered-”. Also check the camera card.",
   "app.library.omUncertain": "Capture outcome uncertain. Check the camera and the destination folder before shooting again.",
   "app.library.addFolder": "+ Add folder…",
   "app.beforeAfter.before": "Before",
