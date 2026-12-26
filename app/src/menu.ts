@@ -203,6 +203,8 @@ export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCulling
       disabled.add(id);
     }
   }
+  // the History step would discard the open photo's, which the grid hides
+  if (grid) disabled.add("start-over");
   if (grid || !hasPhoto || !isRaw) disabled.add("raw-overexposed");
   if (!canCrop) disabled.add("crop");
   if (cropping) {

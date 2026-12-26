@@ -150,3 +150,12 @@ test('Photo > Auto Cull follows the grid, the listed local photos and a cull alr
   assert.ok(!M.disabledViewActions(true, true, true, false, false, remoteOnly).has('culling-preview'));
   assert.ok(M.disabledViewActions(true, true, true, false, false, { photos: true, running: true }).has('auto-cull'), 'one cull at a time');
 });
+
+test('Photo > Discard History is off in the grid, where it would take the hidden open photo', () => {
+  assert.ok(M.disabledViewActions(true, true, true, false, false).has('start-over'));
+  assert.ok(M.disabledViewActions(true, false, true, false, false).has('start-over'));
+  assert.ok(!M.disabledViewActions(false, true, false, false, false).has('start-over'), 'the editor keeps it');
+  const items = M.nativeSpec(M.MENUS, M.disabledViewActions(true, true, true, false, false)).flatMap(m => m.items);
+  assert.equal(items.find(i => i.id === 'start-over').disabled, true);
+  for (const id of ['rotate-left', 'rotate-right']) assert.equal(items.find(i => i.id === id).disabled, false, id);
+});

@@ -136,6 +136,9 @@ crop. To turn it off, see [New Photos](preferences.md#new-photos).
 
 The crop turns with the photo.
 
+In Library Grid view, ⌘[ and ⌘] rotate the selected photos. A photo you opened
+before, and did not select, stays as it is.
+
 ## Leaving the crop tool
 
 - **Done**, R or Enter applies the crop frame. Rotation and Transform

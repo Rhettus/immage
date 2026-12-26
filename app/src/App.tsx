@@ -168,6 +168,7 @@ import { SupportBundleDialog, supportValues, type SupportValues } from "./Suppor
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
+import { gridTurnTargets } from "./gridTurn";
 import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
@@ -2793,7 +2794,7 @@ export default function App() {
   // size the brush, A toggles Visualize Spots, H toggles pins, and O toggles outlines;
   // true when the key was used
   const healModeRef = useRef(false);
-  healModeRef.current = healMode && !cropping;
+  healModeRef.current = healMode && !cropping && !grid;
   const healKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   healKeyRef.current = (e) => {
     if (e.code === "KeyO") {
@@ -9318,6 +9319,7 @@ export default function App() {
   const pasteSettingsRef = useRef(() => {});
   const pastePreviousRef = useRef(() => {});
   const startOverRef = useRef(() => {});
+  const turnGridRef = useRef((_from: ImageEntry, _how: Turn) => {});
   setBaModeRef.current = setBaMode;
   cycleBaModeRef.current = cycleBaMode;
   setCompareRef.current = setCompare;
@@ -9325,6 +9327,8 @@ export default function App() {
   pasteSettingsRef.current = () => pasteSettings();
   pastePreviousRef.current = () => pastePrevious();
   startOverRef.current = () => void startOver();
+  turnGridRef.current = (from, how) => void transformPhotos(
+    gridTurnTargets(from, imagesRef.current, selectionRef.current, partnersRef.current, (i) => !localPhoto(i)), how);
 
   const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
@@ -10496,6 +10500,12 @@ export default function App() {
     };
     const rate = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { rating: n, rejected: false }); };
     const label = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { labels: 1 << n }); };
+    // in the grid the open photo is hidden: the selection turns, as for a rating
+    const rotate = (how: Turn) => {
+      if (!gridRef.current) { void turn(how); return; }
+      const from = keyPhoto();
+      if (from) turnGridRef.current(from, how);
+    };
     const actions: Record<ActionId, () => void> = {
       "stats": () => openStatsRef.current(),
       "perf-overlay": () => {
@@ -10538,8 +10548,8 @@ export default function App() {
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
       "zoom-out": () => { if (gridRef.current) stepGridSize(-1); else if (session.current) stepZoom(-1); },
-      "rotate-left": () => { void turn("ccw"); },
-      "rotate-right": () => { void turn("cw"); },
+      "rotate-left": () => { rotate("ccw"); },
+      "rotate-right": () => { rotate("cw"); },
       "select-all": () => { setSelection(new Set(shownRef.current.map((i) => i.imgid))); },
       "fullscreen-preview": () => {
         if (previewRef.current) setPreview(false);
@@ -12807,9 +12817,9 @@ export default function App() {
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {!tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
+            {!tetherPanel && <ResetAll disabled={!current || grid} onReset={requestResetAll} />}
           </div></div>
-        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
+        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current || grid} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
                        onChange={change} clip={clipOn} onClip={(end) => setClipOn((o) => ({ ...o, [end]: !o[end] }))}
                        onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>}

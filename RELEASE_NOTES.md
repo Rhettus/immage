@@ -110,6 +110,11 @@ Performance
 
 Bug fixes
 
+- In Library Grid view, Rotate Left and Rotate Right turn the photos you
+  selected. Before, they turned the photo you had open last, which the grid
+  hides. **Discard History**, **Reset all**, the histogram and the Heal keys
+  no longer change that hidden photo from the grid. To start selected photos
+  over, right-click them and choose **Reset Photo**.
 - **Tethering:** A photo that reaches the computer but cannot be saved under its
   intended name is no longer deleted. It stays in the destination folder in a
   file whose name starts with **Recovered-**. Photos can also be saved to drives,

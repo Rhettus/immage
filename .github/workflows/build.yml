@@ -213,6 +213,7 @@ jobs:
             app/tests/justifiedThumbnails.test.mjs \
             verify/import-view.test.mjs \
             verify/menus.test.mjs \
+            verify/grid-edits.test.mjs \
             verify/mask-module-flags.test.mjs \
             verify/mask-modules.test.mjs \
             verify/module-others.test.mjs \
