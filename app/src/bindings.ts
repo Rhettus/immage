@@ -1736,6 +1736,11 @@ export type GphotoDevice = {
 export type GpuEditState = {
 	running: boolean,
 	next: boolean,
+	/**
+	 *  true once an engine crashed in the GPU driver this session: the
+	 *  engine now runs without OpenCL until Immage restarts
+	 */
+	cpu_fallback: boolean,
 };
 
 export type GridFilter = {

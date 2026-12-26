@@ -140,6 +140,9 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 ### GPU
 
 - **Edit on the GPU**: Uses supported graphics card for editing (restart required).
+  If the graphics driver stops Immage's engine, Immage edits on the CPU until you
+  quit and reopen Immage, and this row says why. See
+  [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
 - **AI upscaling** and **Device**: Choose card for export AI upscaling (**Automatic** default). Linux runs AI on CPU.
 - **Window renderer** (Linux): Choose **Automatic**, **Mesa**, or **NVIDIA** (relaunch required).
 

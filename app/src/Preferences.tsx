@@ -719,6 +719,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   const gpuNames = opencl ? opencl.devices.filter((d) => !d.disabled).map((d) => d.name).join(", ") : "";
   const gpuStatus = opencl === null ? t("prefs.row.gpuedit.status.looking")
     : opencl === false ? t("prefs.row.gpuedit.summary")
+    : gpuEdits?.cpu_fallback ? t("prefs.row.gpuedit.status.crashed")
     : opencl.stopped ? t("prefs.row.gpuedit.status.stopped")
     : !opencl.running || !gpuNames ? t("prefs.row.gpuedit.status.none")
     : gpuEdits && !gpuEdits.running ? t("prefs.row.gpuedit.status.exports", { name: gpuNames })

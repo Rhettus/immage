@@ -103,6 +103,11 @@ Performance
 
 Bug fixes
 
+- **Engine restarts:** On macOS and Linux, when the graphics driver stops
+  Immage's engine, as some AMD graphics cards in Intel Macs do on large photos,
+  Immage now uses the CPU until you quit and reopen it, and says so. Before,
+  the engine restarted into the same failure again and again. Command-line
+  exports also continue on the CPU. Reported by @ssarangi.
 - **Presets:** **Clarity** and **Texture** in a preset now change the photo. The
   built-in **Vivid**, **Moody**, **Soft** and **B&W Contrast** presets, and your
   own presets saved with a different Clarity or Texture module, left them

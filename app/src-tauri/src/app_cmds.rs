@@ -324,7 +324,8 @@ pub(crate) fn darktable_resources_set(settings: State<'_, settings::Settings>, l
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn gpu_edits(state: State<'_, AppState>) -> Toggle {
-    Toggle { running: state.gpu_edits.load(Ordering::Relaxed), next: engine::gpu_edits(&state.runtime) }
+    Toggle { running: state.gpu_edits.load(Ordering::Relaxed), next: engine::gpu_edits(&state.runtime),
+             cpu_fallback: state.engine_link.cpu_only() }
 }
 
 // the OpenCL devices the engine edits and exports on, for Preferences' GPU
@@ -422,7 +423,11 @@ pub(crate) fn engine_restart(state: State<'_, AppState>) {
 
 // keeps the engine running: when it exits, tells the page, starts another
 // and tells the page again. three restarts within a minute are a crash
-// loop, and it gives up (state "failed"); a restart asked for does not count
+// loop, and it gives up (state "failed"); a restart asked for does not count.
+// a crash in OpenCL or the GPU driver (engine::gpu_crash) makes this and
+// every later engine of the session start without OpenCL, so the photo it
+// died on does not take the next one down the same way; the ready event
+// then says gpu_off. the log is read before the engine lock is taken
 pub(crate) fn supervise(app: AppHandle) {
     let state = app.state::<AppState>();
     let link = state.engine_link.clone();
@@ -430,6 +435,10 @@ pub(crate) fn supervise(app: AppHandle) {
     while let Some(epoch) = link.wait_dead() {
         let manual = link.take_manual();
         link.emit(json!({ "state": "down", "epoch": epoch }));
+        let gpu_off = !manual && {
+            link.wait_stderr(Duration::from_millis(500));
+            engine::last_crash_was_gpu(&state.runtime)
+        } && link.set_cpu_only();
         // exports in flight have lost their engine
         state.export_cancels.lock().unwrap().clear();
         if !manual && !budget.allow(Instant::now()) {
@@ -444,8 +453,9 @@ pub(crate) fn supervise(app: AppHandle) {
         match engine.respawn() {
             Ok(()) => {
                 *state.resource_level.lock().unwrap() = engine::resource_level(&state.runtime);
-                state.gpu_edits.store(engine::gpu_edits(&state.runtime), Ordering::Relaxed);
-                link.emit(json!({ "state": "ready", "epoch": engine.epoch() }));
+                state.gpu_edits.store(engine::gpu_edits(&state.runtime) && !link.cpu_only(), Ordering::Relaxed);
+                link.emit(if gpu_off { json!({ "state": "ready", "epoch": engine.epoch(), "gpu_off": true }) }
+                          else { json!({ "state": "ready", "epoch": engine.epoch() }) });
             }
             Err(e) => {
                 eprintln!("engine respawn failed: {e}");

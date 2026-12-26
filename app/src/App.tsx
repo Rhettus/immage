@@ -5472,7 +5472,15 @@ export default function App() {
     const r = engineStep(engine.current, e, now);
     engine.current = r.state;
     setEngineNotice(r.state.notice);
-    if (r.restore) void restoreEngine();
+    if (r.restore) {
+      const restored = restoreEngine();
+      // said once the restore's own messages are done
+      if (e.state === "ready" && e.gpu_off) {
+        const epoch = e.epoch;
+        // not when a newer death or restart took over meanwhile
+        void restored.then(() => { if (engine.current.epoch === epoch && !engine.current.notice) setStatus(t("app.status.gpuCrashCpu")); });
+      }
+    }
   };
   const restoreEngine = async () => {
     const gen = ++restoreGen.current;

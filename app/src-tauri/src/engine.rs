@@ -52,6 +52,9 @@ pub struct Conn {
     // shared so that a restart can kill the child without the engine lock
     child: Arc<Mutex<Child>>,
     dead: AtomicBool,
+    // set when read_stderr has written the child's last line to the log: a
+    // crash's backtrace comes on stderr, after stdout has closed (dead)
+    stderr_done: Arc<AtomicBool>,
 }
 
 // what outlives a respawn: the current Conn, the counters (never reset, so a
@@ -65,6 +68,9 @@ pub struct Link {
     quitting: AtomicBool,
     // a restart the user asked for: not a crash, and not counted against the limit
     manual: AtomicBool,
+    // set once an engine died in OpenCL or the GPU driver (gpu_crash): every
+    // later engine of this app session starts without OpenCL
+    cpu_only: AtomicBool,
     exited: String,
     events: Mutex<Arc<dyn Fn(Value) + Send + Sync>>,
     library_ids: Mutex<crate::library_ids::LibraryIds>,
@@ -190,6 +196,7 @@ impl Link {
             bases: AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             manual: AtomicBool::new(false),
+            cpu_only: AtomicBool::new(false),
             exited: format!("the engine exited; see {}", runtime.join("engine.log").display()),
             events: Mutex::new(Arc::new(|_| {})),
             library_ids: Mutex::new(Default::default()),
@@ -288,6 +295,55 @@ impl Link {
     pub fn take_manual(&self) -> bool {
         self.manual.swap(false, Ordering::SeqCst)
     }
+
+    // waits, at most `limit`, until the current engine's stderr has all reached
+    // the log, so a dead engine's backtrace can be read. polls: no lock is held
+    pub fn wait_stderr(&self, limit: Duration) {
+        let conn = self.current();
+        let until = Instant::now() + limit;
+        while !conn.stderr_done.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // whether engines now start without OpenCL, after a GPU crash
+    pub fn cpu_only(&self) -> bool {
+        self.cpu_only.load(Ordering::SeqCst)
+    }
+
+    // the next engine, and every one after it this session, starts without
+    // OpenCL. true when this call made the change
+    pub fn set_cpu_only(&self) -> bool {
+        !self.cpu_only.swap(true, Ordering::SeqCst)
+    }
+}
+
+// whether the newest crash in an engine log, after its last start, died in
+// OpenCL or a GPU driver: macOS's driver aborts a client whose GPU job runs
+// too long (gpusKillClientExt), as an AMD Radeon Pro 5500M did in
+// colorequal's process_cl, and the engine restarted into the same kill.
+// the backtrace is the one engine/main.c's _crash writes, which Windows
+// lacks. only the frames nearest the crash count
+pub fn gpu_crash(log: &str) -> bool {
+    // "_cl +" is a darktable *_cl function as macOS prints it, "_cl+0x" as glibc does
+    const MARKERS: [&str; 16] = ["gpusKillClient", "gpusGenerateCrashLog", "libGPUSupport", "dt_opencl_", "_cl +", "_cl+0x",
+                                 "clFinish", "clFlush", "clEnqueue", "OpenCL", "amdocl", "nvopencl",
+                                 "libnvidia-opencl", "igdrcl", "AMDRadeon", "AGXMetal"];
+    let since = log.rfind("===== engine start").map_or(log, |at| &log[at..]);
+    let Some(at) = since.rfind("[engine] crashed, backtrace:") else { return false };
+    since[at..].lines().skip(1).take(32).any(|line| MARKERS.iter().any(|m| line.contains(m)))
+}
+
+// gpu_crash on the end of the runtime's engine.log: at most its last 256 KB,
+// enough for a backtrace of 64 frames and the requests before it
+pub fn last_crash_was_gpu(runtime: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(runtime.join("engine.log")) else { return false };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024))).is_err() { return false }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() { return false }
+    gpu_crash(&String::from_utf8_lossy(&buf))
 }
 
 // at most `max` respawns in `window`: past that the engine is crashing in a
@@ -892,7 +948,7 @@ fn parse_timing(line: &str) -> Option<Timing> {
 
 // the engine's stderr, to its log: darktable's timings are kept apart, each
 // request's from its start ("[engine] > ...") to the mark after it
-fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>) {
+fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>, done: Arc<AtomicBool>) {
     let mut reader = BufReader::new(stderr);
     let mut buf = Vec::new();
     loop {
@@ -929,6 +985,7 @@ fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>) {
         }
         if let Some(file) = perf.file.lock().unwrap().as_mut() { log_line(file, line); }
     }
+    done.store(true, Ordering::SeqCst);
 }
 
 // darktable 5.6 turned ROCm's OpenCL off by default in favor of Mesa's
@@ -1033,6 +1090,11 @@ impl Engine {
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         writeln!(log, "\n===== engine start ({since} s since 1970) =====")?;
+        // after a GPU crash, this session's engines run on the CPU (Link::cpu_only)
+        let cpu_only = link.is_some_and(|l| l.cpu_only());
+        if cpu_only {
+            writeln!(log, "[immage] the last engine crashed in the GPU driver: this one runs without OpenCL until Immage restarts")?;
+        }
         let mut cmd = Command::new(bin);
         cmd
             .arg("--models")
@@ -1059,7 +1121,7 @@ impl Engine {
             // thumbnails stay on the CPU. the priority is full/preview/
             // export/thumbnail/preview2, empty for none; darktable falls
             // back to the CPU when no device is free or a module fails
-            .args(["--conf", "opencl=true"])
+            .args(["--conf", if cpu_only { "opencl=false" } else { "opencl=true" }])
             .args(["--conf", if gpu_edits(runtime) { "opencl_device_priority=*//*//" } else { "opencl_device_priority=//*//" }])
             // the other profiles replace the priority (opencl.c,
             // _opencl_apply_scheduling_profile)
@@ -1111,7 +1173,9 @@ impl Engine {
         let stderr = child.stderr.take().expect("piped stderr");
         let perf = Arc::new(Perf { file: Mutex::new(Some(log)), ..Perf::default() });
         let shared = perf.clone();
-        std::thread::spawn(move || read_stderr(stderr, shared));
+        let stderr_done = Arc::new(AtomicBool::new(false));
+        let done = stderr_done.clone();
+        std::thread::spawn(move || read_stderr(stderr, shared, done));
         let (tx, replies) = channel();
         let conn = Arc::new(Conn {
             epoch,
@@ -1120,6 +1184,7 @@ impl Engine {
             progress: Arc::new(Mutex::new(HashMap::new())),
             child: Arc::new(Mutex::new(child)),
             dead: AtomicBool::new(false),
+            stderr_done,
         });
         let link = match link {
             Some(link) => {
@@ -1718,6 +1783,43 @@ done
         // the first has aged out
         assert!(b.allow(t + Duration::from_secs(61)));
         assert!(!b.allow(t + Duration::from_secs(62)));
+    }
+
+    // the crash an AMD Radeon Pro 5500M's driver caused, as engine.log has it
+    const GPU_KILL: &str = "\
+21:04:58.108 [engine] > {\"base\":true,\"cmd\":\"render\",\"scale\":1}
+21:05:00.593 [engine] crashed, backtrace:
+21:05:00.597 0   darktable-engine                    0x000000010bbd6384 _crash + 52
+21:05:00.597 1   libsystem_platform.dylib            0x00007ff8128943bd _sigtramp + 29
+21:05:00.598 3   libsystem_c.dylib                   0x00007ff81279a754 abort + 126
+21:05:00.598 4   libGPUSupportMercury.dylib          0x00007ff92da16a9c gpusGenerateCrashLog + 147
+21:05:00.598 5   AMDRadeonX6000GLDriver              0x0000000111108a44 gpusKillClientExt + 9
+21:05:00.613 17  libdarktable.dylib                  0x000000010d2170cc dt_opencl_finish + 76
+21:05:00.615 21  libcolorequal.so                    0x00000001131e413c process_cl + 3436
+";
+    const CPU_CRASH: &str = "\
+10:00:00.000 [engine] crashed, backtrace:
+10:00:00.001 0   darktable-engine                    0x0000000100000000 _crash + 52
+10:00:00.001 1   libsystem_platform.dylib            0x0000000100000001 _sigtramp + 29
+10:00:00.002 2   libcolorequal.so                    0x0000000100000002 process + 120
+10:00:00.002 3   libdarktable.dylib                  0x0000000100000003 _dev_pixelpipe_process_rec + 943
+";
+
+    #[test]
+    fn gpu_crash_finds_a_driver_kill() {
+        assert!(super::gpu_crash(GPU_KILL));
+        assert!(!super::gpu_crash(CPU_CRASH));
+        assert!(!super::gpu_crash("21:05:01 [engine] > {\"cmd\":\"open\"}\n"));
+    }
+
+    #[test]
+    fn gpu_crash_reads_only_the_newest_engine() {
+        // a GPU crash before the engine's last start was dealt with then
+        let started_since = format!("{GPU_KILL}\n===== engine start (1 s since 1970) =====\n");
+        assert!(!super::gpu_crash(&started_since));
+        // the newest crash decides
+        assert!(!super::gpu_crash(&format!("===== engine start =====\n{GPU_KILL}{CPU_CRASH}")));
+        assert!(super::gpu_crash(&format!("===== engine start =====\n{CPU_CRASH}{GPU_KILL}")));
     }
 
     #[test]
