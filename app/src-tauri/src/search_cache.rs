@@ -2174,4 +2174,101 @@ mod tests {
         c.upsert_variant("/p/a.jpg", "", "o", "e2", None, None, None).unwrap();
         assert!(!c.put_analysis_failure(&row, "edited", version, model).unwrap());
     }
+
+    #[test]
+    fn candidates_pages_past_256_with_virtual_copies_and_embeddings() {
+        let c = cache();
+        let mut items = Vec::with_capacity(300);
+        let paths: Vec<String> = (0..150).map(|i| format!("/p/img_{i:03}.jpg")).collect();
+        for p in &paths {
+            items.push(BatchItem {
+                path: p,
+                copy_key: "",
+                original: "orig",
+                edited: "edit-0",
+                capture_time_ns: None,
+                capture_time_raw: None,
+                timezone_offset_seconds: None,
+                metadata: None,
+            });
+            items.push(BatchItem {
+                path: p,
+                copy_key: "version:1",
+                original: "orig",
+                edited: "edit-1",
+                capture_time_ns: None,
+                capture_time_raw: None,
+                timezone_offset_seconds: None,
+                metadata: None,
+            });
+        }
+        let inserted: Vec<Variant> = c
+            .upsert_metadata_batch(&items)
+            .unwrap()
+            .into_iter()
+            .map(Option::unwrap)
+            .collect();
+        assert_eq!(inserted.len(), 300);
+
+        // Attach an original embedding to photo 0 and an edited embedding to photo 149's copy.
+        let first_base = &inserted[0];
+        let first_copy = &inserted[1];
+        let last_base = &inserted[298];
+        let last_copy = &inserted[299];
+        assert!(c.put_analysis(first_base.id, "original", "orig", 1, "m1", &[1, 2]).unwrap());
+        assert!(c.put_analysis(last_copy.id, "edited", "edit-1", 1, "m1", &[9, 8]).unwrap());
+
+        assert!(c.candidates(0, "invalid", 1, "m1", true).is_err());
+
+        // Page with edited embeddings: 256 then 44 then empty.
+        let p1 = c.candidates(0, "edited", 1, "m1", true).unwrap();
+        assert_eq!(p1.len(), 256);
+        let p2 = c.candidates(p1.last().unwrap().variant_id, "edited", 1, "m1", true).unwrap();
+        assert_eq!(p2.len(), 44);
+        assert!(c.candidates(p2.last().unwrap().variant_id, "edited", 1, "m1", true).unwrap().is_empty());
+
+        let all_edited: Vec<Candidate> = p1.into_iter().chain(p2).collect();
+        assert!(all_edited.windows(2).all(|w| w[0].variant_id < w[1].variant_id));
+        let last_base_row = all_edited.iter().find(|r| r.variant_id == last_base.id).unwrap();
+        let last_copy_row = all_edited.iter().find(|r| r.variant_id == last_copy.id).unwrap();
+        assert_eq!(last_base_row.embedding, None);
+        assert_eq!(last_copy_row.embedding, Some(vec![9, 8]));
+
+        // Original embedding is shared by both copies of photo 0.
+        let orig_page = c.candidates(0, "original", 1, "m1", true).unwrap();
+        let base_row = orig_page.iter().find(|r| r.variant_id == first_base.id).unwrap();
+        let copy_row = orig_page.iter().find(|r| r.variant_id == first_copy.id).unwrap();
+        assert_eq!(base_row.embedding, Some(vec![1, 2]));
+        assert_eq!(copy_row.embedding, Some(vec![1, 2]));
+
+        // with_embedding = false returns NULL embeddings even when analyses exist.
+        let no_emb = c.candidates(0, "original", 1, "m1", false).unwrap();
+        assert_eq!(no_emb.len(), 256);
+        assert!(no_emb.iter().all(|r| r.embedding.is_none()));
+    }
+
+    #[test]
+    fn finish_analysis_metadata_guards_stale_fingerprints_and_existing_metadata() {
+        let c = cache();
+        let v = c.upsert_variant("/p/a.jpg", "", "orig-1", "edit-1", None, None, None).unwrap();
+        let row = c.pending_analyses(0, 1).unwrap().remove(0);
+
+        assert!(c
+            .finish_analysis_metadata(&row, "edit-1", r#"{"camera":"OM-1"}"#, (Some(42), Some("2026:01:01 00:00:00"), Some(3600)))
+            .unwrap());
+        assert_eq!(c.metadata(v.id).unwrap().as_deref(), Some(r#"{"camera":"OM-1"}"#));
+        let refreshed = c.variant("/p/a.jpg", "").unwrap().unwrap();
+        assert_eq!(refreshed.capture_time_ns, Some(42));
+        assert_eq!(refreshed.capture_time_raw.as_deref(), Some("2026:01:01 00:00:00"));
+        assert_eq!(refreshed.timezone_offset_seconds, Some(3600));
+
+        // Second call without metadata_refresh is rejected so it cannot overwrite newer metadata.
+        assert!(!c.finish_analysis_metadata(&row, "edit-1", r#"{"camera":"STALE"}"#, (None, None, None)).unwrap());
+        assert_eq!(c.metadata(v.id).unwrap().as_deref(), Some(r#"{"camera":"OM-1"}"#));
+
+        // If the photo was edited since `row` was read, finish_analysis_metadata returns false.
+        c.upsert_variant("/p/a.jpg", "", "orig-1", "edit-2", None, None, None).unwrap();
+        assert!(!c.finish_analysis_metadata(&row, "edit-1", r#"{"camera":"STALE"}"#, (None, None, None)).unwrap());
+        assert_eq!(c.metadata(v.id).unwrap(), None);
+    }
 }
