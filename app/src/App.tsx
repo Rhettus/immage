@@ -422,7 +422,13 @@ export default function App() {
   const [current, setCurrent] = useState<Opened | null>(null);
   // the open photo's filmstrip cell, kept while the filmstrip shows another
   // folder or an Immich search, so the tools and panels that need it still work
-  const [openCell, setOpenCell] = useState<ImageEntry | null>(null);
+  const [openCell, setOpenCellState] = useState<ImageEntry | null>(null);
+  // the latest, for a turn that waited while another photo opened
+  const openCellRef = useRef<ImageEntry | null>(null);
+  const setOpenCell = useCallback((next: ImageEntry | null | ((was: ImageEntry | null) => ImageEntry | null)) => {
+    openCellRef.current = typeof next === "function" ? next(openCellRef.current) : next;
+    setOpenCellState(openCellRef.current);
+  }, []);
   const [values, publishValues] = useState<Record<string, number>>({});
   const valueUpdates = useRef<FrameUpdates<Record<string, number>> | null>(null);
   valueUpdates.current ??= new FrameUpdates(publishValues);
@@ -6164,7 +6170,7 @@ export default function App() {
     const { result, active, asked } = await engineTurn(async () => {
       const asked = openGen.current;
       const open = imagesRef.current.find((photo) => isOpen(photo))
-        ?? (openCell && isOpen(openCell) ? openCell : null);
+        ?? (openCellRef.current && isOpen(openCellRef.current) ? openCellRef.current : null);
       // the open photo, when it is renamed
       const active = open && items.some((item) => item.path === open.path) ? open : null;
       if (active) {
@@ -6305,20 +6311,24 @@ export default function App() {
   // stays with its original. the open one gives way to its original first
   const removeCopies = async (list: ImageEntry[]) => {
     const copies = list.filter((i) => i.copy);
-    const cur = imagesRef.current.find((i) => isOpen(i));
-    if (cur && copies.some((i) => i.imgid === cur.imgid)) await openFile(cur.path);
     const gone = new Set<number>();
     let problem: string | null = null;
-    for (const c of copies) {
-      try {
-        const trashed = await commands.removeVirtualCopy(c.imgid);
-        gone.add(c.imgid);
-        if (trashed) problem = t("app.status.sidecarTrashError", { filename: c.filename, version: c.version, trash: TRASH, error: trashed });
-      } catch (e) {
-        problem = t("app.status.virtualCopyRemoveError", { error: e });
-        break;
+    const left = await engineTurn(async () => {
+      const cur = currentRef.current;
+      if (cur && copies.some((i) => i.imgid === cur.imgid) && !await openFileNow(cur.path)) return false;
+      for (const c of copies) {
+        try {
+          const trashed = await commands.removeVirtualCopy(c.imgid);
+          gone.add(c.imgid);
+          if (trashed) problem = t("app.status.sidecarTrashError", { filename: c.filename, version: c.version, trash: TRASH, error: trashed });
+        } catch (e) {
+          problem = t("app.status.virtualCopyRemoveError", { error: e });
+          break;
+        }
       }
-    }
+      return true;
+    }).catch((e) => { setStatus(t("app.status.error", { error: e })); return false; });
+    if (!left) return;
     updateImages(imagesRef.current.filter((i) => !gone.has(i.imgid)));
     setStatus(problem ?? (gone.size === 1
       ? t("app.status.virtualCopyRemoved", { version: copies[0].version, filename: copies[0].filename })
@@ -7042,6 +7052,9 @@ export default function App() {
   // only the latest click wins and two never interleave in the engine
   const openGen = useRef(0);
   const engineTurns = useRef(new EngineTurns());
+  // opens asked for and not over yet, and whether the last one that ran succeeded
+  const opensAsked = useRef(0);
+  const lastOpened = useRef(true);
   const engineTurn = <T,>(turn: () => Promise<T>) => engineTurns.current.run(turn);
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
   // `refresh`: the session to read its file again, unless another replaced it
@@ -7051,14 +7064,16 @@ export default function App() {
     // a batch reopens its own photo at the end
     if (!refresh && pastingRef.current) return Promise.resolve(false);
     const gen = refresh ? openGen.current : ++openGen.current;
+    opensAsked.current++;
     return engineTurn(async () => {
       if (gen !== openGen.current) return false;
       if (refresh) {
         if (refresh !== session.current) return false;
         if (croppingRef.current) leaveCrop(true);
       }
-      return openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
-    });
+      lastOpened.current = false;
+      return lastOpened.current = await openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
+    }).finally(() => { opensAsked.current--; });
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
                              onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
@@ -7765,16 +7780,25 @@ export default function App() {
     await commands.closeImage();
   };
   // an operation that takes the engine's photo from the viewer, after the opens
-  // asked for before it. the page takes no other photo or edit meanwhile
-  const batchTurn = <T,>(shown: { label: string; done: number; total: number; onStop?: () => void }, run: () => Promise<T>): Promise<T> => {
+  // asked for before it. the page takes no other photo or edit meanwhile. while
+  // it waits, for a download say, Stop drops it. undefined: it did not run
+  const batchTurn = async <T,>(shown: { label: string; done: number; total: number; onStop?: () => void }, run: () => Promise<T>): Promise<T | undefined> => {
+    let dropped = false;
+    const { epoch } = engine.current;
+    const free = () => {
+      pastingRef.current = false;
+      setPasting(null);
+    };
     pastingRef.current = true;
-    setPasting(shown);
+    setPasting({ ...shown, onStop: () => { dropped = true; free(); } });
     return engineTurn(async () => {
-      try { return await run(); }
-      finally {
-        pastingRef.current = false;
-        setPasting(null);
-      }
+      if (dropped) return undefined;
+      try {
+        // a new engine has a new library: the photos' ids are of the old one
+        if (engine.current.epoch !== epoch) return undefined;
+        setPasting(shown);
+        return await run();
+      } finally { free(); }
     });
   };
   // the photo a batch took from the viewer, back in it
@@ -7789,11 +7813,16 @@ export default function App() {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
     if (!(previousClip ?? clip.current) || croppingRef.current || pastingRef.current || aiBusy) return;
+    const clicked = currentRef.current, onNext = !gridRef.current && !editingPreset && opensAsked.current > 0;
     await batchTurn({ label: t("app.status.pastePreparing"), done: 0, total: 0 }, async () => {
-      // a photo still opening when this was asked for is the one it is for
+      // a photo still opening when this was asked for is the one it is for,
+      // not the one left open when that fails
+      if (onNext && !lastOpened.current) return;
+      // a preset's photo is the one it was chosen on
+      if (editingPreset && !editingPreset.grid && !(clicked && stillOpen(clicked))) return;
       const c = typeof previousClip === "function" ? previousClip() : previousClip ?? clip.current, active = currentRef.current;
       if (!c) return;
-      const cell = openCell && isOpen(openCell, active) ? openCell : null;
+      const cell = openCellRef.current && isOpen(openCellRef.current, active) ? openCellRef.current : null;
       const entry = gridRef.current
         ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? cell)
         : (imagesRef.current.find(i => isOpen(i, active)) ?? cell);
@@ -7888,7 +7917,7 @@ export default function App() {
       if (!stillOpen(active)) return;
       const open = session.current!;
       if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
-      const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
+      const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCellRef.current;
       const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
       // the open photo is always one of them
       const targets = picked.some(i => i.imgid === active.imgid) ? picked
