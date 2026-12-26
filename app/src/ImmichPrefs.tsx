@@ -118,13 +118,18 @@ export function ImmichPrefs() {
     window.clearTimeout(timer.current);
     if (pending.current) void persist(pending.current);
   }, []);
+  // the server the key in the field was typed for: it never goes to another one
+  const keyServer = useRef("");
   const update = (patch: Partial<ImmichSettings>) => {
     const next = { ...form, ...patch };
+    const otherServer = !!apiKey && serverChanged(keyServer.current, next.url);
+    if (otherServer) setApiKey("");
     setForm(next);
     say(null);
-    schedule(next, keyToSend);
+    schedule(next, otherServer ? null : keyToSend);
   };
   const updateKey = (key: string) => {
+    keyServer.current = form.url;
     // the field stays open while it is typed in, saved or not
     setReplacingKey(true);
     setApiKey(key);

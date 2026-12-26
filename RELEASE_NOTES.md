@@ -215,6 +215,8 @@ Bug fixes
   incomplete PDF.
 - **HDR Merge:** A photo that cannot be read now stops the merge, and the message
   names it. Before, Immage merged the others without telling you.
+- **Immich:** An API key you typed for one server is no longer sent to another
+  when you change the **Server URL**. Enter the key of the new server instead.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

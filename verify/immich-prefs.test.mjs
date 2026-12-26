@@ -232,3 +232,38 @@ test('runTest flushes pending save first, reports export/browse missing permissi
   assert.ok(u.inputs().some((n) => n.props.type === 'password'), 'key input reappears after forget');
   u.unmount();
 });
+
+test('a key typed for one server is never saved for, or sent to, another', async () => {
+  timers.clear();
+  const saved = [];
+  globalThis.__api = {
+    async getImmichSettings() { return { enabled: true, url: 'https://a.example.com', acceptInvalidCerts: false, matchPath: false, pathPrefix: '', hasKey: false, requiredPermission: 'asset.read' }; },
+    async getSettings() { return null; },
+    async examplePath() { return { path: 'x.jpg' }; },
+    async saveImmichSettings(form, key) { saved.push({ url: form.url, key }); },
+    async testImmich() { return { ok: true }; },
+    async forgetImmichKey() {},
+  };
+  const u = mount();
+  u.render(); await flush(); u.render();
+
+  // Type key for server A and save it
+  u.inputs().find((n) => n.props.type === 'password').props.onChange({ target: { value: 'key-for-A' } });
+  u.render(); runTimers(); await flush(); u.render();
+  assert.equal(saved.length, 1);
+
+  // Change URL to server B: must NOT save server B with server A's key!
+  u.inputs().find((n) => n.props.placeholder === 'https://photos.example.com').props.onChange({ target: { value: 'https://b.example.com' } });
+  u.render(); runTimers(); await flush(); u.render();
+  const leaked = saved.filter((s) => s.url === 'https://b.example.com' && s.key === 'key-for-A');
+  assert.equal(leaked.length, 0, 'key typed for server A must not be bound to server B');
+  assert.equal(u.inputs().find((n) => n.props.type === 'password').props.value, '', 'the field asks for the new key');
+
+  // typed for this server, it stays when only the path of the URL changes
+  u.inputs().find((n) => n.props.type === 'password').props.onChange({ target: { value: 'key-for-B' } });
+  u.render();
+  u.inputs().find((n) => n.props.placeholder === 'https://photos.example.com').props.onChange({ target: { value: 'https://b.example.com/immich' } });
+  u.render(); runTimers(); await flush(); u.render();
+  assert.deepEqual(saved.at(-1), { url: 'https://b.example.com/immich', key: 'key-for-B' });
+  u.unmount();
+});
