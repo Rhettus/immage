@@ -697,3 +697,47 @@ pub(crate) async fn agx_profiles_save(state: State<'_, AppState>, profiles: Vec<
     std::fs::rename(&tmp, &path).map_err(|e| format!("AgX presets: {e}"))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn style_name_and_label_handle_entities_groups_and_missing_tags() {
+        assert_eq!(style_name("<darktable_style><info><name>Film|Black &amp; White</name></info></darktable_style>").as_deref(), Some("Film|Black & White"));
+        assert_eq!(style_name("<darktable_style><info><name>First</name><name>Second</name></info></darktable_style>").as_deref(), Some("First"));
+        assert_eq!(style_name("<darktable_style><info><name>Unclosed</info></darktable_style>"), None);
+        assert_eq!(style_name("no tags here"), None);
+        assert_eq!(style_label("Pack|Group|Warm"), "Warm");
+        assert_eq!(style_label("Plain"), "Plain");
+    }
+
+    #[test]
+    fn looks_in_lists_shipped_and_user_styles_and_skips_invalid_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let shipped = dir.path().join("shipped");
+        let pack = shipped.join("pack1");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(pack.join("Pack - Color_Warm.dtstyle"), "x").unwrap();
+        std::fs::write(pack.join("Plain.dtstyle"), "x").unwrap();
+        std::fs::write(pack.join("readme.txt"), "ignored").unwrap();
+
+        // Missing user directory still returns sorted shipped looks
+        let user = dir.path().join("user");
+        let only_shipped = looks_in(&shipped, &user).unwrap();
+        assert_eq!(only_shipped.len(), 2);
+        assert_eq!((only_shipped[0].group.as_str(), only_shipped[0].name.as_str(), only_shipped[0].user), ("Color", "Warm", None));
+        assert_eq!((only_shipped[1].group.as_str(), only_shipped[1].name.as_str(), only_shipped[1].user), ("Looks", "Plain", None));
+
+        // User directory: valid style with &amp; and group prefix is added; corrupt or non-dtstyle files are skipped
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("custom.dtstyle"), "<darktable_style><info><name>Custom|B&amp;W Punch</name></info></darktable_style>").unwrap();
+        std::fs::write(user.join("corrupt.dtstyle"), "<darktable_style>missing name</darktable_style>").unwrap();
+        std::fs::write(user.join("notes.txt"), "<name>Ignored</name>").unwrap();
+
+        let all = looks_in(&shipped, &user).unwrap();
+        assert_eq!(all.len(), 3);
+        let u = &all[2];
+        assert_eq!((u.group.as_str(), u.name.as_str(), u.user), ("My Looks", "B&W Punch", Some(true)));
+    }
+}
+
