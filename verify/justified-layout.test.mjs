@@ -4,8 +4,20 @@
 // grid scrolls and moves the cursor by.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import './load-app-ts.mjs';
+import { registerHooks } from 'node:module';
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=async()=>null;export class Channel{}', shortCircuit: true };
+    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
+    return next(spec, ctx);
+  },
+});
+
+await import('./load-app-ts.mjs');
 const { calculateJustifiedLayout, findRowAtY, findNearestInAdjacentRow, visibleRowRange } = await import('../app/src/justifiedLayout.ts');
+const { justifiedWindow, justifiedDestination } = await import('../app/src/useJustifiedFilmstrip.ts');
 
 const items = (...ratios) => ratios.map((aspectRatio, i) => ({ id: i, aspectRatio }));
 const opts = { width: 1000, targetHeight: 200, gapX: 4, gapY: 4 };
@@ -128,4 +140,68 @@ test('visibleRowRange adds whole rows of overscan and clamps to the layout', () 
   assert.deepEqual(visibleRowRange(l, -500, 1, 0), [0, 0], 'a negative scroll is the top');
   assert.equal(visibleRowRange(l, 1e9, 500, 2)[1], total - 1);
   assert.deepEqual(visibleRowRange(l, 0, 1e9, 3), [0, total - 1]);
+});
+
+test('justifiedWindow returns an empty range for an empty layout and 3-row overscan otherwise', () => {
+  const empty = calculateJustifiedLayout([], opts);
+  assert.deepEqual(justifiedWindow(empty, 0, 400), { first: 0, last: 0, before: 0, after: 0 });
+
+  const l = calculateJustifiedLayout(items(...Array.from({ length: 60 }, () => 1)), opts);
+  const midRow = 5;
+  const win = justifiedWindow(l, l.rowTops[midRow], 1);
+  assert.equal(win.first, l.rowStarts[midRow - 3]);
+  assert.equal(win.last, l.rowStarts[midRow + 3] + l.rowCounts[midRow + 3]);
+  assert.equal(win.before, 0);
+  assert.equal(win.after, 0);
+
+  const atTop = justifiedWindow(l, 0, 1);
+  assert.equal(atTop.first, 0);
+  const atBottom = justifiedWindow(l, 1e9, 500);
+  assert.equal(atBottom.last, 60);
+});
+
+test('justifiedDestination navigates Home, End, ArrowLeft/Right, and negative index while skipping Known entries', () => {
+  const l = calculateJustifiedLayout(items(1, 1, 1, 1, 1), opts);
+  const imgs = [
+    { path: '/k0.jpg' },
+    { imgid: 101 },
+    { path: '/k2.jpg' },
+    { imgid: 103 },
+    { path: '/k4.jpg' },
+  ];
+  assert.equal(justifiedDestination(l, imgs, 1, 'Home', 400), 101);
+  assert.equal(justifiedDestination(l, imgs, 1, 'End', 400), 103);
+  assert.equal(justifiedDestination(l, imgs, -1, 'ArrowLeft', 400), 103);
+  assert.equal(justifiedDestination(l, imgs, -1, 'ArrowRight', 400), 101);
+  assert.equal(justifiedDestination(l, imgs, 1, 'ArrowRight', 400), 103);
+  assert.equal(justifiedDestination(l, imgs, 3, 'ArrowLeft', 400), 101);
+  assert.equal(justifiedDestination(l, imgs, 1, 'ArrowLeft', 400), null);
+  assert.equal(justifiedDestination(l, imgs, 3, 'ArrowRight', 400), null);
+});
+
+test('justifiedDestination ArrowUp/Down picks nearest center and skips rows with no imgid, and PageUp/Down jumps by viewport', () => {
+  // 4 rows of 5 square photos each (width 1000, targetHeight 200, gap 4 -> 5 per row).
+  const l = calculateJustifiedLayout(items(...Array.from({ length: 20 }, () => 1)), opts);
+  const r = rows(l);
+  assert.ok(r.length >= 4, `expected >= 4 rows, got ${r.length}`);
+
+  // Make row 1 contain only Known entries (no imgid) so ArrowDown from row 0 must skip row 1 and land on row 2.
+  const imgs = Array.from({ length: 20 }, (_, i) => (
+    r[1].includes(i) ? { path: `/pending-${i}.jpg` } : { imgid: 1000 + i }
+  ));
+
+  const rightInRow0 = r[0].at(-1);
+  const expectedInRow2 = r[2].at(-1);
+  assert.equal(justifiedDestination(l, imgs, rightInRow0, 'ArrowDown', 400), 1000 + expectedInRow2);
+  assert.equal(justifiedDestination(l, imgs, expectedInRow2, 'ArrowUp', 400), 1000 + rightInRow0);
+  // Boundary: ArrowUp from top row and ArrowDown from bottom row return null.
+  assert.equal(justifiedDestination(l, imgs, r[0][0], 'ArrowUp', 400), null);
+  assert.equal(justifiedDestination(l, imgs, r.at(-1)[0], 'ArrowDown', 400), null);
+
+  // PageDown from row 0 with a viewport covering 2+ rows jumps past row 1 into row 2 or 3.
+  const pageDown = justifiedDestination(l, imgs, r[0][0], 'PageDown', l.rowHeights[0] * 2.5);
+  assert.ok(pageDown !== null && pageDown >= 1000 + r[2][0], `expected PageDown to jump >= row 2, got ${pageDown}`);
+  // PageDown from the last row falls back to the last ImageEntry; PageUp from the first row falls back to the first.
+  assert.equal(justifiedDestination(l, imgs, r.at(-1)[0], 'PageDown', 400), 1000 + r.at(-1).at(-1));
+  assert.equal(justifiedDestination(l, imgs, r[0][2], 'PageUp', 400), 1000 + r[0][0]);
 });
