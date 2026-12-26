@@ -227,4 +227,15 @@ pub(crate) mod tests {
         out.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert!(cache.pending_analyses(0, 9).unwrap().is_empty());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_sidecars_are_ignored_while_regular_sidecars_are_discovered() {
+        let (_d, photos, _db, cache) = rig(&["a.jpg", "a.jpg.xmp", "a_02.jpg.xmp"]);
+        let outside = photos.parent().unwrap().join("outside.xmp");
+        std::fs::write(&outside, b"xmp").unwrap();
+        std::os::unix::fs::symlink(&outside, photos.join("a_01.jpg.xmp")).unwrap();
+        run_all(&cache);
+        assert_eq!(keys(&cache, &photos.join("a.jpg")), ["", "version:2"]);
+    }
 }
