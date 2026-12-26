@@ -145,6 +145,8 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
     return () => cancelAnimationFrame(raf);
   }, [piece, amount, holding]);
 
+  // the denoise is made again from its base file, which is gone
+  const blocked = shared?.base_available === false;
   const run = () => {
     try { settings.set(AMOUNT_KEY, String(amount)); } catch { /* not kept */ }
     onRun(amount);
@@ -153,7 +155,8 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
-      else if (e.key === "Enter") run();
+      // Enter on a button, such as Cancel or Undo denoise, is that button's own press
+      else if (e.key === "Enter" && !blocked && (e.target as HTMLElement).tagName !== "BUTTON") run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -210,7 +213,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
             <p className="note-plain">{t("dialogs.denoise.dragPreview")}</p></>}
             <div className="row">
               <label className="k" htmlFor="denoise-amount">{t("dialogs.denoise.amount")}</label>
-              <input id="denoise-amount" type="range" disabled={shared?.base_available === false} min={1} max={100} step={1} value={amount}
+              <input id="denoise-amount" type="range" disabled={blocked} min={1} max={100} step={1} value={amount}
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{formatNumber(amount)}</span>
             </div>
@@ -229,7 +232,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
           <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
           {saved !== null && <button className="btn" onClick={onUndo}
             disabled={!shared?.base_available && !!shared?.removals.length}>{t("app.enhance.undoDenoise")}</button>}
-          <button className="btn primary" disabled={shared?.base_available === false} onClick={run}>{t("dialogs.denoise.action")}</button>
+          <button className="btn primary" disabled={blocked} onClick={run}>{t("dialogs.denoise.action")}</button>
         </div>
       </div>
     </div>

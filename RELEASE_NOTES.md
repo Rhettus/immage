@@ -321,6 +321,8 @@ Bug fixes
   stack now changes every file in the stack, as in the grid.
 - **Move and Copy:** Pressing Enter on **Cancel**, or on a choice such as
   **Skip all**, no longer starts the move.
+- **AI Denoise:** Pressing Enter on **Cancel** or **Undo denoise** no longer
+  starts the denoise. Nor does Enter when the denoise cannot run.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

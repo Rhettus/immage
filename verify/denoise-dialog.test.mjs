@@ -253,3 +253,28 @@ test('batch mode passes preview path and renders count and skipped notes', async
   assert.match(notes, /\b2\b/);
   ui.unmount();
 });
+
+test('Enter runs the denoise, but on a button it is that button\'s own press, and without the base file it does nothing', () => {
+  const press = (key, tagName) => { for (const fn of [...(listeners.get('keydown') ?? [])]) fn({ key, target: { tagName } }); };
+  const open = (base_available) => {
+    listeners.clear();
+    const got = { ran: [], closed: 0 };
+    got.ui = mount({
+      imgid: 1, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, shared: { denoise: 0.5, base_available, removals: [] },
+      onRun: (amt) => got.ran.push(amt), onClose: () => { got.closed++; }, onUndo: () => {},
+    });
+    return got;
+  };
+  const got = open(true);
+  press('Enter', 'BUTTON');
+  assert.deepEqual([got.ran, got.closed], [[], 0]);
+  press('Enter', 'INPUT');
+  assert.deepEqual([got.ran, got.closed], [[50], 1]);
+  got.ui.unmount();
+  const missing = open(false);
+  press('Enter', 'BODY');
+  assert.deepEqual([missing.ran, missing.closed], [[], 0]);
+  press('Escape', 'BODY');
+  assert.equal(missing.closed, 1);
+  missing.ui.unmount();
+});
