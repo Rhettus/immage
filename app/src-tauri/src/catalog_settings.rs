@@ -51,6 +51,10 @@ pub struct CatalogSettings {
     /// never persisted to `catalog.sqlite` even when browsed).
     #[serde(default)]
     pub excluded: Vec<String>,
+    /// Folders of the Folders list the user took out of the Library Index:
+    /// automatic indexing leaves them alone until they are added again.
+    #[serde(default)]
+    pub removed: Vec<String>,
     /// Per-root overrides keyed by normalized root path.
     #[serde(default)]
     pub source_prefs: BTreeMap<String, SourcePrefs>,
@@ -61,6 +65,7 @@ impl Default for CatalogSettings {
         Self {
             auto_index: true,
             excluded: Vec::new(),
+            removed: Vec::new(),
             source_prefs: BTreeMap::new(),
         }
     }
@@ -93,6 +98,48 @@ pub fn load_from_runtime(runtime: &Path) -> CatalogSettings {
 pub fn save(settings: &Settings, cfg: &CatalogSettings) -> Result<(), String> {
     let text = serde_json::to_string(cfg).map_err(|e| e.to_string())?;
     settings.set(CATALOG_KEY, &text)
+}
+
+/// One change at a time: two commands that each load, edit and save would lose
+/// one of the edits. Only writers take it, on blocking threads; taken after
+/// `SYNC_LOCK` (catalog_cmds.rs) and before the settings store's own lock.
+static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Applies `edit` and saves when it changed something.
+fn update(settings: &Settings, edit: impl FnOnce(&mut CatalogSettings)) -> Result<CatalogSettings, String> {
+    let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = load(settings);
+    let mut cfg = before.clone();
+    edit(&mut cfg);
+    if cfg != before {
+        save(settings, &cfg)?;
+    }
+    Ok(cfg)
+}
+
+/// Keeps `folders`, of the Folders list, out of automatic indexing.
+pub fn keep_out(settings: &Settings, folders: &[String]) -> Result<CatalogSettings, String> {
+    update(settings, |cfg| {
+        for f in folders {
+            if !cfg.removed.contains(f) {
+                cfg.removed.push(f.clone());
+            }
+        }
+        cfg.removed.sort();
+    })
+}
+
+/// `path` was added again: it and the folders inside it may be indexed.
+pub fn let_in(settings: &Settings, path: &Path) -> Result<CatalogSettings, String> {
+    let root = normalize_path(path);
+    update(settings, |cfg| cfg.removed.retain(|f| !path_within(&normalize_path(Path::new(f)), &root)))
+}
+
+/// Forgets removed folders that left the Folders list: one listed again later
+/// is a new folder.
+pub fn prune_removed(settings: &Settings) -> Result<CatalogSettings, String> {
+    let listed = library_folders(settings);
+    update(settings, |cfg| cfg.removed.retain(|f| listed.contains(f)))
 }
 
 fn library_list(settings: &Settings, field: &str) -> Vec<String> {
@@ -179,25 +226,23 @@ pub fn set_excluded(settings: &Settings, path: &Path, exclude: bool) -> Result<C
         return Err("excluded directory must be an absolute path".into());
     }
     let key = norm.to_string_lossy().into_owned();
-    let mut cfg = load(settings);
-    if exclude {
-        if !cfg.excluded.iter().any(|p| normalize_path(Path::new(p)) == norm) {
-            cfg.excluded.push(key);
-            cfg.excluded.sort();
+    update(settings, |cfg| {
+        if exclude {
+            if !cfg.excluded.iter().any(|p| normalize_path(Path::new(p)) == norm) {
+                cfg.excluded.push(key);
+                cfg.excluded.sort();
+            }
+        } else {
+            cfg.excluded.retain(|p| normalize_path(Path::new(p)) != norm);
+            // Include asks for the folder, even one taken out of the index before
+            cfg.removed.retain(|p| normalize_path(Path::new(p)) != norm);
         }
-    } else {
-        cfg.excluded.retain(|p| normalize_path(Path::new(p)) != norm);
-    }
-    save(settings, &cfg)?;
-    Ok(cfg)
+    })
 }
 
 /// Updates `immage.catalog.autoIndex` and persists it.
 pub fn set_auto_index(settings: &Settings, enabled: bool) -> Result<CatalogSettings, String> {
-    let mut cfg = load(settings);
-    cfg.auto_index = enabled;
-    save(settings, &cfg)?;
-    Ok(cfg)
+    update(settings, |cfg| cfg.auto_index = enabled)
 }
 
 #[cfg(test)]

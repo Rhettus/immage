@@ -67,7 +67,7 @@ To index it again later, right-click it and choose **Include in Library Index**,
 
 ## Remove a folder
 
-- Click the icon or right-click the folder and choose **Remove from Library Index…** to keep the folder in your **Folders** list.
+- Click the icon or right-click the folder and choose **Remove from Library Index…** to keep the folder in your **Folders** list. Automatic indexing then skips this folder. To index it again, choose **Add to Library Index…**.
 - Choose **Remove from List** to remove it from both the list and the index. 
 
 Files, sidecars, and edits are unaffected.

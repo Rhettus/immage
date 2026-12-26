@@ -137,7 +137,7 @@ pub(crate) fn sync_auto_sources(
     accelerator_root: Option<&Path>,
 ) -> Result<Vec<i64>, String> {
     let _sync_guard = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let cfg = crate::catalog_settings::load(settings);
+    let cfg = crate::catalog_settings::prune_removed(settings)?;
     let excluded = crate::catalog_settings::effective_excluded(settings);
     let _ = purge_excluded_paths(db, &excluded)?;
 
@@ -211,6 +211,7 @@ pub(crate) fn sync_auto_sources(
     for folder in crate::catalog_settings::library_folders(settings) {
         let path = crate::catalog_settings::normalize_path(Path::new(&folder));
         if !path.is_absolute()
+            || cfg.removed.contains(&folder)
             || crate::catalog_settings::is_excluded(&path, &excluded)
             || crate::catalog_container::accelerator_overlap(accelerator_root, &path).is_some()
             || covered_roots.iter().any(|r| crate::clip_providers::path_within(&path, r))
@@ -248,6 +249,28 @@ pub(crate) fn sync_auto_sources(
         }
     }
     Ok(added_local)
+}
+
+/// Takes a source out of the index. The folders of the Folders list it covered are kept out of
+/// automatic indexing first: a crash in between leaves the folder indexed, not added back later.
+fn remove_and_keep_out(db: &CatalogDb, settings: &crate::settings::Settings, id: i64) -> Result<(), String> {
+    // a sync that loaded the settings before this change would add the folder again
+    let _sync_guard = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let source = sources::get_source(&db.read().map_err(|e| e.to_string())?, id)?;
+    if let Some(s) = source {
+        let root = crate::catalog_stats::root_of(&s, &availability(&MountTable::current(), &s, &system_uuid_of));
+        let root = crate::catalog_settings::normalize_path(Path::new(&root));
+        let inside = |f: &String| {
+            let path = crate::catalog_settings::normalize_path(Path::new(f));
+            crate::clip_providers::path_within(&path, &root)
+                // a source keeps the real path of a folder listed through a link
+                || (crate::volumes::answering(&path)
+                    && std::fs::canonicalize(&path).is_ok_and(|p| crate::clip_providers::path_within(&p, &root)))
+        };
+        let folders: Vec<String> = crate::catalog_settings::library_folders(settings).into_iter().filter(inside).collect();
+        crate::catalog_settings::keep_out(settings, &folders)?;
+    }
+    sources::remove_source(db, id)
 }
 
 /// Starts background scan + metadata jobs for newly registered or pending
@@ -397,6 +420,7 @@ pub async fn source_add(app: AppHandle, args: SourceAdd) -> Result<Source, Strin
             replace_inside: args.replace_inside,
         };
         let src = sources::add_source(&cat.db, Path::new(&args.path), &opts).map_err(add_error)?;
+        crate::catalog_settings::let_in(&app.state::<crate::settings::Settings>(), Path::new(&args.path))?;
         if args.replace_inside {
             // the folders it took the place of may still be being read
             let left: Vec<i64> = list_sources(&cat.db.read().map_err(|e| e.to_string())?)?.iter().map(|s| s.id).collect();
@@ -454,7 +478,7 @@ pub async fn source_remove(app: AppHandle, id: i64, dry_run: bool) -> Result<Rem
         drop(conn);
         if !dry_run {
             cancel_and_drain(&cat, &[id]);
-            sources::remove_source(&cat.db, id)?;
+            remove_and_keep_out(&cat.db, &app.state::<crate::settings::Settings>(), id)?;
         }
         Ok(preview)
     })
@@ -1219,14 +1243,21 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: the next sync adds a removed folder back"]
     fn a_folder_removed_from_the_index_stays_out_of_it() {
         let (_d, s, db, photos) = rig();
         list(&s, &[&photos], &[]);
         let id = sync_auto_sources(&db, &s, None).unwrap()[0];
-        sources::remove_source(&db, id).unwrap();
-        sync_auto_sources(&db, &s, None).unwrap();
+        remove_and_keep_out(&db, &s, id).unwrap();
+        assert!(sync_auto_sources(&db, &s, None).unwrap().is_empty());
         assert!(roles(&db).is_empty(), "Remove from Library Index keeps the folder in the list, not in the index");
+        // Include brings it back, and so does listing it anew
+        crate::catalog_settings::set_excluded(&s, &photos, false).unwrap();
+        let id = sync_auto_sources(&db, &s, None).unwrap()[0];
+        remove_and_keep_out(&db, &s, id).unwrap();
+        list(&s, &[], &[]);
+        sync_auto_sources(&db, &s, None).unwrap();
+        list(&s, &[&photos], &[]);
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap().len(), 1);
     }
 
     #[test]
