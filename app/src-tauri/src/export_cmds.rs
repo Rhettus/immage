@@ -39,14 +39,15 @@ pub(crate) async fn positive_export(app: AppHandle, state: State<'_, AppState>, 
     if format != "dng" && format != "tiff" {
         return Err("choose DNG or TIFF for generated positives".into());
     }
-    // AI Denoise on but not prepared: prepared first, as for an export, its
-    // progress on the photo's AI Denoise status line (aidenoiseQueue.ts)
+    // AI Denoise on but not prepared: prepared first, as for an export;
+    // positive-denoise shows it on the job's line (App.tsx, exportPositive)
     let emitter = app.clone();
     let progress: crate::ai_cmds::ProgressFn = Box::new(move |p: &Value| {
-        let _ = emitter.emit("aidenoise-progress", json!({ "imgid": imgid, "done": p["done"] }));
+        let _ = emitter.emit("positive-denoise", json!({ "imgid": imgid, "done": p["done"] }));
     });
-    crate::ai_cmds::aidenoise_for_export(&app, &state, imgid, Some(&original), Default::default(), progress).await
-        .map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
+    let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, imgid, Some(&original), Default::default(), progress).await;
+    let _ = app.emit("positive-denoise", json!({ "imgid": imgid, "done": 1 }));
+    prepared.map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
     let (name, plugin) = match kind.as_str() {
         "negative" => ("positive", "negative-positive"),
         "film" => ("film", "film-positive"),

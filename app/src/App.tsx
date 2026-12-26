@@ -95,7 +95,7 @@ import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
@@ -1983,11 +1983,29 @@ export default function App() {
     setPositiveExporting(true);
     const format = loadNegativeExportFormat();
     const title = kind === "negative" ? "Converted positive" : "Film simulation";
-    void runInBackground(`${title}: ${baseName(from)}`, async () => {
+    void runInBackgroundStaged(`${title}: ${baseName(from)}`, async (stage) => {
       s.flushEdits();
       await s.settled();
       if (session.current !== s) throw new Error("the open photo changed; export it again");
-      return await commands.positiveExport(s.imgid, from, format, kind);
+      // AI Denoise not yet prepared is prepared first (export_cmds.rs,
+      // positive_export): positive-denoise says so, and the editor's own
+      // preparing of the photo, if it is the one running, gives the share
+      const imgid = s.imgid;
+      let shown: number | null = null;
+      const step = (done: number | undefined, start: boolean) => {
+        if (!start && shown === null) return;
+        shown = (done ?? 0) >= 1 ? null : Math.max(shown ?? 0, Math.round((done ?? 0) * 100));
+        stage(shown === null ? null : t("app.aidenoise.exportStage", { pct: shown }));
+      };
+      const offs = [
+        listen<{ imgid: number; done?: number }>("positive-denoise", (e) => { if (e.payload.imgid === imgid) step(e.payload.done, true); }),
+        listen<{ imgid: number; done?: number }>("aidenoise-progress", (e) => { if (e.payload.imgid === imgid) step(e.payload.done, false); }),
+      ];
+      try {
+        return await commands.positiveExport(imgid, from, format, kind);
+      } finally {
+        offs.forEach((off) => void off.then((f) => f()));
+      }
     }, (r) => {
       returns.current.set(r.path, { original: r.original, result: r.path,
                                     plugin: kind === "negative" ? "negative-positive" : "film-positive", applied: true });

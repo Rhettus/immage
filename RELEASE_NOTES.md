@@ -45,10 +45,12 @@ Improvements
   pasted like any other, and **AI Denoise…** on photos selected in the grid
   puts it on each, JPEGs included. **Preferences › Performance › Cache** sets how much
   space the prepared photos take. A photo that is not prepared yet is
-  prepared before it exports, prints or opens in another app, including with
-  `immage process`, so the denoise is never left out; the export's progress
-  line and the **Print** button show its progress. AI Denoise and Profiled
-  Denoise now have their own **Denoise** panel, first in Adjustments.
+  prepared before it exports, prints, opens in another app or is saved as a
+  film or negative positive, including with `immage process`, so the denoise
+  is never left out; the progress line and the **Print** button show its
+  progress, and the Export dialog's preview shows the photo denoised once it
+  is ready. AI Denoise and Profiled Denoise now have their own **Denoise**
+  panel, first in Adjustments.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

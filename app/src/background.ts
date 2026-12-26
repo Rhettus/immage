@@ -324,6 +324,14 @@ export function runInBackground<R>(what: string, run: () => Promise<R>, summariz
   return track(start(what, 0, null), run, summarize, failed);
 }
 
+// as runInBackground, the work told how to show a stage on its line, as
+// "preparing AI Denoise 40%" (null clears it)
+export function runInBackgroundStaged<R>(what: string, run: (stage: (text: string | null) => void) => Promise<R>,
+                                         summarize: (r: R) => Outcome | null, failed: string): Promise<R | null> {
+  const id = start(what, 0, null);
+  return track(id, () => run((stage) => update(id, { stage })), summarize, failed);
+}
+
 // A series of independent photos processed by an existing single-photo command.
 export function runPhotoBatch<R>(what: string, total: number, run: (advance: (done: number) => void) => Promise<R>,
                                  summarize: (r: R) => Outcome): Promise<R | null> {
