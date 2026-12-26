@@ -95,6 +95,7 @@ import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf
 import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
+import { PendingAutoMix } from "./pendingAutoMix";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
@@ -3982,7 +3983,7 @@ export default function App() {
     // zoomed back out with nothing changed, the frame is that one again:
     // made the overview, it replaced the sharper base, which then had to be
     // rendered again
-    const again = f.hash === overviewHash.current && !baseStale.current && !autoPending.current
+    const again = f.hash === overviewHash.current && !baseStale.current && !autoPending.current.waiting
       && !tonePending.current && !wbTarget.current;
     if (f.view.scale === undefined && !again) {
       showOverview(f);
@@ -4014,7 +4015,7 @@ export default function App() {
   // the B&W Mix's Auto needs the image in color, which in black and white
   // only a render with the conversion bypassed shows: the next whole-image
   // frame after the bypass is read for the mix, then the conversion returns
-  const autoPending = useRef(false);
+  const autoPending = useRef(new PendingAutoMix<Session>());
   // Basic's Auto: the sliders follow the first frame rendered with AgX's
   // new range. `quiet` is a new photo's, its starting point rather than an
   // undo step; a photo opened meanwhile drops it
@@ -4392,12 +4393,7 @@ export default function App() {
   }, [current]);
 
   const showOverview = useCallback((f: Frame) => {
-    if (autoPending.current) {
-      autoPending.current = false;
-      const mix = autoMix(f.pixels, f.width, f.height);
-      session.current?.bypass("colorequal", false);
-      changeMany(Object.entries(mix));
-    }
+    if (autoPending.current.take(session.current)) changeMany(Object.entries(autoMix(f.pixels, f.width, f.height)));
     baseStale.current = false;
     refineWB(f.pixels, f.width, f.height);
     if (tonePending.current && !session.current?.pending) applyAutoTone(f.pixels, f.width, f.height);
@@ -6313,6 +6309,7 @@ export default function App() {
     const s = session.current;
     if (!s) return;
     wbTarget.current = null;
+    autoPending.current.drop();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
     session.current = null;
@@ -7051,6 +7048,7 @@ export default function App() {
     // A refinement belongs to the photo and gesture that started it. It must
     // not continue into another open, even when that open later fails.
     wbTarget.current = null;
+    autoPending.current.drop();
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
@@ -7733,6 +7731,7 @@ export default function App() {
     leaveBefore();
     setBaMode("off");
     setAmount(null);
+    autoPending.current.drop();
     await session.current?.close();
     // before the engine is asked: a closed session takes no edits, so if that
     // fails the caller opens the photo again
@@ -9404,7 +9403,7 @@ export default function App() {
         ["switching", () => !!s?.closing],
         ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
         // the user's Auto, white-balance refinement rounds and preset apply run quietly
-        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
+        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current.waiting || !!wbTarget.current],
         ["userDrag", () => dragging.current],
         ["paste", () => pastingRef.current],
         ["ai", () => aiBusyRef.current],
@@ -13373,10 +13372,7 @@ export default function App() {
                          onTabActive: setHslCustomTabOpen,
                        } : undefined}
                        onAuto={p.id === "bw" ? () => {
-                         if (!session.current || autoPending.current) return;
-                         autoPending.current = true;
-                         baseStale.current = true;
-                         session.current.bypass("colorequal", true);
+                         if (session.current && autoPending.current.start(session.current)) baseStale.current = true;
                        } : undefined} /></Profiler>
           ))}
           {rightMode === "adjust" && !cropping && editMode === "advanced" && (

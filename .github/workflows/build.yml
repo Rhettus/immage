@@ -115,6 +115,7 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/snapshots-state.test.mjs \
+            verify/pending-auto-mix.test.mjs \
             verify/ai-packs.test.mjs \
             verify/mcp-film.test.mjs \
             verify/film-panel-steps.test.mjs \

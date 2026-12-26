@@ -162,6 +162,8 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **B&W Mix:** **Auto** no longer changes the wrong photo. If you selected it
+  and moved to the next photo at once, the next photo could lose its own mix.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
