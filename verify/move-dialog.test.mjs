@@ -128,6 +128,12 @@ test('Escape closes, Enter confirms when valid and is blocked on low space, zero
   m.backdrop().props.onKeyDown(keyEv('Enter', 'SELECT'));
   assert.equal(confirmed.length, 0);
 
+  // Enter on a button (Cancel, Skip all, a clash choice) is that button's own press
+  let prevented = false;
+  m.backdrop().props.onKeyDown({ ...keyEv('Enter', 'BUTTON'), preventDefault() { prevented = true; } });
+  assert.equal(confirmed.length, 0);
+  assert.equal(prevented, false, 'the button must still get its click');
+
   // Enter on valid plan confirms
   m.backdrop().props.onKeyDown(keyEv('Enter', 'DIV'));
   assert.equal(confirmed.length, 1);

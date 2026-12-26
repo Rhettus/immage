@@ -73,7 +73,8 @@ export function MoveDialog({ plan, error, copy: copyAsked, companions, withCompa
     onKeyDown={(e) => {
       e.stopPropagation();
       if (e.key === "Escape") { e.preventDefault(); onClose(); }
-      if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "SELECT") { e.preventDefault(); confirm(); }
+      // Enter on a button, such as Cancel or Skip all, is that button's own press
+      if (e.key === "Enter" && !["SELECT", "BUTTON"].includes((e.target as HTMLElement).tagName)) { e.preventDefault(); confirm(); }
     }}>
     <div ref={box} className="modal move-photos" role="dialog" aria-modal="true" aria-labelledby="move-title">
       <div className="modal-head"><h2 id="move-title">{moving ? t("dialogs.move.moveTitle") : t("dialogs.move.copyTitle")}</h2></div>

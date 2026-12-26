@@ -319,6 +319,8 @@ Bug fixes
   hid the filters.
 - **Culling lightbox:** A rating, color label, reject or Pick on a collapsed
   stack now changes every file in the stack, as in the grid.
+- **Move and Copy:** Pressing Enter on **Cancel**, or on a choice such as
+  **Skip all**, no longer starts the move.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
