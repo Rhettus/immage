@@ -366,6 +366,8 @@ Bug fixes
   the grid gets the crop of its camera JPEG too.
 - **Graduated density:** Undo takes back a drag of the line on the photo in one
   step.
+- **Auto Cull:** Other folders show their photos while a folder is being
+  measured.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

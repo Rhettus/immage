@@ -1426,3 +1426,7 @@ export function arrangeProvisional<T extends Item>(items: readonly T[], time: (i
   });
   return out;
 }
+
+// whether a cull that is measuring has photos in the list on show: another folder's grid is not its timeline
+export const runCovers = (ids: ReadonlySet<number> | undefined, list: readonly { imgid: number }[]): boolean =>
+  !!ids && list.some((i) => ids.has(i.imgid));

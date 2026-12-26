@@ -103,7 +103,7 @@ import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runningWork, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { runCovers, arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
@@ -11191,7 +11191,8 @@ export default function App() {
   const cull = useCull();
   const reviewing = grid && cull.plan !== null;
   // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
-  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  const fillHere = useMemo(() => runCovers(cull.fill?.ids, images), [cull.fill?.ids, images]);
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown && fillHere;
   // the cover is the finished DNG, but a cull works on the original: its review
   // drops a set's other files, which would take a whole stack under a DNG
   const originalHeaded = reviewing || filling;
