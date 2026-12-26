@@ -1041,124 +1041,156 @@ async fn plugin_external_editor(
     } else { vec![] };
     tauri::async_runtime::spawn_blocking(move || {
         let plugins = app.state::<Plugins>();
-        if plugins.ready(&plugin.id).ok().as_ref() != Some(&plugin) {
-            return Err("editor-settings-changed".into());
-        }
-        validate_external_editor(&editor)?;
-        let paths: Vec<_> = photos.iter().map(|(_, photo)| PathBuf::from(&photo.path)).collect();
-        let mut sent = Vec::new();
-        let mut published = Vec::new();
-        let mut attempted = 0;
-        let mut partial = None;
-        let verify_original = |source: &TiffSource<'_>, photo: &Photo| {
-            source.check_original(photo, || app.state::<AppState>().tagged.known_versions(&photo.path))
-        };
-        let result = (|| -> Result<(), PhotoCraftError> {
-            if let Some(staging) = staging {
-                let inputs: Vec<_> = rendered.iter().map(Path::new).collect();
-                for (input, source) in inputs.iter().zip(&paths).take(if layers { 1 } else { paths.len() }) {
-                    let folder = source.parent().ok_or("editor-handoff-failed")?;
-                    if !crate::volumes::answering(folder) { return Err("editor-handoff-failed".into()); }
-                    let staged = if psd || layers {
-                        let group = if layers { inputs.as_slice() } else { std::slice::from_ref(input) };
-                        let output = staging.path().join(if psd { "document.psd" } else { "document.tif" });
-                        editor_document::write(group, &output, psd, bpp == 16).map_err(|e| {
-                            if e.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == std::io::ErrorKind::FileTooLarge) {
-                                PhotoCraftError::EditorSize
-                            } else {
-                                eprintln!("Could not encode external editor document: {e}");
-                                PhotoCraftError::from("editor-handoff-failed")
-                            }
-                        })?;
-                        output
-                    } else { input.to_path_buf() };
-                    let name = format!("{}-Edit", source.file_stem().unwrap_or_default().to_string_lossy());
-                    let target = publish_stack(&staged, folder, &name).map_err(|e| {
-                        PhotoCraftError::destination(&e, folder, &source.file_name().unwrap_or_default().to_string_lossy())
-                            .unwrap_or_else(|| "editor-handoff-failed".into())
+        run_external_editor_handoff(
+            &plugin,
+            edit,
+            raster,
+            layers,
+            psd,
+            bpp,
+            &editor,
+            &photos,
+            staging,
+            &rendered,
+            || plugins.ready(&plugin.id).ok().as_ref() == Some(&plugin),
+            |path| app.state::<AppState>().tagged.known_versions(path),
+            |monitored, run| watch_documents(&app, &plugin.id, monitored, None, run),
+            |files| launch_files(&plugin.app, files),
+        )
+    }).await.map_err(|_| "editor-handoff-failed")?
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_external_editor_handoff(
+    plugin: &PluginConfig,
+    edit: PhotoCraftEdit,
+    raster: bool,
+    layers: bool,
+    psd: bool,
+    bpp: i64,
+    editor: &Path,
+    photos: &[(i64, Photo)],
+    staging: Option<tempfile::TempDir>,
+    rendered: &[String],
+    mut settings_unchanged: impl FnMut() -> bool,
+    mut known_versions: impl FnMut(&str) -> Option<Vec<i64>>,
+    watch: impl FnOnce(&[PathBuf], &mut dyn FnMut() -> Result<(), String>) -> Result<(), String>,
+    mut launch: impl FnMut(&[PathBuf]) -> Result<(), String>,
+) -> Result<Vec<String>, PhotoCraftError> {
+    if !settings_unchanged() {
+        return Err("editor-settings-changed".into());
+    }
+    validate_external_editor(editor)?;
+    let paths: Vec<_> = photos.iter().map(|(_, photo)| PathBuf::from(&photo.path)).collect();
+    let mut sent = Vec::new();
+    let mut published = Vec::new();
+    let mut attempted = 0;
+    let mut partial = None;
+    let result = (|| -> Result<(), PhotoCraftError> {
+        if let Some(staging) = staging {
+            let inputs: Vec<_> = rendered.iter().map(Path::new).collect();
+            for (input, source) in inputs.iter().zip(&paths).take(if layers { 1 } else { paths.len() }) {
+                let folder = source.parent().ok_or("editor-handoff-failed")?;
+                if !crate::volumes::answering(folder) { return Err("editor-handoff-failed".into()); }
+                let staged = if psd || layers {
+                    let group = if layers { inputs.as_slice() } else { std::slice::from_ref(input) };
+                    let output = staging.path().join(if psd { "document.psd" } else { "document.tif" });
+                    editor_document::write(group, &output, psd, bpp == 16).map_err(|e| {
+                        if e.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == std::io::ErrorKind::FileTooLarge) {
+                            PhotoCraftError::EditorSize
+                        } else {
+                            eprintln!("Could not encode external editor document: {e}");
+                            PhotoCraftError::from("editor-handoff-failed")
+                        }
                     })?;
+                    output
+                } else { input.to_path_buf() };
+                let name = format!("{}-Edit", source.file_stem().unwrap_or_default().to_string_lossy());
+                let target = publish_stack(&staged, folder, &name).map_err(|e| {
+                    PhotoCraftError::destination(&e, folder, &source.file_name().unwrap_or_default().to_string_lossy())
+                        .unwrap_or_else(|| "editor-handoff-failed".into())
+                })?;
+                published.push(editor_output_stamp(&target));
+                sent.push(target);
+            }
+        } else {
+            let mut sources = Vec::new();
+            for (path, (_, photo)) in paths.iter().zip(photos) {
+                if !crate::volumes::answering(path) { return Err("editor-handoff-failed".into()); }
+                let source = TiffSource::for_photo(path)?;
+                if !crate::library_cmds::photo_candidate(&source.real)
+                    && !source.is_supported_raster() && !helicon_raw(&source.real) {
+                    return Err(PhotoCraftError::Missing { file: source.file });
+                }
+                if raster && (!is_tiff(path) || !is_tiff(&source.real)) {
+                    return Err("editor-mode-unavailable".into());
+                }
+                if edit == PhotoCraftEdit::Original {
+                    source.check_original(photo, || known_versions(&photo.path))?;
+                }
+                sources.push(source);
+            }
+            for source in &sources {
+                if edit == PhotoCraftEdit::Copy {
+                    let target = copy_to_edit(source)?;
                     published.push(editor_output_stamp(&target));
                     sent.push(target);
-                }
-            } else {
-                let mut sources = Vec::new();
-                for (path, (_, photo)) in paths.iter().zip(&photos) {
-                    if !crate::volumes::answering(path) { return Err("editor-handoff-failed".into()); }
-                    let source = TiffSource::for_photo(path)?;
-                    if !crate::library_cmds::photo_candidate(&source.real)
-                        && !source.is_supported_raster() && !helicon_raw(&source.real) {
-                        return Err(PhotoCraftError::Missing { file: source.file });
-                    }
-                    if raster && (!is_tiff(path) || !is_tiff(&source.real)) {
-                        return Err("editor-mode-unavailable".into());
-                    }
-                    if edit == PhotoCraftEdit::Original {
-                        verify_original(&source, photo)?;
-                    }
-                    sources.push(source);
-                }
-                for source in &sources {
-                    if edit == PhotoCraftEdit::Copy {
-                        let target = copy_to_edit(source)?;
-                        published.push(editor_output_stamp(&target));
-                        sent.push(target);
-                    } else {
-                        sent.push(source.real.clone());
-                    }
+                } else {
+                    sent.push(source.real.clone());
                 }
             }
-            if plugins.ready(&plugin.id).ok().as_ref() != Some(&plugin) {
-                return Err("editor-settings-changed".into());
-            }
-            validate_external_editor(&editor)?;
-            let together = !raster && plugin.edit_multi.as_deref() == Some("together");
-            let monitored = if edit == PhotoCraftEdit::Original { &paths } else { &sent };
-            let mut refusal = None;
-            let launched = watch_documents(&app, &plugin.id, monitored, None, || {
-                let mut delivered = 0;
-                for files in sent.chunks(if together { sent.len() } else { 1 }) {
-                    if edit == PhotoCraftEdit::Original {
-                        let ready = photos.iter().skip(delivered).take(files.len()).try_for_each(|(_, photo)| {
-                            let source = TiffSource::for_photo(Path::new(&photo.path))?;
-                            verify_original(&source, photo)
-                        });
-                        if let Err(error) = ready {
-                            if delivered == 0 {
-                                refusal = Some(error);
-                                return Err("editor-original-refused".into());
-                            }
-                            partial = Some(delivered);
-                            break;
+        }
+        if !settings_unchanged() {
+            return Err("editor-settings-changed".into());
+        }
+        validate_external_editor(editor)?;
+        let together = !raster && plugin.edit_multi.as_deref() == Some("together");
+        let monitored = if edit == PhotoCraftEdit::Original { &paths } else { &sent };
+        let mut refusal = None;
+        let launched = watch(monitored, &mut || {
+            let mut delivered = 0;
+            for files in sent.chunks(if together { sent.len() } else { 1 }) {
+                if edit == PhotoCraftEdit::Original {
+                    let ready = photos.iter().skip(delivered).take(files.len()).try_for_each(|(_, photo)| {
+                        let source = TiffSource::for_photo(Path::new(&photo.path))?;
+                        source.check_original(photo, || known_versions(&photo.path))
+                    });
+                    if let Err(error) = ready {
+                        if delivered == 0 {
+                            refusal = Some(error);
+                            return Err("editor-original-refused".into());
                         }
-                    }
-                    attempted += files.len();
-                    if let Err(error) = launch_files(&plugin.app, files) {
-                        if delivered == 0 { return Err(error); }
                         partial = Some(delivered);
                         break;
                     }
-                    delivered += files.len();
                 }
-                Ok(())
-            });
-            if let Some(error) = refusal {
-                return Err(error);
+                attempted += files.len();
+                if let Err(error) = launch(files) {
+                    if delivered == 0 { return Err(error); }
+                    partial = Some(delivered);
+                    break;
+                }
+                delivered += files.len();
             }
-            launched.map_err(|_| "editor-handoff-failed".into())
-        })();
-        if result.is_err() || partial.is_some() {
-            for (path, stamp) in sent.iter().zip(published).skip(attempted) {
-                if stamp.is_some_and(|stamp| editor_output_stamp(path) == Some(stamp)) {
-                    let _ = std::fs::remove_file(path);
-                }
+            Ok(())
+        });
+        if let Some(error) = refusal {
+            return Err(error);
+        }
+        launched.map_err(|_| "editor-handoff-failed".into())
+    })();
+    if result.is_err() || partial.is_some() {
+        for (path, stamp) in sent.iter().zip(published).skip(attempted) {
+            if stamp.is_some_and(|stamp| editor_output_stamp(path) == Some(stamp)) {
+                let _ = std::fs::remove_file(path);
             }
         }
-        result?;
-        let mut delivered = if edit == PhotoCraftEdit::Original { paths } else { sent };
-        if let Some(count) = partial { delivered.truncate(count); }
-        let sent = delivered.into_iter().map(|path| path.to_string_lossy().into_owned()).collect();
-        if partial.is_some() { Err(PhotoCraftError::Partial { sent }) } else { Ok(sent) }
-    }).await.map_err(|_| "editor-handoff-failed")?
+    }
+    result?;
+    let mut delivered = if edit == PhotoCraftEdit::Original { paths } else { sent };
+    if let Some(count) = partial { delivered.truncate(count); }
+    let sent = delivered.into_iter().map(|path| path.to_string_lossy().into_owned()).collect();
+    if partial.is_some() { Err(PhotoCraftError::Partial { sent }) } else { Ok(sent) }
 }
 
 fn editor_output_stamp(path: &Path) -> Option<FileStamp> {
@@ -3143,6 +3175,201 @@ mod tests {
         let left: Vec<String> = p.ledger().unwrap().into_iter().map(|j| j.job_id).collect();
         assert_eq!(left, ["open"]);
         assert!(!Path::new(&finished.dir).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_fake_editor(dir: &Path) -> PathBuf {
+        let editor = dir.join("fake-editor");
+        std::fs::write(&editor, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        editor
+    }
+
+    fn make_editor_plugin(editor: &Path) -> PluginConfig {
+        PluginConfig {
+            id: "custom-1".into(),
+            kind: CUSTOM_KIND.into(),
+            name: "Editor".into(),
+            app: editor.to_string_lossy().into(),
+            strategy: Some("raster".into()),
+            edit_format: Some("16tiff".into()),
+            ..Default::default()
+        }
+    }
+
+    fn make_tiff_photo(dir: &Path, name: &str, id: i64) -> (i64, Photo) {
+        let path = dir.join(name);
+        std::fs::write(&path, b"II*\0\x08\0\0\0").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        (id, Photo { path: path.to_string_lossy().into(), version: 0 })
+    }
+
+    #[test]
+    fn external_editor_partial_failure_cleans_unattempted_copies_only() {
+        let dir = scratch("test-ext-editor-partial");
+        let editor = make_fake_editor(&dir);
+        let plugin = make_editor_plugin(&editor);
+        let photos = vec![
+            make_tiff_photo(&dir, "a.tif", 1),
+            make_tiff_photo(&dir, "b.tif", 2),
+            make_tiff_photo(&dir, "c.tif", 3),
+            make_tiff_photo(&dir, "d.tif", 4),
+        ];
+        let mut calls = 0usize;
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::Copy, true, false, false, 16, &editor,
+            &photos, None, &[],
+            || true,
+            |_| Some(vec![0]),
+            |_monitored, run| run(),
+            |files| {
+                calls += 1;
+                if calls == 1 {
+                    // Modify d-Edit.tif before cleanup runs to verify stamp mismatch preserves it.
+                    std::fs::write(dir.join("d-Edit.tif"), b"modified-by-user-extra-bytes").unwrap();
+                    Ok(())
+                } else {
+                    Err(format!("launch failed on {}", files[0].display()))
+                }
+            },
+        ).unwrap_err();
+        match err {
+            PhotoCraftError::Partial { sent } => {
+                assert_eq!(sent.len(), 1);
+                assert!(sent[0].ends_with("a-Edit.tif"));
+            }
+            other => panic!("expected Partial, got {other:?}"),
+        }
+        assert!(dir.join("a-Edit.tif").exists(), "delivered copy must remain");
+        assert!(dir.join("b-Edit.tif").exists(), "attempted copy must remain");
+        assert!(!dir.join("c-Edit.tif").exists(), "unattempted untouched copy must be deleted");
+        assert!(dir.join("d-Edit.tif").exists(), "copy whose stamp changed must not be deleted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_editor_settings_changed_before_and_after_publish() {
+        let dir = scratch("test-ext-editor-settings");
+        let editor = make_fake_editor(&dir);
+        let plugin = make_editor_plugin(&editor);
+        let photos = vec![make_tiff_photo(&dir, "a.tif", 1)];
+
+        // Changed before publish: fails immediately without creating a copy.
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::Copy, true, false, false, 16, &editor,
+            &photos, None, &[],
+            || false,
+            |_| Some(vec![0]),
+            |_monitored, run| run(),
+            |_| panic!("launch must not run"),
+        ).unwrap_err();
+        assert!(matches!(err, PhotoCraftError::Message { ref message } if message == "editor-settings-changed"), "got {err:?}");
+        assert!(!dir.join("a-Edit.tif").exists());
+
+        // Changed after publish: fails AND deletes the published copy.
+        let mut checks = 0usize;
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::Copy, true, false, false, 16, &editor,
+            &photos, None, &[],
+            || { checks += 1; checks == 1 },
+            |_| Some(vec![0]),
+            |_monitored, run| run(),
+            |_| panic!("launch must not run after settings changed"),
+        ).unwrap_err();
+        assert!(matches!(err, PhotoCraftError::Message { ref message } if message == "editor-settings-changed"), "got {err:?}");
+        assert_eq!(checks, 2);
+        assert!(!dir.join("a-Edit.tif").exists(), "published copy must be cleaned up when settings change");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_editor_original_refusal_mid_batch_and_first_item() {
+        let dir = scratch("test-ext-editor-original");
+        let editor = make_fake_editor(&dir);
+        let plugin = make_editor_plugin(&editor);
+        let photos = vec![
+            make_tiff_photo(&dir, "a.tif", 1),
+            make_tiff_photo(&dir, "b.tif", 2),
+        ];
+        let b_path = photos[1].1.path.clone();
+
+        // Mid-batch refusal: a.tif launches, then b.tif gains a virtual copy before its turn.
+        let mut launched = 0usize;
+        let mut b_checks = 0usize;
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::Original, true, false, false, 16, &editor,
+            &photos, None, &[],
+            || true,
+            |path| {
+                if path == b_path {
+                    b_checks += 1;
+                    if b_checks >= 2 { return Some(vec![0, 1]); }
+                }
+                Some(vec![0])
+            },
+            |_monitored, run| run(),
+            |_| { launched += 1; Ok(()) },
+        ).unwrap_err();
+        assert_eq!(launched, 1);
+        match err {
+            PhotoCraftError::Partial { sent } => assert_eq!(sent, vec![photos[0].1.path.clone()]),
+            other => panic!("expected Partial on mid-batch refusal, got {other:?}"),
+        }
+        assert!(dir.join("a.tif").exists() && dir.join("b.tif").exists(), "originals must never be deleted");
+
+        // First-item refusal inside watch (delivered == 0) returns the exact refusal error.
+        let mut a_checks = 0usize;
+        let a_path = photos[0].1.path.clone();
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::Original, true, false, false, 16, &editor,
+            &photos[..1], None, &[],
+            || true,
+            |path| {
+                if path == a_path {
+                    a_checks += 1;
+                    if a_checks >= 2 { return Some(vec![0, 1]); }
+                }
+                Some(vec![0])
+            },
+            |_monitored, run| run(),
+            |_| panic!("launch must not run when first original is refused"),
+        ).unwrap_err();
+        assert!(matches!(err, PhotoCraftError::Shared { ref file } if file == "a.tif"), "got {err:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_editor_copy_with_adjustments_cleans_unattempted_on_launch_error() {
+        let dir = scratch("test-ext-editor-adj");
+        let editor = make_fake_editor(&dir);
+        let plugin = make_editor_plugin(&editor);
+        let photos = vec![
+            make_tiff_photo(&dir, "a.tif", 1),
+            make_tiff_photo(&dir, "b.tif", 2),
+        ];
+        let staging = tempfile::tempdir().unwrap();
+        let r1 = staging.path().join("r1.tif");
+        let r2 = staging.path().join("r2.tif");
+        std::fs::write(&r1, b"rendered-a").unwrap();
+        std::fs::write(&r2, b"rendered-b").unwrap();
+        let rendered = vec![r1.to_string_lossy().into_owned(), r2.to_string_lossy().into_owned()];
+
+        let err = run_external_editor_handoff(
+            &plugin, PhotoCraftEdit::CopyWithAdjustments, true, false, false, 16, &editor,
+            &photos, Some(staging), &rendered,
+            || true,
+            |_| Some(vec![0]),
+            |_monitored, run| run(),
+            |_| Err("spawn failed".into()),
+        ).unwrap_err();
+        assert!(matches!(err, PhotoCraftError::Message { ref message } if message == "editor-handoff-failed"), "got {err:?}");
+        assert!(dir.join("a-Edit.tif").exists(), "attempted copy stays");
+        assert!(!dir.join("b-Edit.tif").exists(), "unattempted published copy must be removed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
