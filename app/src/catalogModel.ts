@@ -84,6 +84,9 @@ export function folderCatalog(path: string, sources: readonly SourceStatus[]): F
   return inside ? { kind: "inside", source: inside } : { kind: "none" };
 }
 
+/** Paused with no job to continue: its last scan ended before all photos were found, so its numbers say nothing. */
+export const isUnfinished = (state: SourceState, jobs: Jobs | undefined) => state === "paused" && !jobs?.scan && !jobs?.meta;
+
 /** The one state a source shows. */
 export function sourceState(s: SourceStatus, jobs: Jobs | undefined): SourceState {
   // read from the Accelerator's local copy, so browsable whatever the share: it only says when that copy has a problem
@@ -98,7 +101,8 @@ export function sourceState(s: SourceStatus, jobs: Jobs | undefined): SourceStat
   if (a === "Asleep") return "asleep";
   const src = s.source;
   if (src.error || src.state === "failed" || src.state === "incomplete") return "attention";
-  if (src.state === "interrupted") return "paused";
+  // stopped, or cut short by a quit: photos may be missing, and Resume scans the source again
+  if (src.state === "paused" || src.state === "interrupted") return "paused";
   if (src.last_scan_end === null && src.photos === 0) return "never";
   return "online";
 }
@@ -210,6 +214,7 @@ export function catalogSummary(sources: readonly SourceStatus[], jobs: Record<nu
     if (state === "attention") attention++;
     if (state !== "indexing" && state !== "paused") continue;
     if (state === "paused") paused++; else running++;
+    if (isUnfinished(state, j)) continue;
     const p = phases(j, undefined, s.source.photos);
     if (p[0].status === "active") continue;
     const use = p[1];

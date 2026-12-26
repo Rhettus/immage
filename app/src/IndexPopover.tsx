@@ -7,7 +7,7 @@
 // Presentational: catalogUi.tsx gives it the state and the actions.
 import { useCallback, useEffect, useRef } from "react";
 import { Database, Zap } from "lucide-react";
-import { catalogSummary, isAccelerator, overallFraction, phases, sourceRoot, sourceState, type Ended, type Jobs, type SourceState } from "./catalogModel";
+import { catalogSummary, isAccelerator, isUnfinished, overallFraction, phases, sourceRoot, sourceState, type Ended, type Jobs, type SourceState } from "./catalogModel";
 import { relUnder, type RowIndex } from "./catalogTree";
 import { IndexCard, type IndexActions } from "./IndexCard";
 import type { AcceleratorPart, SourceStatus } from "./bindings";
@@ -26,6 +26,7 @@ export function acceleratorLine(part: AcceleratorPart | null): string {
 /** A row's state in words: the icon's tooltip and its name to a screen reader. */
 export function indexTitle(s: SourceStatus, state: SourceState, jobs: Jobs | undefined, accel: AcceleratorPart | null): string {
   if (isAccelerator(s)) return acceleratorLine(accel);
+  if (isUnfinished(state, jobs)) return t("catalog.sum.paused");
   if (state === "indexing" || state === "paused") {
     const fraction = overallFraction(phases(jobs, undefined, s.source.photos));
     return fraction === null ? t("catalog.tip.finding") : t(state === "paused" ? "catalog.tip.paused" : "catalog.tip.indexing", { pct: Math.round(fraction * 100) });

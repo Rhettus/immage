@@ -6,7 +6,7 @@
 // Presentational: the Library Index popover gives it the jobs and what they reported.
 import { formatNumber, t } from "./i18n";
 import {
-  durationText, etaOf, isReady, overallFraction, phases, problemOf, sourceState,
+  durationText, etaOf, isReady, isUnfinished, overallFraction, phases, problemOf, sourceState,
   type Ended, type Jobs, type PhaseView,
 } from "./catalogModel";
 import type { SourceStatus } from "./bindings";
@@ -66,7 +66,9 @@ export function IndexCard({ source, jobs, ended, actions }: {
   const state = sourceState(source, jobs);
   const src = source.source;
   const host = src.host ?? (src.kind === "nas" ? t("catalog.storage.network") : src.kind === "drive" ? t("catalog.storage.drive") : t("catalog.storage.local"));
-  const view = phases(jobs, ended, src.photos);
+  const unfinished = isUnfinished(state, jobs);
+  const found = phases(jobs, ended, src.photos);
+  const view = unfinished ? found.map((p): PhaseView => ({ ...p, status: "waiting" })) : found;
   const running = state === "indexing" || state === "paused";
   const problem = running ? null : problemOf(ended);
   const ready = !running && isReady(ended);
@@ -112,7 +114,7 @@ export function IndexCard({ source, jobs, ended, actions }: {
     : "";
 
   let foot1: string, foot2: string;
-  if (state === "paused") { foot1 = t("catalog.foot.paused", { done: fmt(reading.done), total: reading.total ? fmt(reading.total) : "-" }); foot2 = t("catalog.foot.safe"); }
+  if (state === "paused") { foot1 = unfinished ? t("catalog.sum.paused") : t("catalog.foot.paused", { done: fmt(reading.done), total: reading.total ? fmt(reading.total) : "-" }); foot2 = t("catalog.foot.safe"); }
   else if (running) {
     foot1 = eta.kind === "range" ? t("catalog.foot.eta", { t: duration((eta.lo + eta.hi) / 2), lo: duration(eta.lo), hi: duration(eta.hi) })
       : eta.kind === "soon" ? t("catalog.foot.soon")

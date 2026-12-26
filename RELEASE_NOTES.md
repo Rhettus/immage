@@ -194,6 +194,9 @@ Bug fixes
   letter.
 - **Library Index:** A file name with non-English characters no longer keeps
   the photos in its folder from being indexed.
+- **Library Index:** A folder now shows as paused when you stop indexing before
+  Immage has found all its photos. Click the folder's icon and select **Resume**
+  to index the rest. Before, the folder looked fully indexed.
 - **Switching photos:** A slider moved, a preset applied or an undo made while the
   next photo is still opening no longer changes that next photo. The same is true
   for an automatic adjustment, color pick or AI mask that finishes after you

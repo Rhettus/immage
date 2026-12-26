@@ -16,6 +16,9 @@ await import('./load-app-ts.mjs');
 const { IndexMenuItems } = await import('../app/src/FolderMenu.tsx');
 const { CatalogPrefsView } = await import('../app/src/CatalogPrefs.tsx');
 const store = await import('../app/src/catalogStore.ts');
+const M = await import('../app/src/catalogModel.ts');
+const { IndexCard } = await import('../app/src/IndexCard.tsx');
+const { indexTitle } = await import('../app/src/IndexPopover.tsx');
 globalThis.DOMRect ??= class { constructor(...a) { this.a = a; } };
 
 const nodes = (n) => Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : [];
@@ -97,4 +100,43 @@ test('a refused change is reported and changes nothing shown', async () => {
   const before = store.getCatalog().settings;
   await assert.rejects(store.setExcluded('/p/X', true), /read-only/);
   assert.equal(store.getCatalog().settings, before);
+});
+
+// a source as the backend lists it, after a scan that was stopped before its end
+const stopped = (over = {}) => ({
+  source: { id: 1, name: 'Trip', kind: 'local', mount_path: '/p', rel_root: 'Trip', host: null, state: 'paused', error: null, last_scan_start: 1, last_scan_end: 2, photos: 40, ...over },
+  availability: { state: 'Online', detail: { mount_point: '/p', abs_root: '/p/Trip' } },
+});
+
+test('a source whose scan was stopped shows as paused, not as indexed', () => {
+  assert.equal(M.sourceState(stopped(), undefined), 'paused');
+  assert.equal(M.sourceState(stopped({ state: 'interrupted' }), undefined), 'paused');
+  // stopped before it found a photo, too
+  assert.equal(M.sourceState(stopped({ photos: 0 }), undefined), 'paused');
+  assert.equal(M.sourceState(stopped({ state: 'online' }), undefined), 'online');
+  assert.equal(M.sourceState({ ...stopped(), availability: { state: 'Offline', detail: { reason: '' } } }, undefined), 'offline');
+  assert.equal(M.sourceState(stopped(), { pipeline: true }), 'indexing', 'a new scan counts first');
+  assert.equal(indexTitle(stopped(), 'paused', undefined, null), 'Paused');
+});
+
+test('its card offers Resume and claims nothing is finished', () => {
+  const asked = [];
+  const actions = Object.fromEntries(['onPause', 'onResume', 'onStop', 'onRetry', 'onOpen', 'onDismiss'].map((k) => [k, () => asked.push(k)]));
+  const card = nodes(IndexCard({ source: stopped(), jobs: undefined, ended: undefined, actions }));
+  assert.equal(card.find((n) => n.props['data-variant']).props['data-variant'], 'paused');
+  const buttons = card.filter((n) => n.type === 'button' && n.props.className === 'btn small');
+  assert.deepEqual(buttons.map((b) => b.props.children), ['Resume']);
+  buttons[0].props.onClick();
+  assert.deepEqual(asked, ['onResume']);
+  assert.deepEqual(card.filter((n) => n.props?.p).map((n) => n.props.p.status), ['waiting', 'waiting']);
+  assert.equal(card.find((n) => n.props.className === 'cat-foot-a').props.children, 'Paused');
+});
+
+test('it does not count in the progress of the others', () => {
+  const other = { ...stopped({ id: 2, state: 'indexing' }) };
+  const meta = { source_id: 2, job_id: 6, phase: 'reading', total: 200, done: 50, failed: 0, unparsed: 0, paused: false };
+  const both = M.catalogSummary([stopped(), other], { 2: { meta } });
+  assert.deepEqual([both.state, both.done, both.total, both.fraction], ['indexing', 50, 200, 0.25]);
+  const alone = M.catalogSummary([stopped()], {});
+  assert.deepEqual([alone.state, alone.total, alone.fraction], ['paused', null, null]);
 });
