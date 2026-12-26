@@ -990,6 +990,29 @@ pub(crate) async fn export_images(
             None => skipped.push(path_text(&item_dir.join(format!("{stem}.{ext}")))),
             Some(target) => {
                 taken.insert(target_key(&target));
+                // AI Denoise on but not yet prepared: prepared now, its share
+                // shown as the job's stage (background.ts), so the photo does
+                // not export without it
+                let progress: crate::ai_cmds::ProgressFn = {
+                    let app = app.clone();
+                    Box::new(move |p: &Value| {
+                        let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total, "denoise": p["done"] }));
+                    })
+                };
+                let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, item.imgid, item.source_path.as_deref(),
+                                                                    cancel.clone(), progress).await;
+                if prepared.as_ref().is_ok_and(|p| *p) {
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total }));
+                }
+                if let Err(e) = prepared {
+                    if cancel.load(Ordering::SeqCst) {
+                        cancelled = true;
+                        break;
+                    }
+                    failed.push(ExportFailure { file: path_text(&target), error: format!("AI Denoise could not be prepared: {e}") });
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
+                    continue;
+                }
                 let mut req = json!({
                     "cmd": "export", "job": held, "imgid": item.imgid, "out": target, "format": options.format,
                     "color_space": options.color_space,

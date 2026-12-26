@@ -3,6 +3,8 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use crate::typed_edit::{AccelProvider, AiAccelReply, DepthMap};
 use crate::typed_export::GeneratedReply;
@@ -21,7 +23,7 @@ async fn on_engine_thread(state: &AppState, req: Value) -> Result<Value, String>
 }
 
 // what a job's progress lines are handed to
-type ProgressFn = Box<dyn Fn(&Value) + Send + 'static>;
+pub(crate) type ProgressFn = Box<dyn Fn(&Value) + Send + Sync + 'static>;
 
 // on_engine_thread with the job's progress lines handed to `progress`
 async fn on_engine_thread_with(state: &AppState, mut req: Value, progress: Option<ProgressFn>)
@@ -489,6 +491,10 @@ fn install_once(dir: &Path, id: &str, install: impl FnOnce() -> Result<(), Strin
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_model_ensure(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    ensure_model(app, &state, id).await
+}
+
+async fn ensure_model(app: AppHandle, state: &AppState, id: String) -> Result<(), String> {
     let dir = state.models_dir.clone();
     if installed(&dir, &id) {
         return Ok(());
@@ -706,6 +712,76 @@ pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>
     let reply = on_engine_thread_with(&state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
                                       Some(Box::new(progress))).await?;
     serde_json::from_value(reply).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))
+}
+
+// before a photo is exported (export_cmds.rs, export_images): a photo whose
+// saved edit has AI Denoise on, with no plane prepared (a batch paste never
+// opened, a plane gone past the cache limit), is prepared first, or it would
+// export without the denoise. `progress` gets the share done, 0 to 1; a set
+// `cancel` stops the prepare. Ok(false) when nothing needed preparing
+pub(crate) async fn aidenoise_for_export(app: &AppHandle, state: &AppState, imgid: i64, source: Option<&str>,
+                                         cancel: Arc<AtomicBool>, progress: ProgressFn) -> Result<bool, String> {
+    // an engine built without AI has no AI Denoise to prepare
+    let status = || -> Result<Option<crate::typed_export::DenoisePlaneState>, String> {
+        let Ok(reply) = state.request("aidenoise_status",
+                                      json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
+            else { return Ok(None) };
+        let states: crate::typed_export::DenoisePlaneStates = serde_json::from_value(reply)
+            .map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))?;
+        Ok(states.photos.into_iter().next().filter(|p| p.enabled && p.state == "missing"))
+    };
+    let Some(photo) = status()? else { return Ok(false) };
+    // the models the page fetches on first use (aidenoiseQueue.ts, models)
+    if photo.rgb {
+        ensure_model(app.clone(), state, "denoise-nind".into()).await?;
+    } else {
+        ensure_model(app.clone(), state, "rawdenoise-nind".into()).await?;
+        if source.is_some_and(|p| p.to_ascii_lowercase().ends_with(".raf")) {
+            // without RawForge, X-Trans falls back to RawNIND's linear model
+            let _ = ensure_model(app.clone(), state, "rawforge-xtrans".into()).await;
+        }
+    }
+    let progress: Arc<dyn Fn(&Value) + Send + Sync> = Arc::from(progress);
+    // the RGB model takes a while to load before its first progress line
+    progress(&json!({ "done": 0 }));
+    loop {
+        let done = Arc::new(AtomicBool::new(false));
+        let watch = {
+            let (done, app, cancel) = (done.clone(), app.clone(), cancel.clone());
+            tauri::async_runtime::spawn(async move {
+                while !done.load(Ordering::SeqCst) {
+                    if cancel.load(Ordering::SeqCst) {
+                        let _ = app.state::<AppState>().request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel" }));
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            })
+        };
+        let each = progress.clone();
+        let reply = on_engine_thread_with(state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
+                                          Some(Box::new(move |v: &Value| each(v)))).await;
+        done.store(true, Ordering::SeqCst);
+        let _ = watch.await;
+        match reply {
+            // the engine prepares one photo at a time (ai.c, _dn_busy): the
+            // page's own preparing, or a DNG being written, is waited out,
+            // and this photo may be the one it was preparing
+            Err(e) if e.contains("still writing a DNG") => {
+                progress(&json!({ "done": 0 }));
+                for _ in 0..4 {
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err("cancelled".into());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+                if status()?.is_none() {
+                    return Ok(true);
+                }
+            }
+            other => return other.map(|_| true),
+        }
+    }
 }
 
 // stops the plane being prepared, which then fails

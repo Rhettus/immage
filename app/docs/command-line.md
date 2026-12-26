@@ -111,6 +111,11 @@ files only:
 immage process ~/Pictures/Trip --out ~/Exports/Trip --xmp ~/Pictures/Best.ORF.xmp
 ```
 
+A photo whose edit has AI Denoise on is denoised in the file. If Immage has not
+prepared that photo yet, `process` prepares it first, which takes from under a
+minute to a few minutes a photo. Immage and `process` share prepared photos, so
+a photo prepared in either is not prepared again.
+
 ## Save a backup
 
 1. Create the folder for your backups, if you do not have one.

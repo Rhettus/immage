@@ -43,7 +43,7 @@ AI Denoise on a RAW works in one of two ways, for all photos:
 
 The first time you open **Denoise › AI Denoise** with a RAW, it asks which you want, with **New DNG file** marked as the default. After that, a **DNG file | In place** switch at the top of the section changes it, as does **AI Denoise on raws** in Preferences › General. Each time a DNG is written, the section offers to switch to **In place**; **Don't show again** stops the offer. The section shows only the chosen way: DNG mode has just **Denoise to DNG…**, and In place mode has the switch and sliders. An in-place edit already on a photo stays on in DNG mode; switch to **In place** to see or change it. JPEGs and other non-raw photos have no DNG, so they are always denoised in place.
 
-With **AI Denoise…** on photos selected in the grid, DNG mode writes a DNG beside each; In place mode puts the edit on each, and each is prepared when you open it.
+With **AI Denoise…** on photos selected in the grid, DNG mode writes a DNG beside each raw; In place mode puts the edit on each photo, JPEGs included, and each is prepared when you open it, or when you export it.
 
 #### In place
 
@@ -52,7 +52,7 @@ An in-place AI Denoise is an edit like any other: it is saved with the photo's e
 1. Open a photo and turn on **Denoise › AI Denoise › Enable**.
 2. The line under the switch shows the photo's state: briefly, while Immage looks for a copy prepared earlier, a sliding bar; then **Waiting to prepare**, **Preparing… 42%** with a progress bar, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. You can keep editing meanwhile.
    - If you are zoomed in when you turn it on, the part of the photo in view is denoised first, in a few seconds, so you can judge the result straight away; the rest follows. Until then, the rest of the photo shows without AI Denoise: pan away, or zoom out, and the denoised area fades into the rest.
-   - Exports and thumbnails use AI Denoise only once the whole photo is ready.
+   - Thumbnails use AI Denoise once the whole photo is ready. An export, print, Edit In or `immage process` run never leaves it out: a photo with AI Denoise on that is not prepared yet, such as one given the edit from the grid and never opened, or one whose prepared copy was removed to stay under the cache limit, is prepared first. The export's progress line shows **preparing AI Denoise** with its percentage, and **Stop** stops it; when printing, the **Print** button shows it. A photo already being prepared in the editor is waited for, not prepared twice. This takes the same time as preparing it in the editor.
 3. Adjust:
    - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
    - **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, that the model smoothed, without bringing its noise back. Higher values keep more texture.

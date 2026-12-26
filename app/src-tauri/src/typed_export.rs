@@ -159,6 +159,12 @@ pub struct DenoisePlaneState {
     pub imgid: i64,
     pub state: String,
     pub wanted: bool,
+    // the saved edit has AI Denoise on: an export prepares it first
+    #[serde(default)]
+    pub enabled: bool,
+    // not a raw: darktable's RGB model rather than the raw one
+    #[serde(default)]
+    pub rgb: bool,
 }
 
 #[derive(Serialize, Deserialize, Type)]

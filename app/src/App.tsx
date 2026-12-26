@@ -13274,8 +13274,10 @@ export default function App() {
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
+      // in place, a JPEG or other RGB photo is denoised too; a DNG is made only from raws
+      const denoiseInplace = denoiseModeStore.loadDenoiseMode() === "inplace";
       const denoiseTargets = [...new Map(fileMenu.selected.map(originalOf)
-        .filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW").map((i) => [i.imgid, i])).values()];
+        .filter((i) => localPhoto(i) && (denoiseInplace || fileKind(i.filename) === "RAW")).map((i) => [i.imgid, i])).values()];
       const hitOriginal = hit && originalOf(hit);
       const denoisePreview = denoiseTargets.find((i) => i.imgid === hitOriginal?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
@@ -13333,7 +13335,7 @@ export default function App() {
                   onDenoise={grid && denoisePreview ? () => {
                     // in place, the edit goes on each photo as a paste does, and
                     // each is prepared when opened; else a DNG beside each
-                    if (denoiseModeStore.loadDenoiseMode() === "inplace") {
+                    if (denoiseInplace) {
                       void pasteSettings({ values: { aidn_on: 1, aidn_amount: 100, aidn_detail: 50 } },
                                          { name: t("dialogs.denoise.title"), targets: denoiseTargets, grid, options: {} });
                       return;

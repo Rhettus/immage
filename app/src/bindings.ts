@@ -1335,6 +1335,8 @@ export type DenoisePlaneState = {
 	imgid: number,
 	state: string,
 	wanted: boolean,
+	enabled?: boolean,
+	rgb?: boolean,
 };
 
 export type DenoisePlaneStates = {

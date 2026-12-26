@@ -158,3 +158,8 @@ Choose **Current image**, **Selected (N)**, or **All shown (N)**.
 1. Set destination and options.
 2. Select photos and click **Export**.
 3. Check the progress message or click **Stop** to cancel. Edits are locked at export start.
+
+A photo with [AI Denoise](adjustments.md#ai-denoise) on that has not been prepared
+yet is prepared before it exports, so it never exports without the denoise. The
+progress message shows **preparing AI Denoise** and its percentage meanwhile:
+from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU.

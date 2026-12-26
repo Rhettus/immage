@@ -541,6 +541,7 @@ impl Job<'_> {
         let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
             return Ok(Done::Skipped(first));
         };
+        prepare_denoise(engine, imgid)?;
         let mut req = json!({ "cmd": "export", "imgid": imgid, "out": out, "format": self.target.format,
                               "color_space": self.c.color_space });
         for (k, v) in &self.c.extra { req[k] = v.clone(); }
@@ -553,6 +554,30 @@ impl Job<'_> {
         self.taken.insert(target_key(&out));
         Ok(Done::Saved(out))
     }
+}
+
+// the engine on a copy of darktable's data uses the app's AI Denoise planes,
+// so a photo prepared there, or in an earlier run, is not prepared again
+// (engine/ai.c, _plane_dir); the app's own engine has them in its cache
+pub(crate) fn share_aidenoise_cache(runtime: &Path) {
+    let _ = crate::engine::AIDENOISE_CACHE.set(runtime.join("cache").join("aidenoise"));
+}
+
+// a photo whose edit has AI Denoise on is prepared before it exports, as the
+// app does (ai_cmds.rs, aidenoise_for_export), or it would export without it.
+// an engine without AI has nothing to prepare
+fn prepare_denoise(engine: &RefCell<Engine>, imgid: i64) -> Result<(), String> {
+    let Ok(reply) = engine.borrow_mut().request(json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
+        else { return Ok(()) };
+    let photo = &reply["photos"][0];
+    if photo["enabled"] != json!(true) || photo["state"] != json!("missing") {
+        return Ok(());
+    }
+    let tagged = engine.borrow().tagged();
+    let tag = tagged.tag();
+    let answer = tagged.expect(tag)?;
+    engine.borrow_mut().request(json!({ "cmd": "aidenoise_prepare", "imgid": imgid, "tag": tag }))?;
+    answer.wait().map(|_| ()).map_err(|e| format!("AI Denoise could not be prepared: {e}"))
 }
 
 pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
@@ -616,6 +641,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     };
     let start = if o.save_edits { Engine::spawn } else { Engine::spawn_without_sidecars };
     // declared after `private`, so it has stopped before its folder goes
+    share_aidenoise_cache(runtime);
     let mut engine = start(&bin, &private.dir, &models)
         .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
     // an HDR export's depth may be raised from the one typed (chosen)

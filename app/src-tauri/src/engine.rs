@@ -16,6 +16,11 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+// where an engine on a copy of darktable's data keeps AI Denoise's planes:
+// the app's, set by `immage process` and `immage mcp` (cli_process.rs,
+// share_aidenoise_cache) before they start one
+pub(crate) static AIDENOISE_CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 pub struct Engine {
     conn: Arc<Conn>,
     link: Arc<Link>,
@@ -1037,6 +1042,9 @@ impl Engine {
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         writeln!(log, "\n===== engine start ({since} s since 1970) =====")?;
         let mut cmd = Command::new(bin);
+        if let Some(dir) = AIDENOISE_CACHE.get() {
+            cmd.env("IMMAGE_AIDENOISE_CACHE", dir);
+        }
         cmd
             .arg("--models")
             .arg(models)

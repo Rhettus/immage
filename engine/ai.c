@@ -2046,6 +2046,10 @@ static gint _plane_running = 0, _plane_cancel = 0, _plane_done = -1;
 
 static gchar *_plane_dir(void)
 {
+  // `immage process` runs an engine on a copy of darktable's data, thrown
+  // away after: it shares the app's planes instead (cli_process.rs)
+  const char *shared = g_getenv("IMMAGE_AIDENOISE_CACHE");
+  if(shared && shared[0]) return g_strdup(shared);
   char cache[PATH_MAX] = { 0 };
   dt_loc_get_user_cache_dir(cache, sizeof(cache));
   return g_build_filename(cache, "aidenoise", NULL);
@@ -2723,7 +2727,9 @@ static gchar *_plane_store(const dt_image_t *meta, _plane_header_t *h, const uin
   memcpy(head, h, sizeof(*h));
   gchar *file = _plane_file_ext(meta->id, generation, ext);
   gchar *dir = _plane_dir();
-  gchar *part = file ? g_strdup_printf("%s.part", file) : NULL;
+  // the process in the name: the app's engine and `immage process` share
+  // the folder
+  gchar *part = file ? g_strdup_printf("%s.%d.part", file, (int)getpid()) : NULL;
   FILE *f = part && !g_mkdir_with_parents(dir, 0700) ? g_fopen(part, "wb") : NULL;
   gboolean ok = f && fwrite(head, 1, sizeof(head), f) == sizeof(head)
        && fwrite(plane, sizeof(uint16_t), n, f) == n;
@@ -3165,6 +3171,23 @@ static gboolean _plane_rgb_do(_denoise_job_t *job, JsonBuilder *b, char **err)
 
 static gboolean _plane_do(_denoise_job_t *job, JsonBuilder *b, char **err)
 {
+  // asked twice, as by an export while the page prepared it: done already
+  uint64_t generation = 0;
+  gchar *done = _plane_file(job->meta.id, &generation);
+  if(done && g_file_test(done, G_FILE_TEST_IS_REGULAR))
+  {
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, job->meta.id);
+    engine_add_string(b, "file", done);
+    gchar *gen = g_strdup_printf("%016" PRIx64, generation);
+    engine_add_string(b, "generation", gen);
+    g_free(gen);
+    json_builder_set_member_name(b, "seconds");
+    json_builder_add_double_value(b, 0.0);
+    g_free(done);
+    return TRUE;
+  }
+  g_free(done);
   if(job->rgb) return _plane_rgb_do(job, b, err);
   const gint64 t0 = g_get_monotonic_time();
   const dt_image_t *meta = &job->meta;
@@ -3361,10 +3384,41 @@ gboolean ai_plane_cancel(JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// whether the photo's edit, as saved, has an aidenoise instance switched on:
+// the last history item of each instance below history_end
+static gboolean _plane_enabled(const dt_imgid_t imgid)
+{
+  // the open photo as it is now, saved or not: an export of it writes its
+  // edit first (_cmd_export)
+  if(_s.open && imgid == _s.imgid)
+  {
+    for(const GList *l = _s.dev.iop; l; l = g_list_next(l))
+    {
+      const dt_iop_module_t *m = l->data;
+      if(m->enabled && !strcmp(m->op, "aidenoise")) return TRUE;
+    }
+    return FALSE;
+  }
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT 1 FROM main.history AS h"
+                              " WHERE h.imgid = ?1 AND h.operation = 'aidenoise' AND h.enabled = 1"
+                              "   AND h.num = (SELECT MAX(h2.num) FROM main.history AS h2"
+                              "                 WHERE h2.imgid = ?1 AND h2.operation = 'aidenoise'"
+                              "                   AND h2.multi_priority = h.multi_priority"
+                              "                   AND h2.num < (SELECT history_end FROM main.images WHERE id = ?1))"
+                              " LIMIT 1", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  const gboolean on = sqlite3_step(stmt) == SQLITE_ROW;
+  sqlite3_finalize(stmt);
+  return on;
+}
+
 // for each of `imgids`: "ready" (a plane for the photo as it is now),
 // "missing" or "unsupported" (an HDR file or a monochrome raw), and whether a render asked for
-// it. a plane that became ready for the open photo clears the pipes'
-// caches from the module on (main.c, _cmd_aidenoise_status), so the next
+// it, and whether its saved edit has AI Denoise on (`enabled`), which an
+// export needs prepared first. a plane that became ready for the open photo
+// clears the pipes' caches from the module on (main.c, _cmd_aidenoise_status), so the next
 // render takes it
 gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err)
 {
@@ -3377,7 +3431,8 @@ gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err)
     const dt_image_t *img = dt_image_cache_get(imgid, 'r');
     // what the raw holds is known only once it is decoded (_denoise_source):
     // a Foveon or linear raw passing here fails at prepare as unsupported
-    const gboolean raw = (img && dt_image_is_raw(img) && !dt_image_is_monochrome(img)) || _plane_rgb(img);
+    const gboolean rgb = _plane_rgb(img);
+    const gboolean raw = (img && dt_image_is_raw(img) && !dt_image_is_monochrome(img)) || rgb;
     if(img) dt_image_cache_read_release(img);
     // a quick plane alone is not ready: the rest of the photo has none
     gchar *file = raw ? _plane_file(imgid, NULL) : NULL;
@@ -3392,6 +3447,11 @@ gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err)
     engine_add_string(b, "state", !raw ? "unsupported" : ready ? "ready" : "missing");
     json_builder_set_member_name(b, "wanted");
     json_builder_add_boolean_value(b, wanted);
+    json_builder_set_member_name(b, "enabled");
+    json_builder_add_boolean_value(b, _plane_enabled(imgid));
+    // which model it needs: darktable's RGB one for a photo that is not a raw
+    json_builder_set_member_name(b, "rgb");
+    json_builder_add_boolean_value(b, rgb);
     json_builder_end_object(b);
   }
   json_builder_end_array(b);
