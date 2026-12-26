@@ -2319,6 +2319,9 @@ static gboolean _file_answers(const char *path, const gint64 timeout_us)
 // ORF metadata can be parsed before the serialized catalog import. A task's
 // process-wide slot lasts until both the worker and the importing batch have
 // released it, so completed results and abandoned reads remain bounded too.
+// `_metadata_held` counts those a batch still holds: the reads a superseded
+// batch left behind do not keep the next folder from its own workers.
+#define _METADATA_SLOT_WAIT_US (5 * G_USEC_PER_SEC)
 #define _METADATA_TIMEOUT_US (30 * G_USEC_PER_SEC)
 typedef struct _metadata_task_t
 {
@@ -2336,6 +2339,10 @@ typedef struct _metadata_task_t
 
 static GMutex _metadata_lock;
 static guint _metadata_live = 0;
+static guint _metadata_held = 0;
+// a batch waited _METADATA_SLOT_WAIT_US for a slot in vain; none waits again
+// until a task has ended
+static gboolean _metadata_full = FALSE;
 static guint _metadata_limit = _THUMB_THREADS;
 
 void library_metadata_threads(gint n)
@@ -2354,8 +2361,19 @@ static void _metadata_unref(_metadata_task_t *task)
   g_mutex_clear(&task->lock);
   eng_lock(&_metadata_lock, ENG_LOCK_PROBE);
   _metadata_live--;
+  _metadata_full = FALSE;
   eng_unlock(&_metadata_lock, ENG_LOCK_PROBE);
   g_free(task);
+}
+
+// the importing batch is done with it; a worker still reading keeps its own
+// reference
+static void _metadata_release(_metadata_task_t *task)
+{
+  eng_lock(&_metadata_lock, ENG_LOCK_PROBE);
+  _metadata_held--;
+  eng_unlock(&_metadata_lock, ENG_LOCK_PROBE);
+  _metadata_unref(task);
 }
 
 static gpointer _metadata_run(gpointer data)
@@ -2384,12 +2402,13 @@ static _metadata_task_t *_metadata_start(const char *path, const guint batch_wor
   eng_lock(&_metadata_lock, ENG_LOCK_PROBE);
   // A preference change applies to the next batch. In-flight batches retain
   // their snapshot, while this hard process cap includes abandoned workers.
-  if(_metadata_live >= _THUMB_THREADS_MAX || _metadata_live >= batch_workers)
+  if(_metadata_live >= _THUMB_THREADS_MAX || _metadata_held >= batch_workers)
   {
     eng_unlock(&_metadata_lock, ENG_LOCK_PROBE);
     return NULL;
   }
   _metadata_live++;
+  _metadata_held++;
   eng_unlock(&_metadata_lock, ENG_LOCK_PROBE);
   _metadata_task_t *task = g_new0(_metadata_task_t, 1);
   g_mutex_init(&task->lock);
@@ -2440,6 +2459,33 @@ static _metadata_wait_result_t _metadata_wait(_metadata_task_t *task, const gint
       eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
       if(cancelled) return METADATA_CANCELLED;
     }
+  }
+}
+
+// a slot for the file the batch is at: the reads earlier batches left behind
+// may fill the process-wide cap for a moment, and a file skipped then would be
+// missing from the grid. NULL when none came free, or once `job` is superseded
+static _metadata_task_t *_metadata_wait_slot(const char *path, const guint workers, const gint64 job,
+                                             gboolean *superseded)
+{
+  const gint64 deadline = g_get_monotonic_time() + _METADATA_SLOT_WAIT_US;
+  for(;;)
+  {
+    _metadata_task_t *task = _metadata_start(path, workers);
+    if(task) return task;
+    eng_lock(&_metadata_lock, ENG_LOCK_PROBE);
+    if(g_get_monotonic_time() >= deadline) _metadata_full = TRUE;
+    const gboolean full = _metadata_full;
+    eng_unlock(&_metadata_lock, ENG_LOCK_PROBE);
+    if(full) return NULL;
+    if(job)
+    {
+      eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+      *superseded = library_import_latest != job;
+      eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+      if(*superseded) return NULL;
+    }
+    g_usleep(20 * 1000);
   }
 }
 
@@ -2514,12 +2560,14 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!task && !stop_metadata && !_folder_quarantined(path))
       {
         // A global slot may have opened after this file was staged.
-        task = _metadata_start(path, workers);
+        gboolean superseded = FALSE;
+        task = _metadata_wait_slot(path, workers, job, &superseded);
+        if(superseded) break;
         tasks[k] = task;
       }
       if(!task)
       {
-        // If the global cap is busy with a still-running abandoned task, do
+        // If the global cap stays busy with still-running abandoned tasks, do
         // not turn the bounded pipeline into a synchronous metadata read.
         g_ptr_array_add(silent, (gpointer)path);
       }
@@ -2529,7 +2577,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
         if(wait_result == METADATA_CANCELLED)
         {
           g_ptr_array_add(silent, (gpointer)path);
-          _metadata_unref(task);
+          _metadata_release(task);
           tasks[k] = NULL;
           break;
         }
@@ -2550,7 +2598,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
           g_ptr_array_add(silent, (gpointer)path);
           for(guint j = k + 1; j < n; j++)
           {
-            if(tasks[j]) _metadata_unref(tasks[j]);
+            if(tasks[j]) _metadata_release(tasks[j]);
             tasks[j] = NULL;
           }
         }
@@ -2564,7 +2612,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
             if(cancelled)
             {
               g_ptr_array_add(silent, (gpointer)path);
-              _metadata_unref(task);
+              _metadata_release(task);
               tasks[k] = NULL;
               break;
             }
@@ -2578,7 +2626,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
             dt_exif_prefetch_set(NULL);
           }
         }
-        _metadata_unref(task); // the importing batch; a timed-out worker still owns its reference
+        _metadata_release(task); // the importing batch; a timed-out worker still owns its reference
         tasks[k] = NULL;
       }
     }
@@ -2599,7 +2647,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
     }
   }
-  for(guint j = 0; j < n; j++) if(tasks[j]) _metadata_unref(tasks[j]);
+  for(guint j = 0; j < n; j++) if(tasks[j]) _metadata_release(tasks[j]);
   g_free(tasks);
   g_free(staged);
   json_builder_end_array(b);

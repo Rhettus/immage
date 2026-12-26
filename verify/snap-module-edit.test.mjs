@@ -70,17 +70,16 @@ async function openWith(overrides = {}) {
   return Session.open('synthetic.arw', null, () => ({ width: 128, height: 96 }), () => {}, (e) => { throw Error(e); });
 }
 
-test('snap preserves values past slider range on readsPast controls and clamps on bounded controls', async () => {
+test('snap keeps a slider value past its track, and clamps a choice', async () => {
   const s = await openWith();
-  const hslRed = controlById.get('hsl_sat_red');
-  assert.equal(hslRed.readsPast, true);
   assert.equal(s.snap('hsl_sat_red', 180, 0), 180);
   assert.equal(s.snap('hsl_sat_red', -160, 0), -160);
 
   const sharpenRadius = controlById.get('usm_radius');
-  assert.ok(!sharpenRadius.readsPast);
-  assert.equal(s.snap('usm_radius', 8.0, 2.0), sharpenRadius.max);
-  assert.equal(s.snap('usm_radius', 0.1, 2.0), sharpenRadius.min);
+  assert.equal(s.snap('usm_radius', 8.0, 2.0), 8);
+  assert.ok(Math.abs(s.snap('usm_radius', 0.1, 2.0) - 0.1) < 1e-9);
+  const bw = controlById.get('bw_mode');
+  assert.equal(s.snap('bw_mode', 7, 0), bw.max);
 
   // Float noise within half a step snaps to neutral; non-finite values return neutral.
   assert.equal(s.snap('hsl_sat_red', NaN, 0), 0);
@@ -88,7 +87,7 @@ test('snap preserves values past slider range on readsPast controls and clamps o
   assert.equal(s.snap('usm_radius', 2.0 + sharpenRadius.step * 0.4, 2.0), 2.0);
 });
 
-test('readsPast control preserves out-of-range imported HSL band when a sibling band is edited', async () => {
+test('a slider preserves out-of-range imported HSL band when a sibling band is edited', async () => {
   const ce = colorequalDefaults();
   // sat_red = 1.9 corresponds to +180 on the ±100 hsl_sat_red slider (past max).
   ce.sat_red = 1.9;

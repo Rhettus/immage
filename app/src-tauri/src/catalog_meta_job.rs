@@ -867,7 +867,12 @@ impl Run<'_> {
             if !self.enter() {
                 break;
             }
-            let o = process(self.fs, w, self.cfg, &self.steps, &self.stats, &self.adaptive, &|| self.stopped());
+            // one photo that breaks the reader is recorded as failed; it must not
+            // end the run, which would meet it again every time
+            let kept = w.clone();
+            let o = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                process(self.fs, w, self.cfg, &self.steps, &self.stats, &self.adaptive, &|| self.stopped())
+            })).unwrap_or_else(|_| Outcome::Failed { w: kept, reason: "the metadata reader failed on this file".into(), read_error: false });
             self.leave();
             if tx.send(o).is_err() {
                 break;
@@ -951,6 +956,7 @@ pub fn run_metadata(
     on_progress: &mut dyn FnMut(&MetaProgress),
 ) -> Result<MetaReport, String> {
     let started = Instant::now();
+    let failures = db.failures();
     let sid = source.id;
     let blank = |state: &'static str, error: Option<String>| MetaReport {
         source_id: sid,
@@ -1156,7 +1162,7 @@ pub fn run_metadata(
                     run.set_abort(Reason::Failed(write_error.clone().unwrap_or_default()));
                 }
             }
-            if let Some(e) = db.failure() {
+            if let Some(e) = db.failure_since(failures) {
                 run.set_abort(Reason::Failed(e));
             }
             // too many failures in a row: is the volume still there?
@@ -1200,6 +1206,9 @@ pub fn run_metadata(
     });
     drop(reader);
     db.sync()?;
+    if let Some(e) = db.failure_since(failures) {
+        run.set_abort(Reason::Failed(e));
+    }
     let abort = run.abort.lock().unwrap().clone();
     let mut error = write_error;
     let state: &'static str = match &abort {

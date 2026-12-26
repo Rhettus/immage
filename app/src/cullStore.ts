@@ -133,8 +133,10 @@ export const springSection = (key: string, open: boolean) => {
 };
 export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
 
-// the same session with a decision or two changed (an override, an apply)
+// the same session with a decision or two changed (an override, an apply). a session no longer on show
+// stays closed: the user left its review while the change ran
 export function updatePlan(plan: CullPlan) {
+  if (state.plan?.session.id !== plan.session.id) return;
   setCull({ plan, ...derive(plan), ...keepOpen(plan), ...keepPicked(plan) });
 }
 // a picked set that is gone (merged away, dissolved) is no longer picked

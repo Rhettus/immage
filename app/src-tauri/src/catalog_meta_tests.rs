@@ -58,6 +58,9 @@ fn dates_offsets_and_subseconds() {
     assert_eq!(parse_offset("+0530"), Some(19_800));
     assert_eq!(parse_offset("+99:00"), None);
     assert_eq!(parse_offset("garbage"), None);
+    // unreadable bytes, which `clean` turns into U+FFFD
+    assert_eq!(parse_offset("+1\u{FFFD}"), None);
+    assert_eq!(parse_offset("+\u{1F600}"), None);
     assert_eq!(parse_subsec("12"), Some(120));
     assert_eq!(parse_subsec("123456"), Some(123));
     assert_eq!(parse_subsec("5"), Some(500));
@@ -484,6 +487,11 @@ fn xmp_is_tolerant_and_bounded() {
     assert!(crate::catalog_meta_xmp::parse(b"<rdf:Description xmp:Rating=\"3").is_none());
     let x = crate::catalog_meta_xmp::parse(b"<rdf:Description xmp:Rating='5' xmp:Label='Red'/>").unwrap();
     assert_eq!((x.rating, x.labels), (Some(5), Some(1)));
+    // a CDATA section cut short just after a character of several bytes
+    let _ = crate::catalog_meta_xmp::parse("<a><![CDATA[ab€x".as_bytes());
+    let _ = crate::catalog_meta_xmp::parse("<a><![CDATA[€".as_bytes());
+    let x = crate::catalog_meta_xmp::parse(b"<dc:subject><rdf:li><![CDATA[sea]]></rdf:li></dc:subject>").unwrap();
+    assert_eq!(x.keywords, ["sea"]);
     // deep nesting, many keywords, and a size over the cap
     let deep = "<a>".repeat(10_000);
     let _ = crate::catalog_meta_xmp::parse(deep.as_bytes());

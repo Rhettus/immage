@@ -538,6 +538,12 @@ export function planIsOf(plan: CullPlan, folder: string): boolean {
   return plan.decisions.length > 0 && plan.decisions.every((d) => inside(d.path));
 }
 
+// what the grid shows: a folder, an Immich album, or the photos of a statistic. A finished cull opens its
+// review only over the place it was started from; elsewhere it waits in the card's Unfinished culls
+export type CullPlace = { folder: string | null; immich: unknown; stats: unknown };
+export const samePlace = (a: CullPlace, b: CullPlace): boolean =>
+  a.folder === b.folder && a.immich === b.immich && a.stats === b.stats;
+
 // ---------------------------------------------------------------------------
 // Review by set. The same photos in a second arrangement: every set of look-alikes is a section
 // (its best frame first, then the other keepers, then its rejects folded to one summary line),

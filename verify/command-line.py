@@ -15,6 +15,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -214,8 +215,12 @@ def main():
         (bad / 'a.orf').write_bytes(b'not a photo')
         os.link(raw, bad / raw.name)
         had = logs()
+        # nor does a name in another encoding (Linux only: macOS refuses to make one)
+        latin1 = sys.platform.startswith('linux')
+        if latin1: os.link(raw, os.fsencode(bad) + b'/caf\xe9.orf')
         r = immage(bad, '--out', 'out3', '--json', *small, code=1)
-        assert json.loads(r.stdout.splitlines()[-1]) == {'ok': False, 'saved': 1, 'skipped': 0, 'failed': 1}, r.stdout
+        assert json.loads(r.stdout.splitlines()[-1]) == {'ok': False, 'saved': 1, 'skipped': 0, 'failed': 1 + latin1}, r.stdout
+        assert not latin1 or 'not UTF-8' in r.stderr, r.stderr
         kept = logs() - had
         assert len(kept) == 1 and f'{next(iter(kept)).name}\n' in r.stderr and 'engine log: ' in r.stderr, (kept, r.stderr)
         for k in kept: k.unlink()

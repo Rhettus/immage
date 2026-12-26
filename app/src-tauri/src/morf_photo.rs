@@ -668,7 +668,7 @@ impl Config {
             if !seen.insert(item.path.clone()) {
                 return Err("Duplicate Immage Accelerator path in listing".into());
             }
-            let mapped = self.local_file(&item.path)?;
+            let Some(mapped) = self.mapped_file(&item.path)? else { continue };
             if !mapped.starts_with(path) || (!recursive && mapped.parent() != Some(path)) {
                 if folder.is_none() {
                     continue;
@@ -1081,12 +1081,15 @@ impl Config {
         let items: Vec<(PathBuf, bool)> = reply
             .items
             .into_iter()
-            .map(|folder| {
-                let mapped = self.local_file(&folder.path)?;
+            .filter_map(|folder| {
+                self.mapped_file(&folder.path).transpose().map(|mapped| (mapped, folder.has_children))
+            })
+            .map(|(mapped, has_children)| {
+                let mapped = mapped?;
                 if mapped.parent() != Some(path) {
                     return Err("Immage Accelerator returned a folder outside the requested parent".into());
                 }
-                Ok((mapped, folder.has_children))
+                Ok((mapped, has_children))
             })
             .collect::<Result<Vec<_>, String>>()?;
 
@@ -1347,7 +1350,7 @@ impl Config {
         let reply: Reply = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let mut items = Vec::new();
         for hit in reply.items {
-            let mapped = self.local_file(&hit.photo.path)?;
+            let Some(mapped) = self.mapped_file(&hit.photo.path)? else { continue };
             if !mapped.starts_with(folder)
                 || (!args.recursive && mapped.parent() != Some(folder))
             {
@@ -1398,7 +1401,13 @@ impl Config {
     }
 
     pub(crate) fn local_file(&self, path: &str) -> Result<PathBuf, String> {
-        if !clean_server(path) {
+        self.mapped_file(path)?.ok_or_else(|| "Invalid Immage Accelerator filename".into())
+    }
+
+    /// Where a server path is on this computer. None for a name that cannot exist here, so one such
+    /// photo or folder is left out of a reply; an error for a path outside the mapped folder.
+    fn mapped_file(&self, path: &str) -> Result<Option<PathBuf>, String> {
+        if !clean_server(&path.replace('\\', "/")) {
             return Err("Invalid Immage Accelerator photo path".into());
         }
         let root = self.server_path.trim().trim_end_matches('/');
@@ -1408,16 +1417,21 @@ impl Config {
             .ok_or("Immage Accelerator photo is outside its mapped root")?;
         let mut mapped = PathBuf::from(self.local_path.trim());
         for segment in relative.split('/') {
+            if segment.is_empty() {
+                return Err("Invalid Immage Accelerator filename".into());
+            }
             let mut components = Path::new(segment).components();
-            if !matches!(components.next(), Some(Component::Normal(_)))
+            if segment.contains('\\')
+                || !matches!(components.next(), Some(Component::Normal(_)))
                 || components.next().is_some()
                 || (cfg!(windows) && (segment.contains(':') || segment.ends_with(['.', ' '])))
             {
-                return Err("Invalid Immage Accelerator filename".into());
+                eprintln!("[accelerator] left out {path:?}: this computer cannot have a file of that name");
+                return Ok(None);
             }
             mapped.push(segment);
         }
-        Ok(mapped)
+        Ok(Some(mapped))
     }
 }
 
@@ -2225,6 +2239,35 @@ mod tests {
             assert!(lower.contains("content-type: application/json"), "{request}");
             assert!(lower.contains(&format!("content-length: {}", r#"{"mode":"full"}"#.len())), "{request}");
         }
+    }
+
+    #[test]
+    fn a_name_this_computer_cannot_have_leaves_out_that_item_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut names = vec!["/srv/photos/a\\b.jpg", "/srv/photos/good.jpg"];
+        if cfg!(windows) {
+            names.extend(["/srv/photos/shoot 12:30.jpg", "/srv/photos/N.Y./a.jpg"]);
+        }
+        let folders = json!({"items": [
+            {"path": "/srv/photos/x\\y", "has_children": false}, {"path": "/srv/photos/sub", "has_children": true}]});
+        let (url, server) = mock_api(vec![
+            (200, json!({"page": 1, "page_size": PAGE_SIZE, "total": names.len(),
+                "items": names.iter().map(|n| photo((*n).into())).collect::<Vec<_>>()})),
+            (200, folders),
+            // a photo outside the mapped folder still fails the listing
+            (200, json!({"page": 1, "page_size": PAGE_SIZE, "total": 1, "items": [photo("/srv/other/a.jpg".into())]})),
+        ]);
+        let config = Config {
+            url, server_path: "/srv/photos".into(), local_path: temp.path().to_str().unwrap().into(),
+            enabled: true, sync_thumbnails: false,
+        };
+        let images = config.list_with_api(temp.path(), false, || false, config.client(Some("k")).unwrap()).unwrap();
+        assert!(images.iter().all(|i| i.path == temp.path().join("good.jpg").to_str().unwrap()));
+        assert!(!images.is_empty());
+        let subs = config.subfolders_with_api(temp.path(), &mut config.client(Some("k")).unwrap()).unwrap();
+        assert_eq!(subs, [(temp.path().join("sub"), true)]);
+        assert!(config.list_with_api(temp.path(), false, || false, config.client(Some("k")).unwrap()).is_err());
+        server.join().unwrap();
     }
 
     #[test]

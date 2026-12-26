@@ -12,7 +12,7 @@ import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 import { GroupHeading } from "./GroupHeading";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
-import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
+import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, RotateCcw, Sparkles, WandSparkles } from "lucide-react";
 import { ContrastEqualizer } from "./ContrastEqualizer";
 import { CustomHslSection, type CustomHslPanelProps } from "./CustomHslSection";
 import { type Frame, Session } from "./session";
@@ -29,13 +29,21 @@ import { type WB, WB_PRESETS } from "./wb";
 import { bandWeights, useProbe } from "./probe";
 import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { panelValues, peekIds } from "./panelValues";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
+import { LookPad, lookMapKey, lookText } from "./LookPad";
+import { lookLayer, LOOK_STRENGTH, LOOK_X, LOOK_Y } from "./lookPadModel";
+
+// Reset on the Look section: the pad back to its center at 100%, and the
+// Main colors squares' sliders back to where they were before the squares moved them
+const lookResetEntries = (photo: number | null, values: Values): [string, number][] =>
+  [[LOOK_X, 0], [LOOK_Y, 0], [LOOK_STRENGTH, 100], ...colorsResetEntries(photo, values)];
+import { ColorSquares, colorsChanged, colorsResetEntries } from "./ColorSquares";
 
 export { presetValues } from "./Presets";
 
@@ -131,7 +139,29 @@ export type PanelProps = {
   customHsl?: CustomHslPanelProps;
   instances?: Instance[];
   onJumpAdvanced?: (target: GlobalJumpTarget) => void;
+  // Basic's Look pad and Colors (PanelView fills them in): the map's key,
+  // from every panel's values, only while the Look tab is shown, and the
+  // HSL sliders the squares show
+  lookKey?: string;
+  // Basic's tab (PanelView keeps it, so the key is made only on the Look tab)
+  basicView?: BasicView;
+  onBasicView?: (v: BasicView) => void;
+  colorValues?: Values;
+  // the Look pad's live drag over the photo (App): the long side the photo
+  // is shown at, and the blend to show there (null: back to the render)
+  lookView?: { size: number; show: (frame: HTMLCanvasElement | null) => void };
 };
+
+// the values Basic's Colors squares read: the HSL sliders, Profile and
+// Treatment. the same object while they are unchanged, so the panel's memo holds
+const colorIds = (id: string) => id.startsWith("hsl_") || id === "profile" || id === "bw_mode";
+function colorValuesOf(values: Values, previous?: Values): Values {
+  const next: Values = {};
+  for (const id in values) if (colorIds(id)) next[id] = values[id];
+  if (previous && Object.keys(previous).length === Object.keys(next).length
+      && Object.keys(next).every((id) => Object.is(previous[id], next[id]))) return previous;
+  return next;
+}
 
 // the panel's eye: held, the photo shows the panel's controls at their
 // defaults, the sliders staying where they are; let go, the edit is back
@@ -189,10 +219,23 @@ export function PanelView(props: PanelProps) {
   const selected = useRef<Values | undefined>(undefined);
   const values = panelValues(props.panel, props.values, selected.current);
   useLayoutEffect(() => { selected.current = values; });
+  const basic = props.panel.id === "basic";
+  const colorsSeen = useRef<Values | undefined>(undefined);
+  const colorValues = basic ? colorValuesOf(props.values, colorsSeen.current) : undefined;
+  useLayoutEffect(() => { colorsSeen.current = colorValues; });
+  // Basic's tab is kept here: the map's key reads every panel's values, so
+  // made on every change it would render Basic again on the Sliders tab too
+  const [basicView, setBasicView] = useState<BasicView>(loadBasicView);
+  const onBasicView = useCallback((v: BasicView) => { setBasicView(v); storeBasicView(v); }, []);
+  const lookKey = basic && basicView === "look" && props.open && props.session
+    ? lookMapKey(props.session, props.values) : undefined;
   const onToggle = useLiveEvent(props.onToggle);
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
   const onPreview = useLiveEvent(props.onPreview);
+  const lookShow = useLiveEvent((frame: HTMLCanvasElement | null) => props.lookView?.show(frame));
+  const lookSize = props.lookView?.size ?? 0;
+  const lookView = useMemo(() => ({ size: lookSize, show: lookShow }), [lookSize, lookShow]);
   const auto = useLiveEvent(() => props.onAuto?.());
   const option = useLiveEvent((preview: OptionPreview | null) => props.onOptionPreview?.(preview));
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
@@ -202,7 +245,8 @@ export function PanelView(props: PanelProps) {
                                        session={props.session} revision={props.sessionRevision} record={props.onAdvancedEdit}
                                        onToneMapperGuard={props.onToneMapperGuard}
                                        onSimple={onChangeMany} onTurn={onTurn} pick={props.pick} onPicked={props.onPicked} photos={props.photos} />;
-  return <PanelWidget {...props} values={values} onToggle={onToggle} onChange={onChange}
+  return <PanelWidget {...props} values={values} lookKey={lookKey} basicView={basic ? basicView : undefined}
+    onBasicView={basic ? onBasicView : undefined} lookView={props.lookView ? lookView : undefined} colorValues={colorValues} onToggle={onToggle} onChange={onChange}
     onChangeMany={onChangeMany} onPreview={onPreview} onAuto={props.onAuto ? auto : undefined}
     onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined}
     onJumpAdvanced={props.onJumpAdvanced ? onJumpAdvanced : undefined} />;
@@ -210,7 +254,10 @@ export function PanelView(props: PanelProps) {
 
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, denoiseHead, denoiseHidden, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, colorValues, lookView, basicView = "sliders", onBasicView }: PanelProps) {
+  // where a blended Look pad drag is: the sliders' markers follow it
+  const [lookLive, setLookLive] = useState<{ x: number; y: number } | null>(null);
+  const padX = lookLive?.x ?? values.look_x ?? 0, padY = lookLive?.y ?? values.look_y ?? 0;
   const histogram = useSyncExternalStore(p.graph === "tonecurve" ? histograms.subscribe : noHistogramSubscription, p.graph === "tonecurve" ? histograms.get : noHistogram);
   const pointMode = p.graph === "tonecurve" && values.tc_mode === 1;
   // which curve the point editor shows: the master, or one channel
@@ -251,7 +298,13 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const onCustomHslTab = useLiveEvent((active: boolean) => customHsl?.onTabActive?.(active));
   useEffect(() => { onCustomHslTab(open && customTab); }, [open, customTab, onCustomHslTab]);
   useEffect(() => () => onCustomHslTab(false), [onCustomHslTab]);
-  const sections = p.tabs ? (customTab ? [] : [p.sections[tab]]) : p.sections;
+  // Basic's two views: the sliders alone, or the Look pad and Colors above them.
+  // a view only, kept between sessions: the pad's edit applies in both
+  const isBasic = p.id === "basic";
+  const lookSection = (s: Section) => s.controls.some((c) => c.id === "look_x");
+  const sections = p.tabs ? (customTab ? [] : [p.sections[tab]])
+    : isBasic && basicView === "sliders" ? p.sections.filter((s) => !lookSection(s)) : p.sections;
+  const lookOn = isBasic && ((values.look_x ?? 0) !== 0 || (values.look_y ?? 0) !== 0);
   const showWheels = p.graph === "colorwheels" && wheels !== "sliders";
   // a converted negative has these modules off (NEG_OFF), a film
   // simulation its tone mappers (SF_OFF)
@@ -319,6 +372,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
     neutral: session?.neutral[c.id] ?? c.neutral ?? 0,
     disabled: disabled || !controlUsable(c0, values, session?.raw), onChange: (v: number) => onChange(c, v),
     values, glow: glowOf(c0.id),
+    layer: lookLayer(c.id, padX, padY, c.step, values.look_strength ?? 100),
     rawOnly: !!c.rawOnly && !!session && !session.raw,
     ...switchProps(c0.id),
     onOption: c.optionPreview && onOptionPreview
@@ -360,6 +414,26 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
       <Collapse open={open}>
         <div className="panel-body">
           {detailLoupe}
+          {isBasic && (
+            <SegmentedControl
+              role="tablist"
+              className="tabs basic-view"
+              label={t("fields.basicView.label")}
+              value={basicView}
+              onChange={(v) => onBasicView?.(v)}
+              options={[
+                { value: "sliders", label: t("fields.basicView.sliders") },
+                { value: "look", label: t("fields.basicView.look") },
+              ]}
+            />
+          )}
+          {isBasic && basicView === "sliders" && lookOn && (
+            <div className="look-elsewhere note-plain">
+              <span>{t("fields.basicView.lookActive", { look: lookText(values.look_x ?? 0, values.look_y ?? 0) })}</span>
+              <button type="button" className="btn small" onClick={() => onBasicView?.("look")}>
+                {t("fields.basicView.showLook")}</button>
+            </div>
+          )}
           {p.graph === "tonecurve" && (
             <SegmentedControl
               role="tablist"
@@ -476,6 +550,13 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                     ? <SaturationCurve key="saturation-curve" values={values} disabled={disabled} onChange={onChangeMany}
                        module={switchFor("sc_pn") && <ModuleSwitch {...switchFor("sc_pn")!} scope="global" />} />
                     : null;
+                  // the Look pad draws both of its controls
+                  if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
+                    session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
+                    viewSize={lookView?.size ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
+                    disabled={disabled || !controlUsable(c, values, session?.raw)}
+                    onChange={(entries, gesture) => onChangeMany(entries, fieldText(s.title), gesture)} />;
+                  if (c.id === "look_y") return null;
                   if (c.id === "lens_pick") return <LensPicker key={c.id} value={values.lens_pick ?? 0} photo={session}
                     disabled={disabled || values.lens_profile !== 1}
                     onChange={(v) => onChangeMany([["lens_pick", v], ["lens_method", v ? 1 : session?.neutral.lens_method ?? 1]])} />;
@@ -509,8 +590,24 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
             return (
               <section key={title} data-section-id={title}>
                 <GroupHeading className="fold" label={fieldText(title)} open={!shut} onToggle={() => toggleSection(title)}
-                  extra={!s.group && s.tag && <span className="tag"><Sparkles size={11} strokeWidth={2} />{fieldText(s.tag)}</span>} />
-                <Collapse open={!shut}><div className="section-body">{s.title === "Presence" && presenceLoupe}{body}</div></Collapse>
+                  extra={!s.group && s.tag ? <span className="tag"><Sparkles size={11} strokeWidth={2} />{fieldText(s.tag)}</span>
+                    : s.controls.some((c) => c.id === "look_x")
+                      ? <span className="look-value">{lookText(padX, padY)}</span> : null} />
+                <Collapse open={!shut}><div className="section-body">{s.title === "Presence" && presenceLoupe}{body}
+                  {/* Colors right under the Look pad: one place to shape the look */}
+                  {p.id === "basic" && s.controls.some((c) => c.id === "look_x") && (
+                    <div className="look-actions">
+                      <button type="button" className="btn small" title={t("fields.look.resetHint")}
+                              disabled={disabled || !(padX || padY || (values.look_strength ?? 100) !== 100 || (session && colorValues && colorsChanged(session.imgid, colorValues)))}
+                              onClick={() => onChangeMany(lookResetEntries(session?.imgid ?? null, colorValues ?? {}),
+                                                          t("fields.look.reset"))}>
+                        <RotateCcw size={12} strokeWidth={2} />{t("fields.look.reset")}</button>
+                    </div>
+                  )}
+                  {p.id === "basic" && s.controls.some((c) => c.id === "look_x") && values.bw_mode !== 1 && colorValues && (
+                    <ColorSquares values={colorValues} histograms={histograms} session={session}
+                                  disabled={disabled || values.neg_on === 1} onChange={onChangeMany} />
+                  )}</div></Collapse>
               </section>
             );
           })}
@@ -563,6 +660,17 @@ export function sectionRuns(sections: Section[]): Section[][] {
     else runs.push([s]);
   }
   return runs;
+}
+
+// Basic's view: "sliders" (the sliders alone, as before the Look pad) or
+// "look" (the Look pad and Colors above the sliders), kept between sessions
+export type BasicView = "sliders" | "look";
+const BASIC_VIEW_KEY = "immage.basic.view";
+export function loadBasicView(): BasicView {
+  try { return settings.get(BASIC_VIEW_KEY) === "look" ? "look" : "sliders"; } catch { return "sliders"; }
+}
+function storeBasicView(v: BasicView) {
+  try { settings.set(BASIC_VIEW_KEY, v); } catch { /* not kept */ }
 }
 
 // the sections folded shut, "<panel id>/<section title>", kept between sessions

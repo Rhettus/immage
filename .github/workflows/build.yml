@@ -118,6 +118,7 @@ jobs:
         run: |
           node --test \
             verify/agx-profiles.test.mjs \
+            verify/look-pad.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \
             verify/engine-turn.test.mjs \
@@ -270,13 +271,30 @@ jobs:
             verify/shortcuts-search.test.mjs \
             verify/typed-commands.test.mjs \
             verify/undo-stack.test.mjs \
+            verify/basic-past-range.test.mjs \
             verify/ui-updates.test.mjs \
             verify/ui-controls-helpers.test.mjs \
             verify/updates.test.mjs \
+            verify/drag-out.test.mjs \
             verify/mcp-host-allowlist.test.mjs \
             verify/assistant-live.test.mjs \
             verify/color-equalizer.test.mjs \
             verify/color-math.test.mjs \
+            verify/spots-helpers.test.mjs \
+            verify/plugins.test.mjs \
+            verify/keywording.test.mjs \
+            verify/folder-move-dialog.test.mjs \
+            verify/rename-dialog.test.mjs \
+            verify/denoise-dialog.test.mjs \
+            verify/backup-dialog.test.mjs \
+            verify/metadata-panel.test.mjs \
+            verify/location-editor.test.mjs \
+            verify/hdr-dialog.test.mjs \
+            verify/pano-dialog.test.mjs \
+            verify/capture-time-dialog.test.mjs \
+            verify/reset-unsaved-dialogs.test.mjs \
+            verify/edit-in-choice-dialog.test.mjs \
+            verify/export-dialog.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs

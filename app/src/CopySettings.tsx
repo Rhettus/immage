@@ -33,7 +33,8 @@ const controlsOf = (id: string) =>
 export const COPY_GROUPS: CopyGroup[] = [
   ...panels.filter((p) => !p.hidden).flatMap((p) => BY_SECTION.has(p.id)
     ? p.sections.filter((s) => s.controls.length)
-        .map((s) => ({ id: `${p.id}:${s.title}`, label: s.title,
+        // Basic's Look section is the pad, named so beside the applied look's row
+        .map((s) => ({ id: `${p.id}:${s.title}`, label: p.id === "basic" && s.title === "Look" ? "Look pad" : s.title,
                          // the vignette's center is dragged on the photo, not a slider
                          ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"]
                            // and whether the camera's exposure bias is undone goes with Exposure
@@ -72,19 +73,36 @@ export type Clip = {
 };
 
 const KEY = "immage.copy.groups";
+// the groups a selection saved as a bare list, before it kept the groups the
+// dialog had: every one but those added since, which it never showed
+const ADDED_SINCE_LIST = new Set(["basic:Look"]);
+const defaultOn = (id: string) => !OFF_BY_DEFAULT.includes(id);
+// Profiled and AI Denoise moved from Detail to the Denoise panel: a choice
+// saved before keeps them as it had them
 const MOVED: Record<string, string> = { "detail:Profiled Denoise": "denoise:Profiled Denoise",
                                         "detail:AI Denoise": "denoise:AI Denoise" };
-export const loadCopyGroups = (): Set<string> => {
+const moved = (id: string) => MOVED[id] ?? id;
+// the saved choice, with a group added to the dialog since it was saved
+// ticked as a new choice is, rather than left out of every copy unseen
+export const readCopyGroups = (saved: string | null): Set<string> => {
   try {
-    const v = JSON.parse(settings.get(KEY) ?? "null");
-    // Profiled Denoise moved from Detail to the Denoise panel: a choice
-    // saved before keeps it ticked
-    if (Array.isArray(v)) return new Set(v.map((id) => MOVED[id] ?? id));
+    const v = JSON.parse(saved ?? "null");
+    const list = Array.isArray(v) ? v : Array.isArray(v?.on) ? v.on : null;
+    if (list) {
+      const known: Set<string> = Array.isArray(v?.known) ? new Set((v.known as string[]).map(moved))
+        : new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !ADDED_SINCE_LIST.has(id)));
+      const on = new Set<string>(list.filter((id: unknown): id is string => typeof id === "string").map(moved));
+      for (const g of COPY_GROUPS) if (!known.has(g.id) && defaultOn(g.id)) on.add(g.id);
+      return on;
+    }
   } catch { /* the defaults */ }
-  return new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !OFF_BY_DEFAULT.includes(id)));
+  return new Set(COPY_GROUPS.map((g) => g.id).filter(defaultOn));
 };
+export const writeCopyGroups = (on: Set<string>) =>
+  JSON.stringify({ on: [...on], known: COPY_GROUPS.map((g) => g.id) });
+export const loadCopyGroups = (): Set<string> => readCopyGroups(settings.get(KEY));
 const saveCopyGroups = (on: Set<string>) => {
-  try { settings.set(KEY, JSON.stringify([...on])); } catch { /* not remembered */ }
+  try { settings.set(KEY, writeCopyGroups(on)); } catch { /* not remembered */ }
 };
 
 // the chosen parts of an edit

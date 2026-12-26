@@ -13,7 +13,7 @@ import { runPaste } from "../batchPaste";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
 import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, readPresets as readExportPresets,
   type ExportPreset, type Settings as ExportSettings } from "../exportSettings";
-import { expand } from "../exportTokens";
+import { customStem, expand } from "../exportTokens";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
 // gives the host `immageMcp` too, for `immage mcp` (mcp.rs)
@@ -99,7 +99,7 @@ async function exportPlan(request: string): Promise<string> {
   const m = image.metadata ?? {};
   const meta = { title: m.title ?? "", description: m.description ?? "", creator: m.creator ?? "", rights: m.rights ?? "" };
   const stem = s.naming === "original" ? null
-    : s.naming === "custom" ? `${s.customName.trim()}-${String(seq).padStart(3, "0")}`
+    : s.naming === "custom" ? customStem(s.customName, seq)
     : expand(s.template, image, meta, seq, total, s.dateFormat);
   return JSON.stringify({ frame: frameFor(s, image, meta), stem });
 }

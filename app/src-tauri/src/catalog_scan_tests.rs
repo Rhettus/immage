@@ -649,6 +649,24 @@ fn excluded_subfolders_and_root_are_skipped() {
 }
 
 #[test]
+fn a_failed_write_fails_its_own_scan_only() {
+    let rig = rig();
+    let fs = small_tree();
+    assert_eq!(rig.scan(&fs).state, "complete");
+    // the disk is full while a new photo is recorded; an old one is gone
+    fs.add_file("new.jpg", 1, BASE_MTIME);
+    fs.remove_file("b.ARW");
+    let sql = |sql: &'static str| rig.db.exec(move |c| c.execute_batch(sql).map_err(|e| e.to_string())).unwrap();
+    sql("CREATE TRIGGER full BEFORE INSERT ON photos BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+    let r = rig.scan(&fs);
+    assert_eq!(r.state, "failed");
+    assert_eq!(rig.missing(), 0, "a scan that lost a write sweeps nothing");
+    sql("DROP TRIGGER full;");
+    let r = rig.scan(&fs);
+    assert_eq!((r.state, r.totals.new, rig.missing()), ("complete", 1, 1), "{:?}", r.error);
+}
+
+#[test]
 fn a_very_large_synthetic_tree_without_files() {
     let rig = rig();
     let s = Synth { seed: 42, fanout: 6, depth: 4, files: 40 };
@@ -658,7 +676,7 @@ fn a_very_large_synthetic_tree_without_files() {
     cfg.workers = 4;
     let r = rig.scan_with(&fs, &cfg, &ScanControl::default(), |_| {});
     assert_eq!((r.state, r.totals.found, r.dirs_listed), ("complete", files, dirs));
-    assert!(rig.db.failure().is_none());
+    assert_eq!(rig.db.failures(), 0);
     let r = rig.scan(&fs);
     assert_eq!((r.totals.unchanged, r.totals.new, r.totals.changed), (files, 0, 0));
 }

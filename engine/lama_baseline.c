@@ -1299,8 +1299,8 @@ static lama_baseline_result_t _build_working_image(lama_baseline_t *b,
     const int roi_y = MAX(0, y0 - LB_BAND_OVERLAP);
     const int roi_h = MIN(ph - roi_y, band_h + 2 * LB_BAND_OVERLAP);
 
-    dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, 0, roi_y, pw, roi_h, 1.0f);
-    if(!pipe.backbuf)
+    // a failed run leaves `backbuf` at the band before
+    if(dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, 0, roi_y, pw, roi_h, 1.0f) || !pipe.backbuf)
     {
       *err = g_strdup("working pipe render failed");
       dt_dev_pixelpipe_cleanup(&pipe);

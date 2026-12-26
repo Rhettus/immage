@@ -790,6 +790,7 @@ pub fn run_scan(
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<ScanReport, String> {
     let started = Instant::now();
+    let failures = db.failures();
     let sid = source.id;
     // verified online before anything is created or touched
     if !fs.online() {
@@ -969,7 +970,7 @@ pub fn run_scan(
                 let q = walk.queue.lock().unwrap();
                 let (_q, _) = walk.wake.wait_timeout(q, Duration::from_millis(100)).unwrap();
             }
-            if let Some(e) = db.failure() {
+            if let Some(e) = db.failure_since(failures) {
                 walk.set_abort(Reason::Failed(e));
             }
             let now = Instant::now();
@@ -1001,6 +1002,10 @@ pub fn run_scan(
     // database (not a counter) says whether any directory failed: that also
     // covers a run resumed after a kill
     db.sync()?;
+    // the last batches may have failed after the monitor's last look
+    if let Some(e) = db.failure_since(failures) {
+        walk.set_abort(Reason::Failed(e));
+    }
     let reason = walk.abort.lock().unwrap().clone();
     let final_progress = snapshot(false);
     let mut error: Option<String> = None;

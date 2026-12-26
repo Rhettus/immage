@@ -16,6 +16,7 @@ import { applyClip } from "../batchPaste";
 import type { Session } from "../session";
 import { TONE_MAPPER_ALL_OPS, agxRuns } from "../manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "../autoTone";
+import { lookCentered, lookHeld } from "../lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "../zones";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
@@ -124,9 +125,24 @@ const AUTOS: Record<string, string> = {
 };
 
 export async function runAutoTone(ctx: Ctx) {
-  const { s } = ctx;
   // AgX measures, and the sliders are judged, without the sliders' own work
-  setValues(ctx, AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]));
+  // or the Look pad's, which goes back on top at the end
+  const look = lookHeld(ctx.s.values);
+  setValues(ctx, [...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)]);
+  let measured: [string, number][] = [];
+  try {
+    measured = await measureTone(ctx);
+  } catch (e) {
+    // a stopped call may change nothing more: its reply gives the values before
+    if (look.length) try { setValues(ctx, look); } catch { /* stopped */ }
+    throw e;
+  }
+  setValues(ctx, [...measured, ...look]);
+}
+
+// Exposure and AgX's range set, and the tone sliders' values for them
+async function measureTone(ctx: Ctx): Promise<[string, number][]> {
+  const { s } = ctx;
   await ctx.step();
   const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
   const { exposure, ...key } = autoExposure(s.values.exposure, z);
@@ -142,7 +158,7 @@ export async function runAutoTone(ctx: Ctx) {
   const frame = await s.preview(512, {});
   const v = autoTone(frame.pixels, frame.width, frame.height, key);
   if (!v) throw new Error("the photo has nothing to measure");
-  setValues(ctx, Object.entries(v));
+  return Object.entries(v);
 }
 
 export async function runToneequal(ctx: Ctx, action: "exposure" | "contrast") {

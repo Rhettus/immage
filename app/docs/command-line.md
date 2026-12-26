@@ -213,13 +213,18 @@ Run the script from `cron` or another scheduler.
 | `--color-space SPACE` | `srgb` (default), `adobergb`, `displayp3` or `prophoto`. For HDR with `avif`, `heif`, `jxl` or `png`: `pq_rec2020`, `hlg_rec2020`, `pq_p3` or `hlg_p3`. HDR files have at least 10 bits, or 16 for PNG. |
 | `--pq-peak NITS` | The brightest highlight of a PQ color space, from 203 to 10000 nits. The default is 1000. |
 | `--long-edge N` | Make the long edge N pixels. |
-| `--conflict MODE` | When a file exists: `unique` (default) adds a number, `overwrite` replaces it, `skip` leaves it. |
+| `--conflict MODE` | When a file exists: `unique` (default) adds a number, `overwrite` replaces it, `skip` leaves it. With `overwrite`, see the note below. |
 | `--recursive` | Include the photos in subfolders. |
 | `--json` | Print one JSON line for each photo, then a summary. |
 
 Immage applies the edits in this order: the photo's own edit or `--xmp`, the
 new-photo settings, `--preset`, then `--look`. A preset name that two groups
 use needs its group or ID.
+
+`--conflict overwrite` replaces any file with the same name, except the photos
+you are exporting. If your camera saves RAW and JPEG, exporting `IMG_1.ORF` as a
+JPEG into its own folder replaces the camera's `IMG_1.JPG`. Export to another
+folder to keep it.
 
 ### Options for `backup`
 

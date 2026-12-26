@@ -170,3 +170,37 @@ test('an index is find, then read; a failure or a stop ends it where it is', () 
   st = { jobs: {}, ended: { 1: { scan: { state: 'failed' } } } };
   assert.equal(E.apply(st, { kind: 'begin', id: 1 }).state.ended[1], undefined);
 });
+
+test('adopt chains metadata, incomplete scans still chain, and a double begin resets in-flight jobs', () => {
+  // adopt marks an existing running job as part of a pipeline without discarding unrelated sources
+  let st = E.apply(E.EMPTY, { kind: 'adopt', id: 3 }).state;
+  assert.equal(st.jobs[3].pipeline, true);
+  let r = E.apply(st, { kind: 'scan-finished', s: { source_id: 3, state: 'incomplete', found: 12 } });
+  assert.deepEqual(r.next, { start: 'metadata', id: 3 }, 'incomplete scan still chains metadata');
+  assert.equal(r.state.jobs[3].pipeline, true);
+  assert.equal(r.state.ended[3].at, undefined, 'pipeline still running so ended.at is unset');
+
+  // cancelled or failed scans end the pipeline and stamp ended.at
+  st = E.apply(E.EMPTY, { kind: 'begin', id: 4 }).state;
+  r = E.apply(st, { kind: 'scan-finished', s: { source_id: 4, state: 'cancelled' } });
+  assert.deepEqual(r.next, { end: 4 });
+  assert.equal(r.state.jobs[4].pipeline, false);
+  assert.equal(typeof r.state.ended[4].at, 'number');
+  assert.equal(E.tidy(r.state).jobs[4], undefined);
+
+  // double begin while scan/meta is active resets the job entry to a fresh pipeline and clears ended
+  st = E.apply(E.EMPTY, { kind: 'begin', id: 5 }).state;
+  st = E.apply(st, { kind: 'scan-progress', p: scanP({ source_id: 5 }) }).state;
+  st = { ...st, ended: { 5: { scan: { state: 'failed' } }, 6: { scan: { state: 'complete' } } } };
+  st = E.apply(st, { kind: 'begin', id: 5 }).state;
+  assert.deepEqual(st.jobs[5], { pipeline: true });
+  assert.equal(st.ended[5], undefined);
+  assert.ok(st.ended[6], 'other sources are untouched');
+
+  // tidy keeps active scan/meta/pipeline entries and drops idle ones
+  const mixed = E.tidy({
+    jobs: { 1: { pipeline: false }, 2: { pipeline: true }, 3: { scan: scanP({ source_id: 3 }) }, 4: { meta: metaP({ source_id: 4 }) } },
+    ended: {},
+  });
+  assert.deepEqual(Object.keys(mixed.jobs).map(Number).sort(), [2, 3, 4]);
+});

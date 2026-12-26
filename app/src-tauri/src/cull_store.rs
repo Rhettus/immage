@@ -260,11 +260,15 @@ pub struct Cached {
     pub layout: Vec<u8>,
     pub histogram: Vec<u8>,
     pub captured: Option<i64>,
+    /// the modified time of the photo's sidecar when `captured` was read, None without one; a sidecar
+    /// written since may hold a corrected capture time
+    #[serde(default)]
+    pub sidecar_ms: Option<i64>,
 }
 
 impl Cached {
-    pub fn of(features: &Features, captured: Option<i64>) -> Self {
-        Self { reading: features.reading.clone(), layout: features.layout.clone(), histogram: features.histogram.clone(), captured }
+    pub fn of(features: &Features, captured: Option<i64>, sidecar_ms: Option<i64>) -> Self {
+        Self { reading: features.reading.clone(), layout: features.layout.clone(), histogram: features.histogram.clone(), captured, sidecar_ms }
     }
 
     /// The measurements back, None when the cached fingerprint, layout or histogram no longer
@@ -317,6 +321,13 @@ struct Slot {
 }
 
 impl Slot {
+    /// An Apply that was cut off (Immage quit, or the disk failed): photos were written, and the records that take
+    /// them back are here only. An undone session has none to protect: `undo_session_with` leaves the session applied
+    /// while any could still be used.
+    fn half_applied(&self) -> bool {
+        self.file.session.state == CullSessionState::Planned && self.file.decisions.iter().any(|d| !d.applied_records.is_empty())
+    }
+
     fn new(file: SessionFile, review: ReviewFile) -> Self {
         let light = {
             let proposal: Vec<&CullDecision> = file.decisions.iter().map(|r| &r.decision).collect();
@@ -501,6 +512,8 @@ fn registry() -> &'static Mutex<HashMap<PathBuf, Cell>> {
 pub struct Store {
     shared: Arc<Mutex<Shared>>,
     cache: Arc<DiskCache>,
+    /// the session this store holds busy for its own edit (`edit_session`)
+    held: Option<i64>,
 }
 
 fn now() -> i64 {
@@ -666,7 +679,7 @@ impl Shared {
     }
 
     /// Keeps the newest session of a scope, and any older one still
-    /// applied (its Undo is pending); the rest of that scope are deleted. A session of another scope is
+    /// applied (its Undo is pending) or cut off while it was; the rest of that scope are deleted. A session of another scope is
     /// never touched, whatever its label says.
     /// Returns the removals it queued, for the caller to wait on outside the lock.
     fn prune(&mut self, key: &str, label: &str) -> Removals {
@@ -679,7 +692,7 @@ impl Shared {
         let stale: Vec<i64> = self
             .sessions
             .values()
-            .filter(|s| !s.unwritten && same(&s.file.session) && s.file.session.id != newest && s.file.session.state != CullSessionState::Applied && !self.applying.contains(&s.file.session.id))
+            .filter(|s| !s.unwritten && same(&s.file.session) && s.file.session.id != newest && s.file.session.state != CullSessionState::Applied && !s.half_applied() && !self.applying.contains(&s.file.session.id))
             .map(|s| s.file.session.id)
             .collect();
         let mut removals = Removals::default();
@@ -728,7 +741,7 @@ impl Store {
         let cell = registry().lock().unwrap_or_else(|e| e.into_inner()).entry(dir.to_path_buf()).or_default().clone();
         let shared = cell.get_or_init(|| Arc::new(Mutex::new(Shared::load(dir)))).clone();
         let cache = shared.lock().unwrap_or_else(|e| e.into_inner()).cache.clone();
-        Ok(Self { shared, cache })
+        Ok(Self { shared, cache, held: None })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -1023,6 +1036,9 @@ impl Store {
         if shared.applying.contains(&id) {
             return Err("cull.error.busy".into());
         }
+        if shared.sessions.get(&id).is_some_and(Slot::half_applied) {
+            return Err("cull.error.deleteHalfApplied".into());
+        }
         let had = shared.sessions.remove(&id).is_some();
         let removals = if had { shared.remove_files(id) } else { Removals::default() };
         drop(shared);
@@ -1288,11 +1304,11 @@ mod tests {
         let (_dir, store) = store();
         let target = CullTarget { path: "/p/a.jpg".into(), version: 0 };
         let frame = features_of(&sharp_scene(64, 64, 0));
-        let cached = Cached::of(&frame, Some(1_000));
+        let cached = Cached::of(&frame, Some(1_000), Some(7));
         store.cache_put(&target, 100, 200, &cached).unwrap();
         let back = store.cached(&target, 100, 200).unwrap();
         assert_eq!(back.reading, frame.reading);
-        assert_eq!((back.layout.clone(), back.histogram.clone(), back.captured), (frame.layout, frame.histogram, Some(1_000)));
+        assert_eq!((back.layout.clone(), back.histogram.clone(), back.captured, back.sidecar_ms), (frame.layout, frame.histogram, Some(1_000), Some(7)));
         assert!(back.into_features().is_some());
         // a record whose fingerprint or histogram does not read is measured again
         let mut bad = cached.clone();
@@ -1503,7 +1519,7 @@ mod tests {
         let (dir, store) = store();
         let target = CullTarget { path: "/p/a.jpg".into(), version: 0 };
         let frame = features_of(&sharp_scene(64, 64, 0));
-        store.cache_put(&target, 1, 2, &Cached::of(&frame, None)).unwrap();
+        store.cache_put(&target, 1, 2, &Cached::of(&frame, None, None)).unwrap();
         Store::forget(&dir_of(&dir));
         let store = Store::open(&dir_of(&dir)).unwrap();
         assert!(store.cached(&target, 1, 2).is_some());
@@ -1552,6 +1568,35 @@ mod tests {
     }
 
     const FLAT: [&str; 4] = ["/p/a.jpg", "/p/b.jpg", "/p/c.jpg", "/p/d.jpg"];
+
+    #[test]
+    fn a_session_whose_apply_was_cut_off_is_not_deleted_or_pruned() {
+        let (_dir, mut store) = store();
+        let (session, decisions) = store
+            .create_session_with("trip", "folder:/a/trip", &CullSettings::default(), items(), vec![], None)
+            .unwrap();
+        let record = CullApplied {
+            target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
+            before: CullLibraryState { rating: 3, rejected: false, labels: 0 },
+            after: CullLibraryState { rating: 0, rejected: true, labels: 0 },
+        };
+        store.set_applied(decisions[0].id, std::slice::from_ref(&record)).unwrap();
+        assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Planned);
+
+        assert!(
+            store.delete_session(session.id).is_err(),
+            "delete_session must refuse a session that still holds applied_records"
+        );
+
+        let (newer, _) = store
+            .create_session_with("trip", "folder:/a/trip", &CullSettings::default(), items(), vec![], None)
+            .unwrap();
+        assert_ne!(newer.id, session.id);
+        assert!(
+            store.session(session.id).unwrap().is_some(),
+            "prune must keep an older session that still holds applied_records"
+        );
+    }
 
     #[test]
     fn unfinished_culls_leave_out_applied_and_busy_ones_and_keep_undone_ones_newest_first() {

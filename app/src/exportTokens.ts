@@ -62,18 +62,40 @@ function values(i: ImageEntry, meta: Meta, seq: number, total: number, dateForma
   };
 }
 
+// what a file name cannot carry becomes "_", or the separator already before it
+const safe = (s: string) => s.replace(/([ _-]*)[/\\:*?"<>|\n\r\t][/\\:*?"<>|\n\r\t _-]*/g, (_, before) => before || "_");
+// a token's value for a name; what is replaced leaves nothing at its ends
+const safeValue = (s: string) => safe(s.replace(/^[\s/\\:*?"<>|]+|[\s/\\:*?"<>|]+$/g, ""));
+
 // one name with its tokens filled in and what a name cannot carry replaced;
-// empty when its tokens are
+// empty when its tokens are. an empty token takes one separator beside it
+// along, so none is left doubled or at an end. every other separator stays:
+// one the user typed, or one of a value ("_DSC1234")
 function fill(template: string, i: ImageEntry, vals: Record<string, string>): string {
   const d = captured(i);
-  return template
-    .replace(/\{(\w+)(?::([^}]+))?\}/g, (m, k: string, fmt?: string) =>
-      fmt && (k === "datecaptured" || k === "timecaptured") ? formatTime(d, fmt)
-        : k in vals ? vals[k] : m)
-    .replace(/[/\\:*?"<>|\n\r\t]+/g, "_")
-    // an empty token leaves its separator behind: trim those at the ends
-    .replace(/^[\s._-]+|[\s._-]+$/g, "")
-    .replace(/[-_ ]{2,}/g, (m) => m[0]);
+  let out = "", typed = 0, gap = false; // `typed`: how many separators typed in the pattern end `out`
+  const literal = (text: string) => {
+    let s = safe(text);
+    if (gap && (typed || !out)) s = s.replace(/^[\s._-]+/, "");
+    if (!s) return;
+    const seps = /[\s._-]*$/.exec(s)![0].length;
+    typed = seps === s.length ? typed + seps : seps;
+    out += s;
+    gap = false;
+  };
+  let at = 0;
+  for (const m of template.matchAll(/\{(\w+)(?::([^}]+))?\}/g)) {
+    literal(template.slice(at, m.index));
+    at = m.index + m[0].length;
+    const [whole, k, fmt] = m;
+    if (!(k in vals)) { literal(whole); continue; }
+    const v = safeValue(fmt && (k === "datecaptured" || k === "timecaptured") ? formatTime(d, fmt) : vals[k]);
+    if (v) { out += v; typed = 0; gap = false; } else gap = true;
+  }
+  literal(template.slice(at));
+  if (gap) out = out.slice(0, out.length - typed);
+  // no name starts with a dot (a hidden file, "..") or ends with one
+  return out.replace(/^[\s.]+|[\s.]+$/g, "");
 }
 
 // {datecaptured} follows the chosen date format; {datecaptured:YYYY.MM}
@@ -84,6 +106,11 @@ export function expand(template: string, i: ImageEntry, meta: Meta, seq: number,
   const vals = values(i, meta, seq, total, dateFormat);
   return fill(template, i, vals) || vals.filename;
 }
+
+// the "Custom name + number" of photo `seq`. what a file name cannot carry is
+// replaced as in a pattern, so a name never leads to another folder
+export const customStem = (name: string, seq: number): string =>
+  `${name.trim().replace(/[/\\:*?"<>|\n\r\t]+/g, "_")}-${String(seq).padStart(3, "0")}`;
 
 // a subfolder for Move, Copy and Export: each part of the pattern between
 // slashes is filled in as a file name is, and a part left empty (a photo
@@ -119,7 +146,8 @@ export function expandText(text: string, i: ImageEntry, meta: Meta): string {
     aperture: e.aperture > 0 ? `f/${round(e.aperture, 1)}` : "",
     shutterSpeed: shutter(e.exposure),
     isoSpeedRating: e.iso > 0 ? `ISO ${Math.round(e.iso)}` : "",
-    exposureBias: e.exposure_bias ? `${e.exposure_bias > 0 ? "+" : ""}${round(e.exposure_bias, 1)} EV` : "",
+    // a file that records none reads as the lowest float there is
+    exposureBias: e.exposure_bias && Math.abs(e.exposure_bias) < 1e30 ? `${e.exposure_bias > 0 ? "+" : ""}${round(e.exposure_bias, 1)} EV` : "",
     subjectDistance: e.focus_distance > 0 ? `${e.focus_distance.toFixed(2)} m` : "",
     rating: shownRating(i) > 0 ? "★".repeat(shownRating(i)) : "",
   };

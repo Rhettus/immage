@@ -263,6 +263,9 @@ Use **+ Add Program** to add applications. See [Edit In](edit-in.md).
 
 View app version, license, source code, and links. Use **Updates** to check or install updates.
 
+If an export or other work is still running, Immage asks before it restarts for
+an update or a setting. Select **Keep Immage open** to let the work finish.
+
 ## Dropdown menus
 
 Click dropdowns (or focus and press Space/Alt+Down), use arrow keys, Home, End, Enter to choose, or Escape to close. Checked option is current.

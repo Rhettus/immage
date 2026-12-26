@@ -51,6 +51,19 @@ Improvements
   progress, and the Export dialog's preview shows the photo denoised once it
   is ready. AI Denoise and Profiled Denoise now have their own **Denoise**
   panel, first in Adjustments.
+- **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
+  **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
+  and left for **Soft**. The pad shows your photo in nine parts, each with the
+  look of that part of the pad, and the photo follows the dot as you drag.
+  **Strength** under the pad makes the whole look gentler or bolder, from
+  50% to 200%. Your sliders keep their values: an orange dot on each slider
+  shows where the pad takes it.
+  **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
+  it was.
+- **Main colors:** Under the Look pad, the photo's main colors appear as small
+  squares. Drag up in a square to make that color lighter, or right to make it
+  richer. Click **+** and then the photo to add a color. The squares set the
+  **HSL / Color** sliders, so you can refine the result there.
 - **Editing Preset favorites and reordering:** Star any preset in **Editing
   Presets** to pin it to a **Favorites** section at the top of the list, and
   drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within
@@ -146,6 +159,9 @@ Bug fixes
   copy of it. Now Immage keeps the file while one of its virtual copies is not
   rejected, and tells you which. The same applies when you undo the last
   enhancement of a photo.
+- **Auto:** Going to another photo while **Auto** in **Basic** is still working
+  no longer leaves the first photo with its tone sliders at 0. The photo keeps
+  the settings it had before.
 - **History:** The entries in the **History** card no longer pile up on one line
   after you open **Import**. Thanks to @fourdogslong and @J-GMann for the
   reports.
@@ -254,6 +270,64 @@ Bug fixes
   preset names are left out.
 - **AI assistant:** After a photo failed to open, opening it again no longer
   brings back an edit you have reset since.
+- **Library Index:** A photo or sidecar with damaged metadata no longer stops the
+  index from reading the photos after it.
+- **Windows:** Dragging a photo from a network drive out of Immage no longer
+  closes Immage, and a drive that does not answer no longer freezes the window.
+- **Export:** A **Custom name** with a slash, such as **Smith/Jones**, now exports
+  into the folder you chose, as **Smith_Jones-001**.
+- **Export:** A shared preset with damaged settings no longer keeps the **Export**
+  dialog from opening. The settings Immage cannot use are left out.
+- **Command line:** `immage process` now reports a photo whose name is not UTF-8
+  as failed and goes on with the others. Before, it stopped there.
+- **Auto Cull:** If **Undo** cannot reach some photos, for example because the
+  drive is disconnected, you can now run it again when the drive is back. Before,
+  those photos kept their reject flags for good.
+- **Updates and Relaunch:** Immage now asks before it restarts while an export, a
+  merge, AI Denoise or an Auto Cull is still running. Before, the restart stopped
+  that work without telling you.
+- **Masks:** Dragging a point of a mask's **Saturation curve**, or **Reset** on its
+  **Contrast equalizer**, is now one step in the undo history. Before, a short
+  drag pushed out all your earlier steps.
+- **Basic sliders:** Moving a slider no longer changes the module's other settings
+  when they lie past Basic's range, for example a sharpen radius of 8 set in
+  darktable or in Advanced. The slider now shows the real value.
+- **Masks:** A mask without adjustments that you delete, rename or reshape stays
+  that way when you open the photo again. Before, it could come back as it was.
+- **Starting Immage twice:** When Immage is already open, starting it again now
+  says so. Before, the second Immage closed or reported that its engine keeps
+  stopping.
+- **Captions:** **Exposure compensation** in an export caption no longer prints
+  a huge number for a photo that does not record it.
+- **File name patterns:** **Rename**, export names and subfolders keep an
+  underscore at the start of a name, such as **_DSC1234**, and separators as
+  you type them, such as **" - "**.
+- **Olympus and OM System folders:** Opening another folder while one on a slow
+  drive still loads no longer leaves ORF photos out of the grid.
+- **Lens corrections:** A photo whose edit names a lens Immage does not know can
+  have its other lens settings changed in **Basic**.
+- **Generative removal:** A removal stops with an error when part of the photo
+  cannot be rendered, instead of filling from the wrong part of it.
+- **Auto Cull:** Clearing Smart search's data while Auto Cull waits for a paused
+  analysis no longer leaves the cull waiting forever. It ends with a message.
+- **Library Index:** After a disk was full once, scans and metadata reading work
+  again as soon as there is room, without a restart.
+- **Move and Copy:** A transfer cut short by a crash or a lost network drive no
+  longer makes each later move or copy of that photo fail.
+- **Include Subfolders:** A folder that holds a link to itself or to a folder
+  above it opens as usual, and each photo is listed once.
+- **Immage Accelerator:** One photo or folder with a name your computer cannot
+  use, such as one with a colon on Windows, no longer hides the whole folder.
+- **Smart search:** **Load more** in a search of all folders reaches the rest of
+  the results after one source has run out.
+- **Auto Cull:** A cull that finishes after you opened another folder no longer
+  shows its review over that folder. Find it in the Auto Cull card.
+- **Auto Cull:** When you leave a review while **Apply** or **Undo** still runs,
+  it stays closed. Photos that could not be changed are named in the status line.
+- **Auto Cull:** **Undo** waits for a large change to an applied cull to finish,
+  so no photo stays rejected after it.
+- **Auto Cull:** Photos are grouped by the time you set with **Adjust Capture
+  Time**, not by the time the camera first wrote.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

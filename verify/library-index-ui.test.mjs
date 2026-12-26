@@ -170,3 +170,59 @@ test('when Resume cannot go on, the card, the row and the header give the reason
   assert.equal(M.sourceState(stopped(), undefined, scan('cancelled')), 'paused');
   assert.equal(M.sourceState(stopped(), { pipeline: true }, scan('offline')), 'indexing');
 });
+
+test('catalogStore: indexSource failure records ended error, rebuild skips offline/Accelerator, remove clears jobs/ended', async () => {
+  const onlineLocal = stopped({ id: 10, name: 'Local' });
+  const offlineNas = { ...stopped({ id: 11, name: 'Offline' }), availability: { state: 'Offline', detail: { reason: 'unmounted' } } };
+  const accelSrc = { ...stopped({ id: 12, name: 'Accel', kind: 'accelerator', volume_key: 'accelerator' }), availability: { state: 'Online', detail: { mount_point: '/p', abs_root: '/p/Accel' } } };
+
+  calls.length = 0;
+  Object.assign(replies, {
+    sources_list: [onlineLocal, offlineNas, accelSrc],
+    catalog_status: { photos: 40 },
+    catalog_settings_get: settings(),
+    scan_start: () => { throw new Error('drive asleep'); },
+    catalog_rebuild: 40,
+    source_remove: null,
+  });
+
+  await store.refresh();
+  assert.equal(store.getCatalog().sources.length, 3);
+
+  // indexSource failure records error, ends pipeline with failed scan, and leaves no active job
+  await store.indexSource(10);
+  assert.match(store.getCatalog().error, /drive asleep/);
+  assert.equal(store.getCatalog().ended[10]?.scan?.state, 'failed');
+  assert.equal(store.getCatalog().jobs[10], undefined);
+
+  // rebuildCatalog indexes only online non-Accelerator sources
+  const started = [];
+  replies.scan_start = ({ sourceIds }) => { started.push(...sourceIds); return []; };
+  const rebuilt = await store.rebuildCatalog();
+  assert.equal(rebuilt, 40);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(started, [10], 'offline and Accelerator sources are skipped on rebuild');
+  assert.equal(store.getCatalog().jobs[10]?.pipeline, true);
+
+  // removeFromCatalog clears both jobs and ended for the removed source
+  await store.removeFromCatalog(10);
+  assert.equal(store.getCatalog().jobs[10], undefined);
+  assert.equal(store.getCatalog().ended[10], undefined);
+  assert.deepEqual(calls.find(([c]) => c === 'source_remove')[1], { id: 10, dryRun: false });
+
+  // stale refresh reply does not overwrite a newer refresh
+  let releaseFirst;
+  let listCount = 0;
+  replies.sources_list = () => {
+    listCount++;
+    if (listCount === 1) return new Promise((r) => { releaseFirst = () => r([offlineNas]); });
+    return [onlineLocal];
+  };
+  const first = store.refresh();
+  const second = store.refresh();
+  await second;
+  assert.deepEqual(store.getCatalog().sources.map((s) => s.source.id), [10]);
+  releaseFirst();
+  await first;
+  assert.deepEqual(store.getCatalog().sources.map((s) => s.source.id), [10], 'older refresh reply ignored');
+});

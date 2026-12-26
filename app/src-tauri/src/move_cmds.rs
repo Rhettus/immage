@@ -808,6 +808,23 @@ fn part_of(target: &Path) -> PathBuf {
     target.with_file_name(format!(".{name}.immage-part"))
 }
 
+// the part file of a transfer, created by it. one already there is what a
+// crash or a lost share left, or belongs to another Immage on that share:
+// it is left alone, and this transfer takes the next name
+fn create_part(target: &Path) -> Result<(File, PathBuf), String> {
+    let first = part_of(target);
+    let mut part = first.clone();
+    for n in 2..=100 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&part) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                part = first.with_extension(format!("{n}.immage-part"));
+            }
+            result => return result.map(|f| (f, part.clone())).map_err(|e| transfer_io_error("create temporary file", &part, e)),
+        }
+    }
+    Err(format!("{}: too many temporary files of earlier transfers", first.display()))
+}
+
 // written straight from the disk, not the page cache, so the read back
 // that verifies a copy reads what the drive (or the server) holds
 fn drop_cache(f: &File) {
@@ -918,13 +935,11 @@ fn copy_verified_into(from: &mut dyn Read, target: &Path, expect: Option<&str>, 
 fn copy_verified_with(from: &mut dyn Read, target: &Path, expect: Option<&str>, mtime: Option<std::time::SystemTime>,
                       ctx: &Ctx, before_publish: impl FnOnce(&Path) -> Result<(), String>,
                       replace: bool) -> Result<String, String> {
-    let part = part_of(target);
+    let (mut out, part) = create_part(target)?;
     let fail = |e: String| {
         let _ = std::fs::remove_file(&part);
         e
     };
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)
-        .map_err(|e| transfer_io_error("create temporary file", &part, e))?;
     let (mut a, mut b) = (Sha256::new(), <sha1::Sha1 as sha1::Digest>::new());
     let mut buf = vec![0u8; CHUNK];
     loop {
@@ -2314,15 +2329,15 @@ mod tests {
     }
 
     #[test]
-    fn existing_part_files_are_never_truncated_or_removed() {
+    fn a_leftover_part_file_does_not_stop_a_transfer_and_is_left_alone() {
         let d = test_dir("part-ownership");
         let target = d.join("dest/photo.ORF");
         let part = part_of(&target);
         std::fs::write(&part, b"another transfer owns these bytes").unwrap();
-        let error = copy_verified(&mut &b"new photo"[..], &target, None, None, &ctx()).unwrap_err();
-        assert!(error.contains("immage-part"));
+        copy_verified(&mut &b"new photo"[..], &target, None, None, &ctx()).unwrap();
         assert_eq!(std::fs::read(&part).unwrap(), b"another transfer owns these bytes");
-        assert!(!target.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"new photo");
+        assert_eq!(std::fs::read_dir(target.parent().unwrap()).unwrap().count(), 2, "its own part file is gone");
     }
 
     #[cfg(target_os = "linux")]

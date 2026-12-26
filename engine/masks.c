@@ -1227,6 +1227,21 @@ static const dt_masks_point_group_t *_kept_member(const int id)
   return &k->member;
 }
 
+// a mask with no adjustments has no instance whose history item would carry a
+// change to it, but another mask's or module's item stored it with the shapes
+// it had then, and the photo would reopen with those. darktable's own entry for
+// shapes without a module takes the change. a mask the history does not hold
+// yet needs none: it is stored with the first item that follows
+static void _record_unused_mask(const dt_mask_id_t id)
+{
+  gboolean held = FALSE;
+  for(const GList *h = _s.dev.history; h && !held; h = g_list_next(h))
+    for(const GList *f = ((const dt_dev_history_item_t *)h->data)->forms; f && !held; f = g_list_next(f))
+      held = ((const dt_masks_form_t *)f->data)->formid == id;
+  dt_iop_module_t *manager = held ? dt_iop_get_module_by_op_priority(_s.dev.iop, "mask_manager", 0) : NULL;
+  if(manager) dt_dev_add_masks_history_item_ext(&_s.dev, manager, FALSE, TRUE);
+}
+
 // replace the shapes of mask `name` (made when missing); each shape adds
 // to the mask, or with "subtract" takes away from it. a shape that is refused
 // leaves the mask as it was
@@ -1405,6 +1420,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     // develop, so a reshaped mask would be served the old render
     masks_invalidate_from(m->iop_order, "mask ");
   }
+  if(!users->len) _record_unused_mask(grp->formid);
   g_ptr_array_free(users, TRUE);
   g_array_free(inverts, TRUE);
   _combined_member_changed(grp, FALSE);
@@ -3958,9 +3974,11 @@ gboolean masks_mask_delete(const char *name, char **err)
   dt_masks_form_t *channels = _channels_group(grp);
   if(channels) channels->name[0] = '\0';
   grp->name[0] = '\0';
+  const dt_mask_id_t id = grp->formid;
   _free_unreached(old);
   for(guint i = 0; i < users->len; i++)
     dt_dev_add_masks_history_item_ext(&_s.dev, g_ptr_array_index(users, i), FALSE, TRUE);
+  if(!users->len) _record_unused_mask(id);
   g_ptr_array_free(users, TRUE);
   session_changed(DT_DEV_PIPE_SYNCH);
   return TRUE;
@@ -4043,6 +4061,7 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
     else dt_dev_add_history_item_ext(&_s.dev, m, m->enabled, TRUE);
     recorded = TRUE;
   }
+  if(!recorded) _record_unused_mask(grp->formid);
   return TRUE;
 }
 

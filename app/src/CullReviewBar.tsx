@@ -15,14 +15,14 @@ import { runCullApply } from "./background";
 import { commands, type CullChange } from "./commands";
 import { createCullBarActions, type CullBarNote } from "./cullBarActions";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
+import { editsDone, jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
 import { CullKeywordsDialog, type KeywordingAccess } from "./CullKeywordsDialog";
 import {
   applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, setsInOrder,
   showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView,
 } from "./cullModel";
-import { openDialog, setCull, setView, undoKeywords, updatePlan, useCull } from "./cullStore";
+import { cullState, openDialog, setCull, setView, undoKeywords, updatePlan, useCull } from "./cullStore";
 import { CullSetStrip } from "./CullSetStrip";
 import { formatNumber, t } from "./i18n";
 
@@ -47,10 +47,11 @@ function Item({ onPick, children, disabled, checked, bar }: { onPick: () => void
 
 type Note = CullBarNote;
 
-export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
+export function CullReviewBar({ onChanges, onRunAgain, onClose, announce, keywording }: {
   onChanges: (changes: CullChange[]) => void;   // library entries Apply or Undo rewrote
   onRunAgain: () => void;                       // opens the Culling card to run again
   onClose: (discard: boolean) => void;          // ends the review: kept for later, or forgotten
+  announce: (text: string) => void;             // the page's status line, for a review closed meanwhile
   keywording: KeywordingAccess;                 // the page's photos and keyword writes, for Keyword keepers
 }) {
   const { plan, chip, applying, view, history, blurChecked, keywordUndo } = useCull();
@@ -113,6 +114,9 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
     cullUndo: commands.cullUndo,
     cullSession: commands.cullSession,
     updatePlan,
+    editsDone,
+    isOpen: () => cullState().plan?.session.id === session.id,
+    announce,
   });
   const start = () => { const next = firstToReview(plan, blurChecked); if (next !== null) openSetCompare(next); };
 

@@ -62,18 +62,22 @@ enum Message<T> {
     Lost(usize),
 }
 
-/// A job that ends without reporting (a panic the queue caught) still tells the driver, which
-/// would otherwise wait for it for good.
+/// A job that ends without reporting still tells the driver, which would otherwise wait for it
+/// for good: one the queue dropped before it ran (its `cancel`) as interrupted, one that
+/// panicked as lost.
 struct Report<T> {
     tx: mpsc::Sender<Message<T>>,
     index: usize,
+    started: bool,
     sent: bool,
+    /// the queue did not take the job, so nobody waits for it
+    refused: Arc<AtomicBool>,
 }
 
 impl<T> Drop for Report<T> {
     fn drop(&mut self) {
-        if !self.sent {
-            let _ = self.tx.send(Message::Lost(self.index));
+        if !self.sent && !self.refused.load(Ordering::SeqCst) {
+            let _ = self.tx.send(if self.started { Message::Lost(self.index) } else { Message::Interrupted });
         }
     }
 }
@@ -106,9 +110,12 @@ pub fn run<T: Send + 'static>(
             return Err(Ended::Cancelled);
         }
         while next < count && in_flight < WINDOW {
-            let (work, tx, index) = (work.clone(), tx.clone(), next);
-            let accepted = queue.submit(format!("cull:{run_id}:{index}"), move |job| {
-                let mut report = Report { tx, index, sent: false };
+            let (work, index) = (work.clone(), next);
+            let refused = Arc::new(AtomicBool::new(false));
+            let report = Report { tx: tx.clone(), index, started: false, sent: false, refused: refused.clone() };
+            let accepted = queue.submit_or_return(format!("cull:{run_id}:{index}"), move |job| {
+                let mut report = report;
+                report.started = true;
                 let outcome = work(index, &job);
                 // the result is published only into the epoch it was made in
                 let sent = job.commit(|| report.tx.send(Message::Done(index, outcome)));
@@ -120,7 +127,9 @@ pub fn run<T: Send + 'static>(
                 }
                 report.sent = true;
             });
-            if !accepted {
+            if let Err(job) = accepted {
+                refused.store(true, Ordering::SeqCst);
+                drop(job);
                 break;
             }
             next += 1;
@@ -220,6 +229,27 @@ mod tests {
         assert_eq!(out.iter().map(|r| *r.as_ref().unwrap()).collect::<Vec<_>>(), (0..40).map(|i| i * 10).collect::<Vec<_>>());
         assert_ne!(finished, (0..40).collect::<Vec<_>>(), "they did finish out of order");
         assert_eq!(finished.len(), 40);
+    }
+
+    #[test]
+    fn jobs_dropped_from_a_paused_queue_end_the_cull() {
+        let queue = Arc::new(AnalysisQueue::new(1, 4));
+        queue.pause(true);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let (q, c) = (queue.clone(), cancel.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(run(&q, 40, &c, quick(), work_of(|i, _| Ok(i)), &mut |_| {}));
+        });
+        let until = Instant::now() + Duration::from_secs(2);
+        while queue.status().queued < 4 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // what clearing the search cache in Preferences does; the queue is full, so submissions are refused too
+        queue.cancel();
+        let ended = rx.recv_timeout(Duration::from_secs(2));
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(ended.expect("the cull ends"), Err(Ended::Reset));
     }
 
     #[test]

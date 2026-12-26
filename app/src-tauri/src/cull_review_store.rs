@@ -25,8 +25,8 @@ impl Drop for Busy {
 impl Shared {
     /// Runs `change` on a session's review, then reports what differs in the effective plan.
     /// The review file's write, when due, is queued and returned for the caller to wait on outside the lock.
-    fn change(&mut self, session: i64, generation: Option<i64>, change: impl FnOnce(&mut ReviewFile, &[&CullDecision]) -> Result<Vec<Label>, String>) -> Result<(CullEditResult, Option<Pending>), String> {
-        if self.applying.contains(&session) {
+    fn change(&mut self, session: i64, held: Option<i64>, generation: Option<i64>, change: impl FnOnce(&mut ReviewFile, &[&CullDecision]) -> Result<Vec<Label>, String>) -> Result<(CullEditResult, Option<Pending>), String> {
+        if self.applying.contains(&session) && held != Some(session) {
             return Err("cull.error.sessionBusy".into());
         }
         let slot = self.slot(session)?;
@@ -94,7 +94,7 @@ impl Store {
     pub fn edit_learning(&mut self, session: i64, edit: &CullEdit, generation: Option<i64>) -> Result<CullEditResult, String> {
         let at = now();
         let capture = generation.map(|_| uuid::Uuid::new_v4().to_string());
-        let changed = self.lock().change(session, generation, |review, proposal| {
+        let changed = self.lock().change(session, self.held, generation, |review, proposal| {
             Ok(apply_edit_with_learning(proposal, review, edit, at, capture.as_deref())?.map(|a| a.notes).unwrap_or_default())
         });
         self.written(changed)
@@ -109,7 +109,7 @@ impl Store {
 
     /// Takes the newest review edit back (an empty result when there is none).
     pub fn undo_edit(&mut self, session: i64) -> Result<CullEditResult, String> {
-        let changed = self.lock().change(session, None, |review, _| {
+        let changed = self.lock().change(session, self.held, None, |review, _| {
             review.undo();
             Ok(Vec::new())
         });
@@ -117,7 +117,7 @@ impl Store {
     }
 
     pub fn redo_edit(&mut self, session: i64) -> Result<CullEditResult, String> {
-        let changed = self.lock().change(session, None, |review, _| {
+        let changed = self.lock().change(session, self.held, None, |review, _| {
             review.redo();
             Ok(Vec::new())
         });
@@ -126,7 +126,7 @@ impl Store {
 
     /// Undoes or redoes to `cursor` entries in force (a click in the History list).
     pub fn jump_edit(&mut self, session: i64, cursor: u32) -> Result<CullEditResult, String> {
-        let changed = self.lock().change(session, None, |review, _| {
+        let changed = self.lock().change(session, self.held, None, |review, _| {
             review.jump(cursor)?;
             Ok(Vec::new())
         });
@@ -160,6 +160,16 @@ impl Store {
             return Err("cull.error.busy".into());
         }
         Ok(Busy { shared: self.shared.clone(), session })
+    }
+
+    /// Runs `work`, an edit of an applied session and the library writes that follow it, with the
+    /// session busy: an Apply or Undo is refused until the library is as the edit left it.
+    pub fn while_busy<T>(&mut self, session: i64, work: impl FnOnce(&mut Store) -> Result<T, String>) -> Result<T, String> {
+        let _busy = self.try_busy(session).map_err(|_| "cull.error.sessionBusy".to_string())?;
+        self.held = Some(session);
+        let result = work(self);
+        self.held = None;
+        result
     }
 
     /// Writes every changed session and review file now, past the usual flush interval: an Apply or

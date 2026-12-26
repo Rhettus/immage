@@ -155,6 +155,9 @@ function serial<T>(run: () => Promise<T>): Promise<T> {
   queue = next.catch(() => undefined);
   return next;
 }
+// when the edits asked for so far are through: an Apply or Undo of the cull waits for them, as each may still be writing
+// photos to the library
+export const editsDone = (): Promise<unknown> => queue;
 // sends one edit; the toast says what it did, with its notes. `quiet` skips the toast (a review toggle's own words)
 export function runEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean } = {}): Promise<CullEditResult | null> {
   const learnFromReviews = loadCullLearn();

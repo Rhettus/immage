@@ -5,6 +5,7 @@ import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
 import { agxRuns, controlById, isColorBalanceProfile, MODULE_CHOICES, preferredChoice, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
+import { lookCentered, lookHeld } from "./lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
 import { presetValues, type Preset } from "./Presets";
 import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile, loadUndoCameraBias } from "./profileDefault";
@@ -119,7 +120,9 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
   const lens = newPhotoLensMethod(s, defaults.lensMethod);
   if (lens !== null) { s.setMany([["lens_method", lens]]); await s.settled(); }
   if (s.raw && defaults.auto) {
-    s.setMany(AUTO_TONE_IDS.map(id => [id, 0]));
+    // without the Look pad, as App's Auto; its position goes back at the end
+    const look = lookHeld(s.values);
+    s.setMany([...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)]);
     await s.settled();
     const zones = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
     const { exposure, ...key } = autoExposure(s.values.exposure, zones);
@@ -132,7 +135,7 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
     }
     const frame = await s.preview(320, {});
     const tone = autoTone(frame.pixels, frame.width, frame.height, key);
-    if (tone) s.setMany(Object.entries(tone));
+    s.setMany([...(tone ? Object.entries(tone) : []), ...look]);
   }
   // Keep baseline=true until this writes the defaults as the unedited state.
   // Not close(): the paste goes on in this session.

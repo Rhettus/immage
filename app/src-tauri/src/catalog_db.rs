@@ -579,7 +579,7 @@ pub struct CatalogDb {
     pub path: PathBuf,
     inbox: Arc<Inbox>,
     thread: Mutex<Option<JoinHandle<()>>>,
-    failure: Arc<Mutex<Option<String>>>,
+    failure: Arc<Mutex<(u64, String)>>,
     /// Per source, counts the changes to which directories and photos exist (a scan batch, the end
     /// of a run, a removed source). The folder tree's cache (catalog_tree.rs) is valid for one value.
     shape: Arc<Mutex<HashMap<i64, u64>>>,
@@ -654,7 +654,7 @@ impl CatalogDb {
         configure(&conn)?;
         migrate(&mut conn, ladder, Some(path))?;
         reconcile_on_open(&conn)?;
-        let failure = Arc::new(Mutex::new(None));
+        let failure = Arc::new(Mutex::new((0, String::new())));
         let inbox = Arc::new(Inbox::new());
         let writer_inbox = inbox.clone();
         let fail = failure.clone();
@@ -723,9 +723,16 @@ impl CatalogDb {
         *self.shape.lock().unwrap().entry(source_id).or_insert(0) += 1;
     }
 
-    /// A write error the writer hit while applying scan batches, if any.
-    pub fn failure(&self) -> Option<String> {
-        self.failure.lock().unwrap().clone()
+    /// How many scan batches the writer has failed to write so far. A run keeps the number it
+    /// starts with, so an error of an earlier run does not end it.
+    pub fn failures(&self) -> u64 {
+        self.failure.lock().unwrap().0
+    }
+
+    /// The writer's last error, if a batch failed since `mark` (`failures`).
+    pub fn failure_since(&self, mark: u64) -> Option<String> {
+        let last = self.failure.lock().unwrap();
+        (last.0 != mark).then(|| last.1.clone())
     }
 
     pub fn send_dir(&self, batch: DirBatch) -> Result<(), String> {
@@ -880,7 +887,7 @@ impl Drop for InboxCloseGuard {
 fn writer(
     mut conn: Connection,
     inbox: Arc<Inbox>,
-    failure: Arc<Mutex<Option<String>>>,
+    failure: Arc<Mutex<(u64, String)>>,
     shape: Arc<Mutex<HashMap<i64, u64>>>,
     revision: Arc<AtomicU64>,
 ) {
@@ -908,7 +915,8 @@ fn writer(
                 }
                 if let Err(e) = apply(&mut conn, &batch) {
                     eprintln!("catalog: write failed: {e}");
-                    *failure.lock().unwrap() = Some(e.to_string());
+                    let mut last = failure.lock().unwrap();
+                    *last = (last.0 + 1, e.to_string());
                 } else {
                     revision.fetch_add(1, Ordering::Release);
                 }
@@ -958,7 +966,7 @@ fn apply(conn: &mut Connection, batch: &[Msg]) -> rusqlite::Result<()> {
 
 fn apply_dir(tx: &Transaction, d: &DirBatch) -> rusqlite::Result<()> {
     // A source removed or replaced while a scan batch was in flight must not fail the
-    // transaction with a foreign-key error and poison `CatalogDb::failure` for other sources.
+    // transaction with a foreign-key error and fail the runs of other sources.
     let exists = tx
         .prepare_cached("SELECT 1 FROM sources WHERE id=?1")?
         .exists([d.source_id])?;
@@ -1479,7 +1487,7 @@ mod tests {
             db.send_dir(batch(s, run, &format!("d{d}"), None, files, &k)).unwrap();
         }
         db.sync().unwrap();
-        assert!(db.failure().is_none());
+        assert_eq!(db.failures(), 0);
         assert_eq!(k.new.load(Ordering::Relaxed), 5000);
         assert_eq!(count(&db.read().unwrap(), "photos"), 5000);
     }
@@ -1649,7 +1657,8 @@ mod tests {
         let k = Arc::new(Counters::default());
         db.send_dir(batch(s, run, "d1", None, vec![rec("a.jpg", 1)], &k)).unwrap();
         db.sync().unwrap();
-        assert!(db.failure().as_deref().is_some_and(|m| m.contains("disk full")));
+        assert!(db.failure_since(0).is_some_and(|m| m.contains("disk full")));
+        assert!(db.failure_since(db.failures()).is_none(), "a run that starts now is not failed by it");
         assert_eq!(db.revision(), rev0);
         assert_eq!(count(&db.read().unwrap(), "photos"), 0);
     }

@@ -21,6 +21,7 @@
   --success: #78bb87;
   --warn: #f5b041;
   --guide: 255, 255, 255;   /* the guides over the photo, as r, g, b: Preferences' Guide color */
+  --look-layer: #f2a33a;    /* the Look pad's share on a slider, and where it takes the value */
   --radius-panel: 14px;
   --radius-card: 12px;
   --radius-ctl: 9px;
@@ -641,6 +642,39 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .slider.probed label { color: var(--text); }
 .slider.at-neutral .value { color: var(--text-3); }
+/* the Look pad's share (lookPadModel.ts): an orange knob where the pad takes
+   the slider and a bar to it from the slider's own knob, drawn in the track
+   so all three share its center line; the readout shows that value in orange.
+   the track grows to the thumb's height, transparent but for the 3px line,
+   and the thumb sits on it without its offset. the thumb's half width (6.5px)
+   keeps the knob and the bar ends under its center */
+.slider input[type="range"].layered {
+  --layer-at: calc(6.5px + (100% - 13px) * var(--layer-pos));
+  --layer-bar: linear-gradient(90deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+  --layer-line: linear-gradient(var(--track), var(--track));
+}
+.slider input[type="range"].layered.custom-track { --layer-line: var(--track); }
+.slider input[type="range"].layered:dir(rtl) {
+  --layer-at: calc(100% - 6.5px - (100% - 13px) * var(--layer-pos));
+  --layer-bar: linear-gradient(270deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+}
+.slider input[type="range"].layered::-webkit-slider-runnable-track {
+  height: 13px;
+  background:
+    radial-gradient(circle 6px at var(--layer-at) 50%, var(--look-layer) 5px, transparent 6px) no-repeat,
+    var(--layer-bar) center / 100% 4px no-repeat,
+    var(--layer-line) center / 100% 3px no-repeat;
+}
+.slider input[type="range"].layered::-webkit-slider-thumb { margin-top: 0; }
+/* the user's own value at its neutral: the orange knob is the one that
+   counts, so the ring at 0 is not drawn (it can still be dragged) */
+.slider.at-neutral input[type="range"].layered::-webkit-slider-thumb {
+  border-color: transparent; background: transparent; box-shadow: none;
+}
+.slider .value.layered, .slider.at-neutral .value.layered { color: var(--look-layer); }
+:root[data-scheme="light"] { --look-layer: #a65c00; }   /* 4.5:1 on light panels */
 /* in the adjustment cards a plain slider is one row: label, track, value */
 .adjust .slider.compact { grid-template-columns: 82px 1fr minmax(40px, auto); column-gap: 8px; margin: 0 0 3px; min-height: 24px; }
 .adjust .slider.compact > label { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1233,6 +1267,100 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .wheel-readout { margin-top: 6px; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 .wheel-lum { width: 100%; margin-top: 2px; }
 .wheel-lum .slider { margin-bottom: 4px; }
+
+/* Basic's Look pad (LookPad.tsx): a 3:2 live map of the photo with the
+   side names around it, the active ones lit with their amount */
+.look-value { margin-inline-start: auto; color: var(--text-3); font-weight: 500; font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.basic-view { margin: 0 0 10px; }
+.look-status {
+  position: absolute; inset-block-end: 6px; inset-inline-start: 50%; transform: translateX(-50%);
+  padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff;
+  font-size: var(--fs-small); white-space: nowrap; pointer-events: none;
+}
+[dir="rtl"] .look-status { transform: translateX(50%); }
+.look-actions { display: flex; justify-content: flex-end; margin: 4px 0 2px; }
+.look-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.look-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.look-pad-box {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: center; gap: 3px;
+  margin: 0 0 8px;
+}
+.look-edge {
+  color: var(--text-3); font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; text-align: center; white-space: nowrap;
+}
+.look-edge b { margin-inline-start: 4px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.look-edge.on { color: var(--text); }
+.look-edge.top { grid-column: 2; grid-row: 1; }
+.look-edge.bottom { grid-column: 2; grid-row: 3; }
+.look-edge.start, .look-edge.end { grid-row: 2; writing-mode: vertical-rl; justify-self: center; }
+.look-edge.start { grid-column: 1; transform: rotate(180deg); }
+.look-edge.end { grid-column: 3; }
+.look-pad {
+  grid-column: 2; grid-row: 2; position: relative; aspect-ratio: 3 / 2; overflow: hidden;
+  border-radius: var(--radius-ctl); background: var(--inset); cursor: crosshair; touch-action: none;
+}
+/* the pad's edge, always drawn: the photo on it has no edge of its own */
+.look-pad { outline: 1px solid var(--text-3); outline-offset: 1px; }
+.look-pad:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.look-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* the pad's center lines, where each axis adds nothing, and the pull from
+   the center to the dot (an SVG over the map, -100..100 on both axes) */
+.look-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.look-guides:dir(rtl) { transform: scaleX(-1); }
+.look-guides line { vector-effect: non-scaling-stroke; }
+.look-axis { stroke: #fff; stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 3 3; }
+.look-pull { stroke: #fff; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+.look-handle {
+  position: absolute; width: 18px; height: 18px; margin-block-start: -9px; margin-inline-start: -9px;
+  border: 2px solid #fff; border-radius: 50%; background: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.5); pointer-events: none;
+}
+.look-pad-box.disabled .look-pad { opacity: 0.4; cursor: default; }
+
+/* Basic > Look's Colors, under the pad (ColorSquares.tsx): each of the photo's main
+   colors as a square, up lighter, right richer, and + to pick one */
+.color-squares { margin: 6px 0 4px; }
+.color-squares-head {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; color: var(--text-2);
+}
+.color-squares-key { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-small); }
+.color-squares-row { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.color-square { position: relative; display: grid; gap: 4px; width: 64px; }
+.color-square-pad {
+  position: relative; width: 64px; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-6);
+  cursor: crosshair; touch-action: none;
+}
+.color-square-pad:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.color-square-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.color-square-pad.disabled { opacity: 0.4; cursor: default; }
+.color-square-dot {
+  position: absolute; width: 12px; height: 12px; margin-block-start: -6px; margin-inline-start: -6px;
+  border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); pointer-events: none;
+}
+/* the whole name, centered under the square; a long one takes a second line */
+.color-square-name {
+  color: var(--text-2); font-size: var(--fs-small); line-height: 1.25; text-align: center;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* remove: a small chip on the square's top corner, shown on hover or focus */
+/* a RemoveButton (shown on hover, focus, and always on touch screens), on
+   the square's corner as a round chip so it reads over the colors */
+.remove-button.color-square-remove {
+  position: absolute; top: -7px; inset-inline-end: -7px; z-index: 1; width: 20px; height: 20px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15)); border-radius: 50%; background: var(--panel, #222);
+  color: var(--text-2);
+}
+.remove-button.color-square-remove svg { width: 12px; height: 12px; }
+.remove-button.color-square-remove:disabled { display: none; }
+.color-square-add {
+  display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border: 1px dashed var(--track);
+  border-radius: var(--radius-6); background: none; color: var(--text-2); cursor: pointer;
+}
+.color-square-add:hover:not(:disabled), .color-square-add.on { border-color: var(--text-2); color: var(--text); }
+.color-square-add.on { background: var(--accent); color: var(--on-accent, #111); border-style: solid; }
+.color-square-add:disabled { opacity: 0.45; cursor: default; }
 
 /* drag handles between panels, in the gaps; they light up when grabbed */
 .splitter { position: relative; z-index: 2; }

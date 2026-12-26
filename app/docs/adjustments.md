@@ -109,6 +109,8 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 
 **Treatment**: **Color** or **B&W** (swaps HSL for **B&W Mix**).
 
+**Look**: A pad that sets the photo's overall character in one move. See [Give a photo more punch with the Look pad](#give-a-photo-more-punch-with-the-look-pad).
+
 **White Balance**:
 - **Temp** (2000–25000 K) and **Tint** (-150 to +150). Starts **As Shot**.
 - Pipette (W) eyedropper picks neutral gray points.
@@ -124,6 +126,35 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 - **Texture**, **Clarity**, **Dehaze**, **Vibrance**, **Saturation**.
 - Click **More controls** (sliders icon) in panel titles to reveal advanced settings (Coarse/Fine details, Base detail level, Halo control, Noise bias, Shadows/Highlights).
 - Hold the title eye icon to preview default values without changing edits.
+- **Main colors**: The photo's main colors as small squares. See [Make one color lighter or richer](#make-one-color-lighter-or-richer).
+
+### Give a photo more punch with the Look pad
+
+Set the photo's overall look by moving one dot, instead of several sliders.
+
+1. Open **Adjustments**, expand **Basic**, and select the **Look** tab at the top of it. The **Look** pad is under **Treatment**.
+2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in a few seconds after you open a photo or change an edit. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks.
+3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. Once the pad's surface has filled in, the photo follows the dot while you drag. When you release the dot, Immage renders the photo with the exact look.
+4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
+5. If the corners are too strong or not strong enough for this photo, drag **Strength** under the pad. At 100% the pad has its normal effect. Lower it toward 50% for a gentler look, or raise it up to 200% for a bolder one. The pad's surface fills in again at the new strength.
+
+Moves near the center are subtle, and the corners are strong. Hold **⌥** (Option) while you drag to move the dot a fifth as far. With the pad selected, the arrow keys move the dot by 1, and **Shift**+arrow keys by 10. Double-click the pad, or press **Delete**, to go back to the center. To undo the whole look, click **Reset** under the pad. **Reset** moves the dot back to the center, sets **Strength** back to 100%, and sets the **Main colors** squares back to where they were before you changed them. A color slider you changed yourself afterwards, in **HSL / Color** or by resetting the photo, stays as it is.
+
+The **Sliders** tab shows Basic without the pad and **Main colors**. The pad's edit still applies there: a note at the top names it, and **Show** opens the **Look** tab. Immage remembers the tab you last used.
+
+The pad works on top of your sliders. It does not move them. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes shows an orange dot on its track where the pad takes it, with an orange bar from your own value. When your own value is 0, only the orange dot shows. The number beside the slider shows that value in orange. You can still set every slider yourself. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
+
+The pad position is saved with the photo. **Copy Settings** copies it as **Look pad**, and presets can include it. The pad is not available on a converted negative.
+
+### Make one color lighter or richer
+
+Change one color of the photo, such as a sky that should stand out, without changing the rest.
+
+1. Expand **Basic** and select the **Look** tab. Under the pad, **Main colors** shows the main colors of the photo as squares.
+2. Drag in a square. Up makes that color lighter and down darker. Right makes it richer and left more muted.
+3. To add a color that is not shown, click **+**, then click that color on the photo. You can have up to five squares. To remove a square, hold the pointer over it and click the **×** on its corner.
+
+The squares are another view of the [HSL / Color](#hsl--color) panel. A square sets the **Luminance** and **Saturation** sliders of the color bands nearest its color, so you can refine the result there. Double-click a square to set its bands back to 0. **Main colors** is hidden when **Treatment** is **B&W**.
 
 ## Contrast equalizer
 

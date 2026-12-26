@@ -245,8 +245,8 @@ fn decode_jpeg(bytes: &[u8]) -> Result<image::RgbImage, String> {
 }
 
 /// The capture time as whole seconds on a local clock (only differences matter), from the
-/// engine's `capture_time_raw` (DateTimeOriginal, with sub-seconds when the camera wrote them)
-/// or else its `datetime`. A file's modified time is deliberately not used: copying or exporting
+/// library's `datetime`, which Adjust Capture Time corrects, or else the engine's
+/// `capture_time_raw` (the file's DateTimeOriginal). A file's modified time is deliberately not used: copying or exporting
 /// rewrites it, so it would group photos by when they were copied. darktable fills `datetime` with
 /// the file's modified time when a file has no EXIF date (`dt_exif_read`), so a `datetime` equal
 /// to the modified time (`modified_ms`) is that fallback and is no capture time: every export or
@@ -260,7 +260,7 @@ fn parse_capture(raw: &str, datetime: &str, modified_ms: i64) -> Option<i64> {
         modified.map(|t| t.naive_utc().and_utc().timestamp()),
         modified.map(|t| t.with_timezone(&chrono::Local).naive_local().and_utc().timestamp()),
     ];
-    [(raw, false), (datetime, true)].into_iter().find_map(|(text, fallback_prone)| {
+    let read = |text: &str, fallback_prone: bool| {
         let head = text.get(..19)?;
         let parsed = chrono::NaiveDateTime::parse_from_str(head, "%Y:%m:%d %H:%M:%S")
             .or_else(|_| chrono::NaiveDateTime::parse_from_str(head, "%Y-%m-%dT%H:%M:%S"))
@@ -269,7 +269,15 @@ fn parse_capture(raw: &str, datetime: &str, modified_ms: i64) -> Option<i64> {
         let seconds = parsed.and_utc().timestamp();
         // a camera whose clock was never set writes zeros: that is no time
         (seconds > 86_400 && !(fallback_prone && file_times.contains(&Some(seconds)))).then_some(seconds)
-    })
+    };
+    read(datetime, true).or_else(|| read(raw, false))
+}
+
+/// when a photo's sidecar was last written, None without one: a capture time corrected in Immage is
+/// written there, while the photo's own file stays as it was
+fn sidecar_ms(target: &CullTarget) -> Option<i64> {
+    let modified = std::fs::metadata(crate::cache::sidecar(Path::new(&target.path), target.version)).ok()?.modified().ok()?;
+    modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as i64)
 }
 
 /// the photo's capture time from the engine's `meta`; the photo is already imported for its preview
@@ -444,7 +452,11 @@ fn share_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget
 /// Smart search's cache nor the cull's own has). `stop` is checked before each long step.
 #[allow(clippy::too_many_arguments)]
 fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64, modified_ms: i64, want_clip: bool, subject: SubjectPlan, embed_failed: &AtomicUsize, subject_failed: &AtomicUsize, stop: &dyn Fn() -> bool) -> Result<Gathered, String> {
-    let hit = store.and_then(|s| s.cached(target, size, modified_ms)).and_then(Cached::into_features);
+    let sidecar = sidecar_ms(target);
+    let hit = store.and_then(|s| s.cached(target, size, modified_ms)).and_then(|cached| {
+        let same_sidecar = cached.sidecar_ms == sidecar;
+        cached.into_features().map(|(features, captured)| (features, captured, same_sidecar))
+    });
     let mut embedding = if want_clip {
         let state = app.state::<AppState>();
         state.search_cache.as_deref().and_then(|cache| search_embedding(cache, target)).or_else(|| store.and_then(|s| s.embedding(target, size, modified_ms)))
@@ -453,7 +465,15 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
     };
     let mut preview = None;
     let (mut features, captured) = match hit {
-        Some(hit) => hit,
+        Some((features, captured, true)) => (features, captured),
+        // the photo is the one measured, but its capture time may have been corrected since
+        Some((features, captured, false)) => {
+            let captured = capture_time(app, target, modified_ms).or(captured);
+            if let Some(store) = store {
+                let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured, sidecar));
+            }
+            (features, captured)
+        }
         None => {
             if stop() {
                 return Err("cancelled".into());
@@ -463,7 +483,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
             let captured = capture_time(app, target, modified_ms);
             // a cache that cannot be written only costs the next run its speed
             if let Some(store) = store {
-                let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured));
+                let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured, sidecar));
             }
             preview = Some(image);
             (features, captured)
@@ -483,7 +503,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
                     Ok(seen) => {
                         crate::cull_subject::apply(&mut features.reading, &seen);
                         if let Some(store) = store {
-                            let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured));
+                            let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured, sidecar));
                         }
                     }
                     // the photo is then judged on its whole frame, as with the check off
@@ -920,15 +940,7 @@ pub(crate) async fn cull_override(app: AppHandle, decision_id: i64, status: Cull
 /// library cannot follow is a note on the result (the review change is already recorded, and the
 /// page must see it); the others still follow.
 fn run_edit(app: &AppHandle, store: &mut Store, session_id: i64, change: impl FnOnce(&mut Store) -> Result<CullEditResult, String>) -> Result<CullEditResult, String> {
-    let session = store.session(session_id)?.ok_or("no such cull session")?;
-    let applied = session.state == crate::cull_store::CullSessionState::Applied;
-    let before: HashMap<i64, CullStatus> = if applied { store.decisions(session_id)?.into_iter().map(|d| (d.id, d.status)).collect() } else { HashMap::new() };
-    let mut result = change(store)?;
-    if applied {
-        let library = EngineLibrary::single(app.clone());
-        cull_apply::follow_library(store, &mut result, &before, &library);
-    }
-    Ok(result)
+    cull_apply::edit_session(store, session_id, &EngineLibrary::single(app.clone()), change)
 }
 
 /// One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.
@@ -1213,8 +1225,10 @@ mod tests {
         let p = |raw: &str, datetime: &str| parse_capture(raw, datetime, 0);
         assert_eq!(p("2024:05:01 10:00:07.123", ""), p("", "2024-05-01T10:00:07"));
         assert_eq!(p("2024:05:01 10:00:08", "").unwrap() - p("2024:05:01 10:00:07.9", "").unwrap(), 1);
-        // the raw time wins; an empty or unparseable one falls to the datetime
-        assert_eq!(p("", "2024:05:01 10:00:07"), p("2024:05:01 10:00:07", "2020:01:01 00:00:00"));
+        // an empty or unparseable raw time falls to the datetime
+        assert_eq!(p("", "2024:05:01 10:00:07"), p("2024:05:01 10:00:07", ""));
+        // a time corrected in the library (Adjust Capture Time) wins over the file's
+        assert_eq!(p("2024:05:01 10:00:07", "2024:05:01 11:00:07"), p("", "2024:05:01 11:00:07"));
         assert_eq!(p("garbage", "2024:05:01 10:00:07"), p("2024:05:01 10:00:07", ""));
         assert!(p("", "").is_none());
         assert!(p("0000:00:00 00:00:00", "").is_none());

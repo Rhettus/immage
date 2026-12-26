@@ -257,6 +257,41 @@ export const colorOptionsFor = (s: Pick<Settings, "format" | "bpp" | "colorSpace
 export const clampPeak = (nits: number) =>
   Number.isFinite(nits) ? Math.min(PQ_PEAK_MAX, Math.max(PQ_PEAK_MIN, Math.round(nits))) : PQ_PEAK_DEFAULT;
 
+// `value` where it has the type of `like`, and of each part of it, else what
+// `like` has: a file edited by hand or shared can hold anything, and the
+// dialog reads these as they are
+function fitted<T>(value: unknown, like: T): T {
+  if (like === null || typeof like !== "object") {
+    return typeof value === typeof like && (typeof value !== "number" || Number.isFinite(value)) ? value as T : like;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return like;
+  const from = value as Record<string, unknown>;
+  return { ...from, ...Object.fromEntries(Object.entries(like).map(([k, l]) => [k, fitted(from[k], l)])) } as T;
+}
+const NEW_ITEM = { borders: newBorder, inner: newInner, texts: newText };
+const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
+  naming: ["original", "custom", "template"], conflict: ["ask", "unique", "overwrite", "skip"],
+  scope: ["current", "selected", "shown"], target: ["folder", "immich"], upscale: [0, 2, 4],
+};
+
+// settings from a file, without those whose value is not one the setting can
+// have. Settings this version does not know are kept
+export function typedSettings(raw: unknown): Partial<Settings> {
+  const out: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+  for (const [k, like] of Object.entries(DEFAULTS)) {
+    if (!(k in out)) continue;
+    const v = out[k];
+    if (Array.isArray(like)) {
+      if (!Array.isArray(v)) delete out[k];
+      else if (k === "keywords") out[k] = v.filter((x) => typeof x === "string");
+      else out[k] = v.filter((x) => x && typeof x === "object" && !Array.isArray(x))
+        .map((x) => fitted(x, NEW_ITEM[k as keyof typeof NEW_ITEM]()));
+    } else if (typeof v !== typeof like || (typeof v === "number" && !Number.isFinite(v))
+               || (CHOICES[k as keyof Settings] as readonly unknown[] | undefined)?.includes(v) === false) delete out[k];
+  }
+  return out as Partial<Settings>;
+}
+
 // a saved value that no longer means anything falls back to the default
 const sane = (s: Settings): Settings => ({
   ...s,
@@ -269,7 +304,7 @@ const sane = (s: Settings): Settings => ({
 export const loadSettings = (): Settings => {
   try {
     const raw = JSON.parse(store.get("immage.export") ?? "{}");
-    const s = sane({ ...DEFAULTS, ...migrate(raw) });
+    const s = sane({ ...DEFAULTS, ...typedSettings(migrate(raw)) });
     if (!raw.askMigrated) saveSettings(s);
     return s;
   } catch { return DEFAULTS; }
@@ -326,7 +361,8 @@ async function readFile(): Promise<ExportPreset[]> {
   const f = await commands.exportPresetsLoad();
   if (!f) return [];   // no file yet
   if (!Array.isArray(f.presets)) throw new Error("export-presets.json holds no list of presets");
-  return f.presets as unknown as ExportPreset[];
+  // one saved before imported presets were checked can hold anything
+  return (f.presets as unknown as ExportPreset[]).filter((p) => p && typeof p === "object").map((p) => ({ ...p, settings: typedSettings(p.settings) }));
 }
 // for the command line, which only reads: the built-ins still work beside a
 // file that cannot be read
@@ -382,8 +418,7 @@ export const sharedFile = (p: ExportPreset) => ({
 });
 
 // the presets in a shared file, renamed where a name is taken; settings
-// this version does not know are kept, as presets keep them anyway, but
-// lists that are not lists are dropped so the dialog cannot trip on them
+// this version does not know are kept, as presets keep them anyway
 export function readShared(file: unknown, taken: string[]): ExportPreset[] {
   const f = file as { immage?: unknown; presets?: unknown };
   if (!f || f.immage !== "export-presets" || !Array.isArray(f.presets)) throw new Error("this file is not an Immage export preset");
@@ -391,15 +426,10 @@ export function readShared(file: unknown, taken: string[]): ExportPreset[] {
   return f.presets.flatMap((raw): ExportPreset[] => {
     const r = raw as { name?: unknown; icon?: unknown; settings?: unknown };
     if (typeof r?.name !== "string" || !r.settings || typeof r.settings !== "object" || Array.isArray(r.settings)) return [];
-    const settings = { ...(r.settings as Record<string, unknown>) };
+    const settings: Record<string, unknown> = typedSettings(r.settings);
     for (const k of PERSONAL_KEYS) delete settings[k];
-    if ("keywords" in settings && !(Array.isArray(settings.keywords)
-                                    && settings.keywords.every((k) => typeof k === "string"))) delete settings.keywords;
     for (const k of ["borders", "inner", "texts"]) {
-      if (k in settings && !Array.isArray(settings[k])) delete settings[k];
-      else if (Array.isArray(settings[k]))
-        settings[k] = (settings[k] as Record<string, unknown>[]).filter((x) => x && typeof x === "object")
-          .map((x) => ({ ...x, id: newId() }));
+      if (settings[k]) settings[k] = (settings[k] as { id: string }[]).map((x) => ({ ...x, id: newId() }));
     }
     let name = r.name.trim() || "Imported preset";
     for (let n = 2; names.has(name); n++) name = `${r.name.trim()} (${n})`;

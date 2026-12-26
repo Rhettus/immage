@@ -75,7 +75,8 @@ import { easeZoom, ZOOM_EASE, KEY_ZOOMS, type Placement, type Zoom } from "./zoo
 import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View } from "./session";
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
-import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone";
+import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
+import { lookCentered, lookHeld } from "./lookPadModel";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
@@ -97,12 +98,12 @@ import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { PendingAutoMix } from "./pendingAutoMix";
 import { EngineTurns } from "./engineTurn";
-import { QuitDialog } from "./QuitDialog";
+import { QuitDialog, StopWorkDialog, type StopWork } from "./QuitDialog";
 import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runCull, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runningWork, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
@@ -1351,7 +1352,7 @@ export default function App() {
   const presetHoverBusy = useRef(false);
   const previews = useRef<PreviewCache | null>(null);
   if (!previews.current)
-    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
+    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !session.current?.comparing && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
   const wantedTiles = useRef<string[]>([]);
   const PREVIEW_SIZE = 220;
   // the film panel's tiles share the cache: only one of the two panels is on
@@ -2539,6 +2540,45 @@ export default function App() {
       if (isStockKey(key!)) { const v = stockValues(s, key!); return v ? s.preview(size, v) : null; }
       return p ? s.preview(size, resolvedPresetValues(p, s)) : null;
     }, !!key && isStockKey(key));
+  };
+  // the Look pad's drag, blended in the page from its map's frames, shown
+  // over the photo at once; when the drag ends the engine renders the look
+  // and the blend stays until that render is in (the session idle again)
+  const lookWait = useRef(0);
+  const lookShow = (frame: HTMLCanvasElement | null) => {
+    const c = hoverCanvas.current;
+    const token = ++hoverToken.current;
+    window.clearTimeout(lookWait.current);
+    if (!frame) {
+      const started = performance.now();
+      const done = () => {
+        if (token !== hoverToken.current) return;
+        // a render that never settles (an error) hides the blend after 20 s
+        if (session.current?.idle === false && performance.now() - started < 20000) {
+          lookWait.current = window.setTimeout(done, 60);
+          return;
+        }
+        hoverFrom.current = null;
+        setHoverShown(false);
+      };
+      lookWait.current = window.setTimeout(done, 60);
+      return;
+    }
+    if (!c) return;
+    if (c.width !== frame.width || c.height !== frame.height) { c.width = frame.width; c.height = frame.height; }
+    c.getContext("2d")!.drawImage(frame, 0, 0);
+    if (hoverFrom.current !== "panel") {
+      hoverFrom.current = "panel";
+      placeLayers();
+      setHoverShown("panel");
+    }
+  };
+  // the long side the photo is shown at, for the Look pad's map frames
+  const lookViewSize = () => {
+    const f = full.current, z = viewZ.current;
+    const shown = f && z ? Math.round(Math.max(f.w, f.h) * z) : 0;
+    // rounded, so a small zoom or window change keeps the map
+    return Math.min(1800, Math.max(800, Math.round((shown || 1600) / 200) * 200));
   };
   const hoverValues = (values: Values | null) =>
     showHover(values && "panel", (s, size) => s.preview(size, values!), true);
@@ -4066,29 +4106,46 @@ export default function App() {
   const autoPending = useRef(new PendingAutoMix<Session>());
   // Basic's Auto: the sliders follow the first frame rendered with AgX's
   // new range. `quiet` is a new photo's, its starting point rather than an
-  // undo step; a photo opened meanwhile drops it
-  const tonePending = useRef<{ s: Session; quiet: boolean; key: SceneKey } | null>(null);
+  // undo step
+  const toneRun = useRef<AutoToneRun<Session> | null>(null);
+  const tonePending = useRef<{ s: Session; key: SceneKey; look: [string, number][] } | null>(null);
   const quietly = (f: () => void) => {
     holdRecord.current = true;
     try { f(); } finally { holdRecord.current = false; }
   };
-  const applyAutoTone = (px: Uint8ClampedArray, width: number, height: number) => {
-    const pending = tonePending.current;
+  // the photo is being left, or Auto failed: what Auto had set so far, the
+  // sliders at 0 and the Look pad at its center, is not kept
+  const dropAutoTone = () => {
+    const run = toneRun.current;
+    toneRun.current = null;
     tonePending.current = null;
-    if (!pending || pending.s !== session.current) return;
+    if (run && session.current === run.s) run.s.finishEdit(() => quietly(() => changeMany(run.undo())));
+  };
+  const applyAutoTone = (px: Uint8ClampedArray, width: number, height: number) => {
+    const pending = tonePending.current, run = toneRun.current;
+    if (!pending || !run) return;
     const v = autoTone(px, width, height, pending.key);
-    if (!v) { setStatus(t("app.status.autoNothingToMeasure")); return; }
-    // part of the step Auto began
-    quietly(() => changeMany(Object.entries(v)));
+    if (!v) {
+      dropAutoTone();
+      setStatus(t("app.status.autoNothingToMeasure"));
+      return;
+    }
+    toneRun.current = null;
+    tonePending.current = null;
+    // part of the step Auto began, the Look pad's position back with it
+    quietly(() => changeMany([...Object.entries(v), ...run.own(pending.look)]));
   };
   const runAutoTone = async (quiet = false) => {
     const s = session.current;
-    if (!s || tonePending.current) return;
-    const gone = () => !isLive(s);
-    // AgX measures, and the sliders are judged, without the sliders' own work
-    const zero = AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]);
-    if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
+    if (!isLive(s) || toneRun.current) return;
+    const run = toneRun.current = new AutoToneRun(s);
+    const gone = () => toneRun.current !== run || !isLive(s);
+    // AgX measures, and the sliders are judged, without the sliders' own
+    // work or the Look pad's, which goes back on top at the end
+    const look = lookHeld(s.values);
+    const zero = run.write([...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)]);
     try {
+      if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
       // exposure before AgX measures its range, which follows it
       await s.settled();
       if (gone()) return;
@@ -4096,7 +4153,7 @@ export default function App() {
       const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
       if (gone()) return;
       const { exposure, ...key } = autoExposure(s.values.exposure, z);
-      if (exposure !== s.values.exposure) quietly(() => changeMany([["exposure", exposure]]));
+      if (exposure !== s.values.exposure) quietly(() => changeMany(run.write([["exposure", exposure]])));
       let range: [string, number][] = [];
       if (agxRuns(s.values)) {
         await s.settled();
@@ -4105,23 +4162,25 @@ export default function App() {
         if (gone()) return;
         range = [["agx_black", r.black_ev], ["agx_white", r.white_ev]];
       }
-      tonePending.current = { s, quiet, key };
+      tonePending.current = { s, key, look };
       baseStale.current = true;
       const changed = range.filter(([id, v]) => Math.abs(s.values[id] - v) >= 0.005);
       if (changed.length) {
-        quietly(() => changeMany(changed));
+        quietly(() => changeMany(run.write(changed)));
       } else {
         // nothing new to render: the frame shown is the one to measure
         await s.settled();
+        if (gone()) return;
         const bc = baseCanvas.current;
-        if (bc?.width && !gone()) {
+        if (bc?.width) {
           const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
           applyAutoTone(img.data, img.width, img.height);
-        } else tonePending.current = null;
+        } else dropAutoTone();
       }
     } catch (e) {
-      tonePending.current = null;
-      if (!gone()) setStatus(t("app.status.autoError", { error: e }));
+      if (toneRun.current !== run) return;
+      dropAutoTone();
+      setStatus(t("app.status.autoError", { error: e }));
     }
   };
 
@@ -6393,6 +6452,7 @@ export default function App() {
     const s = session.current;
     if (!s || s.abandoned) return;
     autoPending.current.drop();
+    dropAutoTone();
     // its failure is close()'s to report
     await s.settled().catch(() => {});
     sending();
@@ -6430,8 +6490,26 @@ export default function App() {
     }
     await commands.engineQuit();
   });
+  // an export, a merge, a denoise or a cull ends with the engine: the user says
+  // whether it may be cut off. work the user already gave up is not asked about twice
+  const [stopWork, setStopWork] = useState<StopWork | null>(null);
+  const givenUpWork = useRef<number[]>([]);
+  const mayStopWork = async () => {
+    const work = runningWork();
+    if (work.every((j) => givenUpWork.current.includes(j.id))) return true;
+    const go = await new Promise<boolean>((answer) => setStopWork({ work: work.map((j) => j.what), answer }));
+    setStopWork(null);
+    givenUpWork.current = go ? work.map((j) => j.id) : [];
+    return go;
+  };
   // a relaunch cannot wait for a shot once it began
   const saveAndRelaunch = async () => {
+    givenUpWork.current = [];
+    if (!await mayStopWork()) {
+      const kept = t("app.stopWork.kept");
+      setStatus(kept);
+      throw kept;
+    }
     try {
       await commands.cameraFinish();
       await stopEngine();
@@ -6452,6 +6530,7 @@ export default function App() {
     if (!s) return;
     wbTarget.current = null;
     autoPending.current.drop();
+    dropAutoTone();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
     session.current = null;
@@ -7196,6 +7275,7 @@ export default function App() {
     // not continue into another open, even when that open later fails.
     wbTarget.current = null;
     autoPending.current.drop();
+    dropAutoTone();
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
@@ -7882,6 +7962,7 @@ export default function App() {
     setBaMode("off");
     setAmount(null);
     autoPending.current.drop();
+    dropAutoTone();
     await session.current?.close();
     // before the engine is asked: a closed session takes no edits, so if that
     // fails the caller opens the photo again
@@ -11429,7 +11510,9 @@ export default function App() {
     if (next !== null) openSetCompare(next);
     else document.querySelector<HTMLElement>(".cull-bar .btn.primary")?.focus();
   };
+  const cullPlace = () => ({ folder: folderRef.current, immich: immichRef.current, stats: statsResultRef.current });
   const runCullFor = async (settings: CullSettings) => {
+    const from = cullPlace();
     // the selection may have changed since the options were shown
     const ask = await cullScope(pinnedFolder());
     if (!ask) { setCullAsk(null); return; }
@@ -11441,10 +11524,12 @@ export default function App() {
     void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
       (plan) => {
         // the grid stays as the user arranged it and the review bar appears over it; the Culling card has done its work and folds
-        showPlan(plan);
+        // the user may have opened another folder meanwhile: its photos and its review stay on show
+        const here = samePlace(from, cullPlace());
+        if (here) showPlan(plan);
         // the user's changes to the folder's last cull, those made while this one ran included
         if (ask.earlier !== null) void carryOver(ask.earlier, plan.session.id);
-        setCullingExpanded(false);
+        if (here) setCullingExpanded(false);
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
   };
@@ -12869,7 +12954,7 @@ export default function App() {
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area, but a press on it leaves the review's keys on (useCullKeys.ts, BAR) */}
-          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview}
+          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} announce={setStatus}
             keywording={{ all: images, known: knownKeywords, write: (changes) => writeKeywordChangesRef.current(changes) }} />}
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
@@ -13144,14 +13229,14 @@ export default function App() {
                         onBrush={setBrush}
                         onOverlay={toggleMaskOverlay}
                         onLocal={(id, v) => { if (maskSel) { adjusted(); overlayEvent("adjust"); record([`mask:${maskSel}:${id}`]); session.current?.setLocal(maskSel, id, v); syncMasks(); } }}
-                        onLocalMany={(entries, gesture) => {
+                        onLocalMany={(entries, what, gesture) => {
                           const s = session.current;
                           const mask = s?.masks.find((m) => m.name === maskSel);
                           if (!s || !mask || entries.every(([id, v]) => mask.values[id] === v)) return;
                           adjusted();
                           overlayEvent("adjust");
                           record(entries.map(([id]) => `mask:${mask.name}:${id}`),
-                            `${mask.name}: ${t("fields.maskModule.colorGrading")}`, gesture);
+                            `${mask.name}: ${what}`, gesture);
                           s.setLocalMany(mask.name, entries);
                           syncMasks();
                         }}
@@ -13513,6 +13598,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" || p.id === "denoise" ? renderLoupe(p.id) : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}
@@ -13858,7 +13944,8 @@ export default function App() {
       onOverlay={setPerfHud}
       onRelaunch={saveAndRelaunch}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
-    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} resume={() => { void commands.cameraResume(); }} />
+    {stopWork && <StopWorkDialog {...stopWork} />}
+    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} mayStop={mayStopWork} resume={() => { void commands.cameraResume(); }} />
     {newPreset && (
       <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}

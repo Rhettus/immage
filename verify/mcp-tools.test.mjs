@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Engine-free tests for app/src/mcp/tools.ts: runToneequal, auto (agx_levels,
+// Engine-free tests for app/src/mcp/tools.ts: runToneequal, auto (tone, agx_levels,
 // toneequal_exposure/contrast, unknown tool), look (set/amount/no-op),
 // setAdjustments (rejection, touched, also_changed), and applyPreset (rawOnly,
 // module preset applicability, tone-mapper handoff).
@@ -134,6 +134,30 @@ test('auto(agx_levels) refuses when AgX is not active and applies black/white EV
   assert.ok('agx_black' in res.simple_controls_changed);
 
   await assert.rejects(() => T.auto(ctxAgx, { tool: 'bogus' }), /tool is one of/);
+});
+
+test('auto(tone) measures without the Look pad and puts it back, after an error too', async () => {
+  const stats = Buffer.from('{}'), head = Buffer.alloc(12);
+  head.writeUInt32LE(2, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(stats.length, 8);
+  const zones = Buffer.concat([head, stats, Buffer.from([60, 90, 110, 140])]);
+  for (const fails of [false, true]) {
+    const seen = [];
+    const ctx = makeCtx({ values: { look_x: 40, look_y: -60, contrast: 25 }, session: {
+      async preview() { seen.push([this.values.look_x, this.values.look_y]);
+        return { width: 2, height: 2, pixels: new Uint8ClampedArray(16).map((_, i) => 40 + i * 10) }; },
+    } });
+    globalThis.__invoke = async (cmd) => {
+      seen.push([ctx.s.values.look_x, ctx.s.values.look_y]);
+      if (cmd === 'zones') return zones.buffer.slice(zones.byteOffset, zones.byteOffset + zones.length);
+      if (cmd === 'agx_auto') { if (fails) throw new Error('no range'); return { black_ev: -8, white_ev: 4 }; }
+      return {};
+    };
+    if (fails) await assert.rejects(T.auto(ctx, { tool: 'tone' }), /no range/);
+    else await T.auto(ctx, { tool: 'tone' });
+    assert.ok(seen.length >= 2);
+    for (const at of seen) assert.deepEqual(at, [0, 0], 'measured with the pad at its center');
+    assert.deepEqual([ctx.s.values.look_x, ctx.s.values.look_y], [40, -60]);
+  }
 });
 
 test('look: sets path/name/amount, marks touched only on real change, and ends baseline only on change', async () => {

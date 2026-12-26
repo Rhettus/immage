@@ -2,7 +2,7 @@
 // cullModel.ts: the scope, options, chips, grid order and status of Auto Cull.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
+import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, samePlace, restorable, statusOf, toSettings,
   runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
@@ -1042,4 +1042,13 @@ test('toggleSection: Focus mode keeps one section open, Alt does the reverse, an
   assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', true, true), ['sec:singles']);
   assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', false), ['sec:singles']);
   assert.deepEqual(t([], 'sec:done', false, true), ['sec:singles', 'sec:todo'], 'Alt without Focus mode opens it alone');
+});
+
+test('a finished cull shows its review only where it was started', () => {
+  const at = (o = {}) => ({ folder: '/a', immich: null, stats: null, ...o }), stats = {};
+  assert.ok(samePlace(at(), at()));
+  assert.ok(!samePlace(at(), at({ folder: '/b' })));
+  assert.ok(!samePlace(at(), at({ immich: {} })), 'an Immich album over the folder');
+  assert.ok(!samePlace(at(), at({ stats })), 'the photos of a statistic');
+  assert.ok(samePlace(at({ stats }), at({ stats })));
 });

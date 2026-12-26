@@ -97,7 +97,7 @@ fn shoot(settings: &CullSettings) -> (Shoot, i64, Vec<CullDecision>) {
             Some((hit, _)) => hit,
             None => {
                 let a = features_of(&image::open(path).unwrap().to_rgb8());
-                store.cache_put(&target, size, modified, &crate::cull_store::Cached::of(&a, None)).unwrap();
+                store.cache_put(&target, size, modified, &crate::cull_store::Cached::of(&a, None, None)).unwrap();
                 a
             }
         };
@@ -368,7 +368,7 @@ mod run_events {
             }
             d.fetch_add(1, Ordering::SeqCst);
             let features = features_of(&image::open(&target.path).map_err(|e| e.to_string())?.to_rgb8());
-            let _ = store.cache_put(&target, size, modified, &crate::cull_store::Cached::of(&features, None));
+            let _ = store.cache_put(&target, size, modified, &crate::cull_store::Cached::of(&features, None, None));
             Ok(features)
         });
         let mut seen = 0usize;

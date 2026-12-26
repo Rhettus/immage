@@ -620,12 +620,15 @@ export class Session {
     this.onModules?.();
   }
 
-  // round onto the control's step, and let float noise read as neutral
+  // round onto the control's step, and let float noise read as neutral. a
+  // slider keeps a value past its track, which darktable's own modules and
+  // Advanced can set: the module is written whole, so a clamped one would go
+  // into the photo when another of its sliders moves
   private snap(id: string, v: number, neutral: number): number {
     const c = controlById.get(id)!;
     if (!Number.isFinite(v) || Math.abs(v - neutral) < c.step / 2) return neutral;
     const snapped = c.slider ? v : Math.round(v / c.step) * c.step;
-    return c.readsPast ? snapped : Math.min(c.max, Math.max(c.min, snapped));
+    return c.readsPast || !c.kind || c.kind === "slider" ? snapped : Math.min(c.max, Math.max(c.min, snapped));
   }
 
   set(id: string, v: number, coalesce = false) {
@@ -1889,6 +1892,12 @@ export class Session {
   // whether the Before view's settings are wanted, or on their way out
   get showingBefore() {
     return !!this.before;
+  }
+
+  // the Before view or a peek is on screen and sent to the engine: a render
+  // made now is not of the edit (preview tiles wait it out)
+  get comparing() {
+    return this.viewing;
   }
 
   // show the image as it was before any edit, or back as edited

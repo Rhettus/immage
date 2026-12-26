@@ -483,6 +483,16 @@ fn main() {
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
             om_capture::trace::init(&runtime);
+            // a second Immage on the same data: its engine could not open the
+            // database, and it would write the first one's settings over
+            match instance_lock::only_app(&runtime) {
+                Ok(lock) => { app.manage(lock); }
+                Err(()) => {
+                    app.dialog().message(instance_lock::already_open_message(settings::read_key(&runtime, "immage.language")))
+                        .title("Immage").kind(MessageDialogKind::Info).show(|_| std::process::exit(1));
+                    return Ok(());
+                }
+            }
             // before anything is read from the folder, and until the process
             // ends: a restore from the command line needs it to itself
             match instance_lock::for_app(&runtime) {

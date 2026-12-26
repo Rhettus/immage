@@ -70,7 +70,8 @@ See [Immich](immich.md).
 ## File Name
 
 - **Same as original**
-- **Custom name + number**: e.g., `Paris-001`
+- **Custom name + number**: e.g., `Paris-001`. A character that a file name cannot
+  hold, such as `/`, becomes `_`.
 - **Built from photo info**: a pattern such as `{caption}-{datecaptured}`. Type
   `{` for tokens, use arrows and Enter/Tab to insert.
 

@@ -187,6 +187,37 @@ def main():
                     match = re.search(r'\(([0-9.e+-]+)\)', diff.stderr)
                     check(bool(match) and float(match.group(1)) < 0.5 / 255,
                           f'engine render matches darktable-cli ({diff.stderr.strip()})')
+
+            # a mask without adjustments: another mask's history item holds it as it was then
+            def circle(x):
+                return [{'type': 'ellipse', 'x': x, 'y': .5, 'rx': .1, 'ry': .1, 'feather': .05}]
+
+            def names():
+                return sorted(m['name'] for m in ask('masks', fields={}).get('masks', []))
+
+            def again():
+                check(ask('save').get('ok'), 'save')
+                ask('close')
+                check(ask('open', path=str(photo)).get('ok'), 'reopen')
+
+            for name in ('Plain', 'Named', 'Moved'):
+                check(ask('mask', name=name, shapes=circle(.3)).get('ok'), f'draw {name}, unadjusted')
+            entries = len(ask('history').get('history', []))
+            check(ask('mask', name='Named', shapes=circle(.4)).get('ok') and
+                  len(ask('history').get('history', [])) == entries, 'a mask not stored yet adds no history')
+            check(ask('set', op='exposure', params={'exposure': .7}, enabled=True, instance='Sky', mask='Sky').get('ok'),
+                  'adjust Sky, which stores all masks')
+            again()
+            check(names() == ['Moved', 'Named', 'Plain', 'Sky'], f'all masks are stored ({names()})')
+            check(ask('mask_delete', name='Plain').get('ok'), 'delete Plain')
+            check(ask('mask_rename', name='Named', to='Renamed').get('ok'), 'rename Named')
+            check(ask('mask', name='Moved', shapes=circle(.8)).get('ok'), 'move Moved')
+            again()
+            check(names() == ['Moved', 'Renamed', 'Sky'], f'the deletion and the new name are kept ({names()})')
+            moved = next(m for m in ask('masks', fields={}).get('masks', []) if m['name'] == 'Moved')
+            check(abs(moved['shapes'][0]['x'] - .8) < .01, 'the new position is kept')
+            again()
+            check(names() == ['Moved', 'Renamed', 'Sky'], 'and after another save')
             ask('quit')
             proc.wait(timeout=30)
         finally:

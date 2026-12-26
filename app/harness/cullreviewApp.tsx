@@ -212,7 +212,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
 
   return <div className="cr-root" style={{ width, height, display: "grid", gridTemplateColumns: "1fr 352px", gap: 8, padding: 8, boxSizing: "border-box" }}>
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
-      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}}
+      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}} announce={() => {}}
         keywording={{ all: entries, known: ["Places|Lake", "Trip"], write: async (changes) => changes.map(() => ({ status: "fulfilled", value: null })) }} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", ...underGrid(blocks, barShown(cullState()) !== null) } as React.CSSProperties} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
