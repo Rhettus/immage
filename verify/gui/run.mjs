@@ -606,6 +606,10 @@ try {
     const { secondPhoto } = await import('./specs/photo-switch.mjs');
     await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
   }
+  if (selectedCases.includes('quit-saves')) {
+    const { quitSecond } = await import('./specs/quit-saves.mjs');
+    await copyFile(copiedFixture, join(fixtures, quitSecond(basename(copiedFixture))));
+  }
   // a second photo, whose History card has no snapshots of the first's
   if (selectedCases.includes('snapshots'))
     await copyFile(copiedFixture, join(fixtures, `snapshots-second${extname(copiedFixture)}`));
@@ -1469,12 +1473,22 @@ with sqlite3.connect(sys.argv[1]) as db:
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
     const t = { driver, caseDir,
-      restart: async (between, { restoreLibrary = false } = {}) => {
+      // `quit`: ends the app itself, given a way to kill this run's own one
+      restart: async (between, { restoreLibrary = false, quit } = {}) => {
         // Only this runner's app/session, preserving its isolated profile.
         const viewport = await driver.observe(() => ({ width: innerWidth, height: innerHeight }));
         const closing = (await sampleProcesses(processDriver.pid, '/proc', driverStart)).processes
           .filter(p => !['tauri-driver', 'WebKitWebDriver'].includes(p.name));
-        await driver.close();
+        if (quit) await quit({ kill: async () => {
+          const wanted = await realpath(binary), mine = [];
+          for (const p of closing) try { if (await realpath(`/proc/${p.pid}/exe`) === wanted) mine.push(p); } catch {}
+          if (mine.length !== 1) throw Error(`Expected exactly one test app process, found ${mine.length}`);
+          const now = parseProcessStat(await readFile(`/proc/${mine[0].pid}/stat`, 'utf8'));
+          if (now.started !== mine[0].started) throw Error('Test app process changed before it was stopped');
+          process.kill(mine[0].pid, 'SIGKILL');
+          journal.event('app-killed', { case: name, pid: mine[0].pid });
+        } });
+        else await driver.close();
         // DELETE session returns before all of its old engine/webview children
         // have exited. Do not admit another app while those still own RAM.
         await until(async () => (await Promise.all(closing.map(async p => {
@@ -1486,7 +1500,11 @@ with sqlite3.connect(sys.argv[1]) as db:
             if (error.code === 'ENOENT' || error.code === 'ESRCH') return true;
             throw error;
           }
-        }))).every(Boolean), 'previous test app processes to exit', 15000);
+        }))).every(Boolean), 'previous test app processes to exit',
+          // quitting may take 15 s for a photo that is opening and as long for the save (quit.rs)
+          quit ? 45000 : 15000);
+        // the session of an app that ended by itself
+        if (quit) await driver.close().catch(() => {});
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');

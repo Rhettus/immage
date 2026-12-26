@@ -349,6 +349,12 @@ second photo. The first makes the copied folder read-only and checks the questio
 left. The second turns a photo in the grid beside the open one, and checks that Delete Rejected keeps a file with a
 virtual copy.
 
+## Quit case
+
+Run `--case quit-saves` on its own with a JPEG fixture. The runner adds a copy of it as a second photo. It quits right
+after an edit, quits while the second photo opens, and kills the app, and checks the edit after each restart. Then it
+makes the folder read-only and checks the question asked before quitting. macOS and Windows are checked by hand.
+
 ## Snapshots case
 
 Run `--case snapshots` on its own with a RAW fixture. The runner adds a copy of it as a second photo. It takes a
