@@ -13115,14 +13115,14 @@ export default function App() {
                         onBrush={setBrush}
                         onOverlay={toggleMaskOverlay}
                         onLocal={(id, v) => { if (maskSel) { adjusted(); overlayEvent("adjust"); record([`mask:${maskSel}:${id}`]); session.current?.setLocal(maskSel, id, v); syncMasks(); } }}
-                        onLocalMany={(entries, gesture) => {
+                        onLocalMany={(entries, what, gesture) => {
                           const s = session.current;
                           const mask = s?.masks.find((m) => m.name === maskSel);
                           if (!s || !mask || entries.every(([id, v]) => mask.values[id] === v)) return;
                           adjusted();
                           overlayEvent("adjust");
                           record(entries.map(([id]) => `mask:${mask.name}:${id}`),
-                            `${mask.name}: ${t("fields.maskModule.colorGrading")}`, gesture);
+                            `${mask.name}: ${what}`, gesture);
                           s.setLocalMany(mask.name, entries);
                           syncMasks();
                         }}

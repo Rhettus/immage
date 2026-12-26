@@ -248,6 +248,9 @@ Bug fixes
 - **Updates and Relaunch:** Immage now asks before it restarts while an export, a
   merge, AI Denoise or an Auto Cull is still running. Before, the restart stopped
   that work without telling you.
+- **Masks:** Dragging a point of a mask's **Saturation curve**, or **Reset** on its
+  **Contrast equalizer**, is now one step in the undo history. Before, a short
+  drag pushed out all your earlier steps.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
