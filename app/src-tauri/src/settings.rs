@@ -357,4 +357,28 @@ mod tests {
         assert_eq!(read_key(&d, GPU_EDITS).as_deref(), Some("on"));
         std::fs::remove_dir_all(d).unwrap();
     }
+
+    #[test]
+    fn non_utf8_file_loads_empty_and_read_only_errors() {
+        let d = dir("non-utf8");
+        std::fs::write(d.join(FILE), [0xff_u8, 0xfe, 0x00]).unwrap();
+        let s = Settings::load(&d);
+        assert!(s.all().is_empty());
+        assert!(Settings::read_only(&d).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn write_failure_rolls_back_in_memory_state() {
+        let d = dir("write-fail");
+        let s = Settings::load(&d);
+        s.set("k", "initial").unwrap();
+        // Make runtime/settings.json.tmp a directory so File::create(&tmp) fails deterministically.
+        std::fs::create_dir(d.join(format!("{FILE}.tmp"))).unwrap();
+        assert!(s.set("k", "updated").is_err());
+        assert_eq!(s.get("k").as_deref(), Some("initial"));
+        assert!(s.replace_all(BTreeMap::from([("k".into(), "replaced".into())])).is_err());
+        assert_eq!(s.get("k").as_deref(), Some("initial"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }
