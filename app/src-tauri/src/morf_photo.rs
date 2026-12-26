@@ -3233,4 +3233,51 @@ mod tests {
         assert!(requests[1].starts_with("GET /api/v1/index/status "));
         assert!(requests[1].to_ascii_lowercase().contains("accept-encoding: gzip"));
     }
+
+    #[test]
+    fn endpoint_validate_mapping_and_local_file_rejections() {
+        for bad_url in [
+            "ftp://accel.local",
+            "https://user:pass@accel.local",
+            "https://accel.local?x=1",
+            "https://accel.local#frag",
+            "not a url",
+        ] {
+            let cfg = Config { url: bad_url.into(), ..Config::default() };
+            assert!(cfg.endpoint().is_err(), "expected endpoint error for {bad_url}");
+        }
+        let ok = Config { url: "https://accel.local/".into(), ..Config::default() };
+        assert_eq!(ok.endpoint().unwrap().as_str(), "https://accel.local/api/v1/library");
+
+        for (srv, loc) in [
+            ("relative/srv", "/mnt/photos"),
+            ("/srv/../escape", "/mnt/photos"),
+            ("/srv/photos", "relative/local"),
+            ("/srv/photos", "/mnt/../escape"),
+        ] {
+            let cfg = Config {
+                server_path: srv.into(),
+                local_path: loc.into(),
+                ..Config::default()
+            };
+            assert!(cfg.validate_mapping().is_err(), "expected mapping error for ({srv}, {loc})");
+        }
+
+        let cfg = Config {
+            server_path: "/srv/photos".into(),
+            local_path: "/mnt/photos".into(),
+            ..Config::default()
+        };
+        assert!(cfg.validate_mapping().is_ok());
+        assert_eq!(cfg.local_file("/srv/photos/2026/a.arw").unwrap(), PathBuf::from("/mnt/photos/2026/a.arw"));
+        for bad in [
+            "srv/photos/a.arw",
+            "/srv/photos/../other/a.arw",
+            "/srv/photos-other/a.arw",
+            "/other/a.arw",
+            "/srv/photos//a.arw",
+        ] {
+            assert!(cfg.local_file(bad).is_err(), "expected local_file error for {bad}");
+        }
+    }
 }
