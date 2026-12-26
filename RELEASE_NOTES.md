@@ -29,6 +29,19 @@ purpose to record more shadow detail, or underexpose only to protect highlights.
 
 Improvements
 
+- **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
+  **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
+  and left for **Soft**. The pad shows your photo in nine parts, each with the
+  look of that part of the pad, and the photo follows the dot as you drag.
+  **Strength** under the pad makes the whole look gentler or bolder, from
+  50% to 200%. Your sliders keep their values: an orange dot on each slider
+  shows where the pad takes it.
+  **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
+  it was.
+- **Main colors:** Under the Look pad, the photo's main colors appear as small
+  squares. Drag up in a square to make that color lighter, or right to make it
+  richer. Click **+** and then the photo to add a color. The squares set the
+  **HSL / Color** sliders, so you can refine the result there.
 - **Editing Preset favorites and reordering:** Star any preset in **Editing
   Presets** to pin it to a **Favorites** section at the top of the list, and
   drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within

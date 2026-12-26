@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+// Engine-free tests of the Look pad (lookPadModel.ts, its "#look" maps in
+// manifest.ts) and the Colors squares (palette.ts)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire, registerHooks } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { withNodeLocales } from './vite-locales.mjs';
+const require = createRequire(new URL('../app/package.json', import.meta.url));
+const { transformSync } = await import(require.resolve('rolldown/experimental'));
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec.startsWith('@tauri-apps/')) return { url: 'data:text/javascript,export const invoke=async()=>({});export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec.startsWith('./') || spec.startsWith('../')) for (const ext of ['.ts', '.tsx']) {
+      const url = new URL(spec + ext, ctx.parentURL);
+      if (existsSync(url)) return next(url.href, ctx);
+    }
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    if (!url.startsWith('file:') || !/\.tsx?$/.test(url)) return next(url, ctx);
+    const path = fileURLToPath(url);
+    const source = withNodeLocales(url, readFileSync(path, 'utf8'));
+    return { format: 'module', source: transformSync(path, source, { jsx: { runtime: 'automatic' } }).code, shortCircuit: true };
+  },
+});
+const L = await import('../app/src/lookPadModel.ts');
+const M = await import('../app/src/manifest.ts');
+const P = await import('../app/src/palette.ts');
+
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
+const lookMaps = M.modules.filter((m) => m.op.endsWith('#look'));
+const ctx = { sensorWidth: 6000, sensorHeight: 4000, orientation: 0, camera: 0, sensor: 'bayer' };
+
+test('the pad adds nothing at its center, and every instance is off there', () => {
+  const a = L.lookAdds(0, 0);
+  for (const k of L.LOOK_ADD_KEYS) assert.equal(Math.abs(a[k]), 0, k);
+  assert.deepEqual(lookMaps.map((m) => m.op).sort(), [...M.LOOK_OPS].sort());
+  for (const m of lookMaps) assert.equal(m.enabled({ look_x: 0, look_y: 0 }), false, m.op);
+  for (const id of Object.keys(L.LOOK_LAYER)) assert.equal(L.lookLayer(id, 0, 0, 1), 0, id);
+});
+
+test('the corners are the table, gentle toward the center', () => {
+  const t = L.LOOK_TABLE;
+  const corner = (x, y) => L.lookAdds(x, y);
+  for (const k of L.LOOK_ADD_KEYS) {
+    near(corner(100, 100)[k], (t[k].b ?? 0) + (t[k].c ?? 0), 1e-9, `Bright+Crisp ${k}`);
+    near(corner(-100, -100)[k], (t[k].d ?? 0) + (t[k].s ?? 0), 1e-9, `Dark+Soft ${k}`);
+    near(corner(100, -100)[k], (t[k].d ?? 0) + (t[k].c ?? 0), 1e-9, `Dark+Crisp ${k}`);
+    near(corner(-100, 100)[k], (t[k].b ?? 0) + (t[k].s ?? 0), 1e-9, `Bright+Soft ${k}`);
+  }
+  // halfway is well under half: the ease
+  assert.ok(L.lookAdds(0, 50).shadows < t.shadows.b / 2);
+  // past the edge is the edge
+  assert.deepEqual(L.lookAdds(250, -400), L.lookAdds(100, -100));
+});
+
+test('each anchor reads its axis back, and moves one way', () => {
+  let prevE = -Infinity, prevC = -Infinity;
+  for (let v = -100; v <= 100; v += 1) {
+    const e = L.lookAdds(37, v).exposure, c = L.lookAdds(v, -61).clarity;
+    near(L.lookYFromExposure(e), v, 1e-6, `y ${v}`);
+    near(L.lookXFromClarity(c), v, 1e-6, `x ${v}`);
+    assert.equal(e, L.lookAdds(-80, v).exposure, 'exposure follows y alone');
+    assert.equal(c, L.lookAdds(v, 90).clarity, 'clarity follows x alone');
+    assert.ok(e > prevE && c > prevC, `monotonic at ${v}`);
+    prevE = e; prevC = c;
+  }
+  // the instances' own params read back as the anchors do
+  const exp = lookMaps.find((m) => m.op === 'exposure#look');
+  const cnt = lookMaps.find((m) => m.op === 'contrastntexture#look');
+  for (const [x, y] of [[0, 0], [30, -45], [-100, 100], [77, 12], [-3, -99]]) {
+    const v = { look_x: x, look_y: y };
+    near(exp.read(exp.write(v, {}, ctx), {}, ctx).look_y, y, 1e-6, 'exposure#look');
+    near(cnt.read(cnt.write(v, {}, ctx), {}, ctx).look_x, x, 1e-6, 'contrastntexture#look');
+  }
+  // the others read the position the anchors gave, so none is taken as foreign
+  for (const m of lookMaps.filter((m) => m !== exp && m !== cnt))
+    assert.deepEqual(m.read({}, {}, ctx, { look_x: 12, look_y: -7, look_strength: 150 }),
+      { look_x: 12, look_y: -7, look_strength: 150 }, m.op);
+  // anchors are read first
+  const order = M.modules.map((m) => m.op);
+  for (const m of lookMaps.filter((m) => m !== exp && m !== cnt))
+    assert.ok(order.indexOf(m.op) > order.indexOf('exposure#look') && order.indexOf(m.op) > order.indexOf('contrastntexture#look'));
+});
+
+test('the sliders draw the instances\' own amounts', () => {
+  const a = L.lookAdds(60, 80);
+  const cb = lookMaps.find((m) => m.op === 'colorbalancergb#look').write({ look_x: 60, look_y: 80 }, {}, ctx);
+  near(cb.contrast * 100, L.lookLayer('contrast', 60, 80, 1), 1e-9, 'contrast');
+  near(cb.vibrance * 100, L.lookLayer('vibrance', 60, 80, 1), 1e-9, 'vibrance');
+  near(L.lookLayer('detail_clarity_gain_medium', 60, 80, 0.01), a.clarity / 100, 1e-9, 'clarity gain');
+  assert.equal(L.lookLayer('tint', 60, 80, 1), 0, 'a control the pad leaves alone');
+  // under half a step it does not show
+  assert.equal(L.lookLayer('exposure', 0, 1, 0.01), 0);
+  // the pad's controls exist in Basic's Look section, at 0
+  const look = M.panels.find((p) => p.id === 'basic').sections.find((s) => s.title === 'Look');
+  assert.deepEqual(look.controls.map((c) => [c.id, c.neutral, c.min, c.max]),
+    [['look_x', 0, -100, 100], ['look_y', 0, -100, 100], ['look_strength', 100, 50, 200]]);
+  assert.ok(M.NEG_GREYED.has('look_x') && M.NEG_GREYED.has('look_y') && M.NEG_GREYED.has('look_strength'));
+  for (const op of M.LOOK_OPS) assert.ok(M.NEG_OFF.has(op), op);
+});
+
+test('Strength scales every amount and reads back with the position', () => {
+  const a = L.lookAdds(40, -70), b = L.lookAdds(40, -70, 150), h = L.lookAdds(40, -70, 50);
+  for (const k of L.LOOK_ADD_KEYS) {
+    near(b[k], a[k] * 1.5, 1e-9, `150% ${k}`);
+    near(h[k], a[k] * 0.5, 1e-9, `50% ${k}`);
+  }
+  // out of range reads as its end; missing is 100%
+  assert.deepEqual(L.lookAdds(40, -70, 900), L.lookAdds(40, -70, 200));
+  assert.deepEqual(L.lookAdds(40, -70, undefined), a);
+  near(L.lookLayer('shadows', 40, -70, 1, 200), a.shadows * 2, 1e-9, 'the layer at 200%');
+  const exp = lookMaps.find((m) => m.op === 'exposure#look');
+  const cnt = lookMaps.find((m) => m.op === 'contrastntexture#look');
+  for (const strength of [50, 75, 100, 150, 200]) for (const [x, y] of [[30, -45], [-100, 100], [77, 0], [0, -99]]) {
+    const v = { look_x: x, look_y: y, look_strength: strength };
+    const e = exp.read(exp.write(v, {}, ctx), {}, ctx);
+    near(e.look_strength, strength, 1e-6, `strength ${strength}`);
+    near(e.look_y, y, 1e-6, `y at ${strength}`);
+    near(cnt.read(cnt.write(v, {}, ctx), {}, ctx, { look_strength: e.look_strength }).look_x, x, 1e-6, `x at ${strength}`);
+    // the exposure instance holds the strength whenever the pad is off center
+    assert.equal(exp.enabled(v), true, `exposure#look on at ${x}, ${y}`);
+  }
+  // an instance from before Strength (the default percentile) is 100%
+  assert.equal(exp.read({ mode: 0, exposure: 0.2, deflicker_percentile: 50 }, {}, ctx).look_strength, 100);
+  assert.equal(exp.enabled({ look_x: 0, look_y: 0, look_strength: 100 }), false, 'off at the center at 100%');
+  // a strength set with the dot at the center is kept, at no change
+  const center = { look_x: 0, look_y: 0, look_strength: 150 };
+  assert.equal(exp.enabled(center), true, 'on at the center to keep 150%');
+  const w = exp.write(center, {}, ctx);
+  near(w.exposure, 0, 1e-12, 'no exposure'); near(w.black, 0, 1e-12, 'no black');
+  near(exp.read(w, {}, ctx).look_strength, 150, 1e-6, 'read back at the center');
+});
+
+test('the map renders the center, then the corners, then the edges', () => {
+  const order = L.mapOrder();
+  assert.equal(order.length, 9);
+  assert.equal(new Set(order.map(([i, j]) => L.gridKey(i, j))).size, 9);
+  assert.deepEqual(L.gridLook(...order[0]), { x: 0, y: 0 }, 'the center first');
+  assert.deepEqual(order.slice(1, 5).map(([i, j]) => L.gridLook(i, j)),
+    [{ x: -100, y: 100 }, { x: 100, y: 100 }, { x: -100, y: -100 }, { x: 100, y: -100 }], 'then the corners');
+});
+
+test('a drag blends the four frames around it, in the pad\'s eased units', () => {
+  assert.deepEqual(L.blendAt(0, 0), { i: 1, j: 1, fx: 0, fy: 0 }, 'the center frame alone');
+  assert.deepEqual(L.blendAt(-100, 100), { i: 0, j: 0, fx: 0, fy: 0 }, 'Bright and Soft: the top-start frame');
+  assert.deepEqual(L.blendAt(100, -100), { i: 1, j: 1, fx: 1, fy: 1 }, 'Dark and Crisp: the bottom-end frame');
+  const half = L.blendAt(50, 0);
+  assert.equal(half.i, 1);
+  assert.ok(Math.abs(half.fx - L.ease(0.5)) < 1e-9, 'halfway to Crisp weighs as the pad eases');
+});
+
+test('a square splits onto its two bands and reads back its own values', () => {
+  for (const hue of [0, 15, 29, 45, 100, 150, 200, 215, 240, 255, 285, 330, 359]) {
+    for (const [light, rich] of [[40, -25], [-100, 100], [0, 0], [7, 63]]) {
+      const entries = P.squareWrite(hue, light, rich);
+      const values = Object.fromEntries(entries);
+      assert.deepEqual(P.squareRead(hue, values), { light, rich }, `hue ${hue}`);
+      // the second band takes no more than the first
+      for (const [id, v] of entries) assert.ok(Math.abs(v) <= Math.max(Math.abs(light), Math.abs(rich)), id);
+    }
+  }
+  // a sky blue between Aqua (180) and Blue (240), nearer Blue
+  const e = Object.fromEntries(P.squareWrite(220, 30, 60));
+  assert.equal(e.hsl_lum_blue, 30);
+  assert.equal(e.hsl_sat_blue, 60);
+  assert.equal(e.hsl_lum_cyan, Math.round((30 * (1 / 3)) / (2 / 3)));
+  assert.equal(P.squareName(220), 'Blue');
+});
+
+test('the main colors of a synthetic photo, the largest first', () => {
+  const w = 100, h = 100, px = new Uint8ClampedArray(w * h * 4);
+  const fill = (y0, y1, rgb, x1 = w) => {
+    for (let y = y0; y < y1; y++) for (let x = 0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+  };
+  fill(0, 55, [70, 130, 210]);    // sky
+  fill(55, 80, [140, 60, 40]);    // red-brown leaves
+  fill(80, 100, [128, 128, 128]); // gray: no color
+  fill(99, 100, [20, 200, 20], 40); // a sliver of green, under the share that counts
+  const found = P.extractPalette(px);
+  assert.equal(found.length, 2);
+  near(found[0].hue, 214, 1, 'sky first');
+  assert.equal(P.squareName(found[0].hue), 'Blue');
+  near(found[1].hue, 12, 1, 'then the leaves');
+  assert.deepEqual(found[0].rgb.map(Math.round), [70, 130, 210]);
+  // a pick: a gray spot names no color, a colored one does
+  assert.equal(P.pickSwatch(px, w, h, 0.5, 0.9), null);
+  const leaf = P.pickSwatch(px, w, h, 0.5, 0.7);
+  assert.equal(P.findSwatch(found, leaf.hue), 1, 'the leaves are already a square');
+  assert.deepEqual(P.extractPalette(new Uint8ClampedArray(16).fill(128)), []);
+});

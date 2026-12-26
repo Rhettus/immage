@@ -281,10 +281,15 @@ export class PreviewCache {
   private queue: PreviewJob[] = [];
   private running = false;
   private version = 0;
+  // bumped by clear(): a render that was running then is another photo's
+  private generation = 0;
 
   constructor(private isIdle: () => boolean, private onLoaded: () => void) {}
 
   get(key: string) { return this.bitmaps.get(key); }
+
+  // the bitmap was rendered for the current version, not an earlier one
+  isFresh(key: string) { return this.fresh.has(key) && this.bitmaps.has(key); }
 
   // these, in this order, in place of whatever was waiting
   request(jobs: PreviewJob[]) {
@@ -292,9 +297,11 @@ export class PreviewCache {
     void this.run();
   }
 
-  invalidate() { this.version++; this.fresh.clear(); }
+  // stale: what was waiting is dropped too, as its jobs were made for the
+  // old state (sizes, values); the callers request again
+  invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
 
-  clear() { this.invalidate(); this.bitmaps.clear(); this.queue = []; }
+  clear() { this.invalidate(); this.generation++; this.bitmaps.clear(); }
 
   private async run() {
     if (this.running) return;
@@ -304,10 +311,13 @@ export class PreviewCache {
         while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
         const job = this.queue.shift()!;
         if (this.fresh.has(job.key)) continue;
-        const version = this.version;
+        const version = this.version, generation = this.generation;
         try {
           const f = await job.run();
-          this.bitmaps.set(job.key, await createImageBitmap(new ImageData(f.pixels, f.width, f.height)));
+          const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
+          // cleared while it rendered: another photo's, never shown
+          if (generation !== this.generation) { bitmap.close(); continue; }
+          this.bitmaps.set(job.key, bitmap);
           if (version === this.version) this.fresh.add(job.key);
           this.onLoaded();
         } catch {

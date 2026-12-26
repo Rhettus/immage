@@ -18,6 +18,7 @@ import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
 import { autoCrop } from "./transform";
+import { clampStrength, lookAdds, lookXFromClarity, lookYFromExposure, STRENGTH_MAX, STRENGTH_MIN } from "./lookPadModel";
 import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type CzPage } from "./colorzones";
 import { fromNodes, toNodes } from "./colorequal";
 import { cbHueTrack, displayHue } from "./colorgrading";
@@ -1266,6 +1267,107 @@ const NEG_FIELD: Record<typeof NEG_RGB[number], string> = { dmin: "Dmin", wbl: "
 
 // --------------------------------------------------------------- the maps
 
+// the Look pad's share (lookPadModel.ts), in instances of its own named "look",
+// after the photo's: the user's sliders keep their values, and the pad's
+// position reads back from the two anchors, exposure (look_y alone) and
+// contrast & texture (look_x alone). the others follow both axes and read
+// the position the anchors gave. they work as a mask's sliders do over the
+// whole photo (localMaps), on modules a second instance can run: the tone
+// mapper cannot run twice. at the center every one is neutral, so off
+// Strength scales every amount. it is kept in the exposure instance's
+// deflicker percentile, which manual mode does not use, as half the percent
+// (25..100 in a 0..100 field); that instance is on whenever the pad is or
+// Strength is not 100%, so
+// the strength reads back first and the contrast & texture anchor divides
+// by it. an instance from before Strength holds the default 50: 100%
+const lookStrength = (v?: Values) => clampStrength(v?.look_strength);
+const lookOf = (v: Values) => lookAdds(v.look_x ?? 0, v.look_y ?? 0, lookStrength(v));
+const lookOn = (v: Values) => (v.look_x ?? 0) !== 0 || (v.look_y ?? 0) !== 0;
+const lookRead = (_p: Params, _d: Params, _c: ImageContext, v?: Values): Values =>
+  ({ look_x: v?.look_x ?? 0, look_y: v?.look_y ?? 0, look_strength: lookStrength(v) });
+const CNT_NEUTRAL = { gain_coarse: 0, base_detail_level: 5, halo_control: 0, noise_bias: 0.001,
+                      gain_shadows: 0, gain_highlights: 0 };
+export const LOOK_OPS = ["exposure#look", "contrastntexture#look", "colorbalancergb#look", "toneequal#look",
+                         "hazeremoval#look", "vignette#look"];
+const lookMaps: ModuleMap[] = [
+  {
+    // a new instance takes a raw's defaults (+0.7 EV, a black level, the
+    // camera's bias compensated), so every field is written, as
+    // Exposure Compensation's is. Blacks as the Blacks slider on exposure
+    op: "exposure#look", keepOn: false, after: "exposure",
+    controls: ["look_y", "look_strength"],
+    fields: ["mode", "exposure", "black", "compensate_exposure_bias", "deflicker_percentile"],
+    read: (p) => {
+      const strength = clampStrength(2 * (p.deflicker_percentile ?? 50));
+      return { look_y: lookYFromExposure(p.exposure, strength), look_strength: strength };
+    },
+    write: (v) => {
+      const a = lookAdds(0, v.look_y ?? 0, lookStrength(v));
+      return { mode: 0, exposure: a.exposure, compensate_exposure_bias: 0, deflicker_percentile: lookStrength(v) / 2,
+               black: bend(a.blacks, BLACKS_POWER) * BLACKS_SCALE * 2 ** -a.exposure };
+    },
+    // on with the pad, at 0 EV when only x moved, and with the dot at the
+    // center if Strength is not 100% (then neutral): it holds the strength
+    enabled: (v) => lookOn(v) || lookStrength(v) !== 100,
+  },
+  {
+    // Clarity and Texture as contrast & texture's medium and fine details
+    op: "contrastntexture#look", keepOn: false,
+    controls: ["look_x", "look_strength"],
+    fields: ["gain_medium", "gain_fine", ...Object.keys(CNT_NEUTRAL)],
+    read: (p, _d, _c, v) => ({ look_x: lookXFromClarity(100 * p.gain_medium, lookStrength(v)),
+                               look_strength: lookStrength(v) }),
+    write: (v) => {
+      const a = lookAdds(v.look_x ?? 0, 0, lookStrength(v));
+      return { ...CNT_NEUTRAL, gain_medium: a.clarity / 100, gain_fine: a.texture / 100 };
+    },
+    enabled: (v) => (v.look_x ?? 0) !== 0,
+  },
+  {
+    // Contrast, Whites, Vibrance and Saturation as a mask's on color balance rgb
+    op: "colorbalancergb#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: ["contrast", "vibrance", "saturation_global", "brilliance_highlights"],
+    read: lookRead,
+    write: (v) => {
+      const a = lookOf(v);
+      return { contrast: a.contrast / 100, vibrance: a.vibrance / 100, saturation_global: a.saturation / 100,
+               brilliance_highlights: a.whites * LOCAL_WHITES_BRILLIANCE };
+    },
+    enabled: lookOn,
+  },
+  {
+    // Highlights and Shadows as the tone equalizer's
+    op: "toneequal#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: [...TONE_NODES, "exposure_boost", "contrast_boost"],
+    read: lookRead,
+    write: (v) => {
+      const a = lookOf(v);
+      return { ...toneNodes(a.shadows, a.highlights), ...TONE_MASK };
+    },
+    enabled: (v) => lookOf(v).shadows !== 0 || lookOf(v).highlights !== 0,
+  },
+  {
+    op: "hazeremoval#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: ["strength"],
+    read: lookRead,
+    write: (v) => ({ strength: lookOf(v).dehaze / 100 }),
+    enabled: (v) => lookOf(v).dehaze !== 0,
+  },
+  {
+    // Dark's vignette, as Effects' Amount at its default shape
+    op: "vignette#look", keepOn: false, frame: "shown",
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: vignetteMap.fields,
+    read: lookRead,
+    write: (v, d, ctx) => vignetteMap.write({ vig_amount: lookOf(v).vignette, vig_midpoint: 50, vig_roundness: 0,
+                                              vig_feather: 50, vig_cx: 0, vig_cy: 0 }, d, ctx),
+    enabled: (v) => lookOf(v).vignette !== 0,
+  },
+];
+
 export const modules: ModuleMap[] = [
   {
     op: "channelmixerrgb", keepOn: true,
@@ -1797,20 +1899,23 @@ export const modules: ModuleMap[] = [
   rgbcurveMap,
   vignetteMap,
   grainMap,
+  // read last: the anchors, then the maps that take the position they give
+  ...lookMaps,
 ];
 
 // a converted negative turns these off: modules ahead of negadoctor that
 // would change the negative it inverts (color calibration's adaptation is
 // a 3x3 matrix, which the film base cannot divide out; the tone equalizer
 // works on scene light), and the tone mappers, whose part negadoctor's
-// print takes. the photo keeps their settings for when it is turned back
+// print takes, and the Look pad's, made for a positive. the photo keeps
+// their settings for when it is turned back
 export const NEG_OFF = new Set(["channelmixerrgb", "exposure", "exposure#compensation", "toneequal",
-                                "hazeremoval", "agx", "sigmoid"]);
+                                "hazeremoval", "agx", "sigmoid", ...LOOK_OPS]);
 // tone mappers a photo from darktable may have, which no map covers
 export const NEG_OFF_UNMAPPED = new Set(["filmicrgb", "basecurve"]);
 // Basic's sliders on those modules, greyed on a negative; Contrast,
 // Saturation, Highlights and Shadows move to modules after it (NEG_CHOICES)
-export const NEG_GREYED = new Set(["exposure", "blacks", "profile"]);
+export const NEG_GREYED = new Set(["exposure", "blacks", "profile", "look_x", "look_y", "look_strength"]);
 // Basic's Temp, Tint, Whites and Dehaze edit the negative's own controls while the photo is
 // converted (the Negative panel's Adjust step): same labels, the negative control's range and format
 export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites",
@@ -1902,6 +2007,14 @@ export const panels: Panel[] = [
                      options: [["Color", 0], ["Black & White", 1]], optionLabels: { 1: "B&W" },
                      optionIcons: { 0: Sun, 1: Contrast },
                      format: (v) => (v ? "Black & White" : "Color") }],
+      },
+      {
+        // the Look pad (LookPad.tsx) draws both; look_y has no row of its own
+        title: "Look",
+        // Strength, under the pad: how far the whole pad reaches
+        controls: [lr("look_x", "Soft / Sharp"), lr("look_y", "Dark / Bright"),
+                   { id: "look_strength", label: "Strength", min: STRENGTH_MIN, max: STRENGTH_MAX, step: 5, neutral: 100,
+                     format: (v) => `${Math.round(v)}%` }],
       },
       {
         title: "White Balance",

@@ -1347,7 +1347,7 @@ export default function App() {
   const presetHoverBusy = useRef(false);
   const previews = useRef<PreviewCache | null>(null);
   if (!previews.current)
-    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
+    previews.current = new PreviewCache(() => (session.current?.idle ?? false) && !session.current?.comparing && !presetHoverBusy.current, () => setPreviewTick((t) => t + 1));
   const wantedTiles = useRef<string[]>([]);
   const PREVIEW_SIZE = 220;
   // the film panel's tiles share the cache: only one of the two panels is on
@@ -2513,6 +2513,45 @@ export default function App() {
       if (isStockKey(key!)) { const v = stockValues(s, key!); return v ? s.preview(size, v) : null; }
       return p ? s.preview(size, resolvedPresetValues(p, s)) : null;
     }, !!key && isStockKey(key));
+  };
+  // the Look pad's drag, blended in the page from its map's frames, shown
+  // over the photo at once; when the drag ends the engine renders the look
+  // and the blend stays until that render is in (the session idle again)
+  const lookWait = useRef(0);
+  const lookShow = (frame: HTMLCanvasElement | null) => {
+    const c = hoverCanvas.current;
+    const token = ++hoverToken.current;
+    window.clearTimeout(lookWait.current);
+    if (!frame) {
+      const started = performance.now();
+      const done = () => {
+        if (token !== hoverToken.current) return;
+        // a render that never settles (an error) hides the blend after 20 s
+        if (session.current?.idle === false && performance.now() - started < 20000) {
+          lookWait.current = window.setTimeout(done, 60);
+          return;
+        }
+        hoverFrom.current = null;
+        setHoverShown(false);
+      };
+      lookWait.current = window.setTimeout(done, 60);
+      return;
+    }
+    if (!c) return;
+    if (c.width !== frame.width || c.height !== frame.height) { c.width = frame.width; c.height = frame.height; }
+    c.getContext("2d")!.drawImage(frame, 0, 0);
+    if (hoverFrom.current !== "panel") {
+      hoverFrom.current = "panel";
+      placeLayers();
+      setHoverShown("panel");
+    }
+  };
+  // the long side the photo is shown at, for the Look pad's map frames
+  const lookViewSize = () => {
+    const f = full.current, z = viewZ.current;
+    const shown = f && z ? Math.round(Math.max(f.w, f.h) * z) : 0;
+    // rounded, so a small zoom or window change keeps the map
+    return Math.min(1800, Math.max(800, Math.round((shown || 1600) / 200) * 200));
   };
   const hoverValues = (values: Values | null) =>
     showHover(values && "panel", (s, size) => s.preview(size, values!), true);
@@ -13466,6 +13505,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}

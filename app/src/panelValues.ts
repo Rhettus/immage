@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { isExposureStart, isModuleSetting, MODULE_CHOICES, NEG_ROUTED, panels, type Panel, type Values } from "./manifest";
 
-const modes = new Set(["neg_on", "sf_on", "bw_mode", "tc_mode", "tm_mode", ...MODULE_CHOICES.map(c => c.control)]);
+// every panel's values hold these: modes, and the Look pad's position, whose
+// share the sliders of Basic and Effects draw (lookLayer)
+const modes = new Set(["neg_on", "sf_on", "bw_mode", "tc_mode", "tm_mode", "look_x", "look_y", "look_strength",
+                       ...MODULE_CHOICES.map(c => c.control)]);
 const controls = new WeakMap<Panel, Set<string>>();
 
 // the hidden panels a panel edits through its own tools: the point curve,
