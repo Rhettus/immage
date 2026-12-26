@@ -192,3 +192,29 @@ test('the main colors of a synthetic photo, the largest first', () => {
   assert.equal(P.findSwatch(found, leaf.hue), 1, 'the leaves are already a square');
   assert.deepEqual(P.extractPalette(new Uint8ClampedArray(16).fill(128)), []);
 });
+
+test('Reset puts back only the sliders still at what a square wrote', async () => {
+  const P = await import('../app/src/palette.ts');
+  const mem = new Map();
+  const photo = 7;
+  // the photo had Orange's luminance at +10 before a square moved it
+  let values = { hsl_lum_orange: 10, hsl_sat_orange: 0 };
+  P.noteSquareWrite(mem, photo, [['hsl_lum_orange', 40], ['hsl_sat_orange', 20]], values);
+  values = { hsl_lum_orange: 40, hsl_sat_orange: 20 };
+  P.noteSquareWrite(mem, photo, [['hsl_lum_orange', 55], ['hsl_sat_orange', 30]], values);
+  values = { hsl_lum_orange: 55, hsl_sat_orange: 30 };
+  assert.deepEqual(P.squaresResetEntries(mem, photo, values), [['hsl_lum_orange', 10], ['hsl_sat_orange', 0]]);
+  // Saturation changed by hand in the HSL panel since: left alone
+  values = { hsl_lum_orange: 55, hsl_sat_orange: -15 };
+  assert.deepEqual(P.squaresResetEntries(mem, photo, values), [['hsl_lum_orange', 10]]);
+  // the photo reset: nothing is at what a square wrote, nothing comes back
+  values = { hsl_lum_orange: 0, hsl_sat_orange: 0 };
+  assert.deepEqual(P.squaresResetEntries(mem, photo, values), []);
+  // a square used again after the reset starts from the reset values
+  P.noteSquareWrite(mem, photo, [['hsl_lum_orange', 25]], values);
+  values = { hsl_lum_orange: 25, hsl_sat_orange: 0 };
+  assert.deepEqual(P.squaresResetEntries(mem, photo, values), [['hsl_lum_orange', 0]]);
+  // another photo has nothing to put back
+  assert.deepEqual(P.squaresResetEntries(mem, 8, values), []);
+  assert.deepEqual(P.squaresResetEntries(mem, null, values), []);
+});

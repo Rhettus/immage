@@ -13,8 +13,8 @@ import type { Values } from "./manifest";
 import type { Histogram } from "./histogram";
 import type { Session } from "./session";
 import type { Snapshot } from "./uiUpdates";
-import { extractPalette, findSwatch, MAX_SWATCHES, pickSwatch, shade, squareName, squareRead, squareWrite,
-         type Swatch } from "./palette";
+import { extractPalette, findSwatch, MAX_SWATCHES, noteSquareWrite, pickSwatch, shade, squareName, squareRead,
+         squaresResetEntries, squareWrite, type SquareMemory, type Swatch } from "./palette";
 import { usePickButton } from "./modulePicking";
 import { fieldText } from "./fieldText";
 import { t } from "./i18n";
@@ -27,17 +27,13 @@ const kept = new Map<number, { key: string; list: Entry[] }>();
 // follow its new frames for at least this long after the first, and on
 // until the session is idle: the first frames may still be the old look
 const SETTLE_MS = 2000;
-// each photo's sliders as they were before a square first moved them this
-// session, for the Look section's Reset
-const before = new Map<number, Values>();
-export const colorsChanged = (photo: number | null, values: Values) => {
-  const was = photo !== null ? before.get(photo) : undefined;
-  return !!was && Object.keys(was).some((id) => (values[id] ?? 0) !== was[id]);
-};
-export const colorsResetEntries = (photo: number | null, values: Values): [string, number][] => {
-  const was = photo !== null ? before.get(photo) : undefined;
-  return was ? Object.entries(was).filter(([id, v]) => (values[id] ?? 0) !== v) : [];
-};
+// each photo's sliders the squares moved this session, for the Look
+// section's Reset (palette.ts, noteSquareWrite)
+const before: SquareMemory = new Map();
+export const colorsChanged = (photo: number | null, values: Values) =>
+  squaresResetEntries(before, photo, values).length > 0;
+export const colorsResetEntries = (photo: number | null, values: Values): [string, number][] =>
+  squaresResetEntries(before, photo, values);
 const SIZE = 48;
 let nextGesture = 0;
 
@@ -193,11 +189,7 @@ export function ColorSquares({ values, histograms, session, disabled, onChange }
 
   const set = (swatch: Swatch, light: number, rich: number, gesture?: number) => {
     const entries = squareWrite(swatch.hue, light, rich);
-    if (photo !== null) {
-      const was = before.get(photo) ?? {};
-      for (const [id] of entries) if (!(id in was)) was[id] = values[id] ?? 0;
-      before.set(photo, was);
-    }
+    if (photo !== null) noteSquareWrite(before, photo, entries, values);
     onChange(entries, t("fields.colors.step"), gesture);
   };
   const pick = () => press(() => {

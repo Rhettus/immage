@@ -119,6 +119,31 @@ export function squareRead(hue: number, values: Values): { light: number; rich: 
   return { light: values[lumId(a)] ?? 0, rich: values[satId(a)] ?? 0 };
 }
 
+// what the squares changed of a photo's HSL sliders this session, for the
+// Look section's Reset: each slider's value before a square first moved it
+// and the value a square last wrote. Reset puts back only the sliders still
+// at what a square wrote: one changed since by hand, by a reset of the
+// photo, by undo or a paste is left as it is
+export type SquareMemory = Map<number, Map<string, { was: number; wrote: number }>>;
+const atWrote = (v: number | undefined, wrote: number) => Math.abs((v ?? 0) - wrote) < 0.5;
+export function noteSquareWrite(memory: SquareMemory, photo: number, entries: [string, number][], values: Values) {
+  const marks = memory.get(photo) ?? new Map<string, { was: number; wrote: number }>();
+  for (const [id, v] of entries) {
+    const mark = marks.get(id);
+    // a slider moved away from what a square wrote starts again from its
+    // value now
+    const was = mark && atWrote(values[id], mark.wrote) ? mark.was : values[id] ?? 0;
+    marks.set(id, { was, wrote: v });
+  }
+  memory.set(photo, marks);
+}
+export function squaresResetEntries(memory: SquareMemory, photo: number | null, values: Values): [string, number][] {
+  const marks = photo !== null ? memory.get(photo) : undefined;
+  if (!marks) return [];
+  return [...marks].filter(([id, m]) => atWrote(values[id], m.wrote) && !atWrote(m.was, m.wrote))
+    .map(([id, m]) => [id, m.was]);
+}
+
 // a square's name: its nearer band's (BANDS' label, for fieldText)
 export const squareName = (hue: number) => BANDS[squareBands(hue).bands[0]][1];
 

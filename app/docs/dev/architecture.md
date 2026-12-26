@@ -1962,9 +1962,12 @@ thumb's height, with the 3px line drawn in it), so the knob, the bar and the
 line share one center; with the user's value at its neutral the thumb's ring
 is transparent (still draggable) and the orange knob stands alone. During a blended drag PanelWidget feeds them the dot's live
 position (`onLive`). **Reset** under the pad (`lookResetEntries`) sets the pad
-to 0, 0 and the HSL sliders the Colors squares moved back to the values they
-had before the squares first moved them on that photo this session
-(`colorsResetEntries` in ColorSquares.tsx, kept in memory), as one undo step.
+to 0, 0 at 100% and the HSL sliders the Main colors squares moved back to the
+values they had before the squares first moved them on that photo this
+session, as one undo step. Only sliders still at the value a square last
+wrote are put back: one changed since by hand, a reset of the photo, undo or
+a paste is left alone (`noteSquareWrite` / `squaresResetEntries` in
+palette.ts, kept in memory by ColorSquares.tsx).
 
 The live map is a `PreviewCache` of its own inside LookPad.tsx: 3 x 3 renders
 at the long side the photo is shown at (App's `lookViewSize`, 800 to 1800 px,
