@@ -8,7 +8,11 @@
 //! OS file lock, so it goes with the process, however that ends. The file
 //! stays: removing it would let two processes lock two different files.
 //!
-//! Lock order: `command-line/save-edits.lock` (a `process --save-edits` run or
+//! `app.lock` beside it is the window app's alone, so a second one started on the
+//! same data stops with a message instead of an engine that cannot open it.
+//!
+//! Lock order: `app.lock`, tried by the app only, before the others.
+//! `command-line/save-edits.lock` (a `process --save-edits` run or
 //! the MCP server's save, tried and never waited for) before this one; this
 //! one before the engine's, then a store's.
 
@@ -17,6 +21,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub const FILE: &str = "instance.lock";
+const APP_FILE: &str = "app.lock";
 // a restore is seconds at most
 const APP_WAIT: Duration = Duration::from_secs(5);
 // the engine outlives the app by a moment (engine.rs, QUIT_WAIT)
@@ -36,7 +41,11 @@ pub enum LockError {
 }
 
 fn take(runtime: &Path, alone: bool) -> Result<InstanceLock, LockError> {
-    let path = runtime.join(FILE);
+    take_file(runtime, FILE, alone)
+}
+
+fn take_file(runtime: &Path, name: &str, alone: bool) -> Result<InstanceLock, LockError> {
+    let path = runtime.join(name);
     let unavailable = |e: std::io::Error| LockError::Unavailable(format!("{}: {e}", path.display()));
     std::fs::create_dir_all(runtime).map_err(unavailable)?;
     let file = File::options().create(true).truncate(false).read(true).write(true).open(&path).map_err(unavailable)?;
@@ -126,12 +135,53 @@ fn for_app_within(runtime: &Path, wait: Duration) -> Result<InstanceLock, ()> {
     }
 }
 
+/// The app's hold on being the only window app on this data, until it ends.
+pub struct OnlyApp(#[allow(dead_code)] InstanceLock);
+
+/// Err when another Immage has it. It waits for one that is just closing, as after a
+/// relaunch. Where locks do not work, the app starts as it did before this one.
+pub fn only_app(runtime: &Path) -> Result<OnlyApp, ()> {
+    only_app_within(runtime, APP_WAIT)
+}
+
+fn only_app_within(runtime: &Path, wait: Duration) -> Result<OnlyApp, ()> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match take_file(runtime, APP_FILE, true) {
+            Ok(lock) => return Ok(OnlyApp(lock)),
+            Err(LockError::Unavailable(e)) => {
+                eprintln!("app lock: {e}");
+                return Ok(OnlyApp(InstanceLock(None)));
+            }
+            Err(LockError::Busy) if Instant::now() >= deadline => return Err(()),
+            Err(LockError::Busy) => std::thread::sleep(POLL),
+        }
+    }
+}
+
+/// What a second Immage says, in the language `busy_message` would use.
+pub fn already_open_message(language: Option<String>) -> &'static str {
+    match language_code(language).as_str() {
+        "de" => "Immage ist bereits geöffnet oder wird gerade beendet. Verwenden Sie das geöffnete Fenster, oder versuchen Sie es gleich noch einmal.",
+        "es" => "Immage ya está abierto o se está cerrando. Use la ventana abierta o inténtelo de nuevo en un momento.",
+        "fr" => "Immage est déjà ouvert ou en cours de fermeture. Utilisez la fenêtre ouverte ou réessayez dans un instant.",
+        "it" => "Immage è già aperto o si sta chiudendo. Usa la finestra aperta o riprova tra un momento.",
+        "ja" => "Immage はすでに開いているか、終了処理中です。開いているウィンドウを使うか、少し待ってからもう一度お試しください。",
+        "pt" => "O Immage já está aberto ou está sendo fechado. Use a janela aberta ou tente novamente em instantes.",
+        _ => "Immage is already open, or is still closing. Use the open window, or try again in a moment.",
+    }
+}
+
+fn language_code(language: Option<String>) -> String {
+    let language = language.or_else(|| std::env::var("LANG").ok()).unwrap_or_default();
+    language.get(..2).unwrap_or_default().to_string()
+}
+
 /// What the app says when it cannot start during a restore. The page, and its
 /// catalogs, are not there yet; `language` is Preferences' choice, none for
 /// the system's.
 pub fn busy_message(language: Option<String>) -> &'static str {
-    let language = language.or_else(|| std::env::var("LANG").ok()).unwrap_or_default();
-    match language.get(..2).unwrap_or_default() {
+    match language_code(language).as_str() {
         "de" => "Eine Sicherung wird gerade wiederhergestellt. Öffnen Sie Immage, wenn der Vorgang abgeschlossen ist.",
         "es" => "Se está restaurando una copia de seguridad. Abra Immage cuando termine.",
         "fr" => "Une sauvegarde est en cours de restauration. Ouvrez Immage une fois l’opération terminée.",
@@ -168,6 +218,24 @@ mod tests {
         assert!(for_app_within(&d, Duration::from_millis(150)).is_err());
         drop(restore);
         assert!(shared(&d).is_ok());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_second_app_is_refused_until_the_first_ends() {
+        let d = dir("second");
+        let first = only_app(&d).unwrap();
+        let data = for_app(&d).unwrap();
+        assert!(only_app_within(&d, POLL).is_err());
+        // a command beside the app is not a second app
+        assert!(shared(&d).is_ok());
+        // a relaunch: the first is still closing when the second starts
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop((data, first));
+        });
+        assert!(only_app(&d).is_ok());
+        ends.join().unwrap();
         std::fs::remove_dir_all(d).unwrap();
     }
 

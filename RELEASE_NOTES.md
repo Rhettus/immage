@@ -256,6 +256,9 @@ Bug fixes
   darktable or in Advanced. The slider now shows the real value.
 - **Masks:** A mask without adjustments that you delete, rename or reshape stays
   that way when you open the photo again. Before, it could come back as it was.
+- **Starting Immage twice:** When Immage is already open, starting it again now
+  says so. Before, the second Immage closed or reported that its engine keeps
+  stopping.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
