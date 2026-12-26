@@ -419,6 +419,40 @@ fn sidecar_only_update_replaces_sidecar_keywords() {
     assert_eq!(read_kws(), vec!["new-only"]);
 }
 
+fn label_sidecar(app: &str, label: &str, keyword: &str) -> Vec<u8> {
+    format!(r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:xmp="a" xmlns:dc="b" xmlns:darktable="c" {app} xmp:Rating="3" {label}><dc:subject><rdf:Bag>{keyword}</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>"#).into_bytes()
+}
+
+#[test]
+fn a_label_or_keyword_taken_off_a_photo_leaves_the_index() {
+    let r = rig();
+    let red = r#"xmp:Label="Red""#;
+    let tag = "<rdf:li>red-tag</rdf:li>";
+    let dt = r#"darktable:xmp_version="5" darktable:history_end="0""#;
+    let fs = fs_with(&[("a.jpg", jpeg_n(1)), ("a.jpg.xmp", label_sidecar(dt, red, tag)), ("b.jpg", jpeg_n(2)), ("b.jpg.xmp", label_sidecar("", red, tag))]);
+    let labels = || r.q::<i64>("SELECT COUNT(*) FROM photos WHERE label IS NOT NULL");
+    let keywords = || r.q::<i64>("SELECT COUNT(*) FROM keywords WHERE src='sidecar'");
+    r.scan(&fs);
+    r.meta(&fs);
+    assert_eq!((labels(), keywords()), (2, 2));
+    // the label goes, in darktable's sidecar and in another program's
+    fs.add_blob("a.jpg.xmp", label_sidecar(dt, "", tag), BASE_MTIME + 1_000_000_000);
+    fs.add_blob("b.jpg.xmp", label_sidecar("", "", tag), BASE_MTIME + 1_000_000_000);
+    r.scan(&fs);
+    r.meta(&fs);
+    assert_eq!((labels(), keywords()), (0, 2));
+    assert_eq!(r.q::<i64>("SELECT COUNT(*) FROM photos WHERE rating=3"), 2);
+    assert_eq!(r.meta(&fs).total, 0);
+    // one sidecar is deleted, the other emptied
+    fs.remove_file("a.jpg.xmp");
+    fs.add_blob("b.jpg.xmp", b"<x/>".to_vec(), BASE_MTIME + 2_000_000_000);
+    r.scan(&fs);
+    r.meta(&fs);
+    assert_eq!(keywords(), 0);
+    assert_eq!(r.q::<i64>("SELECT COUNT(*) FROM photos WHERE rating IS NOT NULL"), 0);
+    assert_eq!(r.meta(&fs).total, 0);
+}
+
 #[test]
 fn oversized_and_unreadable_sidecars_never_fail_the_photo() {
     let r = rig();
@@ -607,7 +641,7 @@ fn a_photo_rescanned_while_being_read_is_not_marked_done() {
     let r = rig();
     let fs = fs_with(&[("a.jpg", jpeg_n(1))]);
     r.scan(&fs);
-    let w = |size: u64, mtime: i64| Work { id: 1, rel: "a.jpg".into(), ext: "jpg".into(), size, mtime_ns: mtime, xmp_kind: 0, xmp_size: None, xmp_mtime_ns: None, full: true };
+    let w = |size: u64, mtime: i64| Work { id: 1, rel: "a.jpg".into(), ext: "jpg".into(), size, mtime_ns: mtime, xmp_kind: 0, xmp_size: None, xmp_mtime_ns: None, full: true, known: [false; 4] };
     let (size, mtime): (i64, i64) = (r.q("SELECT size FROM photos"), r.q("SELECT mtime_ns FROM photos"));
     // the read was of an older version of the file (the scan has since changed the row): nothing is written
     let stale = Outcome::Full {
@@ -813,7 +847,7 @@ fn schema_v2_migrates_a_v1_catalog_without_losing_anything() {
 
 #[test]
 fn the_content_key_depends_on_what_it_should() {
-    let w = |size: u64, mtime: i64| Work { id: 1, rel: "a".into(), ext: "jpg".into(), size, mtime_ns: mtime, xmp_kind: 0, xmp_size: None, xmp_mtime_ns: None, full: true };
+    let w = |size: u64, mtime: i64| Work { id: 1, rel: "a".into(), ext: "jpg".into(), size, mtime_ns: mtime, xmp_kind: 0, xmp_size: None, xmp_mtime_ns: None, full: true, known: [false; 4] };
     let head = vec![5u8; 100_000];
     let base = content_key(&head, &w(10, 1), Some(5), Some("S"));
     assert_eq!(base.len(), 32);

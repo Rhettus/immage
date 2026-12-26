@@ -350,6 +350,8 @@ Bug fixes
   without opening their folder first.
 - **Find:** Searches keep working while background analysis is paused, however
   many photos are waiting for it.
+- **Library Index:** A color label or keyword taken off a photo, or a deleted
+  sidecar, no longer stays in searches and statistics.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
