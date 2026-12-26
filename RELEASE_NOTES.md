@@ -306,6 +306,9 @@ Bug fixes
   so no photo stays rejected after it.
 - **Auto Cull:** Photos are grouped by the time you set with **Adjust Capture
   Time**, not by the time the camera first wrote.
+- **Command line and assistant:** Choosing the subject, sky or an object with AI
+  no longer crashes on a slow or busy computer. The crash lost the unsaved
+  edits.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
