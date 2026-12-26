@@ -6,6 +6,10 @@ IMMAGE_TEST_SLOW_DIR makes each read under one folder take 2 s, as a slow
 share's does. While an import from it holds the one import thread, a
 `background` import and then one the user waits on are queued: the user's
 runs first. Each reply carries the import's own time (`ms`), not its wait.
+
+A folder read that replaces one of ORF files on that share finds the share's
+reads still running: its own ORF files are all imported, none is reported as
+unanswered.
 """
 import argparse
 import importlib.util
@@ -14,6 +18,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('stuck_drive', ROOT / 'verify/stuck-drive.py')
@@ -30,6 +35,9 @@ def main():
         slow, local = work / 'slow', work / 'local'
         slow.mkdir()
         local.mkdir()
+        raws = [local / f'r{k}.ORF' for k in range(6)]
+        for p in [*(slow / f's{k}.ORF' for k in range(6)), *raws]:
+            p.write_bytes(stuck.tiff())
         for p in [slow / 'nas.tif', local / 'later.tif', local / 'wanted.tif']:
             p.write_bytes(stuck.tiff())
         # the stall folder is left unused; the slow one is read at start
@@ -61,6 +69,14 @@ def main():
                 else:
                     assert reply['ms'] < 2000, reply
             assert order == [nas, wanted, later], order
+
+            left = engine.send({'cmd': 'import', 'files': [str(p) for p in sorted(slow.glob('*.ORF'))], 'job': 1})
+            time.sleep(0.5)  # its reads are under way
+            reply = engine.wait(engine.send({'cmd': 'import', 'files': [str(p) for p in raws], 'job': 2}))
+            assert reply['unanswered'] == [], reply['unanswered']
+            assert [i['filename'] for i in reply['images']] == [p.name for p in raws], reply
+            assert reply['ms'] < 2000, f"the new folder waited for the old one: {reply['ms']} ms"
+            assert engine.wait(left)['done'] < 6, 'the old folder read stops'
         finally:
             engine.close()
     print('import-priority: ok')

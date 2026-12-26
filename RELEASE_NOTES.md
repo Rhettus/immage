@@ -264,6 +264,8 @@ Bug fixes
 - **File name patterns:** **Rename**, export names and subfolders keep an
   underscore at the start of a name, such as **_DSC1234**, and separators as
   you type them, such as **" - "**.
+- **Olympus and OM System folders:** Opening another folder while one on a slow
+  drive still loads no longer leaves ORF photos out of the grid.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
