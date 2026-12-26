@@ -705,6 +705,13 @@ pub fn lut_folder(runtime: &Path) -> Option<String> {
     crate::settings::read_key(runtime, crate::settings::LUT_FOLDER).map(|s| s.trim().to_string())
 }
 
+// the film pack chosen for new edits; none when never chosen, which leaves
+// darktable's own setting
+fn film_pack(runtime: &Path) -> Option<String> {
+    crate::settings::read_key(runtime, crate::settings::FILM_PACK)
+        .filter(|id| id.is_empty() || crate::film_packs::is_id(id))
+}
+
 // Preferences' thumbnail threads, 1 to THUMB_THREADS_MAX (main.c's
 // _THUMB_THREADS_MAX); two unless set. a network drive may want fewer
 pub const THUMB_THREADS_MAX: u32 = 8;
@@ -1032,6 +1039,7 @@ impl Engine {
             .arg(models)
             .arg("--thumb-threads")
             .arg(thumb_threads(runtime).to_string())
+            .args(film_pack(runtime).map(|id| ["--film-pack".to_string(), id]).into_iter().flatten())
             .args((!sidecars).then_some("--no-sidecars"))
             .arg("--core")
             .arg("--configdir")
@@ -1966,6 +1974,7 @@ done
         std::fs::create_dir_all(&root).unwrap();
         let settings = Settings::load(&root);
         settings.set(crate::settings::THUMB_THREADS, "5").unwrap();
+        settings.set(crate::settings::FILM_PACK, "89d780cd").unwrap();
         let bin = root.join("engine");
         let seen = root.join("args");
         std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec sleep 60\n", seen.display())).unwrap();
@@ -1982,6 +1991,8 @@ done
         let at = |a: &str| list.iter().position(|x| *x == a).unwrap_or_else(|| panic!("{a} missing in {list:?}"));
         assert_eq!(list[at("--thumb-threads") + 1], "5");
         assert!(at("--thumb-threads") < at("--core"));
+        assert_eq!(list[at("--film-pack") + 1], "89d780cd");
+        assert!(at("--film-pack") < at("--core"));
         assert!(at("--models") < at("--core"));
         assert!(at("--core") < at("--configdir"));
         assert_eq!(list[at("--configdir") + 1], root.join("config").to_string_lossy());

@@ -43,7 +43,7 @@ let lastTag = 0;
 // with AI models from `modelsDir` when given; `onPerf` gets each line of
 // darktable's -d perf timings, for the checks that look at the pipe; `env`
 // added to the engine's environment
-export function startEngine(binary, home, modelsDir = null, { gpu = false, onPerf = null, pipeTrace = false, env = null } = {}) {
+export function startEngine(binary, home, modelsDir = null, { gpu = false, onPerf = null, pipeTrace = false, env = null, filmPack = null } = {}) {
   mkdirSync(home, { recursive: true });
   frame = join(home, "frame.rgba");
   preview = join(home, "preview.rgba");
@@ -51,7 +51,7 @@ export function startEngine(binary, home, modelsDir = null, { gpu = false, onPer
   denoised = join(home, "denoise-preview.f32");
   models.dir = modelsDir;
   // the engine takes --models ahead of darktable's own options
-  const me = spawn(binary, [...(modelsDir ? ["--models", modelsDir] : []), "--core", "--configdir", join(home, "config"),
+  const me = spawn(binary, [...(modelsDir ? ["--models", modelsDir] : []), ...(filmPack === null ? [] : ["--film-pack", filmPack]), "--core", "--configdir", join(home, "config"),
                             "--cachedir", join(home, "cache"), "--conf", "opencl=true",
                             "--conf", `opencl_device_priority=${gpu ? "*//*//" : "//*//"}`,
                             "--conf", "opencl_scheduling_profile=default",
@@ -209,6 +209,7 @@ const COMMANDS = {
     return r;
   },
   spektra_stocks: async () => { const { ok, ms, ...r } = await request({ cmd: "spektra_stocks" }); return r; },
+  film_packs: async ({ pick }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_packs", ...(pick == null ? {} : { use: pick }) }); return r; },
   spektra_fetch: async ({ action }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_fetch", action }); return r; },
   open_image: ({ path, imgid, editOnly }) => request({ cmd: "open", path, imgid: imgid ?? -1,
     ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),

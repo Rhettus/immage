@@ -3367,6 +3367,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .positive-foot .positive-row .btn { flex: 1; }
 .positive-foot > .btn { align-self: stretch; }
 /* the Film Simulation panel's Advanced folds */
+/* the pack's name is long: its menu takes a line of its own */
+.film-pack-choice { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px; }
+.film-pack-choice > span { color: var(--text-2); }
+.film-pack-choice > select { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
 .panel.film .neg-sub.fold { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
 .panel.film .progress { margin: 8px 0 4px; }
 .modal.neg-warn { width: min(520px, calc(100vw - 32px)); }

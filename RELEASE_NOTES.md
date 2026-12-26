@@ -48,6 +48,10 @@ Improvements
 - **Rotate by dragging:** In **Crop & Geometry**, drag outside the frame to
   turn the photo. The angle shows as you drag. Hold ⇧ during the drag for fine
   steps, or press Esc to put the angle back.
+- **More films for Film Simulation:** Add films such as CineStill 800T, Ilford
+  HP5 and Fujifilm Velvia 50. Select **Get More Films…** in the Film Simulation
+  panel, choose your films on the site, then open the file you downloaded with
+  **Install Film Pack…**. Photos you already edited do not change.
 - **Crop guides:** The crop frame can now show **Golden ratio**, **Golden
   spiral**, **Diagonals** or **Triangles**, as well as **Thirds** and **Fine**.
   Choose one under **Grid**, or press O to step through them. Press ⇧O to turn

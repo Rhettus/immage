@@ -7,7 +7,7 @@
 // lists are made by its GUI alone, so the engine reads the data pack's
 // profiles for them (`spektra_stocks`, engine main.c)
 
-import type { FilmFetch, FilmPack, FilmStock, FilmStocks } from "./commands";
+import type { FilmFetch, FilmPack, FilmPackIdentity, FilmStock, FilmStocks } from "./commands";
 import type { Values } from "./manifest";
 
 // a profile in the pack: a film (printing false) or a paper (the Rust
@@ -263,11 +263,23 @@ export const presetLabel = (name: string) => {
 };
 // what a preset sets: every field, as darktable's preset replaces all of
 // the module's params
-export function presetValues(p: SfPreset): [string, number][] {
+export function presetValues(p: SfPreset, pack?: FilmPackIdentity | null): [string, number][] {
   const params = { ...PRESET_BASE, ...p.params };
   const entries = SF_FIELDS.map((x): [string, number] => [sfId(x.field),
     x.field === "film_hash" ? (p.film ? stockHash(p.film) : 0)
       : x.field === "paper_hash" ? (p.paper ? stockHash(p.paper) : 0) : params[x.field] ?? 0]);
-  // Like a darktable preset, a shipped look starts on the default pack.
-  return [...entries, ...Object.entries(filmPackValues({}))];
+  // Like a darktable preset, a shipped look starts on the default pack. It
+  // records which one, so choosing another pack later leaves the photo alone.
+  return [...entries, ...packIdentityValues(pack)];
+}
+// what binds an edit to a pack, as the module's first stamp does; none is
+// whichever pack new edits use
+export const packIdentityValues = (pack?: FilmPackIdentity | null): [string, number][] =>
+  Object.entries(filmPackValues(pack ? { lut_hash: pack.lut_hash, pack_hash: pack.pack_hash } : {}));
+// the presets the pack for new edits has the films for. darktable offers
+// them on its published packs alone
+export function availablePresets(list: Stocks): SfPreset[] {
+  if (list.shipped_presets !== false) return SF_PRESETS;
+  const has = new Set(list.default_pack?.stocks ?? []);
+  return SF_PRESETS.filter((p) => [p.film ?? "kodak_gold_200", p.paper].every((s) => !s || has.has(s)));
 }

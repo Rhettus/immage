@@ -61,7 +61,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
          storePrintSettings, type Paper, type Printer, type PrinterInfo, type PrintSettings, type Profile, type Proof,
          type SheetPhoto } from "./print";
 import { PositiveFooter } from "./PositiveFooter";
-import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
+import { filmChanges, paperChanges, presetValues as sfPresetValues, packIdentityValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
 import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
@@ -217,7 +217,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
+import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -8384,6 +8384,8 @@ export default function App() {
   sfStocksRef.current = sfStocks;
   const [sfFetch, setSfFetch] = useState<FetchStatus | null>(null);
   const [sfChecking, setSfChecking] = useState(false);
+  // counts the changes of the pack new edits use, for the stocks to be read again
+  const [sfPackTurn, setSfPackTurn] = useState(0);
   const [exclusive, setExclusive] = useState<{ title: string; body: string; go: () => void } | null>(null);
   const [tmWarning, setTmWarning] = useState<ToneMapperGuardRequest | null>(null);
   // Advanced mode's Module order dialog, closed with the photo it was opened on
@@ -8405,7 +8407,7 @@ export default function App() {
       if (active) setStatus(t("app.status.filmDataError", { error: e }));
     });
     return () => { active = false; };
-  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, t]);
+  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, sfPackTurn, t]);
   const sfPackDir = sfStocks?.pack?.dir;
   useEffect(() => {
     if (!filmView || !sfPackDir) return;
@@ -8459,11 +8461,19 @@ export default function App() {
       catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
       if (session.current !== s) return;
     }
-    const settings = p ? sfPresetValues(p) : [];
+    const settings = p ? sfPresetValues(p, sfStocksRef.current?.default_pack) : [];
     changeMany([...(s.values.neg_on === 1 ? negOffEntries(s) : []), ["sf_on", 1], ...settings,
                 ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation",
                 undefined, !!p);
     offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED);
+  };
+  // the open photo moved to the pack new edits use, as an undo step
+  const sfUsePack = async (pack: FilmPackIdentity) => {
+    const s = session.current;
+    if (!s) return;
+    try { await s.refreshFilmPackIdentity(); }
+    catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
+    if (session.current === s) changeMany(packIdentityValues(pack), t("fields.filmPacks.useInPhoto"), undefined, true);
   };
   const sfFilm = (hash: number) => {
     const s = session.current, stock = sfStocks?.stocks.find((x) => !x.printing && x.hash === hash);
@@ -12981,6 +12991,7 @@ export default function App() {
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
                        checking={sfChecking} onCheck={() => sfFetchAction("check")} onUpdate={() => sfFetchAction("update")}
                        onDownload={() => sfFetchAction("start")} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
+                       onPacks={() => setSfPackTurn((n) => n + 1)} onUsePack={(pack) => void sfUsePack(pack)}
                        onPreset={(name) => void sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
                        preview={(key) => previews.current!.get(key)}
                        onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }} onHover={hoverTile}

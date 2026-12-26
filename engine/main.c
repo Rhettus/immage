@@ -693,6 +693,11 @@ static gboolean _cmd_spektra_stocks(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_spektra_packs(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return film_spektra_packs(req, b, err);
+}
+
 static gboolean _cmd_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!film_spektra_fetch(req, b, err)) return FALSE;
@@ -2247,6 +2252,7 @@ static const eng_cmd_t _commands[] =
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
   { "spektra_stocks", _cmd_spektra_stocks, 0 },
+  { "spektra_packs", _cmd_spektra_packs, 0 },
   { "spektra_fetch", _cmd_spektra_fetch, 0 },
   { "copy", _cmd_copy, 0 },
   { "remove_copy", _cmd_remove_copy, 0 },
@@ -2706,6 +2712,7 @@ int main(int argc, char **argv)
   g_ptr_array_add(m, (gpointer)"--library");
   g_ptr_array_add(m, (gpointer)":memory:");
   int i = 1, thumb_threads = _THUMB_THREADS;
+  const char *film_pack = NULL;
   while(i < argc && g_strcmp0(argv[i], "--core"))
   {
     // read the count before CLAMP: the macro evaluates its argument more
@@ -2715,6 +2722,8 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    // the film pack new edits use; none given leaves darktable's setting
+    if(!g_strcmp0(argv[i], "--film-pack") && i + 1 < argc) film_pack = argv[++i];
     if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
@@ -2758,6 +2767,7 @@ int main(int argc, char **argv)
   // edits persist only through the sidecar, which the engine writes itself
   // (library_write_sidecar)
   dt_conf_set_string("write_sidecar_files", "never");
+  if(film_pack) film_use_pack(film_pack);
 #ifdef HAVE_AI
 #ifdef __linux__
   // darktable's "auto" tries CUDA, MIGraphX and OpenVINO in turn for each

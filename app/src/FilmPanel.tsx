@@ -13,8 +13,10 @@ import type { Control } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
 import { GuidedSteps, openStep, useStepOpen, type Step } from "./GuidedSteps";
 import { Tile } from "./Presets";
-import { autoPaper, filmOf, PAPER_AUTO, PAPER_SCAN, paperOf, presetLabel, SF_PRESETS, type FetchStatus,
+import { autoPaper, availablePresets, filmOf, PAPER_AUTO, PAPER_SCAN, paperOf, presetLabel, type FetchStatus,
          DIFFUSION_FILTERS, type Stock, type Stocks } from "./spektrafilm";
+import { FilmPacksSection } from "./FilmPacks";
+import type { FilmPackIdentity } from "./commands";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 
@@ -70,7 +72,9 @@ export const paperTileKey = (film: number, pick: number) => `paper:${film}:${pic
 
 export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onCancel, onTurnOn, onPreset,
                             checking, onCheck, onUpdate, onFilm, onPaper, renderControl,
-                            darkroomChanged, preview, onWant, onHover }: {
+                            darkroomChanged, preview, onWant, onHover, onPacks, onUsePack }: {
+  // the pack for new edits changed; the open photo takes that pack
+  onPacks: () => void; onUsePack: (pack: FilmPackIdentity) => void;
   darkroomChanged: boolean;
   preview: (key: string) => ImageBitmap | undefined;
   onWant: (keys: string[]) => void;
@@ -117,14 +121,15 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
   const hasPack = stocks.pack && stocks.stocks.length > 0;
   const auto = autoPaper(stocks.stocks, film);
   const paper = paperOf(stocks.stocks, values.sf_paper_hash ?? 0, film);
-  const presetMenu = stocks.shipped_presets !== false && (
+  const presets = availablePresets(stocks);
+  const presetMenu = presets.length > 0 && (
     <div className="choice-row">
       <span>{t("fields.film.preset")}</span>
       <select className="field" data-action="film-preset" value={on ? preset : ""} disabled={disabled}
               onChange={(e) => { setPreset(e.target.value); if (e.target.value) onPreset(e.target.value); }}>
         <option value="">{on ? t("fields.film.applyPreset") : t("fields.film.startPreset")}</option>
         {["Film", "Look", ""].map((group) => {
-          const list = SF_PRESETS.filter((p) => presetLabel(p.name).group === group);
+          const list = presets.filter((p) => presetLabel(p.name).group === group);
           const opts = list.map((p) => <option key={p.name} value={p.name}>
             {group ? fieldText(presetLabel(p.name).label) : fieldText("Default")}</option>);
           return group ? <optgroup key={group} label={t(`fields.film.group.${group.toLowerCase()}`)}>{opts}</optgroup> : opts;
@@ -292,6 +297,9 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
           )}
         </section>
       )}
+      <FilmPacksSection refresh={`${stocks.pack?.dir}/${fetch?.state}`} disabled={disabled} on={on} photoDir={stocks.pack?.dir}
+                        photoStocks={[film?.stock, scan || !values.sf_paper_hash ? undefined : paper?.stock]}
+                        onChanged={onPacks} onUseInPhoto={onUsePack} />
       {credit}
     </div>
   );

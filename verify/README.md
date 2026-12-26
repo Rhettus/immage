@@ -367,6 +367,14 @@ The negative-export check checks compressed DNG and TIFF color metadata, convers
 round-trips, export snapshots, further exposure edits and reopening after
 an engine restart. It creates its own small fixture and temporary workspace.
 
+The film pack check covers packs the user adds: which one new edits use, and
+that switching leaves edited photos alone. Its engine part needs darktable's
+film data, installed or given in `IMMAGE_FILM_PACK`:
+
+```bash
+node --test verify/film-packs.test.mjs
+```
+
 The film simulation check runs the app's Session against the engine:
 
 ```bash

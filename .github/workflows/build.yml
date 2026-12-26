@@ -118,6 +118,7 @@ jobs:
             verify/ai-packs.test.mjs \
             verify/mcp-film.test.mjs \
             verify/film-panel-steps.test.mjs \
+            verify/film-packs.test.mjs \
             verify/mcp-masks.test.mjs \
             verify/catalog-ui.test.mjs \
             verify/stats-catalog.test.mjs \

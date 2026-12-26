@@ -94,6 +94,7 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod film_packs;
 mod model_dirs;
 mod cli;
 mod cli_js;

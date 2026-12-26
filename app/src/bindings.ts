@@ -342,6 +342,9 @@ export const commands = {
 	positiveExport: (imgid: number, original: string, format: string, kind: string) => __TAURI_INVOKE<GeneratedReply>("positive_export", { imgid, original, format, kind }),
 	spektraStocks: () => __TAURI_INVOKE<FilmStocks>("spektra_stocks"),
 	spektraFetch: (action: string) => __TAURI_INVOKE<FilmFetch>("spektra_fetch", { action }),
+	filmPacks: (pick: string | null) => __TAURI_INVOKE<FilmPacks>("film_packs", { pick }),
+	filmPackInstall: (path: string) => __TAURI_INVOKE<string>("film_pack_install", { path }),
+	filmPackRemove: (id: string) => __TAURI_INVOKE<FilmPacks>("film_pack_remove", { id }),
 	lenses: () => __TAURI_INVOKE<LensMenu>("lenses"),
 	wbPresets: () => __TAURI_INVOKE<WbPresets>("wb_presets"),
 	lutFiles: (priority: number, pick: boolean) => __TAURI_INVOKE<LutFiles | null>("lut_files", { priority, pick }),
@@ -1536,6 +1539,20 @@ export type FilmPack = {
 	hand_installed?: boolean,
 };
 
+export type FilmPackIdentity = {
+	dir: string,
+	pack_hash: number,
+	lut_hash: number,
+	stocks?: string[] | null,
+};
+
+export type FilmPacks = {
+	folder: string,
+	chosen: string,
+	current: FilmPackIdentity | null,
+	packs: InstalledFilmPack[],
+};
+
 export type FilmStock = {
 	hash: number,
 	stock: string,
@@ -1551,6 +1568,7 @@ export type FilmStocks = {
 	pack: FilmPack | null,
 	stocks: FilmStock[],
 	shipped_presets?: boolean | null,
+	default_pack?: FilmPackIdentity | null,
 };
 
 export type FindFacetsArgs = {
@@ -1808,6 +1826,15 @@ export type Insight = {
 };
 
 export type InsightId = "keeper-body" | "keeper-lens" | "favourite-focal" | "best-aperture" | "peak-month" | "handheld-share" | "golden-hour";
+
+export type InstalledFilmPack = {
+	id: string,
+	dir: string,
+	added: boolean,
+	extra: boolean,
+	current: boolean,
+	stocks: string[],
+};
 
 export type Instance = {
 	op: string,

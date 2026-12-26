@@ -326,7 +326,7 @@ impl Private {
         }
         // only what Engine reads at its start
         let mut kept = Map::new();
-        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::THUMB_THREADS] {
+        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::FILM_PACK, settings::THUMB_THREADS] {
             if let Some(v) = settings::read_key(runtime, key) { kept.insert(key.into(), json!(v)); }
         }
         if small { kept.insert(settings::RESOURCES.into(), json!("small")); }

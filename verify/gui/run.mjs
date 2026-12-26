@@ -1152,14 +1152,15 @@ with sqlite3.connect(sys.argv[1]) as db:
       await copyFile(resolve(root, path), join(fixtures, basename(path))); report.demoPhotos.push(basename(path));
     }
   }
-  // the film case needs the spektrafilm data pack, and the isolated profile
+  // the film cases need the spektrafilm data pack, and the isolated profile
   // has none: copy the installed one in, never the user's folder itself
-  if (selectedCases.includes('film')) {
+  if (selectedCases.includes('film') || selectedCases.includes('film-packs')) {
     const { cp } = await import('node:fs/promises');
     const src = join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'darktable', 'spektrafilm');
     try { await access(join(src, 'packs')); } catch { throw new Blocked('film needs the spektrafilm data pack installed (Film Simulation, Download Film Data)'); }
     await cp(src, join(profile, 'data', 'darktable', 'spektrafilm'), { recursive: true });
     report.filmPack = 'copied from the installed data folder';
+    if (selectedCases.includes('film-packs')) await (await import('./specs/film-packs.mjs')).addPack(join(profile, 'data', 'darktable', 'spektrafilm', 'packs'));
   }
   // the print case proofs against a made-up printer profile, put among the
   // engine's own (engine/print.c reads config/color/out in its runtime folder)

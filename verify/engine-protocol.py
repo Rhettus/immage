@@ -63,7 +63,7 @@ mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema 
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
 remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
-spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
+spektra_packs spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
 
@@ -140,6 +140,9 @@ def anywhere(img):
         R('data_backup', label='data_backup no path'),
         R('data_backup', path='{tmp}/no-such-folder/data.db', label='data_backup unwritable'),
         R('spektra_stocks'),
+        R('spektra_packs'), R('spektra_packs', use='', label='spektra_packs darktable'),
+        R('spektra_packs', use='89d780cd', label='spektra_packs not installed'),
+        R('spektra_packs', use='../x', label='spektra_packs bad id'),
         R('spektra_fetch', label='spektra_fetch status'),
         R('spektra_fetch', action='cancel', label='spektra_fetch cancel'),
         R('spektra_fetch', action='bogus', label='spektra_fetch bogus'),

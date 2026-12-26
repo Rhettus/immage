@@ -26,6 +26,9 @@ pub const ASSISTANT_WINDOW: &str = "native.assistant-window";
 // Preferences > Modules > 3D LUT folder, written by the page; the engine takes
 // it as darktable's plugins/darkroom/lut3d/def_path
 pub const LUT_FOLDER: &str = "immage.lutFolder";
+// Film Simulation > Films for new edits, written by the page: a film pack's
+// id, or empty for darktable's own; the engine starts with it
+pub const FILM_PACK: &str = "immage.filmPack";
 // Preferences > Performance > Library workers, written by the page; the
 // engine starts with it (engine.rs, thumb_threads), and transfers snapshot it
 pub const THUMB_THREADS: &str = "immage.thumbThreads";

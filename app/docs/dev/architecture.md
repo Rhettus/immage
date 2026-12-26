@@ -322,6 +322,7 @@ and one undo after Done.
 | [negadoctor.ts](../../src/negadoctor.ts), [NegativePanel.tsx](../../src/NegativePanel.tsx) | Film negatives: input and working profile choices on `colorin`, plus negadoctor's presets and its pickers, ported from `src/iop/negadoctor.c` and fed `sample` at negadoctor's input; the Negative panel. A converted photo (`neg_on`) has the modules of `NEG_OFF` (manifest.ts) forced off in `Session.moduleEdit`, read as if on when it opens if the history has them, and kept in the history by the engine's `_held_for_mode`. Converting writes the switch-off only for modules that are on (`Session.conversionChanged`), so one that was never on is not switched on when the photo, opened again, is turned back; `NEG_CHOICES` moves Basic's tools after it. Export to Library and Turn Off sit in [PositiveFooter.tsx](../../src/PositiveFooter.tsx), shared with Film Simulation. |
 | [negRoll.ts](../../src/negRoll.ts), [rollAuto.ts](../../src/rollAuto.ts) | Calibrate roll: `runRollCalibration` converts every selected frame inside one `pasteBatch` token (abort on Stop or error, one undo entry), opening each frame three times: measure the border and photo-area boxes at negadoctor's input with crop bypassed, pool them (`poolRoll`: per-field median, frames that would be clamped or whose Dmin is off the roll's left out), find each kept frame's neutral Temp/Tint from the photo area's mean (`areaMean` into `neutralizeNegative`), then apply the roll's set and the median balance to all. App's `calibrateRoll` wires it like `pasteSettings`; `negConversionEntries` is the conversion shared with `negPicked`. |
 | [spektrafilm.ts](../../src/spektrafilm.ts), [FilmPanel.tsx](../../src/FilmPanel.tsx) | Film Simulation: darktable's spektrafilm. `SF_FIELDS` makes one `sf_<field>` control per param (the hidden `film` panel and the `spektrafilm` map in manifest.ts); `SF_PRESETS` is `init_presets()` over `_preset_defaults()` (`PRESET_BASE`), stocks by name; `stockHash` is the module's `_name_hash()` (djb2 xor, folded to 32 bits), which must stay identical or presets name no stock (`verify/film-simulation.test.mjs` compares it with the engine's for every stock); `filmOf`, `autoPaper`, `filmChanges` and `paperChanges` port `_current_film_entry`, `_auto_paper_entry`, `_film_changed` and `_paper_changed`. A simulated photo (`sf_on`) has `SF_OFF` (the tone mappers) off and `SF_CHOICES` moving Contrast, Saturation and Blacks off them. The two conversions are listed in `CONVERSIONS` (manifest.ts), which Session (`conversionChanged`, `moduleEdit`, `open`, `chooseModules`) and `batchPaste.applyClip` read; App.tsx keeps them mutually exclusive (the `exclusive` dialog). The panel reads the pack with `spektra_stocks` when it opens and polls `spektra_fetch` while downloading. |
+| [FilmPacks.tsx](../../src/FilmPacks.tsx), [filmPacks.ts](../../src/filmPacks.ts) | The panel's Film Packs section: the pack site's link with stocks ticked (`packSiteUrl`), install, choose and remove, and what the open photo can do about another pack (`photoPack`). `immage.filmPack` holds the choice. See [Added film packs](#added-film-packs). |
 | [GuidedSteps.tsx](../../src/GuidedSteps.tsx) | The numbered-step accordion both Film Simulation and Negative render: one open step (remembered per panel in `immage.steps.open`), folded summaries, a check on visited steps, Back and Next over the steps that can open, and locked or skipped steps. Each panel passes `Step`s with a title, summary and content. |
 | [zones.ts](../../src/zones.ts), [ZoneSystem.tsx](../../src/ZoneSystem.tsx) | The Zone System: zone statistics, the placement curve (a tone equalizer instance ahead of the [mask anchor](masks.md#where-the-instances-run)), zone masks. |
 | [ColorRangeSection.tsx](../../src/ColorRangeSection.tsx), [CustomHslSection.tsx](../../src/CustomHslSection.tsx), [FillSection.tsx](../../src/FillSection.tsx) | Color-range limiting and its two users. `ColorRangeSection` (`DEFAULT_COLOR_RANGE`, a picked color or a parametric range with width, feather and chroma) is shared by `FillSection`, the settings Fill and Blur spots share in one retouch instance (color only or color and tone, strength, color range, with an Off mode; used by HealPanel.tsx), and `CustomHslSection`, the picked-color chips with Hue, Saturation, Lightness and Uniformity (`CustomHslPickMode` add or repick; used by PanelView.tsx for the HSL / Color panel and MasksPanel.tsx for a mask's HSL, with App.tsx handling the picks). |
@@ -598,6 +599,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [settings.rs](../../src-tauri/src/settings.rs) | The settings store: `settings.json` in the runtime folder, written atomically; `settings_all` and `settings_set` for the page; `native.*` keys (`native.darktable-resources`, `native.gpu-edits`, `native.webview-renderer`) written only here. On first start it moves the old `darktable-resources`, `gpu-edits` and `webview-renderer` files into those keys and deletes them. `read_key` lets renderer::init read `native.webview-renderer` before Tauri starts. A damaged file is moved aside as `settings.json.corrupt-<time>` and defaults are used. |
 | [map_search.rs](../../src-tauri/src/map_search.rs) | Place search for the location editor's map, over Geoapify geocoding. `map_search` sends the query and the stored key to `api.geoapify.com` on a blocking thread (12 s timeout, at most five results, `parse_response` drops entries without finite coordinates) and returns `Place`s with optional bounds; `map_search_key_status`, `map_search_key_save` and `map_search_key_remove` keep the API key in the OS keychain (`geoapify-api-key`), and the key never reaches the page. Called from `LocationEditor.tsx`. |
 | [backup.rs](../../src-tauri/src/backup.rs) | Backup and Restore (`COMPONENTS` lists the seven parts and their zip folders, including the separate `cull_learning` component; `create`, `inspect`, `restore`). The `backup_*` commands; the save and open dialogs open here. See [Backup and restore](#backup-and-restore). |
+| [film_packs.rs](../../src-tauri/src/film_packs.rs) | Film packs the user adds: `film_packs` (list, choose), `film_pack_install`, `film_pack_remove`. See [Added film packs](#added-film-packs). |
 | [cli.rs](../../src-tauri/src/cli.rs) | The command line, `immage backup create\|inspect\|restore`, `presets list`, and `process` (cli_process.rs): `main()` calls `wanted` and `run` before `renderer::init` and Tauri, so no window, webview or engine starts. Parses the arguments, takes the instance lock, calls backup.rs, prints text or `--json`, and returns the exit code (0 done, 1 failed, 2 usage, 3 in use). English only. |
 | [cli_process.rs](../../src-tauri/src/cli_process.rs) | `immage process`: photos rendered to files by an engine of its own. See [Processing from the command line](#processing-from-the-command-line). |
 | [cli_js.rs](../../src-tauri/src/cli_js.rs) | `Script`: the command line's bundled TypeScript (`app/src/cli/`) in QuickJS, with the host functions it is given (`__engine`, `__read`, `__settings`, `__presets`, `__exportPresets`), `call` (runs jobs and its own timers until the promise settles) and `attach` (the engine, once it runs). `call_in` names the global (`immageCli`, `immageMcp`). Used by `process`, `presets list` and `mcp`. |
@@ -1367,7 +1369,7 @@ feature area, with `main.c` serving the requests:
 | [engine/facemask.c](../../../engine/facemask.c) | `facemask_` | Face masks' arithmetic, which ai.c's `_ai_face` runs on the AI thread: YuNet on the AI guide (a letterbox pass, then 640 px tiles with 160 px overlap; decode, NMS that also drops a box mostly inside a bigger one, and the validity filter of `faces_detect.rs`), the CelebA-HQ/FFHQ alignment crop from the five landmarks (`facemask_crop`), SegFormer face parsing at 512 into per-class uint8 probabilities (`facemask_parse`), the part names' class bits (`facemask_classes`), painting a face's selected classes back onto the guide with a fade over the crop's outer 15% and faint probabilities cut (`facemask_paint`), and the face a click picks (`facemask_pick`). `HAVE_AI` only. |
 | [engine/device.c](../../../engine/device.c) | `device_` | OpenCL, AI acceleration, the ONNX Runtime exports, the GPU check's parity run. |
 | [engine/looks.c](../../../engine/looks.c) | `looks_` | Looks and the AgX presets. |
-| [engine/film.c](../../../engine/film.c) | `film_` | Film Simulation: spektrafilm's stocks and pack fetch. |
+| [engine/film.c](../../../engine/film.c) | `film_` | Film Simulation: spektrafilm's stocks, pack fetch and the installed packs. |
 | [engine/files.c](../../../engine/files.c) | `files_` | The file choosers of two module cards: the 3D LUT file of lut3d and the Watermark marker, plus Composite's photo and External raster masks (`rasterfile`). darktable fills LUT/marker lists in its GUI and stores the choice as a name in a char array; the engine's fields are numbers, so a choice is edited as the hash of its name (`_hash`) and found again from it on a write (`files_is_field`, `files_read`, `files_write`). `files_lut` and `files_watermarks` list the choices, `files_set_lut_folder` takes the LUT folder at engine start, `files_overlay_write` and `files_overlay_sync` handle Composite's `imgid`. `files_rasterfile_info`, `files_rasterfile_import`, and `files_rasterfile_clear` read PNG/PFM files into `.dtdata` via `dt_dtdata_file_write_gray` under `session_dtdata_lock` and manage `rasterfile` params. Lists and stored names match darktable's; the engine is built without gmic, so no gmz LUTs. The page side is `ModuleFile.tsx`, `ModulePhoto.tsx`, and `ModuleRasterFile.tsx`. Also here: the atomic publication of generated files (`files_publish_no_replace`, `files_publish_replace`). |
 | [engine/engine.h](../../../engine/engine.h) | | The shared internal header: the session types, `_s`, and the prototypes and externs the files share. It documents the lock order, and debug builds check it. |
 
@@ -1433,6 +1435,36 @@ hashes, so `_sf_follow_pack` invalidates every pipe from spektrafilm's
 `iop_order` when the generation moves. `_held_for_mode` (session.c) keeps the disabled
 entries of the modules a conversion holds off (negadoctor's list, or
 spektrafilm's tone mappers) through `_prune_off`.
+
+#### Added film packs
+
+darktable takes the stocks of a new edit from one pack: the one
+`plugins/darkroom/spektrafilm/default_pack` names, else a pack its data
+repository published. `film_spektra_packs` (`spektra_packs`) lists what is in
+the packs folder, unpublished ones included, and sets that key when given
+`use`. The page keeps the choice as `immage.filmPack`, and engine.rs passes it
+as `--film-pack` (cli_process.rs copies it to a private engine). It is not a
+`--conf`: an override wins over every later `dt_conf_set_string`. `film_use_pack`
+takes the replaced string out of darktable's table without freeing it, as
+`spektra_fetch.c` reads it on the pipes' threads without a copy.
+
+`film_packs.rs` installs a zip, or an unpacked folder by its `pack.json`. It
+takes only the files a pack is made of, within darktable's own size limits, and
+checks the format, the identity (`pack_hash`), the tables and every profile. It
+writes them to `.immage-incoming-*`, a name darktable's lookups pass over, and
+renames that into place. No lock is held; the engine is asked for the folder
+first and for the list afterwards. Two marks go with an added pack:
+
+- `immage-pack.json` in its folder. Only a pack that has it is removed.
+- A modification time of 1970. While darktable has read no manifest it uses the
+  newest pack in the folder, and this keeps an added one from replacing its own,
+  in darktable too.
+
+An edit records its pack, so choosing another leaves it alone. A shipped preset
+is given the default pack's identity (`presetValues`, from `spektra_stocks`'
+`default_pack`) where darktable leaves it unbound: the render is the same, and
+a later choice does not change it. darktable offers its presets only on a
+published pack; `availablePresets` offers those whose stocks the pack has.
 
 Verified: an engine export of a film edit matches `darktable-cli` on the same
 XMP exactly (16-bit TIFF, CPU, "film|portrait" on the sample photo). It is the
@@ -1661,7 +1693,7 @@ The commands in the `_commands[]` table, each a `_cmd_<name>` handler in main.c 
 
 | Group | Commands |
 |---|---|
-| Session | `open`, `history`, `module_state`, `save`, `baseline_end`, `before`, `close`, `quit`, `version`, `unpack`, `ai_accel`, `opencl`, `parity`, `fonts`, `export_formats`, `spektra_stocks`, `spektra_fetch` |
+| Session | `open`, `history`, `module_state`, `save`, `baseline_end`, `before`, `close`, `quit`, `version`, `unpack`, `ai_accel`, `opencl`, `parity`, `fonts`, `export_formats`, `spektra_stocks`, `spektra_packs`, `spektra_fetch` |
 | Library (no photo needed) | `folder`, `import`, `thumb`, `prefetch`, `meta`, `meta_set`, `capture_times`, `keywords`, `keywords_set`, `copy`, `remove_copy`, `sidecars`, `forget`, `export`, `export_hold`, `export_release`, `hdr_merge`, `pano_merge` |
 | Backup | `data_backup` (`library_data_backup` in library.c): `VACUUM data INTO` a new file, with darktable's data.db attached as schema `data` |
 | Edit | `set`, `get`, `render`, `preview`, `look`, `look_amount` |
@@ -1868,6 +1900,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read | no; rebuilt |
 | Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent | no |
 | spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable | no; download again |
+| Added film packs | the same folder, with `immage-pack.json` inside | until removed in the Film Simulation panel | the user's; edits need them |
 | Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked | no |
 | Looks the user added | `looks/` in the runtime folder | permanent | yes |
 | AgX presets loaded into the Profile menu, and those following Advanced mode's AgX presets | `agx-profiles.json` in the runtime folder | permanent | no |

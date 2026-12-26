@@ -154,6 +154,7 @@ import { autoCullSections } from './specs/auto-cull-sections.mjs';
 import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
 import { autoCullKeywords } from './specs/auto-cull-keywords.mjs';
 import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
+import { filmPacks } from './specs/film-packs.mjs';
 import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
@@ -241,6 +242,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-leave': autoCullLeave,
   'auto-cull-resume': autoCullResume,
   'reset-photo-sidecar': resetPhotoSidecar,
+  'film-packs': filmPacks,
   snapshots,
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,
