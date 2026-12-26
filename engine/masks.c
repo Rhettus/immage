@@ -1169,11 +1169,73 @@ static void _store_recipes(dt_masks_form_t *grp, JsonArray *shapes)
   }
 }
 
+// darktable's pixel and raster shapes, which the page knows by id alone and
+// cannot make again: each one seen in a mask that was rewritten or deleted,
+// and its member there (opacity, refinement, state), so an Undo that names it
+// puts it back. for the open photo; its pixels stay in the sidecar as long
+// (dtdata_sweep)
+typedef struct _kept_t
+{
+  dt_masks_form_t *form;
+  dt_masks_point_group_t member;
+} _kept_t;
+static GHashTable *_kept = NULL;
+static dt_imgid_t _kept_imgid = NO_IMGID;
+
+static void _kept_free(gpointer data)
+{
+  _kept_t *k = data;
+  dt_masks_free_form(k->form);
+  g_free(k);
+}
+
+// the pixel and raster members of the groups in `forms`, as they stand
+static void _keep_members(GHashTable *forms)
+{
+  if(!_kept) _kept = g_hash_table_new_full(NULL, NULL, NULL, _kept_free);
+  if(_kept_imgid != _s.imgid) g_hash_table_remove_all(_kept);
+  _kept_imgid = _s.imgid;
+  GHashTableIter it;
+  gpointer key;
+  g_hash_table_iter_init(&it, forms);
+  while(g_hash_table_iter_next(&it, &key, NULL))
+  {
+    const dt_masks_form_t *gf = key;
+    if(!(gf->type & DT_MASKS_GROUP)) continue;
+    for(const GList *l = gf->points; l; l = g_list_next(l))
+    {
+      const dt_masks_point_group_t *pt = l->data;
+      if(dt_masks_point_is_marker(pt)) continue;
+      const dt_masks_form_t *mf = dt_masks_get_from_id(&_s.dev, pt->formid);
+      if(!mf || !(mf->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))) continue;
+      _kept_t *k = g_new0(_kept_t, 1);
+      k->form = dt_masks_dup_masks_form(mf);
+      k->member = *pt;
+      g_hash_table_replace(_kept, GINT_TO_POINTER(pt->formid), k);
+    }
+  }
+}
+
+// the member form `id` had, and the form in the image again if it had left
+static const dt_masks_point_group_t *_kept_member(const int id)
+{
+  const _kept_t *k = _kept && _kept_imgid == _s.imgid ? g_hash_table_lookup(_kept, GINT_TO_POINTER(id)) : NULL;
+  if(!k) return NULL;
+  const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, id);
+  if(f && f->type != k->form->type) return NULL;
+  if(!f) _s.dev.forms = g_list_append(_s.dev.forms, dt_masks_dup_masks_form(k->form));
+  return &k->member;
+}
+
 // replace the shapes of mask `name` (made when missing); each shape adds
-// to the mask, or with "subtract" takes away from it
+// to the mask, or with "subtract" takes away from it. a shape that is refused
+// leaves the mask as it was
 gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
 {
   dt_masks_form_t *grp = _mask_group(name);
+  // what a refused shape goes back to: the forms and, below, the members
+  GHashTable *before = g_hash_table_new(NULL, NULL);
+  for(GList *l = _s.dev.forms; l; l = g_list_next(l)) g_hash_table_add(before, l->data);
   if(!grp)
   {
     grp = _new_form(DT_MASKS_GROUP);
@@ -1198,33 +1260,15 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
   }
   _combined_adopt(grp);
   // darktable's pixel and raster members as they stood, for the page's
-  // "pixel" and "raster" shapes to take back (opacity, refinement, state)
-  GHashTable *kept = g_hash_table_new_full(NULL, NULL, NULL, free);
+  // "pixel" and "raster" shapes to take back; those of `grp` itself last
+  _keep_members(old);
   {
-    GHashTableIter it;
-    gpointer key;
-    GList *groups = g_list_prepend(NULL, grp);
-    g_hash_table_iter_init(&it, old);
-    while(g_hash_table_iter_next(&it, &key, NULL)) groups = g_list_prepend(groups, key);
-    for(GList *g = groups; g; g = g_list_next(g))
-    {
-      const dt_masks_form_t *gf = g->data;
-      if(!(gf->type & DT_MASKS_GROUP)) continue;
-      for(const GList *l = gf->points; l; l = g_list_next(l))
-      {
-        const dt_masks_point_group_t *pt = l->data;
-        if(dt_masks_point_is_marker(pt)) continue;
-        const dt_masks_form_t *mf = dt_masks_get_from_id(&_s.dev, pt->formid);
-        if(!mf || !(mf->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))) continue;
-        if(g_hash_table_contains(kept, GINT_TO_POINTER(pt->formid))) continue;
-        dt_masks_point_group_t *copy = malloc(sizeof(*copy));
-        *copy = *pt;
-        g_hash_table_insert(kept, GINT_TO_POINTER(pt->formid), copy);
-      }
-    }
-    g_list_free(groups);
+    GHashTable *own = g_hash_table_new(NULL, NULL);
+    g_hash_table_add(own, grp);
+    _keep_members(own);
+    g_hash_table_destroy(own);
   }
-  g_list_free_full(grp->points, free);
+  GList *members = grp->points;
   grp->points = NULL;
 
   // range components are not shapes: they multiply into them
@@ -1269,7 +1313,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     {
       // darktable's form, not recreated: only its place in the group is
       const int id = (int)json_object_get_int_member_with_default(o, "id", 0);
-      const dt_masks_point_group_t *was = g_hash_table_lookup(kept, GINT_TO_POINTER(id));
+      const dt_masks_point_group_t *was = _kept_member(id);
       if(!was)
       {
         if(err) *err = g_strdup_printf("%s mask %d is not in mask '%s'", type, id, name);
@@ -1307,6 +1351,31 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     grp->points = g_list_append(grp->points, pt);
   }
 
+  if(!ok)
+  {
+    g_list_free_full(grp->points, free);
+    grp->points = members;
+    for(GList *l = _s.dev.forms; l;)
+    {
+      GList *next = g_list_next(l);
+      dt_masks_form_t *f = l->data;
+      if(!g_hash_table_contains(before, f))
+      {
+        _s.dev.forms = g_list_delete_link(_s.dev.forms, l);
+        dt_masks_free_form(f);
+      }
+      l = next;
+    }
+    g_hash_table_destroy(before);
+    g_hash_table_destroy(old);
+    json_array_unref(ranges);
+    g_ptr_array_free(users, TRUE);
+    g_array_free(inverts, TRUE);
+    return FALSE;
+  }
+  g_hash_table_destroy(before);
+  g_list_free_full(members, free);
+
   // the shapes as a classic group lists them, folded as darktable converts
   // one: where the operator changes, what comes before becomes a group of
   // its own (dt_masks_group_mark_classic_runs)
@@ -1327,7 +1396,6 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
       _apply_ranges(m, grp, inv);
   }
   _free_unreached(old);
-  g_hash_table_destroy(kept);
   for(guint i = 0; i < users->len; i++)
   {
     dt_iop_module_t *m = g_ptr_array_index(users, i);
@@ -1341,7 +1409,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
   g_array_free(inverts, TRUE);
   _combined_member_changed(grp, FALSE);
   session_changed(DT_DEV_PIPE_SYNCH);
-  return ok;
+  return TRUE;
 }
 
 // a combined mask's members holding an empty mask are disabled: classic's
@@ -3849,6 +3917,7 @@ gboolean masks_mask_delete(const char *name, char **err)
   _combined_adopt(grp);
   _combined_member_changed(grp, TRUE);
   GHashTable *old = _mask_forms(grp);
+  _keep_members(old);
   GPtrArray *users = g_ptr_array_new();
   gchar *hsl_mask_prefix = g_strdup_printf("%s%s#", _HSL_MASK_PREFIX, grp->name);
   gchar *hsl_chan_prefix = g_strdup_printf("%s%s%s#", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, name);

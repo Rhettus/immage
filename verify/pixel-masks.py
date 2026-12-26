@@ -32,6 +32,9 @@ Cases (each prints PASS, FAIL or SKIP):
      correction, rotation and crop, then survives a restart (--transformed-raw)
   n  a selection after a flip, or after a crop moved at the same size, is made
      on the photo as it is now, not on the framing of the selection before
+  o  a darktable pixel shape, or its whole mask, comes back after a delete, at its
+     place among the others and with its pixels after a save and restart; a refused
+     mask write leaves the mask, or the lack of one, as it was
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
@@ -826,7 +829,60 @@ def case_n(base, engine, models):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m, case_n]
+def case_o(base, engine, models):
+    c = Case(base, 'o', engine, models)
+
+    def ellipse(x):
+        return {'type': 'ellipse', 'x': x, 'y': 0.2, 'rx': 0.05, 'ry': 0.05, 'angle': 0, 'feather': 0.02, 'mode': 'add'}
+
+    def kinds():
+        return [(s['type'], s.get('id')) for s in c.shapes('Pix') or []]
+
+    try:
+        eng = c.start()
+        r = c.ai(points=[[0.5, 0.5, 1]])
+        c.mask('Pix', [c.object_shape(r, recipe=False)])
+        eng.ok({'cmd': 'save'})
+        pid = [s['id'] for s in c.shapes('Pix') if s['type'] == 'pixel'][0]
+        shapes = [ellipse(0.2), {'type': 'pixel', 'id': pid, 'mode': 'add'}, ellipse(0.8)]
+        c.mask('Pix', shapes)
+        want, (before, w, h) = kinds(), c.map('Pix')
+        check('o: the mask has its three shapes', [k for k, _ in want] == ['ellipse', 'pixel', 'ellipse'], str(want))
+
+        c.mask('Pix', [ellipse(0.2), ellipse(0.8)])
+        check('o: the pixel shape is deleted', [k for k, _ in kinds()] == ['ellipse', 'ellipse'], str(kinds()))
+        c.mask('Pix', shapes)
+        again = c.map('Pix')[0]
+        check('o: and comes back at its place', kinds() == want and close_to(before, again) <= 2,
+              f'{kinds()}, worst {close_to(before, again)}')
+
+        for label, bad in (('an unknown pixel id', {'type': 'pixel', 'id': 987654, 'mode': 'add'}),
+                           ('an unknown type', {'type': 'nosuchshape', 'mode': 'add'})):
+            a = eng.ask({'cmd': 'mask', 'name': 'Pix', 'shapes': [ellipse(0.5), bad, ellipse(0.8)]}, 60)
+            kept = c.map('Pix')[0]
+            check(f'o: {label} is refused and the mask unchanged',
+                  not a.get('ok') and kinds() == want and close_to(before, kept) <= 2, f'{a.get("error")}, {kinds()}')
+            a = eng.ask({'cmd': 'mask', 'name': 'New', 'shapes': [ellipse(0.5), bad]}, 60)
+            check(f'o: {label} makes no new mask', not a.get('ok') and c.shapes('New') is None, str(c.shapes('New')))
+
+        eng.ok({'cmd': 'mask_delete', 'name': 'Pix'})
+        check('o: the mask is deleted', c.shapes('Pix') is None)
+        eng.ok({'cmd': 'save'})
+        c.mask('Pix', shapes)
+        again = c.map('Pix')[0]
+        check('o: and comes back whole', kinds() == want and close_to(before, again) <= 2,
+              f'{kinds()}, worst {close_to(before, again)}')
+        eng.ok({'cmd': 'save'})
+        assert c.quit() == 0, 'engine failed to quit'
+        c.start()
+        again = c.map('Pix')[0]
+        check('o: and is there after a restart', [k for k, _ in kinds()] == ['ellipse', 'pixel', 'ellipse']
+              and close_to(before, again) <= 2, f'{kinds()}, worst {close_to(before, again)}')
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m, case_n, case_o]
 
 
 def main():

@@ -144,6 +144,12 @@ key (`_ai_key_t`): photo, size and `geometry`, darktable's hash of the enabled
 distort modules (`dt_dev_hash_distort_plus`), as a flip or a moved crop keeps
 the size.
 
+darktable's own pixel and raster shapes reach the page as an id only, so the
+engine keeps each one that a write or a delete has seen, with its member
+settings, for the open photo (`_keep_members`, `_kept_member`); an Undo that
+names the id puts it back. `masks_mask` builds the new members beside the old
+ones: a refused shape restores the mask and adds no history.
+
 A selection stored as pixels (the usual case: `pixels` beside `backdrop`
 in the reply, `_trace_json` in ai.c) builds the same fold from the one
 stored entry instead of paths (`_object_pixels`):

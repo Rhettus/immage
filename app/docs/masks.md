@@ -100,7 +100,8 @@ When a subject stands before a plain, vivid background, **Fit to Background**
 use the model's raw edge.
 
 Darktable AI objects and raster masks appear in the list as "(darktable)"
-without handles and are excluded from Copy Settings.
+without handles and are excluded from Copy Settings. If you delete one, Undo
+brings it back while the photo is open.
 
 ## Shaping a mask
 
