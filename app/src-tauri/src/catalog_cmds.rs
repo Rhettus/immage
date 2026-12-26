@@ -14,7 +14,7 @@ use crate::catalog_db::{CatalogDb, FILE, SCHEMA_VERSION};
 use crate::catalog_meta_job::{coverage, run_metadata, MetaConfig, MetaProgress};
 use crate::catalog_scan::{run_scan, Progress, RealFs, ScanConfig, ScanControl, ScanOptions};
 use crate::catalog_sources::{
-    self as sources, availability, list_sources, system_uuid_of, AddError, AddOptions, Availability, MountTable, RelinkCheck,
+    self as sources, availability, list_sources, rescan_key, system_uuid_of, AddError, AddOptions, Availability, MountTable, RelinkCheck,
     RemovePreview, Source, SourceStatus, SourceUpdate,
 };
 use crate::typed_catalog::*;
@@ -230,10 +230,11 @@ fn sync_sources(
         let tx = c.transaction().map_err(e)?;
         for Exclusions { source_id: sid, rels, .. } in excl_rows {
             if rels.iter().any(|r| r.is_empty()) {
-                let removed = tx
-                    .execute("DELETE FROM sources WHERE id=?1 AND role='auto'", [sid])
+                let auto: bool = tx
+                    .query_row("SELECT EXISTS(SELECT 1 FROM sources WHERE id=?1 AND role='auto')", [sid], |r| r.get(0))
                     .map_err(e)?;
-                if removed > 0 {
+                if auto {
+                    sources::delete_source(&tx, sid)?;
                     continue;
                 }
             }
@@ -394,12 +395,8 @@ fn cancel_outdated(cat: &Catalog, db: &CatalogDb, plain: &[PathBuf], now: &[Excl
     Ok(again)
 }
 
-/// In `meta`: the source's next scan has to read all of it, because it holds a folder that was
-/// excluded and is not any more, or because the exclusions changed under its last scan. Kept until a scan with it ends; the value says who starts that scan.
-fn rescan_key(id: i64) -> String {
-    format!("rescan:{id}")
-}
 /// A sync offers the source for a scan.
+/// (Values of `rescan_key`.)
 const RESCAN_NOW: &str = "1";
 /// The user stopped that scan: it is started only when asked for.
 const RESCAN_WHEN_ASKED: &str = "0";
@@ -409,7 +406,12 @@ fn rescan_mark(c: &rusqlite::Connection, id: i64) -> rusqlite::Result<Option<Str
 }
 
 fn mark_rescan(c: &rusqlite::Connection, id: i64) -> rusqlite::Result<()> {
-    c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", [rescan_key(id).as_str(), RESCAN_NOW]).map(|_| ())
+    // not one removed meanwhile, whose id the next source gets
+    c.execute(
+        "INSERT OR REPLACE INTO meta(key,value) SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM sources WHERE id=?3)",
+        rusqlite::params![rescan_key(id), RESCAN_NOW, id],
+    )
+    .map(|_| ())
 }
 
 /// A scan that read the whole source ended in `state`: its mark is done with. Folders it could not
@@ -1621,6 +1623,28 @@ mod tests {
         // the scan the user asks for later still reads everything
         let src = sources::get_source(&cat.db.read().unwrap(), id).unwrap().unwrap();
         assert!(scan_options(&cat.db, &src, Path::new("/x"), true, Vec::new()).fresh);
+    }
+
+    #[test]
+    fn a_source_removed_with_its_mark_leaves_none_to_the_next() {
+        // Remove from Library Index, then all of an automatic source excluded
+        for exclude in [false, true] {
+            let (_d, s, db, photos, id) = included_again();
+            if exclude {
+                crate::catalog_settings::set_excluded(&s, &photos, true).unwrap();
+                sync_auto_sources(&db, &s, None).unwrap();
+            } else {
+                remove_and_keep_out(&db, &s, id).unwrap();
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM sources"), 0);
+            // marked too late, by a sync that had listed it
+            db.exec(move |c| mark_rescan(c, id).map_err(|e| e.to_string())).unwrap();
+            let other = photos.with_file_name("Other");
+            std::fs::create_dir(&other).unwrap();
+            let next = sources::add_source(&db, &other, &AddOptions::default()).unwrap().id;
+            assert_eq!(next, id, "the id is used again");
+            assert_eq!(rescan_mark(&db.read().unwrap(), next).unwrap(), None);
+        }
     }
 
     #[test]

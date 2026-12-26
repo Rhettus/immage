@@ -962,10 +962,20 @@ fn adopt_photos(c: &Connection, from: i64, to: i64, at: &str) -> Result<(), Stri
 }
 
 /// Deletes a source's rows, inside the caller's transaction.
-fn delete_source(c: &Connection, id: i64) -> Result<(), String> {
+/// In `meta`: the source's next scan has to read all of it, because it holds a folder that was
+/// excluded and is not any more, or because the exclusions changed under its last scan. Kept until a
+/// scan with it ends, or the source is removed; the value says who starts that scan (catalog_cmds.rs).
+pub(crate) fn rescan_key(id: i64) -> String {
+    format!("rescan:{id}")
+}
+
+/// Deletes the source's row and what no foreign key takes with it. In a transaction of the caller's.
+pub(crate) fn delete_source(c: &Connection, id: i64) -> Result<(), String> {
     // scan_gone and scan_notes carry no foreign key (they are run-scoped)
     c.execute("DELETE FROM scan_gone WHERE run_id IN (SELECT id FROM scan_runs WHERE source_id=?1)", [id]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM scan_notes WHERE source_id=?1", [id]).map_err(|e| e.to_string())?;
+    // ids are used again: the next source must not inherit the mark
+    c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM sources WHERE id=?1", [id]).map(|_| ()).map_err(|e| e.to_string())
 }
 
