@@ -3395,6 +3395,7 @@
   "fields.text.linearity.9daec3": "Geradlinigkeit",
   "fields.text.local.contrast.a38f63": "Lokaler Kontrast",
   "fields.text.look.a0de57": "Aussehen",
+  "fields.text.look.pad.d314ca": "Aussehen-Feld",
   "fields.text.soft.sharp.abc0d2": "Weich / Scharf",
   "fields.text.dark.bright.66f205": "Dunkel / Hell",
   "fields.look.bright": "Hell",

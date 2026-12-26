@@ -233,3 +233,28 @@ test('Auto sets the pad to the center while it measures, then puts it back', () 
     assert.match(src, /lookCentered\(look\)/, f);
   }
 });
+
+test('Copy Settings: a selection saved before the pad copies it, and the rows have their own names', async () => {
+  const C = await import('../app/src/CopySettings.tsx');
+  // a list saved before the pad: Basic's Look comes ticked
+  const old = C.readCopyGroups(JSON.stringify(['basic:Exposure', 'basic:Presence', 'look']));
+  assert.ok(old.has('basic:Look'));
+  assert.ok(old.has('basic:Exposure'));
+  // never a group that is off by default, and nothing unticked comes back
+  assert.ok(!old.has('crop'));
+  assert.ok(!old.has('masks'));
+  // saved in the new form, an unticked pad stays unticked
+  const now = new Set(['basic:Exposure']);
+  const back = C.readCopyGroups(C.writeCopyGroups(now));
+  assert.deepEqual([...back], ['basic:Exposure']);
+  // a group the dialog gains later comes ticked
+  const later = C.readCopyGroups(JSON.stringify({ on: ['basic:Exposure'], known: ['basic:Exposure', 'basic:Look'] }));
+  assert.ok(later.has('tonecurve'));
+  assert.ok(!later.has('basic:Look'));
+  // nothing saved: the defaults, the pad among them
+  assert.ok(C.readCopyGroups(null).has('basic:Look'));
+  // two rows, two names
+  const labels = C.COPY_GROUPS.map((g) => g.label);
+  assert.equal(labels.filter((l) => l === 'Look').length, 1);
+  assert.equal(C.COPY_GROUPS.find((g) => g.id === 'basic:Look').label, 'Look pad');
+});

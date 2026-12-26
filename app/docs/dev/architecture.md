@@ -1919,7 +1919,9 @@ adds something (`look-elsewhere`).
 
 Basic's **Look** section holds two mapped controls, `look_x` (Soft -100 to
 Sharp +100) and `look_y` (Dark -100 to Bright +100). Being mapped controls they
-get undo, Copy Settings (`basic:Look`), presets and batch paste with no extra
+get undo, Copy Settings (`basic:Look`, labelled Look pad beside the applied
+look's `look` row; a selection saved as a bare list before the pad gets it
+ticked: `readCopyGroups` in CopySettings.tsx), presets and batch paste with no extra
 code. Their share renders in named instances `op#look` (manifest.ts, the
 `#look` maps, `LOOK_OPS`), never in the user's own instances, so the user's
 sliders read back unchanged on reopen: A third mapped control, `look_strength` (50 to 200, neutral 100, the

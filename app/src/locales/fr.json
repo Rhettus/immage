@@ -3395,6 +3395,7 @@
   "fields.text.linearity.9daec3": "Linéarité",
   "fields.text.local.contrast.a38f63": "Contraste local",
   "fields.text.look.a0de57": "Rendu",
+  "fields.text.look.pad.d314ca": "Pavé de rendu",
   "fields.text.soft.sharp.abc0d2": "Doux / Net",
   "fields.text.dark.bright.66f205": "Sombre / Lumineux",
   "fields.look.bright": "Lumineux",

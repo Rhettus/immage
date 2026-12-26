@@ -3395,6 +3395,7 @@
   "fields.text.linearity.9daec3": "Linearity",
   "fields.text.local.contrast.a38f63": "Local contrast",
   "fields.text.look.a0de57": "Look",
+  "fields.text.look.pad.d314ca": "Look pad",
   "fields.text.soft.sharp.abc0d2": "Soft / Sharp",
   "fields.text.dark.bright.66f205": "Dark / Bright",
   "fields.look.bright": "Bright",

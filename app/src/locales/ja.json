@@ -3553,6 +3553,7 @@
   "fields.text.linearity.9daec3": "線形性",
   "fields.text.local.contrast.a38f63": "ローカルコントラスト",
   "fields.text.look.a0de57": "ルック",
+  "fields.text.look.pad.d314ca": "ルックパッド",
   "fields.text.soft.sharp.abc0d2": "ソフト / シャープ",
   "fields.text.dark.bright.66f205": "暗く / 明るく",
   "fields.look.bright": "明るく",
