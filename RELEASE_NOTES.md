@@ -254,6 +254,8 @@ Bug fixes
 - **Basic sliders:** Moving a slider no longer changes the module's other settings
   when they lie past Basic's range, for example a sharpen radius of 8 set in
   darktable or in Advanced. The slider now shows the real value.
+- **Masks:** A mask without adjustments that you delete, rename or reshape stays
+  that way when you open the photo again. Before, it could come back as it was.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
