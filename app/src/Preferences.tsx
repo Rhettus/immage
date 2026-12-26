@@ -6,10 +6,11 @@ import { useAgxProfiles } from "./agxProfiles";
 // to the app rather than to any photo, a tab per subject
 import { TetheringPrefs, type OmTransport, type useOmPairing } from "./TetheringPrefs";
 import { Camera } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { currentMemoryBudget, refreshMemoryBudget } from "./memoryBudget";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { keys } from "./keys";
+import { cmd, keys } from "./keys";
+import { filterPrefEntries, type PrefsSearchEntry } from "./prefsSearch";
 import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
@@ -468,6 +469,106 @@ function rendererName(active: string): string {
   return ({ mesa: "Mesa", nvidia: "NVIDIA", system: t("prefs.renderer.system"), environment: t("prefs.renderer.environment") } as Record<string, string>)[active] ?? active;
 }
 
+function buildPrefSearchEntries(): PrefsSearchEntry[] {
+  return [
+    // General
+    { tab: "general", cardTitle: t("prefs.card.editing"), label: t("prefs.row.editmode"), summary: t("prefs.row.editmode.summary"), rowId: "Editing mode", keywords: "simple advanced darktable" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("library.theme.label"), summary: t("library.theme.hint"), rowId: "Theme", keywords: "dark light appearance color" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.language"), summary: t("prefs.language.hint"), rowId: "Language", keywords: "locale translation" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.canvas"), summary: t("prefs.row.canvas.summary"), rowId: "Canvas", keywords: "background dark gray white" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.overlaycolor"), summary: t("prefs.row.overlaycolor.summary"), rowId: "Overlay color", keywords: "mask yellow red custom" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.opacity"), rowId: "Overlay opacity", keywords: "mask transparency" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.guidecolor"), summary: t("prefs.row.guidecolor.summary"), rowId: "Guide color", keywords: "crop grid lines" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.focus"), summary: keys(t("prefs.row.focus.summary")), rowId: "Focus mode", keywords: "solo panels" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.autohide"), summary: t("prefs.row.autohide.summary"), rowId: "Auto-hide panels" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.scroll"), summary: t("prefs.row.scroll.summary"), rowId: "Scroll adjusts sliders", keywords: "wheel mouse" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.scrollstep"), rowId: "Scroll amount", keywords: "wheel slider step" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.opengen"), summary: t("prefs.row.opengen.summary"), rowId: "Open generated photos", keywords: "hdr panorama denoise" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.posformat"), summary: t("prefs.row.posformat.summary"), rowId: "Generated positive format", keywords: "dng tiff negative film" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.negwarn"), summary: t("prefs.row.negwarn.summary"), rowId: "Warn before converting a negative", keywords: "film negative" },
+    { tab: "general", cardTitle: t("mapkey.card"), label: t("mapkey.row"), rowId: "Place search", keywords: "map location gps" },
+    { tab: "general", cardTitle: t("prefs.card.library"), label: t("prefs.row.stack"), summary: t("prefs.row.stack.summary"), rowId: "Stack RAW+JPEG pairs as one photo", keywords: "raw jpeg pair" },
+    { tab: "general", cardTitle: t("library.clip.title"), label: t("library.cache.model"), card: "local-search", keywords: "clip smart search ai" },
+    { tab: "general", cardTitle: t("aimodels.title"), label: t("aimodels.title"), summary: t("aimodels.lead"), card: "ai-models", keywords: "ai models depth face lama mask remove" },
+    { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullMergeConfirm"), summary: t("prefs.row.cullMergeConfirm.hint"), rowId: "Confirm merging dragged sets", keywords: "auto cull sets" },
+    { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullLearn"), summary: t("prefs.row.cullLearn.hint"), rowId: "Learn from my reviews", keywords: "auto cull learning" },
+    { tab: "general", cardTitle: t("prefs.card.startup"), label: t("prefs.row.tour"), summary: t("prefs.row.tour.hint"), rowId: "Quick start guide", keywords: "tour onboarding" },
+    { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistant"), summary: t("prefs.row.assistant.hint"), rowId: "Let an assistant edit the open photo", card: "assistant", keywords: "mcp ai assistant" },
+    { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.autoIndex"), rowId: "Automatic indexing", card: "catalog", keywords: "catalog index" },
+    { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.excluded"), rowId: "Excluded folders", card: "catalog" },
+    { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.rebuild"), summary: t("catalog.prefs.rebuildSummary"), rowId: "Rebuild catalog", card: "catalog" },
+    { tab: "general", cardTitle: t("prefs.card.backup"), label: t("prefs.row.backup"), summary: t("prefs.row.backup.summary"), rowId: "Backup", keywords: "restore export import settings" },
+
+    // Performance
+    { tab: "performance", cardTitle: t("prefs.card.gpu"), label: t("prefs.row.gpuedit"), summary: t("prefs.row.gpuedit.summary"), rowId: "Edit on the GPU", keywords: "opencl graphics hardware" },
+    { tab: "performance", cardTitle: t("prefs.card.gpu"), label: t("prefs.row.aiupscale"), rowId: "AI upscaling", keywords: "onnx cuda coreml directml" },
+    { tab: "performance", cardTitle: t("prefs.card.rendering"), label: t("prefs.row.renderer"), rowId: "Window renderer", keywords: "mesa nvidia webview" },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.profile.perf"), rowId: "Performance profile", keywords: "quality balanced performance" },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.dragsize"), summary: t("prefs.row.dragsize.summary"), rowId: "Preview size while dragging", expandAdvanced: true },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.drafts"), summary: t("prefs.row.drafts.summary"), rowId: "Smaller drafts for slow sliders", expandAdvanced: true },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.drafttime"), summary: t("prefs.row.drafttime.summary"), rowId: "Draft time", expandAdvanced: true },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.loupe"), summary: t("prefs.row.loupe.summary"), rowId: "Detail loupe", expandAdvanced: true },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.shared"), summary: t("prefs.row.shared.summary"), rowId: "Shared-memory frames", expandAdvanced: true },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.screenscale"), summary: t("prefs.row.screenscale.summary"), rowId: "Drag drafts at the screen's scale", expandAdvanced: true, keywords: "hidpi retina" },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.fitscale"), summary: t("prefs.row.fitscale.summary"), rowId: "Fit frames at the screen's scale", expandAdvanced: true, keywords: "hidpi retina" },
+    { tab: "performance", cardTitle: t("prefs.card.previews"), label: t("prefs.row.readahead"), summary: t("prefs.row.readahead.summary"), rowId: "Read ahead", keywords: "preload next photo" },
+    { tab: "performance", cardTitle: t("prefs.card.memory"), label: t("prefs.row.memory"), rowId: "Memory", keywords: "ram cache budget" },
+    { tab: "performance", cardTitle: t("prefs.card.memory"), label: t("prefs.row.workers"), summary: t("prefs.row.workers.summary"), rowId: "Library workers", keywords: "threads thumbnails" },
+    { tab: "performance", cardTitle: t("cache.title"), label: t("cache.limit"), rowId: "Cache", keywords: "disk thumbnails previews clear" },
+    { tab: "performance", cardTitle: t("prefs.card.measuring"), label: t("prefs.row.perfhud"), summary: t("prefs.row.perfhud.summary"), rowId: "Performance overlay", keywords: "hud fps timing" },
+    { tab: "performance", cardTitle: t("prefs.card.measuring"), label: t("prefs.row.bench"), summary: t("prefs.row.bench.summary"), rowId: "GUI benchmark" },
+    { tab: "performance", cardTitle: t("prefs.card.measuring"), label: t("prefs.row.gpucheck"), summary: t("prefs.row.gpucheck.summary"), rowId: "GPU check", keywords: "opencl" },
+    { tab: "performance", cardTitle: t("prefs.card.measuring"), label: t("prefs.row.tuner"), summary: t("prefs.row.tuner.summary"), rowId: "Performance tuner" },
+
+    // New Photos
+    { tab: "photos", cardTitle: t("prefs.card.profile"), label: t("prefs.row.profile"), summary: t("prefs.row.profile.summary"), rowId: "Profile", keywords: "color icc raw" },
+    { tab: "photos", cardTitle: t("prefs.card.profile"), label: t("prefs.row.lensMethod"), summary: t("prefs.row.lensMethod.summary"), rowId: "Lens correction method", keywords: "lensfun embedded distortion" },
+    { tab: "photos", cardTitle: t("prefs.card.profile"), label: t("prefs.row.jpegCrop"), summary: t("prefs.row.jpegCrop.summary"), rowId: "Crop like the camera JPEG", keywords: "aspect ratio" },
+    { tab: "photos", cardTitle: t("prefs.card.exposure"), label: t("prefs.row.undoBias"), summary: t("prefs.row.undoBias.summary"), rowId: "Undo camera exposure bias", keywords: "ev compensation" },
+    { tab: "photos", cardTitle: t("prefs.card.exposure"), label: t("prefs.row.expcomp"), summary: t("prefs.row.expcomp.summary"), rowId: "Starting exposure", keywords: "ev compensation" },
+    { tab: "photos", cardTitle: t("prefs.card.autotone"), label: t("prefs.row.autotone"), summary: t("prefs.row.autotone.summary"), rowId: "Apply Auto" },
+    { tab: "photos", cardTitle: t("prefs.card.preset"), label: t("prefs.row.preset"), summary: t("prefs.row.preset.summary"), rowId: "Apply preset" },
+    { tab: "photos", cardTitle: t("prefs.card.preset"), label: t("prefs.row.presetjpeg"), summary: t("prefs.row.presetjpeg.summary"), rowId: "Also apply to JPEGs" },
+    { tab: "photos", cardTitle: t("prefs.card.preset"), label: t("prefs.row.newpreset"), summary: t("prefs.row.newpreset.summary"), rowId: "New preset" },
+    { tab: "photos", cardTitle: t("prefs.card.keywords"), label: t("prefs.row.keywords"), summary: t("prefs.row.keywords.summary"), rowId: "Keywords for edited photos", keywords: "tags sidecar xmp" },
+    { tab: "photos", cardTitle: t("prefs.card.keywords"), label: t("prefs.row.keywordLanguage"), summary: t("prefs.row.keywordLanguage.summary"), rowId: "Language of suggested keywords", keywords: "tags" },
+    { tab: "photos", cardTitle: t("prefs.card.copyright"), label: t("prefs.row.copyright"), summary: t("prefs.row.copyright.summary"), rowId: "Copyright", keywords: "metadata exif rights" },
+    { tab: "photos", cardTitle: t("prefs.card.copyright"), label: t("prefs.row.creator"), summary: t("prefs.row.creator.summary"), rowId: "Creator", keywords: "author artist metadata exif" },
+
+    // Modules
+    { tab: "modules", cardTitle: t("modules.lut.card"), label: t("modules.lut.row"), summary: t("modules.lut.summary"), rowId: "LUT folder", keywords: "cube 3d lut" },
+    { tab: "modules", cardTitle: t("modules.presets.card"), label: t("modules.presets.row"), summary: t("modules.presets.summary"), rowId: "AdvancedPreset", keywords: "darktable presets" },
+    { tab: "modules", cardTitle: t("prefs.tab.modules"), label: t("modules.title"), rowId: "Modules", keywords: "hide show darktable advanced" },
+
+    // Immich
+    { tab: "immich", cardTitle: t("immich.card.server"), label: t("immich.row.use"), summary: t("immich.row.use.hint"), rowId: "Use Immich" },
+    { tab: "immich", cardTitle: t("immich.card.server"), label: t("immich.row.url"), rowId: "Server URL" },
+    { tab: "immich", cardTitle: t("immich.card.server"), label: t("immich.row.key"), rowId: "API key", keywords: "token" },
+    { tab: "immich", cardTitle: t("immich.card.server"), label: t("immich.row.certs"), summary: t("immich.row.certs.hint"), rowId: "Self-signed certificate", keywords: "tls ssl https" },
+    { tab: "immich", cardTitle: t("immich.card.duplicates"), label: t("immich.row.matchpath"), summary: t("immich.row.matchpath.hint"), rowId: "Match the folder path" },
+    { tab: "immich", cardTitle: t("immich.card.opening"), label: t("immich.row.path"), rowId: "External library path" },
+
+    // morfPhoto
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.enable"), rowId: "Use morfPhoto", keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.syncThumbnails"), summary: t("morfphoto.syncThumbnailsHint"), rowId: t("morfphoto.syncThumbnails"), keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.mapping"), label: t("morfphoto.serverPath"), summary: t("morfphoto.serverPathHint"), rowId: t("morfphoto.serverPath") },
+
+    // Tethering
+    { tab: "tethering", cardTitle: t("prefs.tab.tethering"), label: t("prefs.row.tethering"), summary: t("prefs.row.tethering.hint"), rowId: "Experimental tethering", keywords: "camera live view capture" },
+    { tab: "tethering", cardTitle: t("prefs.tethering.omSystem"), label: t("prefs.tethering.connection"), rowId: t("prefs.tethering.connection"), keywords: "wifi usb olympus om system" },
+
+    // External editors / Plugins
+    { tab: "plugins", cardTitle: t("prefs.tab.plugins"), label: t("plugins.add.programs"), keywords: "edit in external editor photocraft helicon macro pureraw dxo" },
+
+    // About
+    { tab: "about", cardTitle: t("prefs.card.updates"), label: t("prefs.row.autoupdate"), summary: t("prefs.row.autoupdate.summary"), rowId: "Check automatically", keywords: "version release" },
+    { tab: "about", cardTitle: t("prefs.card.updates"), label: t("prefs.row.checkupdate"), rowId: "Check for updates", keywords: "version release" },
+    { tab: "about", cardTitle: t("prefs.card.license"), label: t("prefs.row.gpl"), summary: t("prefs.row.gpl.summary"), rowId: "License", keywords: "open source gpl" },
+    { tab: "about", cardTitle: t("prefs.card.license"), label: t("prefs.row.source"), rowId: "Source code", keywords: "github" },
+    { tab: "about", cardTitle: t("prefs.card.license"), label: t("prefs.row.libs"), rowId: "Bundled libraries", keywords: "notices third party" },
+  ];
+}
+
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
                                     openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
                                     accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
@@ -654,7 +755,67 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   useEffect(() => { commands.licenses().then(setLicenses).catch(() => {}); }, []);
   const [viewing, setViewing] = useState<{ title: string; text: string } | null>(null);
   const [backup, setBackup] = useState<BackupMode | null>(null);
+  const [query, setQuery] = useState("");
+  const [activeResult, setActiveResult] = useState(0);
+  const [pendingTarget, setPendingTarget] = useState<{ rowId?: string; card?: string } | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useDialogFocus(onClose);
+
+  const searchEntries = useMemo(() => buildPrefSearchEntries(), []);
+  const tabLabels = useMemo(() => Object.fromEntries(TABS.map(([id, label]) => [id, label])) as Record<Tab, string>, []);
+  const tabOrder = useMemo(() => TABS.map(([id]) => id), []);
+  const searchGroups = useMemo(
+    () => filterPrefEntries(searchEntries, tabLabels, tabOrder, query),
+    [searchEntries, tabLabels, tabOrder, query],
+  );
+  const flatResults = useMemo(() => searchGroups.flatMap((g) => g.items), [searchGroups]);
+  const searching = query.trim().length > 0;
+
+  const jumpToResult = (entry: PrefsSearchEntry) => {
+    setTab(entry.tab as Tab);
+    if (entry.expandAdvanced) setAdvancedOpen(true);
+    setQuery("");
+    setActiveResult(0);
+    setPendingTarget({ rowId: entry.rowId, card: entry.card });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (cmd(e) && e.code === "KeyF") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingTarget) return;
+    let clearTimer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      const root = dialogRef.current;
+      if (!root) return;
+      const byRow = pendingTarget.rowId
+        ? root.querySelector<HTMLElement>(`[data-pref-label="${CSS.escape(pendingTarget.rowId)}"]`)
+        : null;
+      const byCard = !byRow && pendingTarget.card
+        ? root.querySelector<HTMLElement>(`[data-pref-card="${CSS.escape(pendingTarget.card)}"]`)
+        : null;
+      const el = byRow ?? byCard;
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.add("pref-search-hit");
+        clearTimer = setTimeout(() => el.classList.remove("pref-search-hit"), 1400);
+      }
+      setPendingTarget(null);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
+  }, [tab, pendingTarget, dialogRef]);
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -692,11 +853,11 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 id={`prefs-tab-${id}`}
                 type="button"
                 role="tab"
-                aria-selected={tab === id}
+                aria-selected={!searching && tab === id}
                 aria-controls="prefs-tabpanel"
                 tabIndex={tab === id ? 0 : -1}
-                className={tab === id ? "on" : ""}
-                onClick={() => setTab(id)}
+                className={!searching && tab === id ? "on" : ""}
+                onClick={() => { setTab(id); if (query) setQuery(""); }}
               >
                 {icon}{label}
               </button>
@@ -716,7 +877,73 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
           )}
         </nav>
         <div className="prefs-pane" role="tabpanel" id="prefs-tabpanel" aria-labelledby={`prefs-tab-${tab}`}>
+          <div className="prefs-search">
+            <input
+              ref={searchInputRef}
+              type="search"
+              className="field"
+              spellCheck={false}
+              value={query}
+              placeholder={t("prefs.searchPlaceholder")}
+              aria-label={t("prefs.searchPlaceholder")}
+              onChange={(e) => { setQuery(e.target.value); setActiveResult(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                  setActiveResult(0);
+                } else if (e.key === "ArrowDown" && flatResults.length > 0) {
+                  e.preventDefault();
+                  setActiveResult((i) => (i + 1) % flatResults.length);
+                } else if (e.key === "ArrowUp" && flatResults.length > 0) {
+                  e.preventDefault();
+                  setActiveResult((i) => (i - 1 + flatResults.length) % flatResults.length);
+                } else if (e.key === "Enter" && flatResults.length > 0) {
+                  e.preventDefault();
+                  jumpToResult(flatResults[Math.min(activeResult, flatResults.length - 1)]);
+                }
+              }}
+            />
+          </div>
           <div className="prefs-scroll">
+            {searching ? (
+              <div className="prefs-search-results">
+                {searchGroups.length > 0 ? (() => {
+                  let idx = 0;
+                  return searchGroups.map((g) => (
+                    <section key={g.tab} className="prefs-search-group">
+                      <h3>{g.title}</h3>
+                      <div className="prefs-search-list">
+                        {g.items.map((item) => {
+                          const itemIdx = idx++;
+                          const active = itemIdx === activeResult;
+                          return (
+                            <button
+                              key={`${g.tab}-${item.cardTitle}-${item.label}`}
+                              type="button"
+                              className={active ? "prefs-search-item active" : "prefs-search-item"}
+                              onMouseEnter={() => setActiveResult(itemIdx)}
+                              onClick={() => jumpToResult(item)}
+                            >
+                              <span className="prefs-search-item-head">
+                                <span className="prefs-search-item-label">{item.label}</span>
+                                {item.cardTitle !== item.label && (
+                                  <span className="prefs-search-item-card">{item.cardTitle}</span>
+                                )}
+                              </span>
+                              {item.summary && <span className="prefs-search-item-summary">{item.summary}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ));
+                })() : (
+                  <p className="prefs-search-empty" role="status">{t("prefs.searchNoMatches")}</p>
+                )}
+              </div>
+            ) : (<>
             {tab === "photos" && (
               <>
                 <p className="prefs-lead">{t("prefs.photos.lead")}</p>
@@ -1269,6 +1496,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefCard>
               </>
             )}
+            </>)}
           </div>
           <div className="prefs-foot">
             <span className="prefs-note">{t("prefs.note")}</span>

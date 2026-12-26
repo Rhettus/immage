@@ -29,6 +29,13 @@ purpose to record more shadow detail, or underexpose only to protect highlights.
 
 Improvements
 
+- **Editing Preset favorites and reordering:** Star any preset in **Editing
+  Presets** to pin it to a **Favorites** section at the top of the list, and
+  drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within
+  their group. Favorites and custom order are included in Backup and Restore.
+- **Preferences search:** Type in the search box at the top of **Preferences**
+  (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
+  to jump straight to its tab and highlight the setting.
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words

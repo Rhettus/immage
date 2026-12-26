@@ -2,6 +2,8 @@
 
 Select the gear at the bottom of the tool rail to open **Preferences** (Mac: ⌘,). Select **Done** to close. Changes apply immediately unless a restart is needed.
 
+Type in **Search preferences…** at the top of the window (or press Cmd+F / Ctrl+F) to find a setting across all tabs. Select a result to jump straight to that setting. Press Escape to clear the search.
+
 Hover over **?** or focus with Tab for help (Escape to close).
 
 ![Preferences open to the General tab](images/preferences-general.png)
