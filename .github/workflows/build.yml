@@ -128,6 +128,7 @@ jobs:
             verify/film-packs.test.mjs \
             verify/mcp-masks.test.mjs \
             verify/mcp-tools.test.mjs \
+            verify/mcp-helpers.test.mjs \
             verify/catalog-ui.test.mjs \
             verify/catalog-tree-store.test.mjs \
             verify/capture-time-activity.test.mjs \
