@@ -202,6 +202,8 @@ Bug fixes
   opening. If you copied settings in the grid and opened another photo at once,
   the copy could hold the other photo's settings. A paste, rotation or reset
   started while a photo was opening could also mix the two photos.
+- **Export:** **Replace it** no longer replaces the photo you are exporting when
+  you choose its own folder. The export gets a number instead.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

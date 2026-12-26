@@ -50,6 +50,9 @@ Empty tokens are omitted.
   export, or in an export that is still running, has the same name in the same
   folder. A **Replace it** or **Skip it** you choose when Immage asks about a
   photo applies to that photo.
+- **Your original is never replaced**: if you export into the photo's own
+  folder with the same name and file type, the export gets a number, also with
+  **Replace it**.
 - **Show in Finder when done**: opens the export location each time (says
   **Explorer** on Windows, **File Manager** on Linux).
 

@@ -951,6 +951,24 @@ pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, a
     })
 }
 
+// whether writing `target` would replace one of the exported photos' own files,
+// however the folder was reached (a link, another case).
+// looks at the disk, so it is not for an async thread
+fn is_original(target: &Path, originals: &[PathBuf]) -> bool {
+    let key = target_key(target);
+    if originals.iter().any(|path| target_key(path) == key) {
+        return true;
+    }
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let Ok(real) = target.canonicalize() else { return false };
+    originals.iter()
+        .filter(|path| name(path) == name(target) || name(path) == name(&real))
+        // a photo on a drive that does not answer is not waited on: its file
+        // cannot be the target, which was just read
+        .any(|path| crate::volumes::answering(path)
+            && path.canonicalize().is_ok_and(|p| target_key(&p) == target_key(&real)))
+}
+
 // when this run of the app first exported to Immich
 fn first_immich_export() -> SystemTime {
     static FIRST: OnceLock<SystemTime> = OnceLock::new();
@@ -1070,10 +1088,10 @@ pub(crate) async fn export_images(
     let _registered = CancelEntry { map: &state.export_cancels, job };
     let mut cancelled = false;
     let claims = Arc::new(ClaimEntry { map: state.export_claims.clone(), held });
-    let originals: HashSet<_> = items.iter()
-        .filter_map(|item| item.source_path.as_deref())
-        .map(|path| target_key(Path::new(path)))
-        .collect();
+    // the photos' own files, which no export replaces, whatever folder it writes to
+    let originals: Arc<Vec<PathBuf>> = Arc::new(items.iter()
+        .flat_map(|item| [item.source_path.clone(), tagged.known_photo(item.imgid).map(|photo| photo.path)])
+        .flatten().map(PathBuf::from).collect());
     for (n, item) in items.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
             cancelled = true;
@@ -1094,17 +1112,14 @@ pub(crate) async fn export_images(
         let chosen = match item_dir {
             Ok(folder) => {
                 let first = folder.join(format!("{stem}.{ext}"));
-                let conflict = if conflict == "overwrite" && originals.contains(&target_key(&first)) {
-                    "unique"
-                } else {
-                    conflict
-                }.to_string();
                 let (stem, ext, beside, claims) = (stem.clone(), ext.to_string(), item.source_path.is_some(), claims.clone());
+                let (conflict, originals) = (conflict.to_string(), originals.clone());
                 tauri::async_runtime::spawn_blocking(move || {
                     if beside && !crate::volumes::answering(&folder) {
                         return Err(format!("the export folder is not answering: {}", folder.display()));
                     }
-                    Ok((first, export_target(&folder, &stem, &ext, &conflict, asked,
+                    let conflict = if conflict == "overwrite" && is_original(&first, &originals) { "unique" } else { &conflict };
+                    Ok((first, export_target(&folder, &stem, &ext, conflict, asked,
                         &|p, replace| claims.claim(p, replace), &|p| claims.held(p), &|p| claims.release(p))))
                 }).await.map_err(|e| e.to_string()).and_then(|r| r)
             }
@@ -1203,7 +1218,7 @@ pub(crate) async fn export_images(
         return Ok(ExportReply { written: vec![], skipped, failed, dir: None, cancelled, uploaded: Some(uploaded),
                                 duplicates: Some(duplicates), album: options.immich_album, });
     }
-    Ok(ExportReply { written, skipped, failed, dir: originals.is_empty().then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
+    Ok(ExportReply { written, skipped, failed, dir: items.iter().all(|item| item.source_path.is_none()).then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
                      album: None })
 }
 
@@ -1576,6 +1591,29 @@ mod tests {
         assert_eq!(choose(&one, dir, "old", "skip", true), None);
         // names differing only in case are one name
         assert_eq!(chosen(&one, dir, "img_1", "overwrite", false), "img_1-1.jpg");
+    }
+
+    #[test]
+    fn an_exported_photo_is_never_the_file_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("photos");
+        std::fs::create_dir(&dir).unwrap();
+        let photo = dir.join("IMG.jpg");
+        std::fs::write(&photo, "original").unwrap();
+        std::fs::write(dir.join("other.jpg"), "an earlier export").unwrap();
+        let originals = [photo];
+        assert!(is_original(&dir.join("IMG.jpg"), &originals));
+        assert!(is_original(&dir.join("img.JPG"), &originals));
+        assert!(!is_original(&dir.join("other.jpg"), &originals));
+        assert!(!is_original(&dir.join("new.jpg"), &originals));
+        // the same folder under another name
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&dir, &link).unwrap();
+            assert!(is_original(&link.join("IMG.jpg"), &originals));
+            assert!(!is_original(&link.join("other.jpg"), &originals));
+        }
     }
 
     #[test]
