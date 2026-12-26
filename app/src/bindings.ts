@@ -74,6 +74,10 @@ export const commands = {
 	/**  The last progress of every running scan. */
 	jobsActive: () => __TAURI_INVOKE<Progress[]>("jobs_active"),
 	catalogStatus: () => __TAURI_INVOKE<CatalogStatus>("catalog_status"),
+	catalogSettingsGet: () => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_settings_get"),
+	catalogSetAutoIndex: (enabled: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_auto_index", { enabled }),
+	catalogSetExcluded: (path: string, excluded: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_excluded", { path, excluded }),
+	catalogClearEmbeddings: () => __TAURI_INVOKE<null>("catalog_clear_embeddings"),
 	/**
 	 *  The folders under each of `parents` ("" is the source's root) with their photo counts, from the
 	 *  catalog alone: it never touches the source's path. `generation` is the one the last reply gave;
@@ -214,7 +218,7 @@ export const commands = {
 	 *  one change. The key is the property code in hex, as `Other`.
 	 */
 	cameraMoreSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<Setting[]>("camera_more_settings", { camera, change }),
-	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
+	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, collect: boolean, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, collect, onProgress }),
 	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
 	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
 	cameraPreviewStart: (camera: CameraRef, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("camera_preview_start", { camera, recover, onStatus }),
@@ -223,6 +227,8 @@ export const commands = {
 	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
 	cameraWait: (ms: number) => __TAURI_INVOKE<void>("camera_wait", { ms }),
 	cameraRelease: (camera: CameraRef) => __TAURI_INVOKE<void>("camera_release", { camera }),
+	cameraFinish: () => __TAURI_INVOKE<void>("camera_finish"),
+	cameraResume: () => __TAURI_INVOKE<void>("camera_resume"),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
@@ -233,9 +239,14 @@ export const commands = {
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
+	/**
+	 *  The fitting built-in words of each photo, in the order asked. More than
+	 *  `PHOTOS_MAX` photos answer as none analyzed.
+	 */
+	keywordScores: (photos: KeywordPhoto[]) => __TAURI_INVOKE<KeywordScores[]>("keyword_scores", { photos }),
 	captureTimes: (entries: CaptureTimeEntry[]) => __TAURI_INVOKE<CaptureTimesReply>("capture_times", { entries }),
 	sampleFolder: () => __TAURI_INVOKE<string>("sample_folder"),
-	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<string[]>("trash_files", { imgids, enhanced }),
+	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<TrashReply>("trash_files", { imgids, enhanced }),
 	onNetworkShare: (paths: string[]) => __TAURI_INVOKE<boolean[]>("on_network_share", { paths }),
 	createVirtualCopy: (imgid: number) => __TAURI_INVOKE<LibraryImage>("create_virtual_copy", { imgid }),
 	removeVirtualCopy: (imgid: number) => __TAURI_INVOKE<string | null>("remove_virtual_copy", { imgid }),
@@ -320,7 +331,7 @@ export const commands = {
 	spots: (spots: Spot[] | null, observedFormIds: number[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots, observedFormIds }),
 	spotsEnable: (on: boolean) => __TAURI_INVOKE<null>("spots_enable", { on }),
 	spotsFill: (layer: number | null, blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { layer, blend, opacity, ranges }),
-	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode }),
+	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null, invert: boolean | null, opacity: number | null, refine: Refine | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode, invert, opacity, refine }),
 	spotSource: (spot: NewSpot) => __TAURI_INVOKE<SpotSource>("spot_source", { spot }),
 	upright: (mode: string, guides: number[] | null, aspect: number) => __TAURI_INVOKE<UprightReply>("upright", { mode, guides, aspect }),
 	looksList: () => __TAURI_INVOKE<LookInfo[]>("looks_list"),
@@ -337,12 +348,15 @@ export const commands = {
 	positiveExport: (imgid: number, original: string, format: string, kind: string) => __TAURI_INVOKE<GeneratedReply>("positive_export", { imgid, original, format, kind }),
 	spektraStocks: () => __TAURI_INVOKE<FilmStocks>("spektra_stocks"),
 	spektraFetch: (action: string) => __TAURI_INVOKE<FilmFetch>("spektra_fetch", { action }),
+	filmPacks: (pick: string | null) => __TAURI_INVOKE<FilmPacks>("film_packs", { pick }),
+	filmPackInstall: (path: string) => __TAURI_INVOKE<string>("film_pack_install", { path }),
+	filmPackRemove: (id: string) => __TAURI_INVOKE<FilmPacks>("film_pack_remove", { id }),
 	lenses: () => __TAURI_INVOKE<LensMenu>("lenses"),
 	wbPresets: () => __TAURI_INVOKE<WbPresets>("wb_presets"),
 	lutFiles: (priority: number, pick: boolean) => __TAURI_INVOKE<LutFiles | null>("lut_files", { priority, pick }),
 	checkerAnalyze: (chart: number, priority: number, optimization: number, scale: number, boxPoints: number[] | null, validate: boolean, imgid: number | null) => __TAURI_INVOKE<CheckerReply>("checker_analyze", { chart, priority, optimization, scale, boxPoints, validate, imgid }),
 	colormappingAcquire: (which: string, n: number) => __TAURI_INVOKE<ColormappingClusters>("colormapping_acquire", { which, n }),
-	lutFolder: (folder: string) => __TAURI_INVOKE<null>("lut_folder", { folder }),
+	lutFolder: (folder: string) => __TAURI_INVOKE<boolean>("lut_folder", { folder }),
 	pickFolder: (start: string) => __TAURI_INVOKE<string | null>("pick_folder", { start }),
 	watermarks: () => __TAURI_INVOKE<Watermarks>("watermarks"),
 	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
@@ -368,6 +382,10 @@ export const commands = {
 	licenses: () => __TAURI_INVOKE<Licenses>("licenses"),
 	engineQuit: () => __TAURI_INVOKE<null>("engine_quit"),
 	engineRestart: () => __TAURI_INVOKE<void>("engine_restart"),
+	quitApp: () => __TAURI_INVOKE<void>("quit_app"),
+	/**  The page listens for "quit-asked". */
+	quitReady: () => __TAURI_INVOKE<void>("quit_ready"),
+	quitStep: (step: QuitStep) => __TAURI_INVOKE<void>("quit_step", { step }),
 	menuSet: (menus: NativeMenu[]) => __TAURI_INVOKE<null>("menu_set", { menus }),
 	cspViolation: (directive: string, blocked: string, source: string, line: number, sample: string) => __TAURI_INVOKE<void>("csp_violation", { directive, blocked, source, line, sample }),
 	stallBeat: (beat: Beat) => __TAURI_INVOKE<void>("stall_beat", { beat }),
@@ -845,6 +863,13 @@ export type CaptureTimesReply = {
 export type CarryReport = {
 	carried: number,
 	dropped: number,
+};
+
+/**  User-configured Library Index settings and effective exclusions. */
+export type CatalogSettingsStatus = {
+	auto_index: boolean,
+	excluded: string[],
+	effective_excluded: string[],
 };
 
 /**
@@ -1548,6 +1573,20 @@ export type FilmPack = {
 	hand_installed?: boolean,
 };
 
+export type FilmPackIdentity = {
+	dir: string,
+	pack_hash: number,
+	lut_hash: number,
+	stocks?: string[] | null,
+};
+
+export type FilmPacks = {
+	folder: string,
+	chosen: string,
+	current: FilmPackIdentity | null,
+	packs: InstalledFilmPack[],
+};
+
 export type FilmStock = {
 	hash: number,
 	stock: string,
@@ -1563,6 +1602,7 @@ export type FilmStocks = {
 	pack: FilmPack | null,
 	stocks: FilmStock[],
 	shipped_presets?: boolean | null,
+	default_pack?: FilmPackIdentity | null,
 };
 
 export type FindFacetsArgs = {
@@ -1730,6 +1770,11 @@ export type GphotoDevice = {
 export type GpuEditState = {
 	running: boolean,
 	next: boolean,
+	/**
+	 *  true once an engine crashed in the GPU driver this session: the
+	 *  engine now runs without OpenCL until Immage restarts
+	 */
+	cpu_fallback: boolean,
 };
 
 export type GridFilter = {
@@ -1821,6 +1866,15 @@ export type Insight = {
 
 export type InsightId = "keeper-body" | "keeper-lens" | "favourite-focal" | "best-aperture" | "peak-month" | "handheld-share" | "golden-hour";
 
+export type InstalledFilmPack = {
+	id: string,
+	dir: string,
+	added: boolean,
+	extra: boolean,
+	current: boolean,
+	stocks: string[],
+};
+
 export type Instance = {
 	op: string,
 	priority: number,
@@ -1857,9 +1911,31 @@ export type KeeperRate = {
 	n: number,
 };
 
+export type KeptFile = {
+	filename: string,
+	versions: number[],
+};
+
 export type KeyCount = {
 	key: string,
 	n: number,
+};
+
+export type KeywordPhoto = {
+	path: string,
+	version: number,
+};
+
+export type KeywordScore = {
+	word: string,
+	score: number | null,
+};
+
+export type KeywordScores = {
+	/**  A stored analysis of the photo as it is now was found. */
+	analyzed: boolean,
+	/**  The fitting words, best first. */
+	words: KeywordScore[],
 };
 
 /**
@@ -2841,6 +2917,7 @@ export type PreviewStatus = {
 	status: string,
 	sequence: number,
 	settings: number,
+	shots: number,
 };
 
 export type PrintProfile = {
@@ -2930,6 +3007,23 @@ export type Progress = {
 	current_dir: string | null,
 	paused: boolean,
 };
+
+/**  What the page says of its part. Any of them tells that it heard. */
+export type QuitStep = 
+/**  a batch changes photos, or the user is asked something: no limit */
+"busy" | 
+/**  a photo is opening ahead of the save */
+"opening" | 
+/**  the last save is on its way */
+"saving" | 
+/**  it failed, and the user is asked */
+"failed" | "done" | 
+/**  the user's Quit anyway while a shot is saved: the edit still is */
+"skipShot" | 
+/**  the user's Quit anyway */
+"anyway" | 
+/**  the user's Keep Immage open */
+"keep";
 
 export type RasterfileInfo = {
 	has_source: boolean,
@@ -3564,6 +3658,11 @@ export type TopPage = {
 export type TopPageReply = {
 	items: PhotoRef[],
 	next: string | null,
+};
+
+export type TrashReply = {
+	gone: string[],
+	kept: KeptFile[],
 };
 
 /**  One directory of a source, as the page draws it. */

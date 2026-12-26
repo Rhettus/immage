@@ -369,6 +369,14 @@ void engine_trim_memory(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
+// points through the open photo's `pipe` at full size, `back` toward the input,
+// for positions an edit stores or the page shows. flip mirrors about the last
+// pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own
+// calls give a turned photo's points up to a pixel of the last render off, and
+// others once the pipe's nodes are built anew. points meant as pixels of a
+// render just made want that scale, and call darktable's directly
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n);
 void session_follower_cleanup(dt_engine_follower_t *f);
 void session_close_session(void);
 extern GMutex session_hold_lock;
@@ -451,7 +459,8 @@ gboolean files_is_field(const dt_iop_module_t *mod, const char *name);
 gboolean files_read(dt_iop_module_t *mod, const char *name, const gboolean from_defaults, double *num,
                     char **err);
 gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
-void files_set_lut_folder(const char *folder);
+gboolean files_set_lut_folder(const char *folder);
+dt_hash_t files_frame_hash(dt_hash_t hash);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
 gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
@@ -531,6 +540,9 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);
+// a mask's refinements into an instance's blend parameters; a NULL `refine`
+// or a missing field is left
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine);
 gboolean session_set(const char *op, const char *field, JsonNode *value,
                      JsonObject *params, const gboolean has_enabled,
                      const gboolean enabled, const char *after, const char *before,
@@ -718,6 +730,10 @@ gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
+// a snapshot with no edit, which darktable opens with the file's own defaults
+// and no automatic preset; and dropping a snapshot with its cached pixels
+dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
 void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
@@ -851,8 +867,8 @@ gboolean ai_denoise_held(const gint64 job);
 void ai_denoise_release(const gint64 job);
 // after the export thread has stopped: drop a claim whose job never ran
 void ai_denoise_release_jobs(void);
-// the Bayer raw `meta` denoised at `strength`, by the holder of the claim.
-// g_free() it; NULL with a message in `err`
+// the Bayer or X-Trans raw `meta` denoised at `strength`, by the holder of the
+// claim, as a mosaic of its own. g_free() it; NULL with a message in `err`
 uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
@@ -917,6 +933,8 @@ gboolean looks_look(const char *path, char **err);
 
 // film.c
 void film_spektra_stocks(JsonBuilder *b);
+gboolean film_use_pack(const char *id);
+gboolean film_spektra_packs(JsonObject *req, JsonBuilder *b, char **err);
 void film_spektra_stamp(dt_iop_module_t *mod);
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err);
 

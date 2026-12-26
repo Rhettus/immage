@@ -564,6 +564,32 @@ mod tests {
         assert!(shared.get(path, "f2").is_none(), "another fingerprint is another file");
     }
 
+    #[test]
+    fn orientation_and_jpeg_span_handle_truncated_and_corrupt_markers() {
+        // Big-endian (MM) EXIF orientation = 8
+        let mut exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01".to_vec();
+        exif.extend_from_slice(&[0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00, 0x00, 0, 0, 0, 0]);
+        let base = jpeg(64, 48, 50);
+        let mut mm = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        mm.extend_from_slice(&((exif.len() + 2) as u16).to_be_bytes());
+        mm.extend_from_slice(&exif);
+        mm.extend_from_slice(&base[2..]);
+        assert_eq!(orientation(&mm), 8);
+
+        // Out-of-range orientation (9) falls back to 1
+        let mut bad_o = mm.clone();
+        bad_o[4 + 2 + 16 + 9] = 9;
+        assert_eq!(orientation(&bad_o), 1);
+
+        // Truncated EXIF / corrupt marker lengths never panic and fall back cleanly
+        assert_eq!(orientation(&[]), 1);
+        assert_eq!(orientation(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x00]), 1);
+        assert_eq!(orientation(&[0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF, b'E', b'x', b'i', b'f', 0, 0, b'I', b'I']), 1);
+        assert!(largest_embedded_jpeg(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01]).is_none());
+        assert!(largest_embedded_jpeg(&[0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 8, 0, 10, 0, 10, 3, 1, 1, 0, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22]).is_none());
+        assert!(decode(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x02], EDGE, None).is_err());
+    }
+
     /// Timing of the file path on RAW-like files with a small and a full-size embedded preview
     /// (cargo test preview_timing -- --ignored --nocapture); the engine's render of a real RAW is
     /// not measurable without a real RAW.

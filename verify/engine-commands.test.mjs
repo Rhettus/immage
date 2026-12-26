@@ -85,10 +85,11 @@ static gpointer _read_requests(void *data)
 });
 
 // command names a source file sends: {"cmd": "name"}, { cmd: "name" } and the
-// like in Rust, JS and Python, plus the two names Rust picks with an if
+// like in Rust, JS and Python, plus the two names Rust picks with an if. with
+// `args` beside it, it is a page call that a test's stand-in for Tauri noted
 function sentCommands(file, src) {
   if (file.endsWith('.rs')) src = src.replace(/^mod tests \{[\s\S]*$/m, ''); // tests send placeholders
-  const names = [...src.matchAll(/["']?\bcmd["']?\s*:\s*["']([a-z_0-9]+)["']/g)].map((m) => m[1]);
+  const names = [...src.matchAll(/["']?\bcmd["']?\s*:\s*["']([a-z_0-9]+)["'](?!\s*,\s*args\b)/g)].map((m) => m[1]);
   if (file.endsWith('.rs')) {
     for (const m of src.matchAll(/let cmd = if \w+ \{ "([a-z_0-9]+)" \} else \{ "([a-z_0-9]+)" \}/g)) names.push(m[1], m[2]);
     for (const m of src.matchAll(/\["cmd"\]\s*=\s*json!\("([a-z_0-9]+)"\)/g)) names.push(m[1]);

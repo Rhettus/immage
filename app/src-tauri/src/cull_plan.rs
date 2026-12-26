@@ -1378,4 +1378,19 @@ mod tests {
         assert_eq!(got.iter().filter(|p| p.proposed == CullStatus::Keep).count(), 1, "the set keeps its best frame");
         assert!(got.iter().all(|p| p.reason != CullReason::ClosedEyes), "the only keeper is not rejected, the other is a duplicate");
     }
+
+    #[test]
+    fn starred_frame_takes_over_set_when_best_has_closed_eyes() {
+        let settings = CullSettings { reject_closed_eyes: true, highlight_percent: 0, duplicate_ratio: DuplicateRatio::More, reject_blurry: false, similarity_mode: SimilarityMode::Hash, look_alike_step: 7, ..Default::default() };
+        let mut starred = synthetic("/p/b_starred.jpg", 0.6, 128, None);
+        starred.starred = true;
+        let inputs = vec![synthetic("/p/a_best.jpg", 0.9, 128, None), starred, synthetic("/p/c_dup.jpg", 0.4, 128, None)];
+        let base = plan_with_eyes(&inputs, &settings, &[]);
+        assert_eq!((base[0].reason, base[1].reason, base[2].reason), (CullReason::BestInGroup, CullReason::Starred, CullReason::DuplicateOf));
+        // Even if the eye check reports Closed for the starred frame, starred ignores eyes and takes over as BestInGroup
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.0)), Some(EyeFinding::Closed(0.0)), None]);
+        assert_eq!((got[0].proposed, got[0].reason, got[0].best_path.as_deref()), (CullStatus::Reject, CullReason::ClosedEyes, Some("/p/b_starred.jpg")));
+        assert_eq!((got[1].proposed, got[1].reason, got[1].best_path.as_deref()), (CullStatus::Keep, CullReason::BestInGroup, None));
+        assert_eq!((got[2].proposed, got[2].reason, got[2].best_path.as_deref()), (CullStatus::Reject, CullReason::DuplicateOf, Some("/p/b_starred.jpg")));
+    }
 }

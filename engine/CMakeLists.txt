@@ -122,6 +122,14 @@ set_target_properties(immage-lama-baseline-check PROPERTIES
   LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 
+# writes a raw mosaic as a DNG and reopens it, for verify/xtrans-dng.py
+add_executable(immage-xtrans-dng-check EXCLUDE_FROM_ALL
+  "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-dng.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/strip.cc")
+target_include_directories(immage-xtrans-dng-check PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(immage-xtrans-dng-check lib_darktable ${Exiv2_LIBRARIES})
+set_target_properties(immage-xtrans-dng-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+
 # reads and writes a DNG's recipe for verify/enhance-recipe.py
 add_executable(immage-recipe-check EXCLUDE_FROM_ALL
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify/enhance-recipe.cc"
@@ -171,3 +179,25 @@ set_target_properties(aidenoise PROPERTIES
   INSTALL_RPATH ${RPATH_ORIGIN}/../..)
 install(TARGETS aidenoise DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/immage COMPONENT DTApplication)
 add_dependencies(darktable-engine aidenoise)
+
+# calls ai_denoise_cfa on a raw and writes the result as a DNG, for
+# verify/xtrans-denoise.py. the engine's own sources, with its main() renamed
+if(USE_AI)
+  get_target_property(IMMAGE_DENOISE_CHECK_SOURCES darktable-engine SOURCES)
+  list(REMOVE_ITEM IMMAGE_DENOISE_CHECK_SOURCES main.c)
+  add_library(immage-engine-nomain OBJECT EXCLUDE_FROM_ALL main.c)
+  target_compile_definitions(immage-engine-nomain PRIVATE main=immage_engine_main)
+  add_executable(immage-xtrans-denoise-check EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-denoise.c"
+    $<TARGET_OBJECTS:immage-engine-nomain> ${IMMAGE_DENOISE_CHECK_SOURCES})
+  get_target_property(IMMAGE_DENOISE_CHECK_LIBRARIES darktable-engine LINK_LIBRARIES)
+  foreach(target immage-engine-nomain immage-xtrans-denoise-check)
+    target_include_directories(${target} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:darktable-engine,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${target} PRIVATE $<TARGET_PROPERTY:darktable-engine,COMPILE_DEFINITIONS>)
+    target_link_libraries(${target} PRIVATE ${IMMAGE_DENOISE_CHECK_LIBRARIES})
+  endforeach()
+  target_link_directories(immage-xtrans-denoise-check PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
+  set_target_properties(immage-xtrans-denoise-check PROPERTIES LINKER_LANGUAGE CXX
+                        RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+endif()

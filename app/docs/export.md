@@ -24,6 +24,8 @@ and a preview of the first photo on the right. Each section folds to a summary.
   - Double-click to rename; click an icon to switch.
   - Drag up or down or press **Alt+Up** / **Alt+Down** to reorder. **Esc** cancels a drag.
   - **Share** saves a preset to a file; **Import** reads one.
+  - If Immage cannot read your presets, the dialog says so and saves no preset
+    changes, so the presets already in the file stay as they are.
 
 ## Destination
 
@@ -42,7 +44,16 @@ Empty tokens are omitted.
 
 - **If a file exists**: **Ask me**, **Add a number**, **Replace it**, or **Skip it**.
   An existing file is replaced only once complete; locked or unresponsive shares
-  stop exports beforehand. Conflicts within a batch get a number.
+  stop exports beforehand.
+- **When Immage adds a number**: with **Add a number**, when the file exists.
+  With every choice, a photo also gets a number when another photo in the same
+  export, or in an export that is still running, has the same name in the same
+  folder. A **Replace it** or **Skip it** you choose when Immage asks about a
+  photo applies to that photo. When you apply it to all the rest, a second photo
+  with the same name still gets a number.
+- **Your original is never replaced**: if you export into the photo's own
+  folder with the same name and file type, the export gets a number, also with
+  **Replace it**.
 - **Show in Finder when done**: opens the export location each time (says
   **Explorer** on Windows, **File Manager** on Linux).
 
@@ -140,14 +151,17 @@ Keywords added here merge with photo keywords for export.
 
 Choose what data to include:
 
-- **Camera and lens**: make, model, lens name, and exposure.
+- **Camera and lens**: make, model, lens name, lens profile, and exposure.
 - **Serial numbers and owner name**: gear identifiers (off by default).
-- **Location (GPS)**
-- **Title, caption, creator, copyright**
-- **Keywords**
+- **Location (GPS)**: coordinates, and place names such as city and country.
+- **Title, caption, creator, copyright**: also the creator's contact details.
+- **Keywords**: also the names of people tagged in the photo.
 - **darktable edit history**: stored edit data (off by default).
 
 Capture date is always included.
+
+An option that is off also leaves out what other programs saved in the photo,
+such as IPTC fields.
 
 **OpenEXR** files do not include any of this data, whichever options are on.
 

@@ -20,7 +20,7 @@ fn fast() -> ScanConfig {
 }
 
 fn opts(root: &Path) -> ScanOptions {
-    ScanOptions { root: root.to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false }
+    ScanOptions { root: root.to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() }
 }
 
 struct Rig {
@@ -577,6 +577,34 @@ fn the_real_file_system_end_to_end() {
     assert!(list_sources(&rig.db.read().unwrap()).unwrap().len() == 1);
 }
 
+// names whose 4th byte from the end is inside a character
+#[test]
+fn non_english_file_names_do_not_stop_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    std::fs::create_dir_all(&root).unwrap();
+    for f in ["a.jpg", "a.jpg.XMP", "写真.db", "メモ"] {
+        std::fs::write(root.join(f), b"x").unwrap();
+    }
+    let rig = rig();
+    let fs = RealFs::new(root.clone());
+    let mut cfg = ScanConfig::for_network(false);
+    cfg.online_check_every_dirs = 0;
+    let src = rig.source();
+    let o = opts(&root);
+    let r = run_scan(
+        &rig.db,
+        &fs,
+        &src,
+        &o,
+        &cfg,
+        &ScanControl::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!((r.state, r.totals.found), ("complete", 1));
+}
+
 #[test]
 fn a_stuck_listing_helper_is_bounded() {
     let fs = RealFs::new(PathBuf::from("/"));
@@ -591,6 +619,33 @@ fn a_stuck_listing_helper_is_bounded() {
     // the stuck ones return in the end and the count falls
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(fs.within(Duration::from_secs(5), || 1), Ok(1));
+}
+
+#[test]
+fn excluded_subfolders_and_root_are_skipped() {
+    let rig = rig();
+    let fs = FakeFs::new();
+    fs.add_file("keep.jpg", 10, BASE_MTIME);
+    fs.add_file("2024/a.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports/b.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports/Web/c.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports2/d.jpg", 10, BASE_MTIME);
+
+    let mut o = opts(&fs.root);
+    o.excluded = vec!["Exports".into()];
+    let r = run_scan(&rig.db, &fs, &rig.source(), &o, &fast(), &ScanControl::default(), &mut |_| {}).unwrap();
+    assert_eq!(r.state, "complete");
+    assert_eq!(r.totals.found, 3, "keep.jpg, 2024/a.jpg, Exports2/d.jpg");
+    let listed = fs.listed_dirs.lock().unwrap().clone();
+    assert!(!listed.iter().any(|d| d == "Exports" || d.starts_with("Exports/")), "{listed:?}");
+
+    // whole-root exclusion skips listing completely
+    fs.listed_dirs.lock().unwrap().clear();
+    o.excluded = vec![String::new()];
+    let r = run_scan(&rig.db, &fs, &rig.source(), &o, &fast(), &ScanControl::default(), &mut |_| {}).unwrap();
+    assert_eq!(r.state, "complete");
+    assert_eq!(r.totals.found, 0);
+    assert!(fs.listed_dirs.lock().unwrap().is_empty());
 }
 
 #[test]

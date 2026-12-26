@@ -153,7 +153,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   reviewSeconds: number;
   sessionCrop?: CropRect | null;
   onSessionCrop?: (rect: CropRect | null) => void;
-  onCapture: (crop: CropRect | null) => Promise<string | undefined>;
+  onCapture: (crop: CropRect | null, collect?: boolean) => Promise<string | null | undefined>;
   onPrepareCapture: (filename: string) => Promise<{ converted: boolean } | void>;
   images: readonly ImageEntry[];
   onOpenCapture: (photo: ImageEntry, negative: boolean) => void;
@@ -217,6 +217,9 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
       setSettingsNudge(n => n + 1);
     }, 400);
   };
+  // the camera holds a shot of its own shutter: collected once nothing else holds the camera
+  const shotWanted = useRef(false);
+  const [shotNudge, setShotNudge] = useState(0);
   const runAbort = useRef<AbortController | null>(null);
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
@@ -312,6 +315,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     let previewId: number | null = null;
     let latestSequence = 0;
     let latestSettings: number | null = null;
+    let latestShots: number | null = null;
     let fetchedSequence = 0;
     let frameInFlight = false;
     let failures = 0;
@@ -374,6 +378,11 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
       }
       if (latestSettings !== null && next.settings !== latestSettings) settingsChanged();
       latestSettings = next.settings;
+      if (latestShots !== null && next.shots !== latestShots) {
+        shotWanted.current = true;
+        setShotNudge(n => n + 1);
+      }
+      latestShots = next.shots;
       if (next.sequence !== latestSequence && next.status !== "stopping") {
         latestSequence = next.sequence;
         void fetchFrames();
@@ -588,8 +597,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     : t("app.tethering.captureRestoring");
   const sequenceRunning = progress !== null;
 
-  const capture = async () => {
-    if (isSequence(options)) return captureSequence();
+  const capture = async (collect = false) => {
+    if (!collect && isSequence(options)) return captureSequence();
     if (cameraAction.current || pending.current || controlPending.current || preparingCapture) return;
     setPreparingCapture(true);
     dismissReview();
@@ -601,10 +610,12 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     }
     try {
       const filename = await runCameraAction("capture", () => {
-        const result = onCapture(crop);
+        const result = onCapture(crop, collect);
         if (editingCrop) onSessionCrop?.(crop);
         return result;
       });
+      // undefined: the capture folder is not ready, and the shot stays in the camera
+      if (collect && filename === undefined && mounted.current) setCaptureError(t("app.tethering.bodyShotWaiting"));
       const prepared = filename && mounted.current ? await onPrepareCapture(filename) : undefined;
       if (mounted.current && filename) {
         setLastFilename(filename);
@@ -617,6 +628,12 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
       if (mounted.current) setPreparingCapture(false);
     }
   };
+
+  useEffect(() => {
+    if (!shotWanted.current || !running || action !== null || controlling || preparingCapture || capturing) return;
+    shotWanted.current = false;
+    void capture(true);
+  }, [shotNudge, running, action, controlling, preparingCapture, capturing]);
 
   const stop = () => {
     const previewId = session.current;

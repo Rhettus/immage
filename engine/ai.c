@@ -20,6 +20,7 @@
 // AI masks, Select Objects, depth and raw denoise, over darktable's segmentation and restore libraries
 
 #include "engine.h"
+#include "develop/imageop_math.h"
 
 #ifdef HAVE_AI
 #include "aidenoise/aidenoise_plane.h"
@@ -92,10 +93,24 @@ uint8_t *ai_shown_rgb(const int size, const gboolean color, int *w, int *h, char
 const char *ai_models_dir = NULL;
 static dt_ai_environment_t *_ai_env = NULL;
 static dt_seg_context_t *_seg = NULL;
-// the photo encoded, NO_IMGID while none is
-static dt_imgid_t _seg_imgid = NO_IMGID;
+// what a result was made from: the photo, its size, and its geometry, as a
+// flip, a turn by 180 degrees or a moved crop keeps the size. color edits
+// do not move what a model finds
+typedef struct _ai_key_t
+{
+  dt_imgid_t imgid;  // NO_IMGID while there is no result
+  int pw, ph;
+  dt_hash_t geometry;
+} _ai_key_t;
+
+static gboolean _key_same(const _ai_key_t *a, const _ai_key_t *b)
+{
+  return a->imgid == b->imgid && a->pw == b->pw && a->ph == b->ph && a->geometry == b->geometry;
+}
+
+// the photo encoded
+static _ai_key_t _seg_key = { .imgid = NO_IMGID };
 static int _seg_w = 0, _seg_h = 0;
-static int _seg_pw = 0, _seg_ph = 0;  // the image size the encoding was made at
 // the models' last results (_seg_*, _mask_cache), which the AI thread
 // (ai_run) makes and the main loop looks at, to tell whether a request
 // needs the photo rendered for its model
@@ -115,7 +130,7 @@ typedef struct _ai_job_t
   gboolean face;     // a face mask (_ai_face): kind is -1
   gboolean map;      // ai_depth: the depth map itself
   dt_imgid_t imgid;
-  int pw, ph;        // the image's size, which the model's result holds for
+  _ai_key_t key;     // what the model's result holds for
   uint8_t *rgb;      // the model's input, unless its last result holds
   int w, h;
   GBytes *guide;     // the photo at _TRACE_SIZE, which outlines are traced at
@@ -132,9 +147,9 @@ typedef struct _ai_job_t
 
 // outlines are traced at this size, about twice the models' own, against
 // the photo rendered at it (_snap_edges). it is kept for the image at its
-// size as the models' results are, and the models' inputs are made from it
+// size and geometry as the models' results are, and the models' inputs are made from it
 #define _TRACE_SIZE 2048
-static struct { GBytes *rgb; int w, h, pw, ph; dt_imgid_t imgid; } _guide = { NULL, 0, 0, 0, 0, NO_IMGID };
+static struct { GBytes *rgb; int w, h; _ai_key_t key; } _guide = { .key = { .imgid = NO_IMGID } };
 
 #define _SEG_MODEL "mask-object-sam21-small"
 // how far _snap_edges() may move an object's outline, in pixels at
@@ -178,15 +193,13 @@ static gboolean _seg_ready(const _ai_job_t *job, char **err)
     *err = g_strdup_printf("cannot load the '%s' model from %s", _SEG_MODEL, ai_models_dir);
     return FALSE;
   }
-  // the encoding holds for this image at this size; color edits do not
-  // move objects, geometry edits do
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean held = _seg_imgid == job->imgid && job->pw == _seg_pw && job->ph == _seg_ph;
+  const gboolean held = _key_same(&_seg_key, &job->key);
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(held) return TRUE;
   if(!_ai_input(job, err)) return FALSE;
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  _seg_imgid = NO_IMGID;
+  _seg_key.imgid = NO_IMGID;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   dt_seg_reset_encoding(_seg);
   if(!dt_seg_encode_image(_seg, job->rgb, job->w, job->h))
@@ -195,11 +208,9 @@ static gboolean _seg_ready(const _ai_job_t *job, char **err)
     return FALSE;
   }
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  _seg_imgid = job->imgid;
+  _seg_key = job->key;
   _seg_w = job->w;
   _seg_h = job->h;
-  _seg_pw = job->pw;
-  _seg_ph = job->ph;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   return TRUE;
 }
@@ -453,7 +464,7 @@ static gboolean _backdrop(const _ai_job_t *job, const float *p, JsonBuilder *b);
 // liquify maps a point by the extent of all it is given
 static void _pixel_map(_ai_job_t *job)
 {
-  const float wd = job->pw, ht = job->ph;
+  const float wd = job->key.pw, ht = job->key.ph;
   const float iw = _s.ppipe.iwidth, ih = _s.ppipe.iheight;
   // image_storage, not iwidth/iheight, as pixel_mask.c:1355 says: the cap
   const float fw = _s.dev.image_storage.width, fh = _s.dev.image_storage.height;
@@ -486,8 +497,8 @@ static void _pixel_map(_ai_job_t *job)
   // pixel" of pixel_mask.c:1433-1440 come to for a mask the size of its
   // render: index = point * scale. the guide is the render, and the frame
   // is the shown image of wd x ht (ai_shown_rgb)
-  const float scale = fminf(1.0f, (float)_TRACE_SIZE / MAX(job->pw, job->ph));
-  const float kx = scale * job->pw / wd, ky = scale * job->ph / ht;
+  const float scale = fminf(1.0f, (float)_TRACE_SIZE / MAX(job->key.pw, job->key.ph));
+  const float kx = scale * job->key.pw / wd, ky = scale * job->key.ph / ht;
   const float mx = job->gw - 1.0f, my = job->gh - 1.0f;
   DT_OMP_FOR()
   for(size_t k = 0; k < n; k++)
@@ -722,7 +733,7 @@ static dt_ai_context_t *_mask_ctx[G_N_ELEMENTS(_mask_models)] = { NULL };
 // a run takes seconds on the CPU, and Background after Subject, or Water
 // after Sky, asks the same again. it holds for the image at its size, as
 // an object's encoding does; color edits do not move it
-static struct { float *p; int w, h, pw, ph; dt_imgid_t imgid; } _mask_cache[G_N_ELEMENTS(_mask_models)];
+static struct { float *p; int w, h; _ai_key_t key; } _mask_cache[G_N_ELEMENTS(_mask_models)];
 
 static int _float_cmp(const void *a, const void *b)
 {
@@ -840,8 +851,7 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
     return NULL;
   }
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean held = _mask_cache[k].p && _mask_cache[k].imgid == job->imgid
-                        && _mask_cache[k].pw == job->pw && _mask_cache[k].ph == job->ph;
+  const gboolean held = _mask_cache[k].p && _key_same(&_mask_cache[k].key, &job->key);
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(!held)
   {
@@ -855,9 +865,7 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
     _mask_cache[k].p = p;
     _mask_cache[k].w = job->w;
     _mask_cache[k].h = job->h;
-    _mask_cache[k].pw = job->pw;
-    _mask_cache[k].ph = job->ph;
-    _mask_cache[k].imgid = job->imgid;
+    _mask_cache[k].key = job->key;
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
     // the model goes as soon as it has run: ONNX Runtime's CPU arena keeps
     // a run's peak until the session goes, about 6.5 GB after BiRefNet on
@@ -887,12 +895,11 @@ static struct
 {
   facemask_face_t faces[_FACE_MAX];
   uint8_t *probs[_FACE_MAX];  // FACEMASK_CLASSES planes of FACEMASK_SIZE^2, once parsed
-  int n, pw, ph, gw, gh;
-  dt_imgid_t imgid;
-  // the guide the faces were found on: another kind's miss renders a new one
-  // at the same size after a flip or any other same-size geometry edit
+  int n;
+  _ai_key_t key;
+  // the guide the faces were found on, which another kind's miss renders anew
   GBytes *guide;
-} _face_cache = { .imgid = NO_IMGID };
+} _face_cache = { .key = { .imgid = NO_IMGID } };
 
 static dt_ai_context_t *_face_load(const char *file, char **err)
 {
@@ -924,8 +931,7 @@ static gboolean _face_find(const _ai_job_t *job, char **err)
   const uint8_t *guide = g_bytes_get_data(job->guide, NULL);
   const int gw = job->gw, gh = job->gh;
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean held = _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
-                        && _face_cache.gw == gw && _face_cache.gh == gh && _face_cache.guide == job->guide;
+  const gboolean held = _key_same(&_face_cache.key, &job->key) && _face_cache.guide == job->guide;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   if(held) return TRUE;
   dt_ai_context_t *det = _face_load("yunet.onnx", err);
@@ -938,11 +944,7 @@ static gboolean _face_find(const _ai_job_t *job, char **err)
   for(int k = 0; k < _FACE_MAX; k++) g_clear_pointer(&_face_cache.probs[k], g_free);
   memcpy(_face_cache.faces, faces, n * sizeof(facemask_face_t));
   _face_cache.n = n;
-  _face_cache.pw = job->pw;
-  _face_cache.ph = job->ph;
-  _face_cache.gw = gw;
-  _face_cache.gh = gh;
-  _face_cache.imgid = job->imgid;
+  _face_cache.key = job->key;
   if(_face_cache.guide) g_bytes_unref(_face_cache.guide);
   _face_cache.guide = g_bytes_ref(job->guide);
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
@@ -1145,19 +1147,19 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   job->map = !g_strcmp0(cmd, "ai_depth");
   job->tag_req = json_object_get_int_member_with_default(req, "tag", 0) != 0;
   job->imgid = _s.imgid;
-  dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &job->pw, &job->ph);
+  dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &job->key.pw, &job->key.ph);
+  job->key.imgid = _s.imgid;
+  job->key.geometry = dt_dev_hash_distort_plus(&_s.dev, &_s.ppipe, 0, DT_DEV_TRANSFORM_DIR_ALL);
   const int model = kind < 0 ? -1 : _mask_kinds[kind].model;
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   _ai_used = g_get_monotonic_time();
   // a face needs the guide only: it is detected on it and cropped from it
   const gboolean held = face
-    ? _face_cache.imgid == job->imgid && _face_cache.pw == job->pw && _face_cache.ph == job->ph
-      && _face_cache.guide && _face_cache.guide == _guide.rgb
+    ? _key_same(&_face_cache.key, &job->key) && _face_cache.guide && _face_cache.guide == _guide.rgb
     : model < 0
-    ? _seg_imgid == job->imgid && _seg_pw == job->pw && _seg_ph == job->ph
-    : _mask_cache[model].p && _mask_cache[model].imgid == job->imgid
-      && _mask_cache[model].pw == job->pw && _mask_cache[model].ph == job->ph;
-  const gboolean guide_held = _guide.rgb && _guide.imgid == job->imgid && _guide.pw == job->pw && _guide.ph == job->ph;
+    ? _key_same(&_seg_key, &job->key)
+    : _mask_cache[model].p && _key_same(&_mask_cache[model].key, &job->key);
+  const gboolean guide_held = _guide.rgb && _key_same(&_guide.key, &job->key);
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   // a model that runs again sees the photo as it is now, as before the guide
   if(!held || !guide_held)
@@ -1174,9 +1176,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
     _guide.rgb = g_bytes_new_take(rgb, (size_t)3 * gw * gh);
     _guide.w = gw;
     _guide.h = gh;
-    _guide.pw = job->pw;
-    _guide.ph = job->ph;
-    _guide.imgid = job->imgid;
+    _guide.key = job->key;
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
   }
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
@@ -1244,8 +1244,8 @@ static void _ai_release(void)
   if(idle)
   {
     _ai_released = _ai_used;
-    _seg_imgid = NO_IMGID;
-    _face_cache.imgid = NO_IMGID;
+    _seg_key.imgid = NO_IMGID;
+    _face_cache.key.imgid = NO_IMGID;
     g_clear_pointer(&_face_cache.guide, g_bytes_unref);
   }
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
@@ -1449,11 +1449,11 @@ void ai_denoise_release_jobs(void)
 void ai_forget_image(const dt_imgid_t imgid)
 {
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  if(_seg_imgid == imgid) _seg_imgid = NO_IMGID;
+  if(_seg_key.imgid == imgid) _seg_key.imgid = NO_IMGID;
   for(size_t k = 0; k < G_N_ELEMENTS(_mask_cache); k++)
-    if(_mask_cache[k].imgid == imgid) _mask_cache[k].imgid = NO_IMGID;
-  if(_guide.imgid == imgid) _guide.imgid = NO_IMGID;
-  if(_face_cache.imgid == imgid) _face_cache.imgid = NO_IMGID;
+    if(_mask_cache[k].key.imgid == imgid) _mask_cache[k].key.imgid = NO_IMGID;
+  if(_guide.key.imgid == imgid) _guide.key.imgid = NO_IMGID;
+  if(_face_cache.key.imgid == imgid) _face_cache.key.imgid = NO_IMGID;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
 }
 
@@ -1551,14 +1551,77 @@ static float *_denoise_cfa(const dt_image_t *meta)
   return in;
 }
 
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+// the linear model's demosaiced RGB, at full strength, put back onto the
+// X-Trans pattern and mixed with the raw's own samples by `strength`. the
+// model sees rawprepare's crop only, and a clipped sample is highlight
+// reconstruction's to see as such: both keep their native values. the
+// demosaic is that of a copy of the raw with no edit, so that building this
+// again later gives the same samples whatever the photo's edit is by then
+static uint16_t *_denoise_xtrans(const dt_image_t *meta, const float strength, char **err)
 {
-  if(dt_restore_classify_sensor(meta) != DT_RESTORE_SENSOR_CLASS_BAYER)
+  const dt_imgid_t snap = library_snapshot_neutral(meta->id);
+  if(!dt_is_valid_imgid(snap))
   {
-    *err = g_strdup("only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("cannot copy the photo for denoising");
     return NULL;
   }
-  if(!_denoise_ctx(DT_RESTORE_SENSOR_CLASS_BAYER, err)) return NULL;
+  float *rgb = NULL;
+  int w = 0, h = 0;
+  const gboolean failed = dt_restore_raw_linear(_dn.ctx, snap, &rgb, &w, &h, 1.0f, NULL) || !rgb;
+  library_snapshot_drop(snap);
+
+  uint16_t *cfa = NULL;
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, meta->id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  const int x0 = meta->crop_x, y0 = meta->crop_y;
+  if(!failed && mbuf.buf && w == meta->p_width && h == meta->p_height && x0 >= 0 && y0 >= 0
+     && x0 + w <= meta->width && y0 + h <= meta->height)
+    cfa = g_try_malloc((size_t)meta->width * meta->height * sizeof(uint16_t));
+  if(cfa)
+  {
+    const uint16_t *const native = (const uint16_t *)mbuf.buf;
+    memcpy(cfa, native, (size_t)meta->width * meta->height * sizeof(uint16_t));
+    // rawprepare's levels: per site of the sensor's 2x2, X-Trans' too
+    const float white = meta->raw_white_point ? (float)meta->raw_white_point : 65535.0f;
+    const gboolean separate = meta->raw_black_level_separate[0] || meta->raw_black_level_separate[1]
+                              || meta->raw_black_level_separate[2] || meta->raw_black_level_separate[3];
+    float black[4];
+    for(int c = 0; c < 4; c++)
+      black[c] = separate ? meta->raw_black_level_separate[c] : meta->raw_black_level;
+    const float alpha = CLAMPF(strength, 0.0f, 1.0f);
+    DT_OMP_FOR()
+    for(int row = y0; row < y0 + h; row++)
+      for(int col = x0; col < x0 + w; col++)
+      {
+        const size_t at = (size_t)row * meta->width + col;
+        const float raw = native[at];
+        const int ch = FCxtrans(row, col, NULL, meta->buf_dsc.xtrans);
+        const float value = rgb[((size_t)(row - y0) * w + col - x0) * 3 + ch];
+        if(raw >= white || !dt_isfinite(value)) continue;
+        const int site = ((row & 1) << 1) | (col & 1);
+        const float denoised = value * MAX(white - black[site], 1.0f) + black[site];
+        cfa[at] = (uint16_t)(CLAMPF(alpha * denoised + (1.0f - alpha) * raw, 0.0f, white) + 0.5f);
+      }
+  }
+  else
+    *err = g_strdup("the denoise model failed on this photo");
+  dt_mipmap_cache_release(&mbuf);
+  dt_free_align(rgb);
+  return cfa;
+}
+
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+{
+  const dt_restore_sensor_class_t cls = dt_restore_classify_sensor(meta);
+  const gboolean xtrans = cls == DT_RESTORE_SENSOR_CLASS_XTRANS && meta->buf_dsc.filters == 9u
+                          && meta->buf_dsc.datatype == TYPE_UINT16 && meta->buf_dsc.channels == 1;
+  if(cls != DT_RESTORE_SENSOR_CLASS_BAYER && !xtrans)
+  {
+    *err = g_strdup("only Bayer and X-Trans raw photos have an enhanced DNG");
+    return NULL;
+  }
+  if(!_denoise_ctx(cls, err)) return NULL;
+  if(xtrans) return _denoise_xtrans(meta, strength, err);
   const size_t n = (size_t)meta->width * meta->height;
   float *in = _denoise_cfa(meta);
   uint16_t *cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;
@@ -1608,7 +1671,10 @@ static gboolean _denoise_write(const dt_restore_sensor_class_t cls, const dt_ima
   uint8_t *jpeg = _denoise_preview(src, &preview);
   int res = cfa ? dt_imageio_dng_write_cfa_bayer(out, cfa, w, h, meta, NULL, 0, jpeg ? &preview : NULL)
                 : dt_imageio_dng_write_linear(out, rgb, w, h, meta, NULL, 0, jpeg ? &preview : NULL);
-  if(!res && !rendered_metadata(out, exif, exif_len, TRUE, NULL, 0)) res = 1;
+  // the camera's own Make and Model, not darktable's names for them: exiv2
+  // reads the maker notes by them, and with those what a DR200 raw or Active
+  // D-Lighting held back (exif.cc, _check_highlight_preservation)
+  if(!res && !rendered_metadata(out, exif, exif_len, FALSE, NULL, 0)) res = 1;
   if(!res && !denoised_metadata(out, dt_image_orientation(meta), meta)) res = 1;
   g_free(jpeg);
   free(exif);

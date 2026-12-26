@@ -16,7 +16,7 @@ import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
 import { arrange, arrangeCompact, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, underGrid, type Row } from "../src/cullModel";
-import { barShown, cullState, endFill, markMeasured, openMenu, openSet, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
+import { barShown, cullState, endFill, markMeasured, openMenu, openSet, setBlurChecked, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
 import { dropOn } from "../src/cullEdits";
 import { gridActivePhoto } from "../src/gridSelection";
 import { ThumbLoader, type ImageEntry } from "../src/library";
@@ -46,7 +46,7 @@ export function run(q: URLSearchParams) {
   if (q.get("dup") === "1") entries[1] = { ...entries[1], filename: entries[0].filename, path: `/fixture/other/${entries[0].filename}` };
   const backend = new Backend(plan);
   // the analysis queue's pause, which another screen (General > Background work) can set: window.__pause(true)
-  let pausedNow = false;
+  let pausedNow = false, scored = 0;
   (window as unknown as { __pause: (p: boolean) => void }).__pause = (p) => { pausedNow = p; };
   const w = window as unknown as { __TAURI_INTERNALS__: { invoke: unknown } };
   w.__TAURI_INTERNALS__.invoke = async (name: string, args: Record<string, unknown>) => {
@@ -70,6 +70,15 @@ export function run(q: URLSearchParams) {
       case "search_analysis_status": if (q.get("nopoll") === "1") throw new Error("harness: no status"); return { installed: true, pending: 5, running: 0, active: false, paused: pausedNow };
       case "search_pause": pausedNow = Boolean(args.paused); return null;
       case "display_scale": return 1;
+      // Keyword keepers: scripted words by file name; kwslow=1 answers only the first request
+      case "keyword_scores": {
+        if (q.get("kwslow") === "1" && scored++) return new Promise(() => {});
+        return (args.photos as { path: string }[]).map((p) => {
+          const n = Number(/\d+(?=\.JPG)/.exec(p.path)?.[0]) % 4;
+          return { analyzed: true, words: [{ word: n < 2 ? "bird" : "wading bird", score: 0.62 }, { word: "lake", score: n === 3 ? 0.3 : 0.08 }] };
+        });
+      }
+      case "meta": return { image: { keywords: [] } };
       case "plugin:event|listen": return 1;
       case "plugin:event|unlisten": return null;
       default: console.warn(`harness: unscripted command ${name}`); return Promise.reject(new Error(`harness: no Tauri (${name})`));
@@ -94,6 +103,16 @@ export function run(q: URLSearchParams) {
   const first = Number(q.get("open") ?? 0);
   if (first) setCull({ open: first });
   createRoot(document.getElementById("root")!).render(<Harness entries={entries} q={q} backend={backend} />);
+  // done=1: every set and the blurry photos checked, so the bar is at Apply
+  if (q.get("done") === "1") {
+    for (const set of backend.now.sets) set.reviewed = true;
+    showPlan(backend.plan()); setCull({ view: "set" }); setBlurChecked(true);
+  }
+  // kw=1: Keyword keepers is opened, from More while sets are left to check
+  if (q.get("kw") === "1") {
+    const press = (bar: string) => document.querySelector<HTMLButtonElement>(`[data-bar="${bar}"], [data-bar-action="${bar}"]`)?.click();
+    window.setTimeout(() => { press("more"); window.setTimeout(() => press("keywords"), 200); }, 800);
+  }
 }
 
 function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URLSearchParams; backend: Backend }) {
@@ -193,7 +212,8 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
 
   return <div className="cr-root" style={{ width, height, display: "grid", gridTemplateColumns: "1fr 352px", gap: 8, padding: 8, boxSizing: "border-box" }}>
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
-      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}} />
+      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}}
+        keywording={{ all: entries, known: ["Places|Lake", "Trip"], write: async (changes) => changes.map(() => ({ status: "fulfilled", value: null })) }} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", ...underGrid(blocks, barShown(cullState()) !== null) } as React.CSSProperties} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
                    gridViewKey="cull-review" gridFolderKey={null} restoreSavedGrid={false} readingGrid={false}

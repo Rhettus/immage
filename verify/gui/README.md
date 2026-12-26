@@ -218,7 +218,8 @@ previews a RAW through the Library menu, and checks that batch progress and both
 The enhanced DNGs keep the RAW history, including the first photo's drawn mask,
 and carry the denoise marker.
 
-The `shared-enhance-raw` case uses one configured Bayer RAW. It creates the
+The `shared-enhance-raw` case uses one configured Bayer or X-Trans RAW. Run it
+on a RAF too when the shared DNG or the CFA code changes. It creates the
 enhanced DNG with AI Denoise, checks the saved Amount in the Denoise dialog,
 changes that Amount on the same DNG, then applies a real Heal brush removal and
 undoes it. The denoised DNG stays in place after the removal is undone.
@@ -263,7 +264,8 @@ acceptance are provided.
 ## Editing Presets case
 
 Run `--case editing-presets` with a JPEG fixture. The case opens the module
-preset catalog, saves a Lens-only recipe, applies it to two selected photos
+preset catalog, applies a built-in preset to the open photo with one click,
+checks Amount and Undo, saves a Lens-only recipe, applies it to two selected photos
 in the Library grid, and verifies both sidecars before and after Undo.
 
 ## Metadata layout case
@@ -339,6 +341,19 @@ Run on 0.53.0: all pass. Each seeds its own launch, so each runs alone.
 Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a creator and a keyword for edited photos.
 It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
 redo.
+
+## Photo switch and grid cases
+
+Run `--case photo-switch` and `--case grid-hidden-photo`, each on its own. The runner adds a copy of the fixture as a
+second photo. The first makes the copied folder read-only and checks the question asked before an unsaved photo is
+left. The second turns a photo in the grid beside the open one, and checks that Delete Rejected keeps a file with a
+virtual copy.
+
+## Quit case
+
+Run `--case quit-saves` on its own with a JPEG fixture. The runner adds a copy of it as a second photo. It quits right
+after an edit, quits while the second photo opens, and kills the app, and checks the edit after each restart. Then it
+makes the folder read-only and checks the question asked before quitting. macOS and Windows are checked by hand.
 
 ## Snapshots case
 
@@ -1070,6 +1085,13 @@ Ctrl+click to drag or merge them together. It also checks that picked cards are
 outlined and that a right-click does not open the set, while Enter on the card
 afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
 Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
+
+`auto-cull-keywords` uses the same photos for Keyword keepers. `run.mjs` stores a
+shipped word vector as each photo's Auto Cull embedding, so words are offered
+without a CLIP model. It checks the rows and their ticked words, applies ticked
+and typed words, and reads the sidecars after each Apply. Undo is taken from the
+message, from More once the message is closed, and with Ctrl+Z. It then sets
+**Language of suggested keywords** to German and applies the German word.
 
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
 never leaves the web view's own menu (Reload) unblocked: a right-click without

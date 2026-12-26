@@ -1,4 +1,5 @@
 import { useState, type InputHTMLAttributes } from "react";
+import { decimalPoint } from "./manifest";
 
 // A number kept as typed while it is being typed, so "5" on the way to
 // "5128" is not clamped to a minimum of 16, nor "-" or "0." lost on the way
@@ -9,7 +10,7 @@ export function NumberField({ value, onChange, min = -Infinity, max = Infinity, 
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "min" | "max" | "type">) {
   const [draft, setDraft] = useState<string | null>(null);
   const parse = (text: string) => {
-    const v = integer ? parseInt(text, 10) : parseFloat(text.replace(",", "."));
+    const v = integer ? parseInt(text, 10) : parseFloat(decimalPoint(text));
     return Number.isFinite(v) ? v : null;
   };
   const clamp = (v: number) => Math.min(max, Math.max(min, v));

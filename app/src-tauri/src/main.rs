@@ -9,6 +9,7 @@ mod cache;
 mod stall_watch;
 mod search_cache;
 mod search_analysis;
+mod search_discovery;
 mod library_ids;
 mod analysis_queue;
 mod analysis_image;
@@ -36,7 +37,6 @@ mod people;
 mod faces_store;
 #[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
-mod search_reconcile;
 mod clip_models;
 mod packs;
 mod analysis_settings;
@@ -69,6 +69,7 @@ mod memory_budget;
 mod settings;
 #[cfg(target_os = "linux")]
 mod scale;
+mod quit;
 #[cfg(target_os = "linux")]
 mod renderer;
 #[cfg(target_os = "linux")]
@@ -76,6 +77,8 @@ mod pinch;
 mod pinch_math;
 mod volumes;
 mod catalog_db;
+mod catalog_migrate_cache;
+mod catalog_settings;
 mod catalog_sources;
 mod catalog_scan;
 mod catalog_cmds;
@@ -92,6 +95,7 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod film_packs;
 mod model_dirs;
 mod cli;
 mod cli_js;
@@ -99,6 +103,7 @@ mod cli_process;
 mod mcp;
 mod mcp_window;
 mod instance_lock;
+mod keyword_suggest;
 mod assistant_link;
 mod assistant_window;
 mod bindings;
@@ -178,6 +183,8 @@ struct AppState {
     tagged: Tagged,
     // export_images' running jobs, which export_cancel stops
     export_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    // the file names export_images' running jobs have given out
+    export_claims: export_cmds::ExportClaims,
     // move_files' running jobs, which move_cancel stops
     move_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
     presets_path: PathBuf,
@@ -446,7 +453,18 @@ fn main() {
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively
         .on_menu_event(|app, event| {
+            // Quit does not depend on the page answering
+            if event.id().as_ref() == "quit" {
+                quit::ask(app);
+                return;
+            }
             let _ = app.emit("menu", event.id().as_ref());
+        })
+        .manage(quit::Quit::default())
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                quit::page_loading(webview.app_handle());
+            }
         })
         .setup(|app| {
             memory_budget::watch(app.handle().clone());
@@ -483,11 +501,26 @@ fn main() {
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
             }
+            let startup_excluded = catalog_settings::effective_excluded(&settings);
+            let startup_accel = catalog_container::accelerator_root(&runtime);
             app.manage(settings);
-            let search_cache = match search_cache::SearchCache::open(&runtime.join("search-cache.sqlite")) {
-                Ok(cache) => Some(Arc::new(cache)),
-                Err(e) => { eprintln!("local search disabled for this session: {e}"); None }
+            let catalog_db = match catalog_db::CatalogDb::open_or_recover(&runtime.join(catalog_db::FILE)) {
+                Ok((db, recovered)) => {
+                    if recovered {
+                        eprintln!("catalog: recovered from corrupt database; rebuilding from settings");
+                    }
+                    let shared = Arc::new(db);
+                    catalog_cmds::share_db(shared.clone());
+                    Some(shared)
+                }
+                Err(e) => {
+                    eprintln!("catalog / local search disabled for this session: {e}");
+                    None
+                }
             };
+            let search_cache = catalog_db
+                .as_ref()
+                .map(|db| Arc::new(search_cache::SearchCache::from_catalog(db.clone(), startup_excluded.clone(), startup_accel.clone())));
             let resource_level = engine::resource_level(&runtime);
             let gpu_edits = engine::gpu_edits(&runtime);
             let engine = Engine::spawn(&bin, &runtime, &models_dir)
@@ -497,7 +530,41 @@ fn main() {
             engine.set_search_cache(search_cache.clone());
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
-            search_reconcile::startup(search_cache.clone(), &runtime, &analysis_queue, app.handle());
+            if let Some(db) = catalog_db.clone() {
+                let handle = app.handle().clone();
+                let rt = runtime.clone();
+                let discovery = search_cache.clone().map(|cache| (cache, analysis_queue.clone()));
+                tauri::async_runtime::spawn_blocking(move || {
+                    let s = handle.state::<settings::Settings>();
+                    let accel = catalog_container::accelerator_root(&rt);
+                    let added = match catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => added,
+                        Err(e) => {
+                            eprintln!("catalog startup sync: {e}");
+                            Vec::new()
+                        }
+                    };
+                    let ex = catalog_settings::effective_excluded_resolved(&s);
+                    if let Some((cache, _)) = discovery.as_ref() {
+                        cache.set_excluded(ex.clone());
+                    }
+                    match catalog_migrate_cache::migrate_legacy_search_cache(&rt, &db, &ex, accel.as_deref()) {
+                        Ok(st) if !st.already_done && (st.assets_imported > 0 || st.legacy_deleted) => {
+                            eprintln!(
+                                "catalog: migrated {} assets, {} variants, {} analyses from search-cache.sqlite",
+                                st.assets_imported, st.variants_imported, st.analyses_imported
+                            );
+                        }
+                        Err(e) => eprintln!("catalog legacy cache migration: {e}"),
+                        _ => {}
+                    }
+                    // after the import, whose rows scans and discovery would otherwise make first
+                    catalog_cmds::start_auto_scans(&handle, added);
+                    if let Some((cache, queue)) = discovery {
+                        search_discovery::submit(&cache, &queue, &rt, None);
+                    }
+                });
+            }
             let frame_output = Arc::new(frame_output::FrameOutput::new(&runtime));
             let engine_link = engine.link();
             let events = app.handle().clone();
@@ -567,6 +634,7 @@ fn main() {
                 base_cancel: engine.base_cancel(),
                 tagged: engine.tagged(),
                 export_cancels: Mutex::new(HashMap::new()),
+                export_claims: Default::default(),
                 move_cancels: Mutex::new(HashMap::new()),
                 engine: perf_trace::TracedMutex::new(engine),
                 frame_path: frame_output.path("frame.rgba"),
@@ -635,45 +703,13 @@ fn main() {
         .invoke_handler(bindings::handler())
         .build(context)
         .expect("error while running Immage");
-    static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     app.run(move |_app, _event| {
-        use std::sync::atomic::Ordering;
-        let close_after_preview = || {
-            om_capture::begin_shutdown();
-            camera::stop_gphoto_preview();
-            if PREVIEW_EXIT
-                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                let app = _app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    // A shutter request already fired owns the camera until
-                    // its download is complete. Do not apply the preview's
-                    // shutdown deadline to that capture.
-                    while camera::still_capture_active() {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                    while (om_capture::active() || camera::live_view_active())
-                        && std::time::Instant::now() < deadline
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    om_capture::release_parked();
-                    PREVIEW_EXIT.store(2, Ordering::Release);
-                    app.exit(0);
-                });
-            }
-        };
-        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
-            if (camera::live_view_active() || om_capture::has_parked_usb() || exit_state == 1)
-                && exit_state != 2
-            {
+        // held until everything is saved (quit.rs), which then asks to exit
+        // itself. a relaunch cannot be held: its callers save first
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
+            if *code != Some(tauri::RESTART_EXIT_CODE) && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_exit();
-                close_after_preview();
-            } else if om_capture::active() && exit_state != 2 {
-                api.prevent_exit();
+                quit::ask(_app);
             }
         }
         if let tauri::RunEvent::WindowEvent {
@@ -682,12 +718,9 @@ fn main() {
             ..
         } = &_event
         {
-            let preview_active = label == "main" && camera::live_view_active();
-            if label == "main" && (om_capture::active() || preview_active) {
+            if label == "main" && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_close();
-                if preview_active {
-                    close_after_preview();
-                }
+                quit::ask(_app);
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
@@ -695,6 +728,12 @@ fn main() {
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
                 assistant.quit();
+            }
+            // an edit the page could not save: macOS's Quit in the Dock and
+            // logout come straight here, and a stuck page is not waited for.
+            // before the app goes, which on Linux ends the engine with it
+            if let Some(state) = _app.try_state::<AppState>() {
+                state.engine_link.quit_within(quit::ENGINE_WAIT);
             }
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();

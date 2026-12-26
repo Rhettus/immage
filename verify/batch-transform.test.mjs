@@ -29,7 +29,7 @@ registerHooks({
       };
     }
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './pasteDefaults') {
-      return { url: data('export const filterValuesForPhoto = v => v;'), shortCircuit: true };
+      return { url: data('export const filterValuesForPhoto = v => v; export const withModuleChoices = v => v;'), shortCircuit: true };
     }
     if (spec === './manifest') {
       return { url: data('export const CONVERSIONS = [], LOCAL_CONTROLS = [], TONE_MAPPER_ALL_OPS = new Set(), TM_SIGMOID = 0, TM_AGX = 1, modules = [], mapOf = new Map(), routeForNegative = v => v;'), shortCircuit: true };
@@ -292,7 +292,10 @@ test('runTransform rolls back via abort and release on failure, and keeps token 
 
 test('App closes the active engine session and paints progress before transforming', () => {
   const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const batchTurnMatch = app.match(/const batchTurn = async [\s\S]*?\n  \};/);
+  assert.ok(batchTurnMatch, 'batchTurn found in App.tsx');
+  assert.match(batchTurnMatch[0], /setPasting\([\s\S]*return await run\(\);/);
   const transformMatch = app.match(/const transformPhotos = async \([\s\S]*?\n  \};/);
   assert.ok(transformMatch, 'transformPhotos found in App.tsx');
-  assert.match(transformMatch[0], /setPasting\([\s\S]*if \(hadSession\) await pauseForPaste\(\);\s*else await commands\.closeImage\(\);/);
+  assert.match(transformMatch[0], /await batchTurn\([\s\S]*if \(hadSession\) await pauseForPaste\(\);\s*else await commands\.closeImage\(\);/);
 });

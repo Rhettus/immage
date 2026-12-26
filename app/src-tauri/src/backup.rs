@@ -139,13 +139,12 @@ pub fn known(id: &str) -> Result<(), String> {
     if COMPONENTS.iter().any(|c| c.0 == id) { Ok(()) } else { Err(format!("unknown backup component \"{id}\"")) }
 }
 
-// one name inside a component's folder: no separators, no dots-only names
+// one name inside a component's folder: exactly one ordinary path component,
+// with no colon or backslash on any system
 fn safe_leaf(name: &str) -> Result<(), String> {
-    let bad = name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains(['/', '\\', '\0'])
-        || name.chars().any(|c| c.is_control());
+    let mut parts = Path::new(name).components();
+    let one = matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(p)), None) if p == name);
+    let bad = !one || name.contains([':', '\\', '\0']) || name.chars().any(|c| c.is_control());
     if bad { Err(format!("unsafe file name \"{}\" in the backup", name.escape_debug())) } else { Ok(()) }
 }
 
@@ -823,6 +822,9 @@ fn restore_with(
             prune(&backups);
             pre.to_string_lossy().into_owned()
         };
+        if chosen.iter().any(|c| c == "settings") {
+            crate::catalog_cmds::sync_after_settings_restore(runtime, settings);
+        }
         Ok(Restored { components: chosen.clone(), engine_restarted: engine, saved_to })
     })();
     let _ = std::fs::remove_dir_all(&staging);
@@ -1311,7 +1313,8 @@ mod tests {
     fn hostile_names_are_refused() {
         let (r, s) = runtime("evil", "one");
         for name in ["../x", "/abs", "settings/../../x", "settings/..", "unknown/x", "looks\\a.dtstyle", "looks/..", "looks/a/b",
-                     "settings/other.json", "presets.json", "looks//a", "looks/./a", "C:/x"] {
+                     "settings/other.json", "presets.json", "looks//a", "looks/./a", "C:/x",
+                     "looks/C:x", "looks/a:b"] {
             let zip = r.join("evil.zip");
             raw_zip(&zip, &[(MANIFEST, MAN.as_bytes()), (name, b"{}")]);
             let before = snapshot_of(&r);
@@ -1432,6 +1435,55 @@ mod tests {
         assert!(!r.join("backups").join(format!("snapshot-{}", std::process::id())).exists());
         assert!(create(&r, &s, &["bogus".into()], &zip, "1.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).is_err());
         assert!(create(&r, &s, &[], &zip, "1.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).is_err());
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn restoring_settings_purges_excluded_paths_from_catalog() {
+        let (r, s) = runtime("catalog-sync", "one");
+        crate::catalog_settings::set_excluded(&s, Path::new("/fake/Exports"), true).unwrap();
+        let zip = r.join("cat.zip");
+        create(&r, &s, &["settings".into()], &zip, "1.0.0", "now", &|_| Ok(()), &cull_learn_log::backup).unwrap();
+
+        // clear exclusions and seed a catalog.sqlite with photos inside and outside /fake/Exports
+        crate::catalog_settings::set_excluded(&s, Path::new("/fake/Exports"), false).unwrap();
+        {
+            let db = crate::catalog_db::CatalogDb::open(&r.join(crate::catalog_db::FILE)).unwrap();
+            db.exec(|c| {
+                c.execute(
+                    "INSERT INTO sources(name,kind,volume_key,mount_path,rel_root,created_at) VALUES('S','local','uuid:test','/fake','',1)",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+                c.execute(
+                    "INSERT INTO dirs(source_id,parent_id,rel_path) VALUES(1,NULL,''),(1,1,'Exports'),(1,1,'Keep')",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+                c.execute(
+                    "INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at) VALUES
+                     (1,2,'ex.jpg','Exports/ex.jpg','jpg',10,1,1,1),
+                     (1,3,'keep.jpg','Keep/keep.jpg','jpg',10,1,1,1)",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            })
+            .unwrap();
+        }
+
+        restore_all(&r, &s, &zip, &["settings".into()], "20261225-000001").unwrap();
+        assert_eq!(crate::catalog_settings::load(&s).excluded, vec!["/fake/Exports"]);
+
+        let conn = crate::catalog_db::CatalogDb::reader(&r.join(crate::catalog_db::FILE)).unwrap();
+        let names: Vec<String> = conn
+            .prepare("SELECT name FROM photos ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(names, vec!["keep.jpg"]);
         std::fs::remove_dir_all(r).unwrap();
     }
 }

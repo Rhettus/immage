@@ -56,3 +56,14 @@ test("engine exit errors are recognised and lose the log path", () => {
   assert.equal(engineText(`Export failed: ${e}`), "Export failed: the engine restarted");
   assert.equal(engineText("disk full"), "disk full");
 });
+
+test("an engine started on the CPU after a GPU crash reopens the photo the last one died on", () => {
+  let s = reopening(START, "/p/a.arw", 0);
+  s = step(s, { state: "down", epoch: 1 }, 1000).state;
+  assert.equal(s.skip, "/p/a.arw");
+  const gpu = step(s, { state: "ready", epoch: 2, gpu_off: true }, 1100);
+  assert.equal(gpu.state.skip, null);
+  assert.deepEqual(reopenPlan(gpu.state, "/p/a.arw"), { reopen: "/p/a.arw", refused: null });
+  // without the switch to the CPU the photo stays refused
+  assert.equal(step(s, { state: "ready", epoch: 2 }, 1100).state.skip, "/p/a.arw");
+});

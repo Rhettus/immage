@@ -31,6 +31,7 @@
 #include <string>
 #include <map>
 #include <algorithm>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 #include <glib/gstdio.h>
@@ -68,6 +69,16 @@ void metadata_register_immage_namespace(void)
 static bool _contains(const std::string &s, const char *needle)
 {
   return s.find(needle) != std::string::npos;
+}
+
+static bool _starts(const std::string &s, const char *start)
+{
+  return s.rfind(start, 0) == 0;
+}
+
+static bool _one_of(const std::string &s, const std::initializer_list<const char *> names)
+{
+  return std::any_of(names.begin(), names.end(), [&s](const char *name) { return s == name; });
 }
 
 // a serial number or an owner's name, by tag name: the cameras name them
@@ -118,7 +129,9 @@ static bool _camera_xmp(const Exiv2::Xmpdatum &d)
   if(prefix == "aux" || prefix == "exifEX") return true;
   if(prefix == "tiff") return tag == "Make" || tag == "Model";
   // Lightroom's record of the camera and lens its profile was made for
-  if(prefix == "photoshop") return tag.rfind("CameraProfiles", 0) == 0;
+  if(prefix == "photoshop") return _starts(tag, "CameraProfiles");
+  if(prefix == "crs") return _starts(tag, "LensProfile") || _starts(tag, "CameraProfile");
+  if(prefix == "MicrosoftPhoto") return _starts(tag, "Camera") || _starts(tag, "Lens") || _starts(tag, "Flash");
   if(prefix == "exif")
     return !(g_str_has_prefix(tag.c_str(), "DateTime") || g_str_has_prefix(tag.c_str(), "GPS")
              || tag == "ColorSpace" || tag == "PixelXDimension" || tag == "PixelYDimension"
@@ -140,12 +153,21 @@ static bool _description_xmp(const Exiv2::Xmpdatum &d)
 {
   const std::string prefix = d.groupName();
   const std::string tag = d.tagName();
-  if(prefix == "dc") return tag == "title" || tag == "description" || tag == "creator" || tag == "rights";
-  if(prefix == "xmpRights") return true;
+  if(prefix == "dc")
+    return _one_of(tag, { "title", "description", "creator", "rights", "contributor", "publisher" });
+  if(prefix == "xmpRights" || prefix == "plus") return true;
+  if(prefix == "tiff") return _one_of(tag, { "ImageDescription", "Artist", "Copyright" });
+  if(prefix == "exif") return tag == "UserComment";
   if(prefix == "photoshop")
-    return tag == "Headline" || tag == "Credit" || tag == "Source" || tag == "Instructions"
-           || tag == "AuthorsPosition" || tag == "CaptionWriter";
-  return prefix == "Iptc4xmpCore" && tag.rfind("CreatorContactInfo", 0) == 0;
+    return _one_of(tag, { "Headline", "Credit", "Source", "Instructions", "AuthorsPosition", "CaptionWriter",
+                          "TransmissionReference" });
+  if(prefix == "acdsee") return _one_of(tag, { "caption", "author", "notes" });
+  if(prefix == "digiKam") return _starts(tag, "Captions");
+  if(prefix == "mediapro" || prefix == "expressionmedia") return tag == "Event";
+  // exiv2's names for the prefixes Iptc4xmpCore and Iptc4xmpExt
+  if(prefix == "iptc")
+    return _starts(tag, "CreatorContactInfo") || _starts(tag, "AltText") || _starts(tag, "ExtDescr");
+  return prefix == "iptcExt" && (_starts(tag, "Event") || _starts(tag, "ArtworkOrObject"));
 }
 
 static bool _keywords_exif(const std::string &tag)
@@ -156,7 +178,53 @@ static bool _keywords_exif(const std::string &tag)
 static bool _keywords_xmp(const Exiv2::Xmpdatum &d)
 {
   const std::string prefix = d.groupName();
-  return (prefix == "dc" && d.tagName() == "subject") || (prefix == "lr" && d.tagName() == "hierarchicalSubject");
+  const std::string tag = d.tagName();
+  // each program's own list, and the names of the people in the picture
+  if(_one_of(prefix, { "lr", "mwg-kw", "mwg-rs", "acdsee-rs", "MP", "ics" })) return true;
+  if(prefix == "dc") return tag == "subject";
+  if(prefix == "digiKam") return tag == "TagsList";
+  if(prefix == "MicrosoftPhoto") return _starts(tag, "LastKeyword");
+  if(prefix == "mediapro" || prefix == "expressionmedia") return tag == "CatalogSets" || tag == "People";
+  if(prefix == "acdsee") return tag == "keywords" || tag == "categories";
+  if(prefix == "photoshop") return tag == "Category" || tag == "SupplementalCategories";
+  if(prefix == "iptc") return _one_of(tag, { "SubjectCode", "Scene", "IntellectualGenre" });
+  return prefix == "iptcExt" && (_starts(tag, "PersonInImage") || _starts(tag, "AboutCvTerm"));
+}
+
+// the place, as coordinates or as a name
+static bool _location_xmp(const Exiv2::Xmpdatum &d)
+{
+  const std::string prefix = d.groupName();
+  const std::string tag = d.tagName();
+  if(prefix == "exif") return _starts(tag, "GPS");
+  if(prefix == "dc") return tag == "coverage";
+  if(prefix == "photoshop") return _one_of(tag, { "City", "State", "Country" });
+  if(prefix == "iptc") return tag == "Location" || tag == "CountryCode";
+  if(prefix == "mediapro" || prefix == "expressionmedia") return tag == "Location";
+  return prefix == "iptcExt"
+         && (_starts(tag, "Location")
+             || _one_of(tag, { "City", "CountryCode", "CountryName", "ProvinceState", "Sublocation", "WorldRegion" }));
+}
+
+// IPTC, which darktable copies from the source whatever its flags say
+static bool _iptc_out(const Exiv2::Iptcdatum &d, const strip_t what)
+{
+  const std::string tag = d.tagName();
+  if((what & STRIP_DESCRIPTION)
+     && _one_of(tag, { "ObjectName", "Headline", "Caption", "RasterizedCaption", "Byline", "BylineTitle", "Credit",
+                       "Source", "Copyright", "Contact", "Writer", "SpecialInstructions", "TransmissionReference" }))
+    return true;
+  if((what & STRIP_KEYWORDS) && _one_of(tag, { "Keywords", "Subject", "Category", "SuppCategory" })) return true;
+  return (what & STRIP_LOCATION)
+         && _one_of(tag, { "City", "SubLocation", "ProvinceState", "CountryCode", "CountryName", "LocationCode",
+                           "LocationName" });
+}
+
+// a TIFF's XMP and IPTC again, undecoded, as tags of its EXIF. exiv2 writes
+// them anew from what is left when the file is a TIFF
+static bool _packet(const Exiv2::Exifdatum &d)
+{
+  return d.groupName() == "Image" && (d.tag() == 0x02bc || d.tag() == 0x83bb || d.tag() == 0x8649);
 }
 
 // a shared DNG's recipe (recipe.h), which darktable copies into an export's
@@ -180,7 +248,8 @@ static bool _holds_recipe(const char *path)
 
 static bool _exif_out(const Exiv2::Exifdatum &d, const strip_t what)
 {
-  return _recipe(d) || ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
+  return _recipe(d) || (what && _packet(d)) || ((what & STRIP_LOCATION) && d.groupName() == "GPSInfo")
+         || ((what & STRIP_SERIALS) && _personal_exif(d)) || ((what & STRIP_CAMERA) && _camera_exif(d))
          || ((what & STRIP_DESCRIPTION) && _description_exif(d.tagName()))
          || ((what & STRIP_KEYWORDS) && _keywords_exif(d.tagName()));
 }
@@ -190,7 +259,7 @@ static bool _xmp_out(const Exiv2::Xmpdatum &d, const strip_t what)
   return d.key() == IMMAGE_LENS_OVERRIDE_XMP
          || ((what & STRIP_SERIALS) && _personal(d.tagName())) || ((what & STRIP_CAMERA) && _camera_xmp(d))
          || ((what & STRIP_DESCRIPTION) && _description_xmp(d))
-         || ((what & STRIP_KEYWORDS) && _keywords_xmp(d));
+         || ((what & STRIP_KEYWORDS) && _keywords_xmp(d)) || ((what & STRIP_LOCATION) && _location_xmp(d));
 }
 
 static bool _usable_lens_name(const char *name)
@@ -295,6 +364,19 @@ char *strip_metadata(const char *path, const strip_t what, const char *detected_
       else
         ++i;
 
+    // with nothing left, exiv2 puts the packet it read back into a WebP
+    if(xmp.empty()) image->xmpPacket().clear();
+
+    Exiv2::IptcData &iptc = image->iptcData();
+    for(auto i = iptc.begin(); i != iptc.end();)
+      if(_iptc_out(*i, what))
+      {
+        i = iptc.erase(i);
+        changed = true;
+      }
+      else
+        ++i;
+
     if(changed) image->writeMetadata();
     return NULL;
   }
@@ -342,7 +424,7 @@ static void _jxl_exif(std::string &payload, const strip_t what, bool &changed, b
   const Exiv2::ByteOrder order = Exiv2::ExifParser::decode(exif, data, size);
   bool erased = false;
   for(auto i = exif.begin(); i != exif.end();)
-    if(_exif_out(*i, what) || ((what & STRIP_LOCATION) && i->groupName() == "GPSInfo"))
+    if(_exif_out(*i, what))
     {
       i = exif.erase(i);
       erased = true;
@@ -369,9 +451,7 @@ static void _jxl_xmp(std::string &payload, const strip_t what, bool &changed, bo
   if(Exiv2::XmpParser::decode(xmp, payload)) throw Exiv2::Error(Exiv2::ErrorCode::kerFailedToReadImageData);
   bool erased = false;
   for(auto i = xmp.begin(); i != xmp.end();)
-    if(_xmp_out(*i, what) || ((what & STRIP_HISTORY) && i->groupName() == "darktable")
-       || ((what & STRIP_LOCATION) && i->tagName().rfind("GPS", 0) == 0
-           && i->groupName() == "exif"))
+    if(_xmp_out(*i, what) || ((what & STRIP_HISTORY) && i->groupName() == "darktable"))
     {
       i = xmp.erase(i);
       erased = true;
@@ -495,10 +575,22 @@ char *embed_profile(const char *path, const void *icc, const size_t size)
   }
 }
 
+// what a maker note says of one frame's framing and lens, as exif.cc reads it
+// (_check_camera_aspect, _check_lens_correction_data)
+static bool _one_frame(const Exiv2::Exifdatum &d)
+{
+  const std::string group = d.groupName(), name = d.tagName();
+  const uint16_t tag = d.tag();
+  return (group == "Canon" && tag == 0x009a)
+    || (group == "OlympusIp" && (tag == 0x1112 || tag == 0x150a || tag == 0x150c))
+    || (group == "Fujifilm" && (name == "GeometricDistortionParams" || name == "ChromaticAberrationParams"
+                                  || name == "VignettingParams"));
+}
+
 // Read the generated file before merging EXIF, retaining its ICC profile
 // and, for DNG, its version and calibration tags.
-gboolean rendered_metadata(const char *path, const void *blob, const int size, const gboolean dng,
-                           const void *preview, const size_t preview_len)
+static gboolean _merge_metadata(const char *path, const void *blob, const int size, const bool own_camera,
+                                const bool stitched, const void *preview, const size_t preview_len)
 {
   if((!blob || size <= 0) && !preview) return TRUE;
   try
@@ -519,10 +611,10 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
     {
       // The output owns its layout, color calibration and orientation, and
       // no file made from a shared DNG is that DNG: its recipe stays behind
-      if(_recipe(d)) continue;
+      if(_recipe(d) || (stitched && _one_frame(d))) continue;
       if(d.groupName() == "Image"
          && (d.tag() >= 50706 || d.tag() == 34675 || d.tagName() == "Orientation"
-             || d.tagName() == "Software" || (dng && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
+             || d.tagName() == "Software" || (own_camera && (d.tagName() == "Make" || d.tagName() == "Model")))) continue;
       const Exiv2::ExifKey key(d.key());
       auto old = dest.findKey(key);
       if(old != dest.end()) dest.erase(old);
@@ -546,6 +638,18 @@ gboolean rendered_metadata(const char *path, const void *blob, const int size, c
   {
     return FALSE;
   }
+}
+
+gboolean rendered_metadata(const char *path, const void *blob, const int size, const gboolean own_camera,
+                           const void *preview, const size_t preview_len)
+{
+  return _merge_metadata(path, blob, size, own_camera, false, preview, preview_len);
+}
+
+gboolean stitched_metadata(const char *path, const void *blob, const int size, const void *preview,
+                           const size_t preview_len)
+{
+  return _merge_metadata(path, blob, size, false, true, preview, preview_len);
 }
 
 static uint16_t _exif_orientation(const int orientation)

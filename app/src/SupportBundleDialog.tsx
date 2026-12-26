@@ -15,6 +15,24 @@ export type SupportValues = { folders: string[]; photos: string[]; extra: string
 // storage keys that could hold a credential are never read
 const SECRET = /token|password|passwd|secret|api[-_.]?key|credential|auth/i;
 
+// what the user wrote or named: people, clients, places. The scrubber cannot tell such text from any other, so it is
+// not taken along: whole preferences, and these fields of the others
+const WRITTEN = new Set(["editedMeta", "editedKeywords", "recentKeywords", "dismissedKeywordSuggestions", "hiddenKeywordSuggestions",
+  "savedFilters", "shootingSessions", "movePattern", "immichSearch"]);
+const WRITTEN_FIELD = /^(name|label|title|caption|creator|copyright|description|text|query|keywords|customName|template|subfolder|pattern|album)$/i;
+const LEFT_OUT = "<left out>";
+const leaveOut = (v: unknown): unknown => typeof v === "string" ? (v ? LEFT_OUT : v)
+  : Array.isArray(v) ? v.map(leaveOut)
+  : v && typeof v === "object" ? LEFT_OUT : v;
+const withoutWritten = (v: unknown): unknown => Array.isArray(v) ? v.map(withoutWritten)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, WRITTEN_FIELD.test(k) ? leaveOut(x) : withoutWritten(x)]))
+  : v;
+
+// the folders a preference names, for the scrubber to find in the logs too; programs' own folders tell nothing
+const SYSTEM_PATH = /^(\/(usr|opt|bin|snap|app|nix|System|Applications)\/|[a-z]:[\\/](Program Files|Windows))/i;
+const pathsIn = (v: unknown): string[] => typeof v === "string" ? (/^(\/[^/]|[a-z]:[\\/]|\\\\)./i.test(v) && !SYSTEM_PATH.test(v) ? [v] : [])
+  : v && typeof v === "object" ? Object.values(v).flatMap(pathsIn) : [];
+
 export async function supportValues(known: { folders: (string | null | undefined)[]; photos: string[] }): Promise<SupportValues> {
   const prefs: Record<string, unknown> = {};
   try {
@@ -24,7 +42,8 @@ export async function supportValues(known: { folders: (string | null | undefined
       if (v === null) continue;
       let parsed: unknown = v;
       try { parsed = JSON.parse(v); } catch { /* a plain string */ }
-      prefs[k.slice("immage.".length)] = parsed;
+      const key = k.slice("immage.".length);
+      prefs[key] = WRITTEN.has(key) ? LEFT_OUT : withoutWritten(parsed);
     }
   } catch { /* storage unavailable */ }
   const extra: string[] = [];
@@ -35,6 +54,7 @@ export async function supportValues(known: { folders: (string | null | undefined
   const folders = new Set<string>(known.folders.filter((f): f is string => !!f));
   const lib = prefs["library"] as { folders?: string[]; recent?: string[]; current?: string | null; image?: string | null } | undefined;
   for (const f of [...(lib?.folders ?? []), ...(lib?.recent ?? []), lib?.current, lib?.image]) if (f) folders.add(f);
+  for (const f of pathsIn(prefs)) folders.add(f);
   return { folders: [...folders], photos: known.photos.slice(0, 5000), extra, prefs };
 }
 

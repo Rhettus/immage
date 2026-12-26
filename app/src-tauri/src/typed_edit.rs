@@ -441,6 +441,41 @@ pub struct FilmStocks {
     pub stocks: Vec<FilmStock>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shipped_presets: Option<bool>,
+    // the pack new edits get, with its stocks when darktable did not publish it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_pack: Option<FilmPackIdentity>,
+}
+
+// `spektra_packs`: the installed packs (engine/film.c). `folder` is where
+// they are kept, `chosen` the pack picked for new edits ("" is darktable's
+// own choice), `current` the one they get
+#[derive(Serialize, Deserialize, Type)]
+pub struct FilmPacks {
+    pub folder: String,
+    pub chosen: String,
+    pub current: Option<FilmPackIdentity>,
+    pub packs: Vec<InstalledFilmPack>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct FilmPackIdentity {
+    pub dir: String,
+    pub pack_hash: i64,
+    pub lut_hash: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stocks: Option<Vec<String>>,
+}
+
+// `added`: Immage installed it, and can remove it; `extra`: not one of
+// darktable's; `stocks`: its films and papers
+#[derive(Serialize, Deserialize, Type)]
+pub struct InstalledFilmPack {
+    pub id: String,
+    pub dir: String,
+    pub added: bool,
+    pub extra: bool,
+    pub current: bool,
+    pub stocks: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Type, Clone, Copy)]

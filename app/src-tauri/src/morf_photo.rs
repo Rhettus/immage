@@ -537,11 +537,13 @@ impl Config {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn catalog_available(&self, path: &Path) -> Result<(), String> {
         let mut api = self.client(None)?;
         self.catalog_available_with_api(path, &mut api)
     }
 
+    #[cfg(test)]
     fn catalog_available_with_api(&self, path: &Path, api: &mut Api) -> Result<(), String> {
         let server_folder = self.server_folder(path)?;
         let folder = (server_folder != "/").then_some(server_folder.as_str());
@@ -1783,6 +1785,10 @@ pub(crate) struct ExifFields {
     pub(crate) size: Option<i64>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) exposure_program: String,
+    pub(crate) metering_mode: String,
+    pub(crate) sensor_width: u32,
+    pub(crate) sensor_height: u32,
 }
 
 impl ExifFields {
@@ -1808,6 +1814,10 @@ impl ExifFields {
             size: exif.get("size").and_then(Value::as_i64),
             width: Self::dimension(exif, "original_width"),
             height: Self::dimension(exif, "original_height"),
+            exposure_program: text("exposure_program"),
+            metering_mode: text("metering_mode"),
+            sensor_width: Self::dimension(exif, "sensor_width"),
+            sensor_height: Self::dimension(exif, "sensor_height"),
         }
     }
 }
@@ -1991,7 +2001,9 @@ pub(crate) fn library_image(
             "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal, "crop_factor": crop,
             "exposure_bias": exif.bias, "focus_distance": 0,
             "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
-            "file_width": exif.width, "file_height": exif.height
+            "exposure_program": exif.exposure_program, "metering_mode": exif.metering_mode,
+            "file_width": exif.width, "file_height": exif.height,
+            "sensor_width": exif.sensor_width, "sensor_height": exif.sensor_height
         }
     }))
     .map_err(|_| "Invalid Immage Accelerator metadata".into())
@@ -3220,5 +3232,52 @@ mod tests {
         assert!(requests[0].to_ascii_lowercase().contains("accept-encoding: gzip"));
         assert!(requests[1].starts_with("GET /api/v1/index/status "));
         assert!(requests[1].to_ascii_lowercase().contains("accept-encoding: gzip"));
+    }
+
+    #[test]
+    fn endpoint_validate_mapping_and_local_file_rejections() {
+        for bad_url in [
+            "ftp://accel.local",
+            "https://user:pass@accel.local",
+            "https://accel.local?x=1",
+            "https://accel.local#frag",
+            "not a url",
+        ] {
+            let cfg = Config { url: bad_url.into(), ..Config::default() };
+            assert!(cfg.endpoint().is_err(), "expected endpoint error for {bad_url}");
+        }
+        let ok = Config { url: "https://accel.local/".into(), ..Config::default() };
+        assert_eq!(ok.endpoint().unwrap().as_str(), "https://accel.local/api/v1/library");
+
+        for (srv, loc) in [
+            ("relative/srv", "/mnt/photos"),
+            ("/srv/../escape", "/mnt/photos"),
+            ("/srv/photos", "relative/local"),
+            ("/srv/photos", "/mnt/../escape"),
+        ] {
+            let cfg = Config {
+                server_path: srv.into(),
+                local_path: loc.into(),
+                ..Config::default()
+            };
+            assert!(cfg.validate_mapping().is_err(), "expected mapping error for ({srv}, {loc})");
+        }
+
+        let cfg = Config {
+            server_path: "/srv/photos".into(),
+            local_path: "/mnt/photos".into(),
+            ..Config::default()
+        };
+        assert!(cfg.validate_mapping().is_ok());
+        assert_eq!(cfg.local_file("/srv/photos/2026/a.arw").unwrap(), PathBuf::from("/mnt/photos/2026/a.arw"));
+        for bad in [
+            "srv/photos/a.arw",
+            "/srv/photos/../other/a.arw",
+            "/srv/photos-other/a.arw",
+            "/other/a.arw",
+            "/srv/photos//a.arw",
+        ] {
+            assert!(cfg.local_file(bad).is_err(), "expected local_file error for {bad}");
+        }
     }
 }

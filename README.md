@@ -39,7 +39,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
   AI Denoise works on the RAW itself as an edit, at full resolution, and on
   JPEGs too; for RAWs it can also write an enhanced DNG, shared with
-  generative removal for Bayer RAWs.
+  generative removal for Bayer and X-Trans RAWs.
 - **Organize in folders**: browse, [import](app/docs/import.md), rate, tag,
   rename, move, and [find](app/docs/library.md#find) photos and videos, with
   optional Smart search, [Library Index](app/docs/library-index.md), and

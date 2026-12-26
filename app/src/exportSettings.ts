@@ -6,6 +6,7 @@
 // was saved with and is read over the defaults, so settings added later
 // need no migration: an older preset simply lacks them
 import { commands, type Value } from "./commands";
+import { presetFile } from "./presetFile";
 import type { ImageEntry } from "./library";
 import { expandText, type Meta } from "./exportTokens";
 import { settings as store } from "./settings";
@@ -69,6 +70,16 @@ export const withHdrMode = (cs: ColorSpace, mode: HdrMode): ColorSpace => {
   if (mode === "off") return isHdr(cs) ? (p3 ? "displayp3" : "srgb") : cs;
   return `${mode}_${p3 ? "p3" : "rec2020"}` as ColorSpace;
 };
+
+// what to do with one file whose name is in use
+export type ConflictChoice = "unique" | "overwrite" | "skip" | "cancel";
+
+// an answer applied to all the rest, for one of them. it is about the files that
+// were there before the export: a photo named like an earlier one of the same
+// export (`twice`) gets a number, or it would replace that photo's new file, or
+// be left out for a file that was not there
+export const restChoice = (all: ConflictChoice, exists: boolean, twice: boolean): ConflictChoice =>
+  twice && (all === "overwrite" || !exists) ? "unique" : all;
 
 export type Settings = {
   dir: string;
@@ -311,12 +322,15 @@ export const BUILTINS: ExportPreset[] = [
     } },
 ];
 
-export async function loadPresets(): Promise<ExportPreset[]> {
-  try {
-    const f = await commands.exportPresetsLoad();
-    return Array.isArray(f?.presets) ? f.presets as unknown as ExportPreset[] : [];
-  } catch { return []; }
+async function readFile(): Promise<ExportPreset[]> {
+  const f = await commands.exportPresetsLoad();
+  if (!f) return [];   // no file yet
+  if (!Array.isArray(f.presets)) throw new Error("export-presets.json holds no list of presets");
+  return f.presets as unknown as ExportPreset[];
 }
+// for the command line, which only reads: the built-ins still work beside a
+// file that cannot be read
+export const readPresets = (): Promise<ExportPreset[]> => readFile().catch(() => []);
 // runs `run` jobs one after another in call order: every save writes the same
 // temporary file, so two at once would corrupt it. A job that fails rejects to
 // its own caller only; the next job still runs
@@ -329,8 +343,12 @@ export function serialQueue() {
   };
 }
 const saveQueue = serialQueue();
-export const savePresets = (presets: ExportPreset[]) =>
-  saveQueue(() => commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] }));
+const file = presetFile(readFile, (presets: ExportPreset[]) =>
+  saveQueue(() => commands.exportPresetsSave({ version: 1, presets: presets as unknown as Value[] })));
+// the dialog's list; savePresets refuses until this has succeeded
+export const loadPresets = file.load;
+export const savePresets = file.save;
+export const presetsFailure = file.failure;
 
 // the list with preset `id` moved to final position `index` (clamped); the same
 // array when nothing changes or the id is unknown; never mutates

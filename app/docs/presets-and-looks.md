@@ -33,13 +33,22 @@ Save and import darktable presets in an Advanced module's
 
 Apply a preset to the open photo or a selection in the grid.
 
-1. Select a preset in **Editing Presets** and check its contents.
-2. In Edit, click **Review and apply…** to apply it to the open photo. In the
-   Library grid, select the photos first, then click **Review and apply…**.
-3. Check the target count and click **Apply preset**.
+- **In Edit:** Click a preset in **Editing Presets**. The open photo changes at
+  once. The contents of the preset appear below the list. Use **Undo** to go back.
+- **In the Library grid:** Select the photos, click a preset, and check its
+  contents below the list. Then click **Apply to … photos**.
+
+A preset with metadata or a lens name asks first. Choose what to include, then
+click **Apply preset**. In the grid, click **Review and apply…** to see these
+choices.
 
 Grid batches use one undo step (Undo, Redo, or regular shortcuts). Camera and format
 filters are checked for each photo.
+
+**Clarity** and **Texture** can each use one of two darktable modules. If a
+preset sets Clarity or Texture with a different module than the photo uses, the
+photo switches to the preset's module, so the preset looks the same on every
+photo. The module menu beside the slider shows which one is in use.
 
 When a preset includes metadata, check **Apply saved metadata** to apply
 stored ratings, labels, location, capture time, and text fields. Check
@@ -55,11 +64,18 @@ Point at an Immage or user preset in **Editing Presets** to preview it on the
 open photo. Move away, scroll, or press **Esc** to return to your edit.
 
 - **Editing Presets list:** shows one preset name per row. Search by name,
-  contents, or metadata using the search field at the top. User presets and
-  built-in Immage presets have separate alphabetical groups with counts.
+  contents, or metadata using the search field at the top. Favorites, user
+  presets, built-in Immage presets, and built-in darktable presets appear in
+  separate collapsible groups with counts.
+- **Favorites:** Click the star on any preset row to add it to **Favorites** at
+  the top of the list. Click a filled star in **Favorites** or in the preset's
+  original group to remove it.
+- **Reorder presets:** Drag any preset row up or down within its group (or press
+  **Alt+Up** / **Alt+Down** on a focused row) to set a custom order. Clear the
+  search field before reordering.
 - **Amount:** (0–200%) sets the strength of an applied adjustment preset.
-  Double-click for 100%. Sits above **Review and apply…** and stays dimmed
-  until you select a preset.
+  Double-click for 100%. Sits below the preset list and stays dimmed
+  until you apply a preset.
 - **Built-in presets:** **Default** (Import) for lens corrections and chromatic
   aberration on raws; **Basics** (**Vivid**, **Soft**, **Bright & Airy**, **Moody**,
   **B&W Contrast**).
@@ -94,9 +110,14 @@ Use **Manage presets…** to manage, export, and import presets and looks.
 - **Import:** Add presets and looks from files. Imported presets join their
   group; `.dtstyle` files become looks in **My Looks**. Name conflicts get a
   number (e.g., **Warm (2)**).
-- **Backups:** Editing presets store references to darktable module presets.
-  Include both **Edit presets** and **Keywords & darktable data** in Backup to
-  preserve recipes.
+- **Backups:** Editing presets store references to darktable module presets,
+  and favorite presets and custom ordering are saved with your preferences.
+  Include **Preferences & library**, **Edit presets**, and **Keywords &
+  darktable data** in Backup to preserve your recipes, favorites, and order.
+
+If Immage cannot read your presets, it says so and saves no preset changes, so
+the presets already in the file stay as they are. Restore the file from a
+backup or update Immage, then restart it.
 
 ## Starting new photos from a preset
 

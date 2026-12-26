@@ -795,11 +795,13 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
     if (targets.length && lists.length === targets.length)
       document.querySelector<HTMLInputElement>("[data-grid-keywords-dialog] input")?.focus();
   }, [targets, lists.length]);
-  const change = async (add: string[], remove: string[]) => {
+  // `only` limits the change to those photos, for a suggestion that fits some
+  const change = async (add: string[], remove: string[], only?: number[]) => {
     if (writing) return;
     setWriting(true); setError("");
     try {
-      const result = await Promise.allSettled(targets.map(async i => {
+      const result = await Promise.allSettled(targets.map(async (i, n) => {
+        if (only && !only.includes(i.imgid)) return lists[n] ?? [];
         const names = [...new Set(add.map(parseKeyword).filter(Boolean))];
         const list = isVideo(i) ? (await commands.videoMetadataSet(...videoIdentity(i), { add_keywords: names, remove_keywords: remove })).keywords
           : await commands.keywordsSet(i.imgid, names, remove);
@@ -1008,6 +1010,14 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
         <div className="modal-body">
           <fieldset className="keyword-dialog-fields" disabled={writing}>
             {lists.length === targets.length && <KeywordingPanel keywords={shared} known={known}
+              suggest={{
+                photos: targets.map((i, n) => ({
+                  id: i.imgid, path: i.path, version: i.version ?? 0, datetime: i.exif.datetime, keywords: lists[n],
+                  analyzable: !isVideo(i) && !isRemote(i) && !i.indexOnly,
+                })),
+                all: allImages,
+                onAccept: (name, ids) => { if (!writing) void change([name], [], ids); },
+              }}
               onAdd={names => { if (!writing) void change(names, []); }}
               onRemove={name => { if (!writing) void change([], [name]); }} />}
           </fieldset>

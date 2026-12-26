@@ -126,3 +126,113 @@ export async function preferencesHelp(t) {
   await click(t, '.prefs-foot button');
   t.measure({ name: 'preferences-help', coverage: ['short copy', 'hover help', 'focus help', 'tooltip bounds', 'Escape', 'blur', 'ARIA description', 'GPU section first in Performance'] });
 }
+
+export async function preferencesSearch(t) {
+  const searchInput = '.prefs-search input.field';
+  await click(t, 'button[data-tour="prefs"]');
+  await until(() => t.driver.observe(() => !!document.querySelector('.modal.prefs[role="dialog"]')), 'Preferences dialog opens');
+
+  const inputInfo = await reveal(t, searchInput);
+  assert.equal(
+    await t.driver.observe(s => document.querySelector(s)?.getAttribute('placeholder'), searchInput),
+    'Search preferences…',
+  );
+
+  // 1. Type "loupe" and verify matching result under Performance.
+  await t.driver.point(inputInfo.x, inputInfo.y);
+  await t.driver.keys(...'loupe');
+  await until(() => t.driver.observe(s => document.querySelector(s)?.value === 'loupe', searchInput), 'search input holds loupe');
+
+  const loupeResults = await until(() => t.driver.observe(() => {
+    const box = document.querySelector('.prefs-search-results');
+    if (!box) return null;
+    const groups = [...box.querySelectorAll('.prefs-search-group')].map(g => ({
+      title: g.querySelector('h3')?.textContent?.trim(),
+      items: [...g.querySelectorAll('.prefs-search-item')].map(btn => ({
+        label: btn.querySelector('.prefs-search-item-label')?.textContent?.trim(),
+        card: btn.querySelector('.prefs-search-item-card')?.textContent?.trim(),
+      })),
+    }));
+    return groups.length ? groups : null;
+  }), 'search results for loupe');
+
+  const perfGroup = loupeResults.find(g => g.title === 'Performance');
+  assert(perfGroup, `expected Performance group in search results: ${JSON.stringify(loupeResults)}`);
+  const loupeItem = perfGroup.items.find(i => i.label === 'Detail loupe');
+  assert(loupeItem, `expected Detail loupe item under Performance: ${JSON.stringify(perfGroup)}`);
+  await t.evidence('preferences-search-loupe');
+
+  // 2. Click the Detail loupe result and verify tab switch, search clear, Advanced expansion, and visible target row.
+  const itemPos = await until(() => t.driver.observe(() => {
+    const group = [...document.querySelectorAll('.prefs-search-results .prefs-search-group')]
+      .find(g => g.querySelector('h3')?.textContent?.trim() === 'Performance');
+    const target = group && [...group.querySelectorAll('.prefs-search-item')]
+      .find(b => b.querySelector('.prefs-search-item-label')?.textContent?.trim() === 'Detail loupe');
+    if (!target) return null;
+    const r = target.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return (hit === target || target.contains(hit)) ? { x, y } : null;
+  }), 'Detail loupe search result button');
+  await t.driver.point(itemPos.x, itemPos.y);
+
+  await until(() => t.driver.observe(s => {
+    const input = document.querySelector(s);
+    const results = document.querySelector('.prefs-search-results');
+    const tab = document.querySelector('#prefs-tab-performance');
+    const fold = document.querySelector('button[data-pref-fold="performance-advanced"]');
+    return input?.value === ''
+      && !results
+      && tab?.getAttribute('aria-selected') === 'true'
+      && fold?.getAttribute('aria-expanded') === 'true';
+  }, searchInput), 'search cleared, Performance tab active, and Advanced expanded');
+
+  const detailRow = await until(async () => {
+    const c = await t.driver.observe(inspect, '[data-pref-label="Detail loupe"]');
+    return c?.visible ? c : null;
+  }, 'Detail loupe row visible after smooth scroll');
+  await t.evidence('preferences-search-detail-loupe');
+
+  // 3. Type an unmatched query and verify empty state.
+  const boxAgain = await reveal(t, searchInput);
+  await t.driver.point(boxAgain.x, boxAgain.y);
+  await t.driver.keys(...'zzzznonexistent');
+  await until(() => t.driver.observe(s => document.querySelector(s)?.value === 'zzzznonexistent', searchInput), 'search input holds zzzznonexistent');
+  const emptyText = await until(() => t.driver.observe(() => {
+    const el = document.querySelector('.prefs-search-empty');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility === 'visible' && s.display !== 'none'
+      ? el.textContent?.trim()
+      : null;
+  }), 'no matching preferences empty state');
+  assert.equal(emptyText, 'No matching preferences.');
+  await t.evidence('preferences-search-empty');
+
+  // 4. First Escape clears the search while keeping Preferences open; second Escape closes Preferences.
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(s => {
+    const input = document.querySelector(s);
+    const empty = document.querySelector('.prefs-search-empty');
+    const modal = document.querySelector('.modal.prefs[role="dialog"]');
+    return !!modal && input?.value === '' && !empty;
+  }, searchInput), 'first Escape clears search and keeps Preferences open');
+  await t.evidence('preferences-search-escape-clear');
+
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(() => !document.querySelector('.modal.prefs[role="dialog"]')), 'second Escape closes Preferences');
+
+  t.measure({
+    name: 'preferences-search',
+    detailRowBounds: detailRow.bounds,
+    coverage: [
+      'open Preferences',
+      'search matching result',
+      'jump to Performance > Previews > Advanced > Detail loupe',
+      'unmatched empty state',
+      'first Escape clears search',
+      'second Escape closes Preferences',
+    ],
+  });
+}

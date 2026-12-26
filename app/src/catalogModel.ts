@@ -84,8 +84,14 @@ export function folderCatalog(path: string, sources: readonly SourceStatus[]): F
   return inside ? { kind: "inside", source: inside } : { kind: "none" };
 }
 
-/** The one state a source shows. */
-export function sourceState(s: SourceStatus, jobs: Jobs | undefined): SourceState {
+/** Paused with no job to continue: its last scan ended before all photos were found, so its numbers say nothing. */
+export const isUnfinished = (state: SourceState, jobs: Jobs | undefined) => state === "paused" && !jobs?.scan && !jobs?.meta;
+
+/** The last scan was stopped, or cut short by a quit: photos may be missing. */
+export const wasCut = (s: SourceStatus) => s.source.state === "paused" || s.source.state === "interrupted";
+
+/** The one state a source shows. `ended`: how its last jobs ended, as far as this page heard. */
+export function sourceState(s: SourceStatus, jobs: Jobs | undefined, ended?: Ended): SourceState {
   // read from the Accelerator's local copy, so browsable whatever the share: it only says when that copy has a problem
   if (isAccelerator(s)) return s.source.error ? "attention" : "online";
   const running = jobs?.scan ?? jobs?.meta;
@@ -98,7 +104,8 @@ export function sourceState(s: SourceStatus, jobs: Jobs | undefined): SourceStat
   if (a === "Asleep") return "asleep";
   const src = s.source;
   if (src.error || src.state === "failed" || src.state === "incomplete") return "attention";
-  if (src.state === "interrupted") return "paused";
+  // Resume scans it again; when that could not start or go on, the reason is what to show
+  if (wasCut(s)) return problemOf(ended) ? "attention" : "paused";
   if (src.last_scan_end === null && src.photos === 0) return "never";
   return "online";
 }
@@ -202,14 +209,15 @@ export interface Summary {
   attention: number;
 }
 
-export function catalogSummary(sources: readonly SourceStatus[], jobs: Record<number, Jobs>): Summary {
+export function catalogSummary(sources: readonly SourceStatus[], jobs: Record<number, Jobs>, ended: Record<number, Ended> = {}): Summary {
   let running = 0, paused = 0, attention = 0, done = 0, total = 0, counted = 0;
   for (const s of sources) {
     const j = jobs[s.source.id];
-    const state = sourceState(s, j);
+    const state = sourceState(s, j, ended[s.source.id]);
     if (state === "attention") attention++;
     if (state !== "indexing" && state !== "paused") continue;
     if (state === "paused") paused++; else running++;
+    if (isUnfinished(state, j)) continue;
     const p = phases(j, undefined, s.source.photos);
     if (p[0].status === "active") continue;
     const use = p[1];

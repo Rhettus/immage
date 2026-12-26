@@ -54,6 +54,44 @@ pub(crate) struct Source {
 /// A page's resume point: the last row returned, by server path and version.
 pub(crate) type After = (String, u32);
 
+/// Marks the search results the server's thumbnail shows as they are: unedited
+/// originals in the catalog's local copy that another source found (Immich, or
+/// the photo cache), which do not say so themselves. The page then takes the
+/// synced thumbnail instead of rendering the original. A photo the copy does
+/// not have, or has as edited, stays as it was.
+pub(crate) fn mark_served<'a>(
+    runtime: &Path,
+    config: &Config,
+    overrides: &Overrides,
+    images: impl Iterator<Item = &'a mut LibraryImage>,
+) {
+    if config.configured_root().is_none() {
+        return;
+    }
+    let mut unmarked = images
+        .filter(|i| i.morfphoto_preview.is_none() && !i.edited && !i.copy && i.version == 0)
+        .filter_map(|i| config.server_folder(Path::new(&i.path)).ok().map(|server| (server, i)))
+        .peekable();
+    if unmarked.peek().is_none() {
+        return;
+    }
+    let Some(mut conn) = mm::open_reader(runtime) else { return };
+    let Ok(tx) = conn.transaction() else { return };
+    if !mm::read_identity(&tx, config).is_some_and(|identity| identity.complete) {
+        return;
+    }
+    for (server, image) in unmarked {
+        let Ok(row) = mm::read_photo(&tx, &server) else { return };
+        let unedited = overrides
+            .effective(&server, row)
+            .and_then(|photo| photo.versions.into_iter().find(|v| v.version == 0))
+            .is_some_and(|v| !v.copy && v.edited != Some(true));
+        if unedited {
+            image.morfphoto_preview = Some(true);
+        }
+    }
+}
+
 // ---- the WHERE clause ----
 
 pub(crate) struct Where {
@@ -926,6 +964,50 @@ pub(crate) mod tests {
         other.server_path = "/elsewhere".into();
         assert!(crate::morf_mirror::folder_counts(dir.path(), &other).is_none());
         assert_eq!(crate::morf_mirror::folder_counts(dir.path(), &config()).unwrap().0, stamp);
+    }
+
+    #[test]
+    fn results_of_another_source_are_marked_only_when_the_copy_has_them_unedited() {
+        let f = fixture(photos(40, 11));
+        let originals: Vec<LibraryImage> = f.all.iter().filter(|i| i.version == 0).cloned().collect();
+        let edited = originals.iter().find(|i| i.edited).unwrap();
+        let mut plain = originals.iter().filter(|i| !i.edited);
+        let (unedited, changed) = (plain.next().unwrap(), plain.next().unwrap());
+        // as Immich's results come: no mark, and no word of an edit
+        let unmarked = |image: &LibraryImage| {
+            let mut image = image.clone();
+            (image.morfphoto_preview, image.edited) = (None, false);
+            image
+        };
+        let mut unknown = unmarked(unedited);
+        unknown.path = "/mnt/photos/not-indexed.jpg".into();
+        let mut outside = unmarked(unedited);
+        outside.path = "/elsewhere/a.jpg".into();
+        let mut copy = unmarked(unedited);
+        (copy.version, copy.copy) = (1, true);
+        let mut known_edit = unmarked(unedited);
+        known_edit.edited = true;
+        let mut images = [
+            unmarked(unedited), unmarked(edited), unmarked(changed), unknown, outside, copy, known_edit,
+        ];
+        // edited here, which the server has not indexed yet
+        let mut overrides = Overrides::default();
+        overrides.note_fields(
+            &config().server_folder(Path::new(&changed.path)).unwrap(),
+            0,
+            FieldOverride { edited: Some(true), ..Default::default() },
+            std::time::Instant::now(),
+        );
+        mark_served(f.dir.path(), &config(), &overrides, images.iter_mut());
+        let marks: Vec<_> = images.iter().map(|i| i.morfphoto_preview).collect();
+        assert_eq!(marks, [Some(true), None, None, None, None, None, None]);
+
+        // another server's copy says nothing about these
+        let mut other = config();
+        other.url = "http://other.example:8080".into();
+        let mut images = [unmarked(unedited)];
+        mark_served(f.dir.path(), &other, &Overrides::default(), images.iter_mut());
+        assert_eq!(images[0].morfphoto_preview, None);
     }
 
     pub(crate) struct Fixture {

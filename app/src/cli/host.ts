@@ -77,7 +77,8 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
     without(engine({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null, layer: layer ?? 0, ...given({ mask }) })),
   spots: ({ spots, observedFormIds } = {}) => engine({ cmd: "spots", ...given({ spots, observed_form_ids: observedFormIds }) }),
   spots_enable: ({ on }) => engine({ cmd: "spots_enable", on }),
-  hsl_custom: ({ mask, colors, bwMode } = {}) => engine({ cmd: "hsl_custom", ...given({ mask, colors, bwMode }) }),
+  hsl_custom: ({ mask, colors, bwMode, invert, opacity, refine } = {}) =>
+    engine({ cmd: "hsl_custom", ...given({ mask, colors, bwMode, invert, opacity, refine }) }),
   mask_shapes: ({ name, shapes }) => engine({ cmd: "mask", name, shapes }),
   mask_rename: ({ name, to }) => engine({ cmd: "mask_rename", name, to }),
   mask_delete: ({ name }) => engine({ cmd: "mask_delete", name }),

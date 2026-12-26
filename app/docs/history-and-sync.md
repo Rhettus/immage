@@ -46,7 +46,8 @@ remove the full edit and apply your **New Photos** defaults. This also removes
 the photo's tone mapper, exposure compensation, orientation and modules added
 in darktable. Undo restores the history as one step.
 
-In Library Grid view, right-click edited photos and choose **Reset Photo** or
+**Photo › Discard History** is not available in Library Grid view. There,
+right-click edited photos and choose **Reset Photo** or
 **Reset N Photos…**. Immage asks for confirmation. You can skip future prompts
 for grid resets and **Reset all** by checking **Don’t show this confirmation
 again**. Unedited photos in a mixed selection are skipped.

@@ -157,6 +157,15 @@ static void _crash(int sig)
   signal(sig, SIG_DFL);
   raise(sig);
 }
+
+// Immage is gone (engine.rs, kill_with_parent) or the user is logging out. the
+// input closes with it, and the main loop then saves the open photo. SIGALRM
+// ends an engine that is stuck; a new Immage waits little longer than this for
+// the old engine's lock on its data
+static void _end_soon(int sig)
+{
+  alarm(5);
+}
 #endif
 
 double engine_ms_since(const gint64 t0)
@@ -693,6 +702,11 @@ static gboolean _cmd_spektra_stocks(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_spektra_packs(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return film_spektra_packs(req, b, err);
+}
+
 static gboolean _cmd_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!film_spektra_fetch(req, b, err)) return FALSE;
@@ -899,7 +913,7 @@ static gboolean _cmd_colormapping_acquire(JsonObject *req, JsonBuilder *b, char 
 
 static gboolean _cmd_lut_folder(JsonObject *req, JsonBuilder *b, char **err)
 {
-  files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", ""));
+  engine_add_bool(b, "changed", files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", "")));
   return TRUE;
 }
 
@@ -2235,9 +2249,11 @@ static gboolean _cmd_save(JsonObject *req, JsonBuilder *b, char **err)
 // defaults goes into the baseline first, and later saves leave it be
 static gboolean _cmd_baseline_end(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(_s.open && _s.baseline && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  const gboolean ok = !_s.open || !_s.baseline || !_s.unsaved || _s.before || session_save(err);
+  // over even when the sidecar cannot be written (a read-only folder): the
+  // library has the baseline by then, and the photo stays unsaved
   _s.baseline = FALSE;
-  return TRUE;
+  return ok;
 }
 
 static gboolean _cmd_before(JsonObject *req, JsonBuilder *b, char **err)
@@ -2303,6 +2319,7 @@ static const eng_cmd_t _commands[] =
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
   { "spektra_stocks", _cmd_spektra_stocks, 0 },
+  { "spektra_packs", _cmd_spektra_packs, 0 },
   { "spektra_fetch", _cmd_spektra_fetch, 0 },
   { "copy", _cmd_copy, 0 },
   { "remove_copy", _cmd_remove_copy, 0 },
@@ -2766,6 +2783,7 @@ int main(int argc, char **argv)
   g_ptr_array_add(m, (gpointer)"--library");
   g_ptr_array_add(m, (gpointer)":memory:");
   int i = 1, thumb_threads = _THUMB_THREADS;
+  const char *film_pack = NULL, *lut_folder = NULL;
   while(i < argc && g_strcmp0(argv[i], "--core"))
   {
     // read the count before CLAMP: the macro evaluates its argument more
@@ -2775,6 +2793,10 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    // the film pack new edits use; none given leaves darktable's setting
+    if(!g_strcmp0(argv[i], "--film-pack") && i + 1 < argc) film_pack = argv[++i];
+    // the 3D LUT folder: as a --conf it would win over every later change
+    if(!g_strcmp0(argv[i], "--lut-folder") && i + 1 < argc) lut_folder = argv[++i];
     if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
@@ -2813,11 +2835,19 @@ int main(int argc, char **argv)
 #ifndef _WIN32
   const int fatal[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
   for(size_t k = 0; k < G_N_ELEMENTS(fatal); k++) signal(fatal[k], _crash);
+  // not signal(): its handler can be for one signal only, and Linux sends one
+  // for each of Immage's threads that is given this process as the others end
+  struct sigaction ending = { .sa_handler = _end_soon, .sa_flags = SA_RESTART };
+  sigemptyset(&ending.sa_mask);
+  sigaction(SIGTERM, &ending, NULL);
+  sigaction(SIGHUP, &ending, NULL);
 #endif
 
   // edits persist only through the sidecar, which the engine writes itself
   // (library_write_sidecar)
   dt_conf_set_string("write_sidecar_files", "never");
+  if(film_pack) film_use_pack(film_pack);
+  if(lut_folder) files_set_lut_folder(lut_folder);
 #ifdef HAVE_AI
 #ifdef __linux__
   // darktable's "auto" tries CUDA, MIGraphX and OpenVINO in turn for each

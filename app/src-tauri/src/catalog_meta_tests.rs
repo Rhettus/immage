@@ -417,6 +417,36 @@ fn darktable_sidecar() {
 }
 
 #[test]
+fn xmp_cdata_unterminated_ascii_and_entities() {
+    let xml = concat!(
+        "<x:xmpmeta><rdf:RDF><rdf:Description xmp:Rating=\"3\">",
+        "<dc:subject><rdf:Bag>",
+        "<rdf:li><![CDATA[raw <tag> & text]]></rdf:li>",
+        "<rdf:li>a &amp; &lt;b&gt; &quot;c&quot; &apos;d&apos; &#65; &#x42; &unknown; bare&amp</rdf:li>",
+        "</rdf:Bag></dc:subject>",
+        "</rdf:Description></rdf:RDF></x:xmpmeta>",
+    );
+    let x = crate::catalog_meta_xmp::parse(xml.as_bytes()).unwrap();
+    assert_eq!(x.rating, Some(3));
+    assert_eq!(
+        x.keywords,
+        vec![
+            "raw <tag> & text".to_string(),
+            "a & <b> \"c\" 'd' A B &unknown; bare&amp".to_string(),
+        ]
+    );
+
+    // Unterminated ASCII sections must not panic or hang.
+    for cut in [
+        "<xmp:Rating>5</xmp:Rating><!-- unterminated",
+        "<xmp:Rating>5</xmp:Rating><?xpacket begin",
+        "<dc:subject><rdf:Bag><rdf:li><![CDATA[ascii-only",
+    ] {
+        let _ = crate::catalog_meta_xmp::parse(cut.as_bytes());
+    }
+}
+
+#[test]
 fn darktable_default_history_is_not_an_edit() {
     let xml = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:darktable="d" darktable:history_end="2">
         <darktable:history><rdf:Seq>

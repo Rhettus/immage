@@ -412,6 +412,7 @@ impl<T> ParkSlot<T> {
         }
     }
 
+    #[cfg(test)]
     fn is_occupied(&self) -> bool {
         self.occupied.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -735,10 +736,6 @@ mod raw_usb {
     }
 
     static PARKED: ParkSlot<UsbSession> = ParkSlot::new();
-
-    pub(in super::super) fn has_parked() -> bool {
-        PARKED.is_occupied()
-    }
 
     pub(in super::super) fn release_parked() {
         if let Some(session) = PARKED.release() {
@@ -1370,12 +1367,7 @@ mod raw_usb {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(super) use raw_usb::{has_parked, release_parked, UsbTransport};
-
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-pub(super) fn has_parked() -> bool {
-    false
-}
+pub(super) use raw_usb::{release_parked, UsbTransport};
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(super) fn release_parked() {}

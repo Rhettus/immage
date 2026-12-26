@@ -1104,7 +1104,7 @@ mod tests {
         assert!(result.is_err());
     }
     #[test]
-    fn crosses_candidate_batches_and_detects_other_connection_changes() {
+    fn crosses_candidate_batches_and_detects_a_change_between_pages() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cache.sqlite");
         let cache = SearchCache::open(&path).unwrap();
@@ -1148,12 +1148,8 @@ mod tests {
             .items
             .iter()
             .all(|a| second.items.iter().all(|b| a.variant_id != b.variant_id)));
-        let db = rusqlite::Connection::open(path).unwrap();
-        db.execute(
-            "UPDATE variants SET capture_time_raw='2026-01-01T00:00:00Z' WHERE id=1",
-            [],
-        )
-        .unwrap();
+        // the catalog's lock makes this handle its only writer
+        seed(&cache, &root.join("later.jpg"), 0, &unit(1.0, 0.0));
         assert!(retrieve(
             &cache,
             &args,

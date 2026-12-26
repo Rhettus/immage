@@ -57,6 +57,11 @@ pub struct Conn {
     // shared so that a restart can kill the child without the engine lock
     child: Arc<Mutex<Child>>,
     dead: AtomicBool,
+    // the engine answered quit_within's request: the open photo is saved
+    saved: AtomicBool,
+    // set when read_stderr has written the child's last line to the log: a
+    // crash's backtrace comes on stderr, after stdout has closed (dead)
+    stderr_done: Arc<AtomicBool>,
 }
 
 // what outlives a respawn: the current Conn, the counters (never reset, so a
@@ -70,6 +75,9 @@ pub struct Link {
     quitting: AtomicBool,
     // a restart the user asked for: not a crash, and not counted against the limit
     manual: AtomicBool,
+    // set once an engine died in OpenCL or the GPU driver (gpu_crash): every
+    // later engine of this app session starts without OpenCL
+    cpu_only: AtomicBool,
     exited: String,
     events: Mutex<Arc<dyn Fn(Value) + Send + Sync>>,
     library_ids: Mutex<crate::library_ids::LibraryIds>,
@@ -195,6 +203,7 @@ impl Link {
             bases: AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             manual: AtomicBool::new(false),
+            cpu_only: AtomicBool::new(false),
             exited: format!("the engine exited; see {}", runtime.join("engine.log").display()),
             events: Mutex::new(Arc::new(|_| {})),
             library_ids: Mutex::new(Default::default()),
@@ -289,10 +298,86 @@ impl Link {
         let _ = conn.child.lock().unwrap().kill();
     }
 
+    // the app is about to go: the engine saves the open photo, with at most
+    // `limit` for it. without the engine lock, which a long request may hold.
+    // returns once the engine answers and does not wait for its dt_cleanup(),
+    // which can hang (Engine::quit). "answered" is not "saved": the engine says
+    // ok even when the sidecar cannot be written
+    pub fn quit_within(&self, limit: Duration) {
+        self.begin_quit();
+        let conn = self.current();
+        let over = || conn.saved.load(Ordering::SeqCst) || conn.dead.load(Ordering::SeqCst);
+        if over() {
+            return;
+        }
+        // a write can block behind another writer or a full pipe
+        let (stdin, base) = (conn.stdin.clone(), self.bases.load(Ordering::SeqCst));
+        std::thread::spawn(move || {
+            if let Ok(mut stdin) = stdin.lock() {
+                let _ = writeln!(stdin, "{}", json!({ "cmd": "cancel_base", "id": base }))
+                    .and_then(|_| writeln!(stdin, "{}", json!({ "cmd": "quit", "rid": QUIT_RID })))
+                    .and_then(|_| stdin.flush());
+            }
+        });
+        let until = Instant::now() + limit;
+        while !over() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     // whether the last death was asked for with restart()
     pub fn take_manual(&self) -> bool {
         self.manual.swap(false, Ordering::SeqCst)
     }
+
+    // waits, at most `limit`, until the current engine's stderr has all reached
+    // the log, so a dead engine's backtrace can be read. polls: no lock is held
+    pub fn wait_stderr(&self, limit: Duration) {
+        let conn = self.current();
+        let until = Instant::now() + limit;
+        while !conn.stderr_done.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // whether engines now start without OpenCL, after a GPU crash
+    pub fn cpu_only(&self) -> bool {
+        self.cpu_only.load(Ordering::SeqCst)
+    }
+
+    // the next engine, and every one after it this session, starts without
+    // OpenCL. true when this call made the change
+    pub fn set_cpu_only(&self) -> bool {
+        !self.cpu_only.swap(true, Ordering::SeqCst)
+    }
+}
+
+// whether the newest crash in an engine log, after its last start, died in
+// OpenCL or a GPU driver: macOS's driver aborts a client whose GPU job runs
+// too long (gpusKillClientExt), as an AMD Radeon Pro 5500M did in
+// colorequal's process_cl, and the engine restarted into the same kill.
+// the backtrace is the one engine/main.c's _crash writes, which Windows
+// lacks. only the frames nearest the crash count
+pub fn gpu_crash(log: &str) -> bool {
+    // "_cl +" is a darktable *_cl function as macOS prints it, "_cl+0x" as glibc does
+    const MARKERS: [&str; 16] = ["gpusKillClient", "gpusGenerateCrashLog", "libGPUSupport", "dt_opencl_", "_cl +", "_cl+0x",
+                                 "clFinish", "clFlush", "clEnqueue", "OpenCL", "amdocl", "nvopencl",
+                                 "libnvidia-opencl", "igdrcl", "AMDRadeon", "AGXMetal"];
+    let since = log.rfind("===== engine start").map_or(log, |at| &log[at..]);
+    let Some(at) = since.rfind("[engine] crashed, backtrace:") else { return false };
+    since[at..].lines().skip(1).take(32).any(|line| MARKERS.iter().any(|m| line.contains(m)))
+}
+
+// gpu_crash on the end of the runtime's engine.log: at most its last 256 KB,
+// enough for a backtrace of 64 frames and the requests before it
+pub fn last_crash_was_gpu(runtime: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(runtime.join("engine.log")) else { return false };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024))).is_err() { return false }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() { return false }
+    gpu_crash(&String::from_utf8_lossy(&buf))
 }
 
 // at most `max` respawns in `window`: past that the engine is crashing in a
@@ -666,6 +751,10 @@ fn read_stdout(stdout: ChildStdout, replies: Sender<Value>, conn: Arc<Conn>, lin
         { let current = link.current.lock().unwrap();
           if conn.epoch == current.epoch { link.library_ids.lock().unwrap().reply(&mut reply); } }
         link.holds.note(&reply, Instant::now());
+        if reply["rid"].as_u64() == Some(QUIT_RID) {
+            conn.saved.store(true, Ordering::SeqCst);
+            continue;
+        }
         match reply["tag"].as_u64() {
             Some(tag) if reply["progress"].as_bool() == Some(true) => {
                 if let Some(f) = progress.lock().unwrap().get(&tag) {
@@ -718,6 +807,13 @@ pub fn resource_level(runtime: &Path) -> String {
 // default, the home folder
 pub fn lut_folder(runtime: &Path) -> Option<String> {
     crate::settings::read_key(runtime, crate::settings::LUT_FOLDER).map(|s| s.trim().to_string())
+}
+
+// the film pack chosen for new edits; none when never chosen, which leaves
+// darktable's own setting
+fn film_pack(runtime: &Path) -> Option<String> {
+    crate::settings::read_key(runtime, crate::settings::FILM_PACK)
+        .filter(|id| id.is_empty() || crate::film_packs::is_id(id))
 }
 
 // Preferences' thumbnail threads, 1 to THUMB_THREADS_MAX (main.c's
@@ -900,7 +996,7 @@ fn parse_timing(line: &str) -> Option<Timing> {
 
 // the engine's stderr, to its log: darktable's timings are kept apart, each
 // request's from its start ("[engine] > ...") to the mark after it
-fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>) {
+fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>, done: Arc<AtomicBool>) {
     let mut reader = BufReader::new(stderr);
     let mut buf = Vec::new();
     loop {
@@ -937,6 +1033,7 @@ fn read_stderr(stderr: ChildStderr, perf: Arc<Perf>) {
         }
         if let Some(file) = perf.file.lock().unwrap().as_mut() { log_line(file, line); }
     }
+    done.store(true, Ordering::SeqCst);
 }
 
 // darktable 5.6 turned ROCm's OpenCL off by default in favor of Mesa's
@@ -1041,6 +1138,11 @@ impl Engine {
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         writeln!(log, "\n===== engine start ({since} s since 1970) =====")?;
+        // after a GPU crash, this session's engines run on the CPU (Link::cpu_only)
+        let cpu_only = link.is_some_and(|l| l.cpu_only());
+        if cpu_only {
+            writeln!(log, "[immage] the last engine crashed in the GPU driver: this one runs without OpenCL until Immage restarts")?;
+        }
         let mut cmd = Command::new(bin);
         if let Some(dir) = AIDENOISE_CACHE.get() {
             cmd.env("IMMAGE_AIDENOISE_CACHE", dir);
@@ -1050,6 +1152,11 @@ impl Engine {
             .arg(models)
             .arg("--thumb-threads")
             .arg(thumb_threads(runtime).to_string())
+            .args(film_pack(runtime).map(|id| ["--film-pack".to_string(), id]).into_iter().flatten())
+            // lut3d reads the LUT folder from darktable's config, so a photo
+            // that uses a LUT renders after a restart too; not a --conf, which
+            // would win over lut_folder's later changes. empty is the home folder
+            .args(["--lut-folder", &lut_folder(runtime).unwrap_or_default()])
             .args((!sidecars).then_some("--no-sidecars"))
             .arg("--core")
             .arg("--configdir")
@@ -1065,16 +1172,12 @@ impl Engine {
             // thumbnails stay on the CPU. the priority is full/preview/
             // export/thumbnail/preview2, empty for none; darktable falls
             // back to the CPU when no device is free or a module fails
-            .args(["--conf", "opencl=true"])
+            .args(["--conf", if cpu_only { "opencl=false" } else { "opencl=true" }])
             .args(["--conf", if gpu_edits(runtime) { "opencl_device_priority=*//*//" } else { "opencl_device_priority=//*//" }])
             // the other profiles replace the priority (opencl.c,
             // _opencl_apply_scheduling_profile)
             .args(["--conf", "opencl_scheduling_profile=default"])
             .args(["--conf", &format!("resourcelevel={}", resource_level(runtime))])
-            // lut3d's process reads the LUT folder from darktable's config, so
-            // a photo that uses a LUT renders after a restart too; lut_files
-            // sets it again as Preferences changes it
-            .args(lut_folder(runtime).filter(|f| !f.is_empty()).map(|f| ["--conf".to_string(), format!("plugins/darkroom/lut3d/def_path={f}")]).into_iter().flatten())
             // per-module timings, for Preferences' performance overlay; they
             // only print, and stay out of the log
             .args(["-d", "perf"])
@@ -1121,7 +1224,9 @@ impl Engine {
         let stderr = child.stderr.take().expect("piped stderr");
         let perf = Arc::new(Perf { file: Mutex::new(Some(log)), ..Perf::default() });
         let shared = perf.clone();
-        std::thread::spawn(move || read_stderr(stderr, shared));
+        let stderr_done = Arc::new(AtomicBool::new(false));
+        let done = stderr_done.clone();
+        std::thread::spawn(move || read_stderr(stderr, shared, done));
         let (tx, replies) = channel();
         let conn = Arc::new(Conn {
             epoch,
@@ -1130,6 +1235,8 @@ impl Engine {
             progress: Arc::new(Mutex::new(HashMap::new())),
             child: Arc::new(Mutex::new(child)),
             dead: AtomicBool::new(false),
+            saved: AtomicBool::new(false),
+            stderr_done,
         });
         let link = match link {
             Some(link) => {
@@ -1350,9 +1457,14 @@ impl Engine {
 }
 
 const QUIT_WAIT: Duration = Duration::from_secs(5);
+// Link::quit_within's request: its reply is read_stdout's, not a caller's. no
+// counter reaches it, and it fits the engine's signed 64-bit integer
+const QUIT_RID: u64 = (1 << 53) - 1;
 
 // EOF alone cannot stop an engine stuck in an import or driver call. Linux
-// must kill it even when Immage aborts and no Rust destructors run.
+// sends the child SIGTERM when the thread that started it ends, so also when
+// Immage aborts and no Rust destructors run. The engine then saves the open
+// photo and is gone in 5 s at most (main.c, _end_soon).
 fn kill_with_parent(cmd: &mut Command) {
     #[cfg(target_os = "linux")]
     {
@@ -1361,7 +1473,7 @@ fn kill_with_parent(cmd: &mut Command) {
         // Only async-signal-safe calls in the child before exec.
         unsafe {
             cmd.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 // The parent could have died before prctl was installed.
@@ -1602,6 +1714,68 @@ done
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    // it must not wait for the engine lock: request() holds it here
+    #[cfg(unix)]
+    #[test]
+    fn quit_within_saves_while_a_request_holds_the_engine() {
+        // the engine finishes the request it is at, then answers quit and hangs in its cleanup
+        let (root, bin) = script_engine("quit-within", r#"
+d=${0%/*}
+read -r line
+echo x > "$d/busy"
+sleep 0.5
+echo '{"ok":true,"rid":1}'
+while read -r line; do
+    printf '%s\n' "$line" >> "$d/seen"
+    case "$line" in *'"quit"'*)
+        rid=${line##*'"rid":'}
+        printf '{"ok":true,"rid":%s}\n' "${rid%%[!0-9]*}"
+        exec sleep 60;;
+    esac
+done
+"#);
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
+        let link = engine.link();
+        let busy = std::thread::spawn(move || {
+            let reply = engine.request(serde_json::json!({ "cmd": "x" }));
+            (engine, reply)
+        });
+        while !root.join("busy").exists() { std::thread::sleep(Duration::from_millis(5)); }
+        let started = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(std::fs::read_to_string(root.join("seen")).unwrap().contains("\"quit\""));
+        assert_eq!(link.wait_dead(), None, "no other engine is started");
+        // answered already: at once
+        let again = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(again.elapsed() < Duration::from_millis(500));
+        let (engine, reply) = busy.join().unwrap();
+        assert_eq!(reply.unwrap()["rid"], 1, "the request got its own reply, not quit's");
+        let _ = engine.conn.child.lock().unwrap().kill();
+        drop(engine);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_within_gives_up_on_a_stuck_engine_and_skips_a_dead_one() {
+        let (root, bin) = script_engine("quit-stuck", "exec sleep 60");
+        let engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
+        let link = engine.link();
+        let started = Instant::now();
+        link.quit_within(Duration::from_millis(300));
+        assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(3));
+        let _ = engine.conn.child.lock().unwrap().kill();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !link.current().dead.load(std::sync::atomic::Ordering::SeqCst) { assert!(Instant::now() < until); std::thread::sleep(Duration::from_millis(5)); }
+        let started = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(engine);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     // An answer releases startup before the probe limit. Give the fake engine
     // extra time to be scheduled when the full test suite runs in parallel.
     #[cfg(unix)]
@@ -1728,6 +1902,43 @@ done
         // the first has aged out
         assert!(b.allow(t + Duration::from_secs(61)));
         assert!(!b.allow(t + Duration::from_secs(62)));
+    }
+
+    // the crash an AMD Radeon Pro 5500M's driver caused, as engine.log has it
+    const GPU_KILL: &str = "\
+21:04:58.108 [engine] > {\"base\":true,\"cmd\":\"render\",\"scale\":1}
+21:05:00.593 [engine] crashed, backtrace:
+21:05:00.597 0   darktable-engine                    0x000000010bbd6384 _crash + 52
+21:05:00.597 1   libsystem_platform.dylib            0x00007ff8128943bd _sigtramp + 29
+21:05:00.598 3   libsystem_c.dylib                   0x00007ff81279a754 abort + 126
+21:05:00.598 4   libGPUSupportMercury.dylib          0x00007ff92da16a9c gpusGenerateCrashLog + 147
+21:05:00.598 5   AMDRadeonX6000GLDriver              0x0000000111108a44 gpusKillClientExt + 9
+21:05:00.613 17  libdarktable.dylib                  0x000000010d2170cc dt_opencl_finish + 76
+21:05:00.615 21  libcolorequal.so                    0x00000001131e413c process_cl + 3436
+";
+    const CPU_CRASH: &str = "\
+10:00:00.000 [engine] crashed, backtrace:
+10:00:00.001 0   darktable-engine                    0x0000000100000000 _crash + 52
+10:00:00.001 1   libsystem_platform.dylib            0x0000000100000001 _sigtramp + 29
+10:00:00.002 2   libcolorequal.so                    0x0000000100000002 process + 120
+10:00:00.002 3   libdarktable.dylib                  0x0000000100000003 _dev_pixelpipe_process_rec + 943
+";
+
+    #[test]
+    fn gpu_crash_finds_a_driver_kill() {
+        assert!(super::gpu_crash(GPU_KILL));
+        assert!(!super::gpu_crash(CPU_CRASH));
+        assert!(!super::gpu_crash("21:05:01 [engine] > {\"cmd\":\"open\"}\n"));
+    }
+
+    #[test]
+    fn gpu_crash_reads_only_the_newest_engine() {
+        // a GPU crash before the engine's last start was dealt with then
+        let started_since = format!("{GPU_KILL}\n===== engine start (1 s since 1970) =====\n");
+        assert!(!super::gpu_crash(&started_since));
+        // the newest crash decides
+        assert!(!super::gpu_crash(&format!("===== engine start =====\n{GPU_KILL}{CPU_CRASH}")));
+        assert!(super::gpu_crash(&format!("===== engine start =====\n{CPU_CRASH}{GPU_KILL}")));
     }
 
     #[test]
@@ -1984,6 +2195,8 @@ done
         std::fs::create_dir_all(&root).unwrap();
         let settings = Settings::load(&root);
         settings.set(crate::settings::THUMB_THREADS, "5").unwrap();
+        settings.set(crate::settings::FILM_PACK, "89d780cd").unwrap();
+        settings.set(crate::settings::LUT_FOLDER, "/looks/my luts").unwrap();
         let bin = root.join("engine");
         let seen = root.join("args");
         std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec sleep 60\n", seen.display())).unwrap();
@@ -2000,6 +2213,11 @@ done
         let at = |a: &str| list.iter().position(|x| *x == a).unwrap_or_else(|| panic!("{a} missing in {list:?}"));
         assert_eq!(list[at("--thumb-threads") + 1], "5");
         assert!(at("--thumb-threads") < at("--core"));
+        assert_eq!(list[at("--film-pack") + 1], "89d780cd");
+        assert!(at("--film-pack") < at("--core"));
+        assert_eq!(list[at("--lut-folder") + 1], "/looks/my luts");
+        assert!(at("--lut-folder") < at("--core"));
+        assert!(!args.contains("def_path"), "a --conf would keep the folder from changing");
         assert!(at("--models") < at("--core"));
         assert!(at("--core") < at("--configdir"));
         assert_eq!(list[at("--configdir") + 1], root.join("config").to_string_lossy());

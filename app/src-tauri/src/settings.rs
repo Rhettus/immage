@@ -26,6 +26,9 @@ pub const ASSISTANT_WINDOW: &str = "native.assistant-window";
 // Preferences > Modules > 3D LUT folder, written by the page; the engine takes
 // it as darktable's plugins/darkroom/lut3d/def_path
 pub const LUT_FOLDER: &str = "immage.lutFolder";
+// Film Simulation > Films for new edits, written by the page: a film pack's
+// id, or empty for darktable's own; the engine starts with it
+pub const FILM_PACK: &str = "immage.filmPack";
 // Preferences > Performance > Library workers, written by the page; the
 // engine starts with it (engine.rs, thumb_threads), and transfers snapshot it
 pub const THUMB_THREADS: &str = "immage.thumbThreads";
@@ -211,7 +214,29 @@ pub async fn settings_set(
         return Err(format!("settings: {key} is set by the app, not the page"));
     }
     let immich_map_changed = changes.contains_key("immage.immichPathMap");
+    let library_changed = changes.contains_key(crate::catalog_settings::LIBRARY_KEY);
     settings.apply(changes)?;
+    if library_changed {
+        if let Some(state) = tauri::Manager::try_state::<crate::AppState>(&app) {
+            let runtime = state.runtime.clone();
+            let cache = state.search_cache.clone();
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let s = tauri::Manager::state::<Settings>(&app);
+                let effective = crate::catalog_settings::effective_excluded_resolved(&s);
+                if let Some(cache) = cache.as_ref() {
+                    cache.set_excluded(effective);
+                }
+                let accel = crate::catalog_container::accelerator_root(&runtime);
+                if let Some(db) = crate::catalog_cmds::db_if_open() {
+                    match crate::catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => crate::catalog_cmds::start_auto_scans(&app, added),
+                        Err(e) => eprintln!("catalog settings sync: {e}"),
+                    }
+                }
+            });
+        }
+    }
     if immich_map_changed {
         if let Some(state) = tauri::Manager::try_state::<crate::AppState>(&app) {
             state.clip_providers.invalidate_immich();
@@ -330,6 +355,30 @@ mod tests {
         s.migrate().unwrap();
         assert!(!d.join("gpu-edits").exists());
         assert_eq!(read_key(&d, GPU_EDITS).as_deref(), Some("on"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn non_utf8_file_loads_empty_and_read_only_errors() {
+        let d = dir("non-utf8");
+        std::fs::write(d.join(FILE), [0xff_u8, 0xfe, 0x00]).unwrap();
+        let s = Settings::load(&d);
+        assert!(s.all().is_empty());
+        assert!(Settings::read_only(&d).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn write_failure_rolls_back_in_memory_state() {
+        let d = dir("write-fail");
+        let s = Settings::load(&d);
+        s.set("k", "initial").unwrap();
+        // Make runtime/settings.json.tmp a directory so File::create(&tmp) fails deterministically.
+        std::fs::create_dir(d.join(format!("{FILE}.tmp"))).unwrap();
+        assert!(s.set("k", "updated").is_err());
+        assert_eq!(s.get("k").as_deref(), Some("initial"));
+        assert!(s.replace_all(BTreeMap::from([("k".into(), "replaced".into())])).is_err());
+        assert_eq!(s.get("k").as_deref(), Some("initial"));
         std::fs::remove_dir_all(d).unwrap();
     }
 }

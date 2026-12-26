@@ -43,7 +43,7 @@ let lastTag = 0;
 // with AI models from `modelsDir` when given; `onPerf` gets each line of
 // darktable's -d perf timings, for the checks that look at the pipe; `env`
 // added to the engine's environment
-export function startEngine(binary, home, modelsDir = null, { gpu = false, onPerf = null, pipeTrace = false, env = null } = {}) {
+export function startEngine(binary, home, modelsDir = null, { gpu = false, onPerf = null, pipeTrace = false, env = null, filmPack = null } = {}) {
   mkdirSync(home, { recursive: true });
   frame = join(home, "frame.rgba");
   preview = join(home, "preview.rgba");
@@ -51,7 +51,7 @@ export function startEngine(binary, home, modelsDir = null, { gpu = false, onPer
   denoised = join(home, "denoise-preview.f32");
   models.dir = modelsDir;
   // the engine takes --models ahead of darktable's own options
-  const me = spawn(binary, [...(modelsDir ? ["--models", modelsDir] : []), "--core", "--configdir", join(home, "config"),
+  const me = spawn(binary, [...(modelsDir ? ["--models", modelsDir] : []), ...(filmPack === null ? [] : ["--film-pack", filmPack]), "--core", "--configdir", join(home, "config"),
                             "--cachedir", join(home, "cache"), "--conf", "opencl=true",
                             "--conf", `opencl_device_priority=${gpu ? "*//*//" : "//*//"}`,
                             "--conf", "opencl_scheduling_profile=default",
@@ -209,6 +209,7 @@ const COMMANDS = {
     return r;
   },
   spektra_stocks: async () => { const { ok, ms, ...r } = await request({ cmd: "spektra_stocks" }); return r; },
+  film_packs: async ({ pick }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_packs", ...(pick == null ? {} : { use: pick }) }); return r; },
   spektra_fetch: async ({ action }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_fetch", action }); return r; },
   open_image: ({ path, imgid, editOnly }) => request({ cmd: "open", path, imgid: imgid ?? -1,
     ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),
@@ -229,7 +230,8 @@ const COMMANDS = {
   spots: ({ spots, observedFormIds } = {}) => request({ cmd: "spots",
     ...(spots ? { spots } : {}), ...(observedFormIds ? { observed_form_ids: observedFormIds } : {}) }),
   spots_fill: async ({ layer, blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", layer: layer ?? 0, ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
-  hsl_custom: ({ mask, colors, bwMode } = {}) => request({ cmd: "hsl_custom", ...(mask != null ? { mask } : {}), ...(colors != null ? { colors } : {}), ...(bwMode != null ? { bwMode } : {}) }),
+  hsl_custom: (args = {}) => request({ cmd: "hsl_custom",
+    ...Object.fromEntries(Object.entries(args).filter(([, v]) => v != null)) }),
   spots_enable: ({ on }) => request({ cmd: "spots_enable", on }),
   mask_shapes: ({ name, shapes }) => request({ cmd: "mask", name, shapes }),
   mask_rename: ({ name, to }) => request({ cmd: "mask_rename", name, to }),
@@ -384,10 +386,15 @@ const COMMANDS = {
   },
   // as main.rs, with the files removed rather than put in the trash
   trash_files: async ({ imgids }) => {
-    const gone = [];
+    const gone = [], kept = [];
     for (const imgid of imgids) {
       const { image } = await request({ cmd: "meta", imgid });
       if (!image.rejected) throw new Error(`${image.filename} is not rejected; nothing was deleted`);
+      if (!image.copy) {
+        const { images } = await request({ cmd: "import", files: [image.path] });
+        const versions = images.filter((i) => i.imgid !== imgid && !i.rejected).map((i) => i.version);
+        if (versions.length) { kept.push({ filename: image.filename, versions }); continue; }
+      }
       const cmd = image.copy ? "remove_copy" : "sidecars";
       const { files } = await request({ cmd, imgid });
       for (const f of [...(image.copy ? [] : [image.path]), ...files]) rmSync(f, { force: true });
@@ -396,7 +403,7 @@ const COMMANDS = {
         gone.push(image.path);
       }
     }
-    return gone;
+    return { gone, kept };
   },
 };
 

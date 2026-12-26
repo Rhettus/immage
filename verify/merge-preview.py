@@ -188,6 +188,21 @@ def main():
                     check(engine, work, Path(reply['path']), reply['image']['imgid'], f'raw {cmd}')
             else:
                 print('no camera RAW (--raw or IMMAGE_TEST_RAW): raw merges skipped')
+            if args.raw:
+                # a bracket that can no longer be read stops the merge, and is named
+                frames = [work / f'cut{k}{args.raw.suffix}' for k in range(3)]
+                for frame in frames:
+                    shutil.copy(args.raw, frame)
+                images = engine.call({'cmd': 'import', 'files': [str(f) for f in frames]})['images']
+                frames[1].write_bytes(args.raw.read_bytes()[:2000])
+                try:
+                    engine.call({'cmd': 'hdr_merge', 'imgids': [i['imgid'] for i in images], 'align': False}, 600)
+                except AssertionError as e:
+                    assert f"could not read '{frames[1].name}'" in str(e), e
+                else:
+                    raise AssertionError('merged without an unreadable bracket')
+                assert not list(work.glob('cut*-hdr*')), 'a merge was written without one of its photos'
+                print('an unreadable bracket stops the merge')
             left = list((work / 'cache' / 'merge-preview').glob('*'))
             assert not left, f'the preview step left {left}'
             print('PASS')

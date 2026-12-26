@@ -4,7 +4,7 @@
 use super::{
     check_shooting_mode, exposure::{ExposureCache, OmExposure, OmExposureChange},
     high_res, parse_connection, protocol, remaining, supported_model, Camera, CameraUse,
-    CaptureProgress, ConnectionTarget, OmConnection, PtpEvent, OK,
+    CaptureFile, CaptureProgress, ConnectionTarget, OmConnection, PtpEvent, OK,
 };
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -28,6 +28,9 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(6);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(12);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
 const FRAME_INTERVAL: Duration = Duration::from_millis(25);
+// the camera answers a frame read with DeviceBusy while it makes a shot
+const DEVICE_BUSY: u16 = 0x2019;
+const BUSY_LIMIT: Duration = Duration::from_secs(10);
 const EMPTY_FRAME_INTERVAL: Duration = Duration::from_millis(10);
 const PROPERTIES: [u16; 3] = [0xd0dc, 0xd052, 0xd06d];
 const LIVE: [u32; 3] = [1, 1, 0x04000300];
@@ -47,8 +50,10 @@ enum SessionCommand {
     },
     Capture {
         staged: File,
+        // the shot the camera holds, without firing
+        collect: bool,
         progress: tauri::ipc::Channel<CaptureProgress>,
-        reply: oneshot::Sender<Result<u32, &'static str>>,
+        reply: oneshot::Sender<Result<(u32, CaptureFile), &'static str>>,
     },
 }
 
@@ -84,6 +89,8 @@ struct Preview {
     jpeg: Option<Arc<[u8]>>,
     // bumped when the camera reports a change to a setting the page shows
     settings: u32,
+    // bumped when the camera holds a shot of its own shutter for the page to collect
+    shots: u32,
     channel: Option<tauri::ipc::Channel<PreviewStatus>>,
     command: Option<SessionCommand>,
     controlling: bool,
@@ -99,6 +106,7 @@ static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     sequence: 0,
     jpeg: None,
     settings: 0,
+    shots: 0,
     channel: None,
     command: None,
     controlling: false,
@@ -272,6 +280,7 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
                     status: state.status,
                     sequence: state.sequence,
                     settings: state.settings,
+                    shots: state.shots,
                 },
             )
         })
@@ -292,9 +301,13 @@ fn event(camera: &mut Camera) -> io::Result<Option<PtpEvent>> {
 /// the body or changed by the camera after another write (High Res Shot
 /// narrows the drive modes), so it reads the settings again.
 fn settings_changed() {
+    notify(|state| state.settings = state.settings.wrapping_add(1));
+}
+
+fn notify(change: impl FnOnce(&mut Preview)) {
     let notification = {
         let mut state = PREVIEW.lock().unwrap();
-        state.settings = state.settings.wrapping_add(1);
+        change(&mut state);
         state.channel.clone().map(|channel| {
             (
                 channel,
@@ -302,6 +315,7 @@ fn settings_changed() {
                     status: state.status,
                     sequence: state.sequence,
                     settings: state.settings,
+                    shots: state.shots,
                 },
             )
         })
@@ -311,12 +325,67 @@ fn settings_changed() {
     }
 }
 
+const QUIET: Duration = Duration::from_millis(500);
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+const TELL_AGAIN: Duration = Duration::from_secs(10);
+const COLLECT_PAUSE: Duration = Duration::from_secs(3);
+
+/// A shot made with the camera's own shutter. Live view keeps shots in the
+/// camera's memory, where one waits, holding the camera up, until it is read.
+/// The page is told, as it knows the folder and the name, and collects it with
+/// SessionCommand::Capture.
+struct BodyShots {
+    waiting: bool,
+    announced: Option<Instant>,
+    asked: Instant,
+}
+
+impl BodyShots {
+    fn new(camera: &mut Camera) -> io::Result<Self> {
+        let mut shots = Self { waiting: false, announced: None, asked: Instant::now() };
+        // one an earlier live view left
+        shots.ask(camera)?;
+        Ok(shots)
+    }
+
+    fn ask(&mut self, camera: &mut Camera) -> io::Result<()> {
+        camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
+        self.waiting = high_res::waiting(camera)?;
+        self.announced = None;
+        self.asked = Instant::now();
+        Ok(())
+    }
+
+    /// The announcement can be missed or not come: without frames, ask.
+    fn check(&mut self, camera: &mut Camera, last_frame: Instant) -> io::Result<()> {
+        if !self.waiting && last_frame.elapsed() >= QUIET && self.asked.elapsed() >= ASK_AGAIN {
+            self.ask(camera)?;
+        }
+        Ok(())
+    }
+
+    /// Tells the page, again while the shot stays. True while the page has a
+    /// moment to collect it before frames are asked for again.
+    fn announce(&mut self) -> bool {
+        if !self.waiting {
+            return false;
+        }
+        if self.announced.is_none_or(|at| at.elapsed() >= TELL_AGAIN) {
+            super::trace::note("[session] the camera holds a shot of its own shutter");
+            self.announced = Some(Instant::now());
+            notify(|state| state.shots = state.shots.wrapping_add(1));
+        }
+        self.announced.is_some_and(|at| at.elapsed() < COLLECT_PAUSE)
+    }
+}
+
 fn run_session_command(
     camera: &mut Camera,
     command: SessionCommand,
     magnified: &mut bool,
     focus_cache: &mut FocusCache,
     exposure_cache: &mut ExposureCache,
+    shots: &mut BodyShots,
 ) -> io::Result<()> {
     match command {
         SessionCommand::Control { control, reply } => {
@@ -375,6 +444,7 @@ fn run_session_command(
         }
         SessionCommand::Capture {
             staged,
+            collect,
             progress,
             reply,
         } => {
@@ -384,17 +454,20 @@ fn run_session_command(
                 return Ok(());
             }
             camera.set_deadline(Instant::now() + Duration::from_secs(70));
-            let outcome = match check_shooting_mode(camera) {
-                Ok(high_res) => {
+            let mut writer = io::BufWriter::with_capacity(256 * 1024, staged);
+            let report = |event| {
+                let _ = progress.send(event);
+            };
+            let outcome = if collect {
+                high_res::collect(camera, &mut writer, &report)
+            } else {
+                check_shooting_mode(camera).and_then(|high_res| {
                     // Drain any already-buffered live-view events before firing.
                     while matches!(event(camera), Ok(Some(_))) {}
-                    let mut writer = io::BufWriter::with_capacity(256 * 1024, staged);
-                    high_res::capture(camera, high_res, &mut writer, &|event| {
-                        let _ = progress.send(event);
-                    })
-                }
-                Err(code) => Err(code),
+                    high_res::capture(camera, high_res, &mut writer, &report).map(|size| (size, CaptureFile::Raw))
+                })
             };
+            drop(writer);
             let fatal = matches!(
                 outcome,
                 Err("uncertain" | "releaseUnconfirmed" | "noRaw")
@@ -405,7 +478,8 @@ fn run_session_command(
             if fatal {
                 return Err(protocol());
             }
-            Ok(())
+            // the next of a burst, or one that kept this shutter from firing
+            shots.ask(camera)
         }
     }
 }
@@ -417,6 +491,7 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
     // the camera stops live view while its menu is open, and settings
     // changed there cannot be read until frames come back
     let mut stalled = false;
+    let mut shots = BodyShots::new(camera)?;
     while !STOP.load(Ordering::Acquire) {
         let pending = PREVIEW.lock().unwrap().command.take();
         if let Some(command) = pending {
@@ -426,6 +501,7 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
                 magnified,
                 &mut focus_cache,
                 &mut exposure_cache,
+                &mut shots,
             )?;
             last_frame = Instant::now();
             if STOP.load(Ordering::Acquire) {
@@ -433,9 +509,22 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             }
             continue;
         }
+        shots.check(camera, last_frame)?;
+        if shots.announce() {
+            let guard = PREVIEW.lock().unwrap();
+            if !STOP.load(Ordering::Acquire) && guard.command.is_none() {
+                let _ = PREVIEW_WAKE.wait_timeout(guard, FRAME_INTERVAL);
+            }
+            continue;
+        }
         let frame_start = Instant::now();
         camera.set_deadline(frame_start + FRAME_TIMEOUT);
-        let mut data = camera.data(0x9484, &[], JPEG_LIMIT)?;
+        let mut data = Vec::new();
+        match camera.operation(0x9484, &[], &mut data, JPEG_LIMIT)? {
+            OK => {}
+            DEVICE_BUSY if shots.waiting || last_frame.elapsed() < BUSY_LIMIT => data.clear(),
+            _ => return Err(protocol()),
+        }
         if STOP.load(Ordering::Acquire) {
             break;
         }
@@ -456,10 +545,12 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             }
             false
         };
-        if let Some(PtpEvent { code: 0xc108, param1 }) = event(camera)? {
-            if u16::try_from(param1).is_ok_and(super::exposure::shown) {
+        match event(camera)? {
+            Some(PtpEvent { code: 0xc108, param1 }) if u16::try_from(param1).is_ok_and(super::exposure::shown) => {
                 settings_changed();
             }
+            Some(PtpEvent { code: high_res::ITEM_READY_CODE, .. }) => shots.waiting = true,
+            _ => {}
         }
         let target = if got_frame {
             FRAME_INTERVAL
@@ -766,6 +857,7 @@ pub(crate) async fn start_om_preview(
                         status,
                         sequence: state.sequence,
                         settings: state.settings,
+                        shots: state.shots,
                     },
                 )
             });
@@ -847,13 +939,16 @@ pub(super) async fn try_more(change: Option<(u16, u32)>) -> SessionDispatch<Vec<
 
 pub(super) async fn try_capture(
     staged: File,
+    collect: bool,
     progress: tauri::ipc::Channel<CaptureProgress>,
-) -> SessionDispatch<u32> {
+) -> SessionDispatch<(u32, CaptureFile)> {
     let (tx, rx) = oneshot::channel();
     {
         let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
         match state.status {
-            "live" if !STOP.load(Ordering::Acquire) => {
+            // a shot of the camera's own shutter can be what stalls live view,
+            // or keeps its first frame from coming
+            status @ ("starting" | "live" | "stalled") if !STOP.load(Ordering::Acquire) && (status == "live" || collect) => {
                 if state.controlling {
                     drop(state);
                     super::trace::note_later(format!("[session] {} refused: busy with another command", "capture"));
@@ -862,6 +957,7 @@ pub(super) async fn try_capture(
                 state.controlling = true;
                 state.command = Some(SessionCommand::Capture {
                     staged,
+                    collect,
                     progress,
                     reply: tx,
                 });
@@ -920,6 +1016,7 @@ pub(crate) struct PreviewStatus {
     status: &'static str,
     sequence: u32,
     settings: u32,
+    shots: u32,
 }
 
 impl PreviewStatus {
@@ -928,6 +1025,7 @@ impl PreviewStatus {
             status,
             sequence,
             settings,
+            shots: 0,
         }
     }
 }
@@ -1021,5 +1119,121 @@ mod tests {
         let usb_null = r#"{"address":null,"original":[2,2,0],"attempted":3,"serial":"USB123","session":0}"#;
         let parsed: Recovery = serde_json::from_str(usb_null).unwrap();
         assert_eq!(parsed.address, None);
+    }
+
+    fn raw_info(size: usize) -> Vec<u8> {
+        [&2u32.to_le_bytes()[..], b"FRO.", &(size as u32).to_le_bytes(), &[0; 4], &0x7f02u32.to_le_bytes(), &[0; 2]].concat()
+    }
+
+    // A camera with the capture target in memory: it holds each shot of its
+    // own shutter and is busy until the shot is read.
+    fn body_shots_are_collected(announced: bool, left_over: bool) {
+        let _lock = super::super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let simulator = std::thread::spawn(move || {
+            let open = |listener: &TcpListener| Channel { socket: listener.accept().unwrap().0, deadline, idle_timeout: Duration::from_secs(30) };
+            let (mut commands, mut events) = (open(&listener), open(&listener));
+            let burst = vec![&b"first raw"[..], &b"second raw"[..]];
+            let mut held = if left_over { burst.clone() } else { Vec::new() };
+            let mut frames = 0;
+            let mut fired = false;
+            while let Ok(request) = commands.expect(6) {
+                let opcode = u16::from_le_bytes([request[4], request[5]]);
+                let param = |k: usize| le32(&request, 10 + 4 * k).unwrap();
+                let id = request[6..10].to_vec();
+                let mut status = OK;
+                let data = match opcode {
+                    0x9484 => {
+                        frames += 1;
+                        if frames == 3 && !left_over {
+                            held = burst.clone();
+                            if announced {
+                                events.send(8, &[&0xc104u16.to_le_bytes()[..], &[0; 16]].concat()).unwrap();
+                            }
+                        }
+                        if !held.is_empty() {
+                            status = DEVICE_BUSY;
+                        }
+                        Vec::new()
+                    }
+                    0x9495 => held.first().map_or_else(Vec::new, |raw| raw_info(raw.len())),
+                    0x9493 => {
+                        let raw = held[0];
+                        assert_eq!((param(0), param(1), param(2), param(3)), (0x7f02, 0, raw.len() as u32, 1));
+                        held.remove(0);
+                        raw.to_vec()
+                    }
+                    0x1015 if param(0) == 0xd00d => vec![0x20, 0],
+                    0x1015 if param(0) == 0xd009 => vec![1, 0],
+                    super::super::SHUTTER => {
+                        fired = true;
+                        Vec::new()
+                    }
+                    other => panic!("unexpected operation {other:04x}"),
+                };
+                if !data.is_empty() {
+                    commands.send(9, &[&id[..], &(data.len() as u64).to_le_bytes()].concat()).unwrap();
+                    commands.send(12, &[&id[..], &data].concat()).unwrap();
+                }
+                commands.send(7, &[&status.to_le_bytes()[..], &id].concat()).unwrap();
+            }
+            (held.len(), fired)
+        });
+        let mut camera = Camera::from_wifi_channels(
+            Channel::open(address, deadline).unwrap(),
+            Channel::open(address, deadline).unwrap(),
+            deadline,
+        );
+        STOP.store(false, Ordering::Release);
+        let start = {
+            let mut state = PREVIEW.lock().unwrap();
+            state.status = if left_over { "starting" } else { "live" };
+            state.controlling = false;
+            state.command = None;
+            state.shots
+        };
+        let session = std::thread::spawn(move || {
+            let result = preview_frames(&mut camera, &mut false);
+            camera.session_open = false;
+            result
+        });
+        for (n, want) in [&b"first raw"[..], b"second raw"].into_iter().enumerate() {
+            let until = Instant::now() + Duration::from_secs(8);
+            while PREVIEW.lock().unwrap().shots.wrapping_sub(start) as usize <= n {
+                assert!(Instant::now() < until, "shot {n} is not announced");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let staged = tempfile::NamedTempFile::new().unwrap();
+            let result = tauri::async_runtime::block_on(try_capture(
+                staged.reopen().unwrap(), true, tauri::ipc::Channel::new(|_| Ok(()))));
+            let SessionDispatch::Completed(result) = result else { panic!("no session") };
+            assert_eq!(result, Ok((want.len() as u32, CaptureFile::Raw)));
+            assert_eq!(std::fs::read(staged.path()).unwrap(), want);
+        }
+        // frames go on, and nothing more is announced
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(PREVIEW.lock().unwrap().shots.wrapping_sub(start), 2);
+        request_stop();
+        session.join().unwrap().unwrap();
+        PREVIEW.lock().unwrap().status = "ended";
+        STOP.store(false, Ordering::Release);
+        assert_eq!(simulator.join().unwrap(), (0, false), "everything is read and the shutter never fires");
+    }
+
+    #[test]
+    fn a_burst_of_the_cameras_own_shutter_is_collected() {
+        body_shots_are_collected(true, false);
+    }
+
+    #[test]
+    fn a_body_shot_whose_event_is_missed_is_collected() {
+        body_shots_are_collected(false, false);
+    }
+
+    #[test]
+    fn a_shot_left_from_before_is_collected_when_live_view_starts() {
+        body_shots_are_collected(true, true);
     }
 }

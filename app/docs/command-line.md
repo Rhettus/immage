@@ -105,11 +105,14 @@ Immage. Keep Immage closed until the command has finished.
 
 To export photos with the edit saved for another photo, give that photo's XMP
 file with `--xmp`. The edit replaces the photos' own edits in the exported
-files only:
+files. Each photo keeps its own rating, title and keywords:
 
 ```sh
 immage process ~/Pictures/Trip --out ~/Exports/Trip --xmp ~/Pictures/Best.ORF.xmp
 ```
+
+To also save this edit to the photos' XMP files, add `--save-edits`. Their own
+edits are then replaced.
 
 A photo whose edit has AI Denoise on is denoised in the file. If Immage has not
 prepared that photo yet, `process` prepares it first, which takes from under a

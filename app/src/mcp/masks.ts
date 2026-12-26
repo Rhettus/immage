@@ -90,7 +90,8 @@ function partOf(m: Mask, p: Shape, index: number): Obj {
   if (!isRange(p) && (drawnIndex(m.shapes, index) > 0 || p.mode === "subtract"))
     out.mode = (p.mode === "subtract") !== m.invert ? "subtract" : "add";
   if (p.type === "ellipse") Object.assign(out, { x: round(p.x), y: round(p.y), rx: round(p.rx), ry: round(p.ry), angle: round(p.angle, 2), feather: round(p.feather) });
-  else if (p.type === "gradient") Object.assign(out, { x: round(p.x), y: round(p.y), angle: round(p.angle, 2), width: round(p.width) });
+  else if (p.type === "gradient") Object.assign(out, { x: round(p.x), y: round(p.y), angle: round(p.angle, 2), width: round(p.width),
+    ...(p.curvature ? { curvature: round(p.curvature) } : {}), ...(p.fade ? { fade: p.fade } : {}) });
   else if (p.type === "brush") Object.assign(out, {
     size: round(p.size), hardness: round(p.hardness), density: round(p.density), point_count: p.points.length,
     ...(p.points.length <= SHOWN_POINTS ? { points: p.points.map(([x, y]) => [round(x), round(y)]) } : {}),
@@ -199,7 +200,7 @@ type Part = { shape: Shape; mode?: "add" | "subtract"; at?: { x: number; y: numb
 
 const PART_KEYS: Record<string, string[]> = {
   ellipse: ["x", "y", "rx", "ry", "angle", "feather"],
-  gradient: ["x", "y", "angle", "width"],
+  gradient: ["x", "y", "angle", "width", "curvature"],
   brush: ["points", "size", "hardness", "density"],
   luminance: ["lo", "hi", "feather", "at", "half_width"],
   color: ["hue", "width", "feather", "chroma", "at"],
@@ -289,6 +290,8 @@ function part(v: unknown, at: string, faults: string[]): Part | null {
               angle: n("angle", -360, 360, 0), feather: n("feather", 0, 0.95, 0.5) };
   } else if (type === "gradient") {
     shape = { type, x: n("x", -1, 2), y: n("y", -1, 2), angle: n("angle", -360, 360, 90), width: n("width", 0.001, 2, 0.3) };
+    const curvature = n("curvature", -2, 2, 0);
+    if (curvature) shape.curvature = curvature;
   } else if (type === "brush") {
     let points: [number, number][] = [];
     if (!Array.isArray(v.points) || !v.points.length || v.points.length > MAX_POINTS)
@@ -619,6 +622,12 @@ export async function editMask(ctx: Ctx, request: Request) {
       if (at >= 0 && !EDITABLE.has(m.shapes[at].type))
         faults.push(`part ${at} is ${m.shapes[at].type}: it can be removed or kept, not replaced`);
       if (at >= 0 && removed.has(at)) faults.push(`part ${at} cannot be both replaced and removed`);
+      // a gradient replaced by a gradient keeps what the call leaves out and
+      // no default stands for: its bend, and darktable's soft fade
+      const was = m.shapes[at];
+      if (p?.shape.type === "gradient" && was?.type === "gradient")
+        p.shape = { ...p.shape, ...(was.curvature && p.given.curvature === undefined ? { curvature: was.curvature } : {}),
+                    ...(was.fade ? { fade: was.fade } : {}) };
       if (at >= 0 && p) replaced = { at, part: p };
     }
   }

@@ -5,7 +5,7 @@ import { commands, type SearchStatus } from "./commands";
 import { PrefCard, PrefRow } from "./PrefsUI";
 import { t } from "./i18n";
 
-function useSearchStatus() {
+export function useSearchStatus() {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,24 +32,22 @@ function useSearchStatus() {
   return { status, busy, error, setError, run };
 }
 
-export function SearchPrefs() {
+export function SearchAnalysisRows() {
   const { status, busy, error, run } = useSearchStatus();
   const queue = status?.queue;
   const count = status?.counts;
   const providerByPath = new Map((status?.clip_providers ?? []).map(p => [p.path, p.provider]));
   const rootByPath = new Map((status?.roots ?? []).map(r => [r.path, r]));
   const dirPaths = [...new Set([...rootByPath.keys(), ...providerByPath.keys()])].sort();
-  return <PrefCard title={t("library.cache.title")}>
-    <PrefRow label={t("library.cache.metadata")} summary={count ? t("library.cache.count", { photos: count.assets.toLocaleString(), versions: count.variants.toLocaleString(), records: count.metadata.toLocaleString(), analyses: count.analyses.toLocaleString() }) : status ? t("library.cache.unavailable") : t("library.cache.reading")}
-      hint={t("library.cache.hint")}>
-      <button className="btn small" disabled={busy || !count} onClick={() => void run(() => commands.searchCacheClear(false))}>{t("library.cache.clear")}</button>
-      <button className="btn small" disabled={busy || !count} onClick={() => void run(() => commands.searchCacheClear(true))}>{t("library.cache.rebuild")}</button>
-    </PrefRow>
+  return <>
     <PrefRow label={t("library.cache.background")} summary={queue ? t(queue.paused ? "library.cache.queuePaused" : "library.cache.queueRunning", { active: queue.active, queued: queue.queued }) : t("library.cache.reading")}
       hint={t("library.cache.backgroundHint")}>
       <button className="btn small" disabled={busy || !queue} onClick={() => void run(() => commands.searchPause(!queue!.paused))}>{queue?.paused ? t("library.cache.resume") : t("library.cache.pause")}</button>
     </PrefRow>
-    <PrefRow label={t("library.cache.analysis")} summary={count ? t("library.cache.analysedPhotos", { photos: count.analysed_photos.toLocaleString(), analyses: count.analyses.toLocaleString() }) : status ? t("library.cache.unavailable") : t("library.cache.reading")} children={null} />
+    <PrefRow label={t("library.cache.analysis")} summary={count ? t("library.cache.analysedPhotos", { photos: count.analysed_photos.toLocaleString(), analyses: count.analyses.toLocaleString() }) : status ? t("library.cache.unavailable") : t("library.cache.reading")}
+      hint={t("catalog.prefs.clearEmbeddingsHint")}>
+      <button className="btn small" disabled={busy || !count || count.analyses === 0} onClick={() => void run(() => commands.catalogClearEmbeddings())}>{t("catalog.prefs.clearEmbeddings")}</button>
+    </PrefRow>
     {!!dirPaths.length && <div className="cache-directories" role="region" aria-label={t("library.cache.directories")} tabIndex={0}>
       {dirPaths.map(path => {
         const root = rootByPath.get(path);
@@ -72,7 +70,7 @@ export function SearchPrefs() {
       })}
     </div>}
     {error && <p role="alert" className="prefs-error">{error}</p>}
-  </PrefCard>;
+  </>;
 }
 
 export function ClipPrefs() {

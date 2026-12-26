@@ -16,14 +16,18 @@ import { applyBreakdown, editSummary, limitsPreview, type EditSummary } from "./
 import { openCheat, openDialog, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import { keys } from "./keys";
+import { useDialogFocus } from "./useDialogFocus";
 import { LABEL_COLORS } from "./library";
 
 const LABEL_KEYS = ["library.culling.red", "library.culling.yellow", "library.culling.green", "library.culling.blue", "library.culling.purple"];
 
 // the shell: a backdrop that cancels on a click outside and on Escape, focus on the primary button, and back
-function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide = false, className = "" }: {
+  title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; className?: string;
+}) {
   const id = useId();
-  const box = useRef<HTMLDivElement>(null);
+  // Tab stays in the dialog, and Escape works with the focus on nothing
+  const box = useDialogFocus<HTMLDivElement>(onClose);
   const opener = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     // the primary button, as the other dialogs' rule (a field is one Tab away)
@@ -36,7 +40,7 @@ function Modal({ title, onClose, children, wide = false }: { title: string; onCl
       e.stopPropagation();
       if (e.key === "Escape") { e.preventDefault(); onClose(); }
     }}>
-    <div ref={box} className={`modal cull-dialog cg-dialog${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={id}>
+    <div ref={box} className={`modal cull-dialog cg-dialog${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-labelledby={id}>
       <div className="modal-head"><h2 id={id}>{title}</h2></div>
       {children}
     </div>

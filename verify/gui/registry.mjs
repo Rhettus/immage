@@ -1,6 +1,7 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
 import { editInRefresh } from './specs/edit-in-refresh.mjs';
 import { importBackup } from './specs/import-backup.mjs';
+import { importPrecull } from './specs/import-precull.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
@@ -25,6 +26,7 @@ import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
 import { overlayOvershoot } from './specs/overlay-overshoot.mjs';
+import { curvedGradient } from './specs/curved-gradient.mjs';
 import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
 import { maskMenu, maskResetSliders } from './specs/mask-menu.mjs';
 import { assistantMask, assistantMaskRefused, assistantMaskAi } from './specs/assistant-masks.mjs';
@@ -40,11 +42,11 @@ import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
 import { sliderInput, sliderClick, history, rail, sliders, panelScroll, leftScroll } from './specs/controls.mjs';
 import { sliderAdvancedJump } from './specs/slider-advanced-jump.mjs';
-import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
+import { moduleOptions, preferencesHelp, preferencesSearch } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
-import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid } from './specs/crop.mjs';
+import { cropGuides,cropLocked,cropPortrait,cropOptions,cropAutoStraighten,cropStraightenReset,cropGuidedUpright,cropUndo,cropShear,beforeAfterIdle,cropZoomDims,cropFromGridInfo,cropDiscardOnGrid,cropGuideOverlays,cropDragRotate } from './specs/crop.mjs';
 import { rangeContract,choiceContract,wbPicker } from './specs/ranges.mjs';
 import * as workflows from './specs/workflows.mjs';
 import * as dialogs from './specs/dialogs.mjs';
@@ -151,7 +153,11 @@ import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { autoCullSections } from './specs/auto-cull-sections.mjs';
 import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
+import { autoCullKeywords } from './specs/auto-cull-keywords.mjs';
+import { quitSaves } from './specs/quit-saves.mjs';
+import { photoSwitch, gridHiddenPhoto } from './specs/photo-switch.mjs';
 import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
+import { filmPacks } from './specs/film-packs.mjs';
 import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
@@ -176,6 +182,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'edit-in-choice': editInChoice,
   'edit-in-refresh': editInRefresh,
   'import-backup': importBackup,
+  'import-precull': importPrecull,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,
   'japanese-screens': japaneseScreens,
@@ -238,11 +245,16 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-grid-position': autoCullGridPosition,
   'auto-cull-leave': autoCullLeave,
   'auto-cull-resume': autoCullResume,
+  'photo-switch': photoSwitch,
+  'quit-saves': quitSaves,
+  'grid-hidden-photo': gridHiddenPhoto,
   'reset-photo-sidecar': resetPhotoSidecar,
+  'film-packs': filmPacks,
   snapshots,
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,
   'auto-cull-section-drag': autoCullSectionDrag,
+  'auto-cull-keywords': autoCullKeywords,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'culling-auto-advance': cullingAutoAdvance,
@@ -313,6 +325,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'mask-menu': maskMenu,
   'mask-reset-sliders': maskResetSliders,
   'overlay-overshoot': overlayOvershoot,
+  'curved-gradient': curvedGradient,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,
   'negative-steps': negativeSteps,
@@ -320,7 +333,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),
-  'crop-guides':cropGuides,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
+  'crop-guides':cropGuides,'crop-guide-overlays':cropGuideOverlays,'crop-drag-rotate':cropDragRotate,'crop-locked':cropLocked,'crop-portrait':cropPortrait,'crop-options':cropOptions,'crop-auto-straighten':cropAutoStraighten,'crop-straighten-reset':cropStraightenReset,'crop-guided-upright':cropGuidedUpright,'crop-undo':cropUndo,'crop-shear':cropShear,'crop-zoom-dims':cropZoomDims,'crop-from-grid-info':cropFromGridInfo,'crop-discard-on-grid':cropDiscardOnGrid,'before-after-idle':beforeAfterIdle,'zoom-ready':zoomReady,'fit-detail':fitDetail,'zoom-below-fit':zoomBelowFit,'navigator-zoom':navigatorZoom,
   'native-reset':workflows.nativeReset,curves:workflows.curves,wheels:workflows.wheels,equalizer:workflows.equalizer,
   'saturation-curve':workflows.saturationCurve,
   masks:workflows.masks,heal:workflows.heal,'heal-native-forms':workflows.healNativeForms,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
@@ -341,6 +354,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   themes,
   'workspace-layout': workspaceLayout,
   'preferences-help': preferencesHelp,
+  'preferences-search': preferencesSearch,
   'location-map': locationMap,
   menus,
   'engine-restart': engineRestart,

@@ -363,6 +363,47 @@ fn identical(a: &Path, b: &Path, ctx: Option<&Ctx>) -> bool {
         && matches!((sums(a, ctx), sums(b, ctx)), (Ok(x), Ok(y)) if x.sha256 == y.sha256)
 }
 
+// whether `name` is a sidecar that darktable reads as an edit or a version of
+// the photo `target`: IMG.CR3.xmp, IMG_01.CR3.xmp, IMG.CR3.dtdata, IMG_1.CR3.dtdata
+fn sidecar_of_name(target: &Path, name: &str) -> bool {
+    let Some(stem) = target.file_stem().and_then(|s| s.to_str()) else { return false };
+    let extension = target.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    let (stem, name) = (stem.to_lowercase(), name.to_lowercase());
+    let xmp_end = format!("{extension}.xmp").to_lowercase();
+    let data_end = format!("{extension}.dtdata").to_lowercase();
+    let Some((version, minimum)) = name.strip_prefix(&stem).and_then(|suffix| {
+        suffix.strip_suffix(&xmp_end).map(|v| (v, 2))
+            .or_else(|| suffix.strip_suffix(&data_end).map(|v| (v, 1)))
+    }) else { return false };
+    version.is_empty() || version.strip_prefix('_')
+        .is_some_and(|digits| digits.len() >= minimum && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// whether the photo `photo`, put into `dest`, would take over a sidecar that is
+// there already and is none of its own (`rel`): an edit left behind by another
+// photo of that name. a version that belongs to a photo which is there
+// (IMG_01.CR3 beside IMG_01.CR3.xmp) is that photo's
+fn adopts(dest: &Path, photo: &Path, rel: &[PathBuf]) -> bool {
+    // asked by name: listing the folder for every photo of a batch would take
+    // minutes on a share with thousands of files. versions are numbered from 1,
+    // so one left behind has a low number
+    let name = |suffix: &str, end: &str| {
+        let mut name = photo.file_stem().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        if let Some(extension) = photo.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        name.push(end);
+        photo.with_file_name(name)
+    };
+    let edits = std::iter::once(String::new()).chain((1..10).map(|n| format!("_{n:02}")));
+    edits.map(|version| name(&version, ".xmp")).chain([name("", ".dtdata")])
+        .filter(|sidecar| !rel.contains(sidecar))
+        .any(|sidecar| dest.join(&sidecar).symlink_metadata().is_ok()
+            && dest.join(sidecar.with_extension("")).symlink_metadata().is_err())
+}
+
 // what is at the destination by a unit's names
 fn clash(u: &Unit, dest: &Path, rel: &[PathBuf], ctx: Option<&Ctx>) -> (Clash, Vec<bool>) {
     let mut there = Vec::new();
@@ -381,7 +422,9 @@ fn clash(u: &Unit, dest: &Path, rel: &[PathBuf], ctx: Option<&Ctx>) -> (Clash, V
         differs |= exists && !same;
         there.push(same);
     }
-    let c = if differs {
+    // the photo is not there, but an edit left behind by one of its name is
+    let orphan = !there.first().copied().unwrap_or(false) && rel.first().is_some_and(|photo| adopts(dest, photo, rel));
+    let c = if differs || orphan {
         Clash::Different
     } else if any && there.iter().all(|t| *t) {
         Clash::Same
@@ -728,7 +771,7 @@ pub(crate) async fn move_plan(app: AppHandle, state: State<'_, AppState>, req: M
         for u in &units {
             let rel: Vec<PathBuf> = u.files.iter().map(|f| f.rel.clone()).collect();
             let (c, there) = if u.here { (Clash::Same, vec![true; rel.len()]) } else { clash(u, &dest, &rel, None) };
-            let here = u.here || (c == Clash::Same && !u.keep_source && aliased(u, &dest, &rel, &there));
+            let here = u.here || (c != Clash::Different && !u.keep_source && aliased(u, &dest, &rel, &there));
             let size: u64 = u.files.iter().map(|f| f.size).sum();
             bytes += u.files.iter().zip(&there).filter(|(_, t)| !**t).map(|(f, _)| f.size).sum::<u64>();
             match &u.files[0].from {
@@ -1144,9 +1187,11 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         if ctx.cancelled() { return Err(CANCELLED.into()); }
         if c == Clash::Same && (copy || u.keep_source) { return Ok(None); }
         if c == Clash::Different && !keep { return Ok(None); }
-        // the sources would go with nothing placed: only if they are not
-        // the very files found there
-        if c == Clash::Same && aliased(u, dest, &selected, &same) { return Ok(None); }
+        // the sources of a move go: not if any file found there, all of
+        // them or only some, is a source under another name
+        if !copy && !u.keep_source && c != Clash::Different && aliased(u, dest, &selected, &same) {
+            return Ok(None);
+        }
         there = same;
         needs_number = c == Clash::Different;
     }
@@ -1155,7 +1200,7 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         for n in 1..=10_000 {
             if ctx.cancelled() { return Err(CANCELLED.into()); }
             let candidate = renamed(u, n);
-            if candidate.iter().any(|p| dest.join(p).symlink_metadata().is_ok()) { continue; }
+            if candidate.iter().any(|p| dest.join(p).symlink_metadata().is_ok()) || adopts(dest, &candidate[0], &candidate) { continue; }
             if let Some(r) = DestinationReservation::try_new(dest, &candidate, u) {
                 // Recheck after claiming the names, including for another job
                 // that finished between the filesystem check and reservation.
@@ -1587,22 +1632,10 @@ fn verify_sidecar_ownership(unit: &Unit, dir: &Path, names: &[PathBuf]) -> Resul
 // An orphaned version at the destination would otherwise attach to the renamed photo.
 fn check_rename_sidecar_namespace(unit: &Unit, dir: &Path, names: &[PathBuf]) -> Result<(), String> {
     let target = &names[0];
-    let stem = target.file_stem().and_then(|s| s.to_str()).ok_or("Invalid target name")?;
-    let extension = target.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let original_extension = if extension.is_empty() { String::new() } else { format!(".{extension}") };
-    let xmp_end = format!("{original_extension}.xmp").to_lowercase();
-    let data_end = format!("{original_extension}.dtdata").to_lowercase();
-    let stem = stem.to_lowercase();
+    target.file_stem().and_then(|s| s.to_str()).ok_or("Invalid target name")?;
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let filename = entry.file_name().to_string_lossy().to_lowercase();
-        let Some((version, minimum)) = filename.strip_prefix(&stem).and_then(|suffix| {
-            suffix.strip_suffix(&xmp_end).map(|v| (v, 2))
-                .or_else(|| suffix.strip_suffix(&data_end).map(|v| (v, 1)))
-        }) else { continue; };
-        let belongs = version.is_empty() || version.strip_prefix('_')
-            .is_some_and(|digits| digits.len() >= minimum && digits.bytes().all(|b| b.is_ascii_digit()));
-        if belongs && !unit.files.iter().any(|file| file.from.as_deref() == Some(entry.path().as_path())) {
+        if sidecar_of_name(target, &entry.file_name().to_string_lossy()) && !unit.files.iter().any(|file| file.from.as_deref() == Some(entry.path().as_path())) {
             return Err(format!("A destination sidecar already exists: {}", entry.path().display()));
         }
     }
@@ -2436,6 +2469,33 @@ mod tests {
         assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()));
     }
 
+    // a link at the destination must keep its target even when other files
+    // of the unit are not there yet, which is no longer a "same" clash
+    #[cfg(unix)]
+    #[test]
+    fn a_move_beside_a_link_to_its_own_file_removes_nothing() {
+        for (name, linked) in [("photo-link", 0), ("sidecar-link", 1)] {
+            for keep in [false, true] {
+                let d = test_dir(&format!("{name}-{keep}"));
+                let u = photo(&d.join("src"), "S.CR3");
+                let dest = d.join("dest");
+                std::os::unix::fs::symlink(u.files[linked].from.as_ref().unwrap(), dest.join(&u.files[linked].rel)).unwrap();
+                let moved = transfer_photo(&u, &dest, false, keep, &ctx(), &no_open).unwrap();
+                assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()), "{name}: a source was removed");
+                assert!(moved.is_none());
+                assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+            }
+        }
+        // a copy removes nothing, so it still brings what is missing
+        let d = test_dir("photo-link-copy");
+        let u = photo(&d.join("src"), "S.CR3");
+        let dest = d.join("dest");
+        std::os::unix::fs::symlink(u.files[0].from.as_ref().unwrap(), dest.join(&u.files[0].rel)).unwrap();
+        let (gone, _, _) = transfer_photo(&u, &dest, true, false, &ctx(), &no_open).unwrap().unwrap();
+        assert!(!gone);
+        assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file() && dest.join(&f.rel).is_file()));
+    }
+
     #[test]
     fn a_real_copy_already_there_lets_a_move_finish() {
         let d = test_dir("alias-none");
@@ -2473,6 +2533,37 @@ mod tests {
         assert_eq!(e, CANCELLED);
         assert!(d.join("src/E.CR2").is_file());
         assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_photo_does_not_take_over_an_edit_left_at_the_destination() {
+        for left in ["A.CR3.xmp", "A_01.CR3.xmp", "A_02.CR3.xmp", "A.CR3.dtdata"] {
+            let d = test_dir("orphan");
+            let (src, dest) = (d.join("src"), d.join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("A.CR3"), "photo").unwrap();
+            std::fs::write(dest.join(left), "another photo's edit").unwrap();
+            let u = local_unit(&src.join("A.CR3"), vec![1], vec![], &dest, false);
+            assert_eq!(clash(&u, &dest, &names(&u), None).0, Clash::Different, "{left}");
+            // not moved without Keep Both, and numbered with it
+            assert!(transfer_photo(&u, &dest, false, false, &ctx(), &no_open).unwrap().is_none(), "{left}");
+            assert!(src.join("A.CR3").is_file() && !dest.join("A.CR3").exists(), "{left}");
+            std::fs::write(dest.join("A_1_01.CR3.xmp"), "left too").unwrap();
+            transfer_photo(&u, &dest, false, true, &ctx(), &no_open).unwrap().unwrap();
+            assert!(dest.join("A_2.CR3").is_file() && !dest.join("A_1.CR3").exists(), "{left}");
+        }
+        // a file named like a version keeps its own edit, and other names do not matter
+        let d = test_dir("orphan-none");
+        let (src, dest) = (d.join("src"), d.join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("A.CR3"), "photo").unwrap();
+        for there in ["A_01.CR3", "A_01.CR3.xmp", "AB.CR3.xmp", "A.JPG.xmp", "A_x.CR3.xmp"] {
+            std::fs::write(dest.join(there), "x").unwrap();
+        }
+        let u = local_unit(&src.join("A.CR3"), vec![1], vec![], &dest, false);
+        assert_eq!(clash(&u, &dest, &names(&u), None).0, Clash::None);
     }
 
     #[test]

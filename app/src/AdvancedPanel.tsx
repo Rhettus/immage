@@ -514,6 +514,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
               doPreset();
             };
             const applyFieldEdit = (edit: Record<string, number>, coalesce: boolean, editId: string, gesture?: number) => {
+              // a reply or file picked after the photo was left (Color mapping, LUT)
+              if (session!.closing || session!.closed) return;
               if (!state.enabled && !tmAllowed(i.op)) return;
               const doEdit = () => {
                 record?.([`adv:${key}:${editId}`], layout.title, gesture);
@@ -831,6 +833,7 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
           s.setFields(i.op, i.priority, editOf(layout, path, value, state.params, { width: c.sensorWidth, height: c.sensorHeight }), coalesce);
         }}
         onFields={(edit, coalesce, editId, gesture) => {
+          if (s.closing || s.closed) return;
           const c = s.context, size = { width: c.sensorWidth, height: c.sensorHeight };
           const all = Object.entries(edit).reduce((acc, [path, value]) => ({ ...acc, ...editOf(layout, path, value, { ...state.params, ...acc }, size) }), {} as Record<string, number>);
           if (gesture !== undefined && !s.changesFields(i.op, i.priority, all)) return;

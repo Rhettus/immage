@@ -79,6 +79,10 @@ jobs:
         run: python3 -I scripts/test_check_upstream_copies.py
       - name: ONNX Runtime fetch checks
         run: python3 -I scripts/test_fetch_onnxruntime.py
+      - name: lensfun database fetch checks
+        run: python3 -I scripts/test_fetch_lensfun_db.py
+      - name: AI diagnostics script checks
+        run: python3 -I scripts/test_ai_diagnostics.py
       - name: gitleaks
         run: |
           v=8.30.1
@@ -115,11 +119,22 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/snapshots-state.test.mjs \
+            verify/pending-auto-mix.test.mjs \
+            verify/engine-turn.test.mjs \
+            verify/capabilities.test.mjs \
+            verify/quitting.test.mjs \
             verify/ai-packs.test.mjs \
             verify/mcp-film.test.mjs \
+            verify/film-panel-steps.test.mjs \
+            verify/film-packs.test.mjs \
             verify/mcp-masks.test.mjs \
+            verify/mcp-tools.test.mjs \
+            verify/mcp-helpers.test.mjs \
             verify/catalog-ui.test.mjs \
+            verify/catalog-tree-store.test.mjs \
+            verify/capture-time-activity.test.mjs \
             verify/stats-catalog.test.mjs \
+            verify/stats-grid-normalize.test.mjs \
             verify/stats-degenerate.test.mjs \
             verify/stats-exposure.test.mjs \
             verify/stats-model.test.mjs \
@@ -132,7 +147,17 @@ jobs:
             verify/ai-mask-paste.test.mjs \
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
+            verify/keyword-ranking.test.mjs \
+            verify/keyword-suggestions.test.mjs \
+            verify/library-index-ui.test.mjs \
+            verify/editing-presets.test.mjs \
+            verify/editing-presets-state.test.mjs \
+            verify/prefs-search.test.mjs \
+            verify/print-layout.test.mjs \
+            verify/cull-keywords.test.mjs \
             verify/blocking-commands.test.mjs \
+            verify/background-jobs.test.mjs \
+            verify/batch-paste-rollback.test.mjs \
             verify/meta-batch.test.mjs \
             verify/chord-actions.test.mjs \
             verify/color-range.test.mjs \
@@ -155,6 +180,8 @@ jobs:
             verify/crop-corner.test.mjs \
             verify/jpeg-crop.test.mjs \
             verify/crop-transition.test.mjs \
+            verify/crop-guides.test.mjs \
+            verify/crop-rotate.test.mjs \
             verify/demosaic-options.test.mjs \
             verify/curves.test.mjs \
             verify/detail-preview.test.mjs \
@@ -186,14 +213,19 @@ jobs:
             verify/batch-transform.test.mjs \
             verify/clip-luminance.test.mjs \
             verify/cull-actions.test.mjs \
+            verify/cull-apply-ui.test.mjs \
             verify/cull-lightbox.test.mjs \
             verify/compare-align.test.mjs \
             verify/custom-hsl.test.mjs \
             verify/hidden-modules.test.mjs \
+            verify/immich-prefs.test.mjs \
             verify/justified-layout.test.mjs \
             verify/lens-method.test.mjs \
             verify/negative-adjust.test.mjs \
             verify/negative-profiles.test.mjs \
+            verify/snap-module-edit.test.mjs \
+            verify/session-module-reads.test.mjs \
+            verify/shared-frames.test.mjs \
             verify/negative-wb.test.mjs \
             verify/photo-marks.test.mjs \
             verify/roll-calibration.test.mjs \
@@ -202,14 +234,18 @@ jobs:
             app/tests/aspectRatio.test.mjs \
             app/tests/justifiedLayout.test.mjs \
             app/tests/justifiedThumbnails.test.mjs \
+            verify/import-texts.test.mjs \
             verify/import-view.test.mjs \
             verify/menus.test.mjs \
+            verify/grid-edits.test.mjs \
             verify/mask-module-flags.test.mjs \
             verify/mask-modules.test.mjs \
             verify/module-others.test.mjs \
+            verify/move-dialog.test.mjs \
             verify/perf-diagnostics.test.mjs \
             verify/performance-tuner.test.mjs \
             verify/perf-tracing.test.mjs \
+            verify/prefs-helpers.test.mjs \
             verify/pixel-worker.test.mjs \
             verify/preset-film.test.mjs \
             verify/preview-handoff.test.mjs \
@@ -217,10 +253,16 @@ jobs:
             verify/colorzones-graph.test.mjs \
             verify/secondary-click.test.mjs \
             verify/settings-store.test.mjs \
+            verify/stats-stores.test.mjs \
             verify/startup-restore.test.mjs \
             verify/theme.test.mjs \
+            verify/thumb-loader.test.mjs \
             verify/tonemapper-guard.test.mjs \
+            verify/preset-modules.test.mjs \
             verify/search-identity.test.mjs \
+            verify/search-export-assistant.test.mjs \
+            verify/support-values.test.mjs \
+            verify/library-facets.test.mjs \
             verify/search-query-lifecycle.test.mjs \
             verify/combined-search.test.mjs \
             verify/local-search-ui.test.mjs \
@@ -229,6 +271,14 @@ jobs:
             verify/typed-commands.test.mjs \
             verify/undo-stack.test.mjs \
             verify/ui-updates.test.mjs \
+            verify/ui-controls-helpers.test.mjs \
+            verify/updates.test.mjs \
+            verify/mcp-host-allowlist.test.mjs \
+            verify/assistant-live.test.mjs \
+            verify/color-equalizer.test.mjs \
+            verify/color-math.test.mjs \
+            verify/tone-equalizer.test.mjs \
+            app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
       - run: npm audit --omit=dev --audit-level=high
         working-directory: app
@@ -441,12 +491,12 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-      # the Windows pipe code has no other test; x64 only. --release reuses what
-      # the build above compiled
-      - name: the assistant link's tests
+      # the Windows pipe code and Windows' own form of a real path have no other
+      # test; x64 only. --release reuses what the build above compiled
+      - name: the assistant link's tests, and folders added to the Library Index
         if: ${{ matrix.arch == 'x64' }}
         working-directory: app/src-tauri
-        run: cargo test --release --locked assistant_link
+        run: cargo test --release --locked -- assistant_link add_source_on_a_real_local_folder
       - name: the command line answers through its console program
         run: |
           $said = & app\src-tauri\target\release\immage-cli.exe --version

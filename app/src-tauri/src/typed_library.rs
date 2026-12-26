@@ -82,6 +82,21 @@ pub struct FilesReply {
     pub files: Vec<String>,
 }
 
+// what trash_files did: the files it deleted, and those it left because a
+// virtual copy is not rejected
+#[derive(Serialize, specta::Type)]
+pub struct TrashReply {
+    pub gone: Vec<String>,
+    pub kept: Vec<KeptFile>,
+}
+
+#[derive(Serialize, specta::Type, Debug, PartialEq)]
+pub struct KeptFile {
+    pub filename: String,
+    // the virtual copies that are not rejected
+    pub versions: Vec<i64>,
+}
+
 // `keywords` and `keywords_set`: every keyword used, or the image's own
 #[derive(Deserialize)]
 pub struct KeywordsReply {

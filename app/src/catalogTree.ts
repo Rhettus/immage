@@ -5,7 +5,7 @@
 // icon says, and the photo counts and folders catalog_tree_children answers, kept per source and merged as
 // scan ticks arrive. Tested under Node (verify/folder-tree.test.mjs).
 import type { SourceStatus, TreeNode, TreeReply } from "./bindings";
-import { folderCatalog, isAccelerator, pathWithin, sourceRoot, sourceState, type Jobs, type SourceState } from "./catalogModel";
+import { folderCatalog, isAccelerator, pathWithin, sourceRoot, sourceState, type Ended, type Jobs, type SourceState } from "./catalogModel";
 
 /** The key of a source's folder: stable across a remount, which changes the mount path and not the source or rel. */
 export const treeKey = (sourceId: number, rel: string) => `src:${sourceId}:${rel}`;
@@ -113,15 +113,15 @@ export type RowIndex =
   /** inside an indexed folder shown above it: inherits its icon, keeps the parent's menu actions on the root */
   | { kind: "under"; source: SourceStatus; state: SourceState; accelerator: boolean };
 
-export function rowIndex(path: string, listed: boolean, sources: readonly SourceStatus[], jobs: Record<number, Jobs>): RowIndex {
+export function rowIndex(path: string, listed: boolean, sources: readonly SourceStatus[], jobs: Record<number, Jobs>, ended: Record<number, Ended> = {}): RowIndex {
   const hit = folderCatalog(path, sources);
   if (hit.kind === "root" || hit.kind === "inside") {
     const kind = hit.kind === "root" || listed ? "in" : "under";
-    return { kind, source: hit.source, state: sourceState(hit.source, jobs[hit.source.source.id]), accelerator: isAccelerator(hit.source) };
+    return { kind, source: hit.source, state: sourceState(hit.source, jobs[hit.source.source.id], ended[hit.source.source.id]), accelerator: isAccelerator(hit.source) };
   }
   const inside = sources.filter((s) => { const r = sourceRoot(s); return r !== "" && pathWithin(r, path); });
   if (!inside.length) return { kind: "add" };
-  const states = inside.map((s) => sourceState(s, jobs[s.source.id]));
+  const states = inside.map((s) => sourceState(s, jobs[s.source.id], ended[s.source.id]));
   return {
     kind: "holds", inside, accelerator: inside.every(isAccelerator), whole: !inside.some(isAccelerator),
     state: states.includes("indexing") ? "indexing" : states.includes("attention") ? "attention" : states.every((s) => s === "offline") ? "offline" : "online",

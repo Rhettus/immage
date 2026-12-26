@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_PACKET: usize = 8 * 1024 * 1024;
-const MAX_RAW: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_RAW: u64 = 128 * 1024 * 1024;
 const SHUTTER: u16 = 0x9481;
 const OK: u16 = 0x2001;
 
@@ -832,9 +832,14 @@ impl Drop for Camera {
     }
 }
 
+// the record mode (0xD00D) makes a RAW, alone or with a JPEG
+fn records_raw(format: &[u8]) -> bool {
+    matches!(format, [0x20, 0] | [0x21..=0x24, 1])
+}
+
 fn check_shooting_mode(camera: &mut Camera) -> Result<bool, &'static str> {
     let format = camera.data(0x1015, &[0xD00D], 2).map_err(|_| "settings")?;
-    if !matches!(format.as_slice(), [0x20, 0] | [0x21..=0x24, 1]) {
+    if !records_raw(&format) {
         return Err("rawDisabled");
     }
     let drive = camera.data(0x1015, &[0xD009], 2).map_err(|_| "settings")?;
@@ -881,10 +886,6 @@ pub(crate) fn begin_shutdown() {
     CAMERA_CLOSING.store(true, Ordering::Release);
     RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst);
     preview::request_stop();
-}
-
-pub(crate) fn has_parked_usb() -> bool {
-    usb_ptp::has_parked()
 }
 
 pub(crate) fn release_parked() {
@@ -1131,8 +1132,8 @@ impl CaptureNaming {
 #[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedCapture {
-    filename: String,
-    next_sequence: Option<u32>,
+    pub(crate) filename: String,
+    pub(crate) next_sequence: Option<u32>,
 }
 
 pub(crate) async fn take_om_photo(
@@ -1140,6 +1141,8 @@ pub(crate) async fn take_om_photo(
     folder: String,
     connection: OmConnection,
     naming: Option<CaptureNaming>,
+    // read the shot the camera already holds (PreviewStatus::shots), and never fire
+    collect: bool,
     on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
     let target = parse_connection(connection)?;
@@ -1159,9 +1162,7 @@ pub(crate) async fn take_om_photo(
             return Err("destination");
         }
         let first = first_destination(&folder, OM_RAW_EXT, naming.as_ref())?;
-        let staged = tempfile::Builder::new()
-            .suffix(&staging_suffix(OM_RAW_EXT))
-            .tempfile_in(&folder)
+        let staged = crate::capture_file::staging(&folder, &staging_suffix(OM_RAW_EXT))
             .map_err(|_| "destination")?;
         Ok((folder, staged, (first, naming)))
     })
@@ -1170,10 +1171,15 @@ pub(crate) async fn take_om_photo(
     .map_err(String::from)?;
     let (first, naming) = first;
     let staged_handle = staged.as_file().try_clone().map_err(|_| "destination")?;
-    match preview::try_capture(staged_handle, on_progress.clone()).await {
+    match preview::try_capture(staged_handle, collect, on_progress.clone()).await {
         preview::SessionDispatch::Completed(result) => {
-            let expected_size = result.map_err(String::from)?;
             tauri::async_runtime::spawn_blocking(move || {
+                // publish() can only check a RAW: a JPEG is kept as it came
+                if matches!(result, Ok((_, CaptureFile::Preview))) {
+                    crate::capture_file::keep(staged, "JPG");
+                    return Err("jpegOnly");
+                }
+                let (expected_size, staged) = transferred(result.map(|(size, _)| size), staged)?;
                 let _ = on_progress.send(CaptureProgress::Saving);
                 let destinations = std::iter::once(first).chain(
                     naming
@@ -1196,6 +1202,7 @@ pub(crate) async fn take_om_photo(
             .map_err(|_| "uncertain")?
             .map_err(String::from)
         }
+        preview::SessionDispatch::Inactive if collect => Err("nothing".into()),
         preview::SessionDispatch::Inactive => {
             tauri::async_runtime::spawn_blocking(move || {
                 shoot_staged(
@@ -1258,6 +1265,23 @@ pub(crate) fn first_destination(
     }
 }
 
+// "save" is a transfer that reached us and could not be written out: what did
+// land is kept. Other errors are of a transfer that did not finish.
+fn transferred(
+    captured: Result<u32, &'static str>,
+    staged: tempfile::NamedTempFile,
+) -> Result<(u32, tempfile::NamedTempFile), &'static str> {
+    match captured {
+        Ok(size) => Ok((size, staged)),
+        Err(error) => {
+            if error == "save" {
+                crate::capture_file::keep(staged, OM_RAW_EXT);
+            }
+            Err(error)
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shoot_staged(
     target: &ConnectionTarget,
@@ -1268,10 +1292,11 @@ fn shoot_staged(
     naming: Option<&CaptureNaming>,
     report: ReportProgress<'_>,
 ) -> Result<SavedCapture, &'static str> {
-    let expected_size = {
+    let captured = {
         let mut writer = io::BufWriter::with_capacity(256 * 1024, staged.as_file_mut());
-        capture(target, recovery, &mut writer, report)?
+        capture(target, recovery, &mut writer, report)
     };
+    let (expected_size, staged) = transferred(captured, staged)?;
     report(CaptureProgress::Saving);
     let destinations = std::iter::once(first).chain(
         naming
@@ -1302,9 +1327,7 @@ fn shoot(
         naming.validate()?;
     }
     let first = first_destination(folder, OM_RAW_EXT, naming)?;
-    let staged = tempfile::Builder::new()
-        .suffix(&staging_suffix(OM_RAW_EXT))
-        .tempfile_in(folder)
+    let staged = crate::capture_file::staging(folder, &staging_suffix(OM_RAW_EXT))
         .map_err(|_| "destination")?;
     shoot_staged(target, folder, staged, first, recovery, naming, report)
 }
@@ -1321,6 +1344,17 @@ pub(super) fn clear_closing_for_test() {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_transfer_that_could_not_be_written_out_is_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        for (error, kept) in [("uncertain", 0), ("save", 1)] {
+            let staged = crate::capture_file::staging(directory.path(), ".orf.part").unwrap();
+            std::fs::write(staged.path(), b"raw").unwrap();
+            assert_eq!(transferred(Err(error), staged).unwrap_err(), error);
+            assert_eq!(directory.path().read_dir().unwrap().count(), kept, "{error}");
+        }
+    }
 
     fn simulated_shot(second_raw: bool, jpeg_only: bool) {
         let _simulation = TEST_LOCK.lock().unwrap();
@@ -1486,5 +1520,127 @@ mod tests {
     #[test]
     fn jpeg_only_does_not_fire() {
         simulated_shot(false, true);
+    }
+
+    #[test]
+    fn wifi_transport_rejects_hostile_lengths_and_malformed_events() {
+        use std::net::TcpListener;
+        use std::thread;
+
+        // parse_ptpip_event: short body rejected, 6-byte defaults param1=0, 10-byte parses param1
+        assert_eq!(parse_ptpip_event(&[1, 2, 3, 4, 5]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let ev6 = parse_ptpip_event(&[0x02, 0xC1, 1, 0, 0, 0]).unwrap();
+        assert_eq!(ev6, PtpEvent { code: 0xC102, param1: 0 });
+        let ev10 = parse_ptpip_event(&[0x02, 0xC1, 1, 0, 0, 0, 0x2A, 0, 0, 0]).unwrap();
+        assert_eq!(ev10, PtpEvent { code: 0xC102, param1: 42 });
+
+        let handshake = |listener: &TcpListener| -> (Channel, Channel) {
+            let (cmd_sock, _) = listener.accept().unwrap();
+            let mut cmd = Channel { socket: cmd_sock.try_clone().unwrap(), deadline: Instant::now() + Duration::from_secs(5), idle_timeout: Duration::from_secs(5) };
+            let _ = cmd.expect(1).unwrap();
+            let mut ack = 1u32.to_le_bytes().to_vec();
+            ack.extend([0u8; 22]);
+            cmd.send(2, &ack).unwrap();
+            let (evt_sock, _) = listener.accept().unwrap();
+            let mut evt = Channel { socket: evt_sock, deadline: Instant::now() + Duration::from_secs(5), idle_timeout: Duration::from_secs(5) };
+            let _ = evt.expect(3).unwrap();
+            evt.send(4, &[]).unwrap();
+            let _ = cmd_sock.set_nodelay(true);
+            (cmd, evt)
+        };
+
+        // 1) Hostile packet header length < 8 (4 bytes)
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let _ = cmd.expect(6).unwrap();
+                let mut raw = 4u32.to_le_bytes().to_vec();
+                raw.extend(7u32.to_le_bytes());
+                cmd.socket.write_all(&raw).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1002, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 2) Hostile packet header length > MAX_PACKET
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let _ = cmd.expect(6).unwrap();
+                let mut raw = ((MAX_PACKET as u32) + 16).to_le_bytes().to_vec();
+                raw.extend(7u32.to_le_bytes());
+                cmd.socket.write_all(&raw).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1002, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 3) Hostile StartData (kind 9) announced size exceeding limit
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(2048u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 4) Hostile EndData (kind 12) shorter than announced size
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(16u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+                let mut end = id.to_le_bytes().to_vec();
+                end.extend([0xAAu8; 4]);
+                cmd.send(12, &end).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
+
+        // 5) Hostile EndData (kind 12) longer than announced size
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut cmd, _evt) = handshake(&listener);
+                let req = cmd.expect(6).unwrap();
+                let id = le32(&req, 6).unwrap();
+                let mut start = id.to_le_bytes().to_vec();
+                start.extend(4u64.to_le_bytes());
+                cmd.send(9, &start).unwrap();
+                let mut end = id.to_le_bytes().to_vec();
+                end.extend([0xBBu8; 10]);
+                cmd.send(12, &end).unwrap();
+            });
+            let mut t = WifiTransport::connect(addr, "test", [0; 16], Instant::now() + Duration::from_secs(5)).unwrap();
+            let err = t.exchange(0x1008, &[], None, io::sink(), 1024, Instant::now() + Duration::from_secs(5)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
     }
 }

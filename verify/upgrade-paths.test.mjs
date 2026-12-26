@@ -34,9 +34,9 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/upgrade/${
 // a stand-in for the Rust commands, answering as presets_load / export_presets_load do
 let disk = {};
 globalThis.__invoke = async (cmd, args) => {
-  if (cmd === 'presets_load') return disk.presets ?? [];
-  if (cmd === 'export_presets_load') return disk.export ?? null;
-  if (cmd === 'presets_save') { disk.saved = args.presets; return null; }
+  if (cmd === 'presets_load') { if (disk.presets instanceof Error) throw disk.presets.message; return disk.presets ?? []; }
+  if (cmd === 'export_presets_load') { if (disk.export instanceof Error) throw disk.export.message; return disk.export ?? null; }
+  if (cmd === 'presets_save' || cmd === 'export_presets_save') { disk.saved = args.presets; return null; }
   if (cmd === 'settings_all') return { 'immage.settings-migrated': '1' };
   return null;
 };
@@ -165,4 +165,39 @@ test('a v0.40.0 folder snapshot entry (without imgid, serial, version, keywords)
   // RAW+JPEG pairing still stacks them
   const pairs = L.originalPartners(L.stackGroups(known.map((i, n) => ({ ...i, imgid: n + 1 }))));
   assert.deepEqual([...pairs.keys()], [1]);
+});
+
+// a file that did not load must not be written over: the list on screen is
+// empty then, and saving it would drop the presets the file holds
+test('presets.json that failed to load is not saved over until a load succeeds', async () => {
+  for (const bad of [fixture('presets-future.json'), { version: 3 }, new Error('presets: cut short')]) {
+    disk = { presets: bad };
+    await assert.rejects(P.loadPresets());
+    await assert.rejects(P.savePresets([{ id: 'n', name: 'New', values: {} }]));
+    assert.equal(disk.saved, undefined);
+  }
+  // the assistant's and the command line's read does not stand in for the window's
+  disk = { presets: fixture('presets-v3-current.json') };
+  await P.readPresets();
+  await assert.rejects(P.savePresets([]));
+  assert.equal(disk.saved, undefined);
+  const got = await P.loadPresets();
+  await P.savePresets(got);
+  assert.deepEqual(disk.saved.presets, got);
+});
+
+test('export-presets.json that failed to load is not saved over until a load succeeds', async () => {
+  for (const bad of [new Error('export presets: cut short'), { version: 1 }]) {
+    disk = { export: bad };
+    await assert.rejects(E.loadPresets());
+    await assert.rejects(E.savePresets([{ id: 'n', name: 'New', settings: {} }]));
+    assert.equal(disk.saved, undefined);
+  }
+  // the command line still lists its built-ins beside a file it cannot read
+  disk = { export: new Error('export presets: cut short') };
+  assert.deepEqual(await E.readPresets(), []);
+  disk = { export: fixture('export-presets-v0.31.json') };
+  const got = await E.loadPresets();
+  await E.savePresets(got);
+  assert.deepEqual(disk.saved.presets, got);
 });

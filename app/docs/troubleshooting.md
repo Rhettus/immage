@@ -66,6 +66,40 @@ mean the graphics card is missing. If **Edit on the GPU** finds no card on
 Linux, install your card's OpenCL driver (see
 [Performance preferences](preferences.md#performance)) and restart Immage.
 
+### The engine keeps restarting
+
+Some graphics drivers stop Immage's engine when a graphics card takes too long
+on a large photo. This happens with some AMD graphics cards in Intel Macs.
+
+On macOS and Linux, Immage then starts the engine again on the CPU and shows
+**The graphics driver stopped the engine. Immage now edits on the CPU until you
+quit and reopen Immage.** Editing and exports are slower on the CPU, but the
+engine no longer stops. The next time you open Immage, it uses the graphics
+card again. **Preferences → Performance → GPU** shows why the graphics card is
+off.
+
+Turning off **Edit on the GPU** does not prevent this: Immage still uses the
+graphics card for exports and for rendering the whole photo in the background.
+If the engine stops again after every start, create a
+[support bundle](#support-bundle) and report it.
+
+If the engine stops answering instead of restarting, use the restart button in
+the message that appears.
+
+## An edit is not saved
+
+Immage saves each edit beside the photo. If it cannot, **Edits are not being
+saved** appears under the photo with the reason. Common causes are a full disk, a
+read-only folder and a network drive that is not connected.
+
+1. Fix the cause. For example, free some space or connect the drive.
+2. Make another edit, or open another photo. Immage saves all your edits again.
+
+If the save still fails when you open another photo, Immage asks what to do:
+
+- **Stay on this photo** keeps the photo open, with your edit.
+- **Leave without saving** opens the other photo. You can lose the edit.
+
 ## Support bundle
 
 **Help > Create Support Bundle…** collects what a bug report needs into one
@@ -88,8 +122,10 @@ Before anything is saved, Immage replaces private information with
 placeholders: your user and computer names (`<user>`, `<host>`), your home
 folder (`~`), folder and photo names (`folder-1`, `photo-1.ARW`), email
 addresses, web addresses with credentials or private hosts, serial numbers and
-other paths in user folders. The same name always gets the same placeholder, so
-the log still reads sensibly. Timestamps are left alone.
+other paths in user folders and on other drives. The same name always gets the
+same placeholder, so the log still reads sensibly. Timestamps are left alone.
+Your creator and copyright texts, keywords, saved filters, shooting sessions and
+the names you gave to presets are left out of **preferences.json**.
 
 The dialog shows the text of each file and how many replacements were made.
 Click a line to leave it out of the bundle (it is struck through; click again to

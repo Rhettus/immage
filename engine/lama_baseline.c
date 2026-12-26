@@ -26,6 +26,7 @@
 
 #include "lama_baseline.h"
 #include "engine.h"
+#include "develop/imageop_math.h"
 
 #include <math.h>
 #include <setjmp.h>
@@ -69,7 +70,7 @@ struct lama_baseline_t
   size_t native_bytes;
   void *patched_pixels;
 
-  uint32_t filters;
+  lama_baseline_cfa_t cfa;
   float black[4], range[4], white;
   float wb_coeffs[4];
   float adobe_XYZ_to_CAM[4][3];
@@ -89,6 +90,9 @@ struct lama_baseline_t
 
   float *working_rgb;
   float exposure;  // computed from the working image for proxy normalization
+  // the working pixels the proxy clipped in any tile, for the identity probe
+  gboolean track_clipped;
+  uint8_t *clipped;
 };
 
 // ---------------------------------------------------------------- result strings
@@ -98,8 +102,8 @@ const char *lama_baseline_result_string(lama_baseline_result_t r)
   switch(r)
   {
     case LAMA_BASELINE_OK:                     return "ok";
-    case LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR: return "unsupported sensor class (X-Trans, 4-color, monochrome)";
-    case LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE: return "unsupported pixel datatype (need uint16 Bayer CFA or uint8 JPEG)";
+    case LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR: return "unsupported sensor class (4-color, monochrome)";
+    case LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE: return "unsupported pixel datatype (need uint16 Bayer or X-Trans CFA or uint8 JPEG)";
     case LAMA_BASELINE_ERR_NOT_FOUND:          return "image not found";
     case LAMA_BASELINE_ERR_IO:                 return "i/o error";
     case LAMA_BASELINE_ERR_MEMORY:             return "out of memory";
@@ -324,9 +328,10 @@ float lama_baseline_surround_exposure(double channel_sum,
 
 // ---------------------------------------------------------------- pure: re-mosaic
 
-int lama_baseline_fc(int row, int col, uint32_t filters)
+int lama_baseline_fc(int row, int col, const lama_baseline_cfa_t *cfa)
 {
-  return (filters >> ((((row << 1) & 14) + (col & 1)) << 1)) & 3;
+  if(cfa->filters == 9u) return FCxtrans(row, col, NULL, cfa->xtrans);
+  return (cfa->filters >> ((((row << 1) & 14) + (col & 1)) << 1)) & 3;
 }
 
 uint16_t lama_baseline_remosaic_site(int row, int col,
@@ -390,7 +395,7 @@ float lama_baseline_hanning_weight(int i, int n)
 // ---------------------------------------------------------------- pure: composite decisions
 
 gboolean lama_baseline_composite_raw_site(
-    int row, int col, uint32_t filters,
+    int row, int col, const lama_baseline_cfa_t *cfa,
     const float black[4], const float range[4], float clip_max,
     const float orig_working[3], const float gen_working[3],
     float alpha, uint16_t native_adc,
@@ -403,7 +408,7 @@ gboolean lama_baseline_composite_raw_site(
   }
   float blended[3];
   lama_baseline_blend_rgb(orig_working, gen_working, alpha, blended);
-  const int ch = lama_baseline_fc(row, col, filters);
+  const int ch = lama_baseline_fc(row, col, cfa);
   *out_adc = lama_baseline_remosaic_site(row, col, black, range,
                                          clip_max, blended[ch]);
   return FALSE;
@@ -551,7 +556,7 @@ int lama_baseline_icc_is_srgb(const uint8_t *icc, size_t icc_len)
 
 lama_baseline_kind_t lama_baseline_kind(const lama_baseline_t *b)
 {
-  return b ? b->kind : LAMA_BASELINE_KIND_RAW_BAYER_U16;
+  return b ? b->kind : LAMA_BASELINE_KIND_RAW_CFA_U16;
 }
 
 int lama_baseline_width(const lama_baseline_t *b)  { return b ? b->width : 0; }
@@ -571,7 +576,7 @@ gboolean lama_baseline_working_info(const lama_baseline_t *b,
 
 gboolean lama_baseline_set_native(lama_baseline_t *b, const void *pixels)
 {
-  if(!b || !pixels || b->kind != LAMA_BASELINE_KIND_RAW_BAYER_U16) return FALSE;
+  if(!b || !pixels || b->kind != LAMA_BASELINE_KIND_RAW_CFA_U16) return FALSE;
   // the caller may hand back this baseline's own pixels
   if(pixels != b->native_pixels) memcpy(b->native_pixels, pixels, b->native_bytes);
   g_clear_pointer(&b->patched_pixels, g_free);
@@ -594,21 +599,31 @@ const float *lama_baseline_working_pixels(const lama_baseline_t *b)
   return b ? b->working_rgb : NULL;
 }
 
+void lama_baseline_track_clipped(lama_baseline_t *b)
+{
+  if(b) b->track_clipped = TRUE;
+}
+
+const uint8_t *lama_baseline_clipped(const lama_baseline_t *b)
+{
+  return b ? b->clipped : NULL;
+}
+
 float lama_baseline_exposure(const lama_baseline_t *b)
 {
   return b ? b->exposure : 0.0f;
 }
 
 gboolean lama_baseline_raw_info(const lama_baseline_t *b,
-                                uint32_t *filters,
+                                lama_baseline_cfa_t *cfa,
                                 float black[4], float range[4], float *white,
                                 float wb_coeffs[4],
                                 float adobe_XYZ_to_CAM[4][3],
                                 int *crop_x, int *crop_y,
                                 int *p_width, int *p_height)
 {
-  if(!b || b->kind != LAMA_BASELINE_KIND_RAW_BAYER_U16) return FALSE;
-  if(filters) *filters = b->filters;
+  if(!b || b->kind != LAMA_BASELINE_KIND_RAW_CFA_U16) return FALSE;
+  if(cfa) *cfa = b->cfa;
   if(black) memcpy(black, b->black, sizeof(b->black));
   if(range) memcpy(range, b->range, sizeof(b->range));
   if(white) *white = b->white;
@@ -643,7 +658,7 @@ lama_baseline_t *lama_baseline_open_test(lama_baseline_kind_t kind,
                                          int width, int height,
                                          void *native_pixels,
                                          size_t native_bytes,
-                                         uint32_t filters,
+                                         const lama_baseline_cfa_t *cfa,
                                          const float black[4],
                                          const float range[4],
                                          float white,
@@ -665,9 +680,9 @@ lama_baseline_t *lama_baseline_open_test(lama_baseline_kind_t kind,
   b->native_pixels = native_pixels;
   b->native_bytes = native_bytes;
 
-  if(kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
-    b->filters = filters;
+    if(cfa) b->cfa = *cfa;
     b->white = white > 0.0f ? white : 65535.0f;
     if(black) memcpy(b->black, black, sizeof(b->black));
     if(range) memcpy(b->range, range, sizeof(b->range));
@@ -726,7 +741,7 @@ static lama_baseline_result_t _classify_sensor(const dt_image_t *img,
           || !g_ascii_strcasecmp(extension, ".jpeg"));
     if(!is_jpeg)
     {
-      *err = g_strdup("only JPEG LDR images are supported for generative removal; use a JPEG or uint16 Bayer RAW source");
+      *err = g_strdup("only JPEG LDR images are supported for generative removal; use a JPEG or uint16 Bayer or X-Trans RAW source");
       return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
     }
     *kind = LAMA_BASELINE_KIND_JPEG_U8_4CH;
@@ -750,25 +765,20 @@ static lama_baseline_result_t _classify_sensor(const dt_image_t *img,
   }
 
   const uint32_t filters = img->buf_dsc.filters;
-  if(filters == 9u)
-  {
-    *err = g_strdup("X-Trans sensors are disabled until the uint16 writer passes the no-op/editability gates");
-    return LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR;
-  }
   if(filters == 0u)
   {
-    *err = g_strdup("linear/demosaicked raw (filters=0) is not supported; need a Bayer CFA source");
+    *err = g_strdup("linear/demosaicked raw (filters=0) is not supported; need a Bayer or X-Trans CFA source");
     return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
   }
 
-  if(img->buf_dsc.datatype != TYPE_UINT16)
+  if(img->buf_dsc.datatype != TYPE_UINT16 || img->buf_dsc.channels != 1)
   {
-    *err = g_strdup_printf("unsupported raw datatype %d (need uint16 Bayer CFA)",
+    *err = g_strdup_printf("unsupported raw datatype %d (need uint16 Bayer or X-Trans CFA)",
                            (int)img->buf_dsc.datatype);
     return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
   }
 
-  *kind = LAMA_BASELINE_KIND_RAW_BAYER_U16;
+  *kind = LAMA_BASELINE_KIND_RAW_CFA_U16;
   return LAMA_BASELINE_OK;
 }
 
@@ -872,7 +882,7 @@ lama_baseline_result_t lama_baseline_open(dt_imgid_t imgid,
 
   lama_baseline_result_t res = LAMA_BASELINE_OK;
 
-  if(kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
     dt_mipmap_buffer_t mbuf;
     dt_mipmap_cache_get(&mbuf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
@@ -897,7 +907,8 @@ lama_baseline_result_t lama_baseline_open(dt_imgid_t imgid,
     memcpy(b->native_pixels, mbuf.buf, b->native_bytes);
     dt_mipmap_cache_release(&mbuf);
 
-    b->filters = img->buf_dsc.filters;
+    b->cfa.filters = img->buf_dsc.filters;
+    memcpy(b->cfa.xtrans, img->buf_dsc.xtrans, sizeof(b->cfa.xtrans));
     b->white = img->raw_white_point ? (float)img->raw_white_point : 65535.0f;
     {
       const gboolean have_sep =
@@ -1007,6 +1018,7 @@ void lama_baseline_close(lama_baseline_t *b)
   if(b->icc_src_profile) cmsCloseProfile(b->icc_src_profile);
   g_free(b->native_pixels);
   g_free(b->patched_pixels);
+  g_free(b->clipped);
   g_free(b->working_rgb);
   g_free(b->icc_profile);
   g_free(b);
@@ -1182,7 +1194,7 @@ static gboolean _capture_rawprepare(lama_baseline_t *b,
 
 // The working image is normalized, un-WB'd camera RGB. In both pinned iop
 // order tables rawprepare -> temperature -> demosaic -> colorin -> colorout;
-// this keep-list disables temperature (the only Bayer WB multiply), colorin
+// this keep-list disables temperature (the only mosaic WB multiply), colorin
 // (the camera matrix) and colorout (the output transform). Demosaic therefore
 // emits camera RGB and the proxy forward transform applies WB/matrix once.
 // No output ICC is set here: colorout is disabled and would be its only
@@ -1646,7 +1658,7 @@ int lama_baseline_fill_edge(const lama_baseline_t *b, const uint8_t *native_mask
   int x0, y0, x1, y1, cx, cy, cw, ch;
   if(!_mask_bbox(native_mask, w, h, &x0, &y0, &x1, &y1)) return 0;
   // the object-centered crop has its own surroundings
-  if(b->kind == LAMA_BASELINE_KIND_RAW_BAYER_U16
+  if(b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16
      && lama_baseline_single_crop_bounds(x0, y0, x1, y1, w, h, w, h, 1.0f, &cx, &cy, &cw, &ch))
     return 0;
   const int thickness = lama_baseline_mask_thickness(native_mask, w, h);
@@ -1753,6 +1765,16 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
   const float exposure = lama_baseline_surround_exposure(sum, wnpix, 1.0f);
   b->exposure = exposure;
 
+  if(b->track_clipped)
+  {
+    b->clipped = g_try_malloc0(wnpix);
+    if(!b->clipped)
+    {
+      *err = g_strdup("out of memory for the clipped pixels");
+      return LAMA_BASELINE_ERR_MEMORY;
+    }
+  }
+
   uint16_t *patched = (uint16_t *)b->patched_pixels;
   const uint16_t *native = (const uint16_t *)b->native_pixels;
 
@@ -1839,6 +1861,9 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
         gboolean cn = FALSE, cw = FALSE;
         lama_baseline_proxy_forward(cam_rgb, wb, b->adobe_XYZ_to_CAM,
                                     crop_exposure, &crop_src[dst], &cn, &cw);
+        if(b->clipped && (cn || cw))
+          b->clipped[(size_t)CLAMP((int)(ny + 0.5f) - b->work_crop_y, 0, wh - 1) * ww
+                     + CLAMP((int)(nx + 0.5f) - b->work_crop_x, 0, ww - 1)] = 1;
         if(clamp_report)
         {
           if(cn) clamp_report->samples_clamped_negative++;
@@ -1891,7 +1916,7 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
           b->working_rgb[src + 0], b->working_rgb[src + 1], b->working_rgb[src + 2]
         };
         uint16_t out_adc = 0;
-        lama_baseline_composite_raw_site(ny, nx, b->filters,
+        lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                          b->black, b->range, clip_max,
                                          orig_working, gen_cam,
                                          alpha, native[pidx], &out_adc);
@@ -1968,6 +1993,7 @@ crop_cleanup:
               lama_baseline_proxy_forward(&b->working_rgb[src], wb,
                                           b->adobe_XYZ_to_CAM, tile_exposure,
                                           &tile_src[dst], &cn, &cw);
+              if(b->clipped && (cn || cw)) b->clipped[src / 3] = 1;
               if(clamp_report)
               {
                 if(cn) clamp_report->samples_clamped_negative++;
@@ -2069,7 +2095,7 @@ crop_cleanup:
 
           const size_t pidx = (size_t)ny * w + nx;
           uint16_t out_adc = 0;
-          lama_baseline_composite_raw_site(ny, nx, b->filters,
+          lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                            b->black, b->range, clip_max,
                                            orig_working, gen_cam,
                                            alpha, native[pidx], &out_adc);
@@ -2244,7 +2270,7 @@ crop_cleanup:
 
           const size_t pidx = (size_t)ny * w + nx;
           uint16_t out_adc = 0;
-          lama_baseline_composite_raw_site(ny, nx, b->filters,
+          lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                            b->black, b->range, clip_max,
                                            orig_working, gen_cam,
                                            alpha, native[pidx], &out_adc);
@@ -2562,9 +2588,11 @@ lama_baseline_result_t lama_baseline_apply(
   b->patched_pixels = NULL;
   g_free(b->working_rgb);
   b->working_rgb = NULL;
+  g_free(b->clipped);
+  b->clipped = NULL;
   b->work_valid = FALSE;
 
-  if(b->kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
     return _apply_raw(b, imgid, native_mask, max_edge,
                       infer_fn, infer_userdata,
                       progress_fn, progress_userdata, clamp_report, err);

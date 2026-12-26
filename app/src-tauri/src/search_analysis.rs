@@ -350,6 +350,7 @@ impl Service {
                 }
                 let path = Path::new(&row.path);
                 if !selected(path, &selection)
+                    || self.cache.is_blocked_path(&row.path)
                     || (availability_is_checked
                         && self.progress.is_unavailable(row.variant_id, &row.path))
                 {
@@ -403,6 +404,7 @@ impl Service {
         }
         let path = Path::new(&row.path);
         if !selected(path, &library_selection(&self.runtime))
+            || self.cache.is_blocked_path(&row.path)
             || self.providers.cached().for_path(path) == ClipProvider::MorfPhoto
             || !self.providers.cached().local_work_allowed(path)
             || self.deferred(&row.path)
@@ -460,6 +462,7 @@ impl Service {
         }
         let path = Path::new(&row.path);
         if !selected(path, &library_selection(&self.runtime))
+            || self.cache.is_blocked_path(&row.path)
             || self.providers.cached().for_path(path) != ClipProvider::Local
             || !self.providers.cached().local_work_allowed(path)
             || self.deferred(&row.path)
@@ -692,7 +695,10 @@ fn count_backlog_without(
         after = rows.last().map_or(0, |row| row.0);
         rows.retain(|(_, path, needs_meta, needs_edit)| {
             let p = Path::new(path);
-            if !selected(p, selection) || crate::volumes::under_any(unmounted, p) {
+            if !selected(p, selection)
+                || cache.is_blocked_path(path)
+                || crate::volumes::under_any(unmounted, p)
+            {
                 return false;
             }
             let (m, e) = row_needs_local_work(p, *needs_meta, *needs_edit, providers);
@@ -1070,6 +1076,23 @@ mod tests {
     }
 
     #[test]
+    fn backlog_skips_excluded_catalog_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        cache.upsert_variant("/photos/keep.jpg", "", "s1", "e1", None, None, None).unwrap();
+        cache.upsert_variant("/photos/exports/skip.jpg", "", "s2", "e2", None, None, None).unwrap();
+        cache.set_excluded(vec![PathBuf::from("/photos/exports")]);
+        let config = json!({"folders":["/photos"],"hidden":[]});
+        let stop = AtomicBool::new(false);
+        let unavailable = Mutex::new(HashMap::new());
+        let providers = ActiveProviders::default();
+        assert_eq!(
+            count_backlog_without(&cache, &config, &providers, &stop, &unavailable, &[], 64),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn failed_render_is_not_pending_until_the_file_changes() {
         let dir = tempfile::tempdir().unwrap();
         let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
@@ -1420,5 +1443,118 @@ for line in sys.stdin:
         );
         assert_eq!(page.items[0].variant_id, Some(variant.id.to_string()));
         assert_eq!(page.items[0].image.version, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn metadata_refresh_skips_changed_original_and_propagates_engine_error() {
+        use std::{os::unix::fs::PermissionsExt, sync::mpsc, time::Duration};
+
+        let dir = tempfile::tempdir().unwrap();
+        let changed = dir.path().join("changed.jpg");
+        let broken = dir.path().join("broken.jpg");
+        std::fs::write(&changed, b"original bytes").unwrap();
+        std::fs::write(&broken, b"broken photo bytes").unwrap();
+        let listed = Mutex::new(crate::cache::Listed::default());
+        let (orig_c, edit_c) = crate::cache::listed_metadata_fingerprints(&listed, &changed, 0).unwrap();
+        let (orig_b, edit_b) = crate::cache::listed_metadata_fingerprints(&listed, &broken, 0).unwrap();
+        let cache = Arc::new(SearchCache::open(&dir.path().join("search.sqlite")).unwrap());
+        let vc = cache
+            .upsert_variant(changed.to_str().unwrap(), "", &orig_c, &edit_c, None, None, None)
+            .unwrap();
+        let vb = cache
+            .upsert_variant(broken.to_str().unwrap(), "", &orig_b, &edit_b, None, None, None)
+            .unwrap();
+        let rows = cache.pending_analyses(0, 8).unwrap();
+        let row_c = rows.iter().find(|r| r.variant_id == vc.id).unwrap().clone();
+        let row_b = rows.iter().find(|r| r.variant_id == vb.id).unwrap().clone();
+
+        // Modify `changed.jpg` on disk before refresh runs
+        std::fs::write(&changed, b"modified original bytes on disk").unwrap();
+
+        let bin = dir.path().join("fake-engine");
+        let script = r#"#!/bin/sh
+exec python3 -u -c '
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1]).with_name("engine-requests")
+for line in sys.stdin:
+    req = json.loads(line)
+    cmd = req.get("cmd")
+    out = {"ok": True}
+    if "tag" in req: out["tag"] = req["tag"]
+    if "rid" in req: out["rid"] = req["rid"]
+    with log.open("a") as f: f.write(json.dumps(req) + "\n")
+    if cmd == "quit":
+        print(json.dumps(out), flush=True)
+        break
+    if cmd == "import":
+        out["images"] = [{"imgid": 11, "path": req["files"][0], "version": 0}]
+    elif cmd == "meta":
+        out["ok"] = False
+        out["error"] = "cannot read metadata"
+    print(json.dumps(out), flush=True)
+' "$0"
+"#;
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let runtime = dir.path().join("runtime");
+        std::fs::create_dir_all(&runtime).unwrap();
+        crate::settings::Settings::load(&runtime)
+            .set("immage.library", &json!({"folders":[dir.path()],"hidden":[]}).to_string())
+            .unwrap();
+        let mut engine = crate::engine::Engine::spawn(&bin, &runtime, &runtime).unwrap();
+        engine.set_search_cache(Some(cache.clone()));
+        let service = Arc::new(Service {
+            app: None,
+            cache: cache.clone(),
+            models: Arc::new(Models::new(dir.path().join("no-models"))),
+            providers: {
+                let cache = ProbeCache::new();
+                cache.set_for_test(ActiveProviders::default());
+                Arc::new(cache)
+            },
+            queue: Arc::new(AnalysisQueue::new(1, 8)),
+            engine: engine.tagged(),
+            output: Arc::new(FrameOutput::new(&runtime)),
+            runtime,
+            after: AtomicI64::new(0),
+            stop: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::new()),
+        });
+        while service.engine.quiet_for() < LOCAL_QUIET {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        // 1) Changed original returns Ok without calling import/meta or storing metadata
+        let (tx, rx) = mpsc::channel();
+        let s1 = service.clone();
+        assert!(service.queue.submit_foreground("changed-original".into(), move |job| {
+            tx.send(s1.refresh_metadata(&row_c, &job)).unwrap();
+        }));
+        rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        assert!(cache.metadata(vc.id).unwrap().is_none());
+        let cmds_after_changed: Vec<String> = std::fs::read_to_string(dir.path().join("engine-requests"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["cmd"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(
+            !cmds_after_changed.iter().any(|c| c == "import" || c == "meta"),
+            "changed original must not call import or meta: {cmds_after_changed:?}"
+        );
+
+        // 2) Permanently failing metadata request returns Err, leaves metadata empty, and does not mark work stored
+        let (tx, rx) = mpsc::channel();
+        let s2 = service.clone();
+        assert!(service.queue.submit_foreground("failing-meta".into(), move |job| {
+            tx.send(s2.refresh_metadata(&row_b, &job)).unwrap();
+        }));
+        let err = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap_err();
+        assert!(err.contains("cannot read metadata"), "got: {err}");
+        assert!(cache.metadata(vb.id).unwrap().is_none());
+        assert_eq!(service.progress.running.load(Ordering::Acquire), 0);
+        assert_eq!(service.progress.last_work_ms.load(Ordering::Acquire), 0);
+        engine.quit();
     }
 }

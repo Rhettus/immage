@@ -326,7 +326,7 @@ impl Private {
         }
         // only what Engine reads at its start
         let mut kept = Map::new();
-        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::THUMB_THREADS] {
+        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::FILM_PACK, settings::THUMB_THREADS] {
             if let Some(v) = settings::read_key(runtime, key) { kept.insert(key.into(), json!(v)); }
         }
         if small { kept.insert(settings::RESOURCES.into(), json!("small")); }
@@ -538,7 +538,8 @@ impl Job<'_> {
             && self.c.conflict == "overwrite" && first.is_file() && photo_candidate(&first) {
             return Err(format!("export will not replace {}, which is a photo; give another name or folder", first.display()));
         }
-        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
+        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false,
+            &|p, _| !self.taken.contains(&target_key(p)), &|p| self.taken.contains(&target_key(p)), &|_| ()) else {
             return Ok(Done::Skipped(first));
         };
         prepare_denoise(engine, imgid)?;
@@ -682,6 +683,13 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         // a photo that ends the engine does not end the run
         let mut engine = engine.borrow_mut();
         if done.is_err() && engine.request(json!({ "cmd": "version" })).is_err() {
+            // a crash in the GPU driver would take the next engine down on
+            // the same photo kind: the rest of the run goes on the CPU
+            let link = engine.link();
+            link.wait_stderr(std::time::Duration::from_millis(500));
+            if crate::engine::last_crash_was_gpu(&private.dir) && link.set_cpu_only() {
+                let _ = writeln!(std::io::stderr(), "the engine crashed in the GPU driver; the rest of the run uses the CPU");
+            }
             engine.respawn().map_err(|e| failed(format!("the engine stopped and cannot start again: {e}")))?;
         }
     }

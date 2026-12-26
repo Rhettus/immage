@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use tempfile::NamedTempFile;
 
 // Whether the capture at `path` is complete, judged by its extension. Only
 // ORF has a check so far; any other type is never reported ready.
@@ -25,31 +26,91 @@ fn ready_as(path: &Path, ext: &str) -> io::Result<bool> {
     }
 }
 
+// What a kept capture's name starts with, also while it is being written
+const KEPT: &str = "Recovered-";
+
+// The temporary file a capture is received into, beside where it will go.
+pub(crate) fn staging(folder: &Path, suffix: &str) -> io::Result<NamedTempFile> {
+    tempfile::Builder::new().prefix(KEPT).suffix(suffix).tempfile_in(folder)
+}
+
+// The camera may hold no other copy of what it has sent, so a capture that
+// cannot be saved as asked is never deleted: it stays in the folder under a
+// name of its own. Only an empty file, with nothing received, goes.
+pub(crate) fn keep(staged: NamedTempFile, ext: &str) {
+    if staged.as_file().metadata().is_ok_and(|m| m.len() == 0) {
+        return;
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let path = staged.path().with_file_name(format!("{KEPT}{}.{ext}", &id[..8]));
+    if let Err((_, mut staged)) = place(staged, &path) {
+        staged.disable_cleanup(true);
+    }
+}
+
+// Moves the staged file to `path`, never over another file. An error hands the
+// staged file back.
+pub(crate) fn place(staged: NamedTempFile, path: &Path) -> Result<(), (io::Error, NamedTempFile)> {
+    match staged.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Err((e.error, e.file)),
+        // some volumes (exFAT and FAT on macOS) cannot rename that way
+        Err(e) => claim_and_rename(e.file, path),
+    }
+}
+
+// The name is taken with an empty file of our own, which the rename replaces.
+fn claim_and_rename(mut staged: NamedTempFile, path: &Path) -> Result<(), (io::Error, NamedTempFile)> {
+    if let Err(e) = File::create_new(path) {
+        return Err((e, staged));
+    }
+    match std::fs::rename(staged.path(), path) {
+        Ok(()) => {
+            staged.disable_cleanup(true);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(path);
+            Err((e, staged))
+        }
+    }
+}
+
 // The watcher only sees the final name, with the camera's extension `ext`. An existing capture always wins
 // a name collision, including one created between transfer and publication.
+// Called once the camera has sent the whole file: on an error it is kept().
 pub(crate) fn publish<T>(
-    mut staged: tempfile::NamedTempFile,
+    mut staged: NamedTempFile,
     ext: &str,
     expected_size: u64,
     destinations: impl IntoIterator<Item = (PathBuf, T)>,
 ) -> io::Result<T> {
     use std::io::Write;
 
-    staged.flush()?;
-    let metadata = staged.as_file().metadata()?;
-    if metadata.len() != expected_size || !ready_as(staged.path(), &ext.to_ascii_lowercase())? {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete capture"));
+    let checked = staged.flush().and_then(|()| {
+        let size = staged.as_file().metadata()?.len();
+        if size != expected_size || !ready_as(staged.path(), &ext.to_ascii_lowercase())? {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete capture"));
+        }
+        staged.as_file().sync_all()
+    });
+    if let Err(error) = checked {
+        keep(staged, ext);
+        return Err(error);
     }
-    staged.as_file().sync_all()?;
     for (path, result) in destinations {
-        match staged.persist_noclobber(path) {
-            Ok(_) => return Ok(result),
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-                staged = error.file;
+        match place(staged, &path) {
+            Ok(()) => return Ok(result),
+            Err((error, file)) if error.kind() == io::ErrorKind::AlreadyExists => {
+                staged = file;
             }
-            Err(error) => return Err(error.error),
+            Err((error, file)) => {
+                keep(file, ext);
+                return Err(error);
+            }
         }
     }
+    keep(staged, ext);
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "no available capture filename"))
 }
 
@@ -107,6 +168,65 @@ mod tests {
         bytes
     }
 
+    fn files(dir: &Path) -> Vec<Vec<u8>> {
+        dir.read_dir().unwrap().map(|f| std::fs::read(f.unwrap().path()).unwrap()).collect()
+    }
+
+    // the camera may hold no other copy of a capture that was transferred
+    #[test]
+    fn a_capture_that_cannot_be_published_is_kept() {
+        use std::io::Write;
+
+        let mut unknown = example_orf();
+        unknown[0] = b'M';
+        let taken = |dir: &Path| dir.join("Capture-0001.ORF");
+        type Case = (Vec<u8>, fn(&Path) -> Vec<PathBuf>);
+        let cases: [(&str, Case); 3] = [
+            ("unrecognized layout", (unknown, |dir| vec![dir.join("Capture-0001.ORF")])),
+            ("unwritable destination", (example_orf(), |dir| vec![dir.join("gone/Capture-0001.ORF")])),
+            ("no name left", (example_orf(), |dir| vec![dir.join("Capture-0001.ORF")])),
+        ];
+        for (case, (bytes, destinations)) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            if case == "no name left" {
+                std::fs::write(taken(dir.path()), b"other").unwrap();
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            staged.write_all(&bytes).unwrap();
+            let paths = destinations(dir.path()).into_iter().map(|path| (path, ()));
+            assert!(publish(staged, "ORF", 48, paths).is_err(), "{case}");
+            assert!(files(dir.path()).contains(&bytes), "{case}");
+        }
+    }
+
+    #[test]
+    fn the_rename_fallback_never_replaces_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (taken, free) = (dir.path().join("a.ORF"), dir.path().join("b.ORF"));
+        std::fs::write(&taken, b"other").unwrap();
+        let staged = staging(dir.path(), ".part").unwrap();
+        std::fs::write(staged.path(), b"raw").unwrap();
+        let (error, staged) = claim_and_rename(staged, &taken).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&taken).unwrap(), b"other");
+        claim_and_rename(staged, &free).unwrap();
+        assert_eq!(std::fs::read(&free).unwrap(), b"raw");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_kept_capture_has_a_name_that_can_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = staging(dir.path(), ".orf.part").unwrap();
+        std::fs::write(staged.path(), b"raw").unwrap();
+        keep(staged, "ORF");
+        keep(staging(dir.path(), ".orf.part").unwrap(), "ORF");
+        let names: Vec<String> = dir.path().read_dir().unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(names[0].starts_with("Recovered-") && names[0].ends_with(".ORF"), "{names:?}");
+    }
+
     #[test]
     fn publishes_only_complete_transfers() {
         use std::io::Write;
@@ -117,7 +237,10 @@ mod tests {
         staged.write_all(&bytes[..47]).unwrap();
         let path = directory.path().join("Capture-0001.ORF");
         assert!(publish(staged, "ORF", 48, [(path.clone(), ())]).is_err());
-        assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+        assert!(!path.exists());
+        assert_eq!(files(directory.path()), [bytes[..47].to_vec()]);
+        std::fs::remove_dir_all(directory.path()).unwrap();
+        std::fs::create_dir(directory.path()).unwrap();
 
         let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         staged.write_all(&bytes).unwrap();

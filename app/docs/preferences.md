@@ -2,6 +2,8 @@
 
 Select the gear at the bottom of the tool rail to open **Preferences** (Mac: ⌘,). Select **Done** to close. Changes apply immediately unless a restart is needed.
 
+Type in **Search preferences…** at the top of the window (or press Cmd+F / Ctrl+F) to find a setting across all tabs. Select a result to jump straight to that setting. Press Escape to clear the search.
+
 Hover over **?** or focus with Tab for help (Escape to close).
 
 ![Preferences open to the General tab](images/preferences-general.png)
@@ -27,7 +29,7 @@ This file also stores library folders, panel layout, and export/print settings. 
 | Window | `~/.config/app.immage` | Same as Data | Same as Data |
 
 - **Data**: Settings, presets, looks, keywords, Auto Cull reviews, search data, models, and logs.
-- **Cache**: Thumbnails, previews, and map images. Recreated as needed. (Edited Immich downloads are also here; export to keep elsewhere).
+- **Cache**: Thumbnails, previews, and map images. Recreated as needed. Immich downloads are also here. A download with an edit, or with results saved beside it, is kept.
 - **Window**: Window size and position.
 
 Photo edits live in XMP sidecars beside your photos.
@@ -86,7 +88,7 @@ Use **Download or repair** in **Smart search (CLIP)** to get the local model (~6
 
 Immage uses Accelerator (if available), then Immich, then the local model.
 
-To pause local analysis, open **Performance › Local photo cache** and select **Pause**. See [Library](library.md).
+To pause local analysis or clear saved embeddings, open **General › Library Index**. See [Library Index](library-index.md).
 
 ### Set up optional models
 
@@ -139,6 +141,9 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 ### GPU
 
 - **Edit on the GPU**: Uses supported graphics card for editing (restart required).
+  If the graphics driver stops Immage's engine, Immage edits on the CPU until you
+  quit and reopen Immage, and this row says why. See
+  [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
 - **AI upscaling** and **Device**: Choose card for export AI upscaling (**Automatic** default). Linux runs AI on CPU.
 - **Window renderer** (Linux): Choose **Automatic**, **Mesa**, or **NVIDIA** (relaunch required).
 
@@ -160,15 +165,9 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Cache
 
-The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails/previews. Immage stops caching when free disk space drops below 5 GB.
+The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
 
 **AI Denoise** shows the space taken by photos prepared for [AI Denoise](adjustments.md#ai-denoise) (default limit 20 GB; the least recently used go first). **Clear** removes them; each is prepared again the next time it is opened with AI Denoise on.
-
-### Local photo cache
-
-- **Clear**: Removes cached info and analysis. **Rebuild** rescans folders.
-- **Pause** / **Resume**: Controls background analysis.
-- **CLIP analysis**: Shows analyzed photo counts and service status.
 
 ### Measuring
 
@@ -196,6 +195,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Also apply to JPEGs** | Apply preset to non-RAW formats. |
 | **Save current settings…** | Save open photo settings as preset. |
 | **Keywords for edited photos** | Add keywords on edit. |
+| **Language of suggested keywords** | The language of the words Immage suggests from the picture. **Same as Immage** by default. |
 | **Copyright** and **Creator** | Fill empty metadata fields on edit (`{year}` for capture year). |
 
 ### Camera exposure compensation

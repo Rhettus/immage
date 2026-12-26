@@ -15,7 +15,7 @@ import {
   alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
   sectionOf, setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
+import { applyEdit, cullState, keywordUndoNext, undoKeywords, updatePlan, openCheat, openDialog, openMenu, openSet, pickSets, pickUp, putBack, say, setCull, setWalk, showToast, toggleFold } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -158,11 +158,15 @@ function serial<T>(run: () => Promise<T>): Promise<T> {
 // sends one edit; the toast says what it did, with its notes. `quiet` skips the toast (a review toggle's own words)
 export function runEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean } = {}): Promise<CullEditResult | null> {
   const learnFromReviews = loadCullLearn();
-  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn()));
+  const asked = askedOf();
+  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn(), asked));
 }
-async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean): Promise<CullEditResult | null> {
+// the cull an edit or a history step was asked for. another may be on show by the time its turn comes, and ids are
+// small numbers that mean other photos there: it is dropped then
+const askedOf = () => cullState().plan?.session.id;
+async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean, asked: number | undefined): Promise<CullEditResult | null> {
   const s = cullState();
-  if (!s.plan || s.applying) return null;
+  if (!s.plan || s.plan.session.id !== asked || s.applying) return null;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
     const r = await commands.cullEdit(s.plan.session.id, edit, learnFromReviews);
@@ -185,11 +189,12 @@ async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => vo
 
 // one history step back or forward, or a jump to any point of it
 function stepHistory(run: (id: number) => Promise<CullEditResult>, text: string): Promise<void> {
-  return serial(() => sendStep(run, text));
+  const asked = askedOf();
+  return serial(() => sendStep(run, text, asked));
 }
-async function sendStep(run: (id: number) => Promise<CullEditResult>, text: string) {
+async function sendStep(run: (id: number) => Promise<CullEditResult>, text: string, asked: number | undefined) {
   const s = cullState();
-  if (!s.plan || s.applying) return;
+  if (!s.plan || s.plan.session.id !== asked || s.applying) return;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
     const r = await run(s.plan.session.id);
@@ -204,6 +209,8 @@ async function sendStep(run: (id: number) => Promise<CullEditResult>, text: stri
     showToast({ text: errorText(e), notes: [], undo: false, error: true });
   }
 }
+// the Undo key: Keyword keepers' last Apply when nothing was edited since, else the last edit
+export const undoLast = () => keywordUndoNext(cullState()) ? undoKeywords() : undoEdit();
 export const undoEdit = () => {
   const h = cullState().history;
   if (!canUndoEdit(h)) return Promise.resolve();
@@ -499,7 +506,7 @@ export function runKey(key: CullKey): boolean {
       void setReviewed(set, false);
       return true;
     }
-    case "undoEdit": void undoEdit(); return true;
+    case "undoEdit": void undoLast(); return true;
     case "redoEdit": void redoEdit(); return true;
     case "cheatSheet": openCheat(true); return true;
     case "ask": cursorMenuAt("more"); return true;
@@ -512,8 +519,11 @@ export function runKey(key: CullKey): boolean {
 export const keyOf = (d: Pick<CullDecision, "path" | "version">) => decisionKey(d.path, d.version);
 
 // a new cull of the same folder keeps the user's changes where the same photos still belong together: the backend
-// carries them (one history entry, "Carried over from the earlier cull") and reports what it kept and dropped
-export async function carryOver(from: number, to: number) {
+// carries them (one history entry, "Carried over from the earlier cull") and reports what it kept and dropped. Asked for
+// every re-run: only the backend knows, once the new cull is there, whether the user had changed the earlier one. It
+// waits for an edit still being sent, and edits made meanwhile wait for it
+export const carryOver = (from: number, to: number) => serial(() => sendCarry(from, to));
+async function sendCarry(from: number, to: number) {
   try {
     const r = await commands.cullCarryEdits(from, to);
     if (r.carried + r.dropped === 0) return;
@@ -522,6 +532,8 @@ export async function carryOver(from: number, to: number) {
     const text = t("cull.carry.kept", { kept: r.carried, total: r.carried + r.dropped });
     showToast({ text, notes: r.dropped > 0 ? [t("cull.carry.dropped", { n: r.dropped })] : [], undo: r.carried > 0, error: false });
   } catch (e) {
+    // the earlier cull was discarded, so there is nothing to carry
+    if (String(e) === "no such cull session") return;
     showToast({ text: errorText(e), notes: [], undo: false, error: true });
   }
 }

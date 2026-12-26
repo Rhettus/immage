@@ -27,11 +27,12 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
+import { UnsavedPhotoDialog, type UnsavedPhoto } from "./UnsavedPhotoDialog";
 import { FolderMoveDialog } from "./FolderMoveDialog";
 import { MoveDialog } from "./MoveDialog";
 import { ModuleOrderDialog } from "./ModuleOrderDialog";
@@ -61,7 +62,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
          storePrintSettings, type Paper, type Printer, type PrinterInfo, type PrintSettings, type Profile, type Proof,
          type SheetPhoto } from "./print";
 import { PositiveFooter } from "./PositiveFooter";
-import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
+import { filmChanges, paperChanges, presetValues as sfPresetValues, packIdentityValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
 import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
@@ -94,17 +95,22 @@ import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf
 import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
+import { PendingAutoMix } from "./pendingAutoMix";
+import { EngineTurns } from "./engineTurn";
+import { QuitDialog } from "./QuitDialog";
+import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
-import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, useCull } from "./cullStore";
+import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
-import { ReviewOverlays } from "./CullTray";
+import { ReviewOverlays, ToastOverlay } from "./CullTray";
+import type { KeywordChange } from "./cullKeywords";
 import type { Arranged } from "./CullGroups";
 import { FACE_MODEL, FACE_MODEL_MISSING as FACE_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
@@ -155,19 +161,23 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaMo
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, LamaApplyReply, MetaImage } from "./bindings";
+import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
-import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
+import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, presetsFailure, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
-         rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
+         rememberCustomAspect, loadCropGrid, storeCropGrid, loadCropFlips, flipCropGuide, type Aspect, type CropRect } from "./CropTool";
+import { rotateValue, startTurning, turnTo, type Point, type Turning } from "./cropRotate";
+import { CROP_GRIDS, asCropGrid, nextCropGrid, type CropGrid } from "./cropGuides";
 import { ShortcutsDialog } from "./Shortcuts";
 import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
+import { gridTurnTargets } from "./gridTurn";
+import { splitKept } from "./trashPlan";
 import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
@@ -199,6 +209,7 @@ import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as 
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
+import { onLutFolder } from "./lutFolder";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
@@ -218,7 +229,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
+import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -245,7 +256,7 @@ const placed = (f: Frame): Placed => ({ x: f.x, y: f.y, view: f.view, fullWidth:
 // the before/after views, in the order the button and Y step through them
 type BaMode = "off" | "side" | "vsplit" | "hsplit" | "overlay";
 // a modal is open: the menus' actions wait, and the window's assistant edits nothing
-const MODAL_OPEN = ".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
+const MODAL_OPEN = ".modal-backdrop, .reset-photos-dialog[open], .saved-filter-confirm[open], .editing-presets-dialog[open], .batch-metadata-dialog[open]";
 const BA_MODES: BaMode[] = ["off", "side", "vsplit", "hsplit", "overlay"];
 const BA_NAMES: Record<BaMode, string> = {
   off: t("app.beforeAfter.off"), side: t("app.beforeAfter.side"), vsplit: t("app.beforeAfter.vertical"),
@@ -284,6 +295,11 @@ const storeMoveSubfolders = (pattern: string | null) => {
     settings.set(MOVE_SUBFOLDERS, pattern === null ? "0" : "1");
     if (pattern !== null) settings.set(MOVE_PATTERN, pattern);
   } catch { /* not kept */ }
+};
+
+const cropGridLabels: Record<CropGrid, string> = {
+  thirds: "app.panel.gridThirds", fine: "app.panel.gridFine", golden: "app.panel.gridGolden",
+  spiral: "app.panel.gridSpiral", diagonals: "app.panel.gridDiagonals", triangles: "app.panel.gridTriangles",
 };
 
 const photoOnly = (item: ImageEntry) => !isVideo(item);
@@ -412,7 +428,13 @@ export default function App() {
   const [current, setCurrent] = useState<Opened | null>(null);
   // the open photo's filmstrip cell, kept while the filmstrip shows another
   // folder or an Immich search, so the tools and panels that need it still work
-  const [openCell, setOpenCell] = useState<ImageEntry | null>(null);
+  const [openCell, setOpenCellState] = useState<ImageEntry | null>(null);
+  // the latest, for a turn that waited while another photo opened
+  const openCellRef = useRef<ImageEntry | null>(null);
+  const setOpenCell = useCallback((next: ImageEntry | null | ((was: ImageEntry | null) => ImageEntry | null)) => {
+    openCellRef.current = typeof next === "function" ? next(openCellRef.current) : next;
+    setOpenCellState(openCellRef.current);
+  }, []);
   const [values, publishValues] = useState<Record<string, number>>({});
   const valueUpdates = useRef<FrameUpdates<Record<string, number>> | null>(null);
   valueUpdates.current ??= new FrameUpdates(publishValues);
@@ -1299,7 +1321,7 @@ export default function App() {
     return () => { window.clearTimeout(first); window.clearInterval(hourly); };
   }, []);
   useEffect(() => {
-    loadPresets().then(setPresets).catch((e) => setStatus(t("app.status.presetsError", { error: e })));
+    loadPresets().then(setPresets).catch(() => setStatus(t("dialogs.presets.notLoaded", { error: presetsFailure() })));
     loadLooks().then((l) => { looksRef.current = l; setLooks(l); }).catch((e) => setStatus(t("app.status.looksError", { error: e })));
   }, []);
   // the folder tree is read again when the window comes back, as folders
@@ -1453,6 +1475,7 @@ export default function App() {
         const random = crypto.getRandomValues(new Uint32Array(1))[0];
         made = { ...spot, sx, sy, form_id: 1 + (random >>> 2) } as Spot;
       }
+      if (!isLive(s)) return;
       record(["spot:create"]);
       s.setSpots([...s.spots, made]);
       setSpotSel(s.spots.indexOf(made));
@@ -1515,7 +1538,7 @@ export default function App() {
       if (kind === "color") {
         const targets = new Set(spotSelection.map((i) => s.spots[i]));
         const color = (await commands.sample(x, y, box, "retouch", activeLayer, null)).picker?.mean;
-        if (!color || session.current !== s) return;
+        if (!color || !isLive(s)) return;
         setSpotTool((tl) => ({ ...tl, fill_color: color }));
         editSpots(s.spots.map((spot) => targets.has(spot) && spot.mode === "fill"
           ? { ...spot, fill_color: color } : spot), "spot:edit:sample");
@@ -1523,7 +1546,7 @@ export default function App() {
       }
       // the range reads the photo as the fill instance receives it
       const v = await commands.sample(x, y, null, "retouch_in", activeLayer, null);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r: Range = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const custom = ((s.layers[activeLayer] ?? DEFAULT_FILL).ranges as unknown as Range[]).some((q) => q.type === "parametric");
       editFill({ ranges: [custom ? { type: "parametric", channels: rangeChannels(r) } : r] as unknown as FillSettings["ranges"] });
@@ -1563,7 +1586,7 @@ export default function App() {
     const layer = pick.mode === "repick" ? (pick.index ?? 0) : currentColors.length;
     try {
       const v = await commands.sample(x, y, box, "hsl_in", layer, maskName);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const baseRange: ColorRange = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const ucsHue = v.ucsHue ?? v.hue;
       const fulcrum = Math.max(0.01, Math.min(1, v.luminance || 0.1845));
@@ -1623,6 +1646,7 @@ export default function App() {
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
       const v = await commands.sample(x, y, null, null, null, null);
+      if (!isLive(s)) return;
       const r: Range = sampledRange(tool, v);
       const m = s.masks.find((q) => q.name === maskSel);
       // on a mask with a Parametric component, the pick sets its channels
@@ -1682,11 +1706,13 @@ export default function App() {
   // a hue band across 0/1 is the complement, turned round (blend_gui.c's
   // blend_color_picker_apply)
   const pickArea = async (area: [number, number, number, number] | null, [x, y]: [number, number]) => {
-    const m = session.current?.masks.find((q) => q.name === maskSel);
+    const s = session.current;
+    const m = s?.masks.find((q) => q.name === maskSel);
     const k = m?.shapes.findIndex((q) => q.type === "parametric") ?? -1;
     if (!m || k < 0) return;
     try {
       const v = await commands.sample(x, y, area, null, null, null);
+      if (!isLive(s)) return;
       const r = v.channels[pickChan];
       const par = m.shapes[k] as ParametricRange;
       if (!r) return;
@@ -1757,7 +1783,7 @@ export default function App() {
     try {
       const paths = consent ? await withInstalledModel(model, consent.missing, () => { setStatus(working); return run(); })
         : await withModel(model, () => { setStatus(working); return run(); });
-      if (session.current !== s) setStatus("");
+      if (!isLive(s)) setStatus("");
       else if (!paths.length) setStatus(t("app.status.nothingFound"));
       else { done(paths); setStatus(""); }
     } catch (e) {
@@ -2398,7 +2424,7 @@ export default function App() {
     try {
       const paths = await commands.aiMask("depth", depth, null, null, null) as ObjectShape["paths"];
       const m = s.masks.find((x) => x.name === name);
-      if (token !== depthToken.current || !m || m.shapes[k]?.type !== "object") return;
+      if (!isLive(s) || token !== depthToken.current || !m || m.shapes[k]?.type !== "object") return;
       record([`mask:depth:${name}`]);
       s.setShapes(name, m.shapes.map((x, i) => (i === k ? { ...x, paths, depth, feather } as Shape : x)));
       syncMasks();
@@ -2572,7 +2598,7 @@ export default function App() {
   // Simulation panel does: on, it turns off a converted negative, asking
   // first; off, its tools go back to the modules Preferences picks
   const resolvedPresetValues = (preset: Preset, s: Session) => {
-    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded);
+    const values = withModuleChoices(filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded), s.values);
     if (values.sf_on === 1 && s.values.neg_on === 1) {
       Object.assign(values, Object.fromEntries(negOffEntries(s)), SF_CHOICES);
     }
@@ -2677,7 +2703,7 @@ export default function App() {
           mono = isMono(await s.preview(64, { bw_mode: 0 }, l.path));
           lookMono.current.set(l.path, mono);
         } catch { mono = true; }
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
       }
       toColor = !mono;
     }
@@ -2692,9 +2718,13 @@ export default function App() {
     setLookState(l?.name ?? null);
     setLookAmount(100);
   };
+  // false, and nothing kept, while presets.json has not loaded
   const storePresets = (next: Preset[]) => {
+    const failure = presetsFailure();
+    if (failure !== null) { setStatus(t("dialogs.presets.notLoaded", { error: failure })); return false; }
     setPresets(next);
     savePresets(next).catch((e) => setStatus(t("app.status.presetsError", { error: e })));
+    return true;
   };
   // sharing: a preset or a look to a file, or files' presets and looks in
   const safeName = (name: string) => name.replace(/[/\\:*?"<>|]+/g, "_");
@@ -2735,7 +2765,10 @@ export default function App() {
         failed.push(t("app.status.presetFileError", { error: e instanceof Error ? e.message : e }));
       }
     }
-    if (added.length) storePresets([...presets, ...added]);
+    if (added.length && !storePresets([...presets, ...added])) {
+      failed.push(t("dialogs.presets.notLoaded", { error: presetsFailure() }));
+      added = [];
+    }
     if (looksIn) await reloadLooks().catch((e) => failed.push(t("app.status.looksError", { error: e })));
     const done = [added.length && t("app.status.importedPresetCount", { count: added.length, plural: added.length === 1 ? "" : "s" }),
                   looksIn && t("app.status.importedLookCount", { count: looksIn, plural: looksIn === 1 ? "" : "s" })].filter(Boolean);
@@ -2798,7 +2831,7 @@ export default function App() {
   // size the brush, A toggles Visualize Spots, H toggles pins, and O toggles outlines;
   // true when the key was used
   const healModeRef = useRef(false);
-  healModeRef.current = healMode && !cropping;
+  healModeRef.current = healMode && !cropping && !grid;
   const healKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   healKeyRef.current = (e) => {
     if (e.code === "KeyO") {
@@ -3042,6 +3075,14 @@ export default function App() {
   const [cropAspect, setCropAspect] = useState("original");
   const [cropPortrait, setCropPortrait] = useState(false);
   const [cropGrid, setCropGridState] = useState<CropGrid>(loadCropGrid);
+  const [cropFlips, setCropFlips] = useState(loadCropFlips);
+  const chooseCropGrid = (g: CropGrid) => { setCropGridState(g); storeCropGrid(g); };
+  // O and ⇧O in the crop tool; the key handler is installed once
+  const cropGuideKeyRef = useRef<(turn: boolean) => void>(() => {});
+  cropGuideKeyRef.current = (turn) => {
+    if (turn) setCropFlips((f) => flipCropGuide(f, cropGrid));
+    else chooseCropGrid(nextCropGrid(cropGrid));
+  };
   // the customs typed in before, and the photo's own when it is not one of
   // them; the custom entry row, while open
   const [cropCustoms, setCropCustoms] = useState<Aspect[]>(loadCustomAspects);
@@ -3140,6 +3181,18 @@ export default function App() {
   };
   const placementRef = useRef<Placement | null>(null);
   const session = useRef<Session | null>(null);
+  // the photo is still the one open, and takes edits: asked after every wait
+  // that leads to one. session.current alone stays the old photo's until the
+  // next one is open
+  const isLive = (s: Session | null | undefined): s is Session => !!s && session.current === s && !s.closing;
+  // edits the user asked for whose values are still being worked out (a turn
+  // behind a render, a cropped negative's levels): they belong to the photo
+  // being left, which waits for them and takes them through finishEdit()
+  const pendingEdits = useRef(new Set<Promise<void>>());
+  const pendingEdit = (run: Promise<void>) => {
+    pendingEdits.current.add(run);
+    return run.finally(() => pendingEdits.current.delete(run));
+  };
   // a preset saved on the AgX card joins Basic › Profile after the open
   // photo's values were read: match the photo's profile again
   const agxRevisionSeen = useRef(agxRevision);
@@ -3245,6 +3298,14 @@ export default function App() {
   }, []);
   const straighteningRef = useRef(false);
   straighteningRef.current = straightening;
+  // a drag outside the crop frame turns the photo about the frame's middle
+  // (cropRotate.ts). `turning` is null until the press has moved; the drag is
+  // the viewer's, as the crop overlay hides while the angle changes
+  const rotateRef = useRef<{ session: Session; pointer: number; press: Point; center: Point;
+    start: number; gesture: number; turning: Turning | null } | null>(null);
+  // the angle shown beside the pointer while it turns
+  const [rotateShown, setRotateShown] = useState<(Point & { value: number }) | null>(null);
+  const endRotateRef = useRef<(restore: boolean) => void>(() => {});
   // Space held over a photo pans it in any mode, overlays included
   const [spaceHeld, setSpaceHeld] = useState(false);
   const spaceHeldRef = useRef(false);
@@ -3970,7 +4031,7 @@ export default function App() {
     // zoomed back out with nothing changed, the frame is that one again:
     // made the overview, it replaced the sharper base, which then had to be
     // rendered again
-    const again = f.hash === overviewHash.current && !baseStale.current && !autoPending.current
+    const again = f.hash === overviewHash.current && !baseStale.current && !autoPending.current.waiting
       && !tonePending.current && !wbTarget.current;
     if (f.view.scale === undefined && !again) {
       showOverview(f);
@@ -4002,7 +4063,7 @@ export default function App() {
   // the B&W Mix's Auto needs the image in color, which in black and white
   // only a render with the conversion bypassed shows: the next whole-image
   // frame after the bypass is read for the mix, then the conversion returns
-  const autoPending = useRef(false);
+  const autoPending = useRef(new PendingAutoMix<Session>());
   // Basic's Auto: the sliders follow the first frame rendered with AgX's
   // new range. `quiet` is a new photo's, its starting point rather than an
   // undo step; a photo opened meanwhile drops it
@@ -4023,7 +4084,7 @@ export default function App() {
   const runAutoTone = async (quiet = false) => {
     const s = session.current;
     if (!s || tonePending.current) return;
-    const gone = () => session.current !== s;
+    const gone = () => !isLive(s);
     // AgX measures, and the sliders are judged, without the sliders' own work
     const zero = AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]);
     if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
@@ -4113,9 +4174,9 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r = await commands.upright(UPRIGHT_FITS[mode], null, uprightAspect(s.values, s.context));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       changeMany([["tf_upright", mode], ...baseOf(r), ["tf_gn", 0],
                   ["tf_vertical", 0], ["tf_horizontal", 0], ["tf_shear", 0], ["tf_rotate", 0]], `Upright ${UPRIGHT_MODES[mode]}`);
     } catch (e) {
@@ -4137,9 +4198,9 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r = await commands.upright("level", null, uprightAspect(s.values, s.context));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const c = controlById.get("tf_rotate")!;
       const to = Math.round(Math.min(c.max, Math.max(c.min, rotateOf(r.rotation, s.values.tf_base_r ?? 0, s.context)))
                             / c.step) * c.step;
@@ -4166,7 +4227,7 @@ export default function App() {
       base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 });
       note = t("fields.upright.guided");
     }
-    if (session.current !== s) return;
+    if (!isLive(s)) return;
     setUprightNote(note);
     changeMany([...entries, ...base], "Guided Upright");
   };
@@ -4176,7 +4237,7 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const p = await commands.points(shown, "input") as number[];
       const next = guidesOf(s.values);
       const guide = p.slice(0, 4) as Guide;
@@ -4197,7 +4258,7 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current === s) await fitGuides(s, guidesOf(s.values).filter((_, i) => i !== index));
+      if (isLive(s)) await fitGuides(s, guidesOf(s.values).filter((_, i) => i !== index));
     } finally {
       busyUpright(false);
     }
@@ -4310,7 +4371,7 @@ export default function App() {
       // "Auto", "AUTO1", "Auto (white priority)": the camera judged the light
       const m = await commands.meta(s.imgid)
         .catch(() => null);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       if (cameraUsedAutoWB(m?.image.exif?.white_balance)) anchor = { temp: s.neutral.temp, tint: s.neutral.tint };
     }
     // an uncropped negative shows the sprocket holes and the film border, bare
@@ -4380,12 +4441,7 @@ export default function App() {
   }, [current]);
 
   const showOverview = useCallback((f: Frame) => {
-    if (autoPending.current) {
-      autoPending.current = false;
-      const mix = autoMix(f.pixels, f.width, f.height);
-      session.current?.bypass("colorequal", false);
-      changeMany(Object.entries(mix));
-    }
+    if (autoPending.current.take(session.current)) changeMany(Object.entries(autoMix(f.pixels, f.width, f.height)));
     baseStale.current = false;
     refineWB(f.pixels, f.width, f.height);
     if (tonePending.current && !session.current?.pending) applyAutoTone(f.pixels, f.width, f.height);
@@ -4869,7 +4925,9 @@ export default function App() {
 
   const captureEditsKey = (folder: string, filename: string) =>
     `immage.captureEdits:${folder.replaceAll("\\", "/").replace(/\/+$/, "")}/${filename}`;
-  const takeOmPhoto = async (crop: CropRect | null) => {
+  // `collect`: a shot made with the camera's own shutter, which the camera holds, is saved the same way; null when
+  // the camera holds none after all
+  const takeOmPhoto = async (crop: CropRect | null, collect = false) => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
       || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
     const entry = shootingSessions.active;
@@ -4885,7 +4943,7 @@ export default function App() {
       const progress = new Channel<CaptureProgress>();
       progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
       const saved = await commands.cameraCapture(destination, camera,
-        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
+        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, collect, progress);
       if (entry) setSessionFrames(count => count + 1);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       // a reference frame converts the shot and crops it where the live
@@ -4900,6 +4958,8 @@ export default function App() {
       setStatus(t("app.library.omSaved", { folder: destination }));
       return saved.filename;
     } catch (error) {
+      // busy: the camera tells again
+      if (collect && ["nothing", "busy"].includes(String(error))) return null;
       const messages: Record<string, string> = {
         busy: "app.library.omPreviewBusy",
         recovery: "app.library.omPreviewRecovery",
@@ -4917,6 +4977,7 @@ export default function App() {
         shortExposureRequired: "app.library.omExposureRequired",
         noRaw: "app.library.omNoRaw",
         pendingTransfer: "app.library.omPendingTransfer",
+        jpegOnly: "app.tethering.jpegOnlySaved",
         ambiguous: "app.library.omAmbiguous",
         releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
         save: "app.library.omSaveFailed",
@@ -5417,7 +5478,8 @@ export default function App() {
   // menu bar on macOS; both run the same actions as the keys
   const disabledMenuActionsRef = useRef<ReadonlySet<ActionId>>(new Set());
   const runMenuAction = useCallback((id: ActionId) => {
-    if (pastingRef.current || disabledMenuActionsRef.current.has(id)) return;
+    // quitting waits for a batch by itself
+    if (id !== "quit" && (pastingRef.current || disabledMenuActionsRef.current.has(id))) return;
     const el = document.activeElement as HTMLInputElement | null;
     if (fieldKeeps(el, "a")) {
       const editing = ["undo", "redo", "select-all", "cut", "copy", "paste"];
@@ -5450,6 +5512,17 @@ export default function App() {
   const [engineNotice, setEngineNotice] = useState<EngineNotice>(null);
   // the last background save's failure, until a save works
   const [saveError, setSaveError] = useState<string | null>(null);
+  // a failed save as the user reads it
+  const saveReason = (e: unknown) => {
+    const why = String(e).replace(/^error:\s*/i, "");
+    return why.charAt(0).toUpperCase() + why.slice(1);
+  };
+  // the open photo cannot be saved and another is being opened: whether to
+  // leave it all the same. the open waits for the answer
+  const [unsavedPhoto, setUnsavedPhoto] = useState<UnsavedPhoto | null>(null);
+  const leaveUnsaved = (name: string, e: unknown) => new Promise<boolean>((resolve) => {
+    setUnsavedPhoto({ name, error: saveReason(e), answer: (leave) => { setUnsavedPhoto(null); resolve(leave); } });
+  });
   // the "keeps stopping" message faded away; shown again by the next failure
   const [failedHidden, setFailedHidden] = useState(false);
   useEffect(() => { if (engineNotice?.kind !== "failed") setFailedHidden(false); }, [engineNotice?.kind]);
@@ -5486,7 +5559,15 @@ export default function App() {
     const r = engineStep(engine.current, e, now);
     engine.current = r.state;
     setEngineNotice(r.state.notice);
-    if (r.restore) void restoreEngine();
+    if (r.restore) {
+      const restored = restoreEngine();
+      // said once the restore's own messages are done
+      if (e.state === "ready" && e.gpu_off) {
+        const epoch = e.epoch;
+        // not when a newer death or restart took over meanwhile
+        void restored.then(() => { if (engine.current.epoch === epoch && !engine.current.notice) setStatus(t("app.status.gpuCrashCpu")); });
+      }
+    }
   };
   const restoreEngine = async () => {
     const gen = ++restoreGen.current;
@@ -5526,15 +5607,22 @@ export default function App() {
       let reopened = false;
       if (plan.reopen) {
         engine.current = reopening(engine.current, plan.reopen, Date.now());
-        // the photo is not open in this engine, though the page still shows it
-        currentRef.current = null;
-        const copy = l.copy;
+        const copy = l.copy, path = plan.reopen;
         const id = copy === null ? null
-          : imagesRef.current.find((i) => i.path === plan.reopen && i.version === copy)?.imgid ?? null;
-        reopened = await openFile(plan.reopen, id);
+          : imagesRef.current.find((i) => i.path === path && i.version === copy)?.imgid ?? null;
+        const asked = ++openGen.current;
+        reopened = await engineTurn(async () => {
+          if (stale()) return false;
+          // the photo is not open in this engine, though the page still shows it
+          if (asked === openGen.current) {
+            currentRef.current = null;
+            if (await openFileNow(path, id)) return true;
+          }
+          if (!stale() && session.current?.abandoned) await closePhotoNow();
+          return false;
+        });
         if (stale()) return;
         if (reopened && l.before) setBefore(true);
-        if (!reopened && session.current?.abandoned) await closePhoto();
       } else if (plan.refused) {
         await closePhoto();
         setStatus(t("app.status.engineStoppedAgain", { name: baseName(plan.refused) }));
@@ -5806,13 +5894,20 @@ export default function App() {
   // writing a sidecar beside a file in the Trash
   // the open photo, about to go from its folder: the next one that stays
   // opens instead, or none
-  const leavePhoto = async (gone: (i: ImageEntry) => boolean) => {
-    const shownNow = shownRef.current, at = shownNow.findIndex((i) => isOpen(i));
-    const next = [...shownNow.slice(at + 1), ...shownNow.slice(0, Math.max(0, at)).reverse()]
-      .find((i) => !gone(i) && localPhoto(i));
-    if (next) {
-      if (!await openFile(next.path, next.imgid)) throw new Error("could not leave the open photo");
-    } else await closePhoto();
+  const leavePhoto = (gone: (i: ImageEntry) => boolean) => {
+    // as it is now: the photos that go are hidden from it meanwhile
+    const shownNow = shownRef.current;
+    return engineTurn(async () => {
+      const cur = currentRef.current;
+      if (!cur) return;
+      const at = shownNow.findIndex((i) => isOpen(i));
+      if (!gone(shownNow[at] ?? imagesRef.current.find((i) => isOpen(i)) ?? cur as ImageEntry)) return;
+      const next = [...shownNow.slice(at + 1), ...shownNow.slice(0, Math.max(0, at)).reverse()]
+        .find((i) => !gone(i) && localPhoto(i));
+      if (next) {
+        if (!await openFileNow(next.path, next.imgid)) throw new Error("could not leave the open photo");
+      } else await closePhotoNow();
+    });
   };
   // photos dropped on a folder of the Folders panel (photoDrag.ts): asks
   // what moving them there would do, for the confirmation
@@ -5842,11 +5937,14 @@ export default function App() {
     setMoveDialog({ ...ask, list, req, plan: null, error: null });
     try {
       if (ask.denoiseSource) {
-        if (session.current !== ask.denoiseSource || ask.denoiseSource.abandoned) throw t("app.denoise.copyFailed");
-        if (beforeRef.current) setBefore(false);
-        endDragRef.current();
-        ask.denoiseSource.flushEdits();
-        await ask.denoiseSource.close(true);
+        const source = ask.denoiseSource;
+        await engineTurn(async () => {
+          if (session.current !== source || source.abandoned) throw t("app.denoise.copyFailed");
+          if (beforeRef.current) setBefore(false);
+          endDragRef.current();
+          source.flushEdits();
+          await source.flush();
+        });
       }
       const plan = await commands.movePlan(req);
       setMoveDialog((d) => (d?.req === req ? { ...d, plan } : d));
@@ -5950,11 +6048,10 @@ export default function App() {
     const dir = folderRef.current;
     const moving = !copy && files.size > 0;
     if (moving) {
-      const cur = imagesRef.current.find((i) => isOpen(i));
       pendingDeletes.current.add(gone);
       updateImages(imagesRef.current);
       try {
-        if (cur && gone(cur)) await leavePhoto(gone);
+        await leavePhoto(gone);
       } catch (e) {
         pendingDeletes.current.delete(gone);
         if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
@@ -6012,11 +6109,10 @@ export default function App() {
     setFolderMoveDialog(null);
     setFolderTransfer({ source: req.source, target: plan.target });
     if (!copy) {
-      const current = currentRef.current;
       pendingDeletes.current.add(gone);
       updateImages(imagesRef.current);
       try {
-        if (current && within(current.path, req.source)) await leavePhoto(gone);
+        await leavePhoto(gone);
       } catch (error) {
         pendingDeletes.current.delete(gone);
         folderMoveBusy.current = false;
@@ -6118,18 +6214,21 @@ export default function App() {
     const query = search?.query as SearchQuery | null | undefined;
     const selected = imagesRef.current.filter((photo) => selectionRef.current.has(photo.imgid));
     const anchor = imagesRef.current.find((photo) => photo.imgid === pickAnchor.current);
-    await openChain.current;
-    const active = imagesRef.current.find((photo) => isOpen(photo))
-      ?? (openCell && isOpen(openCell) ? openCell : null);
-    const leaving = !!active && items.some((item) => item.path === active.path);
-    if (leaving) {
-      if (croppingRef.current) leaveCrop(true);
-      await closePhoto(true);
-    }
-
-    const result = await commands.renameFiles(items).catch(async (error) => {
-      if (leaving) await openFile(active.path, active.imgid);
-      throw error;
+    const { result, active, asked } = await engineTurn(async () => {
+      const asked = openGen.current;
+      const open = imagesRef.current.find((photo) => isOpen(photo))
+        ?? (openCellRef.current && isOpen(openCellRef.current) ? openCellRef.current : null);
+      // the open photo, when it is renamed
+      const active = open && items.some((item) => item.path === open.path) ? open : null;
+      if (active) {
+        if (croppingRef.current) leaveCrop(true);
+        await closePhotoNow(true);
+      }
+      const result = await commands.renameFiles(items).catch(async (error) => {
+        if (active) await openFileNow(active.path, active.imgid);
+        throw error;
+      });
+      return { result, active, asked };
     });
 
     const moved = new Map(result.rows
@@ -6151,7 +6250,7 @@ export default function App() {
     const identity = (path: string, version?: number) => JSON.stringify([path, version ?? 0]);
     const refreshed = new Map(imagesRef.current.map((photo) => [identity(photo.path, photo.version), photo]));
     const matching = (photo: ImageEntry) => refreshed.get(identity(moved.get(photo.path) ?? photo.path, photo.version));
-    if (leaving) {
+    if (active) {
       const path = moved.get(active.path) ?? active.path;
       let restored = matching(active);
       if (!restored && active.copy) {
@@ -6159,8 +6258,11 @@ export default function App() {
         const photos = await openFolder(parentDir(path)).catch(() => []);
         restored = photos.find((photo) => photo.path === path && photo.version === active.version);
       }
-      if (restored) await openFile(restored.path, restored.imgid);
-      else if (!active.copy) await openFile(path);
+      if (restored || !active.copy) await engineTurn(async () => {
+        // not over a photo the user opened meanwhile
+        if (asked !== openGen.current && session.current) return;
+        await openFileNow(restored?.path ?? path, restored?.imgid);
+      });
     }
     if (refresh) {
       setSelection(new Set(selected.flatMap((photo) => {
@@ -6172,8 +6274,16 @@ export default function App() {
     if (moved.size) setStatus(t("dialogs.rename.success", { n: moved.size, count: formatNumber(moved.size) }));
     return result.rows;
   };
-  const deleteRejected = async (list: ImageEntry[], trashOnly = false) => {
-    if (!list.length) return;
+  const deleteRejected = async (requested: ImageEntry[], trashOnly = false) => {
+    // a rejected original stays while a virtual copy of it is not rejected
+    const { go: list, kept } = splitKept(requested, imagesRef.current);
+    const keptNote = (files: KeptFile[]) => {
+      const names = files.slice(0, 8).map((f) => t("app.deleteRejected.keptFile",
+        { name: f.filename, n: f.versions.length, versions: f.versions.join(", ") })).join("; ")
+        + (files.length > 8 ? "; " + t("app.deleteRejected.more", { n: files.length - 8 }) : "");
+      return t("app.deleteRejected.kept", { n: files.length, count: formatNumber(files.length), names });
+    };
+    if (!list.length) { if (kept.length) setStatus(keptNote(kept)); return; }
     const n = list.length;
     // a network share has no Trash: those photos are deleted outright, so say so first
     const flags = await commands.onNetworkShare(list.map((i) => i.path)).catch(() => []);
@@ -6183,24 +6293,32 @@ export default function App() {
     const names = list.slice(0, 8).map((i) => i.filename).join("\n") + (n > 8 ? "\n" + t("app.deleteRejected.more", { n: n - 8 }) : "");
     const kind = network === 0 ? "trash" : network === n ? "allNetwork" : "someNetwork";
     const ok = await ask(trashOnly ? t("app.enhance.lastStep", { name: list[0].filename, trash: TRASH })
-                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
+                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names })
+                                    + (kept.length ? "\n\n" + keptNote(kept) : ""),
                          { title: t(trashOnly ? "app.enhance.undo" : "app.deleteRejected.title"), kind: "warning",
                            okLabel: network === 0 ? t("app.deleteRejected.moveLabel", { trash: TRASH }) : t("app.deleteRejected.deleteLabel") });
     if (!ok) return;
     // an original takes its virtual copies with it; a copy goes alone
     const ids = new Set(list.map((i) => i.imgid)), files = new Set(list.filter((i) => !i.copy).map((i) => i.path));
     const gone = (i: ImageEntry) => ids.has(i.imgid) || files.has(i.path);
-    const cur = imagesRef.current.find((i) => isOpen(i));
     const dir = folderRef.current;
     pendingDeletes.current.add(gone);
     updateImages(imagesRef.current);
     try {
-      if (cur && gone(cur)) await leavePhoto(gone);
-      await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
+      await leavePhoto(gone);
+      const reply = await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
+      // a copy the list did not show kept its file: read the folder again
+      if (reply.kept.length) {
+        pendingDeletes.current.delete(gone);
+        if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
+      }
       const items = (count: number) => (n === 1 ? list[0].filename : t("app.status.photoCount", { count }));
-      setStatus(network === 0 ? t("app.status.movedToTrash", { items: items(n), trash: TRASH })
-        : network === n ? t("app.status.deletedFromNetwork", { items: items(n) })
-        : t("app.status.deletedMixed", { moved: items(n - network), deleted: items(network), trash: TRASH }));
+      const done = n - reply.kept.length, away = Math.min(network, done);
+      const deleted = !done ? "" : away === 0 ? t("app.status.movedToTrash", { items: items(done), trash: TRASH })
+        : away === done ? t("app.status.deletedFromNetwork", { items: items(done) })
+        : t("app.status.deletedMixed", { moved: items(done - away), deleted: items(away), trash: TRASH });
+      const left = [...kept, ...reply.kept];
+      setStatus([deleted, left.length ? keptNote(left) : ""].filter(Boolean).join(". "));
     } catch (e) {
       // Re-read disk: a failed batch may already have moved some files.
       pendingDeletes.current.delete(gone);
@@ -6240,20 +6358,24 @@ export default function App() {
   // stays with its original. the open one gives way to its original first
   const removeCopies = async (list: ImageEntry[]) => {
     const copies = list.filter((i) => i.copy);
-    const cur = imagesRef.current.find((i) => isOpen(i));
-    if (cur && copies.some((i) => i.imgid === cur.imgid)) await openFile(cur.path);
     const gone = new Set<number>();
     let problem: string | null = null;
-    for (const c of copies) {
-      try {
-        const trashed = await commands.removeVirtualCopy(c.imgid);
-        gone.add(c.imgid);
-        if (trashed) problem = t("app.status.sidecarTrashError", { filename: c.filename, version: c.version, trash: TRASH, error: trashed });
-      } catch (e) {
-        problem = t("app.status.virtualCopyRemoveError", { error: e });
-        break;
+    const left = await engineTurn(async () => {
+      const cur = currentRef.current;
+      if (cur && copies.some((i) => i.imgid === cur.imgid) && !await openFileNow(cur.path)) return false;
+      for (const c of copies) {
+        try {
+          const trashed = await commands.removeVirtualCopy(c.imgid);
+          gone.add(c.imgid);
+          if (trashed) problem = t("app.status.sidecarTrashError", { filename: c.filename, version: c.version, trash: TRASH, error: trashed });
+        } catch (e) {
+          problem = t("app.status.virtualCopyRemoveError", { error: e });
+          break;
+        }
       }
-    }
+      return true;
+    }).catch((e) => { setStatus(t("app.status.error", { error: e })); return false; });
+    if (!left) return;
     updateImages(imagesRef.current.filter((i) => !gone.has(i.imgid)));
     setStatus(problem ?? (gone.size === 1
       ? t("app.status.virtualCopyRemoved", { version: copies[0].version, filename: copies[0].filename })
@@ -6261,10 +6383,75 @@ export default function App() {
   };
 
   // no photo open: the last one was deleted
-  const closePhoto = async (confirmSave = false) => {
+  const closePhoto = () => engineTurn(() => closePhotoNow());
+  // the open photo saved and closed for good: Immage is quitting or starting
+  // again. throws when it cannot be saved, with the photo still in use
+  const saveForLeaving = async (sending = () => {}) => {
+    if (croppingRef.current) leaveCrop(true);
+    await Promise.allSettled([...pendingEdits.current]);
+    await settings.flush().catch(() => {});
+    const s = session.current;
+    if (!s || s.abandoned) return;
+    autoPending.current.drop();
+    // its failure is close()'s to report
+    await s.settled().catch(() => {});
+    sending();
+    await s.close();
+  };
+  const [quitView, setQuitView] = useState<QuitView | null>(null);
+  const saveForLeavingRef = useRef(saveForLeaving);
+  saveForLeavingRef.current = saveForLeaving;
+  const unsavedRef = useRef(false);
+  unsavedRef.current = !!unsavedPhoto;
+  const [quitting] = useState(() => new Quitting({
+    step: (step) => { void commands.quitStep(step); },
+    busy: () => pastingRef.current || unsavedRef.current,
+    turn: (run) => engineTurns.current.run(run),
+    save: (sending) => saveForLeavingRef.current(sending),
+    show: setQuitView,
+  }));
+  useEffect(() => {
+    const off = listen<"camera" | "save" | "still">("quit-asked", (e) => quitting.asked(e.payload));
+    void off.then(() => commands.quitReady());
+    return () => { void off.then((f) => f()); };
+  }, [quitting]);
+  // a batch ended, or a question about the photo being left came up
+  useEffect(() => { quitting.waits(); }, [quitting, pasting, unsavedPhoto]);
+  // before the installer replaces the engine's files, or Immage starts again:
+  // the edit saved, then the engine stopped
+  // `givenUp`: nobody waits for it any more, so the engine must stay
+  const stopEngine = (givenUp = () => false) => engineTurn(async () => {
+    if (givenUp()) throw new Error("given up");
+    await saveForLeaving();
+    if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
+    if (givenUp()) {
+      await closePhotoNow();
+      throw new Error("given up");
+    }
+    await commands.engineQuit();
+  });
+  // a relaunch cannot wait for a shot once it began
+  const saveAndRelaunch = async () => {
+    try {
+      await commands.cameraFinish();
+      await stopEngine();
+      await relaunch();
+    } catch (e) {
+      void commands.cameraResume();
+      setStatus(t("app.status.error", { error: e }));
+      throw e;
+    }
+  };
+  // the update's limit starts once a batch and a shot are over
+  const beforeUpdate = async () => {
+    await engineTurn(async () => {});
+    await commands.cameraFinish();
+  };
+  const closePhotoNow = async (confirmSave = false) => {
     const s = session.current;
     if (!s) return;
     wbTarget.current = null;
+    autoPending.current.drop();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
     session.current = null;
@@ -6974,27 +7161,32 @@ export default function App() {
   // opens run one at a time: a newer request replaces any still waiting, so
   // only the latest click wins and two never interleave in the engine
   const openGen = useRef(0);
-  const openChain = useRef<Promise<unknown>>(Promise.resolve());
+  const engineTurns = useRef(new EngineTurns());
+  // opens asked for and not over yet, and whether the last one that ran succeeded
+  const opensAsked = useRef(0);
+  const lastOpened = useRef(true);
+  const engineTurn = <T,>(turn: () => Promise<T>) => engineTurns.current.run(turn);
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
-  const openFile = (path: string, imgid: number | null = null, reload: boolean | Session = false,
+  // `refresh`: the session to read its file again, unless another replaced it
+  const openFile = (path: string, imgid: number | null = null, refresh: false | Session = false,
                     onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
-    const refresh = typeof reload !== "boolean" ? reload : null;
+    // a batch reopens its own photo at the end
+    if (!refresh && pastingRef.current) return Promise.resolve(false);
     const gen = refresh ? openGen.current : ++openGen.current;
-    const run = openChain.current.then(() => {
+    opensAsked.current++;
+    return engineTurn(async () => {
+      if (gen !== openGen.current) return false;
       if (refresh) {
-        if (gen !== openGen.current || refresh !== session.current || pastingRef.current) return false;
+        if (refresh !== session.current) return false;
         if (croppingRef.current) leaveCrop(true);
       }
-      if (!reload && gen !== openGen.current) return false;
-      return openFileNow(path, imgid, !!reload, onFirstFrame, remote, keepTethering);
-    });
-    openChain.current = run.catch(() => false);
-    return run;
+      lastOpened.current = false;
+      return lastOpened.current = await openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
+    }).finally(() => { opensAsked.current--; });
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
                              onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
-    if (pastingRef.current && !reload) return false;
     const originalId = (path: string) => imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
     const cur = currentRef.current;
     const alreadyOpen = (path: string, id: number | null) =>
@@ -7003,6 +7195,7 @@ export default function App() {
     // A refinement belongs to the photo and gesture that started it. It must
     // not continue into another open, even when that open later fails.
     wbTarget.current = null;
+    autoPending.current.drop();
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
@@ -7010,7 +7203,20 @@ export default function App() {
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
     if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    // an edit made from here on was meant for the photo being opened
+    session.current?.hold();
     const restoreViewer = () => {
+      const kept = session.current;
+      if (kept && !kept.abandoned) {
+        kept.release();
+        // what the panels showed of a refused edit
+        setValues({ ...kept.values });
+        setLookState(kept.look);
+        setLookAmount(kept.lookAmount);
+        setCustomHsl([...kept.customHsl]);
+        syncMasks();
+        syncSpots();
+      }
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
@@ -7051,6 +7257,7 @@ export default function App() {
     try {
       if (session.current) {
         const o = session.current;
+        await Promise.allSettled([...pendingEdits.current]);
         if (!o.abandoned) {
           // Advanced modules only when Copy Settings ticks them: one more
           // engine read on the way to the next photo
@@ -7060,7 +7267,23 @@ export default function App() {
           await o.refreshFilmPackIdentity().catch(() => undefined);
           previous.current = { values: o.copyValues(), look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
                                masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced, agx };
-          await o.close();
+          try {
+            await o.close();
+          } catch (e) {
+            // the engine went meanwhile: its restart reads the photo again
+            if (o.abandoned) throw e;
+            const leave = await leaveUnsaved(baseName(cur?.path ?? path), e);
+            if (o.abandoned) throw e;
+            if (!leave) {
+              // nor to a photo asked for meanwhile
+              openGen.current++;
+              restoreViewer();
+              editedPreviews.release();
+              return false;
+            }
+            o.abandon();
+            setSaveError(null);
+          }
           closed = true;
           // the save is on disk: render its culling preview ahead, behind everything else
           const left = imagesRef.current.find((i) => i.imgid === o.imgid);
@@ -7201,8 +7424,7 @@ export default function App() {
       // shown for a while (it fades after 15 seconds) or until a save works
       s.onSaveError = (e) => {
         if (session.current !== s) return;
-        const why = e.replace(/^error:\s*/i, "");
-        setSaveError(why.charAt(0).toUpperCase() + why.slice(1));
+        setSaveError(saveReason(e));
       };
       s.onShapes = (spotMembershipChanged) => {
         if (spotMembershipChanged) setSpotSel(null);
@@ -7302,8 +7524,9 @@ export default function App() {
       const plugin = pano ? { values: { lens_profile: 0, lens_ca: 0 }, labels: [] }
         : !denoised && !s.wasEdited && back && !back.applied
         ? returnValues(back.plugin.split(":")[0], plugins.find((p) => p.id === back.plugin)) : null;
-      const presetVals = preset && (raw || !preset.rawOnly)
+      const presetNew = preset && (raw || !preset.rawOnly)
         ? newPhotoPresetValues(presetValues(preset), raw, loadNewPhotosNonRaw(), toneMappable) : null;
+      const presetVals = presetNew && withModuleChoices(presetNew, s.values);
       if (preset && presetVals) {
         s.setMany(Object.entries({ ...presetVals, ...plugin?.values }));
         if (preset.customHsl?.length) {
@@ -7385,6 +7608,8 @@ export default function App() {
       // for one more render of the photo that failed, and nothing was edited
       if (fresh && session.current !== fresh) fresh.abandon();
       editedPreviews.release();
+      // still open: its frames paint again
+      if (!closed && old && session.current === old) restoreViewer();
       // the engine closes the old photo before it opens the next, so a failed
       // open leaves none: drop the old session rather than send it edits
       if (closed && old && session.current === old) {
@@ -7460,6 +7685,8 @@ export default function App() {
     ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
+    // refused by the session too: no undo step for it
+    if (session.current?.closing) return;
     userEdits.current++;
     // A newer edit wins: invalidate the earlier pick's remaining rounds before
     // this edit changes values or Undo grouping, including quiet automatic rounds.
@@ -7483,6 +7710,7 @@ export default function App() {
   };
   // jump to a recorded state: only what differs is sent
   const restore = (target: Snap) => {
+    if (session.current?.closing) return;
     userEdits.current++;
     // Undo/redo replaces the values a refinement would refine from.
     wbTarget.current = null;
@@ -7571,12 +7799,15 @@ export default function App() {
   const copySettings = async (on: Set<string>) => {
     const gridSource = gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
     if (gridSource && isVideo(gridSource)) return;
+    await engineTurn(() => copySettingsNow(on, gridSource));
+  };
+  const copySettingsNow = async (on: Set<string>, gridSource: ImageEntry | null | undefined) => {
     if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
       // Read the selected grid photo's settings in a background session without
       // rendering it into the hidden viewer or writing any sidecar.
-      await closePhoto();
       let s: Session | null = null;
       try {
+        await closePhotoNow();
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
@@ -7601,7 +7832,7 @@ export default function App() {
       if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
-    if (session.current !== s) return;
+    if (!isLive(s)) return;
     clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
@@ -7650,226 +7881,262 @@ export default function App() {
     leaveBefore();
     setBaMode("off");
     setAmount(null);
+    autoPending.current.drop();
     await session.current?.close();
-    await commands.closeImage();
+    // before the engine is asked: a closed session takes no edits, so if that
+    // fails the caller opens the photo again
     pasteUndoSession.current = session.current;
     session.current = null;
+    await commands.closeImage();
   };
+  // an operation that takes the engine's photo from the viewer, after the opens
+  // asked for before it. the page takes no other photo or edit meanwhile. while
+  // it waits, for a download say, Stop drops it. undefined: it did not run
+  const batchTurn = async <T,>(shown: { label: string; done: number; total: number; onStop?: () => void }, run: () => Promise<T>): Promise<T | undefined> => {
+    let dropped = false;
+    const { epoch } = engine.current;
+    const free = () => {
+      pastingRef.current = false;
+      setPasting(null);
+    };
+    pastingRef.current = true;
+    setPasting({ ...shown, onStop: () => { dropped = true; free(); } });
+    return engineTurn(async () => {
+      if (dropped) return undefined;
+      try {
+        // a new engine has a new library: the photos' ids are of the old one
+        if (engine.current.epoch !== epoch) return undefined;
+        setPasting(shown);
+        return await run();
+      } finally { free(); }
+    });
+  };
+  // the photo a batch took from the viewer, back in it
+  const reopenAfterBatch = (photo: { path: string; imgid: number | null }) => openFileNow(photo.path, photo.imgid, true);
+  // whether `photo`, open when something was asked for, still is
+  const stillOpen = (photo: { path: string; imgid: number | null }) =>
+    isLive(session.current) && currentRef.current?.path === photo.path && currentRef.current.imgid === photo.imgid;
   // what Preferences gives a new photo, for a photo set up without the viewer
   const newPhotoDefaults = () =>
     newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
-  const pasteSettings = async (previousClip?: Clip, editingPreset?: {
+  const pasteSettings = async (previousClip?: Clip | (() => Clip | undefined), editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
-    const c = previousClip ?? clip.current, active = currentRef.current;
-    if (!c || croppingRef.current || pastingRef.current || aiBusy) return;
-    const entry = gridRef.current
-      ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? openCell)
-      : (imagesRef.current.find(i => isOpen(i, active)) ?? openCell);
-    const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
-      : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
-    if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-    const frozen = structuredClone(c);
-    const defaults = newPhotoDefaults();
-    const hadSession = !!session.current && !!active;
-    const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
-    const before = hadSession && !editingPreset?.grid ? snapshot(session.current!, label) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.pastePreparing"), done: 0, total: 0 });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      const result = await runPaste(targets, frozen,
-        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
-      if (result.token !== null) {
-        if (editingPreset?.grid) {
-          const gridUndo = gridPresetUndo.current;
-          for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
-          gridUndo.future = [];
-          gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
-          if (gridUndo.past.length > 200)
-            void commands.pasteBatch("release", gridUndo.past.shift()!.token, null).catch(() => {});
-        } else if (before) {
-          discardPastes(undo.current.future);
-          undo.current.future = [];
-          undo.current.key = "";
-          before.batch = { token: result.token, recovery: result.recovery };
-          undo.current.past.push(before);
-          if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
-        } else {
-          void commands.pasteBatch("release", result.token, null).catch(() => {});
+    if (!(previousClip ?? clip.current) || croppingRef.current || pastingRef.current || aiBusy) return;
+    const clicked = currentRef.current, onNext = !gridRef.current && !editingPreset && opensAsked.current > 0;
+    await batchTurn({ label: t("app.status.pastePreparing"), done: 0, total: 0 }, async () => {
+      // a photo still opening when this was asked for is the one it is for,
+      // not the one left open when that fails
+      if (onNext && !lastOpened.current) return;
+      // a preset's photo is the one it was chosen on
+      if (editingPreset && !editingPreset.grid && !(clicked && stillOpen(clicked))) return;
+      const c = typeof previousClip === "function" ? previousClip() : previousClip ?? clip.current, active = currentRef.current;
+      if (!c) return;
+      const cell = openCellRef.current && isOpen(openCellRef.current, active) ? openCellRef.current : null;
+      const entry = gridRef.current
+        ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? cell)
+        : (imagesRef.current.find(i => isOpen(i, active)) ?? cell);
+      const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
+        : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
+      if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+      const frozen = structuredClone(c);
+      const defaults = newPhotoDefaults();
+      const hadSession = !!session.current && !!active;
+      const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
+      const before = hadSession && !editingPreset?.grid ? snapshot(session.current!, label) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        const result = await runPaste(targets, frozen,
+          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
+        if (result.token !== null) {
+          if (editingPreset?.grid) {
+            const gridUndo = gridPresetUndo.current;
+            passKeywordUndo();
+            for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
+            gridUndo.future = [];
+            gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
+            if (gridUndo.past.length > 200)
+              void commands.pasteBatch("release", gridUndo.past.shift()!.token, null).catch(() => {});
+          } else if (before) {
+            discardPastes(undo.current.future);
+            undo.current.future = [];
+            undo.current.key = "";
+            before.batch = { token: result.token, recovery: result.recovery };
+            undo.current.past.push(before);
+            if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+          } else {
+            void commands.pasteBatch("release", result.token, null).catch(() => {});
+          }
         }
+        const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
+        message = result.error ? t("app.status.pasteError", { error: result.error })
+          : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
+          : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
+            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
+      } catch (e) { message = t("app.status.pasteError", { error: e }); }
+      finally {
+        // No normal navigation: preserve selection and both undo stacks.
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
-      message = result.error ? t("app.status.pasteError", { error: result.error })
-        : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
-        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
-          + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
-    } catch (e) { message = t("app.status.pasteError", { error: e }); }
-    finally {
-      // No normal navigation: preserve selection and both undo stacks.
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const stepGridPreset = async (back: boolean) => {
     const history = gridPresetUndo.current;
     const from = back ? history.past : history.future;
     const step = from.at(-1);
     if (!step || pastingRef.current) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    pastingRef.current = true;
-    setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: step.label }), done: 0, total: 0 });
-    let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: step.label });
-    try {
-      if (hadSession) await pauseForPaste();
-      const updates = await restorePaste(step.token, step.recovery ? "abort" : back ? "undo" : "redo");
-      updates.forEach(pasteSaved);
-      const failures = updates.filter((update) => update.error);
-      if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
-      from.pop();
-      if (step.recovery) void commands.pasteBatch("release", step.token, null).catch(() => {});
-      else (back ? history.future : history.past).push(step);
-    } catch (error) {
-      message = t("app.status.pasteError", { error });
-    } finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setStatus(message);
-    }
+    await batchTurn({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: step.label }), done: 0, total: 0 }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: step.label });
+      try {
+        if (hadSession) await pauseForPaste();
+        const updates = await restorePaste(step.token, step.recovery ? "abort" : back ? "undo" : "redo");
+        updates.forEach(pasteSaved);
+        const failures = updates.filter((update) => update.error);
+        if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
+        from.pop();
+        if (step.recovery) void commands.pasteBatch("release", step.token, null).catch(() => {});
+        else (back ? history.future : history.past).push(step);
+      } catch (error) {
+        message = t("app.status.pasteError", { error });
+      } finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setStatus(message);
+      }
+    });
   };
   // Auto-calibrate the selected photos as one roll (rollAuto.ts): one negadoctor
   // set and one balance for all: the open photo's film base and hand-set
   // fields, the rest from each frame's photo area. A batch like a paste, with
   // a Stop that restores every photo
   const calibrateRoll = async () => {
-    const active = currentRef.current, open = session.current;
-    if (!open || !active || croppingRef.current || pastingRef.current || aiBusy) return;
-    if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
-    const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
-    const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
-    // the open photo is always one of them
-    const targets = picked.some(i => i.imgid === active.imgid) ? picked
-      : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
-    if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-    // the box is in the uncropped frame; a crop on the open photo is the
-    // photo area, as it is for the panel's own conversion
-    const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
-    const area: [number, number, number, number] = !open.uncropped()
-      ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
-    // every frame takes the open photo's profiles, whatever it had: the roll
-    // is one conversion, measured as the photo it was set up on
-    const profiles = (["neg_input_profile", "neg_working_profile"] as const)
-      .map((id): [string, number] => [id, v[id]]);
-    const defaults = newPhotoDefaults();
-    const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
-    pastingRef.current = true;
+    const active = currentRef.current;
+    if (!isLive(session.current) || !active || croppingRef.current || pastingRef.current || aiBusy) return;
     rollCancelRef.current = false;
     const stop = () => {
       rollCancelRef.current = true;
       setPasting(p => p && { ...p, label: t("library.activity.stopping"), onStop: undefined });
     };
-    // painted before the first await
-    setPasting({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop });
-    let message = "";
-    try {
-      await pauseForPaste();
-      const result = await runRollCalibration(targets, {
-        reference: fromValues(v), area,
-        convert: async (s) => {
-          s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
-                                         toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
-          offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
-        },
-        prepare: s => preparePastePhoto(s, defaults),
-        progress: (phase, done, total) => {
-          if (rollCancelRef.current) return;
-          const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
-          setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
-        },
-        saved: pasteSaved, canceled: () => rollCancelRef.current,
-      });
-      if (result.token !== null) {
-        discardPastes(undo.current.future);
-        undo.current.future = [];
-        undo.current.key = "";
-        before.batch = { token: result.token, recovery: result.recovery };
-        undo.current.past.push(before);
-        if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+    await batchTurn({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop }, async () => {
+      if (!stillOpen(active)) return;
+      const open = session.current!;
+      if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
+      const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCellRef.current;
+      const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
+      // the open photo is always one of them
+      const targets = picked.some(i => i.imgid === active.imgid) ? picked
+        : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
+      if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+      // the box is in the uncropped frame; a crop on the open photo is the
+      // photo area, as it is for the panel's own conversion
+      const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
+      const area: [number, number, number, number] = !open.uncropped()
+        ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
+      // every frame takes the open photo's profiles, whatever it had: the roll
+      // is one conversion, measured as the photo it was set up on
+      const profiles = (["neg_input_profile", "neg_working_profile"] as const)
+        .map((id): [string, number] => [id, v[id]]);
+      const defaults = newPhotoDefaults();
+      const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
+      let message = "";
+      try {
+        await pauseForPaste();
+        const result = await runRollCalibration(targets, {
+          reference: fromValues(v), area,
+          convert: async (s) => {
+            s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
+                                           toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
+            offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
+          },
+          prepare: s => preparePastePhoto(s, defaults),
+          progress: (phase, done, total) => {
+            if (rollCancelRef.current) return;
+            const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
+            setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
+          },
+          saved: pasteSaved, canceled: () => rollCancelRef.current,
+        });
+        if (result.token !== null) {
+          discardPastes(undo.current.future);
+          undo.current.future = [];
+          undo.current.key = "";
+          before.batch = { token: result.token, recovery: result.recovery };
+          undo.current.past.push(before);
+          if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+        }
+        message = result.canceled && !result.error ? t("app.status.rollCanceled")
+          : result.tooFew && !result.error ? t("app.status.rollTooFew")
+          : result.error ? t("app.status.rollError", { error: result.error })
+          : t("app.status.rollDone", { n: targets.length })
+            + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
+      } catch (e) { message = t("app.status.rollError", { error: e }); }
+      finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setHistoryRev(n => n + 1);
+        keepStatusUntil.current = performance.now() + 10000;
+        setStatus(message);
       }
-      message = result.canceled && !result.error ? t("app.status.rollCanceled")
-        : result.tooFew && !result.error ? t("app.status.rollTooFew")
-        : result.error ? t("app.status.rollError", { error: result.error })
-        : t("app.status.rollDone", { n: targets.length })
-          + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
-    } catch (e) { message = t("app.status.rollError", { error: e }); }
-    finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      keepStatusUntil.current = performance.now() + 10000;
-      setStatus(message);
-    }
+    });
   };
   // Lightroom's Previous: the last photo's settings, the parts Copy Settings
   // has ticked
   const pastePrevious = () => {
-    const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx));
+    // read in its turn: the photo being left while the next one opens is the previous one
+    if (previous.current) void pasteSettings(() => {
+      const p = previous.current;
+      return p ? makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx) : undefined;
+    });
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo
   // step, kept as a paste's is: a snapshot of the photo before and after
   const startOver = async () => {
     const active = currentRef.current;
-    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy) return;
+    if (!active || !isLive(session.current) || croppingRef.current || pastingRef.current || aiBusy) return;
     const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
     const [target] = pasteTargets(imagesRef.current, new Set<number>(), entry, (i) => !localPhoto(i)).targets;
     if (!target) { setStatus(t("app.status.discardRemoteHistory")); return; }
     const defaults = newPhotoDefaults();
-    const before = snapshot(session.current, "Discard history");
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 });
-    let message = "";
-    try {
-      await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
-      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+    await batchTurn({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 }, async () => {
+      if (!stillOpen(active)) return;
+      const before = snapshot(session.current!, "Discard history");
+      let message = "";
       try {
-        const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
-        pasteSaved({ imgid: target.imgid, error: null, ...r });
-        const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-        try { await preparePastePhoto(s, defaults); }
-        finally { await s.close(); }
-        await commands.pasteBatch("commit", token, null);
-      } catch (e) {
-        const updates = await restorePaste(token, "abort").catch(() => []);
-        updates.forEach(pasteSaved);
-        await commands.pasteBatch("release", token, null).catch(() => {});
-        throw e;
+        await pauseForPaste();
+        const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
+        if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+        try {
+          const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
+          pasteSaved({ imgid: target.imgid, error: null, ...r });
+          const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
+          try { await preparePastePhoto(s, defaults); }
+          finally { await s.close(); }
+          await commands.pasteBatch("commit", token, null);
+        } catch (e) {
+          const updates = await restorePaste(token, "abort").catch(() => []);
+          updates.forEach(pasteSaved);
+          await commands.pasteBatch("release", token, null).catch(() => {});
+          throw e;
+        }
+        const r = await commands.meta(target.imgid);
+        pasteSaved({ imgid: target.imgid, edited: r.image.edited, error: null });
+        discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+        message = t("app.status.historyDiscarded");
+      } catch (e) { message = t("app.status.historyDiscardError", { error: e }); }
+      finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      const r = await commands.meta(target.imgid);
-      pasteSaved({ imgid: target.imgid, edited: r.image.edited, error: null });
-      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
-      message = t("app.status.historyDiscarded");
-    } catch (e) { message = t("app.status.historyDiscardError", { error: e }); }
-    finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const requestResetPhotos = (targets: ImageEntry[]) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
@@ -7888,63 +8155,59 @@ export default function App() {
   };
   const resetPhotos = async (targets: ImageEntry[], deleteSidecar: boolean) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
-        (target) => resetOptions(target.imgid, deleteSidecar));
-      if (result.token !== null) {
-        if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
-        else void commands.pasteBatch("release", result.token, null).catch(() => {});
+    await batchTurn({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        else await commands.closeImage();
+        const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
+          (target) => resetOptions(target.imgid, deleteSidecar));
+        if (result.token !== null) {
+          if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
+          else void commands.pasteBatch("release", result.token, null).catch(() => {});
+        }
+        message = result.error ? t("app.status.resetError", { error: result.error })
+          : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
+            + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
+      } catch (e) { message = t("app.status.resetError", { error: e }); }
+      finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      message = result.error ? t("app.status.resetError", { error: result.error })
-        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
-          + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
-    } catch (e) { message = t("app.status.resetError", { error: e }); }
-    finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const transformPhotos = async (targets: ImageEntry[], how: Turn) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    const defaults = newPhotoDefaults();
-    const actionName = how === "cw" ? "Rotate clockwise" : how === "ccw" ? "Rotate counter-clockwise" : how === "h" ? "Flip horizontal" : "Flip vertical";
-    const before = hadSession ? snapshot(session.current!, targets.length === 1 ? actionName : `${actionName} (${targets.length} photos)`) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.transformProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      else await commands.closeImage();
-      const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
-      if (result.token !== null) {
-        if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
-        else void commands.pasteBatch("release", result.token, null).catch(() => {});
+    await batchTurn({ label: t("app.status.transformProgress", { done: 0, total: targets.length }), done: 0, total: targets.length }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      const defaults = newPhotoDefaults();
+      const actionName = how === "cw" ? "Rotate clockwise" : how === "ccw" ? "Rotate counter-clockwise" : how === "h" ? "Flip horizontal" : "Flip vertical";
+      const before = hadSession ? snapshot(session.current!, targets.length === 1 ? actionName : `${actionName} (${targets.length} photos)`) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        else await commands.closeImage();
+        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+        if (result.token !== null) {
+          if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
+          else void commands.pasteBatch("release", result.token, null).catch(() => {});
+        }
+        message = result.error ? t("app.status.transformError", { error: result.error })
+          : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
+      } catch (e) { message = t("app.status.transformError", { error: e }); }
+      finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      message = result.error ? t("app.status.transformError", { error: result.error })
-        : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
-    } catch (e) { message = t("app.status.transformError", { error: e }); }
-    finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const retouchScaleChanged = (a: Snap, b: Snap) => [...a.advanced].some(([key, card]) => {
     const next = b.advanced.get(key);
@@ -7954,7 +8217,7 @@ export default function App() {
   // `steps` at once, as a click in the History panel: only the state
   // arrived at is sent
   const stepHistory = async (back: boolean, steps = 1) => {
-    if (!session.current || pastingRef.current) return;
+    if (!isLive(session.current) || pastingRef.current) return;
     const u = undo.current, from = back ? u.past : u.future, to = back ? u.future : u.past;
     if (!from.length) return;
     // a pasted step is undone by reopening the photo, without restore
@@ -7970,32 +8233,33 @@ export default function App() {
         setStatus(t("app.status.finishCropHistory", { action: t(back ? "app.status.statusUndo" : "app.status.statusRedo"), label: target.label }));
         break;
       }
-      const at = snapshot(s, target.label);
       if (target.batch) {
-        const active = currentRef.current!;
-        pastingRef.current = true;
-        setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 });
-        let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
-        let ok = false;
-        try {
-          await pauseForPaste();
-          const updates = await restorePaste(target.batch.token, target.batch.recovery ? "abort" : back ? "undo" : "redo");
-          updates.forEach(pasteSaved);
-          const failures = updates.filter(i => i.error);
-          if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
-          from.pop();
-          if (target.batch.recovery) discardPastes([target]);
-          else { at.batch = target.batch; to.push(at); }
-          ok = true;
-        } catch (e) { message = t("app.status.pasteError", { error: e }); }
-        finally {
-          if (!session.current && !await openFile(active.path, active.imgid, true)) message += t("app.status.pasteReopenError");
-          pastingRef.current = false;
-          setPasting(null);
-          setStatus(message);
-        }
+        const active = currentRef.current!, batch = target.batch;
+        const ok = await batchTurn({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 }, async () => {
+          if (!stillOpen(active) || undo.current !== u || from.at(-1) !== target) return false;
+          const at = snapshot(session.current!, target.label);
+          let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
+          let ok = false;
+          try {
+            await pauseForPaste();
+            const updates = await restorePaste(batch.token, batch.recovery ? "abort" : back ? "undo" : "redo");
+            updates.forEach(pasteSaved);
+            const failures = updates.filter(i => i.error);
+            if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
+            from.pop();
+            if (batch.recovery) discardPastes([target]);
+            else { at.batch = batch; to.push(at); }
+            ok = true;
+          } catch (e) { message = t("app.status.pasteError", { error: e }); }
+          finally {
+            if (!session.current && !await reopenAfterBatch(active)) message += t("app.status.pasteReopenError");
+            setStatus(message);
+          }
+          return ok;
+        });
         if (!ok) break;
       } else {
+        const at = snapshot(s, target.label);
         from.pop();
         to.push(at);
         let next = target;
@@ -8020,7 +8284,7 @@ export default function App() {
           try { await s.settled(); }
           catch { break; } // Session already reported the error.
           finally { pastingRef.current = false; }
-          if (session.current !== s) return;
+          if (!isLive(s)) return;
         }
       }
     }
@@ -8032,12 +8296,12 @@ export default function App() {
   // darktable, and nothing is left to undo
   const compressHistory = async () => {
     const s = session.current;
-    if (!s || croppingRef.current) return;
+    if (!isLive(s) || croppingRef.current) return;
     leaveBefore();
     userEdits.current++;
     try {
-      const base = await s.compressHistory();
-      if (session.current !== s) return;
+      const base = await engineTurn(async () => (isLive(s) ? s.compressHistory() : null));
+      if (!base || session.current !== s) return;
       discardPastes([...undo.current.past, ...undo.current.future]);
       undo.current = { past: [], future: [], key: "", at: 0 };
       void commands.dtdataSweep(s.imgid).catch(() => {});
@@ -8234,6 +8498,7 @@ export default function App() {
     if (!s) return;
     try {
       const { mean, fourth } = await negSample(box, "temperature") as Stats & { fourth?: number | null };
+      if (!isLive(s)) return;
       record(["adv:temperature#0:wb_pick"], "White balance");
       s.setFields("temperature", 0, pickedCoefficients([...mean, fourth ?? 0]));
     } catch (e) {
@@ -8317,7 +8582,7 @@ export default function App() {
           }
           profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
         } else profiles = await negRemembered(s);
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
         const plan = calibration ? calibrationApplyPlan(calibration) : null;
         fullCalibration = plan?.hasFullParams ?? false;
         const negEntries = plan ? plan.negEntries : toValues(PRESETS[film]);
@@ -8330,13 +8595,13 @@ export default function App() {
       let p = fromValues(s.values);
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
         // a border picked by hand, not a calibration's, can make a reference frame
         if (!calibration) setNegBorder(box);
         p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const entries = toValues(p).filter(([id, v]) => s.values[id] !== v);
       if (converting) {
         quietly(() => changeMany(entries));
@@ -8363,6 +8628,8 @@ export default function App() {
           s.bypass("crop", false);
         }
       }
+      // left meanwhile: kept for the next time it opens
+      if (!isLive(s)) return;
       if (crop) changeMany([
         ["crop_l", crop.l], ["crop_t", crop.t], ["crop_r", crop.r], ["crop_b", crop.b],
         ["crop_rd", 0], ["crop_rn", 0],
@@ -8398,6 +8665,8 @@ export default function App() {
   sfStocksRef.current = sfStocks;
   const [sfFetch, setSfFetch] = useState<FetchStatus | null>(null);
   const [sfChecking, setSfChecking] = useState(false);
+  // counts the changes of the pack new edits use, for the stocks to be read again
+  const [sfPackTurn, setSfPackTurn] = useState(0);
   const [exclusive, setExclusive] = useState<{ title: string; body: string; go: () => void } | null>(null);
   const [tmWarning, setTmWarning] = useState<ToneMapperGuardRequest | null>(null);
   // Advanced mode's Module order dialog, closed with the photo it was opened on
@@ -8419,7 +8688,7 @@ export default function App() {
       if (active) setStatus(t("app.status.filmDataError", { error: e }));
     });
     return () => { active = false; };
-  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, t]);
+  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, sfPackTurn, t]);
   const sfPackDir = sfStocks?.pack?.dir;
   useEffect(() => {
     if (!filmView || !sfPackDir) return;
@@ -8471,13 +8740,21 @@ export default function App() {
     if (p) {
       try { await s.refreshFilmPackIdentity(); }
       catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
     }
-    const settings = p ? sfPresetValues(p) : [];
+    const settings = p ? sfPresetValues(p, sfStocksRef.current?.default_pack) : [];
     changeMany([...(s.values.neg_on === 1 ? negOffEntries(s) : []), ["sf_on", 1], ...settings,
                 ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation",
                 undefined, !!p);
     offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED);
+  };
+  // the open photo moved to the pack new edits use, as an undo step
+  const sfUsePack = async (pack: FilmPackIdentity) => {
+    const s = session.current;
+    if (!s) return;
+    try { await s.refreshFilmPackIdentity(); }
+    catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
+    if (isLive(s)) changeMany(packIdentityValues(pack), t("fields.filmPacks.useInPhoto"), undefined, true);
   };
   const sfFilm = (hash: number) => {
     const s = session.current, stock = sfStocks?.stocks.find((x) => !x.printing && x.hash === hash);
@@ -8716,6 +8993,12 @@ export default function App() {
       if (baModeRef.current !== "off") captureBefore();
     }).catch((e) => setStatus(t("app.status.softProofError", { error: e })));
   };
+  // the 3D LUT folder changed in Preferences, and the open photo uses a LUT
+  useEffect(() => onLutFolder((changed) => {
+    if (!changed) return;
+    session.current?.redraw();
+    if (baModeRef.current !== "off") captureBefore();
+  }));
   const [rawOverexposed, setRawOverexposed] = useState<RawOverexposedState>(loadRawOverexposedSettings);
   const rawOverexposedRef = useRef(rawOverexposed);
   rawOverexposedRef.current = rawOverexposed;
@@ -9040,7 +9323,7 @@ export default function App() {
   const [before, setBeforeState] = useState(false);
   const beforeRef = useRef(false);
   const setBefore = (on: boolean) => {
-    if (!session.current || beforeRef.current === on) return;
+    if (!session.current || beforeRef.current === on || (on && session.current.closing)) return;
     beforeRef.current = on;
     setBeforeState(on);
     baseStale.current = true;
@@ -9143,7 +9426,7 @@ export default function App() {
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const takeSnapshot = async () => {
     const s = session.current;
-    if (!s || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    if (!isLive(s) || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
     const imgid = s.imgid;
     if (snapshotsOf(snapsRef.current, imgid).length >= MAX_SNAPSHOTS) return;
     // named after the History step the photo is at
@@ -9156,9 +9439,12 @@ export default function App() {
     window.clearTimeout(captureTimer.current);
     if (s.showingBefore) s.showBefore(null);
     try {
-      await s.saveForSnapshot();
-      if (session.current !== s) return;
-      const r = await commands.snapshot("take", imgid, null);
+      const r = await engineTurn(async () => {
+        if (!isLive(s)) return null;
+        await s.saveForSnapshot();
+        return commands.snapshot("take", imgid, null);
+      });
+      if (!r) return;
       setSnaps((all) => addSnapshot(all, imgid, { id: r.id!, snap: r.snap!, name, time: Date.now() }));
     } catch (e) {
       setStatus(t("app.snapshots.takeError", { error: e }));
@@ -9172,42 +9458,41 @@ export default function App() {
   // one History step, kept as Discard history's is: the photo's history before and after
   const restoreSnapshot = async (item: PhotoSnapshot) => {
     const active = currentRef.current;
-    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    if (!active || !isLive(session.current) || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
     const imgid = session.current.imgid;
     endSnapCompare();
     leaveBefore();
-    const before = snapshot(session.current, t("app.snapshots.restoreStep"));
-    pastingRef.current = true;
-    setPasting({ label: t("app.snapshots.restoring"), done: 0, total: 0 });
-    let message = "", lost = false;
-    try {
-      await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin", null, [imgid]);
-      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+    await batchTurn({ label: t("app.snapshots.restoring"), done: 0, total: 0 }, async () => {
+      if (!stillOpen(active)) return;
+      const before = snapshot(session.current!, t("app.snapshots.restoreStep"));
+      let message = "", lost = false;
       try {
-        const r = await commands.snapshot("restore", null, item.id);
-        await commands.pasteBatch("commit", token, null);
-        pasteSaved({ imgid, edited: !!r.edited, error: null });
+        await pauseForPaste();
+        const { token } = await commands.pasteBatch("begin", null, [imgid]);
+        if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+        try {
+          const r = await commands.snapshot("restore", null, item.id);
+          await commands.pasteBatch("commit", token, null);
+          pasteSaved({ imgid, edited: !!r.edited, error: null });
+        } catch (e) {
+          const updates = await restorePaste(token, "abort").catch(() => []);
+          updates.forEach(pasteSaved);
+          await commands.pasteBatch("release", token, null).catch(() => {});
+          throw e;
+        }
+        discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+        message = t("app.snapshots.restored");
       } catch (e) {
-        const updates = await restorePaste(token, "abort").catch(() => []);
-        updates.forEach(pasteSaved);
-        await commands.pasteBatch("release", token, null).catch(() => {});
-        throw e;
+        lost = isGone(e);
+        message = t("app.snapshots.restoreError", { error: e });
+      } finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
+        if (lost) snapshotGone(imgid, item.id);
       }
-      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
-      message = t("app.snapshots.restored");
-    } catch (e) {
-      lost = isGone(e);
-      message = t("app.snapshots.restoreError", { error: e });
-    } finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-      if (lost) snapshotGone(imgid, item.id);
-    }
+    });
   };
   const renameTaken = (item: PhotoSnapshot, name: string) => {
     const imgid = currentRef.current?.imgid;
@@ -9232,6 +9517,7 @@ export default function App() {
   const pasteSettingsRef = useRef(() => {});
   const pastePreviousRef = useRef(() => {});
   const startOverRef = useRef(() => {});
+  const turnGridRef = useRef((_from: ImageEntry, _how: Turn) => {});
   setBaModeRef.current = setBaMode;
   cycleBaModeRef.current = cycleBaMode;
   setCompareRef.current = setCompare;
@@ -9239,9 +9525,12 @@ export default function App() {
   pasteSettingsRef.current = () => pasteSettings();
   pastePreviousRef.current = () => pastePrevious();
   startOverRef.current = () => void startOver();
+  turnGridRef.current = (from, how) => void transformPhotos(
+    gridTurnTargets(from, imagesRef.current, selectionRef.current, partnersRef.current, (i) => !localPhoto(i)), how);
 
   const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
+    if (s?.closing) return;
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
     leaveBefore();
@@ -9266,7 +9555,7 @@ export default function App() {
     if (!goBack) return;
     storeUndoCameraBias(true);
     const s = session.current;
-    if (!s || s.imgid !== biasPhoto) return;
+    if (!isLive(s) || s.imgid !== biasPhoto) return;
     // on a photo still as it opened this is its starting point, not a step
     if (s.wasEdited || undo.current.past.length) changeMany([["exp_bias", 1]]);
     else {
@@ -9295,7 +9584,7 @@ export default function App() {
         ["switching", () => !!s?.closing],
         ["restarting", () => !!lost.current || notice === "restarting" || notice === "failed"],
         // the user's Auto, white-balance refinement rounds and preset apply run quietly
-        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current || !!wbTarget.current],
+        ["userAuto", () => holdRecord.current || !!tonePending.current || autoPending.current.waiting || !!wbTarget.current],
         ["userDrag", () => dragging.current],
         ["paste", () => pastingRef.current],
         ["ai", () => aiBusyRef.current],
@@ -9383,7 +9672,8 @@ export default function App() {
   };
   useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
-  const change = (c: Control, v: number) => perf.time("slider.handler", () => {
+  const change = (c: Control, v: number, gesture?: number) => perf.time("slider.handler", () => {
+    if (session.current?.closing) return;
     if (c.id === "profile") {
       const s = session.current;
       if (!s) return;
@@ -9414,7 +9704,7 @@ export default function App() {
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
     if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
     setAmount(null);
-    record([c.id]);
+    record([c.id], undefined, gesture);
     baseStale.current = true;
     valueUpdates.current!.enqueue(old => old[c.id] === v ? old : ({ ...old, [c.id]: v }));
     perf.time("slider.sessionSet", () => session.current?.set(c.id, v, dragging.current));
@@ -9732,6 +10022,79 @@ export default function App() {
     if (a && zonesOpen) readProbe(a.x, a.y);
   }, [zoneData]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const angleText = (v: number) => formatNumber(v, {
+    minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
+    style: "unit", unit: "degree", unitDisplay: "narrow",
+  });
+  // Rotate's own rule for being usable
+  const rotateUsable = !!current && controlUsable(controlById.get("tf_rotate")!, values, session.current?.raw);
+  // a plain press on the dimmed outside of the frame, or the margin around
+  // the photo. ⇧, the ruler and a right drag were taken by onStraightenDown
+  const startRotate = (e: React.PointerEvent<HTMLElement>) => {
+    const s = session.current;
+    if (e.button !== 0 || e.shiftKey || spaceHeldRef.current || straighteningRef.current || guidingRef.current
+        || pickingRef.current || wbPickingRef.current || !s || !rotateUsable) return;
+    const el = e.target as Element;
+    if (el !== viewer.current && !el.matches(".crop-overlay, .after-pane, canvas.layer")) return;
+    const frame = cropOverlayBox.current?.querySelector(".crop-rect")?.getBoundingClientRect();
+    if (!frame) return;
+    e.preventDefault();
+    // a field left focused would keep Escape from the drag
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    viewer.current!.setPointerCapture(e.pointerId);
+    rotateRef.current = {
+      session: s, pointer: e.pointerId, press: { x: e.clientX, y: e.clientY },
+      center: { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 },
+      start: s.values.tf_rotate ?? 0, gesture: performance.now(), turning: null,
+    };
+  };
+  // whether the move belonged to a turning drag
+  const moveRotate = (e: React.PointerEvent<HTMLElement>) => {
+    const d = rotateRef.current;
+    if (!d) return false;
+    if (e.pointerId !== d.pointer) return true;
+    // the release was lost, or the photo or tool changed under the drag
+    if ((e.pointerType === "mouse" && e.buttons === 0) || session.current !== d.session || !croppingRef.current) {
+      endRotate();
+      return true;
+    }
+    const at = { x: e.clientX, y: e.clientY };
+    if (!d.turning) {
+      if (Math.hypot(at.x - d.press.x, at.y - d.press.y) < 4) return true;
+      d.turning = startTurning(d.center, d.press);
+      dragging.current = true;
+    }
+    d.turning = turnTo(d.turning, d.center, at, e.shiftKey);
+    const c = controlById.get("tf_rotate")!;
+    const value = rotateValue(d.start, d.turning.turned, c);
+    const v = viewer.current!.getBoundingClientRect();
+    setRotateShown({ x: at.x - v.left, y: at.y - v.top - 18, value });
+    change(c, value, d.gesture);
+    return true;
+  };
+  // `restore` (Escape) puts the angle back and takes the drag's Undo step away
+  const endRotate = (restore = false) => {
+    const d = rotateRef.current;
+    if (!d) return;
+    rotateRef.current = null;
+    setRotateShown(null);
+    if (!d.turning) return;
+    if (restore && session.current === d.session) {
+      change(controlById.get("tf_rotate")!, d.start, d.gesture);
+      const u = undo.current;
+      if (u.key === editGroup(["tf_rotate"], d.gesture)) {
+        u.past.pop();
+        u.key = "";
+        setHistoryRev((n) => n + 1);
+      }
+    }
+    endDragRef.current();
+    window.clearTimeout(tfTimer.current);
+    setTfSliding(false);
+  };
+  endRotateRef.current = endRotate;
+  useEffect(() => { endRotate(); }, [current?.imgid, cropping]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // in the capture phase, so a mask tool or handle under the pointer
   // (MaskOverlay stops propagation) cannot take the loupe's click
   const onLoupePickDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -9794,7 +10157,8 @@ export default function App() {
   }, [picking]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
-    if (!current || croppingRef.current || !viewZ.current) return;
+    if (!current || !viewZ.current) return;
+    if (croppingRef.current) { startRotate(e); return; }
     // the candidate's name and swap button are not the photo
     if ((e.target as Element).closest(".split-label")) return;
     if ((wbPickingRef.current || pickingRef.current) && inCand(e)) return;
@@ -9835,6 +10199,7 @@ export default function App() {
     if (baModeRef.current === "overlay" && e.button === 0) { setHolding(true); setHoldHint(false); }
   };
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (moveRotate(e)) return;
     moveProbe(e);
     moveWbPointer(e);
     if (wbDrag.current) {
@@ -9886,6 +10251,10 @@ export default function App() {
     placeLayers();
   };
   const onPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (rotateRef.current) {
+      if (e.button === 0) endRotate();
+      return;
+    }
     if (wbDrag.current) {
       const d = wbDrag.current, { sx, sy } = paneXY(e.clientX, e.clientY), { ix, iy } = imageAt(sx, sy);
       const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -10097,6 +10466,7 @@ export default function App() {
     cropRequestRef.current++;
     const s = session.current;
     if (!s || !croppingRef.current) return;
+    endRotate();
     let areaBox: [number, number, number, number] | null = null;
     prepareCropView();
     croppingRef.current = false;
@@ -10140,7 +10510,8 @@ export default function App() {
   }, [grid]);
   // the cropped picture as the photo area: read uncropped, like a picked box,
   // and its auto values go into the crop's undo step
-  const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
+  const negAreaFromCrop = (s: Session, box: [number, number, number, number]) => pendingEdit(negAreaFromCropNow(s, box));
+  const negAreaFromCropNow = async (s: Session, box: [number, number, number, number]) => {
     setNegBusy(true);
     s.bypass("crop", true);
     let balance = false;
@@ -10149,7 +10520,7 @@ export default function App() {
       const stats = await negSample(box);
       if (session.current !== s || negAreaRef.current) return;
       const entries = toValues(autoArea(fromValues(s.values), stats)).filter(([id, v]) => s.values[id] !== v);
-      quietly(() => changeMany(entries));
+      s.finishEdit(() => quietly(() => changeMany(entries)));
       setNegArea(box);
       setNegNote(t("app.negative.areaFromCrop"));
       // Temp and Tint the user has not set are balanced once on the cropped
@@ -10164,7 +10535,7 @@ export default function App() {
     if (!balance) return;
     try {
       await s.settled();
-      if (session.current === s && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
+      if (isLive(s) && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
         await startWB(null, true);
     } catch (e) {
       setStatus(t("app.status.autoError", { error: e }));
@@ -10173,14 +10544,19 @@ export default function App() {
 
   // Lightroom's Rotate Left and Right (⌘[ and ⌘]), Flip Horizontal and
   // Vertical: darktable's flip, with the crop carried along
-  const turn = async (how: Turn) => {
+  const turn = (how: Turn) => pendingEdit(turnNow(how));
+  const turnNow = async (how: Turn) => {
     const s = session.current;
-    if (!s) return;
+    if (!isLive(s)) return;
+    endRotate();
     // a shape still on its way is sent in the frame it was drawn in
-    await s.settled();
+    // an error is reported where it happens (onError)
+    try { await s.settled(); } catch { return; }
     if (session.current !== s) return;
-    changeMany(s.turned(how));
-    s.reloadShapes();
+    s.finishEdit(() => {
+      changeMany(s.turned(how));
+      s.reloadShapes();
+    });
     if (croppingRef.current) {
       setCropRect((r) => turnRect(r, how));
       if (how === "cw" || how === "ccw") setCropPortrait((p) => !p);
@@ -10322,6 +10698,12 @@ export default function App() {
     };
     const rate = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { rating: n, rejected: false }); };
     const label = (n: number) => () => { const cur = keyPhoto(); if (cur) rateSelection(cur, { labels: 1 << n }); };
+    // in the grid the open photo is hidden: the selection turns, as for a rating
+    const rotate = (how: Turn) => {
+      if (!gridRef.current) { void turn(how); return; }
+      const from = keyPhoto();
+      if (from) turnGridRef.current(from, how);
+    };
     const actions: Record<ActionId, () => void> = {
       "stats": () => openStatsRef.current(),
       "perf-overlay": () => {
@@ -10359,13 +10741,13 @@ export default function App() {
       },
       "preferences": () => { setPrefsOpen(true); },
       "import": openImport,
-      "undo": () => { if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
+      "undo": () => { if (gridRef.current && keywordUndoNext(cullState())) void undoKeywords(); else if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
       "redo": () => { if (gridRef.current && gridPresetUndo.current.future.length) void stepGridPreset(false); else void stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
       "zoom-out": () => { if (gridRef.current) stepGridSize(-1); else if (session.current) stepZoom(-1); },
-      "rotate-left": () => { void turn("ccw"); },
-      "rotate-right": () => { void turn("cw"); },
+      "rotate-left": () => { rotate("ccw"); },
+      "rotate-right": () => { rotate("cw"); },
       "select-all": () => { setSelection(new Set(shownRef.current.map((i) => i.imgid))); },
       "fullscreen-preview": () => {
         if (previewRef.current) setPreview(false);
@@ -10417,7 +10799,7 @@ export default function App() {
       "user-guide": () => { void openUrl("https://immage.photo/guide/"); },
       "support-bundle": () => { void openSupportBundleRef.current(); },
       "about": () => { setPrefsOpen("about"); },
-      "quit": () => { void settings.flush().finally(() => getCurrentWindow().close()); },
+      "quit": () => { void commands.quitApp(); },
       "cut": () => { document.execCommand("cut"); },
       "copy": () => { document.execCommand("copy"); },
       "paste": () => {
@@ -10444,10 +10826,14 @@ export default function App() {
     };
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === "Backslash") releaseBefore(); };
     const onKey = (e: KeyboardEvent) => {
+      // from every view, and during a batch, which quitting waits for
+      if (chordAction(e)?.id === "quit") { e.preventDefault(); run("quit"); return; }
       if (pastingRef.current) { e.preventDefault(); return; }
       const t = e.target;
       // a dialog owns the keyboard while it is open
-      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
+      if (document.querySelector(".modal-backdrop, .reset-photos-dialog[open], .editing-presets-dialog[open]")) return;
+      // Escape during a turn puts the angle back and leaves the crop tool open
+      if (e.key === "Escape" && rotateRef.current) { e.preventDefault(); endRotateRef.current(true); return; }
       if (t instanceof HTMLElement && t.closest("[data-mark-controls]") && e.code === "Tab") return;
       if (e.code === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey && !importOpenRef.current) {
         const active = gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
@@ -10551,6 +10937,11 @@ export default function App() {
         if (e.key === "Enter" || e.key === "r" || e.key === "R") leaveCrop(true);
         else if (e.key === "Escape") leaveCrop(false);
         else if (e.key === "x" || e.key === "X") chooseAspect(cropRef.current.aspect, !cropRef.current.portrait);
+        else if (e.code === "KeyO") {
+          // also keeps a focused menu from picking a row by the letter
+          e.preventDefault();
+          if (!e.repeat) cropGuideKeyRef.current(e.shiftKey);
+        }
         return;
       }
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
@@ -10960,7 +11351,7 @@ export default function App() {
     const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
       : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
     const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
-    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), carryFrom };
+    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), earlier: earlier?.id ?? null, carryFrom };
   };
   const pinnedFolder = () => {
     const pin = cullFolderPin.current;
@@ -11022,7 +11413,7 @@ export default function App() {
   openCullDialogRef.current = openCullDialog;
   useEffect(() => {
     const open = (e: Event) => {
-      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
+      if (document.querySelector(".modal-backdrop, .reset-photos-dialog[open], .editing-presets-dialog[open]")) return;
       const d = (e as CustomEvent<{ folder?: string }>).detail;
       void openCullDialogRef.current(d?.folder);
     };
@@ -11038,7 +11429,7 @@ export default function App() {
     if (next !== null) openSetCompare(next);
     else document.querySelector<HTMLElement>(".cull-bar .btn.primary")?.focus();
   };
-  const runCullFor = async (settings: CullSettings, keepMine: boolean) => {
+  const runCullFor = async (settings: CullSettings) => {
     // the selection may have changed since the options were shown
     const ask = await cullScope(pinnedFolder());
     if (!ask) { setCullAsk(null); return; }
@@ -11051,8 +11442,8 @@ export default function App() {
       (plan) => {
         // the grid stays as the user arranged it and the review bar appears over it; the Culling card has done its work and folds
         showPlan(plan);
-        // the carried changes, when the folder's last cull had some
-        if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
+        // the user's changes to the folder's last cull, those made while this one ran included
+        if (ask.earlier !== null) void carryOver(ask.earlier, plan.session.id);
         setCullingExpanded(false);
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
@@ -11441,8 +11832,9 @@ export default function App() {
       ? [...selected].filter((id) => { const entry = entryOf(id); return !!entry && canMark(entry); }) : [inspectedId];
     return writeKeywords(targets, add, remove);
   };
-  const writeKeywords = async (targets: number[], add: string[], remove: string[]) => {
-    const saved = Promise.allSettled(targets.map(async (id) => {
+  // each photo's own additions and removals: Keyword keepers writes through this too
+  const writeKeywordChanges = async (changes: KeywordChange[]) => {
+    const saved = Promise.allSettled(changes.map(async ({ id, add, remove }) => {
       const entry = entryOf(id);
       const list = entry && isVideo(entry)
         ? (await commands.videoMetadataSet(...videoIdentity(entry), { add_keywords: add, remove_keywords: remove })).keywords
@@ -11465,10 +11857,17 @@ export default function App() {
       const inspected = inspectedIdRef.current;
       const list = inspected === undefined ? undefined : updated.get(inspected);
       if (list) setKeywords(list);
-      if (add.length) setKnownKeywords((k) => [...new Set([...k, ...add])].sort((a, b) => a.localeCompare(b)));
+      const added = changes.flatMap((change) => change.add);
+      if (added.length) setKnownKeywords((k) => [...new Set([...k, ...added])].sort((a, b) => a.localeCompare(b)));
     }
     const failure = results.find(r => r.status === "rejected");
     if (failure) setStatus(t("app.status.error", { error: failure.reason }));
+    return results;
+  };
+  const writeKeywordChangesRef = useRef(writeKeywordChanges);
+  writeKeywordChangesRef.current = writeKeywordChanges;
+  const writeKeywords = async (targets: number[], add: string[], remove: string[]) => {
+    await writeKeywordChanges(targets.map((id) => ({ id, add, remove })));
   };
 
   const pendingPicks = useRef(new Set<number>());
@@ -11544,7 +11943,7 @@ export default function App() {
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
           subjectReady: cullModels?.subject ?? null, eyesReady: cullModels?.eyes ?? null,
           onSetUpModels: () => { setPrefsCard("ai-models"); setPrefsOpen("general"); },
-          onRun: (st, keep) => { void runCullFor(st, keep); },
+          onRun: (st) => { void runCullFor(st); },
         }} />
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
@@ -11820,7 +12219,7 @@ export default function App() {
         <div className="left-scroll" ref={leftScroll}>
         {/* these act on the photos of the grid, which Statistics covers */}
         <div style={{ display: statsOpen ? "none" : "contents" }}>
-        <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
+        <EditingPresets entries={editingEntries} grid={grid} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
                         targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}
                         canCreate={!grid && !!session.current && !cropping}
                         open={editingPresetsOpen} onToggle={(alt) => toggleLeft("editingPresets", alt)}
@@ -11861,6 +12260,15 @@ export default function App() {
                        }} />
         <KeywordingPanel keywords={inspectedId !== undefined ? keywords : null} known={knownKeywords}
                          open={leftOpen.has("keywording")} onToggle={(alt) => toggleLeft("keywording", alt)}
+                         suggest={{
+                           photos: inspectedEntry && inspectedId !== undefined && keywords ? [{
+                             id: inspectedId, path: inspectedEntry.path, version: inspectedEntry.version ?? 0,
+                             datetime: inspectedEntry.exif.datetime, keywords,
+                             analyzable: localPhoto(inspectedEntry) && !inspectedEntry.indexOnly,
+                           }] : [],
+                           all: images,
+                           onAccept: (name) => void setPhotoKeywords([name], []),
+                         }}
                          onAdd={(names) => void setPhotoKeywords(names, [])}
                          onRemove={(name) => void setPhotoKeywords([], [name])} />
         </div>
@@ -11970,13 +12378,15 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
+                // no second button starts anything while the photo is being turned
+                if (rotateRef.current) { e.stopPropagation(); return; }
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
               }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }}
+              onPointerCancel={() => { endRotate(); if (lineRef.current) clearStraighten(); }}
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
           {wbPointer && picking && !spaceHeld && !spaceDragging && (
@@ -12352,7 +12762,7 @@ export default function App() {
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
-                         grid={cropGrid} />
+                         grid={cropGrid} flip={cropFlips[cropGrid] ?? 0} />
           )}
           {(before || holding) && <div className={`split-label left${beforeName ? " named" : ""}`}>{beforeName ?? t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
@@ -12371,10 +12781,14 @@ export default function App() {
               <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} />
               <text className="straighten-angle" x={(line.x0 + line.x1) / 2} y={(line.y0 + line.y1) / 2 - 10}
                     textAnchor="middle" direction="ltr">
-                {formatNumber(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0), {
-                  minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
-                  style: "unit", unit: "degree", unitDisplay: "narrow",
-                })}
+                {angleText(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0))}
+              </text>
+            </svg>
+          )}
+          {rotateShown && (
+            <svg className="straighten-line">
+              <text className="straighten-angle" x={rotateShown.x} y={rotateShown.y} textAnchor="middle" direction="ltr">
+                {angleText(rotateShown.value)}
               </text>
             </svg>
           )}
@@ -12455,7 +12869,8 @@ export default function App() {
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && (cull.plan || statsResult) ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           {/* the review bar is outside the cull area, but a press on it leaves the review's keys on (useCullKeys.ts, BAR) */}
-          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
+          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview}
+            keywording={{ all: images, known: knownKeywords, write: (changes) => writeKeywordChangesRef.current(changes) }} />}
           {grid && !cull.plan && statsResult && <section className="browse-note stats-result" aria-label={t("stats.title")}>
             <button type="button" className="btn small" onClick={() => openStats()}>{t("stats.back")}</button>
             <span title={statsResult.title || undefined}><b>{t("app.title.photos", { n: statsResult.count, count: formatNumber(statsResult.count) })}</b>{statsResult.title && ` ${statsResult.title}`}</span>
@@ -12518,7 +12933,7 @@ export default function App() {
                          const entry = imagesRef.current.find((i) => i.imgid === photo.imgid);
                          if (entry) applyMark(markTargets([entry], partnersRef.current), mark);
                        }} />
-            {arranged && <ReviewOverlays />}
+            {arranged ? <ReviewOverlays /> : grid && <ToastOverlay />}
           </div>
         </div>
         {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>
@@ -12610,9 +13025,9 @@ export default function App() {
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {!tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
+            {!tetherPanel && <ResetAll disabled={!current || grid} onReset={requestResetAll} />}
           </div></div>
-        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
+        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current || grid} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
                        onChange={change} clip={clipOn} onClip={(end) => setClipOn((o) => ({ ...o, [end]: !o[end] }))}
                        onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>}
@@ -12891,6 +13306,7 @@ export default function App() {
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
                        checking={sfChecking} onCheck={() => sfFetchAction("check")} onUpdate={() => sfFetchAction("update")}
                        onDownload={() => sfFetchAction("start")} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
+                       onPacks={() => setSfPackTurn((n) => n + 1)} onUsePack={(pack) => void sfUsePack(pack)}
                        onPreset={(name) => void sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
                        preview={(key) => previews.current!.get(key)}
                        onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }} onHover={hoverTile}
@@ -12922,11 +13338,13 @@ export default function App() {
                           onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }}
                           onLook={applyLook}
                           onApply={(preset) => {
-                            if (preset.modulePresets?.length || Object.keys(getPresetMetadata(preset)).length) {
+                            const entry = editingEntries.find(({ id }) => id === preset.id);
+                            if (Object.keys(getPresetMetadata(preset)).length) {
                               showLeftCard("editingPresets");
                               if (!layoutRef.current.left) toggleSide("left");
                               setEditingPresetPick(preset.id);
-                            } else applyPreset(preset);
+                            } else if (preset.modulePresets?.length && entry) applyEditingPreset(entry, false, false, false);
+                            else applyPreset(preset);
                           }}
                           onHover={hoverTile}
                           lookAmount={lookAmount}
@@ -12939,10 +13357,10 @@ export default function App() {
                           onUpdate={(p) => {
                             const now = session.current?.values ?? values;
                             const nowCustomHsl = session.current?.customHsl ?? customHsl;
-                            storePresets(presets.map((q) => (q.id === p.id ? { ...q,
+                            if (storePresets(presets.map((q) => (q.id === p.id ? { ...q,
                               values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])),
-                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q)));
-                            setStatus(t("app.status.presetUpdated", { name: p.name }));
+                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q))))
+                              setStatus(t("app.status.presetUpdated", { name: p.name }));
                           }}
                           onCreate={() => setNewPreset("plain")}
                           onDelete={(p) => storePresets(presets.filter((q) => q.id !== p.id))}
@@ -13024,16 +13442,13 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
                 <div className="row-label">{t("app.panel.grid")}</div>
-                <SegmentedControl
-                  className="choice"
-                  label={t("app.panel.grid")}
-                  value={cropGrid}
-                  onChange={(g) => { setCropGridState(g); storeCropGrid(g); }}
-                  options={(["thirds", "fine"] as const).map((g) => ({
-                    value: g,
-                    label: t(g === "thirds" ? "app.panel.gridThirds" : "app.panel.gridFine"),
-                  }))}
-                />
+                <div className="crop-guide-row">
+                  <select className="field" aria-label={t("app.panel.grid")} title={keys(t("app.panel.gridHint"))}
+                          data-crop-grid value={cropGrid}
+                          onChange={(e) => chooseCropGrid(asCropGrid(e.target.value))}>
+                    {CROP_GRIDS.map((g) => <option key={g} value={g}>{t(cropGridLabels[g])}</option>)}
+                  </select>
+                </div>
                 <div className="crop-transform">
                   <div className="row-label">{t("app.panel.perspective")}</div>
                   <div className="upright-tools">
@@ -13154,10 +13569,7 @@ export default function App() {
                          onTabActive: setHslCustomTabOpen,
                        } : undefined}
                        onAuto={p.id === "bw" ? () => {
-                         if (!session.current || autoPending.current) return;
-                         autoPending.current = true;
-                         baseStale.current = true;
-                         session.current.bypass("colorequal", true);
+                         if (session.current && autoPending.current.start(session.current)) baseStale.current = true;
                        } : undefined} /></Profiler>
           ))}
           {rightMode === "adjust" && !cropping && editMode === "advanced" && (
@@ -13249,6 +13661,10 @@ export default function App() {
       </nav>
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+    {unsavedPhoto && <UnsavedPhotoDialog {...unsavedPhoto} />}
+    {/* that question is answered first: quitting waits for it */}
+    {quitView && !unsavedPhoto && <QuitDialog view={quitView} name={baseName(current?.path ?? "")}
+                             onAnyway={() => quitting.anyway()} onKeep={() => quitting.keep()} />}
     {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count} sidecar={resetConfirmation.sidecar}
       onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation, deleteSidecar) => {
         setResetConfirmation(null);
@@ -13435,30 +13851,14 @@ export default function App() {
                              .catch((e) => setStatus(t("app.status.gpuCheckError", { error: e })));
                          } : null}
                          onTune={current ? () => { setPrefsOpen(false); setTunerOpen(true); } : null}
-                         onRelaunch={async () => {
-                           if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-                           await session.current?.close();
-                           await commands.engineQuit();
-                           await relaunch();
-                         }}
+                         onRelaunch={saveAndRelaunch}
                          onClose={() => { session.current?.refreshModuleChoices(); setPrefsOpen(false); setPrefsCard(undefined); }} />
     )}
     {tunerOpen && <PerformanceTuner run={runGuiBenchmark} photo={current?.path} raw={session.current?.raw} previewArea={viewport()}
       onOverlay={setPerfHud}
-      onRelaunch={async () => {
-        if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-        await session.current?.close();
-        await commands.engineQuit();
-        await relaunch();
-      }}
+      onRelaunch={saveAndRelaunch}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
-    <UpdateBanner prepare={async () => {
-      // the edit saved now, then the engine stopped, before the installer
-      // replaces its files
-      if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-      await session.current?.close();
-      await commands.engineQuit();
-    }} />
+    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} resume={() => { void commands.cameraResume(); }} />
     {newPreset && (
       <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}
@@ -13474,9 +13874,10 @@ export default function App() {
                        } : undefined}
                        onClose={() => setNewPreset(false)}
                        onSave={(p, forNew) => {
-                         storePresets([...presets, p]);
-                         if (editingPresetsOpen) setEditingPresetPick(p.id);
-                         if (forNew) { setNewPhotos(p.id); storeNewPhotosPreset(p.id); }
+                         if (storePresets([...presets, p])) {
+                           if (editingPresetsOpen) setEditingPresetPick(p.id);
+                           if (forNew) { setNewPhotos(p.id); storeNewPhotosPreset(p.id); }
+                         }
                          setNewPreset(false);
                        }} />
     )}

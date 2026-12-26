@@ -34,7 +34,8 @@ Open **Masks** on the rail or press a tool key.
   **Select Object**: click or drag a box over the object. **Background**:
   inverted subject outline.
 - **Brush**: paint; hold `⌥` to erase.
-- **Linear Gradient**: drag across the photo.
+- **Linear Gradient**: drag across the photo. To follow a hill or a curved
+  horizon, [bend it](#bend-a-linear-gradient).
 - **Radial Gradient**: drag an ellipse or click for a circle.
 - **Ranges**: click the photo on the target color, brightness, or distance.
 
@@ -99,7 +100,8 @@ When a subject stands before a plain, vivid background, **Fit to Background**
 use the model's raw edge.
 
 Darktable AI objects and raster masks appear in the list as "(darktable)"
-without handles and are excluded from Copy Settings.
+without handles and are excluded from Copy Settings. If you delete one, Undo
+brings it back while the photo is open.
 
 ## Shaping a mask
 
@@ -110,6 +112,20 @@ Luminance Range for bright clouds). Drag a part's `×` to delete it.
 Drag shape handles to move, resize, rotate, or feather. Handles stay visible
 outside the photo border. Dragging a gradient center past the border snaps it
 back on release.
+
+## Bend a linear gradient
+
+Curve a **Linear Gradient** to follow a hill, a curved horizon or the edge of
+a light.
+
+1. Select the mask. If it has several parts, select its **Linear** part.
+2. Drag the gray handle on the dashed middle line. The line and the fade bend
+   together.
+3. To set an exact amount, use **Curvature** under the mask's settings. It goes
+   from -100 to 100. At 0 the gradient is straight.
+
+Double-click the gray handle, or the **Curvature** slider, to make the gradient
+straight again.
 
 ## The mask list
 
@@ -129,7 +145,7 @@ Select a range component and hover over controls to preview the mask.
 - **Invert**: adjusts everything except the mask.
 - **Opacity**: 0–100% strength.
 - **Refine**: **Edge Aware**, **Blur**, **Detail** (raws), **Contrast**.
-- Part settings: **Feather**, Depth (**Near**, **Far**, **Feather**),
+- Part settings: **Feather**, **Curvature** (Linear Gradient), Depth (**Near**, **Far**, **Feather**),
   Luminance (**Low (EV)**, **High (EV)**, **Smoothness**), Color (**Hue**,
   **Hue Range**, **Minimum Chroma**, **Smoothness**).
 

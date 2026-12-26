@@ -7,21 +7,22 @@
 // the culling lightbox's Compare view (GridCulling.tsx, LightboxCompare.tsx); Apply asks first in ApplyDialog
 // (CullEditDialogs.tsx), which also takes the highlight rating and color. The bar reserves its rows, so only text, counts and
 // disabled or selected states change as the state does.
-import { Check, Clock, Ellipsis, Redo2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Check, Clock, Ellipsis, Redo2, Tags, TriangleAlert, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { menuKeys, useCardMenu } from "./cardMenu";
 import { runCullApply } from "./background";
-import { commands, type CullApplyResult, type CullChange } from "./commands";
+import { commands, type CullChange } from "./commands";
+import { createCullBarActions, type CullBarNote } from "./cullBarActions";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { errorText } from "./cullError";
 import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
+import { CullKeywordsDialog, type KeywordingAccess } from "./CullKeywordsDialog";
 import {
   applyView, barStage, BLUR, blurStopState, canRedoEdit, canUndoEdit, chipCounts, firstToReview, groupingNote, nextChip, reviewProgress, setsInOrder,
   showRowsFor, undoEntry, viewFor, type ApplyProgress, type CullChip, type CullView,
 } from "./cullModel";
-import { openDialog, setCull, setView, updatePlan, useCull } from "./cullStore";
+import { openDialog, setCull, setView, undoKeywords, updatePlan, useCull } from "./cullStore";
 import { CullSetStrip } from "./CullSetStrip";
 import { formatNumber, t } from "./i18n";
 
@@ -44,15 +45,17 @@ function Item({ onPick, children, disabled, checked, bar }: { onPick: () => void
     <span className="check" aria-hidden="true">{checked ? <Check size={12} /> : null}</span><span className="name">{children}</span></button>;
 }
 
-type Note = { kind: "applied" | "undone" | "error"; text: string; skipped?: string[] };
+type Note = CullBarNote;
 
-export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
+export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
   onChanges: (changes: CullChange[]) => void;   // library entries Apply or Undo rewrote
   onRunAgain: () => void;                       // opens the Culling card to run again
   onClose: (discard: boolean) => void;          // ends the review: kept for later, or forgotten
+  keywording: KeywordingAccess;                 // the page's photos and keyword writes, for Keyword keepers
 }) {
-  const { plan, chip, applying, view, history, blurChecked } = useCull();
+  const { plan, chip, applying, view, history, blurChecked, keywordUndo } = useCull();
   const [confirm, setConfirm] = useState(false);
+  const [keepers, setKeepers] = useState(false);
   const [busy, setBusy] = useState(false);
   // the time left is a clock: it moves between the backend's reports too
   const [, tick] = useState(0);
@@ -61,7 +64,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
     const id = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(id);
   }, [applying !== null]);
-  const [note, setNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<CullBarNote | null>(null);
   const [hist, setHist] = useState(false);
   const id = useId();
   const chips = useRef<HTMLDivElement>(null);
@@ -97,33 +100,20 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
   const byRun = applying && applying.session === session.id ? applyText(applying, Date.now()) : null;
   const busyNow = busy || !!applying;
 
-  async function finish(r: CullApplyResult, kind: "applied" | "undone", text: string) {
-    onChanges(r.changes);
-    const skipped = r.skipped.map((s) => `${s.path.split(/[\\/]/).pop()}: ${errorText(s.error)}`);
-    setNote({ kind, text: skipped.length ? `${text} ${t("cull.panel.skippedCount", { n: formatNumber(skipped.length) })}` : text, skipped });
-    const next = await commands.cullSession(session.id);
-    if (next) updatePlan(next);
-  }
-  async function apply(rating: number, label: number) {
-    if (busy) return;
-    setBusy(true); setNote(null);
-    try {
-      storeCullDefaults({ ...loadCullDefaults(), highlightRating: rating, highlightLabel: label });
-      const r = await runCullApply(session.id, "apply", () => commands.cullApply(session.id, { reject: true, highlightRating: rating || null, highlightLabel: label || null }));
-      await finish(r, "applied", r.byYou > 0 ? t("cull.panel.appliedEdits", { rejected: formatNumber(r.rejected), n: r.byYou })
-        : t("cull.panel.applied", { rejected: formatNumber(r.rejected), highlighted: formatNumber(r.highlighted) }));
-    } catch (e) { setNote({ kind: "error", text: t("cull.panel.failed", { error: errorText(e) }) }); }
-    finally { setBusy(false); }
-  }
-  async function undo() {
-    if (busy) return;
-    setBusy(true); setNote(null);
-    try {
-      const r = await runCullApply(session.id, "undo", () => commands.cullUndo(session.id));
-      await finish(r, "undone", t("cull.panel.undone", { n: formatNumber(r.restored) }));
-    } catch (e) { setNote({ kind: "error", text: t("cull.panel.failed", { error: errorText(e) }) }); }
-    finally { setBusy(false); }
-  }
+  const { apply, undo } = createCullBarActions({
+    sessionId: session.id,
+    isBusy: () => busy,
+    setBusy,
+    setNote,
+    onChanges,
+    loadDefaults: loadCullDefaults,
+    storeDefaults: storeCullDefaults,
+    runApply: runCullApply,
+    cullApply: commands.cullApply,
+    cullUndo: commands.cullUndo,
+    cullSession: commands.cullSession,
+    updatePlan,
+  });
   const start = () => { const next = firstToReview(plan, blurChecked); if (next !== null) openSetCompare(next); };
 
   // ---- what the bar says ----
@@ -194,6 +184,10 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
     : stage === "start" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply }
     : stage === "progress" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply } : null;
 
+  // Keyword keepers is always in More, and on the bar once every set is reviewed
+  const keywordsReady = stage === "reviewed" || stage === "applied" || stage === "plain";
+  const noKeepers = decisions.every((d) => d.status === "reject");
+
   return <section className="cull-bar" aria-label={t("cull.review.title")} aria-busy={busyNow}>
     <div className="cull-bar-main">
       <CopyIcon />
@@ -225,6 +219,8 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
         {sets && !applied && <CullSetStrip label={false} onOpen={(s) => { if (!busyNow) openSetCompare(s); }} />}
         <button type="button" className="btn primary" data-bar-action={primary.id} title={primaryTip} aria-label={primary.tip} disabled={busyNow || primary.off} onClick={primary.run}>{primary.label}</button>
         {secondary && <button type="button" className="btn" data-bar-action={secondary.id} title={secondary.tip} disabled={busyNow || secondary.off} onClick={secondary.run}>{secondary.label}</button>}
+        {keywordsReady && <button type="button" className="btn cull-bar-keywords" data-bar-action="keywords" title={t("cull.keywords.button")} aria-label={t("cull.keywords.button")}
+                  disabled={busyNow || noKeepers} onClick={() => setKeepers(true)}><Tags size={16} aria-hidden="true" /><span>{t("cull.keywords.button")}</span></button>}
         <span ref={more.box}>
           <button type="button" className={`tool${more.at ? " on" : ""}`} aria-haspopup="menu" aria-expanded={!!more.at} data-bar="more" aria-label={t("cull.bar.more")} title={t("cull.bar.more")}
             onClick={(e) => { more.toggle(e); close.close(); reasons.close(); }}><Ellipsis size={16} aria-hidden="true" /></button>
@@ -270,6 +266,8 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
         {viewItem("folder")}{viewItem("set")}
         <div className="menu-sep" />
       </>}
+      <Item bar="keywords" disabled={busyNow || noKeepers} onPick={() => { more.close(); setKeepers(true); }}>{t("cull.keywords.button")}</Item>
+      {keywordUndo && <Item bar="undo-keywords" disabled={busyNow} onPick={() => { more.close(); void undoKeywords(); }}><Undo2 size={14} aria-hidden="true" /> {t("cull.keywords.undo")}</Item>}
       <Item disabled={busyNow} onPick={() => { more.close(); onRunAgain(); }}>{t("cull.bar.runAgain")}</Item>
     </div>, document.body)}
     {close.at && createPortal(<div ref={close.menu} className="context-menu cull-bar-menu cull-bar-close" role="dialog" aria-label={t("cull.panel.close")}
@@ -279,6 +277,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
       <button type="button" className="danger" onClick={() => { close.close(); onClose(true); }}>
         <span>{t("cull.bar.discard")}</span><small>{t(applied ? "cull.bar.discardAppliedHint" : "cull.bar.discardHint")}</small></button>
     </div>, document.body)}
+    {keepers && createPortal(<CullKeywordsDialog access={keywording} onClose={() => setKeepers(false)} />, document.body)}
     {confirm && createPortal(<ApplyDialog onConfirm={(rating, label) => { setConfirm(false); void apply(rating, label); }} onClose={() => setConfirm(false)} />, document.body)}
   </section>;
 }

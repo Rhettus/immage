@@ -80,7 +80,14 @@ static const float test_wb_coeffs[4] = { 1.8f, 1.0f, 1.4f, 1.0f };
 // FC(row,col) = filters >> (((row<<1 & 14) + (col&1)) << 1) & 3
 // 0x94 = 0b10010100 encodes one 2x2 block: FC(0,0)=0(R) FC(0,1)=1(G)
 //        FC(1,0)=1(G) FC(1,1)=2(B). Repeated 4x for the full word.
-#define FILTERS_RGGB 0x94949494u
+static const lama_baseline_cfa_t rggb = { .filters = 0x94949494u };
+
+// an X-Trans pattern as a sensor reports it (0=R, 1=G, 2=B)
+static const lama_baseline_cfa_t xtrans = {
+  .filters = 9u,
+  .xtrans = { { 1, 2, 1, 1, 0, 1 }, { 0, 1, 0, 2, 1, 2 }, { 1, 2, 1, 1, 0, 1 },
+              { 1, 0, 1, 1, 2, 1 }, { 2, 1, 2, 0, 1, 0 }, { 1, 0, 1, 1, 2, 1 } },
+};
 
 // ---------------------------------------------------------------- 1. zero-alpha native preservation
 
@@ -104,7 +111,7 @@ static int test_zero_alpha_raw(void)
       const float gen[3]  = { 0.9f, 0.1f, 0.3f };
       uint16_t out_adc = 0xFFFF;
       const gboolean used_native = lama_baseline_composite_raw_site(
-        row, col, FILTERS_RGGB, black, range, clip_max,
+        row, col, &rggb, black, range, clip_max,
         orig, gen, 0.0f, native_adc, &out_adc);
       REQUIRE(used_native);
       REQUIRE(out_adc == native_adc);
@@ -626,20 +633,21 @@ static int test_remosaic_clip_to_source_white(void)
 
 static int test_fc_parity(void)
 {
-  REQUIRE(lama_baseline_fc(0, 0, FILTERS_RGGB) == 0);
-  REQUIRE(lama_baseline_fc(0, 1, FILTERS_RGGB) == 1);
-  REQUIRE(lama_baseline_fc(1, 0, FILTERS_RGGB) == 1);
-  REQUIRE(lama_baseline_fc(1, 1, FILTERS_RGGB) == 2);
-  REQUIRE(lama_baseline_fc(2, 2, FILTERS_RGGB) == 0);
-  REQUIRE(lama_baseline_fc(100, 200, FILTERS_RGGB) == 0);
-  REQUIRE(lama_baseline_fc(101, 201, FILTERS_RGGB) == 2);
+  REQUIRE(lama_baseline_fc(0, 0, &rggb) == 0);
+  REQUIRE(lama_baseline_fc(0, 1, &rggb) == 1);
+  REQUIRE(lama_baseline_fc(1, 0, &rggb) == 1);
+  REQUIRE(lama_baseline_fc(1, 1, &rggb) == 2);
+  REQUIRE(lama_baseline_fc(2, 2, &rggb) == 0);
+  REQUIRE(lama_baseline_fc(100, 200, &rggb) == 0);
+  REQUIRE(lama_baseline_fc(101, 201, &rggb) == 2);
   return 0;
 }
 
 static int test_remosaic_phase_and_fc(void)
 {
   // GBRG: channel map [[G,R],[B,G]], packed in the same 2-bit sites as FC.
-  const uint32_t gbgrg = (1u << 0) | (0u << 2) | (2u << 4) | (1u << 6);
+  const lama_baseline_cfa_t cfa = { .filters = (1u << 0) | (0u << 2) | (2u << 4) | (1u << 6) };
+  const lama_baseline_cfa_t *const gbgrg = &cfa;
   REQUIRE(lama_baseline_fc(0, 0, gbgrg) == 1);
   REQUIRE(lama_baseline_fc(0, 1, gbgrg) == 0);
   REQUIRE(lama_baseline_fc(1, 0, gbgrg) == 2);
@@ -672,17 +680,17 @@ static int test_composite_raw_site_blend(void)
   uint16_t out_adc = 0;
 
   const gboolean un0 = lama_baseline_composite_raw_site(
-    0, 0, FILTERS_RGGB, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
+    0, 0, &rggb, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
   REQUIRE(!un0);
   REQUIRE(out_adc == 500);
 
   const gboolean un1 = lama_baseline_composite_raw_site(
-    1, 1, FILTERS_RGGB, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
+    1, 1, &rggb, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
   REQUIRE(!un1);
   REQUIRE(out_adc == 300);
 
   const gboolean un2 = lama_baseline_composite_raw_site(
-    0, 1, FILTERS_RGGB, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
+    0, 1, &rggb, black, range, clip_max, orig, gen, 0.5f, 9999, &out_adc);
   REQUIRE(!un2);
   REQUIRE(out_adc == 450);
 
@@ -915,9 +923,9 @@ static int test_raw_noop_empty_mask(void)
   const float range[4] = { 1000.0f, 1000.0f, 1000.0f, 1000.0f };
 
   lama_baseline_t *b = lama_baseline_open_test(
-    LAMA_BASELINE_KIND_RAW_BAYER_U16, w, h,
+    LAMA_BASELINE_KIND_RAW_CFA_U16, w, h,
     native, (size_t)w * h * sizeof(uint16_t),
-    FILTERS_RGGB, black, range, 1100.0f,
+    &rggb, black, range, 1100.0f,
     test_wb_coeffs, test_xyz_to_cam,
     0, 0, w, h, NULL, 0);
   REQUIRE(b != NULL);
@@ -1094,9 +1102,9 @@ static int test_crop_offset_mapping(void)
   const float range[4] = { 1000.0f, 1000.0f, 1000.0f, 1000.0f };
 
   lama_baseline_t *b = lama_baseline_open_test(
-    LAMA_BASELINE_KIND_RAW_BAYER_U16, w, h,
+    LAMA_BASELINE_KIND_RAW_CFA_U16, w, h,
     native, (size_t)w * h * sizeof(uint16_t),
-    FILTERS_RGGB, black, range, 1000.0f,
+    &rggb, black, range, 1000.0f,
     test_wb_coeffs, test_xyz_to_cam,
     crop_x, crop_y, p_w, p_h, NULL, 0);
   REQUIRE(b != NULL);
@@ -1733,6 +1741,67 @@ static int test_near_one_scale_uses_proxy(void)
   return 0;
 }
 
+// ---------------------------------------------------------------- X-Trans
+
+// every site of the 6x6, from the sensor's top left and from origins that are
+// neither even nor multiples of 6
+static int test_xtrans_fc(void)
+{
+  const int origins[][2] = { { 0, 0 }, { 7, 11 }, { 1001, 3 }, { 5, 4444 } };
+  for(int o = 0; o < 4; o++)
+    for(int row = origins[o][0]; row < origins[o][0] + 12; row++)
+      for(int col = origins[o][1]; col < origins[o][1] + 12; col++)
+        REQUIRE(lama_baseline_fc(row, col, &xtrans) == xtrans.xtrans[row % 6][col % 6]);
+  return 0;
+}
+
+// a patch at an odd origin: each site takes its own color of the filled RGB,
+// with the black and range of its place in the 2x2, and alpha 0 is untouched
+static int test_xtrans_composite(void)
+{
+  const float black[4] = { 100.0f, 200.0f, 300.0f, 400.0f };
+  const float range[4] = { 1000.0f, 2000.0f, 3000.0f, 4000.0f };
+  const float orig[3] = { 0.1f, 0.2f, 0.3f };
+  const float gen[3] = { 0.5f, 0.6f, 0.7f };
+  int sites[3] = { 0 };
+  for(int row = 13; row < 19; row++)
+    for(int col = 9; col < 15; col++)
+    {
+      const int color = xtrans.xtrans[row % 6][col % 6];
+      const int parity = ((row & 1) << 1) | (col & 1);
+      uint16_t out = 0;
+      REQUIRE(!lama_baseline_composite_raw_site(row, col, &xtrans, black, range, 65535.0f, orig, gen, 1.0f,
+                                                7, &out));
+      REQUIRE(out == (uint16_t)(gen[color] * range[parity] + black[parity] + 0.5f));
+      REQUIRE(!lama_baseline_composite_raw_site(row, col, &xtrans, black, range, 65535.0f, orig, gen, 0.5f,
+                                                7, &out));
+      REQUIRE(out == (uint16_t)(0.5f * (orig[color] + gen[color]) * range[parity] + black[parity] + 0.5f));
+      REQUIRE(lama_baseline_composite_raw_site(row, col, &xtrans, black, range, 65535.0f, orig, gen, 0.0f,
+                                               (uint16_t)(row * 100 + col), &out));
+      REQUIRE(out == row * 100 + col);
+      sites[color]++;
+    }
+  REQUIRE(sites[0] == 8 && sites[1] == 20 && sites[2] == 8);
+  return 0;
+}
+
+static int test_xtrans_raw_info(void)
+{
+  const int w = 66, h = 60;
+  uint16_t *native = g_malloc0((size_t)w * h * sizeof(uint16_t));
+  const float black[4] = { 1022.0f, 1022.0f, 1022.0f, 1022.0f };
+  const float range[4] = { 15361.0f, 15361.0f, 15361.0f, 15361.0f };
+  lama_baseline_t *b = lama_baseline_open_test(LAMA_BASELINE_KIND_RAW_CFA_U16, w, h, native,
+                                               (size_t)w * h * sizeof(uint16_t), &xtrans, black, range, 16383.0f,
+                                               test_wb_coeffs, test_xyz_to_cam, 7, 5, w - 7, h - 5, NULL, 0);
+  REQUIRE(b != NULL);
+  lama_baseline_cfa_t cfa = { 0 };
+  REQUIRE(lama_baseline_raw_info(b, &cfa, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL));
+  REQUIRE(cfa.filters == 9u && !memcmp(cfa.xtrans, xtrans.xtrans, sizeof(cfa.xtrans)));
+  lama_baseline_close(b);
+  return 0;
+}
+
 // ---------------------------------------------------------------- main
 
 int main(void)
@@ -1778,6 +1847,10 @@ int main(void)
   RUN(test_blend_rgb);
   RUN(test_result_strings);
   RUN(test_clamp_report_reset);
+
+  RUN(test_xtrans_fc);
+  RUN(test_xtrans_composite);
+  RUN(test_xtrans_raw_info);
 
   // Orchestration (via test constructor).
   RUN(test_raw_noop_empty_mask);

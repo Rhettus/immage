@@ -1003,4 +1003,126 @@ mod tests {
         assert!(read_importer_immich_enabled(&db));
         assert!(!read_importer_immich_enabled(&dir.path().join("missing.sqlite")));
     }
+
+    #[test]
+    fn cached_probe_freshness_respects_ttl_and_fingerprint() {
+        let now = Instant::now();
+        let probe = CachedProbe {
+            fingerprint: "fp-a".to_string(),
+            checked_at: now,
+            ttl: Duration::from_secs(30),
+            value: Some(PathBuf::from("/nas")),
+        };
+        assert!(probe.fresh("fp-a", now));
+        assert!(probe.fresh("fp-a", now + Duration::from_secs(29)));
+        assert!(!probe.fresh("fp-a", now + Duration::from_secs(30)));
+        assert!(!probe.fresh("fp-b", now));
+
+        let base = morf_photo::Config {
+            enabled: true,
+            url: "http://accel.local:8080".into(),
+            server_path: "/srv/photos".into(),
+            local_path: "/mnt/photos".into(),
+            ..Default::default()
+        };
+        let trimmed = morf_photo::Config {
+            enabled: true,
+            url: " http://accel.local:8080 ".into(),
+            server_path: " /srv/photos ".into(),
+            local_path: " /mnt/photos ".into(),
+            ..Default::default()
+        };
+        assert_eq!(morfphoto_fingerprint(&base), morfphoto_fingerprint(&trimmed));
+        assert_ne!(
+            morfphoto_fingerprint(&base),
+            morfphoto_fingerprint(&morf_photo::Config { enabled: false, ..base.clone() })
+        );
+        assert_ne!(
+            morfphoto_fingerprint(&base),
+            morfphoto_fingerprint(&morf_photo::Config { url: "http://other:8080".into(), ..base.clone() })
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ProbeCache::new();
+        cache.set_for_test(ActiveProviders {
+            morfphoto_root: Some(PathBuf::from("/nas")),
+            morfphoto_filter_ranges: true,
+            ..Default::default()
+        });
+        assert_eq!(cache.cached().morfphoto_root, Some(PathBuf::from("/nas")));
+        assert!(cache.cached().morfphoto_filter_ranges);
+        cache.record_morfphoto_failure(dir.path());
+        assert_eq!(cache.cached().morfphoto_root, None);
+        assert!(!cache.cached().morfphoto_filter_ranges);
+        let state = cache.state.lock().unwrap();
+        let stored = state.morfphoto.as_ref().unwrap();
+        assert_eq!(stored.ttl, FAILURE_TTL);
+        assert_eq!(stored.fingerprint, morfphoto_fingerprint(&morf_photo::load(dir.path())));
+    }
+
+    #[test]
+    fn build_immich_coverage_validates_paths_and_resolves_symlinks() {
+        let bad_cases = [
+            PathMap { immich: "".into(), local: "/mnt/photos".into() },
+            PathMap { immich: "/srv/photos".into(), local: "".into() },
+            PathMap { immich: "/".into(), local: "/mnt/photos".into() },
+            PathMap { immich: "/srv/photos".into(), local: "relative/photos".into() },
+            PathMap { immich: "/srv/photos".into(), local: "/mnt/../photos".into() },
+        ];
+        for map in bad_cases {
+            assert!(
+                build_immich_coverage(&map).is_none(),
+                "expected None for immich={:?} local={:?}",
+                map.immich,
+                map.local
+            );
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let cov = build_immich_coverage(&PathMap {
+                immich: " /srv/photos ".into(),
+                local: link.to_string_lossy().into_owned(),
+            })
+            .expect("valid symlink coverage");
+            assert_eq!(cov.local_root, link);
+            assert_eq!(cov.canonical_root, Some(std::fs::canonicalize(&real).unwrap()));
+            assert_eq!(cov.server_root, "/srv/photos");
+            assert!(cov.covers(&link.join("a.jpg")));
+            assert!(cov.covers(&std::fs::canonicalize(&real).unwrap().join("a.jpg")));
+        }
+    }
+
+    #[test]
+    fn root_providers_reads_settings_skips_hidden_and_deduplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = json!({
+            "folders": ["/nas/archive", "/nas/private/sub", "/nas/archive", "/local/trips"],
+            "hidden": ["/nas/private"]
+        });
+        std::fs::write(
+            dir.path().join("settings.json"),
+            serde_json::to_string(&json!({ "immage.library": library.to_string() })).unwrap(),
+        )
+        .unwrap();
+
+        let active = ActiveProviders {
+            morfphoto_root: Some(PathBuf::from("/nas/archive")),
+            immich: Some(immich_cov("/local", "/mnt/local")),
+            ..Default::default()
+        };
+        let got = root_providers(dir.path(), &active);
+        assert_eq!(
+            got,
+            vec![
+                RootClipProvider { path: "/nas/archive".into(), provider: ClipProvider::MorfPhoto },
+                RootClipProvider { path: "/local/trips".into(), provider: ClipProvider::Immich },
+            ]
+        );
+    }
 }

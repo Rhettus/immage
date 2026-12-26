@@ -50,6 +50,25 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   _follow(&_s.check, flags);
 }
 
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n)
+{
+  dt_dev_pixelpipe_iop_t *flip = NULL;
+  for(GList *l = pipe->nodes; l; l = g_list_next(l))
+  {
+    dt_dev_pixelpipe_iop_t *piece = l->data;
+    if(dt_iop_module_is(piece->module, "flip")) flip = piece;
+  }
+  const float scale = flip ? flip->processed_roi_out.scale : 0.0f;
+  if(flip) flip->processed_roi_out.scale = 1.0f;
+  const gboolean ok = back
+    ? dt_dev_distort_backtransform_plus(&_s.dev, pipe, iop_order, direction, pts, n)
+    : dt_dev_distort_transform_plus(&_s.dev, pipe, iop_order, direction, pts, n);
+  // the pipe's own hashes and mask distortion read it
+  if(flip) flip->processed_roi_out.scale = scale;
+  return ok;
+}
+
 void session_follower_cleanup(dt_engine_follower_t *f)
 {
   if(f->ok) dt_dev_pixelpipe_cleanup(&f->pipe);
@@ -495,14 +514,15 @@ static gboolean _maybe_automatic(const dt_imgid_t imgid)
 
 // and the part that needs the loaded modules: each entry is a module that
 // is on by default, at its defaults, or one of darktable's own automatic
-// presets. a saved baseline of a JPEG, or a preset of the user's applied in
+// presets, on or off as the preset has it. a saved baseline of a JPEG, or a preset of the user's applied in
 // darktable, has others
 static gboolean _automatic_history(void)
 {
   gboolean automatic = TRUE;
   sqlite3_stmt *stmt;
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
-                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1",
+                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1"
+                              " AND (enabled != 0) = ?3",
                               -1, &stmt, NULL);
   for(const GList *l = _s.dev.history; l && automatic; l = g_list_next(l))
   {
@@ -513,6 +533,7 @@ static gboolean _automatic_history(void)
       continue;
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, item->op_name, -1, SQLITE_TRANSIENT);
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, item->multi_name, -1, SQLITE_TRANSIENT);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 3, item->enabled != 0);
     automatic = !item->multi_name_hand_edited && sqlite3_step(stmt) == SQLITE_ROW;
     sqlite3_reset(stmt);
   }
@@ -1101,7 +1122,7 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
 // a mask's refinements in an instance's blend parameters, from `refine`'s
 // feather (px, 0-250), blur (px, 0-100), detail and contrast (-1-1); a
 // missing one is left
-static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 {
   if(!refine) return;
   if(json_object_has_member(refine, "feather"))
@@ -1116,7 +1137,7 @@ static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 
 // with `instance`, the instance of that name (made when missing) instead
 // of the first; with `mask`, the mask group of that name drives it, at
-// `opacity` (0-100; negative leaves it) and with `refine` (_refine_into())
+// `opacity` (0-100; negative leaves it) and with `refine` (session_refine_into())
 // the module a placement names: "op" is its first instance, "op#name" the
 // instance so named; one not made yet is no constraint
 static dt_iop_module_t *_place_target(const char *name)
@@ -1281,7 +1302,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   else if(any) mod->enabled = TRUE;
   if(mask && !masks_attach_mask(mod, mask, invert, err)) return FALSE;
   if(mask && opacity >= 0.0) mod->blend_params->opacity = CLAMP(opacity, 0.0, 100.0);
-  if(mask) _refine_into(mod->blend_params, refine);
+  if(mask) session_refine_into(mod->blend_params, refine);
   // a client may send a module it keeps off and at neutral alongside the
   // one doing the work, as the app does for a tool's unchosen module. an
   // item for it would split the other module's items, which darktable
@@ -1869,6 +1890,8 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
   {
     dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
     session_changed(DT_DEV_PIPE_TOP_CHANGED);
+    // here, not _CMD_EDITS in main.c: the command is also used only to read
+    _s.unsaved = TRUE;
   }
   json_builder_set_member_name(b, "now");
   session_module_state_json(b, mod, TRUE);
@@ -1880,11 +1903,12 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof and raw overexposure indicator are in no params either, nor
-// is AI Denoise's plane, which lands after the edit that asked for it
+// the soft proof, the raw overexposure indicator and the LUT folder are in no
+// params either, nor is AI Denoise's plane, which lands after the edit that
+// asked for it
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
-  dt_hash_t hash = print_proof_hash(pipe_hash);
+  dt_hash_t hash = files_frame_hash(print_proof_hash(pipe_hash));
 #ifdef HAVE_AI
   const dt_iop_module_t *aidn = dt_iop_get_module_by_op_priority(_s.dev.iop, "aidenoise", 0);
   if(aidn && aidn->enabled && _s.open)

@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import signal
 import struct
 import subprocess
 import sys
@@ -120,7 +121,9 @@ def main():
                  '--cachedir', str(work / 'cache'), '--conf', 'opencl=false',
                  '--conf', 'resourcelevel=0'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=log, text=True, env=os.environ | {'OMP_NUM_THREADS': '2',
-                'OMP_WAIT_POLICY': 'passive', 'XDG_DATA_HOME': str(work / 'data')})
+                'OMP_WAIT_POLICY': 'passive', 'XDG_DATA_HOME': str(work / 'data')},
+                # a write past the size limit set below fails instead of ending the engine
+                preexec_fn=None if sys.platform == 'win32' else lambda: signal.signal(signal.SIGXFSZ, signal.SIG_IGN))
             poll = selectors.DefaultSelector()
             poll.register(child.stdout, selectors.EVENT_READ)
 
@@ -255,6 +258,25 @@ def main():
                 assert done['pages'] == 2 and done['photos'] == 4, done
                 data = (work / 'sheet2.pdf').read_bytes()
                 assert len(re.findall(rb'/Type /Page\b(?!s)', data)) == 2 and len(pdf_images(data)) == 2, 'two pages'
+                # a photo that fails after a page is written: the PDF that was there stays
+                kept = (work / 'sheet.pdf').read_bytes()
+                bad = [cell(20, 'gone.CR3') | {'imgid': 999999}]
+                refused(sheet | {'pdf': str(work / 'sheet.pdf'), 'pages': sheet['pages'] + [bad]}, 'photo')
+                assert (work / 'sheet.pdf').read_bytes() == kept, 'a failed print replaced the PDF'
+                refused(sheet | {'pdf': str(work / 'none.pdf'), 'pages': sheet['pages'] + [bad]}, 'photo')
+                assert not (work / 'none.pdf').exists() and not list(work.glob('.immage-*.part')), 'left over'
+                # a full disk part-way (the engine's file size limit stands in for it)
+                if sys.platform == 'linux':
+                    import resource
+                    old = resource.prlimit(child.pid, resource.RLIMIT_FSIZE)
+                    resource.prlimit(child.pid, resource.RLIMIT_FSIZE, (20000, old[1]))
+                    for ask in [sheet, {'cmd': 'print', 'imgid': imgid, 'page': page, 'dpi': 150, 'profile': '',
+                                        'area': {'x': 10, 'y': 10, 'width': 190, 'height': 277}}]:
+                        refused(ask | {'pdf': str(work / 'sheet.pdf')}, 'could not write')
+                        assert (work / 'sheet.pdf').read_bytes() == kept, 'a cut PDF replaced the whole one'
+                    resource.prlimit(child.pid, resource.RLIMIT_FSIZE, old)
+                    assert not list(work.glob('.immage-*.part')), 'left over'
+                print('a failed, stopped or cut print leaves the PDF that was there', flush=True)
                 refused(sheet | {'pdf': str(work / 'x.pdf'), 'pages': []}, 'nothing to print')
                 refused(sheet | {'pdf': None, 'printer': None}, 'needs a printer')
                 refused(sheet | {'pdf': str(work / 'x.pdf'), 'page': {'width': 0, 'height': 297}}, 'no size')

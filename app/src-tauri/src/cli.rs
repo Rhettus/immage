@@ -391,12 +391,23 @@ mod tests {
 
     #[test]
     fn only_commands_are_taken_from_the_app() {
-        for a in [&["backup"][..], &["process"], &["--help"], &["-h"], &["--version"], &["--json", "backup"]] {
+        for a in [&["backup"][..], &["process"], &["presets"], &["mcp"], &["--help"], &["-h"], &["--version"], &["--json", "backup"], &["--only=settings"]] {
             assert!(wanted(&args(a)), "{a:?}");
         }
         for a in [&[][..], &["/photos/a.orf"], &["./backup"], &["-psn_0_1"], &["a.orf", "backup"]] {
             assert!(!wanted(&args(a)), "{a:?}");
         }
+    }
+
+    #[test]
+    fn presets_command_rejects_bad_arguments() {
+        let d = dir("presets-usage");
+        for a in [&["presets"][..], &["presets", "bogus"], &["presets", "list", "extra"], &["presets", "--export"]] {
+            let err = call(&d, a).unwrap_err();
+            assert_eq!(err.code, USAGE, "{a:?}");
+            assert!(err.text.contains("presets list"), "{a:?}: {}", err.text);
+        }
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

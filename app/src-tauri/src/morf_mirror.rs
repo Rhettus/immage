@@ -66,7 +66,7 @@ use std::{
 
 pub(crate) const FILE: &str = "morfphoto-mirror.sqlite";
 const LOCK: &str = "morfphoto-mirror.lock";
-const USER_VERSION: i64 = 5;
+const USER_VERSION: i64 = 6;
 const TICK: Duration = Duration::from_secs(60);
 const WAIT_SLICE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
@@ -97,6 +97,8 @@ CREATE TABLE photos (
     make TEXT, model TEXT, lens TEXT, body_key TEXT, body_serial TEXT,
     camera_label TEXT, iso_label TEXT, aperture_label TEXT, focal_label TEXT, shutter_label TEXT,
     exif_taken_at TEXT, original_width INTEGER NOT NULL, original_height INTEGER NOT NULL,
+    exposure_program TEXT, metering_mode TEXT,
+    sensor_width INTEGER NOT NULL, sensor_height INTEGER NOT NULL,
     iso REAL, aperture REAL, focal REAL, shutter_s REAL, exp_bias REAL, focal35 REAL,
     seq INTEGER NOT NULL DEFAULT 0,
     gen INTEGER NOT NULL DEFAULT 0,
@@ -1188,10 +1190,11 @@ fn upsert_file(
              sidecar_fp, make, model, lens, body_key, body_serial, camera_label, iso_label,
              aperture_label, focal_label, shutter_label, exif_taken_at, iso, aperture, focal,
              shutter_s, exp_bias, seq, gen, f_ext, f_kind, f_raw, f_camera, f_body, f_iso,
-             f_aperture, f_focal, f_shutter, f_photo, nver, original_width, original_height, focal35)
+             f_aperture, f_focal, f_shutter, f_photo, nver, original_width, original_height, focal35,
+             exposure_program, metering_mode, sensor_width, sensor_height)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-             ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)
+             ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45)
          ON CONFLICT(id) DO UPDATE SET
              server_path = excluded.server_path, dir = excluded.dir,
              filename = excluded.filename, extension = excluded.extension,
@@ -1210,7 +1213,9 @@ fn upsert_file(
              f_aperture = excluded.f_aperture, f_focal = excluded.f_focal,
              f_shutter = excluded.f_shutter, f_photo = excluded.f_photo,
              nver = excluded.nver, original_width = excluded.original_width,
-             original_height = excluded.original_height, focal35 = excluded.focal35",
+             original_height = excluded.original_height, focal35 = excluded.focal35,
+             exposure_program = excluded.exposure_program, metering_mode = excluded.metering_mode,
+             sensor_width = excluded.sensor_width, sensor_height = excluded.sensor_height",
     )?
     .execute(params![
         id,
@@ -1254,6 +1259,10 @@ fn upsert_file(
         ExifFields::dimension(fields, "original_width"),
         ExifFields::dimension(fields, "original_height"),
         real(fields, "focal_length_35mm"),
+        text(fields, &["exposure_program"]),
+        text(fields, &["metering_mode"]),
+        ExifFields::dimension(fields, "sensor_width"),
+        ExifFields::dimension(fields, "sensor_height"),
     ])?;
     tx.prepare_cached("DELETE FROM versions WHERE photo_id = ?1")?
         .execute(params![id])?;
@@ -1961,6 +1970,10 @@ pub(crate) fn apply_to_images(
             size: None,
             width: 0,
             height: 0,
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            sensor_width: 0,
+            sensor_height: 0,
         };
         let versions = own.iter().map(crate::mirror_overrides::version_from_image).collect();
         let Some(photo) = overrides.effective(&server, Some(PhotoRow { exif, versions })) else { continue };
@@ -2039,7 +2052,8 @@ pub(crate) const ROW_COLUMNS: &str = "p.id, p.server_path, p.make, p.model, p.le
     p.iso, p.aperture, p.focal, p.shutter_s, p.exp_bias, p.mtime,
     v.version, v.copy, v.rating, v.rejected, v.labels, v.edited, v.taken_at,
     v.latitude, v.longitude, p.original_width, p.original_height,
-    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size, p.focal35";
+    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size, p.focal35,
+    p.exposure_program, p.metering_mode, p.sensor_width, p.sensor_height";
 
 pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
     let text = |i: usize| -> Result<String, rusqlite::Error> {
@@ -2066,6 +2080,10 @@ pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
             size: r.get(30)?,
             width: r.get(21)?,
             height: r.get(22)?,
+            exposure_program: text(32)?,
+            metering_mode: text(33)?,
+            sensor_width: r.get(34)?,
+            sensor_height: r.get(35)?,
         },
         version: VersionFields {
             version: r.get(12)?,
@@ -3433,5 +3451,40 @@ mod tests {
         // one the server already lists is rebuilt from the override, not repeated
         let again = overlaid(vec![served("/photos/new.ARW", 0, 1)], &m.snapshot(), false);
         assert_eq!(again, [("new.ARW".to_owned(), 0, 4)]);
+    }
+
+    #[test]
+    fn mirror_preserves_exposure_program_metering_mode_and_sensor_dimensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let row = serde_json::json!({
+            "id": 7,
+            "seq": 1,
+            "state": "present",
+            "path": "/photos/2026/a.RAF",
+            "directory": "/photos/2026",
+            "filename": "a.RAF",
+            "extension": ".raf",
+            "kind": "RAW",
+            "make": "FUJIFILM",
+            "model": "X-T5",
+            "original_width": 1920,
+            "original_height": 1280,
+            "exposure_program": "Aperture-priority AE",
+            "metering_mode": "Multi-segment",
+            "sensor_width": 4936,
+            "sensor_height": 3296,
+            "versions": [{
+                "version": 0, "copy": false, "rating": 3, "rejected": false,
+                "labels": 0, "edited": false, "keywords": []
+            }]
+        });
+        filled(dir.path(), vec![row]);
+        let listing = folder(dir.path(), &reader_config(), Path::new("/mnt/photos/2026"), false, &Overrides::default()).unwrap();
+        assert_eq!(listing.images.len(), 1);
+        let exif = &listing.images[0].exif;
+        assert_eq!(exif.exposure_program, "Aperture-priority AE");
+        assert_eq!(exif.metering_mode, "Multi-segment");
+        assert_eq!((exif.file_width, exif.file_height), (1920, 1280));
+        assert_eq!((exif.sensor_width, exif.sensor_height), (4936, 3296));
     }
 }

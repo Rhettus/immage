@@ -78,6 +78,8 @@ class Case:
         self.link = link          # 'dir': the folder is reached through a symlink; 'file': the photo is a symlink
         self.decoys = decoys      # names of other photos that look like this one; each has its own sidecar
         self.known = set(known)   # steps whose failure is a known bug for this case
+        stem, ext = os.path.splitext(name)
+        self.numbered = f'{stem}_01{ext}' in decoys
 
 
 def tiff(w, h):
@@ -222,6 +224,10 @@ class Run:
     def trashed(self, c):
         """`sidecars` lists this photo's own files; deleting them touches nothing else."""
         self.version_sidecar(c)
+        if c.numbered:
+            # only now: with a_01.tif.xmp there at import, darktable itself reads it
+            # as a version of a.tif, which is not what this checks
+            self.decoy_sidecars(c, trashing=True)
         reply = self.ask({'cmd': 'sidecars', 'imgid': c.imgid})
         if not self.step(c, 'sidecars', reply.get('ok'), str(reply)):
             return
@@ -245,18 +251,29 @@ class Run:
                   f'{gone}')
         self.step(c, 'the photo itself is untouched', os.path.lexists(c.photo))
 
-    def decoy_sidecars(self, c):
+    def decoy_sidecars(self, c, trashing=False):
         """Sidecars of the look-alikes, so the trash list can be told from them."""
+        if c.numbered and not trashing:
+            return
         for d in c.decoys + (c.neighbor,):
             (c.dir / (d + '.xmp')).write_text('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
+            if c.numbered:
+                (c.dir / (d + '.dtdata')).write_bytes(b'theirs')
 
     def version_sidecar(self, c):
-        """A version's sidecar, as darktable names it (stem_01.ext.xmp): the photo's own."""
+        """A version's sidecar, as darktable names it (stem_01.ext.xmp): the photo's own.
+        Next to a photo of that name, the version takes the next number."""
         stem, ext = os.path.splitext(c.name)
-        if len((stem + '_01' + ext + '.xmp').encode()) <= NAME_MAX:
-            v = c.dir / f'{stem}_01{ext}.xmp'
+        number = '_02' if c.numbered else '_01'
+        if len((stem + number + ext + '.xmp').encode()) <= NAME_MAX:
+            v = c.dir / f'{stem}{number}{ext}.xmp'
             v.write_text('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
             c.versions = [os.path.realpath(v) if c.link != 'file' else v]
+        if c.numbered:
+            for name in (c.name, stem + number + ext):
+                data = c.dir / (name + '.dtdata')
+                data.write_bytes(b'mine')
+                c.versions.append(str(data))
 
 
 def long_dir_chain(total):
@@ -294,6 +311,8 @@ def cases(root_len):
         Case('uppercase ext', 'caps', 'PHOTO.TIF', 176, 136),
         Case('look-alikes', 'alike', 'a.tif', 177, 137,
              decoys=('a_x.tif', 'ab.tif', 'a.tif.tif', 'a .tif', 'A.tif', 'a_01_x.tif')),
+        # a photo named as darktable names a version of its neighbor
+        Case('numbered neighbor', 'numbered', 'a.tif', 190, 150, decoys=('a_01.tif',)),
         Case('name 200 bytes', 'n200', pad('long-', '.tif', 200), 178, 138),
         Case('name 240 bytes', 'n240', pad('long-', '.tif', 240), 179, 139),
         Case('name 241 bytes', 'n241', pad('long-', '.tif', 241), 180, 140),

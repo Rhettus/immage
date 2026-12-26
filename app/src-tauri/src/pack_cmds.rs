@@ -210,12 +210,8 @@ pub async fn analysis_status(app: AppHandle) -> Result<AnalysisStatusAll, String
 /// The same pause as `search_pause` and the Find icon.
 #[tauri::command]
 #[specta::specta]
-pub async fn analysis_pause(
-    state: State<'_, AppState>,
-    preferences: State<'_, Settings>,
-    paused: bool,
-) -> Result<(), String> {
-    crate::search_cmds::search_pause(state, preferences, paused).await
+pub async fn analysis_pause(app: AppHandle, paused: bool) -> Result<(), String> {
+    crate::search_cmds::search_pause(app, paused).await
 }
 
 /// The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there.

@@ -58,7 +58,8 @@ export const MENUS: Menu[] = [
       item("preferences", t("menu.preferences"), "⌘,"), sep(),
       role("services"), sep(),
       role("hide"), role("hideOthers"), role("showAll"), sep(),
-      role("quit"),
+      // not the native role, which ends the app without asking anyone
+      item("quit", t("menu.quit-app"), "⌘Q", "mac"),
     ],
   },
   {
@@ -203,6 +204,8 @@ export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCulling
       disabled.add(id);
     }
   }
+  // the History step would discard the open photo's, which the grid hides
+  if (grid) disabled.add("start-over");
   if (grid || !hasPhoto || !isRaw) disabled.add("raw-overexposed");
   if (!canCrop) disabled.add("crop");
   if (cropping) {

@@ -408,14 +408,25 @@ gboolean hdr_merge_can_align(void)
 
 // one pass of the export pipe over a frame, stopped before rawprepare, as
 // _control_merge_hdr_job_run() runs it
+// a frame that cannot be read stops the merge:
+// darktable's job goes on without it, and the merge would look complete
 static void _merge_frame(const dt_imgid_t imgid, dt_imageio_module_format_t *buf,
                          dt_control_merge_hdr_format_t *dat, const int num, const int total)
 {
-  dt_imageio_export_with_flags(imgid, "unused", buf, (dt_imageio_module_data_t *)dat,
+  const gboolean failed = dt_imageio_export_with_flags(imgid, "unused", buf, (dt_imageio_module_data_t *)dat,
                                TRUE, FALSE, TRUE, TRUE, FALSE, 1.0,
                                FALSE, "pre:rawprepare", FALSE,
                                FALSE, DT_COLORSPACE_NONE, NULL, DT_INTENT_LAST, NULL,
                                NULL, num, total, NULL, -1);
+  dt_control_merge_hdr_t *d = dat->d;
+  if(!failed || d->abort) return;
+  char pathname[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, pathname, sizeof(pathname), &from_cache);
+  gchar *name = g_path_get_basename(pathname);
+  d->err = g_strdup_printf("could not read '%s'", name);
+  g_free(name);
+  d->abort = TRUE;
 }
 
 // a small copy of the merge for its embedded preview: same-color sites

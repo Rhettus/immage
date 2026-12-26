@@ -391,6 +391,10 @@ impl Stored {
             size: Some(self.size),
             width: pixels(self.width),
             height: pixels(self.height),
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            sensor_width: 0,
+            sensor_height: 0,
         };
         let version = VersionFields {
             version: 0,
@@ -614,6 +618,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(Source::open(dir.path(), None).is_none());
         assert!(!dir.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn videos_without_capture_time_are_excluded_under_date_filters() {
+        let l = library(&[("a.jpg", 1, 5, 2)]);
+        l._db
+            .exec(|c| {
+                c.execute(
+                    "INSERT INTO photos(id,source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at,meta_state,
+                                        make,model,rating,taken_at,iso)
+                     VALUES(2,1,1,'clip.mp4','clip.mp4','mp4',100,1,1,1,1,NULL,NULL,0,NULL,NULL)",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            })
+            .unwrap();
+        let all = names(&l, &find(GridFilter::default()));
+        assert!(all.contains(&"clip.mp4".to_owned()), "unfiltered search includes undated video: {all:?}");
+        let by_date = find(GridFilter { taken_from: "2024-05-01".into(), taken_to: "2024-05-03".into(), ..Default::default() });
+        assert_eq!(names(&l, &by_date), ["a.jpg"], "date filter excludes video with NULL taken_at");
     }
 
     /// `cargo test --release bench_index_find -- --ignored --nocapture`

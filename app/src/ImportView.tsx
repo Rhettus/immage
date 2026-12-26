@@ -7,7 +7,8 @@
 import { lazy, Suspense } from "react";
 import { X } from "lucide-react";
 import type { ImportResult } from "@immporter/embed";
-import { t } from "./i18n";
+import { language, t } from "./i18n";
+import { importText } from "./importText";
 
 const Importer = lazy(async () => {
   const m = await import("@immporter/embed");
@@ -53,6 +54,8 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
       <div className="import-body">
         <Suspense fallback={<div className="note-plain">{t("library.import.loading")}</div>}>
           <Importer labels={{
+            locale: language,
+            text: importText,
             usbCamera: t("library.import.labels.usbCamera"),
             mark: t("library.import.labels.mark"),
             clear: t("library.import.labels.clear"),
@@ -66,9 +69,29 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
             backupHint: t("library.import.labels.backupHint"),
             backupChoose: t("library.import.labels.backupChoose"),
             backupBrowse: t("library.import.labels.backupBrowse"),
-            backupCopied: (n: number) => t("library.import.labels.backupCopied", { count: n }),
-            backupFailed: (n: number) => t("library.import.labels.backupFailed", { count: n }),
+            backupCopied: (n: number) => t("library.import.labels.backupCopied", { n, count: n }),
+            backupFailed: (n: number) => t("library.import.labels.backupFailed", { n, count: n }),
             backupFailedFile: t("library.import.labels.backupFailedFile"),
+            precullSection: t("library.import.labels.precullSection"),
+            importOnlyMarked: t("library.import.labels.importOnlyMarked"),
+            importOnlyMarkedHint: t("library.import.labels.importOnlyMarkedHint"),
+            filterMarked: t("library.import.labels.filterMarked"),
+            filterRejected: t("library.import.labels.filterRejected"),
+            pick: t("library.import.labels.pick"),
+            reject: t("library.import.labels.reject"),
+            unflag: t("library.import.labels.unflag"),
+            stars: (n: number) => t("library.import.labels.stars", { n, count: n }),
+            autoAdvance: t("library.import.labels.autoAdvance"),
+            fit: t("library.import.labels.fit"),
+            zoomHint: t("library.import.labels.zoomHint"),
+            preview: t("library.import.labels.preview"),
+            close: t("library.import.labels.close"),
+            help: (label: string) => t("prefs.help", { label }),
+            previous: t("library.import.labels.previous"),
+            next: t("library.import.labels.next"),
+            loadingPreview: t("library.import.labels.loadingPreview"),
+            previewFailed: t("library.import.labels.previewFailed"),
+            includeInImport: t("library.import.labels.includeInImport"),
             tokenNames: {
               filename: t("library.import.tokens.filename"),
               original: t("library.import.tokens.original"),

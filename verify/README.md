@@ -23,7 +23,8 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
 `memory.py --compare`, `base-memory.py`, `export-metadata.py`, `sidecar-safety.py` and
-`reject-stars.py`, and `new-photo-reopen.test.mjs` and `camera-bias.test.mjs` under Node, each with
+`reject-stars.py`, and `new-photo-reopen.test.mjs`, `camera-bias.test.mjs`,
+`curved-gradient.test.mjs` and `turned-positions.test.mjs` under Node, each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).
@@ -60,6 +61,35 @@ path, and exported JPEG, TIFF and PDF files are compared by size only:
 ```bash
 python3 -I verify/engine-protocol.py --record /tmp/golden.json   # on the known-good engine
 python3 -I verify/engine-protocol.py --compare /tmp/golden.json  # exits 1 on any difference
+```
+
+What the page does when a save fails or overlaps another runs headless on a real
+engine:
+
+```bash
+node --test verify/session-save.test.mjs verify/session-switch.test.mjs
+```
+
+An edit not saved yet must survive the engine's end. This headless check sends
+each kind of edit, ends the engine by `quit`, by closing its input and as an
+app crash does, and reads the sidecar. Requests that only read must save nothing:
+
+```bash
+python3 verify/quit-save.py
+```
+
+A photo named `a_01.tif` in the same folder must keep its sidecar to itself: it
+is no virtual copy of `a.tif`, although darktable reads it as one:
+
+```bash
+python3 verify/numbered-neighbor.py
+```
+
+An AI upscaled export must hold the same picture as PNG, TIFF and JPEG XL at
+each bit depth. The check writes a small model of its own and runs it on the CPU:
+
+```bash
+python3 verify/upscale-depth.py
 ```
 
 The generative-removal Apply checks are headless and use disposable copies of
@@ -103,7 +133,9 @@ python3 -I verify/lama-apply-engine.py --raw /path/to/50mp.ORF --raw-only \
 preview/Apply sRGB consistency. `lama-apply-raw-geometry.py` checks identity,
 no-op and masked Apply on transformed real RAW files, including exact intended
 and committed rawprepare crop/black/white values, complete-grid or valid-domain
-CFA comparisons, and changes inside the unexpanded mask core. `--strict` makes every optional skip in `lama-apply-engine.py` a
+CFA comparisons, and changes inside the unexpanded mask core. Its identity step
+runs the pipeline with no model: samples no tile clipped, at that tile's own
+exposure, must come back within 1% of range. `--strict` makes every optional skip in `lama-apply-engine.py` a
 failure. `lama-apply-dtdata.py` checks editable raster inheritance and
 corrupt/merge failures after publication. All scripts return a nonzero status
 on failure and always shut down their engines.
@@ -185,6 +217,14 @@ was asked for, and the capture date always:
 
 ```bash
 python3 -I verify/export-metadata.py
+```
+
+The check of another photo's sidecar (headless, no GUI, needs ImageMagick) gives
+a photo the edit of another one's sidecar, as `immage process --xmp` does. That
+edit must be the one exported and saved, and the photo's rating and title stay:
+
+```bash
+python3 -I verify/xmp-read.py
 ```
 
 The sidecar safety check (headless, no GUI, needs exiv2 and a C compiler)
@@ -363,6 +403,14 @@ stale-reply, retry and merge-settings checks in headless Chromium.
 The negative-export check checks compressed DNG and TIFF color metadata, conversion and crop
 round-trips, export snapshots, further exposure edits and reopening after
 an engine restart. It creates its own small fixture and temporary workspace.
+
+The film pack check covers packs the user adds: which one new edits use, and
+that switching leaves edited photos alone. Its engine part needs darktable's
+film data, installed or given in `IMMAGE_FILM_PACK`:
+
+```bash
+node --test verify/film-packs.test.mjs
+```
 
 The film simulation check runs the app's Session against the engine:
 

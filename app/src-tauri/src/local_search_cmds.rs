@@ -500,6 +500,140 @@ fn run_local_query(
     Ok(page)
 }
 
+trait SearchBackend {
+    fn morfphoto_covers(&self, folder: &Path) -> bool;
+    fn morfphoto_page(
+        &self,
+        scope: &Path,
+        args: &LocalSearchArgs,
+        seed: Option<&Seed>,
+    ) -> Result<(LocalPage, usize, usize), String>;
+    fn emit_morfphoto_coverage(&self, indexed: usize, eligible: usize);
+    fn record_morfphoto_failure(&self, reason: &str, fallback_to: &str, emit: bool);
+    #[allow(clippy::too_many_arguments)]
+    fn immich_page(
+        &self,
+        scope: &Path,
+        recursive: bool,
+        hidden: &[PathBuf],
+        excluded: &[PathBuf],
+        args: &LocalSearchArgs,
+        seed_asset: Option<&str>,
+        allow_cooldown: bool,
+        providers: &ActiveProviders,
+        cancelled: &(impl Fn() -> bool + Sync),
+    ) -> Result<LocalPage, String>;
+    fn record_immich_failure(&self, reason: &str);
+    fn local_query(
+        &self,
+        args: &LocalSearchArgs,
+        roots: &[PathBuf],
+        hidden: &[PathBuf],
+        excluded_vector_scopes: Vec<PathBuf>,
+        seed: Option<&Seed>,
+        cancelled: &(impl Fn() -> bool + Sync),
+    ) -> Result<LocalPage, String>;
+    fn local_models_installed(&self) -> bool;
+    fn tag_hit(&self, hit: &mut LocalHit, version: i64);
+}
+
+struct TauriSearchBackend<'a> {
+    app: &'a AppHandle,
+    cache: &'a crate::search_cache::SearchCache,
+    models: &'a crate::clip_models::Models,
+    engine: &'a crate::engine::Tagged,
+    clip_providers: &'a clip_providers::ProbeCache,
+    runtime: &'a Path,
+    morf_config: &'a morf_photo::Config,
+}
+
+impl SearchBackend for TauriSearchBackend<'_> {
+    fn morfphoto_covers(&self, folder: &Path) -> bool {
+        self.morf_config.covers(folder)
+    }
+    fn morfphoto_page(
+        &self,
+        scope: &Path,
+        args: &LocalSearchArgs,
+        seed: Option<&Seed>,
+    ) -> Result<(LocalPage, usize, usize), String> {
+        accelerator_page(self.morf_config, scope, args, seed)
+    }
+    fn emit_morfphoto_coverage(&self, indexed: usize, eligible: usize) {
+        let _ = self.app.emit(
+            "morfphoto-coverage",
+            serde_json::json!({ "indexed": indexed, "eligible": eligible }),
+        );
+    }
+    fn record_morfphoto_failure(&self, reason: &str, fallback_to: &str, emit: bool) {
+        self.clip_providers.record_morfphoto_failure(self.runtime);
+        if emit {
+            emit_morfphoto_semantic_fallback(self.app, reason, fallback_to);
+        }
+    }
+    fn immich_page(
+        &self,
+        scope: &Path,
+        recursive: bool,
+        hidden: &[PathBuf],
+        excluded: &[PathBuf],
+        args: &LocalSearchArgs,
+        seed_asset: Option<&str>,
+        allow_cooldown: bool,
+        providers: &ActiveProviders,
+        cancelled: &(impl Fn() -> bool + Sync),
+    ) -> Result<LocalPage, String> {
+        let (client, cov) = immich_client_for(self.app, self.runtime, providers, allow_cooldown)
+            .ok_or("Immich is unavailable")?;
+        client.smart_in_folder(
+            scope,
+            recursive,
+            hidden,
+            excluded,
+            &cov.path_map(),
+            cov.canonical_root.as_deref(),
+            args,
+            seed_asset,
+            self.cache,
+            cancelled,
+        )
+    }
+    fn record_immich_failure(&self, reason: &str) {
+        self.clip_providers.record_immich_failure(self.app, self.runtime);
+        emit_immich_semantic_fallback(self.app, reason);
+    }
+    fn local_query(
+        &self,
+        args: &LocalSearchArgs,
+        roots: &[PathBuf],
+        hidden: &[PathBuf],
+        excluded_vector_scopes: Vec<PathBuf>,
+        seed: Option<&Seed>,
+        cancelled: &(impl Fn() -> bool + Sync),
+    ) -> Result<LocalPage, String> {
+        run_local_query(
+            self.app,
+            self.cache,
+            self.models,
+            self.engine,
+            self.runtime,
+            self.morf_config,
+            args,
+            roots,
+            hidden,
+            excluded_vector_scopes,
+            seed,
+            cancelled,
+        )
+    }
+    fn local_models_installed(&self) -> bool {
+        self.models.installed()
+    }
+    fn tag_hit(&self, hit: &mut LocalHit, version: i64) {
+        hit.image.imgid = self.engine.cached_photo(&hit.image.path, version);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_library_smart_search(
     app: &AppHandle,
@@ -509,6 +643,19 @@ fn run_library_smart_search(
     clip_providers: &clip_providers::ProbeCache,
     runtime: &Path,
     morf_config: &morf_photo::Config,
+    providers: &ActiveProviders,
+    args: &LocalSearchArgs,
+    seed: Option<&Seed>,
+    roots: &[PathBuf],
+    hidden: &[PathBuf],
+    cancelled: &(impl Fn() -> bool + Sync),
+) -> Result<LocalPage, String> {
+    let backend = TauriSearchBackend { app, cache, models, engine, clip_providers, runtime, morf_config };
+    run_library_smart_search_with(&backend, providers, args, seed, roots, hidden, cancelled)
+}
+
+fn run_library_smart_search_with(
+    backend: &impl SearchBackend,
     providers: &ActiveProviders,
     args: &LocalSearchArgs,
     seed: Option<&Seed>,
@@ -547,18 +694,15 @@ fn run_library_smart_search(
             scope_args.folder = Some(scope.to_string_lossy().into_owned());
             scope_args.recursive = true;
             let (mut page, indexed, eligible) =
-                accelerator_page(morf_config, scope, &scope_args, seed)?;
+                backend.morfphoto_page(scope, &scope_args, seed)?;
             if cancelled() {
                 return Err("Search cancelled".into());
             }
             if indexed < eligible {
-                let _ = app.emit(
-                    "morfphoto-coverage",
-                    serde_json::json!({ "indexed": indexed, "eligible": eligible }),
-                );
+                backend.emit_morfphoto_coverage(indexed, eligible);
             }
             for hit in &mut page.items {
-                hit.image.imgid = engine.cached_photo(&hit.image.path, 0);
+                backend.tag_hit(hit, 0);
             }
             return Ok(page);
         }
@@ -568,26 +712,23 @@ fn run_library_smart_search(
                 .immich
                 .first()
                 .ok_or("Immich scope is no longer available")?;
-            let (client, cov) = immich_client_for(app, runtime, providers, true)
-                .ok_or("Immich is unavailable")?;
-            let mut page = client.smart_in_folder(
+            let mut page = backend.immich_page(
                 scope,
                 true,
                 hidden,
                 excluded,
-                &cov.path_map(),
-                cov.canonical_root.as_deref(),
                 args,
                 seed.and_then(|s| s.immich_asset.as_deref()),
-                cache,
+                true,
+                providers,
                 cancelled,
             )?;
             if cancelled() {
                 return Err("Search cancelled".into());
             }
             for hit in &mut page.items {
-                hit.image.imgid =
-                    engine.cached_photo(&hit.image.path, i64::from(hit.image.version));
+                let version = i64::from(hit.image.version);
+                backend.tag_hit(hit, version);
             }
             return Ok(page);
         }
@@ -616,20 +757,7 @@ fn run_library_smart_search(
 
     // If neither Immage Accelerator nor Immich covers any root (and no multi-cursor), use pure local path.
     if parsed_multi.is_none() && plan.morfphoto.is_empty() && plan.immich.is_empty() {
-        return run_local_query(
-            app,
-            cache,
-            models,
-            engine,
-            runtime,
-            morf_config,
-            args,
-            roots,
-            hidden,
-            plan.local_excluded,
-            seed,
-            cancelled,
-        );
+        return backend.local_query(args, roots, hidden, plan.local_excluded, seed, cancelled);
     }
 
     // Build per-scope worklists. On subsequent "multi:" pages, only fetch scopes
@@ -699,17 +827,14 @@ fn run_library_smart_search(
         scope_args.recursive = true;
         scope_args.size = per_source_size;
         scope_args.next = cursor;
-        match accelerator_page(morf_config, &scope, &scope_args, seed) {
+        match backend.morfphoto_page(&scope, &scope_args, seed) {
             Ok((mut page, indexed, eligible)) if !cancelled() => {
                 attempted = true;
                 if indexed < eligible {
-                    let _ = app.emit(
-                        "morfphoto-coverage",
-                        serde_json::json!({ "indexed": indexed, "eligible": eligible }),
-                    );
+                    backend.emit_morfphoto_coverage(indexed, eligible);
                 }
                 for hit in &mut page.items {
-                    hit.image.imgid = engine.cached_photo(&hit.image.path, 0);
+                    backend.tag_hit(hit, 0);
                 }
                 if single_source_first_page {
                     return Ok(page);
@@ -732,11 +857,10 @@ fn run_library_smart_search(
                     eprintln!("similar photos: Immage Accelerator scope skipped: {reason}");
                 } else {
                     attempted = true;
-                    clip_providers.record_morfphoto_failure(runtime);
-                    emit_morfphoto_semantic_fallback(
-                        app,
+                    backend.record_morfphoto_failure(
                         &reason,
                         if immich_covers { "immich" } else { "local" },
+                        true,
                     );
                 }
                 if parsed_multi.is_none() {
@@ -766,41 +890,35 @@ fn run_library_smart_search(
 
     // 2. Immich scopes
     if !immich_jobs.is_empty() {
-        let client_and_cov = immich_client_for(app, runtime, &effective_providers, parsed_multi.is_some());
         for (scope, excluded, cursor) in immich_jobs {
             if cancelled() {
                 return Err("Search cancelled".into());
             }
             let seed_asset = seed.map(|s| s.immich_asset.as_deref());
-            let res = match &client_and_cov {
-                Some(_) if seed_asset == Some(None) => {
-                    Err(skipped("Immich does not have this photo"))
-                }
-                Some((client, cov)) => {
-                    let mut scope_args = args.clone();
-                    scope_args.size = per_source_size;
-                    scope_args.next = cursor;
-                    client.smart_in_folder(
-                        &scope,
-                        true,
-                        hidden,
-                        &excluded,
-                        &cov.path_map(),
-                        cov.canonical_root.as_deref(),
-                        &scope_args,
-                        seed_asset.flatten(),
-                        cache,
-                        cancelled,
-                    )
-                }
-                None => Err("Immich is unavailable".into()),
+            let res = if seed_asset == Some(None) {
+                Err(skipped("Immich does not have this photo"))
+            } else {
+                let mut scope_args = args.clone();
+                scope_args.size = per_source_size;
+                scope_args.next = cursor;
+                backend.immich_page(
+                    &scope,
+                    true,
+                    hidden,
+                    &excluded,
+                    &scope_args,
+                    seed_asset.flatten(),
+                    parsed_multi.is_some(),
+                    &effective_providers,
+                    cancelled,
+                )
             };
             match res {
                 Ok(mut page) if !cancelled() => {
                     attempted = true;
                     for hit in &mut page.items {
-                        hit.image.imgid =
-                            engine.cached_photo(&hit.image.path, i64::from(hit.image.version));
+                        let version = i64::from(hit.image.version);
+                        backend.tag_hit(hit, version);
                     }
                     if single_source_first_page && hit_lists.is_empty() && !run_local {
                         return Ok(page);
@@ -818,8 +936,7 @@ fn run_library_smart_search(
                         eprintln!("similar photos: Immich scope skipped: {reason}");
                     } else {
                         attempted = true;
-                        clip_providers.record_immich_failure(app, runtime);
-                        emit_immich_semantic_fallback(app, &reason);
+                        backend.record_immich_failure(&reason);
                     }
                     if parsed_multi.is_none() {
                         local_excluded.retain(|ex| ex != &scope);
@@ -847,20 +964,7 @@ fn run_library_smart_search(
             per_source_size
         };
         local_args.next = local_cursor.take();
-        match run_local_query(
-            app,
-            cache,
-            models,
-            engine,
-            runtime,
-            morf_config,
-            &local_args,
-            roots,
-            hidden,
-            local_excluded,
-            seed,
-            cancelled,
-        ) {
+        match backend.local_query(&local_args, roots, hidden, local_excluded, seed, cancelled) {
             Ok(page) => {
                 attempted = true;
                 if hit_lists.is_empty() && parsed_multi.is_none() {
@@ -869,7 +973,7 @@ fn run_library_smart_search(
                 next_local = page.next;
                 hit_lists.push(page.items);
             }
-            Err(err) if any_remote_succeeded && !cancelled() && !models.installed() => {
+            Err(err) if any_remote_succeeded && !cancelled() && !backend.local_models_installed() => {
                 // Remote providers already produced results; do not fail the whole
                 // library search merely because the optional local CLIP model is absent.
                 eprintln!("local CLIP skipped for remaining library scopes: {err}");
@@ -923,6 +1027,19 @@ fn run_seeded_folder(
     hidden: &[PathBuf],
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<LocalPage, String> {
+    let backend = TauriSearchBackend { app, cache, models, engine, clip_providers, runtime, morf_config };
+    run_seeded_folder_with(&backend, providers, args, seed, roots, hidden, cancelled)
+}
+
+fn run_seeded_folder_with(
+    backend: &impl SearchBackend,
+    providers: &ActiveProviders,
+    args: &LocalSearchArgs,
+    seed: &Seed,
+    roots: &[PathBuf],
+    hidden: &[PathBuf],
+    cancelled: &(impl Fn() -> bool + Sync),
+) -> Result<LocalPage, String> {
     let folder = args.folder.as_deref().map(Path::new).ok_or("Choose a current folder")?;
     let in_library = roots.iter().any(|root| folder.starts_with(root))
         && !hidden.iter().any(|root| folder.starts_with(root));
@@ -930,22 +1047,19 @@ fn run_seeded_folder(
     if in_library {
         let morf_cursor = args.next.as_deref().is_some_and(|c| c.starts_with("morfphoto:"));
         let try_morf = supports_morfphoto_filters(args, providers.morfphoto_filter_ranges)
-            && morf_config.covers(folder)
+            && backend.morfphoto_covers(folder)
             && !hidden
                 .iter()
                 .any(|root| folder.starts_with(root) || (args.recursive && root.starts_with(folder)))
             && (morf_cursor || providers.for_path(folder) == ClipProvider::MorfPhoto);
         if try_morf {
-            match accelerator_page(morf_config, folder, args, Some(seed)) {
+            match backend.morfphoto_page(folder, args, Some(seed)) {
                 Ok((mut page, indexed, eligible)) if !cancelled() => {
                     if indexed < eligible {
-                        let _ = app.emit(
-                            "morfphoto-coverage",
-                            serde_json::json!({ "indexed": indexed, "eligible": eligible }),
-                        );
+                        backend.emit_morfphoto_coverage(indexed, eligible);
                     }
                     for hit in &mut page.items {
-                        hit.image.imgid = engine.cached_photo(&hit.image.path, 0);
+                        backend.tag_hit(hit, 0);
                     }
                     return Ok(page);
                 }
@@ -957,11 +1071,10 @@ fn run_seeded_folder(
                     if seed_rejected(Some(seed), &reason) {
                         eprintln!("similar photos: Immage Accelerator folder skipped: {reason}");
                     } else {
-                        clip_providers.record_morfphoto_failure(runtime);
+                        backend.record_morfphoto_failure(&reason, "local", !morf_cursor);
                         if morf_cursor {
                             return Err(reason);
                         }
-                        emit_morfphoto_semantic_fallback(app, &reason, "local");
                         last_error = Some(reason);
                     }
                 }
@@ -971,26 +1084,25 @@ fn run_seeded_folder(
             && args.filters.edited != "edited"
             && providers.immich.as_ref().is_some_and(|cov| cov.covers(folder));
         if try_immich {
-            let res = match (immich_client_for(app, runtime, providers, false), &seed.immich_asset) {
-                (Some((client, cov)), Some(asset)) => client.smart_in_folder(
+            let res = match &seed.immich_asset {
+                Some(asset) => backend.immich_page(
                     folder,
                     args.recursive,
                     hidden,
                     &[],
-                    &cov.path_map(),
-                    cov.canonical_root.as_deref(),
                     args,
                     Some(asset),
-                    cache,
+                    false,
+                    providers,
                     cancelled,
                 ),
-                (None, _) => Err("Immich is unavailable".into()),
-                (_, None) => Err(skipped("Immich does not have this photo")),
+                None => Err(skipped("Immich does not have this photo")),
             };
             match res {
                 Ok(mut page) if !cancelled() => {
                     for hit in &mut page.items {
-                        hit.image.imgid = engine.cached_photo(&hit.image.path, i64::from(hit.image.version));
+                        let version = i64::from(hit.image.version);
+                        backend.tag_hit(hit, version);
                     }
                     return Ok(page);
                 }
@@ -1002,8 +1114,7 @@ fn run_seeded_folder(
                     if seed_rejected(Some(seed), &reason) {
                         eprintln!("similar photos: Immich folder skipped: {reason}");
                     } else {
-                        clip_providers.record_immich_failure(app, runtime);
-                        emit_immich_semantic_fallback(app, &reason);
+                        backend.record_immich_failure(&reason);
                         last_error = Some(reason);
                     }
                 }
@@ -1013,7 +1124,7 @@ fn run_seeded_folder(
     if seed.vector.is_none() {
         return Err(last_error.unwrap_or_else(unavailable));
     }
-    run_local_query(app, cache, models, engine, runtime, morf_config, args, roots, hidden, Vec::new(), Some(seed), cancelled)
+    backend.local_query(args, roots, hidden, Vec::new(), Some(seed), cancelled)
 }
 
 #[tauri::command]
@@ -1039,7 +1150,7 @@ pub async fn local_search(
         .analysis_queue
         .submit_foreground(format!("local-search:{request_id}"), move |job| {
             let cancelled = || job.cancelled() || ticket.cancelled();
-            let result = (|| {
+            let mut result: Result<LocalPage, String> = (|| {
                 if cancelled() {
                     return Err("Search cancelled".into());
                 }
@@ -1245,6 +1356,14 @@ pub async fn local_search(
                     &cancelled,
                 )
             })();
+            if let (Ok(page), false) = (&mut result, cancelled()) {
+                crate::mirror_query::mark_served(
+                    &runtime,
+                    &morf_photo::load(&runtime),
+                    &app.state::<AppState>().mirror.snapshot(),
+                    page.items.iter_mut().map(|hit| &mut hit.image),
+                );
+            }
             let _ = job.commit(|| ticket.publish(|| send.send(result)));
         })
     {
@@ -1499,6 +1618,251 @@ mod tests {
         assert_eq!(next.publish(|| 42), Some(42));
         requests.cancel_all();
         assert!(next.cancelled());
+    }
+
+    type MorfHandler = Box<dyn Fn(&Path, &LocalSearchArgs) -> Result<(LocalPage, usize, usize), String>>;
+    type ImmichHandler = Box<dyn Fn(&Path, &[PathBuf], &LocalSearchArgs) -> Result<LocalPage, String>>;
+    type LocalHandler = Box<dyn Fn(&LocalSearchArgs, &[PathBuf]) -> Result<LocalPage, String>>;
+
+    struct MockBackend {
+        morf_root: Option<PathBuf>,
+        morf_fn: MorfHandler,
+        immich_fn: ImmichHandler,
+        local_fn: LocalHandler,
+        local_installed: bool,
+        calls: std::cell::RefCell<Vec<String>>,
+        coverage: std::cell::RefCell<Vec<(usize, usize)>>,
+        morf_fallbacks: std::cell::RefCell<Vec<(String, String, bool)>>,
+        immich_fallbacks: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl MockBackend {
+        fn new() -> Self {
+            Self {
+                morf_root: None,
+                morf_fn: Box::new(|_, _| Err("morf unused".into())),
+                immich_fn: Box::new(|_, _, _| Err("immich unused".into())),
+                local_fn: Box::new(|_, _| Err("local unused".into())),
+                local_installed: true,
+                calls: Default::default(),
+                coverage: Default::default(),
+                morf_fallbacks: Default::default(),
+                immich_fallbacks: Default::default(),
+            }
+        }
+    }
+
+    impl SearchBackend for MockBackend {
+        fn morfphoto_covers(&self, folder: &Path) -> bool {
+            self.morf_root.as_deref().is_some_and(|r| clip_providers::path_within(folder, r))
+        }
+        fn morfphoto_page(&self, scope: &Path, args: &LocalSearchArgs, _seed: Option<&Seed>) -> Result<(LocalPage, usize, usize), String> {
+            self.calls.borrow_mut().push(format!("morf:{}:{}:{}", scope.display(), args.size, args.next.as_deref().unwrap_or("")));
+            (self.morf_fn)(scope, args)
+        }
+        fn emit_morfphoto_coverage(&self, indexed: usize, eligible: usize) {
+            self.coverage.borrow_mut().push((indexed, eligible));
+        }
+        fn record_morfphoto_failure(&self, reason: &str, fallback_to: &str, emit: bool) {
+            self.morf_fallbacks.borrow_mut().push((reason.into(), fallback_to.into(), emit));
+        }
+        fn immich_page(&self, scope: &Path, _recursive: bool, _hidden: &[PathBuf], excluded: &[PathBuf], args: &LocalSearchArgs, _seed_asset: Option<&str>, _allow_cooldown: bool, _providers: &ActiveProviders, _cancelled: &(impl Fn() -> bool + Sync)) -> Result<LocalPage, String> {
+            self.calls.borrow_mut().push(format!("immich:{}:{}:{}", scope.display(), args.size, args.next.as_deref().unwrap_or("")));
+            (self.immich_fn)(scope, excluded, args)
+        }
+        fn record_immich_failure(&self, reason: &str) {
+            self.immich_fallbacks.borrow_mut().push(reason.into());
+        }
+        fn local_query(&self, args: &LocalSearchArgs, _roots: &[PathBuf], _hidden: &[PathBuf], excluded_vector_scopes: Vec<PathBuf>, _seed: Option<&Seed>, _cancelled: &(impl Fn() -> bool + Sync)) -> Result<LocalPage, String> {
+            self.calls.borrow_mut().push(format!("local:{}:{}:ex={}", args.size, args.next.as_deref().unwrap_or(""), excluded_vector_scopes.len()));
+            (self.local_fn)(args, &excluded_vector_scopes)
+        }
+        fn local_models_installed(&self) -> bool {
+            self.local_installed
+        }
+        fn tag_hit(&self, hit: &mut LocalHit, _version: i64) {
+            hit.image.imgid = 99;
+        }
+    }
+
+    fn page_of(paths: &[&str], next: Option<&str>) -> LocalPage {
+        LocalPage {
+            items: paths.iter().map(|p| dummy_hit(p, 3)).collect(),
+            next: next.map(str::to_owned),
+            revision: "rev".into(),
+        }
+    }
+
+    #[test]
+    fn library_smart_search_multi_cursor_paging_and_signature_check() {
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(|_, args| {
+            if args.next.is_none() {
+                Ok((page_of(&["/nas/a.jpg"], Some("morfphoto:p2")), 5, 10))
+            } else {
+                Ok((page_of(&["/nas/b.jpg"], None), 10, 10))
+            }
+        });
+        backend.local_fn = Box::new(|args, _| {
+            if args.next.is_none() {
+                Ok(page_of(&["/local/x.jpg"], Some("local:p2")))
+            } else {
+                Ok(page_of(&["/local/y.jpg"], None))
+            }
+        });
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let roots = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let mut args = LocalSearchArgs { text: "bird".into(), size: 20, ..Default::default() };
+
+        // Page 1 splits size across the 2 sources (10 each), tags remote hits, emits partial coverage, and returns a multi: cursor
+        let p1 = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap();
+        assert_eq!(p1.items.len(), 2);
+        assert_eq!(p1.items.iter().find(|h| h.image.path == "/nas/a.jpg").unwrap().image.imgid, 99);
+        assert_eq!(*backend.coverage.borrow(), vec![(5, 10)]);
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:10:", "local:10::ex=1"]);
+        let multi = p1.next.expect("multi cursor");
+        assert!(multi.starts_with("multi:"));
+
+        // Page 2 resumes both sources with their cursors and clears next once both finish
+        backend.calls.borrow_mut().clear();
+        args.next = Some(multi.clone());
+        let p2 = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap();
+        assert_eq!(p2.items.len(), 2);
+        assert!(p2.next.is_none());
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:10:morfphoto:p2", "local:10:local:p2:ex=1"]);
+
+        // Changed query text or malformed multi: cursor is rejected
+        args.text = "cat".into();
+        let err = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).err().unwrap();
+        assert!(err.starts_with(INDEX_CHANGED), "{err}");
+        args.text = "bird".into();
+        args.next = Some("multi:not-json".into());
+        assert!(run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).is_err());
+
+        // Native morfphoto: cursor bypasses planning and goes straight to Accelerator
+        backend.calls.borrow_mut().clear();
+        args.next = Some("morfphoto:direct".into());
+        let direct = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap();
+        assert_eq!(direct.items.len(), 1);
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:20:morfphoto:direct"]);
+    }
+
+    #[test]
+    fn library_smart_search_falls_through_accelerator_to_immich_and_local() {
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(|_, _| Err("accelerator offline".into()));
+        backend.immich_fn = Box::new(|_, _, _| Err("immich timeout".into()));
+        backend.local_fn = Box::new(|_, excluded| {
+            assert!(excluded.is_empty(), "failed remote scopes must be lifted from local_excluded: {excluded:?}");
+            Ok(page_of(&["/nas/local-fallback.jpg"], None))
+        });
+        let providers = ActiveProviders {
+            morfphoto_root: Some(PathBuf::from("/nas")),
+            immich: Some(clip_providers::ImmichCoverage {
+                local_root: PathBuf::from("/nas"),
+                canonical_root: None,
+                server_root: "/uploads".into(),
+            }),
+            ..Default::default()
+        };
+        let roots = vec![PathBuf::from("/nas")];
+        let args = LocalSearchArgs { text: "sunset".into(), size: 10, ..Default::default() };
+
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].image.path, "/nas/local-fallback.jpg");
+        assert_eq!(*backend.morf_fallbacks.borrow(), vec![("accelerator offline".into(), "immich".into(), true)]);
+        assert_eq!(*backend.immich_fallbacks.borrow(), vec!["immich timeout".to_string()]);
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:10:", "immich:/nas:10:", "local:10::ex=0"]);
+    }
+
+    #[test]
+    fn library_smart_search_tolerates_missing_local_model_after_remote_success() {
+        let mut backend = MockBackend::new();
+        backend.local_installed = false;
+        backend.morf_fn = Box::new(|_, _| Ok((page_of(&["/nas/a.jpg"], None), 10, 10)));
+        backend.local_fn = Box::new(|_, _| Err("Local text analysis is unavailable".into()));
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let roots = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let args = LocalSearchArgs { text: "ocean".into(), size: 20, ..Default::default() };
+
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].image.path, "/nas/a.jpg");
+
+        // When local models ARE installed, the local error propagates
+        backend.local_installed = true;
+        let err = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).err().unwrap();
+        assert_eq!(err, "Local text analysis is unavailable");
+    }
+
+    #[test]
+    fn library_smart_search_stops_on_cancellation_between_sources() {
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let cancel_ref = &cancelled;
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(move |_, _| Ok((page_of(&["/nas/a.jpg"], None), 10, 10)));
+        backend.local_fn = Box::new(|_, _| panic!("local source must not run after cancellation"));
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let roots = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let args = LocalSearchArgs { text: "forest".into(), size: 20, ..Default::default() };
+
+        let checks = std::sync::atomic::AtomicUsize::new(0);
+        let err = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| {
+            if checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 2 {
+                cancel_ref.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            cancel_ref.load(std::sync::atomic::Ordering::SeqCst)
+        })
+        .err()
+        .unwrap();
+        assert_eq!(err, "Search cancelled");
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:10:"]);
+    }
+
+    #[test]
+    fn seeded_folder_respects_hidden_subfolders_and_falls_through_providers() {
+        let mut backend = MockBackend::new();
+        backend.morf_root = Some(PathBuf::from("/nas"));
+        backend.morf_fn = Box::new(|_, _| Err("morf down".into()));
+        backend.immich_fn = Box::new(|_, _, _| Err("immich down".into()));
+        backend.local_fn = Box::new(|_, _| Ok(page_of(&["/nas/sub/match.jpg"], None)));
+        let providers = ActiveProviders {
+            morfphoto_root: Some(PathBuf::from("/nas")),
+            immich: Some(clip_providers::ImmichCoverage {
+                local_root: PathBuf::from("/nas"),
+                canonical_root: None,
+                server_root: "/uploads".into(),
+            }),
+            ..Default::default()
+        };
+        let roots = vec![PathBuf::from("/nas")];
+        let hidden = vec![PathBuf::from("/nas/private")];
+        let args = LocalSearchArgs {
+            scope: "folder".into(),
+            folder: Some("/nas".into()),
+            recursive: true,
+            seed_path: Some("/nas/seed.jpg".into()),
+            ..Default::default()
+        };
+        let s = seed(Some(vec![1.0; 4]), true, Some("asset-1"));
+
+        // Recursive folder containing a hidden subfolder skips Accelerator, tries Immich, and falls through to local
+        let page = run_seeded_folder_with(&backend, &providers, &args, &s, &roots, &hidden, &|| false).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(*backend.calls.borrow(), vec!["immich:/nas:100:", "local:100::ex=0"]);
+
+        // Without hidden subfolders, Accelerator is tried first and falls through to Immich then local
+        backend.calls.borrow_mut().clear();
+        let page = run_seeded_folder_with(&backend, &providers, &args, &s, &roots, &[], &|| false).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(*backend.calls.borrow(), vec!["morf:/nas:100:", "immich:/nas:100:", "local:100::ex=0"]);
+
+        // Without a local vector and when both remote providers skip the seed, returns SIMILAR_UNAVAILABLE
+        let no_vec = seed(None, true, None);
+        backend.morf_fn = Box::new(|_, _| Err(skipped("no embedding on server")));
+        let err = run_seeded_folder_with(&backend, &providers, &args, &no_vec, &roots, &[], &|| false).err().unwrap();
+        assert!(err.starts_with(SIMILAR_UNAVAILABLE), "{err}");
     }
 }
 

@@ -10,7 +10,7 @@ import { applyClip } from "../batchPaste";
 import { commands } from "../commands";
 import { SF_CHOICES } from "../manifest";
 import type { Session } from "../session";
-import { autoPaper, filmChanges, filmOf, PAPER_AUTO, PAPER_SCAN, paperChanges, paperOf, presetLabel, presetValues,
+import { autoPaper, availablePresets, filmChanges, filmOf, PAPER_AUTO, PAPER_SCAN, paperChanges, paperOf, presetLabel, presetValues,
          SF_PRESETS, type SfPreset, type Stock, type Stocks } from "../spektrafilm";
 import { FILM_TOOL_IDS } from "./controls";
 import type { Ctx, Request } from "./tools";
@@ -37,7 +37,7 @@ export async function listFilmSimulations(ctx: Ctx) {
     films: films.map((x) => ({ id: x.stock, name: x.name, type: typeOf(x),
       ...(x.positive ? {} : { auto_paper: autoPaper(list.stocks, x)?.name ?? null }) })),
     papers: list.stocks.filter((x) => x.printing).map((x) => ({ id: x.stock, name: x.name, type: typeOf(x) })),
-    presets: list.shipped_presets === false ? [] : SF_PRESETS.map((p) => {
+    presets: availablePresets(list).map((p) => {
       const { group, label } = presetLabel(p.name);
       return { id: p.name, name: label, group };
     }),
@@ -89,8 +89,9 @@ export async function applyFilmSimulation(ctx: Ctx, request: Request) {
       throw new Error("this photo is a converted negative, which a film simulation would replace; ask the user to turn the conversion off first");
     const list = await commands.spektraStocks(), { stocks } = list;
     if (!list.pack || !stocks.length) throw new Error(NO_PACK);
-    if (preset && list.shipped_presets === false) throw new Error("the film presets are not available with the installed film data");
+    if (preset && !availablePresets(list).length) throw new Error("the film presets are not available with the installed film data");
     const p = preset ? findFilmPreset(preset) : null;
+    if (p && !availablePresets(list).includes(p)) throw new Error(`the installed film pack does not have the films ${p.name} needs`);
     const stock = film ? find(stocks.filter((x) => !x.printing), "film", film, (x) => x.stock, (x) => x.name) : null;
     const word = paper?.toLowerCase();
     const pick = !paper ? null : word === "auto" ? PAPER_AUTO : word === "scan" ? PAPER_SCAN
@@ -103,7 +104,7 @@ export async function applyFilmSimulation(ctx: Ctx, request: Request) {
       // the identity the undo step has to hold, as the panel reads it first
       await s.refreshFilmPackIdentity();
       await ctx.step();
-      add(presetValues(p));
+      add(presetValues(p, list.default_pack));
     }
     if (stock) add(filmChanges(stocks, next, stock));
     if (pick !== null) {

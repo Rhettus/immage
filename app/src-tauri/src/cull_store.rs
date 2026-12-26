@@ -868,6 +868,11 @@ impl Store {
         if total >= ID_STRIDE - 1 {
             return Err("too many photos for one cull".into());
         }
+        // a run that could read no photo (a drive that went away) has nothing to show, and must not replace
+        // the scope's earlier cull and its review
+        if items.is_empty() && !failed.is_empty() {
+            return Err("cull.error.nothingRead".into());
+        }
         let rejects = items.iter().filter(|i| i.planned.proposed == CullStatus::Reject).count() as i64;
         let highlights = items.iter().filter(|i| i.planned.highlight).count() as i64;
         let groups = items.iter().filter_map(|i| i.planned.group).max().unwrap_or(0) as i64;
@@ -1131,6 +1136,17 @@ mod tests {
                 planned,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_rerun_that_read_no_photo_leaves_the_earlier_cull_alone() {
+        let (dir, mut store) = store();
+        let first = store.create_session_with("trip", "folder:/p", &CullSettings::default(), items(), vec![], None).unwrap().0.id;
+        let failed = vec![CullFailure { path: "/p/a.jpg".into(), error: "gone".into() }];
+        let before = files(&dir);
+        assert_eq!(store.create_session_with("trip", "folder:/p", &CullSettings::default(), vec![], failed, None).unwrap_err(), "cull.error.nothingRead");
+        assert_eq!(store.sessions().unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>(), [first]);
+        assert_eq!(files(&dir), before);
     }
 
     #[test]
@@ -1605,5 +1621,38 @@ mod tests {
         assert_eq!(folder("set:1:4", [r"C:\a\1", r"C:\b\2", r"C:\a\3", r"C:\b\4"]), (None, false));
         assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\two\2", r"\\nas\one\3", r"\\nas\two\4"]), (None, false));
         assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\one\2", r"\\nas\one\3", r"\\nas\one\4"]), some(r"\\nas\one", false));
+    }
+
+    #[test]
+    fn damaged_review_file_is_renamed_bad_and_legacy_final_status_migrates() {
+        let (dir, mut store) = store();
+        let (session, decisions) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
+        let folder = dir_of(&dir);
+        let rev_path = folder.join(review_name(session.id));
+
+        // 1. Corrupt review file is set aside as `.bad` and the session loads with an empty review.
+        std::fs::write(&rev_path, b"{not valid json").unwrap();
+        drop(store);
+        Store::forget(&folder);
+        let store = Store::open(&folder).unwrap();
+        assert!(!rev_path.exists());
+        assert!(folder.join(format!("{}.bad", review_name(session.id))).exists());
+        assert_eq!(store.edit_count(session.id), 0);
+        assert_eq!(store.decision(decisions[0].id).unwrap().unwrap().status, CullStatus::Keep);
+        drop(store);
+        Store::forget(&folder);
+
+        // 2. Legacy session without a review file migrates `final_status` into the review.
+        let sess_path = folder.join(session_name(session.id));
+        let mut parsed = read_session_file(&sess_path).unwrap();
+        parsed.decisions[0].decision.final_status = Some(CullStatus::Reject);
+        parsed.decisions[0].decision.status = CullStatus::Reject;
+        std::fs::write(&sess_path, serde_json::to_vec(&parsed).unwrap()).unwrap();
+
+        let store = Store::open(&folder).unwrap();
+        let migrated = store.decision(decisions[0].id).unwrap().unwrap();
+        assert_eq!((migrated.proposed, migrated.final_status, migrated.status), (CullStatus::Keep, Some(CullStatus::Reject), CullStatus::Reject));
+        let s = store.session(session.id).unwrap().unwrap();
+        assert_eq!((s.keep_count, s.reject_count), (1, 1));
     }
 }

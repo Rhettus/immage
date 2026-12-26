@@ -37,7 +37,7 @@
  *     path/original/image/stale/snapshot_hash/current_hash.
  *
  * Both use the SAME native baseline patch path (engine/lama_baseline.c):
- * open the snapshot's native pixels (uint16 Bayer CFA or 4ch uint8 JPEG),
+ * open the snapshot's native pixels (uint16 Bayer or X-Trans CFA or 4ch uint8 JPEG),
  * reproject the shown-image mask onto the full native grid, run tiled LaMa
  * inference on the color-managed proxy, composite only masked regions.
  * Preview renders the patched baseline through the snapshot's full history
@@ -509,6 +509,7 @@ gboolean lama_remove_fill_native(lama_baseline_t *b,
   lama_baseline_infer_fn infer_cb = identity_check ? _lr_identity_cb : _lr_infer_cb;
   void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
   lama_baseline_clamp_report_t clamp_report;
+  if(identity_check) lama_baseline_track_clipped(b);
   // the identity probe measures the color round trip, which only the native
   // size leaves unsampled
   const int fill_edge = identity_check ? 0 : lama_baseline_fill_edge(b, native_mask, max_edge);
@@ -797,9 +798,9 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
   if(!_lama_run_pipeline(req, snap, 0, TRUE, &baseline, &native_mask,
                          &w, &h, &infer_ms, &tiles, NULL, "identity", err))
     goto done;
-  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
-    *err = g_strdup("lama_identity_check requires a uint16 Bayer RAW snapshot");
+    *err = g_strdup("lama_identity_check requires a uint16 Bayer or X-Trans RAW snapshot");
     goto done;
   }
 
@@ -808,19 +809,14 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
   float black[4] = { 0 }, range[4] = { 1, 1, 1, 1 };
   float white = 0.0f, wb[4] = { 0 }, matrix[4][3] = { { 0 } };
   int crop_x = 0, crop_y = 0, p_width = 0, p_height = 0;
-  uint32_t filters = 0;
-  lama_baseline_raw_info(baseline, &filters, black, range, &white, wb, matrix,
+  lama_baseline_cfa_t cfa = { 0 };
+  lama_baseline_raw_info(baseline, &cfa, black, range, &white, wb, matrix,
                          &crop_x, &crop_y, &p_width, &p_height);
   int work_w = 0, work_h = 0, work_crop_x = 0, work_crop_y = 0;
   lama_baseline_working_info(baseline, &work_w, &work_h, &work_crop_x, &work_crop_y);
   const float *working = lama_baseline_working_pixels(baseline);
+  const uint8_t *clipped = lama_baseline_clipped(baseline);
   const float exposure = lama_baseline_exposure(baseline);
-  float proxy_wb[3] = { 1.0f, 1.0f, 1.0f };
-  if(wb[0] > 0.0f && wb[1] > 0.0f && wb[2] > 0.0f)
-  {
-    proxy_wb[0] = wb[0] / wb[1];
-    proxy_wb[2] = wb[2] / wb[1];
-  }
 
   uint64_t masked = 0, changed = 0, full_masked = 0, full_changed = 0;
   uint64_t domain_masked = 0, domain_changed = 0, domain_excluded = 0;
@@ -865,22 +861,14 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
         g_array_append_val(full_values, normalized);
       }
 
-      // The proxy contract is exact only inside its documented valid domain.
+      // The proxy contract is exact only inside its documented valid domain:
+      // where no tile, at its own exposure, clipped the pixel.
       // Measure that domain independently and retain every clamp exclusion in
       // the reply; out-of-domain identity error is not a color-roundtrip pass.
       gboolean domain = FALSE;
       const int wx = x - work_crop_x, wy = y - work_crop_y;
-      if(working && wx >= 0 && wy >= 0 && wx < work_w && wy < work_h)
-      {
-        const size_t wi = ((size_t)wy * work_w + wx) * 3;
-        float srgb[3], recovered[3];
-        gboolean clamp_neg = FALSE, clamp_white = FALSE, inverse_clamped = FALSE;
-        lama_baseline_proxy_forward(working + wi, proxy_wb, matrix, exposure,
-                                    srgb, &clamp_neg, &clamp_white);
-        lama_baseline_proxy_inverse(srgb, proxy_wb, matrix, exposure,
-                                    recovered, &inverse_clamped);
-        domain = !clamp_neg && !clamp_white && !inverse_clamped;
-      }
+      if(clipped && wx >= 0 && wy >= 0 && wx < work_w && wy < work_h)
+        domain = !clipped[(size_t)wy * work_w + wx];
       if(domain)
       {
         domain_masked++;
@@ -922,7 +910,7 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
   {
     const size_t k = (size_t)max_y * w + max_x;
     worst_parity = ((max_y & 1) << 1) | (max_x & 1);
-    worst_channel = lama_baseline_fc(max_y, max_x, filters);
+    worst_channel = lama_baseline_fc(max_y, max_x, &cfa);
     worst_wx = max_x - work_crop_x;
     worst_wy = max_y - work_crop_y;
     if(working && worst_wx >= 0 && worst_wy >= 0
@@ -935,7 +923,7 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
 
   const gboolean pass = domain_masked >= 100 && domain_masked * 100 >= masked
                      && tiles > 0 && outside_max == 0
-                     && domain_mean <= 0.01 && domain_max <= 0.05;
+                     && domain_mean <= 0.001 && domain_max <= 0.01;
 
   engine_add_int(b, "tiles", tiles);
   engine_add_int(b, "masked_samples", masked);
@@ -975,7 +963,7 @@ gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err)
   json_builder_add_boolean_value(b, pass);
   engine_add_int(b, "width", w);
   engine_add_int(b, "height", h);
-  engine_add_int(b, "filters", filters);
+  engine_add_int(b, "filters", cfa.filters);
   engine_add_int(b, "work_width", work_w);
   engine_add_int(b, "work_height", work_h);
   engine_add_int(b, "work_crop_x", work_crop_x);
@@ -1197,7 +1185,7 @@ gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err)
   }
 
   // Write the patched native pixels with the design's metadata sequence.
-  if(kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
     // RAW: read EXIF (dng_mode=TRUE) BEFORE the CFA writer, write with NULL
     // EXIF, then rendered_metadata merges it, then generative_remove_metadata

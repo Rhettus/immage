@@ -409,4 +409,37 @@ mod tests {
         assert_eq!(x[4], 1.0);
         assert!((f64::from(x[3]) - 401f64.ln()).abs() < 1e-5 && (f64::from(x[6]) - 0.2).abs() < 1e-6);
     }
+
+    #[test]
+    fn scales_keeps_constant_features_at_one_and_solve_rejects_singular_matrix() {
+        let mut ex = sets(4, |x| f64::from(x[1]));
+        for e in &mut ex {
+            for row in &mut e.x {
+                row[4] = 1.0; // constant across every frame
+            }
+        }
+        let refs: Vec<&Example> = ex.iter().collect();
+        let s = scales(&refs);
+        assert_eq!(s[4], 1.0, "a constant feature must keep scale 1.0 rather than 0");
+        assert!(s[1] > 0.1, "varying feature should have non-trivial scale: {s:?}");
+
+        // Singular matrix (all-zero column) returns None
+        let mut singular = [[0.0; WIDTH]; WIDTH];
+        for i in 1..WIDTH {
+            singular[i][i] = 2.0;
+        }
+        assert!(solve(singular, [1.0; WIDTH]).is_none());
+
+        // Non-singular diagonal system solves exactly
+        let mut diag = [[0.0; WIDTH]; WIDTH];
+        let mut rhs = [0.0; WIDTH];
+        for i in 0..WIDTH {
+            diag[i][i] = (i + 1) as f64;
+            rhs[i] = ((i + 1) * (i + 1)) as f64;
+        }
+        let sol = solve(diag, rhs).expect("diagonal system solves");
+        for (i, v) in sol.iter().enumerate() {
+            assert!((v - (i + 1) as f64).abs() < 1e-12, "sol[{i}] = {v}");
+        }
+    }
 }

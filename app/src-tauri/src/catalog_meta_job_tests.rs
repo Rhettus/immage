@@ -61,7 +61,7 @@ impl Rig {
         get_source(&self.db.read().unwrap(), 1).unwrap().unwrap()
     }
     fn scan(&self, fs: &FakeFs) {
-        let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false };
+        let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
         let r = run_scan(&self.db, fs, &self.source(), &o, &scan_cfg(), &ScanControl::default(), &mut |_| {}).unwrap();
         assert_eq!(r.state, "complete");
     }
@@ -383,6 +383,29 @@ fn a_changed_sidecar_is_re_read_alone() {
     r.scan(&fs);
     assert_eq!(r.meta(&fs).total, 1);
     assert_eq!(r.q::<i64>("SELECT COUNT(*) FROM photos WHERE xmp_seen_size IS NOT NULL"), 0);
+}
+
+#[test]
+fn sidecar_only_update_replaces_sidecar_keywords() {
+    let r = rig();
+    let v1 = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:xmp="a" xmlns:dc="b" xmp:Rating="2"><dc:subject><rdf:Bag><rdf:li>old-one</rdf:li><rdf:li>old-two</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let v2 = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:xmp="a" xmlns:dc="b" xmp:Rating="5"><dc:subject><rdf:Bag><rdf:li>new-only</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let fs = fs_with(&[("a.jpg", jpeg_n(1)), ("a.jpg.xmp", v1.as_bytes().to_vec())]);
+    r.scan(&fs);
+    r.meta(&fs);
+    let read_kws = || -> Vec<String> {
+        let c = r.db.read().unwrap();
+        let mut st = c.prepare("SELECT keyword FROM keywords WHERE src='sidecar' ORDER BY keyword").unwrap();
+        st.query_map([], |row| row.get(0)).unwrap().flatten().collect()
+    };
+    assert_eq!(read_kws(), vec!["old-one", "old-two"]);
+
+    fs.add_blob("a.jpg.xmp", v2.as_bytes().to_vec(), BASE_MTIME + 5_000_000_000);
+    r.scan(&fs);
+    let rep = r.meta(&fs);
+    assert_eq!(rep.sidecar_only, 1);
+    assert_eq!(r.q::<Option<i64>>("SELECT rating FROM photos WHERE rel_path='a.jpg'"), Some(5));
+    assert_eq!(read_kws(), vec!["new-only"]);
 }
 
 #[test]
@@ -720,7 +743,7 @@ fn relink_does_nothing_without_a_complete_scan_that_marked_the_old_row_missing()
     fs.rename_file("d/a.jpg", "e/a.jpg");
     // the old directory did not answer: the old row is not marked missing, so the new one stays new
     fs.stall("d");
-    let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false };
+    let o = ScanOptions { root: fs.root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
     let rep = run_scan(&r.db, &fs, &r.source(), &o, &scan_cfg(), &ScanControl::default(), &mut |_| {}).unwrap();
     assert_eq!(rep.state, "incomplete");
     assert_eq!(r.q::<i64>("SELECT COUNT(*) FROM photos WHERE status='missing'"), 0);
@@ -757,7 +780,7 @@ fn schema_v2_migrates_a_v1_catalog_without_losing_anything() {
     let db = CatalogDb::open(&path).unwrap();
     let c = db.read().unwrap();
     assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), catalog_db::SCHEMA_VERSION);
-    assert_eq!(catalog_db::SCHEMA_VERSION, 2);
+    assert_eq!(catalog_db::SCHEMA_VERSION, 3);
     // the data and states survive; the new columns are NULL
     let rows: Vec<(String, i64, String, i64, Option<i64>)> = c
         .prepare("SELECT name, meta_state, make, iso, raw_width FROM photos ORDER BY id")
@@ -823,7 +846,7 @@ fn real_files_end_to_end_with_pread() {
     db.exec(|c| c.execute("INSERT INTO sources(name,kind,volume_key,mount_path,rel_root,created_at) VALUES('S','local','dev:x','/x','',1)", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
     let src = get_source(&db.read().unwrap(), 1).unwrap().unwrap();
     let fs = RealFs::new(dir.path().to_path_buf());
-    let o = ScanOptions { root: dir.path().to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false };
+    let o = ScanOptions { root: dir.path().to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
     let s = run_scan(&db, &fs, &src, &o, &scan_cfg(), &ScanControl::default(), &mut |_| {}).unwrap();
     assert_eq!(s.state, "complete");
     let rep = run_metadata(&db, &fs, &src, &fast(), &ScanControl::default(), &mut |_| {}).unwrap();
@@ -897,7 +920,7 @@ fn bench_50k() {
     db.exec(|c| c.execute("INSERT INTO sources(name,kind,volume_key,mount_path,rel_root,created_at) VALUES('S','local','dev:x','/x','',1)", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
     let src = get_source(&db.read().unwrap(), 1).unwrap().unwrap();
     let fs = RealFs::new(root.clone());
-    let o = ScanOptions { root: root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false };
+    let o = ScanOptions { root: root.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
     let mut scfg = ScanConfig::for_network(false);
     scfg.progress_every = Duration::from_secs(3600);
     let t = Instant::now();

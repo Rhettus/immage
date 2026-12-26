@@ -12,9 +12,9 @@ For sidecar compatibility and the tool-to-module mapping, see
 | --- | :---: | :---: | --- |
 | **AI object masks** | ✅ | ✅ | Click an object to select it. Both run on your computer. |
 | **One-click AI masks** | ✅ | ❌ | Immage finds the subject, sky, background, people, faces, and landscape areas for you. |
-| **AI Denoise** | ✅ | ✅ | Immage denoises the RAW before demosaic as an edit, with **Amount** and **Detail**, and no file written; it can also write a DNG for other apps, shared with generative removal for Bayer RAWs. In darktable, use the **neural restore** module, which writes a new file. darktable’s AI features are off until you enable them in its preferences. |
+| **AI Denoise** | ✅ | ✅ | Immage denoises the RAW before demosaic as an edit, with **Amount** and **Detail**, and no file written; it can also write a DNG for other apps, shared with generative removal for Bayer and X-Trans RAWs. In darktable, use the **neural restore** module, which writes a new file. darktable’s AI features are off until you enable them in its preferences. |
 | **AI upscaling** | ✅ | ✅ | Enlarge a photo 2× or 4×. Immage does this at export. darktable uses the **neural restore** module. |
-| **Generative removal** | ✅ | ❌ | Remove AI-selected objects or areas you paint over and save the result to the Bayer RAW’s enhanced DNG or a new JPEG. |
+| **Generative removal** | ✅ | ❌ | Remove AI-selected objects or areas you paint over and save the result to the enhanced DNG of a Bayer or X-Trans RAW or a new JPEG. |
 | **Auto Cull** | ✅ | ❌ | Sharpness, subject focus, closed eyes, burst grouping, side-by-side review. |
 | **Smart search** | ✅ | ❌ | Local, Immage Accelerator, or Immich. |
 | **Simplified editing panels** | ✅ | ❌ | Familiar **Basic**, **HSL / Color**, and **Color Grading** panels by default. |

@@ -147,7 +147,10 @@ letters below replace their usual shortcuts; other keys keep working. See
 | R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
+| O | Show the next crop guide |
+| ⇧O | Turn the golden spiral or the triangles |
 | ⇧-drag, or right-drag | Straighten: along what should be level or upright |
+| Drag outside the frame | Rotate the photo; hold ⇧ during the drag for fine steps |
 | ⌘[ | Rotate left |
 | ⌘] | Rotate right |
 
