@@ -236,6 +236,22 @@ pub fn migrate_legacy_search_cache(
         .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='render_failures')", [], |r| r.get(0))
         .unwrap_or(false);
 
+    // schema 7 (0.49.0) added metadata_refresh; before it, metadata without its text fields was not
+    // known to need reading again, so it is marked here, as 0.49.0 did
+    let has_refresh: bool = legacy
+        .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('variants') WHERE name='metadata_refresh')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let refresh = if has_refresh {
+        "metadata_refresh"
+    } else {
+        "metadata_json IS NOT NULL AND CASE WHEN json_valid(metadata_json) THEN json_type(metadata_json, '$.metadata') IS NULL ELSE 0 END"
+    };
+    let variants_sql = format!(
+        "SELECT id, copy_key, edited_fingerprint, capture_time_ns, capture_time_raw,
+                timezone_offset_seconds, metadata_json, {refresh}
+         FROM variants WHERE asset_id=?1 ORDER BY id"
+    );
+
     let roots = source_roots(db)?;
     let mut stats = MigrateStats::default();
     let mut after_id = 0i64;
@@ -296,11 +312,7 @@ pub fn migrate_legacy_search_cache(
 
             let variants: Vec<LegacyVariant> = {
                 let mut st = legacy
-                    .prepare(
-                        "SELECT id, copy_key, edited_fingerprint, capture_time_ns, capture_time_raw,
-                                timezone_offset_seconds, metadata_json, metadata_refresh
-                         FROM variants WHERE asset_id=?1 ORDER BY id",
-                    )
+                    .prepare(&variants_sql)
                     .map_err(|e| e.to_string())?;
                 let rows = st
                     .query_map([asset.id], |r| {
@@ -741,7 +753,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: the import reads a column schema 6 does not have"]
     fn a_cache_from_before_0_49_keeps_its_analyses() {
         // 0.46 to 0.48 wrote schema 6, without metadata_refresh
         let dir = tempfile::tempdir().unwrap();
