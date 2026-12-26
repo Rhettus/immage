@@ -13,6 +13,13 @@ export const LOOK_Y = "look_y";
 // instance (manifest.ts), so the anchors read the position back through it
 export const LOOK_STRENGTH = "look_strength";
 export const STRENGTH_MIN = 50, STRENGTH_MAX = 200;
+// the pad's position while it is off center: Auto (App.tsx, pasteDefaults.ts)
+// sets the pad to the center while it measures, as it does the sliders, and
+// puts these back afterwards, so the look stays on top of what Auto chose
+// rather than being measured as part of the photo
+export const lookHeld = (v: Record<string, number | undefined>): [string, number][] =>
+  (v[LOOK_X] ?? 0) !== 0 || (v[LOOK_Y] ?? 0) !== 0 ? [[LOOK_X, v[LOOK_X] ?? 0], [LOOK_Y, v[LOOK_Y] ?? 0]] : [];
+export const lookCentered = (held: [string, number][]): [string, number][] => held.map(([id]) => [id, 0]);
 export const clampStrength = (v: number | undefined) =>
   Math.max(STRENGTH_MIN, Math.min(STRENGTH_MAX, Number.isFinite(v) ? v! : 100));
 

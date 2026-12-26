@@ -218,3 +218,18 @@ test('Reset puts back only the sliders still at what a square wrote', async () =
   assert.deepEqual(P.squaresResetEntries(mem, 8, values), []);
   assert.deepEqual(P.squaresResetEntries(mem, null, values), []);
 });
+
+test('Auto sets the pad to the center while it measures, then puts it back', () => {
+  assert.deepEqual(L.lookHeld({ look_x: 0, look_y: 0 }), []);
+  assert.deepEqual(L.lookHeld({}), []);
+  const held = L.lookHeld({ look_x: -40, look_y: 75, look_strength: 150 });
+  assert.deepEqual(held, [['look_x', -40], ['look_y', 75]]);
+  assert.deepEqual(L.lookCentered(held), [['look_x', 0], ['look_y', 0]]);
+  // centered, the pad adds nothing at any Strength: Auto measures the photo
+  for (const v of Object.values(L.lookAdds(0, 0, 200))) assert.ok(Math.abs(v) < 1e-9);
+  // App's Auto and the new-photo Auto both use it
+  for (const f of ['App.tsx', 'pasteDefaults.ts']) {
+    const src = readFileSync(new URL(`../app/src/${f}`, import.meta.url), 'utf8');
+    assert.match(src, /lookCentered\(look\)/, f);
+  }
+});

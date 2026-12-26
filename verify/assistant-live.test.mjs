@@ -901,6 +901,10 @@ const REVIEWED = {
   'offUnmapped:setModuleState': 'callers record first',
   // a paste's reopened photo takes the undo stack over (paste: busy)
   'openFileNow:inheritUndo': 'paste reopen',
+  // Auto's photo left while it measured: the Look pad's position it set to
+  // the center goes back on that photo, which takes no undo step any more
+  'applyAutoTone:setMany': 'Look pad position restored on a photo no longer open',
+  'putLookBack:setMany': 'Look pad position restored on a photo no longer open',
   // a module switched off for the moment (crop shown whole, Auto's overview): the view, not the edit
   '*:bypass': 'view only',
 };
