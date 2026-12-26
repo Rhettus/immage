@@ -31,6 +31,8 @@ pub struct FakeFs {
     pub latency: Mutex<Duration>,
     stall: Mutex<HashSet<String>>,
     deny: Mutex<HashSet<String>>,
+    /// A file whose read panics, as a bug in a parser would.
+    pub panics: Mutex<Option<String>>,
     vanished: Mutex<HashSet<String>>,
     pub online: AtomicBool,
     ident: Mutex<String>,
@@ -77,6 +79,7 @@ impl FakeFs {
             latency: Mutex::new(Duration::ZERO),
             stall: Default::default(),
             deny: Default::default(),
+            panics: Default::default(),
             vanished: Default::default(),
             online: AtomicBool::new(true),
             ident: Mutex::new("mount-1".into()),
@@ -343,6 +346,8 @@ impl crate::catalog_meta_job::MetaFs for FakeFs {
             std::thread::sleep(lat);
         }
         self.read_log.lock().unwrap().push((rel.to_string(), offset, len));
+        let broken = self.panics.lock().unwrap().as_deref() == Some(rel);
+        assert!(!broken, "a parser bug on {rel}");
         let r = (|| {
             if !self.online.load(Ordering::SeqCst) {
                 return Err(FsError::Io("Transport endpoint is not connected".into()));

@@ -249,6 +249,17 @@ fn read_errors_are_recorded_per_photo_and_retried_by_the_next_run() {
 }
 
 #[test]
+fn a_photo_that_breaks_the_reader_fails_alone() {
+    let r = rig();
+    let fs = fs_with(&[("a.jpg", jpeg_n(1)), ("bad.jpg", jpeg_n(2)), ("z.jpg", jpeg_n(3))]);
+    r.scan(&fs);
+    *fs.panics.lock().unwrap() = Some("bad.jpg".into());
+    let rep = r.meta(&fs);
+    assert_eq!((rep.done, rep.failed), (2, 1));
+    assert_eq!((r.state_of("a.jpg"), r.state_of("bad.jpg"), r.state_of("z.jpg")), (1, 2, 1));
+}
+
+#[test]
 fn files_the_extractor_cannot_read_are_unparsed_not_failed() {
     let r = rig();
     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();

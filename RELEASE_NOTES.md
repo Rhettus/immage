@@ -232,6 +232,8 @@ Bug fixes
   preset names are left out.
 - **AI assistant:** After a photo failed to open, opening it again no longer
   brings back an edit you have reset since.
+- **Library Index:** A photo or sidecar with damaged metadata no longer stops the
+  index from reading the photos after it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

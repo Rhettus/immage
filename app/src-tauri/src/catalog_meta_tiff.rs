@@ -640,7 +640,8 @@ pub fn parse_offset(s: &str) -> Option<i32> {
     let rest = &s[1..];
     let (h, m) = match rest.split_once(':') {
         Some((h, m)) => (h, m),
-        None if rest.len() == 4 => rest.split_at(2),
+        // unreadable bytes became U+FFFD, so byte 2 can be inside a character
+        None if rest.len() == 4 => rest.split_at_checked(2)?,
         None => (rest, "0"),
     };
     let (h, m): (i32, i32) = (h.parse().ok()?, m.parse().ok()?);

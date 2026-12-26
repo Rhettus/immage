@@ -867,7 +867,12 @@ impl Run<'_> {
             if !self.enter() {
                 break;
             }
-            let o = process(self.fs, w, self.cfg, &self.steps, &self.stats, &self.adaptive, &|| self.stopped());
+            // one photo that breaks the reader is recorded as failed; it must not
+            // end the run, which would meet it again every time
+            let kept = w.clone();
+            let o = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                process(self.fs, w, self.cfg, &self.steps, &self.stats, &self.adaptive, &|| self.stopped())
+            })).unwrap_or_else(|_| Outcome::Failed { w: kept, reason: "the metadata reader failed on this file".into(), read_error: false });
             self.leave();
             if tx.send(o).is_err() {
                 break;
