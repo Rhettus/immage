@@ -46,6 +46,9 @@ Improvements
   same from one photo to the next, so you can compare sharpness.
 - **Import screen redesign:** **Import** now looks like the rest of Immage and
   follows your theme. Explanations moved behind a **?** next to each option.
+- **Import screen in your language:** All of **Import**, including its error
+  messages, dates and sizes, now appears in German, Spanish, French, Italian,
+  Japanese or Portuguese when you use Immage in that language.
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words

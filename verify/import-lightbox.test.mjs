@@ -150,16 +150,30 @@ test('a mark that takes the photo out of the filter goes on to the next one', { 
 });
 
 test('the bars fit: no filter or button is cut off or wrapped, down to a small window and in other languages', { skip }, async () => {
-  for (const [query, w] of [['', 1500], ['', 1100], ['lang=de', 1100], ['lang=fr', 1280], ['theme=soft-grey', 1100]]) {
+  for (const [query, w] of [['', 1500], ['', 1100], ['lang=de', 1100], ['lang=fr', 1100], ['lang=es', 1100], ['lang=it', 1100], ['lang=pt', 1100], ['lang=ja', 1100], ['theme=soft-grey', 1100]]) {
     const page = await load({ query, w, h: 760 });
     const bad = await page.evaluate(() => {
       const panel = document.querySelector('main.im-panel').getBoundingClientRect();
-      return [...document.querySelectorAll('.im-topbar button, .im-topbar select, .im-toolbar button, .im-toolbar input')].filter((e) => {
+      return [...document.querySelectorAll('.im-topbar button, .im-topbar select, .im-toolbar button, .im-toolbar input, .im-toolbar span')].filter((e) => {
         const r = e.getBoundingClientRect();
         return r.left < panel.left || r.right > panel.right || r.height > 42 || e.scrollWidth > e.clientWidth + 1;
       }).map((e) => e.textContent || e.title);
     });
     assert.deepEqual(bad, [], `${query} ${w}`);
+    // the summary after an import, with every button it can have
+    await page.evaluate(() => window.__h.emit('import-done', {
+      imported: 1280, alreadyPresent: 2, skipped: 0, failed: 1, failedItems: [3], bytes: 6.4e9, seconds: 141, cancelled: false,
+      backupCopied: 28, backupFailed: 0, backupFailedItems: [],
+    }));
+    await page.waitForSelector('.im-stat');
+    const cut = await page.evaluate(() => {
+      const box = document.querySelector('.im-modal').getBoundingClientRect();
+      return [...document.querySelectorAll('.im-modal button, .im-modal p, .im-stat')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left < box.left || r.right > box.right || r.bottom > box.bottom || e.scrollWidth > e.clientWidth + 1;
+      }).map((e) => e.textContent || e.title);
+    });
+    assert.deepEqual(cut, [], `summary, ${query} ${w}`);
     await page.close();
   }
 });

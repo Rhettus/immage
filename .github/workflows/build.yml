@@ -233,6 +233,7 @@ jobs:
             app/tests/aspectRatio.test.mjs \
             app/tests/justifiedLayout.test.mjs \
             app/tests/justifiedThumbnails.test.mjs \
+            verify/import-texts.test.mjs \
             verify/import-view.test.mjs \
             verify/menus.test.mjs \
             verify/grid-edits.test.mjs \

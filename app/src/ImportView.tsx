@@ -7,7 +7,8 @@
 import { lazy, Suspense } from "react";
 import { X } from "lucide-react";
 import type { ImportResult } from "@immporter/embed";
-import { t } from "./i18n";
+import { language, t } from "./i18n";
+import { importText } from "./importText";
 
 const Importer = lazy(async () => {
   const m = await import("@immporter/embed");
@@ -53,6 +54,8 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
       <div className="import-body">
         <Suspense fallback={<div className="note-plain">{t("library.import.loading")}</div>}>
           <Importer labels={{
+            locale: language,
+            text: importText,
             usbCamera: t("library.import.labels.usbCamera"),
             mark: t("library.import.labels.mark"),
             clear: t("library.import.labels.clear"),

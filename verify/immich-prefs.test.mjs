@@ -33,6 +33,7 @@ registerHooks({
     if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
     if (spec === '@tauri-apps/plugin-dialog') return { url: 'data:text/javascript,export const open=async()=>null;', shortCircuit: true };
     if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api=new Proxy({},{get:(_,k)=>(...a)=>globalThis.__api[k](...a)});', shortCircuit: true };
+    if (spec === '@immporter/importTexts') return { url: new URL('../immporter/src/importTexts.ts', import.meta.url).href, shortCircuit: true };
     if (spec === '@immporter/embed') return { url: 'data:text/javascript,export const reloadImmich=()=>{globalThis.__reloaded++;};', shortCircuit: true };
     if (spec === '@immporter/immich-form') {
       const mod = `

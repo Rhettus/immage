@@ -14,6 +14,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { effectivePathMap, importerPathMap, planOpen, storedPathMap, storePathMap, type PathMap } from "./immich";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
+import { importerError } from "./importText";
 
 // where the importer's backend keeps the key on each system (the keyring
 // crate's stores): named as the system names it
@@ -96,7 +97,7 @@ export function ImmichPrefs() {
       // an importer already loaded checks the connection again
       void import("@immporter/embed").then((m) => m.reloadImmich());
     } catch (e) {
-      say(t("immich.notsaved", { error: String(e) }), true);
+      say(t("immich.notsaved", { error: importerError(String(e)) }), true);
     }
   };
   const schedule = (form: ImmichSettings, key: string | null) => {
@@ -164,7 +165,7 @@ export function ImmichPrefs() {
     }
   };
   const testLine = !test ? t("immich.test.idle")
-    : !test.ok ? <span className="warn">{t("immich.test.failed", { error: test.error ?? t("immich.test.unknown") })}</span>
+    : !test.ok ? <span className="warn">{t("immich.test.failed", { error: test.error ? importerError(test.error) : t("immich.test.unknown") })}</span>
     : <>
         <span className={test.hasAssetRead ? "good" : "warn"}>
           {t("immich.test.version", { version: test.version ?? "" })}{test.keyName ? t("immich.test.key", { name: test.keyName }) : ""}
