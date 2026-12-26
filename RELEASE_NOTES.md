@@ -356,6 +356,8 @@ Bug fixes
   photos as missing.
 - **Smart search:** A model download cut short by quitting Immage no longer
   leaves up to 608 MB on the disk.
+- **Library Index:** On macOS, an external drive is recognized when it is
+  plugged in again, and another drive is not taken for it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
