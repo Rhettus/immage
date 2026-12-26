@@ -755,6 +755,20 @@ test('batch reset closes the active photo in the engine before discarding histor
   await batch('release', dropped.token);
 }));
 
+// custom colors are read with the pipe alone, which a paste onto an edited photo goes without
+test('an empty list of custom colors clears those of an edited photo', {timeout:120000}, async () => fixture(async ({images}) => {
+  const color={id:1,ucsHue:0.6,fulcrum:0.18,hue:0,saturation:40,lightness:20,uniformity:0,hidden:false,range:null};
+  const s=await open(images[1]);s.setCustomHsl([color]);await s.close();
+  const had=await open(images[1]);assert.equal(had.customHsl.length,1);await had.close();
+  const asked=[];sent.hook=(cmd,args)=>{if(cmd==='open_image')asked.push(args.editOnly);};
+  const result=await runPaste([images[1],images[2]],{values:{exposure:1},customHsl:[]},()=>{},()=>{});
+  sent.hook=null;
+  assert.equal(result.error,null);
+  assert.equal(asked.at(-1),'any','a photo without custom colors is still opened for its edit alone');
+  const cleared=await open(images[1]);assert.equal(cleared.values.exposure,1);assert.deepEqual(cleared.customHsl,[]);await cleared.close();
+  await batch('release',result.token);
+}));
+
 // A photo already edited is pasted onto without its raw decoded or a pipe
 // (runPaste's editOnlyMode, session.c _open_edit_only). Its saved edit must
 // be the one a full open saves: two copies edited alike, one pasted onto

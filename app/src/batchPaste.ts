@@ -248,6 +248,8 @@ const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#b
   "crop", "ashift", "lens", "flip"]);
 // a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
+// the photo's custom colors, by the name of their instances (masks.c, _HSL_PREFIX): for a session without the pipe
+const hasCustomColors = (s: Session) => s.history.some((h) => (h.label ?? "").startsWith("immage hsl "));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
   if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
@@ -294,8 +296,14 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         saved({ imgid: image.imgid, edited: image.edited, error: null, ...(metadataChanged ? { metadata_changed: true, metadataImage: image } : {}) });
         continue;
       }
-      const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
-        () => {}, e => { failure ??= e; }, true, editOnly);
+      const openTarget = (mode: typeof editOnly) => Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
+        () => {}, e => { failure ??= e; }, true, mode);
+      let s = await openTarget(editOnly);
+      // clearing custom colors needs them read, which only the pipe does (session.ts)
+      if (s.pipeless && c.customHsl !== undefined && hasCustomColors(s)) {
+        await s.close();
+        s = await openTarget(null);
+      }
       try {
         if (options.rawOnly && !s.raw) {
           await s.close();

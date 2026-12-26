@@ -2506,7 +2506,8 @@ CR2), and replies `pipeless`. Such a session serves only `set`, `get`, `save`,
 switches the others off), `close` and the requests that need no open photo,
 besides `parity`, `softproof` and `rawoverexposed` (`main.c`, `_pipeless_serves`);
 Session reads no masks or spots and skips the shape reload after a framing
-edit. The record a decode leaves in the image cache (a loader set) makes the
+edit. A clip that clears custom HSL colors opens a photo that has them again
+with its pipe, as Session reads them there alone. The record a decode leaves in the image cache (a loader set) makes the
 modules' defaults what a full open gives them, so `"decoded"` (needs_decoded)
 covers every map; the library's record alone has no per-channel black levels,
 white balance coefficients, camera matrix or sensor crop, so `"any"` covers

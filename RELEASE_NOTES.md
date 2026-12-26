@@ -360,6 +360,8 @@ Bug fixes
   plugged in again, and another drive is not taken for it.
 - **Virtual copies:** Removing the open copy when only the copy is listed, as in
   search results, closes it instead of leaving a photo that cannot be edited.
+- **Copy and paste:** Pasting HSL from a photo without custom colors removes the
+  custom colors of the photos you paste onto.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
