@@ -1606,4 +1606,37 @@ mod tests {
         assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\two\2", r"\\nas\one\3", r"\\nas\two\4"]), (None, false));
         assert_eq!(folder("set:1:4", [r"\\nas\one\1", r"\\nas\one\2", r"\\nas\one\3", r"\\nas\one\4"]), some(r"\\nas\one", false));
     }
+
+    #[test]
+    fn damaged_review_file_is_renamed_bad_and_legacy_final_status_migrates() {
+        let (dir, mut store) = store();
+        let (session, decisions) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
+        let folder = dir_of(&dir);
+        let rev_path = folder.join(review_name(session.id));
+
+        // 1. Corrupt review file is set aside as `.bad` and the session loads with an empty review.
+        std::fs::write(&rev_path, b"{not valid json").unwrap();
+        drop(store);
+        Store::forget(&folder);
+        let store = Store::open(&folder).unwrap();
+        assert!(!rev_path.exists());
+        assert!(folder.join(format!("{}.bad", review_name(session.id))).exists());
+        assert_eq!(store.edit_count(session.id), 0);
+        assert_eq!(store.decision(decisions[0].id).unwrap().unwrap().status, CullStatus::Keep);
+        drop(store);
+        Store::forget(&folder);
+
+        // 2. Legacy session without a review file migrates `final_status` into the review.
+        let sess_path = folder.join(session_name(session.id));
+        let mut parsed = read_session_file(&sess_path).unwrap();
+        parsed.decisions[0].decision.final_status = Some(CullStatus::Reject);
+        parsed.decisions[0].decision.status = CullStatus::Reject;
+        std::fs::write(&sess_path, serde_json::to_vec(&parsed).unwrap()).unwrap();
+
+        let store = Store::open(&folder).unwrap();
+        let migrated = store.decision(decisions[0].id).unwrap().unwrap();
+        assert_eq!((migrated.proposed, migrated.final_status, migrated.status), (CullStatus::Keep, Some(CullStatus::Reject), CullStatus::Reject));
+        let s = store.session(session.id).unwrap().unwrap();
+        assert_eq!((s.keep_count, s.reject_count), (1, 1));
+    }
 }
