@@ -282,6 +282,8 @@ Bug fixes
   use, such as one with a colon on Windows, no longer hides the whole folder.
 - **Smart search:** **Load more** in a search of all folders reaches the rest of
   the results after one source has run out.
+- **Auto Cull:** A cull that finishes after you opened another folder no longer
+  shows its review over that folder. Find it in the Auto Cull card.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

@@ -102,7 +102,7 @@ import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runningWork, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
@@ -11408,7 +11408,9 @@ export default function App() {
     if (next !== null) openSetCompare(next);
     else document.querySelector<HTMLElement>(".cull-bar .btn.primary")?.focus();
   };
+  const cullPlace = () => ({ folder: folderRef.current, immich: immichRef.current, stats: statsResultRef.current });
   const runCullFor = async (settings: CullSettings) => {
+    const from = cullPlace();
     // the selection may have changed since the options were shown
     const ask = await cullScope(pinnedFolder());
     if (!ask) { setCullAsk(null); return; }
@@ -11420,10 +11422,12 @@ export default function App() {
     void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
       (plan) => {
         // the grid stays as the user arranged it and the review bar appears over it; the Culling card has done its work and folds
-        showPlan(plan);
+        // the user may have opened another folder meanwhile: its photos and its review stay on show
+        const here = samePlace(from, cullPlace());
+        if (here) showPlan(plan);
         // the user's changes to the folder's last cull, those made while this one ran included
         if (ask.earlier !== null) void carryOver(ask.earlier, plan.session.id);
-        setCullingExpanded(false);
+        if (here) setCullingExpanded(false);
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
   };
