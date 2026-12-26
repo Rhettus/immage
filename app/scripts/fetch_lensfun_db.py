@@ -9,9 +9,12 @@
 # or lacks a camera that must be there, so a build never ships a stale database
 #
 # usage: fetch_lensfun_db.py DEST
-import io, json, os, shutil, sys, tarfile, time, urllib.request
+import io, json, os, re, shutil, sys, tarfile, time, urllib.request
 
-BASES = ("https://lensfun.sourceforge.net/db/", "http://lensfun.sourceforge.net/db/")
+# HTTPS only: the database goes into the installers, so nobody on the way may
+# change it
+BASE = "https://lensfun.sourceforge.net/db/"
+TRIES = 3
 VERSION = 1  # the database format lensfun 0.3.4 reads
 # cameras that postdate the package copy; one missing means the snapshot is
 # not the current one
@@ -19,14 +22,19 @@ REQUIRED = ("<model>ZV-1</model>",)
 
 def get(url):
     with urllib.request.urlopen(url, timeout=120) as r:
+        # a redirect must not lead to plain HTTP either
+        if not r.geturl().startswith("https://"):
+            raise OSError(f"{url} was redirected to {r.geturl()}")
         return r.read()
 
 def fetch(dest):
     last = None
-    for base in BASES:
+    for n in range(TRIES):
+        if n:
+            time.sleep(2 * n)
         try:
-            stamp = json.loads(get(base + "versions.json"))[0]
-            data = get(f"{base}version_{VERSION}.tar.bz2")
+            stamp = json.loads(get(BASE + "versions.json"))[0]
+            data = get(f"{BASE}version_{VERSION}.tar.bz2")
             break
         except Exception as e:
             last = e
@@ -35,9 +43,17 @@ def fetch(dest):
     db = os.path.join(dest, f"version_{VERSION}")
     shutil.rmtree(dest, ignore_errors=True)
     os.makedirs(db)
-    # the archive is flat: its files are the contents of version_N
+    # the archive is flat: its files are the contents of version_N. anything but
+    # a plain file with a plain name does not belong in it
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:bz2") as t:
-        t.extractall(db, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        for m in t:
+            name = m.name.removeprefix("./")
+            if m.isdir() and name in ("", "."):
+                continue
+            if not m.isfile() or not re.fullmatch(r"[\w+-][\w.+-]*", name, re.ASCII):
+                sys.exit(f"unexpected entry in the lensfun database: {m.name!r}")
+            with open(os.path.join(db, name), "wb") as f:
+                shutil.copyfileobj(t.extractfile(m), f)
     with open(os.path.join(db, "timestamp.txt"), "w") as f:
         f.write(f"{stamp}\n")
     xml = "".join(open(os.path.join(db, f), encoding="utf-8").read()

@@ -65,20 +65,40 @@ class LocalServer:
         self.server.server_close()
 
 
-def run_script(dest, server):
+class Served:
+    """The local server's reply, under the address the script asked for."""
+
+    def __init__(self, reply, url):
+        self.reply, self.url = reply, url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.reply.close()
+
+    def read(self):
+        return self.reply.read()
+
+    def geturl(self):
+        return self.url
+
+
+def run_script(dest, server, redirect=None):
     real_urlopen = urllib.request.urlopen
 
     def local_urlopen(url, timeout=None):
         if url.startswith("https://lensfun.sourceforge.net/db/"):
             path = "/" + url.split("/db/", 1)[1]
-            return real_urlopen(f"http://127.0.0.1:{server.port}{path}", timeout=timeout)
+            return Served(real_urlopen(f"http://127.0.0.1:{server.port}{path}", timeout=timeout), redirect or url)
         raise urllib.error.URLError(f"unexpected URL in test: {url}")
 
     prev_argv = sys.argv
     out = io.StringIO()
     sys.argv = [str(SCRIPT), str(dest)]
     try:
-        with unittest.mock.patch("urllib.request.urlopen", side_effect=local_urlopen):
+        with unittest.mock.patch("urllib.request.urlopen", side_effect=local_urlopen), \
+                unittest.mock.patch("time.sleep"):
             with contextlib.redirect_stdout(out):
                 runpy.run_path(str(SCRIPT), run_name="__main__")
         return 0, out.getvalue()
@@ -138,21 +158,40 @@ class FetchLensfunDbTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("cannot download the lensfun database", msg)
 
-    def test_parent_traversal_member_is_rejected(self):
-        if not hasattr(tarfile, "data_filter"):
-            self.skipTest("tarfile.data_filter not available on this Python")
-        archive = make_tar_bz2({
-            "../escaped.xml": "<lensdatabase><camera><model>ZV-1</model></camera></lensdatabase>",
-        })
-        srv = LocalServer({
-            "/versions.json": json.dumps([1760000000, 1]).encode(),
-            "/version_1.tar.bz2": archive,
-        })
-        self.addCleanup(srv.close)
+    def test_plain_http_is_never_used(self):
+        asked = []
 
-        with self.assertRaises(tarfile.OutsideDestinationError):
-            run_script(self.dest, srv)
-        self.assertFalse((self.dest / "escaped.xml").exists())
+        def blocked(url, timeout=None):
+            asked.append(url)
+            raise urllib.error.URLError("blocked")
+
+        with unittest.mock.patch("urllib.request.urlopen", side_effect=blocked), \
+                unittest.mock.patch("time.sleep"), \
+                unittest.mock.patch.object(sys, "argv", [str(SCRIPT), str(self.dest)]), \
+                self.assertRaises(SystemExit):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        self.assertTrue(asked)
+        self.assertEqual([u for u in asked if not u.startswith("https://")], [])
+
+    def test_redirect_to_plain_http_is_refused(self):
+        srv = LocalServer({"/versions.json": b"[1760000000, 1]", "/version_1.tar.bz2": b""})
+        self.addCleanup(srv.close)
+        code, msg = run_script(self.dest, srv, redirect="http://mirror.example/db")
+        self.assertNotEqual(code, 0)
+        self.assertIn("redirected", msg)
+
+    def test_members_other_than_plain_files_are_refused(self):
+        good = "<lensdatabase><camera><model>ZV-1</model></camera></lensdatabase>"
+        for bad in ("../escaped.xml", "/escaped.xml", "sub/escaped.xml", "..", ".hidden"):
+            srv = LocalServer({
+                "/versions.json": b"[1760000000, 1]",
+                "/version_1.tar.bz2": make_tar_bz2({"compact-sony.xml": good, bad: good}),
+            })
+            self.addCleanup(srv.close)
+            code, msg = run_script(self.dest, srv)
+            self.assertNotEqual(code, 0, bad)
+            self.assertIn("unexpected entry", msg)
+            self.assertFalse((self.dest / "escaped.xml").exists())
 
 
 if __name__ == "__main__":
