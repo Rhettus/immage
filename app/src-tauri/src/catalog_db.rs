@@ -1628,4 +1628,71 @@ mod tests {
         assert!(db.exec(|_| Ok(())).is_err());
         assert!(db.sync().is_err());
     }
+
+    #[test]
+    fn failed_batch_records_failure_and_does_not_advance_revision() {
+        let dir = temp();
+        let db = CatalogDb::open(&dir.path().join(FILE)).unwrap();
+        let s = add_source(&db);
+        let run = db
+            .exec(move |c| {
+                let j = create_job(c, "scan", s, "{}").unwrap();
+                c.execute_batch(
+                    "CREATE TRIGGER fail_insert BEFORE INSERT ON photos
+                     BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(start_run(c, s, j, "full").unwrap())
+            })
+            .unwrap();
+        let rev0 = db.revision();
+        let k = Arc::new(Counters::default());
+        db.send_dir(batch(s, run, "d1", None, vec![rec("a.jpg", 1)], &k)).unwrap();
+        db.sync().unwrap();
+        assert!(db.failure().as_deref().is_some_and(|m| m.contains("disk full")));
+        assert_eq!(db.revision(), rev0);
+        assert_eq!(count(&db.read().unwrap(), "photos"), 0);
+    }
+
+    #[test]
+    fn migrate_preserves_preexisting_backup_file_and_completes_upgrade() {
+        let dir = temp();
+        let path = dir.path().join(FILE);
+        {
+            let mut c = Connection::open(&path).unwrap();
+            configure(&c).unwrap();
+            migrate(&mut c, &LADDER[..2], None).unwrap();
+            assert_eq!(user_version(&c).unwrap(), 2);
+        }
+        let bak = dir.path().join(format!("{FILE}.pre-v2.bak"));
+        std::fs::write(&bak, b"existing-backup").unwrap();
+        let db = CatalogDb::open(&path).unwrap();
+        assert_eq!(user_version(&db.read().unwrap()).unwrap(), SCHEMA_VERSION);
+        assert_eq!(std::fs::read(&bak).unwrap(), b"existing-backup");
+    }
+
+    #[test]
+    fn resume_run_reopens_interrupted_run_and_clears_source_error() {
+        let dir = temp();
+        let db = CatalogDb::open(&dir.path().join(FILE)).unwrap();
+        let s = add_source(&db);
+        db.exec(move |c| {
+            let j = create_job(c, "scan", s, "{}").unwrap();
+            let run = start_run(c, s, j, "full").unwrap();
+            c.execute("UPDATE scan_runs SET state='interrupted' WHERE id=?1", [run]).unwrap();
+            c.execute("UPDATE jobs SET state='interrupted', run_id=?2 WHERE id=?1", params![j, run]).unwrap();
+            c.execute("UPDATE sources SET state='error', error='boom' WHERE id=?1", [s]).unwrap();
+            resume_run(c, j, run, s).unwrap();
+            let run_state: String = c.query_row("SELECT state FROM scan_runs WHERE id=?1", [run], |r| r.get(0)).unwrap();
+            let job_state: String = c.query_row("SELECT state FROM jobs WHERE id=?1", [j], |r| r.get(0)).unwrap();
+            let (src_state, src_err): (String, Option<String>) =
+                c.query_row("SELECT state, error FROM sources WHERE id=?1", [s], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            assert_eq!(run_state, "running");
+            assert_eq!(job_state, "running");
+            assert_eq!(src_state, "indexing");
+            assert_eq!(src_err, None);
+            Ok(())
+        })
+        .unwrap();
+    }
 }
