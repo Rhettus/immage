@@ -71,6 +71,9 @@ Drag thumbnails out to chat, email, etc., to share original files (not edits). E
 
 Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; choose **Skip** or **Overwrite** for conflicts. Copies verify before removing originals.
 
+- **A photo stays with its edits:** Immage copies a photo and its edit files (XMP sidecars and mask files) together. If you choose **Skip** for one of them, none of them is written to the destination. When you move a folder, they stay where they are.
+- **Overwriting a different photo:** The list also shows the edit files that only the destination has. Choose **Overwrite** for each of them to remove it together with the old photo. If you choose **Skip** for one, the old photo stays.
+
 <a id="the-filmstrip-and-the-grid"></a>
 ## Browse photos in the grid and filmstrip
 

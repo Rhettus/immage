@@ -186,6 +186,13 @@ Bug fixes
   one of the photo's edit files was not in that folder yet, the move could remove
   the only real copy of the photo or of its edit. The photo now stays where it
   is.
+- **Merging folders:** **Skip** now leaves the whole photo out. Before, when you
+  skipped a photo, its edit files could still be copied beside the other photo
+  of the same name, which then showed your photo's edits and rating. Skipping
+  one of a photo's files now keeps the photo and all of them where they are.
+  When you overwrite a photo, the list also shows the edit files that only the
+  destination has, so that the new photo does not take over the old one's
+  edits.
 
 ## 0.53.0
 
