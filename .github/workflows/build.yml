@@ -306,6 +306,7 @@ jobs:
             verify/morf-photo-prefs.test.mjs \
             verify/tour.test.mjs \
             verify/saved-filters-panel.test.mjs \
+            verify/film-packs-ui.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
