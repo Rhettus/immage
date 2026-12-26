@@ -95,6 +95,11 @@ export type Control = {
 export const editorText = (c: Control, value: number): string =>
   String(+(value * (c.typed?.factor ?? 1) + (c.typed?.offset ?? 0)).toFixed(4));
 
+// the parsing the number fields share: a decimal comma counts as a point
+export const decimalPoint = (text: string): string => text.replace(",", ".");
+// the number in the value editor's text, whatever unit or sign stands beside it
+export const typedNumber = (text: string): number => parseFloat(decimalPoint(text).replace(/[^0-9.+-]/g, ""));
+
 // the value a typed number sets: back from shown units, on the step, and
 // within the hard limits when the control has them
 export function typedValue(c: Control, shown: number): number {

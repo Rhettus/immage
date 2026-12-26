@@ -2529,3 +2529,10 @@ test('typed slider values use the shown units and the hard limits', async () => 
   assert.equal(editorText(plain, 0.6), '0.6');
   near(typedValue(plain, 60), 1.5);
 });
+
+test('a typed value may use a decimal comma', async () => {
+  const { typedNumber } = await import('../app/src/manifest.ts');
+  assert.equal(typedNumber('0,5'), 0.5);
+  assert.equal(typedNumber('-1,25'), -1.25);
+  assert.equal(typedNumber('0.5 EV'), 0.5);
+});

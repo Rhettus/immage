@@ -154,6 +154,8 @@ Bug fixes
 - Giving a photo a one-star rating it already has, or rejecting a photo that is
   already rejected, no longer clears the star or the reject flag. This affects
   selections of several photos, and applying or undoing an Auto Cull.
+- **Sliders:** A value typed with a decimal comma, such as **0,5**, now sets 0.5.
+  Immage dropped the comma and set 5.
 
 ## 0.53.0
 
