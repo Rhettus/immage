@@ -35,7 +35,8 @@ Improvements
   look of that part of the pad, and the photo follows the dot as you drag.
   **Strength** under the pad makes the whole look gentler or bolder, from
   50% to 200%. A slider the pad changes shows the value the photo gets, with
-  an orange knob and an orange bar from 0, and drags like any slider.
+  an orange knob and an orange bar from 0, and drags like any slider. Each
+  color theme shows that orange in a shade it can read.
   **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
   it was.
 - **Clearer sliders:** Every slider knob is filled, and every slider whose

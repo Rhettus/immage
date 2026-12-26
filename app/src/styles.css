@@ -633,7 +633,7 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { border-color: var(--look-layer); background: var(--look-layer); }
 .slider .value.layered, .slider.at-neutral .value.layered { color: var(--look-layer); }
-:root[data-scheme="light"] { --look-layer: #a65c00; }   /* 4.5:1 on light panels */
+:root[data-scheme="light"] { --look-layer: #a65c00; }   /* before applyTheme sets each theme's shade (lookLayerColor.ts) */
 /* in the adjustment cards a plain slider is one row: label, track, value */
 .adjust .slider.compact { grid-template-columns: 82px 1fr minmax(40px, auto); column-gap: 8px; margin: 0 0 3px; min-height: 24px; }
 .adjust .slider.compact > label { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
