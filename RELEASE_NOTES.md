@@ -312,6 +312,8 @@ Bug fixes
 - **Auto Cull:** If a photo's capture time could not be read once, for example
   on a slow drive, the next cull reads it again. Before, that photo was grouped
   as if it had no time.
+- **Auto Cull:** The **Closed eyes** check no longer judges a smaller face in the
+  background instead of the portrait.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
