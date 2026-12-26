@@ -68,6 +68,9 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   Omit<ControlProps, "values"> & { track?: string; moduleOp?: string }) {
   perf.count("react.sliderRenderAttempts");
   const s = c.slider;
+  // the Look pad's share (`layer`): the knob, the readout and a typed value
+  // are the value the photo gets, the slider's own plus the pad's, so the
+  // knob moves as a plain slider's does; what is sent is the slider's own
   const reset = () => !disabled && send(neutral);
   const op = moduleOp ?? mapOf.get(c.id)?.op ?? localMapOf.get(c.id)?.op;
   const [editing, setEditing] = useState(false);
@@ -78,17 +81,24 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // notch. React's own wheel handler is passive and could not keep the
   // panel from scrolling
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ value, onChange, disabled });
-  live.current = { value, onChange, disabled };
+  const live = useRef({ value, onChange, disabled, layer });
+  live.current = { value, onChange, disabled, layer };
   // React publication can wait until the next display frame. Relative input
   // (wheel steps and Shift anchors) must still see every preceding input.
   const send = (next: number) => { live.current.value = next; onChange(next); };
+  // a value on the track (the slider's own plus the pad's) sent as the
+  // slider's own, within the slider's range
+  const sendShown = (shown: number) => {
+    const l = live.current.layer;
+    send(l ? Math.min(c.max, Math.max(c.min, shown - l)) : shown);
+  };
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     let acc = 0;
     const onWheel = (e: WheelEvent) => {
-      const { value: v, onChange: change, disabled: off } = live.current;
+      const { value: own, disabled: off, layer: l } = live.current;
+      const v = own + l;
       // left to scroll the panel unless Preferences lets the wheel move sliders
       if (off || !loadSliderScroll()) return;
       e.preventDefault();
@@ -100,9 +110,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       const by = Math.max(step, (hi - lo) * loadSliderScrollStep());
       const pos = Math.min(hi, Math.max(lo, (s ? s.toPos(v) : v) - notches * by));
       const snapped = Math.round(pos / step) * step;
-      const next = s ? s.fromPos(snapped) : snapped;
-      live.current.value = next;
-      change(next);
+      sendShown(s ? s.fromPos(snapped) : snapped);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -121,7 +129,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   useEffect(() => () => cleanupRightDrag.current?.(), []);
   const startFine = (e: React.PointerEvent) => {
     const anchor = (shift: boolean) => {
-      const v = live.current.value;
+      const v = live.current.value + live.current.layer;
       fine.current = { from: s ? s.toPos(v) : v, at: null, scale: shift ? FINE_DRAG_SCALE : 1 };
     };
     fine.current = null;
@@ -148,7 +156,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
     const width = el.getBoundingClientRect().width;
     const rtl = typeof getComputedStyle === "function" && getComputedStyle(el).direction === "rtl";
     const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
-    const v0 = live.current.value;
+    const v0 = live.current.value + live.current.layer;
     const from = s ? s.toPos(v0) : v0;
     const startX = e.clientX;
     let last = from;
@@ -159,7 +167,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       const nextPos = slowDragPosition(from, ev.clientX - startX, width, { min: lo, max: hi, step }, rtl);
       if (nextPos === last) return;
       last = nextPos;
-      send(s ? s.fromPos(nextPos) : nextPos);
+      sendShown(s ? s.fromPos(nextPos) : nextPos);
     };
     const suppressMenu = (ev: MouseEvent) => { ev.preventDefault(); };
     let menuTimer = 0;
@@ -222,14 +230,23 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // a plain track shares its label's row; a colored one keeps the full
   // width under it, as does a label too long for the row or a wide one
   const compact = !track && !c.wide && c.label.length <= 11;
-  // the Look pad's share: where on the track the value is and where the
-  // pad takes it, 0-1, and the share as the readout writes a change
+  // the Look pad's share as the readout writes a change
+  const layerText = layer ? (layer > 0 && !c.format(layer).startsWith("+") ? "+" : "") + c.format(layer) : "";
+  const shown = value + layer;
+  // 0 marked on the track wherever the range holds it (at an end too), and
+  // the pad's share drawn as a bar from 0 to the knob: 0 to 1 along it
   const lo = s ? s.min : c.min, hi = s ? s.max : c.max;
   const at = (v: number) => Math.min(1, Math.max(0, ((s ? s.toPos(v) : v) - lo) / (hi - lo || 1)));
-  const layerText = layer ? (layer > 0 && !c.format(layer).startsWith("+") ? "+" : "") + c.format(layer) : "";
-  const layerStyle = layer ? { ["--layer-from" as string]: Math.min(at(value), at(value + layer)),
-                               ["--layer-to" as string]: Math.max(at(value), at(value + layer)),
-                               ["--layer-pos" as string]: at(value + layer) } : undefined;
+  const zero = c.min <= 0 && c.max >= 0 ? at(0) : null;
+  const trackStyle: Record<string, string | number> = {};
+  if (track) trackStyle["--track"] = track;
+  if (zero !== null) {
+    trackStyle["--zero"] = zero;
+    if (layer) {
+      trackStyle["--layer-from"] = Math.min(zero, at(shown));
+      trackStyle["--layer-to"] = Math.max(zero, at(shown));
+    }
+  }
   return (
     <div ref={box} data-control-id={c.id} className={`slider${compact ? " compact" : ""}${disabled ? " disabled" : ""}`
                               + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}${action ? " has-action" : ""}`}
@@ -266,7 +283,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       ) : <label onDoubleClick={reset}>{fieldText(c.label)}</label>}
       {action}
       {editing ? (
-        <input className="value-edit" autoFocus defaultValue={editorText(c, value)}
+        <input className="value-edit" autoFocus defaultValue={editorText(c, shown)}
                onFocus={(e) => e.target.select()}
                onKeyDown={(e) => {
                  e.stopPropagation();
@@ -275,14 +292,14 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                }}
                onBlur={(e) => {
                  const v = editedValue(c, e.target.defaultValue, e.target.value);
-                 if (!cancel.current && v !== null) send(v);
+                 if (!cancel.current && v !== null) sendShown(v);
                  cancel.current = false;
                  setEditing(false);
                }} />
       ) : (
         // double-click or press Enter/Space on the readout to type a value; Backspace/Delete resets
         <span className={`value${layer ? " layered" : ""}`} role="button" tabIndex={disabled ? -1 : 0}
-              aria-label={`${fieldText(c.label)}: ${c.format(value)}${layer ? `, ${t("fields.look.layerAria", { value: layerText })}` : ""}`}
+              aria-label={`${fieldText(c.label)}: ${c.format(shown)}${layer ? `, ${t("fields.look.layerAria", { value: layerText })}` : ""}`}
               title={t("fields.control.typeValue")}
               onDoubleClick={() => { if (!disabled) setEditing(true); }}
               onKeyDown={(e) => {
@@ -296,7 +313,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                   e.stopPropagation();
                   reset();
                 }
-              }}>{layer ? c.format(value + layer) : c.format(value)}</span>
+              }}>{c.format(shown)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
              onContextMenu={(e) => e.preventDefault()}
@@ -312,12 +329,12 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  setEditing(true);
                }
              }}
-             style={track || layer ? { ...(track ? { ["--track" as string]: track } : {}), ...layerStyle } : undefined}
-             className={`${track ? "custom-track" : ""}${layer ? " layered" : ""}`.trim()}
+             style={Object.keys(trackStyle).length ? trackStyle : undefined}
+             className={`${track ? "custom-track" : ""}${zero !== null ? " zeroed" : ""}${layer ? " layered" : ""}`.trim()}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}
              // a mapped track's position on its own step: WebKit's range ignores
              // End from a position just off one (Temp's 0.99999...)
-             value={s ? Math.round(s.toPos(value) / s.step) * s.step : value}
+             value={s ? Math.round(s.toPos(shown) / s.step) * s.step : shown}
              onChange={(e) => {
                let n = Number(e.target.value);
                const f = fine.current;
@@ -326,7 +343,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
                  n = Math.min(hi, Math.max(lo, Math.round((f.from + (n - f.at) * f.scale) / step) * step));
                }
-               send(s ? s.fromPos(n) : n);
+               sendShown(s ? s.fromPos(n) : n);
              }} />
     </div>
   );

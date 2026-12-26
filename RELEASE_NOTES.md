@@ -34,10 +34,12 @@ Improvements
   and left for **Soft**. The pad shows your photo in nine parts, each with the
   look of that part of the pad, and the photo follows the dot as you drag.
   **Strength** under the pad makes the whole look gentler or bolder, from
-  50% to 200%. Your sliders keep their values: an orange dot on each slider
-  shows where the pad takes it.
+  50% to 200%. A slider the pad changes shows the value the photo gets, with
+  an orange knob and an orange bar from 0, and drags like any slider.
   **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
   it was.
+- **Clearer sliders:** Every slider knob is filled, and every slider whose
+  range includes 0 marks it with a short line across the track.
 - **Main colors:** Under the Look pad, the photo's main colors appear as small
   squares. Drag up in a square to make that color lighter, or right to make it
   richer. Click **+** and then the photo to add a color. The squares set the

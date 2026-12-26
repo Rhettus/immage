@@ -90,11 +90,46 @@ button { font: inherit; color: inherit; }
 /* Slider (S:445-531, 1941-1944) */
 input[type="range"] { -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: var(--track); }
-input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 13px; height: 13px; margin-top: -5px; border: 2px solid var(--thumb); border-radius: 50%; background: transparent; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 13px; height: 13px; margin-top: -5px; border: 2px solid var(--thumb); border-radius: 50%; background: var(--thumb); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 input[type="range"]::-moz-range-track { height: 3px; border-radius: 3px; background: var(--track); }
 input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 13px; height: 13px; border: 2px solid var(--thumb); border-radius: 50%; background: transparent; }
 input[type="range"]:disabled { cursor: default; }
-input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
+input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); background: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
+/* 0 on a slider's track (Controls.tsx `zeroed`): a short upright line
+   across it. the track grows to the thumb's height, transparent but for
+   its 3px line, and the thumb sits on it without its offset; the thumb's
+   half width (6.5px) keeps the mark under its center at 0 */
+.slider input[type="range"].zeroed {
+  --zero-x: calc(6.5px + (100% - 13px) * var(--zero) - 0.5px);
+  --zero-line: linear-gradient(var(--text-3), var(--text-3));
+  --line: linear-gradient(var(--track), var(--track));
+  --layer-bar: linear-gradient(transparent, transparent);
+}
+.slider input[type="range"].zeroed.custom-track { --line: var(--track); }
+.slider input[type="range"].zeroed:dir(rtl) { --zero-x: calc(100% - 6.5px - (100% - 13px) * var(--zero) - 0.5px); }
+.slider input[type="range"].zeroed::-webkit-slider-runnable-track {
+  height: 13px;
+  border-radius: 0;
+  background:
+    var(--zero-line) var(--zero-x) center / 1px 9px no-repeat,
+    var(--layer-bar) center / 100% 3px no-repeat,
+    var(--line) center / 100% 3px no-repeat;
+}
+.slider input[type="range"].zeroed::-webkit-slider-thumb { margin-top: 0; }
+/* the Look pad's share (lookPadModel.ts): the knob stands at the value the
+   photo gets, the slider's own plus the pad's, and moves as a plain
+   slider's does (Controls.tsx); its ring, an orange bar from 0 to it and
+   the readout are orange */
+.slider input[type="range"].zeroed.layered {
+  --layer-bar: linear-gradient(90deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+}
+.slider input[type="range"].zeroed.layered:dir(rtl) {
+  --layer-bar: linear-gradient(270deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+}
+.slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { border-color: var(--look-layer); background: var(--look-layer); }
+.slider .value.layered { color: var(--look-layer); }
 input[type="range"].temp::-webkit-slider-runnable-track { background: linear-gradient(90deg, #6f8fd9, #e8e0c8 50%, #e2b24f); opacity: 0.9; }
 input[type="range"].tint::-webkit-slider-runnable-track { background: linear-gradient(90deg, #5fbf6a, #ddd 50%, #c46ad0); opacity: 0.9; }
 

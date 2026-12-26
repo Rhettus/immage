@@ -7,6 +7,7 @@ The **Adjustments** panel holds develop controls in standard order. Sliders driv
 ## Working with sliders
 
 - **Drag** a slider or click its track to set a value. Hold **Shift** (or right-click) for fine adjustment.
+- A short line across the track marks 0, under the filled knob when the slider is at 0. Some sliders, such as **Fine details**, reach further on one side of 0 than the other.
 - **Ctrl+click** (Windows/Linux) or **Command+click** (macOS) on an active slider row switches to Advanced mode and highlights that module.
 - **Double-click** a slider or its name to reset it. Double-click the number to type an exact value (`Enter` to set, `Esc` to cancel).
 - **Scroll** over a slider to nudge it (enable **Scroll adjusts sliders** in **Preferences › General**).
@@ -78,7 +79,7 @@ Moves near the center are subtle, and the corners are strong. Hold **⌥** (Opti
 
 The **Sliders** tab shows Basic without the pad and **Main colors**. The pad's edit still applies there: a note at the top names it, and **Show** opens the **Look** tab. Immage remembers the tab you last used.
 
-The pad works on top of your sliders. It does not move them. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes shows an orange dot on its track where the pad takes it, with an orange bar from your own value. When your own value is 0, only the orange dot shows. The number beside the slider shows that value in orange. You can still set every slider yourself. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
+The pad works on top of your sliders. It does not move them. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes shows the value the photo gets: its knob is filled orange, an orange bar runs from 0 to the knob, and the number beside it is orange. Drag that knob like any slider. The pad's share stays the same, and your own value changes with the knob. You can still set every slider yourself. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
 
 The pad position is saved with the photo. **Copy Settings** copies it as **Look pad**, and presets can include it. The pad is not available on a converted negative.
 

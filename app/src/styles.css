@@ -598,37 +598,40 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .slider.probed label { color: var(--text); }
 .slider.at-neutral .value { color: var(--text-3); }
-/* the Look pad's share (lookPadModel.ts): an orange knob where the pad takes
-   the slider and a bar to it from the slider's own knob, drawn in the track
-   so all three share its center line; the readout shows that value in orange.
-   the track grows to the thumb's height, transparent but for the 3px line,
-   and the thumb sits on it without its offset. the thumb's half width (6.5px)
-   keeps the knob and the bar ends under its center */
-.slider input[type="range"].layered {
-  --layer-at: calc(6.5px + (100% - 13px) * var(--layer-pos));
+/* 0 on a slider's track (Controls.tsx `zeroed`): a short upright line
+   across it. the track grows to the thumb's height, transparent but for
+   its 3px line, and the thumb sits on it without its offset; the thumb's
+   half width (6.5px) keeps the mark under its center at 0 */
+.slider input[type="range"].zeroed {
+  --zero-x: calc(6.5px + (100% - 13px) * var(--zero) - 0.5px);
+  --zero-line: linear-gradient(var(--text-3), var(--text-3));
+  --line: linear-gradient(var(--track), var(--track));
+  --layer-bar: linear-gradient(transparent, transparent);
+}
+.slider input[type="range"].zeroed.custom-track { --line: var(--track); }
+.slider input[type="range"].zeroed:dir(rtl) { --zero-x: calc(100% - 6.5px - (100% - 13px) * var(--zero) - 0.5px); }
+.slider input[type="range"].zeroed::-webkit-slider-runnable-track {
+  height: 13px;
+  border-radius: 0;
+  background:
+    var(--zero-line) var(--zero-x) center / 1px 9px no-repeat,
+    var(--layer-bar) center / 100% 3px no-repeat,
+    var(--line) center / 100% 3px no-repeat;
+}
+.slider input[type="range"].zeroed::-webkit-slider-thumb { margin-top: 0; }
+/* the Look pad's share (lookPadModel.ts): the knob stands at the value the
+   photo gets, the slider's own plus the pad's, and moves as a plain
+   slider's does (Controls.tsx); the knob is filled orange, with an orange
+   bar from 0 to it and the readout in orange */
+.slider input[type="range"].zeroed.layered {
   --layer-bar: linear-gradient(90deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
                  var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
-  --layer-line: linear-gradient(var(--track), var(--track));
 }
-.slider input[type="range"].layered.custom-track { --layer-line: var(--track); }
-.slider input[type="range"].layered:dir(rtl) {
-  --layer-at: calc(100% - 6.5px - (100% - 13px) * var(--layer-pos));
+.slider input[type="range"].zeroed.layered:dir(rtl) {
   --layer-bar: linear-gradient(270deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
                  var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
 }
-.slider input[type="range"].layered::-webkit-slider-runnable-track {
-  height: 13px;
-  background:
-    radial-gradient(circle 6px at var(--layer-at) 50%, var(--look-layer) 5px, transparent 6px) no-repeat,
-    var(--layer-bar) center / 100% 4px no-repeat,
-    var(--layer-line) center / 100% 3px no-repeat;
-}
-.slider input[type="range"].layered::-webkit-slider-thumb { margin-top: 0; }
-/* the user's own value at its neutral: the orange knob is the one that
-   counts, so the ring at 0 is not drawn (it can still be dragged) */
-.slider.at-neutral input[type="range"].layered::-webkit-slider-thumb {
-  border-color: transparent; background: transparent; box-shadow: none;
-}
+.slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { border-color: var(--look-layer); background: var(--look-layer); }
 .slider .value.layered, .slider.at-neutral .value.layered { color: var(--look-layer); }
 :root[data-scheme="light"] { --look-layer: #a65c00; }   /* 4.5:1 on light panels */
 /* in the adjustment cards a plain slider is one row: label, track, value */
@@ -719,7 +722,7 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 /* a slider's own --track (inline style) replaces the neutral one */
 input[type="range"].custom-track::-webkit-slider-runnable-track { opacity: 0.9; }
-/* a ring, the track showing through it: a solid white thumb drew the eye */
+/* a filled knob */
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   box-sizing: border-box;
@@ -728,11 +731,11 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: -5px;
   border: 2px solid var(--thumb);
   border-radius: 50%;
-  background: transparent;
+  background: var(--thumb);
   box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
 }
 input[type="range"]:disabled { cursor: default; }
-input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
+input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); background: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
 
 /* switches */
 .toggle {
