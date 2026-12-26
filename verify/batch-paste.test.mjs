@@ -769,6 +769,18 @@ test('an empty list of custom colors clears those of an edited photo', {timeout:
   await batch('release',result.token);
 }));
 
+test('a film simulation pasted onto a converted negative turns the conversion off', {timeout:120000}, async () => fixture(async ({images}) => {
+  const s=await open(images[1]);s.setMany([['neg_on',1]]);await s.close();
+  const result=await runPaste([images[1]],{values:{sf_on:1}},()=>{},()=>{});
+  assert.equal(result.error,null);
+  const film=await open(images[1]);assert.deepEqual([film.values.sf_on,film.values.neg_on],[1,0]);await film.close();
+  await batch('release',result.token);
+  const back=await runPaste([images[1]],{values:{neg_on:1}},()=>{},()=>{});
+  assert.equal(back.error,null);
+  const negative=await open(images[1]);assert.deepEqual([negative.values.sf_on,negative.values.neg_on],[0,1]);await negative.close();
+  await batch('release',back.token);
+}));
+
 // A photo already edited is pasted onto without its raw decoded or a pipe
 // (runPaste's editOnlyMode, session.c _open_edit_only). Its saved edit must
 // be the one a full open saves: two copies edited alike, one pasted onto

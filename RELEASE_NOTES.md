@@ -368,6 +368,9 @@ Bug fixes
   step.
 - **Auto Cull:** Other folders show their photos while a folder is being
   measured.
+- **Film Simulation:** A preset with a film simulation applied to several photos
+  or from the command line turns off a negative's conversion instead of adding to
+  it. The AI assistant asks for the conversion to be turned off first.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

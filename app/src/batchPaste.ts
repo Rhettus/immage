@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn } from "./manifest";
+import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
 import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
@@ -93,6 +93,15 @@ export function replaceMasks(s: Session, target: Mask[]) {
   }
 }
 
+// A film simulation and a negative's conversion replace each other: values that turn one on turn off the
+// other the photo has, with the modules it chose, as the panels do. Values that name the other are left as they are.
+export function oneConversion(s: Pick<Session, "values" | "neutral">, values: Values): Values {
+  const on = CONVERSIONS.find((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
+  const old = on && CONVERSIONS.find((v) => v !== on && s.values[v.flag] === 1 && !(v.flag in values));
+  if (!on || !old) return values;
+  return { ...values, [old.flag]: 0, ...Object.fromEntries(Object.keys(old.choices).map((id) => [id, s.neutral[id]])), ...on.choices };
+}
+
 // Both single-image paste and batches use the same mappings and special cases.
 export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.look?.name && !c.look.path && (reapplyLook || c.look.name !== s.look))
@@ -100,7 +109,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   s.endBaseline();
   // a negative's conversion or a film simulation, pasted onto a photo
   // without it, turns off the modules it replaces that no slider covers
-  const values = routeForNegative(withModuleChoices(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values),
+  const values = routeForNegative(oneConversion(s, withModuleChoices(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values)),
                                   s.values.neg_on === 1);
   const converts = CONVERSIONS.filter((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {

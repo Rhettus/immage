@@ -219,3 +219,11 @@ test('applyPreset: enforces rawOnly and modulePreset applicability, and disables
     globalThis.__invoke = async () => ({});
   }
 });
+
+test('applyPreset: a film simulation does not replace a negative conversion unasked', async () => {
+  globalThis.__invoke = async (cmd) => cmd === 'presets_load'
+    ? { version: 3, presets: [{ id: 'u-film', name: 'FilmPreset', group: 'User', values: { sf_on: 1 } }] } : {};
+  const ctx = makeCtx({ values: { neg_on: 1, sf_on: 0 } });
+  await assert.rejects(T.applyPreset(ctx, { name: 'FilmPreset' }), /converted negative/);
+  assert.deepEqual([ctx.s.values.neg_on, ctx.s.values.sf_on, ctx.mutatedCount], [1, 0, 0]);
+});

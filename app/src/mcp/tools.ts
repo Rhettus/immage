@@ -242,6 +242,9 @@ export async function applyPreset(ctx: Ctx, request: Request) {
         || (TONE_MAPPER_ALL_OPS.has(module.op) && !s.toneMappable))
       throw new Error(`${preset.name} needs the ${module.op} preset ${module.name}, which does not apply to this photo`);
   }
+  // the app asks the user before a film simulation replaces a conversion
+  if (preset.values.sf_on === 1 && s.values.neg_on === 1)
+    throw new Error(`this photo is a converted negative, which ${preset.name}'s film simulation would replace; ask the user to turn the conversion off first`);
   const before = { ...s.values };
   // a module preset is applied again whether or not it changes the photo
   if (preset.modulePresets?.length) ctx.touched();
