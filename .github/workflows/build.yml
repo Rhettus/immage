@@ -233,6 +233,7 @@ jobs:
             verify/perf-diagnostics.test.mjs \
             verify/performance-tuner.test.mjs \
             verify/perf-tracing.test.mjs \
+            verify/prefs-helpers.test.mjs \
             verify/pixel-worker.test.mjs \
             verify/preset-film.test.mjs \
             verify/preview-handoff.test.mjs \
