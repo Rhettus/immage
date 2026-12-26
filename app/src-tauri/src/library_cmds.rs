@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeywordsReply, LibraryImage, SubFolder, ThumbReply};
+use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, SubFolder, ThumbReply, TrashReply};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use crate::AppState;
 use crate::typed_library::{video_candidate, MediaKind};
@@ -1292,15 +1292,81 @@ pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Resu
     ).map_err(|e| e.to_string())
 }
 
+// a photo trash_files was asked for and has checked
+struct Checked {
+    id: i64,
+    path: String,
+    copy: bool,
+    version: i64,
+    filename: String,
+}
+
+// what trash_files removes: files to trash, originals gone and to forget,
+// virtual copies removed, and files left alone
+#[derive(Default)]
+struct TrashPlan {
+    items: Vec<PathBuf>,
+    gone: Vec<String>,
+    forget: Vec<i64>,
+    copies: Vec<crate::library_ids::Photo>,
+    kept: Vec<KeptFile>,
+}
+
+// the versions of the file, but `id`, that are not rejected. `import` lists
+// them all, those whose sidecar it has not read yet included
+fn versions_kept(engine: &dyn Fn(Value) -> Result<Value, String>, id: i64, path: &str) -> Result<Vec<i64>, String> {
+    let reply = engine(json!({ "cmd": "import", "files": [path] }))?;
+    let versions = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !versions.iter().any(|v| v["imgid"].as_i64() == Some(id)) {
+        return Err(format!("the virtual copies of {path} could not be checked; nothing was deleted"));
+    }
+    Ok(versions.iter()
+        .filter(|v| v["imgid"].as_i64() != Some(id) && v["rejected"].as_bool() != Some(true))
+        .map(|v| v["version"].as_i64().unwrap_or(0))
+        .collect())
+}
+
+// a virtual copy takes only its own sidecars, leaving the file to the other
+// versions. an original takes the file and every version's sidecars, and so
+// stays, with all of them, while any other version is not rejected. this
+// removes the copies from the engine's library
+fn plan_trash(engine: &dyn Fn(Value) -> Result<Value, String>, checked: Vec<Checked>) -> Result<TrashPlan, String> {
+    let mut plan = TrashPlan::default();
+    // every original is checked before any copy is removed
+    let mut deleting = Vec::new();
+    for photo in checked {
+        if !photo.copy {
+            let versions = versions_kept(engine, photo.id, &photo.path)?;
+            if !versions.is_empty() {
+                plan.kept.push(KeptFile { filename: photo.filename, versions });
+                continue;
+            }
+        }
+        deleting.push(photo);
+    }
+    for Checked { id, path, copy, version, .. } in deleting {
+        let cmd = if copy { "remove_copy" } else { "sidecars" };
+        let reply = engine(json!({ "cmd": cmd, "imgid": id }))?;
+        if copy {
+            plan.copies.push(crate::library_ids::Photo { path, version });
+        } else {
+            plan.items.push(PathBuf::from(&path));
+            plan.gone.push(path);
+            plan.forget.push(id);
+        }
+        plan.items.extend(reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from));
+    }
+    Ok(plan)
+}
+
 // rejected photos to the system's Trash. the engine, not the client, says
 // whether each is rejected and where it is: if any is not rejected, nothing
 // moves. the last enhancement confirmation allows one enhanced DNG into the
-// local Trash. a virtual copy takes only its own sidecars, leaving the file to
-// the other versions; an original takes the file and every version's
-// sidecars, as darktable deletes them. returns the trashed files' paths
+// local Trash. returns the trashed files' paths and the files kept for a
+// virtual copy that is not rejected (plan_trash)
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, enhanced: Option<bool>) -> Result<Vec<String>, String> {
+pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, enhanced: Option<bool>) -> Result<TrashReply, String> {
     let enhanced = enhanced.unwrap_or(false);
     if enhanced && imgids.len() != 1 {
         return Err("enhance_recipe_changed".into());
@@ -1323,24 +1389,11 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, en
             let name = image["filename"].as_str().unwrap_or("a photo");
             return Err(format!("{name} is not rejected; nothing was deleted"));
         }
-        checked.push((id, path, copy, image["version"].as_i64().unwrap_or(0)));
+        let version = image["version"].as_i64().unwrap_or(0);
+        let filename = image["filename"].as_str().unwrap_or_default().to_string();
+        checked.push(Checked { id, path, copy, version, filename });
     }
-    let mut items: Vec<PathBuf> = Vec::new();
-    let mut gone = Vec::new();
-    let mut forget = Vec::new();
-    let mut copies = Vec::new();
-    for (id, path, copy, version) in checked {
-        let cmd = if copy { "remove_copy" } else { "sidecars" };
-        let reply = state.request("trash_files", json!({ "cmd": cmd, "imgid": id }))?;
-        if copy {
-            copies.push(crate::library_ids::Photo { path, version });
-        } else {
-            items.push(PathBuf::from(&path));
-            gone.push(path);
-            forget.push(id);
-        }
-        items.extend(reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from));
-    }
+    let TrashPlan { items, gone, forget, copies, kept } = plan_trash(&|req| state.request("trash_files", req), checked)?;
     trash_existing_with_mode(items, enhanced).await?;
     // the local copy of the catalog shows them gone at once, not when the server re-indexes
     crate::mirror_notes::gone(&state, gone.clone());
@@ -1353,7 +1406,7 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, en
     for id in forget {
         state.request("trash_files", json!({ "cmd": "forget", "imgid": id }))?;
     }
-    Ok(gone)
+    Ok(TrashReply { gone, kept })
 }
 
 // files on network shares, which have no Trash, and the rest
@@ -2313,6 +2366,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Ok(()));
         assert_eq!(tauri::async_runtime::block_on(trash_existing(vec![])), Ok(()));
+    }
+
+    // the engine of a RAW with its original rejected and two virtual copies,
+    // `rejected` naming which of the copies are
+    fn versions_engine(rejected: [bool; 2]) -> impl Fn(Value) -> Result<Value, String> {
+        move |req: Value| Ok(match req["cmd"].as_str().unwrap() {
+            "import" => json!({ "images": [
+                { "imgid": 1, "version": 0, "rejected": true },
+                { "imgid": 2, "version": 1, "rejected": rejected[0] },
+                { "imgid": 3, "version": 2, "rejected": rejected[1] },
+            ] }),
+            "sidecars" => json!({ "files": ["/p/a.raw.xmp", "/p/a_01.raw.xmp", "/p/a_02.raw.xmp"] }),
+            "remove_copy" => json!({ "files": [format!("/p/a_0{}.raw.xmp", req["imgid"].as_i64().unwrap() - 1)] }),
+            other => return Err(format!("unexpected {other}")),
+        })
+    }
+
+    fn checked(id: i64) -> Checked {
+        Checked { id, path: "/p/a.raw".into(), copy: id != 1, version: id - 1, filename: "a.raw".into() }
+    }
+
+    #[test]
+    fn a_rejected_original_keeps_its_file_while_a_copy_is_not_rejected() {
+        let plan = plan_trash(&versions_engine([false, true]), vec![checked(1)]).unwrap();
+        assert_eq!(plan.items, Vec::<PathBuf>::new());
+        assert!(plan.gone.is_empty() && plan.forget.is_empty() && plan.copies.is_empty());
+        assert_eq!(plan.kept, vec![KeptFile { filename: "a.raw".into(), versions: vec![1] }]);
+        // a rejected copy in the same batch still goes, alone
+        let plan = plan_trash(&versions_engine([false, true]), vec![checked(1), checked(3)]).unwrap();
+        assert_eq!(plan.items, vec![PathBuf::from("/p/a_02.raw.xmp")]);
+        assert_eq!(plan.copies.len(), 1);
+        assert!(plan.gone.is_empty() && plan.forget.is_empty());
+    }
+
+    #[test]
+    fn a_rejected_original_takes_its_rejected_copies_along() {
+        let plan = plan_trash(&versions_engine([true, true]), vec![checked(1)]).unwrap();
+        assert_eq!(plan.gone, ["/p/a.raw"]);
+        assert_eq!(plan.forget, [1]);
+        assert_eq!(plan.items.len(), 4);
+        assert!(plan.kept.is_empty());
+    }
+
+    #[test]
+    fn unknown_versions_delete_nothing() {
+        let engine = |req: Value| match req["cmd"].as_str().unwrap() {
+            "import" => Ok(json!({ "images": [], "unanswered": ["/p/a.raw"] })),
+            other => Err(format!("{other} before the check")),
+        };
+        let error = plan_trash(&engine, vec![checked(3), checked(1)]).map(|_| ()).unwrap_err();
+        assert!(error.contains("nothing was deleted"), "{error}");
     }
 
     // the split sends only the paths the predicate calls network to direct

@@ -386,10 +386,15 @@ const COMMANDS = {
   },
   // as main.rs, with the files removed rather than put in the trash
   trash_files: async ({ imgids }) => {
-    const gone = [];
+    const gone = [], kept = [];
     for (const imgid of imgids) {
       const { image } = await request({ cmd: "meta", imgid });
       if (!image.rejected) throw new Error(`${image.filename} is not rejected; nothing was deleted`);
+      if (!image.copy) {
+        const { images } = await request({ cmd: "import", files: [image.path] });
+        const versions = images.filter((i) => i.imgid !== imgid && !i.rejected).map((i) => i.version);
+        if (versions.length) { kept.push({ filename: image.filename, versions }); continue; }
+      }
       const cmd = image.copy ? "remove_copy" : "sidecars";
       const { files } = await request({ cmd, imgid });
       for (const f of [...(image.copy ? [] : [image.path]), ...files]) rmSync(f, { force: true });
@@ -398,7 +403,7 @@ const COMMANDS = {
         gone.push(image.path);
       }
     }
-    return gone;
+    return { gone, kept };
   },
 };
 

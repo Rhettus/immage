@@ -249,6 +249,7 @@ and one undo after Done.
 | [editedPreviews.ts](../../src/editedPreviews.ts) | Render-ahead of an edited RAW's culling preview: `App.tsx` calls `schedule` after the photo's close has saved, and when the grid appears with an edited photo open (after `saveForPreview`), `cancel` on reopen (a pending job only; a running one finishes), `hold` while a photo opens and `release` on its first frame or a failed open (or 10 s later), `clear` on folder change; `GridCulling` reports its open state and stores its last preview size (`immage.culling.previewSize`). One job at a time through `fetchThumb(..., editedPreview)`, started only when the thumbnail loader is idle, culling is closed and no photo is opening. The result is an `edit-` entry in the thumbnail cache, which `DiskCache::evict` trims last (up to half the limit) and `cache_usage` reports as `thumbsEdited`. |
 | [folderEdits.ts](../../src/folderEdits.ts) | `FolderEdits`: keeps only the fields changed (`patchImage`) while a folder read runs, and reapplies them to each arriving batch and the final list, so rating, label and reject changes survive the read's older snapshots. |
 | [CopySettings.tsx](../../src/CopySettings.tsx) | Copy/Paste Settings: which groups, and the clip. Profile carries `clip.agx`, all of AgX's params, when Basic's values do not describe them (`Session.copyAgx`); `runPaste` writes them after the values, and `applyClip` first drops an unlisted look on the target (`Session.replaceAgxLook`). Advanced modules carries whole states of the instances Basic has no control for, and for those it drives only the settings its controls do not say (`Session.basicBeyond`: `AdvancedCopy.fields`), so an unticked group stays the target's. |
+| [trashPlan.ts](../../src/trashPlan.ts) | `splitKept`: which of the rejected photos Delete Rejected may delete; an original with a virtual copy that is not rejected is kept, with the copies' numbers for the message. |
 | [batchPaste.ts](../../src/batchPaste.ts) | Exact selection targets; shared single/batch clip application; sequential background Sessions, native snapshot commit and rollback. Editing recipes can apply simple values, one darktable preset per module and optional Lens metadata in the same transaction. Each target resolves module preset references against its own camera, module and version before applying. Grid transactions retain an undo token for one batch step. Lens metadata fills only empty usable names unless replacement is selected. |
 | [aiModel.ts](../../src/aiModel.ts) | `withModel(id, run)`: runs an AI command with its model installed, downloading it on first use (`ai_model_ensure`). A model whose unpack was cut short passes that check but never loads; the engine's "cannot load the '<id>' model" error then downloads it again once and the command runs again. Used by App.tsx (`runAi`, `runDenoise`) and batchPaste.ts. |
 | [fitPreview.ts](../../src/fitPreview.ts) | `settledFitView(viewport, profile, screenScale, settled)`: the size of the settled Fit frame. A settled frame outside the Performance profile is a 3072 pixel square (times the screen scale), which keeps fine detail before the viewer scales it down; the engine keeps the aspect ratio and never enlarges past native pixels. While not settled, or in Performance, it is the viewport at the screen's scale. Used by App.tsx (`viewAt`). |
@@ -2533,7 +2534,12 @@ quality regressed.
 
 `deleteRejected` in `App.tsx` hides confirmed targets through `updateImages`
 before awaiting navigation or `trash_files`. Originals hide their virtual
-copies too; deleting a copy hides only that copy. Pending deletion predicates
+copies too; deleting a copy hides only that copy. An original stays while any
+other version of its file is not rejected: the page leaves it out of the list
+(`splitKept`, `trashPlan.ts`), and `plan_trash` (`library_cmds.rs`) checks again
+against every version the engine's `import` reports, before it removes anything.
+`trash_files` answers what it deleted and what it kept (`TrashReply`); a file it
+kept that the page did not expect reads the folder again. Pending deletion predicates
 filter library updates so refreshes cannot restore thumbnails during the job.
 The open session saves and closes before the Rust command moves files and
 sidecars to Trash. Failed navigation aborts deletion. On error, release the

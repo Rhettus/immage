@@ -110,6 +110,11 @@ Performance
 
 Bug fixes
 
+- **Delete Rejected Photo** no longer deletes a virtual copy you have not
+  rejected. Before, rejecting an original deleted the file and every virtual
+  copy of it. Now Immage keeps the file while one of its virtual copies is not
+  rejected, and tells you which. The same applies when you undo the last
+  enhancement of a photo.
 - In Library Grid view, Rotate Left and Rotate Right turn the photos you
   selected. Before, they turned the photo you had open last, which the grid
   hides. **Discard History**, **Reset all**, the histogram and the Heal keys

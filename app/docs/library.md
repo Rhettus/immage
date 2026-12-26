@@ -198,6 +198,11 @@ Generated photos open automatically (HDR, panoramas). Turn off **Open generated 
 
 Select rejected photos (or filter rejects and press ⌘A), right-click **Delete Rejected Photo…**. Moves to Trash with sidecars (permanent on network drives without Trash).
 
+Deleting a rejected original also deletes its virtual copies, so all of them
+must be rejected. While one of them is not, Immage keeps the file, the original
+and every sidecar, and tells you which virtual copy kept the file. A rejected
+virtual copy is deleted on its own.
+
 <a id="the-right-click-menu"></a>
 ## Find photo actions in the right-click menu
 

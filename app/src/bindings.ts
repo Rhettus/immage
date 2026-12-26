@@ -244,7 +244,7 @@ export const commands = {
 	keywordScores: (photos: KeywordPhoto[]) => __TAURI_INVOKE<KeywordScores[]>("keyword_scores", { photos }),
 	captureTimes: (entries: CaptureTimeEntry[]) => __TAURI_INVOKE<CaptureTimesReply>("capture_times", { entries }),
 	sampleFolder: () => __TAURI_INVOKE<string>("sample_folder"),
-	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<string[]>("trash_files", { imgids, enhanced }),
+	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<TrashReply>("trash_files", { imgids, enhanced }),
 	onNetworkShare: (paths: string[]) => __TAURI_INVOKE<boolean[]>("on_network_share", { paths }),
 	createVirtualCopy: (imgid: number) => __TAURI_INVOKE<LibraryImage>("create_virtual_copy", { imgid }),
 	removeVirtualCopy: (imgid: number) => __TAURI_INVOKE<string | null>("remove_virtual_copy", { imgid }),
@@ -1875,6 +1875,11 @@ export type IsoRow = {
 export type KeeperRate = {
 	top: number,
 	n: number,
+};
+
+export type KeptFile = {
+	filename: string,
+	versions: number[],
 };
 
 export type KeyCount = {
@@ -3601,6 +3606,11 @@ export type TopPage = {
 export type TopPageReply = {
 	items: PhotoRef[],
 	next: string | null,
+};
+
+export type TrashReply = {
+	gone: string[],
+	kept: KeptFile[],
 };
 
 /**  One directory of a source, as the page draws it. */

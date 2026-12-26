@@ -153,7 +153,7 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaMo
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, LamaApplyReply, MetaImage } from "./bindings";
+import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, presetsFailure, PreviewCache,
@@ -169,6 +169,7 @@ import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
 import { gridTurnTargets } from "./gridTurn";
+import { splitKept } from "./trashPlan";
 import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
@@ -6202,8 +6203,16 @@ export default function App() {
     if (moved.size) setStatus(t("dialogs.rename.success", { n: moved.size, count: formatNumber(moved.size) }));
     return result.rows;
   };
-  const deleteRejected = async (list: ImageEntry[], trashOnly = false) => {
-    if (!list.length) return;
+  const deleteRejected = async (requested: ImageEntry[], trashOnly = false) => {
+    // a rejected original stays while a virtual copy of it is not rejected
+    const { go: list, kept } = splitKept(requested, imagesRef.current);
+    const keptNote = (files: KeptFile[]) => {
+      const names = files.slice(0, 8).map((f) => t("app.deleteRejected.keptFile",
+        { name: f.filename, n: f.versions.length, versions: f.versions.join(", ") })).join("; ")
+        + (files.length > 8 ? "; " + t("app.deleteRejected.more", { n: files.length - 8 }) : "");
+      return t("app.deleteRejected.kept", { n: files.length, count: formatNumber(files.length), names });
+    };
+    if (!list.length) { if (kept.length) setStatus(keptNote(kept)); return; }
     const n = list.length;
     // a network share has no Trash: those photos are deleted outright, so say so first
     const flags = await commands.onNetworkShare(list.map((i) => i.path)).catch(() => []);
@@ -6213,7 +6222,8 @@ export default function App() {
     const names = list.slice(0, 8).map((i) => i.filename).join("\n") + (n > 8 ? "\n" + t("app.deleteRejected.more", { n: n - 8 }) : "");
     const kind = network === 0 ? "trash" : network === n ? "allNetwork" : "someNetwork";
     const ok = await ask(trashOnly ? t("app.enhance.lastStep", { name: list[0].filename, trash: TRASH })
-                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names }),
+                                  : t(`app.deleteRejected.${kind}`, { n, name: list[0].filename, network, trash: TRASH, names })
+                                    + (kept.length ? "\n\n" + keptNote(kept) : ""),
                          { title: t(trashOnly ? "app.enhance.undo" : "app.deleteRejected.title"), kind: "warning",
                            okLabel: network === 0 ? t("app.deleteRejected.moveLabel", { trash: TRASH }) : t("app.deleteRejected.deleteLabel") });
     if (!ok) return;
@@ -6226,11 +6236,19 @@ export default function App() {
     updateImages(imagesRef.current);
     try {
       if (cur && gone(cur)) await leavePhoto(gone);
-      await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
+      const reply = await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
+      // a copy the list did not show kept its file: read the folder again
+      if (reply.kept.length) {
+        pendingDeletes.current.delete(gone);
+        if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
+      }
       const items = (count: number) => (n === 1 ? list[0].filename : t("app.status.photoCount", { count }));
-      setStatus(network === 0 ? t("app.status.movedToTrash", { items: items(n), trash: TRASH })
-        : network === n ? t("app.status.deletedFromNetwork", { items: items(n) })
-        : t("app.status.deletedMixed", { moved: items(n - network), deleted: items(network), trash: TRASH }));
+      const done = n - reply.kept.length, away = Math.min(network, done);
+      const deleted = !done ? "" : away === 0 ? t("app.status.movedToTrash", { items: items(done), trash: TRASH })
+        : away === done ? t("app.status.deletedFromNetwork", { items: items(done) })
+        : t("app.status.deletedMixed", { moved: items(done - away), deleted: items(away), trash: TRASH });
+      const left = [...kept, ...reply.kept];
+      setStatus([deleted, left.length ? keptNote(left) : ""].filter(Boolean).join(". "));
     } catch (e) {
       // Re-read disk: a failed batch may already have moved some files.
       pendingDeletes.current.delete(gone);
