@@ -729,7 +729,9 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 fn is_xmp(name: &str) -> bool {
-    name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".xmp")
+    // bytes: a str cannot be cut inside a character
+    let b = name.as_bytes();
+    b.len() > 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".xmp")
 }
 
 #[cfg(unix)]

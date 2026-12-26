@@ -577,6 +577,34 @@ fn the_real_file_system_end_to_end() {
     assert!(list_sources(&rig.db.read().unwrap()).unwrap().len() == 1);
 }
 
+// names whose 4th byte from the end is inside a character
+#[test]
+fn non_english_file_names_do_not_stop_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    std::fs::create_dir_all(&root).unwrap();
+    for f in ["a.jpg", "a.jpg.XMP", "写真.db", "メモ"] {
+        std::fs::write(root.join(f), b"x").unwrap();
+    }
+    let rig = rig();
+    let fs = RealFs::new(root.clone());
+    let mut cfg = ScanConfig::for_network(false);
+    cfg.online_check_every_dirs = 0;
+    let src = rig.source();
+    let o = opts(&root);
+    let r = run_scan(
+        &rig.db,
+        &fs,
+        &src,
+        &o,
+        &cfg,
+        &ScanControl::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!((r.state, r.totals.found), ("complete", 1));
+}
+
 #[test]
 fn a_stuck_listing_helper_is_bounded() {
     let fs = RealFs::new(PathBuf::from("/"));
