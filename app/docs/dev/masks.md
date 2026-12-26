@@ -139,6 +139,11 @@ not in use are kept with darktable's disabled state, which its group
 passes over, so the switch, or moving the shape first in its mask, comes
 back to them after the photo is opened again.
 
+The models' results, SAM's encoding, the faces and the guide are kept under one
+key (`_ai_key_t`): photo, size and `geometry`, darktable's hash of the enabled
+distort modules (`dt_dev_hash_distort_plus`), as a flip or a moved crop keeps
+the size.
+
 A selection stored as pixels (the usual case: `pixels` beside `backdrop`
 in the reply, `_trace_json` in ai.c) builds the same fold from the one
 stored entry instead of paths (`_object_pixels`):

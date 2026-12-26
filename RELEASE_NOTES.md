@@ -225,6 +225,9 @@ Bug fixes
   example after you go back to an older version, it now says so and keeps the
   file as it is. Before, saving, importing or renaming a preset replaced all
   your presets with that one.
+- **AI masks:** A mask you add after you flip the photo, turn it upside down or
+  move the crop now lands on the right place. Before, it could be placed as if
+  the photo still had its old framing.
 - A mask's custom HSL colors now follow the mask when you change **Invert**,
   **Opacity** or **Refine** after adding the color.
 - Restoring a backup now refuses a file whose name holds a colon or a drive

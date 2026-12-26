@@ -30,6 +30,8 @@ Cases (each prints PASS, FAIL or SKIP):
      kept (the compress held open by IMMAGE_TEST_COMPRESS_DELAY_MS)
   m  the stored pixel mask aligns with the guide outline through lens
      correction, rotation and crop, then survives a restart (--transformed-raw)
+  n  a selection after a flip, or after a crop moved at the same size, is made
+     on the photo as it is now, not on the framing of the selection before
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
@@ -103,6 +105,11 @@ def flat_subject(u, v):
     if ((u - 0.5) / 0.2) ** 2 + ((v - 0.5) / 0.3) ** 2 < 1:
         return (230, 70, 50)
     return (40, 110, 220)
+
+
+def left_subject(u, v):
+    """flat_subject with the subject left of the centre: a flip moves it."""
+    return flat_subject(u + 0.25, v)
 
 
 class Case:
@@ -787,7 +794,39 @@ def case_m(base, engine, models, source):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m]
+def case_n(base, engine, models):
+    c = Case(base, 'n', engine, models, pixel=left_subject)
+    try:
+        eng = c.start()
+
+        def select(label, x, beside):
+            """The object at x, and the mask it stores: on at x, off at `beside`, where the
+            framing before has the subject."""
+            r = c.ai(points=[[x, 0.5, 1]])
+            if not check(f'n: {label}: a mask is made', r.get('pixels'), r.get('error', '')):
+                return
+            c.mask('Obj', [c.object_shape(r, points=((x, 0.5, 1),))])
+            m, w, h = c.map('Obj')
+            on, off = at(m, w, h, x, 0.5), at(m, w, h, beside, 0.5)
+            area = sum(v >= 128 for v in m) / len(m)
+            # the ellipse, 0.2 by 0.3 of the photo, is 19% of it; the crops below are 0.7 of it each way
+            check(f'n: {label}: the mask is on the subject', on > 240 and off < 15 and area < 0.5,
+                  f'subject {on}, beside it {off}, area {area:.2f}')
+
+        select('as opened', 0.25, 0.75)
+        eng.ok({'cmd': 'set', 'op': 'flip', 'enabled': True, 'params': {'orientation': 2}})
+        select('flipped', 0.75, 0.25)
+        eng.ok({'cmd': 'set', 'op': 'flip', 'enabled': True, 'params': {'orientation': 0}})
+        # the subject's centre, 0.25 of the photo, in crops of one size
+        eng.ok({'cmd': 'set', 'op': 'crop', 'enabled': True, 'params': {'cx': 0.0, 'cy': 0.15, 'cw': 0.7, 'ch': 0.85}})
+        select('cropped', 0.25 / 0.7, 0.95)
+        eng.ok({'cmd': 'set', 'op': 'crop', 'enabled': True, 'params': {'cx': 0.2, 'cy': 0.15, 'cw': 0.9, 'ch': 0.85}})
+        select('crop moved', 0.05 / 0.7, 0.5)
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m, case_n]
 
 
 def main():
