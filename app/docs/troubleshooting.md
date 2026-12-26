@@ -122,8 +122,10 @@ Before anything is saved, Immage replaces private information with
 placeholders: your user and computer names (`<user>`, `<host>`), your home
 folder (`~`), folder and photo names (`folder-1`, `photo-1.ARW`), email
 addresses, web addresses with credentials or private hosts, serial numbers and
-other paths in user folders. The same name always gets the same placeholder, so
-the log still reads sensibly. Timestamps are left alone.
+other paths in user folders and on other drives. The same name always gets the
+same placeholder, so the log still reads sensibly. Timestamps are left alone.
+Your creator and copyright texts, keywords, saved filters, shooting sessions and
+the names you gave to presets are left out of **preferences.json**.
 
 The dialog shows the text of each file and how many replacements were made.
 Click a line to leave it out of the bundle (it is struck through; click again to

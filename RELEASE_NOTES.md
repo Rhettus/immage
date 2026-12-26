@@ -226,6 +226,10 @@ Bug fixes
 - **Move and Copy:** A photo no longer picks up the edit of another photo that an
   earlier move or deletion left in the destination folder. Immage reports it as a
   conflict, and **Keep both** gives the photo a number.
+- **Support bundle:** Folder names below your home folder and on other Windows
+  drives are now replaced, also when Immage is not showing those folders. Your
+  creator and copyright texts, keywords, saved filters, shooting sessions and
+  preset names are left out.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

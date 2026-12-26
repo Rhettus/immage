@@ -2531,6 +2531,11 @@ commit; a clean run shows no `csp violation` lines in `webview.log`.
 Support bundle: [scrub.rs](../../src-tauri/src/scrub.rs) replaces private values
 (`Known` from `known_from_system()` plus the page's folders, photo names and
 Immich host; then path, URL, email and serial patterns) with stable placeholders.
+Names in a path below `~`, a known folder or a Windows drive are replaced one by
+one (`private_names`), except generic and system folders and what is inside
+Immage's and darktable's own. The page leaves out what the user wrote (`WRITTEN`,
+`WRITTEN_FIELD` in SupportBundleDialog.tsx): a preference that holds such text
+goes into one of them. Folders that preferences name are sent as known.
 [support_bundle.rs](../../src-tauri/src/support_bundle.rs) scrubs engine.log,
 a system block (`machine_block` in app_cmds.rs, plus versions) and the page's
 `immage.*` preferences from the settings store with one `Scrubber`, keeps the text in

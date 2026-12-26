@@ -387,6 +387,8 @@ struct Stage2 {
     email: Regex,
     user_path: Regex,
     unc: Regex,
+    below: Regex,
+    sep: Regex,
     photo: Regex,
     serial: Regex,
 }
@@ -396,7 +398,18 @@ fn stage2_res() -> &'static Stage2 {
     RES.get_or_init(|| {
         // a path separator in plain, JSON-escaped or doubled form
         let sep = r"(?:\\\\|\\/|\\|/)";
-        let comp = r#"[^\s"'<>|,;:*?\\/]"#;
+        // a character of a name, or a placeholder already in it
+        let word = r#"(?:[^\s"'<>|,;:*?\\/]|<[a-z0-9\-]+>)+"#;
+        // names may hold spaces, but in a log a path ends at one. a name with
+        // spaces is taken when a separator, a closing quote or a photo's
+        // extension shows where it ends
+        // (a next word that starts with ~ is another path)
+        let next = word.replacen("[^", "[^~", 1);
+        let words = format!("{word}(?: {next})*");
+        // the ? make a photo's name end at the first extension, not at the last of the line
+        let rest = format!(
+            r#"(?:{words}{sep})*(?:{word}?(?: {next}?)*?\.(?:{PHOTO_EXTS})\b|{words}(?P<quote>["'])|(?:{word})?)"#
+        );
         Stage2 {
             url: Regex::new(
                 r#"(?i)\b(?P<scheme>[a-z][a-z0-9+.\-]*)://(?P<ui>[^\s/@"'?#]*@)?(?P<host>\[[0-9a-f:]+\]|[^\s/:?#"'@]+)(?::(?P<port>\d+))?(?P<rest>[/?#][^\s"']*)?"#,
@@ -407,13 +420,19 @@ fn stage2_res() -> &'static Stage2 {
             )
             .unwrap(),
             user_path: Regex::new(&format!(
-                r"(?i)(?P<pre>^|[^\w.\-~])(?P<root>(?:[A-Za-z]:)?{sep}(?:home|users)|{sep}run{sep}media|{sep}media|{sep}mnt|{sep}volumes)(?P<sep>{sep})(?P<name>{comp}+)(?P<tail>(?:{sep}{comp}*)*)"
+                r"(?i)(?P<pre>^|[^\w.\-~])(?P<root>(?:[A-Za-z]:)?{sep}(?:home|users)|{sep}run{sep}media|{sep}media|{sep}mnt|{sep}volumes)(?P<sep>{sep})(?P<rest>{rest})"
             ))
             .unwrap(),
             unc: Regex::new(
                 r#"(?P<pre>^|[\s"'=(\[,])\\\\(?P<host>[^\s\\/"'?.<][^\s\\/"']*)(?P<tail>(?:\\[^\s\\/"']+)*)"#,
             )
             .unwrap(),
+            // a path under a placeholder of stage 1 (`~`, `folder-3`), or on a Windows drive
+            below: Regex::new(&format!(
+                r"(?i)(?P<pre>^|[^\w.\-~])(?P<root>~|folder-\d+|[A-Za-z]:)(?P<sep>{sep})(?P<rest>{rest})"
+            ))
+            .unwrap(),
+            sep: Regex::new(sep).unwrap(),
             photo: Regex::new(&format!(
                 r"(?i)(?P<stem>[\w+\-]+(?:\.[\w+\-]+)*?)(?P<ext>\.(?:{PHOTO_EXTS})(?:\.xmp)?)\b"
             ))
@@ -452,6 +471,65 @@ fn private_host(host: &str) -> bool {
             || (p[0] == 169 && p[1] == 254))
 }
 
+/// The names in a path replaced one by one, each as the same name elsewhere is.
+/// What stays tells nothing about the user: generic and system folders, dates,
+/// and everything in the folders Immage and darktable keep for themselves.
+fn private_names(sep: &Regex, path: &str, drive: bool, nums: &mut Numbers) -> String {
+    const SYSTEM: &[&str] = &[
+        "application support", "caches", "logs", "preferences", "containers", "appdata", "local", "locallow",
+        "roaming", "temp", "share", "applications", "programs", "cloudstorage", "onedrive", "dropbox",
+    ];
+    const DRIVE_SYSTEM: &[&str] = &["windows", "program files", "program files (x86)", "programdata", "users"];
+    let mut out = String::new();
+    let mut at = 0;
+    let mut parts: Vec<(&str, &str)> = Vec::new(); // a name, and the separator after it
+    for s in sep.find_iter(path) {
+        parts.push((&path[at..s.start()], s.as_str()));
+        at = s.end();
+    }
+    parts.push((&path[at..], ""));
+    if drive && DRIVE_SYSTEM.contains(&parts[0].0.to_lowercase().as_str()) {
+        return path.to_string();
+    }
+    let last = parts.len() - 1;
+    let mut own = false;
+    let is_placeholder = |lc: &str| !lc.contains(' ') && (lc.starts_with('<')
+        || ["folder-", "photo-"].iter().any(|p| lc.strip_prefix(p).is_some_and(|r| r.starts_with(|d: char| d.is_ascii_digit()))));
+    for (i, (name, after)) in parts.iter().enumerate() {
+        // "photo-1.ARW to folder-2" is the end of one path and the start of another
+        let words: Vec<&str> = name.split(' ').collect();
+        if let [first, link @ .., second] = words.as_slice() {
+            if is_placeholder(&first.to_lowercase()) && is_placeholder(&second.to_lowercase())
+                && link.iter().all(|w| ["to", "and", "as", "from", "into", "->"].contains(w)) {
+                out.push_str(name);
+                out.push_str(after);
+                continue;
+            }
+        }
+        let lc = name.to_lowercase();
+        own |= i < last && (lc == "immage" || lc == "darktable" || lc.starts_with("app.immage"));
+        if own || is_placeholder(&lc) || name.is_empty() || name.starts_with('.') || is_datelike(name)
+            || GENERIC_DIRS.contains(&lc.as_str()) || SYSTEM.contains(&lc.as_str()) || lc == "immage" || lc == "darktable" {
+            out.push_str(name);
+        } else {
+            let stem = photo_stem(name);
+            if stem.len() < name.len() {
+                out.push_str(&format!("photo-{}{}", number(&mut nums.photo, &stem.to_lowercase()), &name[stem.len()..]));
+            } else {
+                // a file keeps its type
+                let ext = name.rsplit_once('.').map(|(_, e)| e)
+                    .filter(|e| i == last && (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()));
+                match ext {
+                    Some(ext) => out.push_str(&format!("<file>.{ext}")),
+                    None => out.push_str(&format!("folder-{}", number(&mut nums.folder, &lc))),
+                }
+            }
+        }
+        out.push_str(after);
+    }
+    out
+}
+
 fn stage2(text: &str, nums: &mut Numbers, counts: &mut BTreeMap<String, usize>) -> String {
     let r = stage2_res();
 
@@ -476,7 +554,15 @@ fn stage2(text: &str, nums: &mut Numbers, counts: &mut BTreeMap<String, usize>) 
     let s = r.user_path.replace_all(&s, |c: &Captures| {
         let whole = c.get(0).unwrap().as_str().to_string();
         let root = &c["root"];
-        let name = c["name"].to_lowercase();
+        let quote = c.name("quote").map_or("", |q| q.as_str());
+        let rest = c["rest"].strip_suffix(quote).unwrap_or(&c["rest"]);
+        let (name, tail) = match r.sep.find(rest) {
+            Some(s) => (rest[..s.start()].to_lowercase(), &rest[s.start()..]),
+            None => (rest.to_lowercase(), ""),
+        };
+        if name.is_empty() {
+            return whole;
+        }
         let rl = root.to_lowercase();
         let is_home = rl.ends_with("home") || rl.ends_with("users");
         let sep = &c["sep"];
@@ -484,20 +570,32 @@ fn stage2(text: &str, nums: &mut Numbers, counts: &mut BTreeMap<String, usize>) 
             if ["public", "default", "shared", "all users"].contains(&name.as_str()) {
                 return whole;
             }
-            let tail = if c["tail"].is_empty() {
+            let tail = if tail.is_empty() {
                 String::new()
             } else {
                 format!("{sep}<path>")
             };
-            format!("{root}{sep}<user>{tail}")
+            format!("{root}{sep}<user>{tail}{quote}")
         } else {
             if name == "macintosh" {
                 return whole;
             }
-            format!("{root}{sep}<path>")
+            format!("{root}{sep}<path>{quote}")
         };
         bump(counts, "path");
         format!("{}{out}", &c["pre"])
+    });
+
+    let s = r.below.replace_all(&s, |c: &Captures| {
+        let whole = c.get(0).unwrap().as_str();
+        let quote = c.name("quote").map_or("", |q| q.as_str());
+        let rest = c["rest"].strip_suffix(quote).unwrap_or(&c["rest"]);
+        let new = private_names(&r.sep, rest, c["root"].ends_with(':'), nums);
+        if new == rest {
+            return whole.to_string();
+        }
+        bump(counts, "path");
+        format!("{}{}{}{new}{quote}", &c["pre"], &c["root"], &c["sep"])
     });
 
     let s = r.unc.replace_all(&s, |c: &Captures| {
@@ -854,7 +952,7 @@ mod tests {
         let log = "René Ünal, Ren\\u00e9 \\u00dcnal, Ren%C3%A9%20%C3%9Cnal, RENÉ ÜNAL, /Users/Ren%C3%A9/x, \"\\/Users\\/Ren\\u00e9\\/y\"";
         let out = s.scrub(log);
         assert_clean(&out, &["ren", "ünal", "nal"]);
-        assert!(out.contains("~/x"), "{out}");
+        assert!(out.contains("~/folder-1"), "{out}");
         assert_eq!(out.matches("<user>").count(), 4, "{out}");
     }
 
@@ -867,7 +965,7 @@ mod tests {
             ..Known::default()
         });
         let out = s.scrub("/home/rhett/Pictures/Trip/a.txt /home/rhett/other");
-        assert_eq!(out, "folder-1/a.txt ~/other");
+        assert_eq!(out, "folder-1/<file>.txt ~/folder-2");
     }
 
     #[test]
@@ -903,7 +1001,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            "folder-1; Pictures stay; 2026-11-11T10:00:00Z; year 2026; folder-2/x"
+            "folder-1; Pictures stay; 2026-11-11T10:00:00Z; year 2026; folder-2/folder-3"
         );
     }
 
@@ -917,6 +1015,37 @@ mod tests {
             out,
             "/home/<user>/<path> /Users/<user> C:\\Users\\<user>\\<path> C:\\\\Users\\\\<user>\\\\<path> /run/media/<path> /media/<path> /usr/share /Users/Shared/x C:\\Users\\Public\\p /Library/Caches /home"
         );
+    }
+
+    #[test]
+    fn unknown_folders_below_home_and_on_other_drives() {
+        let mut s = Scrubber::new(Known { home: vec!["/home/ann".into(), "C:\\Users\\Ann".into()],
+                                          folders: vec!["/home/ann/Pictures".into()], ..Known::default() });
+        let clean = |out: &str| assert_clean(out, &["clients", "smith", "wedding", "jones"]);
+        let out = s.scrub("/home/ann/Clients/Smith Wedding/out and D:\\Clients\\Smith\\export");
+        clean(&out);
+        assert_eq!(out, "~/folder-1/folder-2/folder-3 and D:\\folder-1\\folder-4\\export");
+        // preferences: quoted, escaped, and a last name with spaces
+        let out = s.scrub(r#"{"dir": "/home/ann/Clients/Smith Wedding", "to": "D:\\Clients\\Jones Party", "n": 1}"#);
+        clean(&out);
+        assert_eq!(out, r#"{"dir": "~/folder-1/folder-2", "to": "D:\\folder-1\\folder-5", "n": 1}"#);
+        // below a folder the app knows, and photos named after the client
+        let out = s.scrub("read /home/ann/Pictures/Smith Wedding/Smith Wedding 01.jpg failed: 5");
+        clean(&out);
+        assert!(out.ends_with(".jpg failed: 5"), "{out}");
+        // two paths on a line stay two
+        assert_eq!(s.scrub("moved folder-1/photo-1.ARW to folder-2/photo-1.ARW"), "moved folder-1/photo-1.ARW to folder-2/photo-1.ARW");
+        // other users and mounts with spaces
+        let out = s.scrub("\"/mnt/nas/Smith Wedding\" /home/bob/Smith Wedding/x \"C:\\Users\\Bo Smith\\x\"");
+        clean(&out);
+        // the folders of the app and the system still read as they are
+        for keep in ["~/.local/share/app.immage/cull/12.json", "~/Library/Application Support/app.immage/engine.log",
+                     "D:\\Program Files\\Immage", "~/.config", "~ and folder-1"] {
+            assert_eq!(s.scrub(keep), keep);
+        }
+        // what was scrubbed stays as it is
+        let once = s.scrub("/home/ann/Clients/a.pdf ~/x/y");
+        assert_eq!(s.scrub(&once), once);
     }
 
     #[test]
