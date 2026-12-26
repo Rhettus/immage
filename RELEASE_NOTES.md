@@ -204,6 +204,8 @@ Bug fixes
   started while a photo was opening could also mix the two photos.
 - **Export:** **Replace it** no longer replaces the photo you are exporting when
   you choose its own folder. The export gets a number instead.
+- **Export:** When you answer **Replace it** for all files, a RAW and a JPEG with
+  the same name are now both exported. Before, the second replaced the first.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

@@ -27,7 +27,7 @@ import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, t
 import { runExport } from "./background";
 import { exportSummary } from "./exportResult";
 import {
-  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, colorOptionsFor,
+  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, restChoice, type ConflictChoice, withSupport, exportOptionsFor, colorOptionsFor,
   canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, presetsFailure, loadSettings,
   movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
@@ -49,7 +49,7 @@ const PREVIEW_EDGE = 1400;
 const PREVIEWS_KEPT = 8;
 
 // what to do with a file that is already there, as Lightroom asks it
-type Choice = "unique" | "overwrite" | "skip" | "cancel";
+type Choice = ConflictChoice;
 type Ask = { name: string; dir: string; inBatch: boolean; left: number; all: boolean };
 
 
@@ -599,11 +599,12 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
         }
         // macOS and Windows file names ignore case
         const seen = new Set<string>();
-        const clash = files.map((f) => {
-          const key = f.path.toLowerCase(), twice = seen.has(key);
+        const twice = files.map((f) => {
+          const key = f.path.toLowerCase(), had = seen.has(key);
           seen.add(key);
-          return f.exists || twice;
+          return had;
         });
+        const clash = files.map((f, k) => f.exists || twice[k]);
         let all: Choice | null = null;
         for (let k = 0; k < items.length; k++) {
           if (!clash[k]) continue;
@@ -617,7 +618,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
             if (toAll) all = c;
             conflicts[k] = c;
           } else {
-            conflicts[k] = all;
+            conflicts[k] = restChoice(all, files[k].exists, twice[k]);
           }
         }
       }

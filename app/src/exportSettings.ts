@@ -71,6 +71,16 @@ export const withHdrMode = (cs: ColorSpace, mode: HdrMode): ColorSpace => {
   return `${mode}_${p3 ? "p3" : "rec2020"}` as ColorSpace;
 };
 
+// what to do with one file whose name is in use
+export type ConflictChoice = "unique" | "overwrite" | "skip" | "cancel";
+
+// an answer applied to all the rest, for one of them. it is about the files that
+// were there before the export: a photo named like an earlier one of the same
+// export (`twice`) gets a number, or it would replace that photo's new file, or
+// be left out for a file that was not there
+export const restChoice = (all: ConflictChoice, exists: boolean, twice: boolean): ConflictChoice =>
+  twice && (all === "overwrite" || !exists) ? "unique" : all;
+
 export type Settings = {
   dir: string;
   sourceFolder: boolean;

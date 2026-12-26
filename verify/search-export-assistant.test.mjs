@@ -51,6 +51,8 @@ const EF = await import(exportFormatsUrl);
 const AI = await import(assistantInfoUrl);
 const CS = await import('../app/src/clipStatus.ts');
 
+const ES = await import('../app/src/exportSettings.ts');
+
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 function mountHook(fn) {
@@ -248,4 +250,15 @@ test('clipStatus: computes allRemote accurately and returns known:false on error
     remoteClip: false,
     allRemote: false,
   });
+});
+
+test('an answer for all the rest never gives two photos of one export the same file', () => {
+  // the first photo of a name follows the answer
+  for (const all of ['overwrite', 'skip', 'unique']) assert.equal(ES.restChoice(all, true, false), all);
+  // a second one would replace the first one's new file
+  assert.equal(ES.restChoice('overwrite', true, true), 'unique');
+  assert.equal(ES.restChoice('overwrite', false, true), 'unique');
+  // or be skipped for a file that was not there before
+  assert.equal(ES.restChoice('skip', false, true), 'unique');
+  assert.equal(ES.restChoice('skip', true, true), 'skip');
 });

@@ -49,7 +49,8 @@ Empty tokens are omitted.
   With every choice, a photo also gets a number when another photo in the same
   export, or in an export that is still running, has the same name in the same
   folder. A **Replace it** or **Skip it** you choose when Immage asks about a
-  photo applies to that photo.
+  photo applies to that photo. When you apply it to all the rest, a second photo
+  with the same name still gets a number.
 - **Your original is never replaced**: if you export into the photo's own
   folder with the same name and file type, the export gets a number, also with
   **Replace it**.
