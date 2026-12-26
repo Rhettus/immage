@@ -815,7 +815,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: adding a folder deletes the analyses imported for it"]
     fn a_folder_added_after_the_import_keeps_its_analyses() {
         // a drive that was not connected at the first start: its photos are imported as browsed
         // ones, and the folder joins the index once the drive is back

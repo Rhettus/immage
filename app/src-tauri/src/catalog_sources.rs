@@ -798,10 +798,14 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
                     return Err(format!("Overlaps existing source '{}'.", s.name));
                 }
             }
-            for old in &p.replaces {
-                delete_source(&tx, *old)?;
-            }
-            let browsed_ids: Vec<i64> = {
+            // the folders it takes the place of, with where each is inside the new one: their photos
+            // move over, so the analyses, which can take days, are kept
+            let mut taken: Vec<(i64, String)> = current
+                .iter()
+                .filter(|s| p.replaces.contains(&s.id))
+                .map(|s| (s.id, rel_inside(&s.rel_root, &p.rel_root)))
+                .collect();
+            let browsed: Vec<(i64, String)> = {
                 let mut st = tx
                     .prepare("SELECT id, mount_path FROM sources WHERE role='browsed' AND mount_path IS NOT NULL")
                     .map_err(|e| e.to_string())?;
@@ -809,20 +813,19 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
                     .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
                     .map_err(|e| e.to_string())?;
                 rows.filter_map(Result::ok)
-                    .filter(|(_, mp)| {
-                        let bp = crate::catalog_settings::normalize_path(Path::new(mp));
-                        if opts.include_subfolders {
+                    .filter_map(|(id, mp)| {
+                        let bp = crate::catalog_settings::normalize_path(Path::new(&mp));
+                        let covered = if opts.include_subfolders {
                             crate::clip_providers::path_within(&bp, &new_root)
                         } else {
                             bp == new_root
-                        }
+                        };
+                        let rel = bp.strip_prefix(&new_root).ok()?;
+                        covered.then(|| (id, rel.to_string_lossy().replace('\\', "/")))
                     })
-                    .map(|(id, _)| id)
                     .collect()
             };
-            for bid in browsed_ids {
-                delete_source(&tx, bid)?;
-            }
+            taken.extend(browsed);
             tx.execute(
                 "INSERT INTO sources(name,kind,volume_key,fs_type,host,host_hash,share,mount_path,rel_root,scan_policy,
                                      include_subfolders,treat_as_network,state,created_at)
@@ -845,6 +848,10 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
             )
             .map_err(|e| e.to_string())?;
             let id = tx.last_insert_rowid();
+            for (old, at) in taken {
+                adopt_photos(&tx, old, id, &at)?;
+                delete_source(&tx, old)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
             Ok(id)
         })
@@ -917,6 +924,41 @@ pub fn remove_preview(c: &Connection, id: i64) -> Result<RemovePreview, String> 
         photos: n("SELECT COUNT(*) FROM photos WHERE source_id=?1 AND status='present'")?,
         dirs: n("SELECT COUNT(*) FROM dirs WHERE source_id=?1")?,
     })
+}
+
+/// `inner` under `outer`, both under one volume root; '' when they are the same folder.
+fn rel_inside(inner: &str, outer: &str) -> String {
+    inner.trim_matches('/').strip_prefix(outer.trim_matches('/')).unwrap_or_default().trim_matches('/').to_string()
+}
+
+/// Moves the photos of source `from`, whose root is the folder `at` of source `to`, to `to`, inside
+/// the caller's transaction. Each keeps its id, so its versions and analyses stay with it.
+fn adopt_photos(c: &Connection, from: i64, to: i64, at: &str) -> Result<(), String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let join = |rel: &str| match (at, rel) {
+        ("", rel) => rel.to_string(),
+        (at, "") => at.to_string(),
+        (at, rel) => format!("{at}/{rel}"),
+    };
+    let dirs: Vec<(i64, String)> = {
+        let mut q = c
+            .prepare("SELECT id,rel_path FROM dirs WHERE source_id=?1 AND id IN (SELECT dir_id FROM photos WHERE source_id=?1)")
+            .map_err(e)?;
+        let rows = q.query_map([from], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)?
+    };
+    for (dir, rel) in dirs {
+        let rel = join(&rel);
+        let into = crate::search_cache::ensure_dir_chain(c, to, &rel)?;
+        let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+        // a photo both sources knew stays with the first; the other row goes with its source
+        c.execute(
+            "UPDATE OR IGNORE photos SET source_id=?2, dir_id=?3, rel_path=?4 || name WHERE dir_id=?1",
+            params![dir, to, into, prefix],
+        )
+        .map_err(e)?;
+    }
+    Ok(())
 }
 
 /// Deletes a source's rows, inside the caller's transaction.
@@ -1409,6 +1451,41 @@ mod tests {
         // the folder itself, and one inside it, are covered already
         assert!(matches!(add("Pictures", &replace), Err(AddError::Overlap(_))));
         assert!(matches!(add("Pictures/Birds", &replace), Err(AddError::Overlap(_))));
+    }
+
+    #[test]
+    fn a_folder_that_takes_others_places_keeps_their_analyses() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap().join("Pictures");
+        for d in ["Birds/2026", "Loose"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap());
+        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        add_source(&db, &root.join("Birds"), &AddOptions::default()).unwrap();
+        // two in the source, at its root and below, and one in a folder that was only opened
+        let paths = ["Birds/a.jpg", "Birds/2026/b.jpg", "Loose/c.jpg"].map(|f| root.join(f).to_str().unwrap().to_string());
+        let ids = paths.clone().map(|p| {
+            let v = cache.upsert_variant(&p, "", "o", "e", None, None, None).unwrap();
+            assert!(cache.put_analysis(v.id, "edited", "e", 1, "m", &[1, 2]).unwrap());
+            v.id
+        });
+        let all = add_source(&db, &root, &AddOptions { replace_inside: true, ..Default::default() }).unwrap();
+        for (p, id) in paths.iter().zip(ids) {
+            assert_eq!(cache.variant(p, "").unwrap().unwrap().id, id, "{p}");
+            assert_eq!(cache.analysis(id, "edited", 1, "m").unwrap(), Some(vec![1, 2]), "{p}");
+        }
+        let c = db.read().unwrap();
+        let rows: Vec<(i64, String, String)> = {
+            let mut q = c
+                .prepare("SELECT p.source_id,p.rel_path,d.rel_path FROM photos p JOIN dirs d ON d.id=p.dir_id AND d.source_id=p.source_id ORDER BY p.rel_path")
+                .unwrap();
+            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(rows, [("Birds/2026/b.jpg", "Birds/2026"), ("Birds/a.jpg", "Birds"), ("Loose/c.jpg", "Loose")]
+            .map(|(f, d)| (all.id, f.to_string(), d.to_string())));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM sources", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 
     #[test]

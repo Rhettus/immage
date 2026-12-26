@@ -181,7 +181,7 @@ fn find_photo_id(conn: &Connection, path: &str) -> Result<Option<i64>, String> {
     Ok(None)
 }
 
-fn ensure_dir_chain(conn: &Connection, source_id: i64, dir_rel: &str) -> Result<i64, String> {
+pub(crate) fn ensure_dir_chain(conn: &Connection, source_id: i64, dir_rel: &str) -> Result<i64, String> {
     if let Some(id) = conn
         .query_row("SELECT id FROM dirs WHERE source_id=?1 AND rel_path=?2", params![source_id, dir_rel], |r| r.get(0))
         .optional()
