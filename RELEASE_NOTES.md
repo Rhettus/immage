@@ -161,6 +161,10 @@ Bug fixes
 - **AI assistant:** When the assistant reads or changes a module, its open card
   keeps its curve. Before, the card showed a straight curve, and your next drag
   replaced the curve you had set.
+- **Presets:** When Immage cannot read your editing or export presets, for
+  example after you go back to an older version, it now says so and keeps the
+  file as it is. Before, saving, importing or renaming a preset replaced all
+  your presets with that one.
 
 ## 0.53.0
 

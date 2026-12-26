@@ -6160,6 +6160,7 @@
   "dialogs.presets.confirmDeleteNamed": "cliquer à nouveau pour supprimer « {name} »",
   "dialogs.presets.deleteNamed": "supprimer « {name} »",
   "dialogs.presets.look": "Rendu",
+  "dialogs.presets.notLoaded": "Impossible de charger vos préréglages : leurs modifications ne sont pas enregistrées. {error}",
   "dialogs.presets.none": "aucun",
   "dialogs.presets.removeLook": "retirer le rendu",
   "dialogs.presets.lookAmount": "Intensité du rendu",

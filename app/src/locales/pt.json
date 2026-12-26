@@ -5891,6 +5891,7 @@
   "dialogs.presets.confirmDeleteNamed": "clique novamente para excluir “{name}”",
   "dialogs.presets.deleteNamed": "excluir “{name}”",
   "dialogs.presets.look": "Aparência",
+  "dialogs.presets.notLoaded": "Não foi possível carregar as predefinições, por isso as alterações nelas não são guardadas. {error}",
   "dialogs.presets.none": "nenhum",
   "dialogs.presets.removeLook": "remover a aparência",
   "dialogs.presets.lookAmount": "Intensidade da aparência",

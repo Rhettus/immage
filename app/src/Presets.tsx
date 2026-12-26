@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, FileDown, Plus, Save, Share, Trash } from "lucide-react";
 import { blacksFromLinear, controlById, isModuleSetting, panels, SF_CHOICES, type Values } from "./manifest";
 import { commands, type Value } from "./commands";
+import { presetFile } from "./presetFile";
 import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
 import { settings } from "./settings";
@@ -94,15 +95,20 @@ const MIGRATIONS: Record<number, (presets: Preset[]) => Preset[]> = {
     [id, /^(?:l_)?hsl_(?:sat|lum)_|^bw_(?!mode$)/.test(id) ? Math.max(-100, Math.min(100, 2 * x)) : x]))),
 };
 
-export async function loadPresets(): Promise<Preset[]> {
+export async function readPresets(): Promise<Preset[]> {
   const raw = await commands.presetsLoad();
   let { version, presets } = (Array.isArray(raw) ? { version: 1, presets: raw } : raw) as { version: number; presets: Preset[] };
   if (version > PRESETS_VERSION) throw new Error("presets.json is from a newer Immage");
+  if (!Array.isArray(presets)) throw new Error("presets.json holds no list of presets");
   for (; version < PRESETS_VERSION; version++) presets = MIGRATIONS[version](presets);
   return presets;
 }
-export const savePresets = (presets: Preset[]) =>
-  commands.presetsSave({ version: PRESETS_VERSION, presets: presets as unknown as Value[] });
+const file = presetFile(readPresets, (presets: Preset[]) =>
+  commands.presetsSave({ version: PRESETS_VERSION, presets: presets as unknown as Value[] }));
+// the window's list; savePresets refuses until this has succeeded
+export const loadPresets = file.load;
+export const savePresets = file.save;
+export const presetsFailure = file.failure;
 // a preset that turns on a film simulation moves the tools it runs on to
 // the modules the film keeps, as turning it on in its panel does (App.tsx,
 // sfTurnOn): the tone mapper they would otherwise drive is off

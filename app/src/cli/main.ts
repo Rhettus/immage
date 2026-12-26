@@ -11,7 +11,7 @@ import { loadNewPhotosPreset, presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "../mcp/presets";
 import { runPaste } from "../batchPaste";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
-import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, loadPresets as loadExportPresets,
+import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, readPresets as readExportPresets,
   type ExportPreset, type Settings as ExportSettings } from "../exportSettings";
 import { expand } from "../exportTokens";
 import type { ImageEntry } from "../library";
@@ -56,7 +56,7 @@ async function edit(request: string): Promise<string> {
 // ------------------------------------------------------------ export presets
 async function allExport(): Promise<ExportPreset[]> {
   await ready;
-  return [...EXPORT_BUILTINS, ...await loadExportPresets()];
+  return [...EXPORT_BUILTINS, ...await readExportPresets()];
 }
 
 function findExport(list: ExportPreset[], query: string): ExportPreset {

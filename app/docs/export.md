@@ -24,6 +24,8 @@ and a preview of the first photo on the right. Each section folds to a summary.
   - Double-click to rename; click an icon to switch.
   - Drag up or down or press **Alt+Up** / **Alt+Down** to reorder. **Esc** cancels a drag.
   - **Share** saves a preset to a file; **Import** reads one.
+  - If Immage cannot read your presets, the dialog says so and saves no preset
+    changes, so the presets already in the file stay as they are.
 
 ## Destination
 

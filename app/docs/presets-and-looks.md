@@ -115,6 +115,10 @@ Use **Manage presets…** to manage, export, and import presets and looks.
   Include **Preferences & library**, **Edit presets**, and **Keywords &
   darktable data** in Backup to preserve your recipes, favorites, and order.
 
+If Immage cannot read your presets, it says so and saves no preset changes, so
+the presets already in the file stay as they are. Restore the file from a
+backup or update Immage, then restart it.
+
 ## Starting new photos from a preset
 
 **Preferences › New Photos › Preset** chooses the preset every new photo

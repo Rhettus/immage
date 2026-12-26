@@ -6160,6 +6160,7 @@
   "dialogs.presets.confirmDeleteNamed": "click again to delete “{name}”",
   "dialogs.presets.deleteNamed": "delete “{name}”",
   "dialogs.presets.look": "Look",
+  "dialogs.presets.notLoaded": "Could not load your presets, so changes to them are not saved. {error}",
   "dialogs.presets.none": "none",
   "dialogs.presets.removeLook": "take the look off",
   "dialogs.presets.lookAmount": "Look amount",

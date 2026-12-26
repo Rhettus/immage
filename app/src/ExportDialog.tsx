@@ -28,7 +28,7 @@ import { runExport } from "./background";
 import { exportSummary } from "./exportResult";
 import {
   BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, colorOptionsFor,
-  canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
+  canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, presetsFailure, loadSettings,
   movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
 import { commands, type Album, type ExportReply, type Value } from "./commands";
@@ -213,7 +213,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     try { settings.set(GROUPS_KEY, JSON.stringify([...next])); } catch { /* not kept */ }
     return next;
   });
-  useEffect(() => { void loadPresets().then(setPresets); }, []);
+  useEffect(() => { loadPresets().then(setPresets, () => setError(t("dialogs.presets.notLoaded", { error: presetsFailure() }))); }, []);
   const choosePreset = (id: string | null) => {
     setPresetId(id);
     try { id ? settings.set("immage.export.preset", id) : settings.remove("immage.export.preset"); }
@@ -221,10 +221,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   };
   const presetsRef = useRef<ExportPreset[]>(presets);
   presetsRef.current = presets;
+  // false, and nothing kept, while export-presets.json has not loaded
   const storePresets = (list: ExportPreset[]) => {
+    const failure = presetsFailure();
+    if (failure !== null) { setError(t("dialogs.presets.notLoaded", { error: failure })); return false; }
     presetsRef.current = list;
     setPresets(list);
     void savePresets(list).catch((e) => setError(String(e)));
+    return true;
   };
 
   // ---- reordering My Presets: drag a row (pointer events: HTML drag and drop
@@ -244,8 +248,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   const reorder = (id: string, index: number) => {
     const list = presetsRef.current;
     const next = movePreset(list, id, index);
-    if (next === list) return false;
-    storePresets(next);
+    if (next === list || !storePresets(next)) return false;
     const at = next.findIndex((p) => p.id === id);
     setAnnounce(t("dialogs.export.presetMoved", {
       name: next[at].name, position: formatNumber(at + 1), count: formatNumber(next.length),
@@ -376,7 +379,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       const added = readShared(file,
                                [...BUILTINS, ...presets].map((p) => p.name));
       if (!added.length) throw new Error(t("dialogs.export.noPresetsInFile"));
-      storePresets([...presets, ...added]);
+      if (!storePresets([...presets, ...added])) return;
       applyPreset(added[0]);
       setError(null);
     } catch (e) {
@@ -390,8 +393,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       if (naming.id) storePresets(presets.map((p) => p.id === naming.id ? { ...p, name } : p));
       else {
         const p: ExportPreset = { id: newId(), name, settings: presetOf(s) };
-        storePresets([...presets, p]);
-        choosePreset(p.id);
+        if (storePresets([...presets, p])) choosePreset(p.id);
       }
     }
     setNaming(null);

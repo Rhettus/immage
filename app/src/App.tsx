@@ -155,7 +155,7 @@ import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, f
 import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
-import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
+import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, presetsFailure, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, loadCropFlips, flipCropGuide, type Aspect, type CropRect } from "./CropTool";
@@ -1304,7 +1304,7 @@ export default function App() {
     return () => { window.clearTimeout(first); window.clearInterval(hourly); };
   }, []);
   useEffect(() => {
-    loadPresets().then(setPresets).catch((e) => setStatus(t("app.status.presetsError", { error: e })));
+    loadPresets().then(setPresets).catch(() => setStatus(t("dialogs.presets.notLoaded", { error: presetsFailure() })));
     loadLooks().then((l) => { looksRef.current = l; setLooks(l); }).catch((e) => setStatus(t("app.status.looksError", { error: e })));
   }, []);
   // the folder tree is read again when the window comes back, as folders
@@ -2675,9 +2675,13 @@ export default function App() {
     setLookState(l?.name ?? null);
     setLookAmount(100);
   };
+  // false, and nothing kept, while presets.json has not loaded
   const storePresets = (next: Preset[]) => {
+    const failure = presetsFailure();
+    if (failure !== null) { setStatus(t("dialogs.presets.notLoaded", { error: failure })); return false; }
     setPresets(next);
     savePresets(next).catch((e) => setStatus(t("app.status.presetsError", { error: e })));
+    return true;
   };
   // sharing: a preset or a look to a file, or files' presets and looks in
   const safeName = (name: string) => name.replace(/[/\\:*?"<>|]+/g, "_");
@@ -2718,7 +2722,10 @@ export default function App() {
         failed.push(t("app.status.presetFileError", { error: e instanceof Error ? e.message : e }));
       }
     }
-    if (added.length) storePresets([...presets, ...added]);
+    if (added.length && !storePresets([...presets, ...added])) {
+      failed.push(t("dialogs.presets.notLoaded", { error: presetsFailure() }));
+      added = [];
+    }
     if (looksIn) await reloadLooks().catch((e) => failed.push(t("app.status.looksError", { error: e })));
     const done = [added.length && t("app.status.importedPresetCount", { count: added.length, plural: added.length === 1 ? "" : "s" }),
                   looksIn && t("app.status.importedLookCount", { count: looksIn, plural: looksIn === 1 ? "" : "s" })].filter(Boolean);
@@ -13058,10 +13065,10 @@ export default function App() {
                           onUpdate={(p) => {
                             const now = session.current?.values ?? values;
                             const nowCustomHsl = session.current?.customHsl ?? customHsl;
-                            storePresets(presets.map((q) => (q.id === p.id ? { ...q,
+                            if (storePresets(presets.map((q) => (q.id === p.id ? { ...q,
                               values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])),
-                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q)));
-                            setStatus(t("app.status.presetUpdated", { name: p.name }));
+                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q))))
+                              setStatus(t("app.status.presetUpdated", { name: p.name }));
                           }}
                           onCreate={() => setNewPreset("plain")}
                           onDelete={(p) => storePresets(presets.filter((q) => q.id !== p.id))}
@@ -13573,9 +13580,10 @@ export default function App() {
                        } : undefined}
                        onClose={() => setNewPreset(false)}
                        onSave={(p, forNew) => {
-                         storePresets([...presets, p]);
-                         if (editingPresetsOpen) setEditingPresetPick(p.id);
-                         if (forNew) { setNewPhotos(p.id); storeNewPhotosPreset(p.id); }
+                         if (storePresets([...presets, p])) {
+                           if (editingPresetsOpen) setEditingPresetPick(p.id);
+                           if (forNew) { setNewPhotos(p.id); storeNewPhotosPreset(p.id); }
+                         }
                          setNewPreset(false);
                        }} />
     )}

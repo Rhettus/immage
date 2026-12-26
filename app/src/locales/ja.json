@@ -6164,6 +6164,7 @@
   "dialogs.presets.confirmDeleteNamed": "もう一度クリックして「{name}」を削除",
   "dialogs.presets.deleteNamed": "「{name}」を削除",
   "dialogs.presets.look": "ルック",
+  "dialogs.presets.notLoaded": "プリセットを読み込めなかったため、プリセットへの変更は保存されません。{error}",
   "dialogs.presets.none": "なし",
   "dialogs.presets.removeLook": "ルックを解除",
   "dialogs.presets.lookAmount": "ルック適用量",

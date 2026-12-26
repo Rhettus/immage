@@ -3,11 +3,11 @@
 
 // Editing Presets by name, for the command line (main.ts) and the MCP server (mcp.ts)
 import { ready } from "../settings";
-import { BUILTIN_PRESETS, loadPresets, type Preset } from "../Presets";
+import { BUILTIN_PRESETS, readPresets, type Preset } from "../Presets";
 
 export async function all(): Promise<Preset[]> {
   await ready;
-  return [...BUILTIN_PRESETS, ...await loadPresets()];
+  return [...BUILTIN_PRESETS, ...await readPresets()];
 }
 
 // an id, a name, or Group/Name, any case; a name in two groups is an error

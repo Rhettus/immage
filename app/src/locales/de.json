@@ -6158,6 +6158,7 @@
   "dialogs.presets.confirmDeleteNamed": "zum Löschen von „{name}“ erneut klicken",
   "dialogs.presets.deleteNamed": "„{name}“ löschen",
   "dialogs.presets.look": "Look",
+  "dialogs.presets.notLoaded": "Die Presets konnten nicht geladen werden. Änderungen daran werden deshalb nicht gespeichert. {error}",
   "dialogs.presets.none": "keiner",
   "dialogs.presets.removeLook": "den Look entfernen",
   "dialogs.presets.lookAmount": "Stärke des Looks",
