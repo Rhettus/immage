@@ -29,6 +29,9 @@ pub(crate) async fn camera_discover(app: tauri::AppHandle) -> Result<Vec<GphotoD
     }
 }
 
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
 use crate::om_capture::exposure::{
     om_exposure, OmExposure, OmExposureChange, OmExposureProperty, OmExposureValue,
 };
@@ -192,13 +195,16 @@ pub(crate) async fn camera_capture(
     naming: Option<CaptureNaming>,
     on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
-    match camera {
-        CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, on_progress).await,
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        CameraRef::Gphoto { model, port } => gphoto::capture(gphoto_directory(&app)?, model, port, folder, naming, on_progress).await,
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        CameraRef::Gphoto { .. } => Err("unsupported".into()),
-    }
+    CAPTURES.run(async move {
+        match camera {
+            CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, on_progress).await,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            CameraRef::Gphoto { model, port } => gphoto::capture(gphoto_directory(&app)?, model, port, folder, naming, on_progress).await,
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            CameraRef::Gphoto { .. } => Err("unsupported".into()),
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -290,15 +296,60 @@ pub(crate) fn live_view_active() -> bool {
     preview::active()
 }
 
+// Shots under way, on any driver: from the request, through a wait for the
+// camera, the transfer and the save, until the file is in its folder. The
+// camera may hold a shot only in its memory, so quitting waits for these.
+// Two atomics, no lock: a shot is counted before it looks at `refusing`, and
+// quitting refuses before it counts, so one of the two always sees the other.
+struct Captures {
+    active: AtomicUsize,
+    refusing: AtomicBool,
+}
+
+static CAPTURES: Captures = Captures::new();
+
+impl Captures {
+    const fn new() -> Self {
+        Self { active: AtomicUsize::new(0), refusing: AtomicBool::new(false) }
+    }
+
+    fn hold(&'static self) -> Option<CaptureHold> {
+        self.active.fetch_add(1, Ordering::SeqCst);
+        let hold = CaptureHold(self);
+        (!self.refusing.load(Ordering::SeqCst)).then_some(hold)
+    }
+
+    // The shot runs in a task of its own, which owns the hold: a command the
+    // page dropped must not end it while the file is still being written.
+    async fn run<T: Send + 'static>(
+        &'static self,
+        shot: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Result<T, String> {
+        let hold = self.hold().ok_or("busy")?;
+        tauri::async_runtime::spawn(async move {
+            let _hold = hold;
+            shot.await
+        })
+        .await
+        .map_err(|_| "uncertain")?
+    }
+}
+
+struct CaptureHold(&'static Captures);
+
+impl Drop for CaptureHold {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub(crate) fn still_capture_active() -> bool {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        gphoto::preview::capture_active()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        false
-    }
+    CAPTURES.active.load(Ordering::SeqCst) > 0
+}
+
+// Immage is quitting: no new shot starts, those under way finish.
+pub(crate) fn refuse_captures() {
+    CAPTURES.refusing.store(true, Ordering::SeqCst);
 }
 
 pub(crate) fn stop_gphoto_preview() {
@@ -327,5 +378,64 @@ pub(crate) async fn camera_release(camera: CameraRef) {
         CameraRef::Gphoto { model, port } => gphoto::preview::release(&model, &port),
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         CameraRef::Gphoto { .. } => (),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn captures() -> &'static Captures {
+        Box::leak(Box::new(Captures::new()))
+    }
+
+    #[test]
+    fn a_shot_is_counted_until_it_is_saved_or_fails() {
+        let captures = captures();
+        let first = captures.hold().unwrap();
+        let second = captures.hold().unwrap();
+        drop(first);
+        assert_eq!(captures.active.load(Ordering::SeqCst), 1);
+        drop(second);
+        assert_eq!(captures.active.load(Ordering::SeqCst), 0);
+        let failed: Result<(), _> = tauri::async_runtime::block_on(captures.run(async { Err("noRaw".to_string()) }));
+        assert_eq!(failed.unwrap_err(), "noRaw");
+        assert_eq!(captures.active.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_dropped_command_leaves_its_shot_running() {
+        let captures = captures();
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let (done, saved) = std::sync::mpsc::channel();
+        tauri::async_runtime::block_on(async {
+            let shot = captures.run(async move {
+                let _ = wait.await;
+                done.send(captures.active.load(Ordering::SeqCst)).unwrap();
+                Ok(())
+            });
+            assert!(tokio::time::timeout(Duration::from_millis(50), shot).await.is_err());
+        });
+        assert_eq!(captures.active.load(Ordering::SeqCst), 1);
+        go.send(()).unwrap();
+        assert_eq!(saved.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while captures.active.load(Ordering::SeqCst) != 0 {
+            assert!(std::time::Instant::now() < end, "the hold was never released");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn no_shot_starts_once_quitting_refuses_them() {
+        let captures = captures();
+        let running = captures.hold().unwrap();
+        captures.refusing.store(true, Ordering::SeqCst);
+        let refused: Result<(), _> = tauri::async_runtime::block_on(captures.run(async { panic!("the shot ran") }));
+        assert_eq!(refused.unwrap_err(), "busy");
+        assert_eq!(captures.active.load(Ordering::SeqCst), 1);
+        drop(running);
+        assert_eq!(captures.active.load(Ordering::SeqCst), 0);
     }
 }

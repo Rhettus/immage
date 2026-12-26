@@ -1372,6 +1372,8 @@ I/O never runs on the event loop: commands are `async` and move to `tauri::async
 (`take_om_photo`, `om_exposure`, `om_more`, `discard_om_preview_recovery`, `camera_release`, the USB commands, the keychain
 commands), and live view is one long `spawn_blocking` worker. Ownership of the camera is one atomic,
 `CAMERA_IN_USE`, taken by `CameraUse::acquire` and released on drop; a second user gets `busy`.
+Every shot of any driver runs in `camera/mod.rs`'s `CAPTURES`: a task that owns a `CaptureHold` from the request until its file is saved, so a queued shot, a transfer and a shot without live view all count in `still_capture_active()`, even when the page dropped the command. Quitting refuses new holds (`refuse_captures`), waits up to 180 s for the count to reach zero, and only then calls `begin_shutdown()` and allows live view its 20 s (`main.rs`, `close_after_camera`). The two atomics take no lock and are raised before `CameraUse` and `PREVIEW`.
+
 `CAMERA_CLOSING` (`begin_shutdown`) refuses new owners and bumps `RELEASE_EPOCH` (`SeqCst`). Lock order is `CameraUse` (outermost atomic, capturing `RELEASE_EPOCH` into `OWNER_EPOCH`) -> `PREVIEW` or `PARKED`; `PREVIEW` and `PARKED` never nest with each other. `PREVIEW` in preview.rs holds the live-view state, one pending `SessionCommand` and `controlling` (one
 command at a time, else `busy`); it is never held across camera I/O or a channel send, and
 `PREVIEW_WAKE` (condvar) wakes the worker for a new command or a stop (`STOP`, `request_stop`).

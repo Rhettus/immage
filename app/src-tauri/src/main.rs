@@ -694,27 +694,32 @@ fn main() {
     static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     app.run(move |_app, _event| {
         use std::sync::atomic::Ordering;
-        let close_after_preview = || {
-            om_capture::begin_shutdown();
-            camera::stop_gphoto_preview();
+        // a shot, a setting being changed, live view or a camera kept
+        // connected: quitting waits for each, then goes on by itself
+        let camera_busy = || {
+            camera::still_capture_active() || om_capture::active() || camera::live_view_active()
+        };
+        let close_after_camera = || {
+            camera::refuse_captures();
             if PREVIEW_EXIT
                 .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok()
             {
                 let app = _app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    // A shutter request already fired owns the camera until
-                    // its download is complete. Do not apply the preview's
-                    // shutdown deadline to that capture.
-                    while camera::still_capture_active() {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                    while (om_capture::active() || camera::live_view_active())
-                        && std::time::Instant::now() < deadline
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
+                    let wait = |limit: u64, busy: &dyn Fn() -> bool| {
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(limit);
+                        while busy() && std::time::Instant::now() < deadline {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                    };
+                    // A shot already fired owns the camera until its file is
+                    // saved, so the camera is shut down only after it. An OM
+                    // camera's longest transfer gives up at 120 s by itself.
+                    wait(180, &camera::still_capture_active);
+                    om_capture::begin_shutdown();
+                    camera::stop_gphoto_preview();
+                    wait(20, &|| om_capture::active() || camera::live_view_active());
                     om_capture::release_parked();
                     PREVIEW_EXIT.store(2, Ordering::Release);
                     app.exit(0);
@@ -723,13 +728,9 @@ fn main() {
         };
         if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
             let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
-            if (camera::live_view_active() || om_capture::has_parked_usb() || exit_state == 1)
-                && exit_state != 2
-            {
+            if exit_state != 2 && (exit_state == 1 || camera_busy() || om_capture::has_parked_usb()) {
                 api.prevent_exit();
-                close_after_preview();
-            } else if om_capture::active() && exit_state != 2 {
-                api.prevent_exit();
+                close_after_camera();
             }
         }
         if let tauri::RunEvent::WindowEvent {
@@ -738,12 +739,10 @@ fn main() {
             ..
         } = &_event
         {
-            let preview_active = label == "main" && camera::live_view_active();
-            if label == "main" && (om_capture::active() || preview_active) {
+            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
+            if label == "main" && exit_state != 2 && (exit_state == 1 || camera_busy()) {
                 api.prevent_close();
-                if preview_active {
-                    close_after_preview();
-                }
+                close_after_camera();
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {

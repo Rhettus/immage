@@ -120,6 +120,9 @@ Bug fixes
   hides. **Discard History**, **Reset all**, the histogram and the Heal keys
   no longer change that hidden photo from the grid. To start selected photos
   over, right-click them and choose **Reset Photo**.
+- **Tethering:** If you quit Immage while a photo is still coming from the
+  camera, Immage saves the photo first and then closes. Before, a slow transfer,
+  such as a High Res Shot over Wi-Fi, or a shot without live view could be lost.
 - **Tethering:** A photo that reaches the computer but cannot be saved under its
   intended name is no longer deleted. It stays in the destination folder in a
   file whose name starts with **Recovered-**. Photos can also be saved to drives,

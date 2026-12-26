@@ -48,7 +48,6 @@ struct Session {
     model: String,
     port: String,
     stop: Arc<AtomicBool>,
-    capturing: Arc<AtomicBool>,
     commands: SyncSender<Command>,
     latest: Option<(u32, Arc<[u8]>)>,
 }
@@ -83,7 +82,6 @@ pub(in crate::camera) fn start(
 ) -> Result<u32, String> {
     let id = ID_BIT | (NEXT_ID.fetch_add(1, Ordering::Relaxed) & !ID_BIT);
     let stop = Arc::new(AtomicBool::new(false));
-    let capturing = Arc::new(AtomicBool::new(false));
     let (commands, receiver) = mpsc::sync_channel(1);
     {
         let mut registry = session();
@@ -95,7 +93,6 @@ pub(in crate::camera) fn start(
             model: model.clone(),
             port: port.clone(),
             stop: stop.clone(),
-            capturing: capturing.clone(),
             commands,
             latest: None,
         });
@@ -108,7 +105,6 @@ pub(in crate::camera) fn start(
                 directory,
                 (&model, &port),
                 &stop,
-                &capturing,
                 &receiver,
                 &channel,
             )
@@ -151,13 +147,6 @@ pub(in crate::camera) fn stop_all() {
 
 pub(in crate::camera) fn active() -> bool {
     session().preview.is_some()
-}
-
-pub(in crate::camera) fn capture_active() -> bool {
-    session()
-        .preview
-        .as_ref()
-        .is_some_and(|active| active.capturing.load(Ordering::Acquire))
 }
 
 /// Reserve the physical camera for a standalone operation. The reservation is
@@ -343,7 +332,6 @@ fn run(
     directory: PathBuf,
     (model, port): (&str, &str),
     stop: &AtomicBool,
-    capturing: &AtomicBool,
     commands: &Receiver<Command>,
     channel: &Channel<PreviewStatus>,
 ) -> Result<(), String> {
@@ -363,7 +351,6 @@ fn run(
         &camera,
         context.handle,
         stop,
-        capturing,
         commands,
         channel,
     );
@@ -376,7 +363,6 @@ fn frames(
     camera: &Object<'_>,
     context: Handle,
     stop: &AtomicBool,
-    capturing: &AtomicBool,
     commands: &Receiver<Command>,
     channel: &Channel<PreviewStatus>,
 ) -> Result<(), String> {
@@ -426,7 +412,7 @@ fn frames(
         }
         match commands.recv_timeout(FRAME_INTERVAL) {
             Ok(command) if !stop.load(Ordering::Acquire) => {
-                execute(id, camera, context, capturing, command);
+                execute(id, camera, context, command);
                 // Transfer time does not count as a preview outage.
                 last_frame = Instant::now();
             }
@@ -441,7 +427,6 @@ fn execute(
     id: u32,
     camera: &Object<'_>,
     context: Handle,
-    capturing: &AtomicBool,
     command: Command,
 ) {
     match command {
@@ -451,23 +436,15 @@ fn execute(
         Command::Capture(folder, naming, progress, reply) if !reply.is_closed() => {
             // Once a shutter request starts, finish downloading that exposure.
             // Stopping preview must not abandon a shot already fired.
-            let claimed = {
-                let registry = session();
-                registry.preview.as_ref().is_some_and(|active| {
-                    if active.id == id && !active.stop.load(Ordering::Acquire) {
-                        active.capturing.store(true, Ordering::Release);
-                        true
-                    } else {
-                        false
-                    }
-                })
-            };
+            let claimed = session()
+                .preview
+                .as_ref()
+                .is_some_and(|active| active.id == id && !active.stop.load(Ordering::Acquire));
             if !claimed {
                 let _ = reply.send(Err("stopped".into()));
                 return;
             }
             let result = camera.capture(&folder, naming.as_ref(), &progress);
-            capturing.store(false, Ordering::Release);
             trace::note(&format!(
                 "[gphoto] capture {}",
                 result
