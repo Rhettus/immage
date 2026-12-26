@@ -34,6 +34,7 @@ registerHooks({
 
 await import('./load-app-ts.mjs');
 const { runCullApply } = await import('../app/src/background.ts');
+const { createCullBarActions } = await import('../app/src/cullBarActions.ts');
 const { cullState } = await import('../app/src/cullStore.ts');
 
 function emit(event, payload) {
@@ -76,4 +77,91 @@ test('runCullApply clears applying state and rethrows when the backend call fail
     /disk full/,
   );
   assert.equal(cullState().applying, null, 'applying must be cleared even when call rejects');
+});
+
+test('createCullBarActions apply persists defaults, reports changes/skipped/plan, and formats byYou vs highlights', async () => {
+  let busy = false;
+  const notes = [];
+  const changesSeen = [];
+  const stored = [];
+  const updatedPlans = [];
+  const applyOpts = [];
+  const refreshedPlan = { session: { id: 11, state: 'applied' }, decisions: [], sets: [] };
+
+  const actions = createCullBarActions({
+    sessionId: 11,
+    isBusy: () => busy,
+    setBusy: (b) => { busy = b; },
+    setNote: (n) => { notes.push(n); },
+    onChanges: (c) => { changesSeen.push(c); },
+    loadDefaults: () => ({ mode: 'quick', highlightRating: 0, highlightLabel: 0 }),
+    storeDefaults: (d) => { stored.push(d); },
+    runApply: (_id, _kind, work) => work(),
+    cullApply: async (_id, opts) => {
+      applyOpts.push(opts);
+      return {
+        rejected: 4,
+        highlighted: 2,
+        byYou: 0,
+        restored: 0,
+        changes: [{ target: { path: '/a.jpg', version: 0 }, state: { rating: 0, rejected: true, labels: 0 } }],
+        skipped: [{ path: 'C:\\photos\\locked.raw', error: 'file-missing' }],
+      };
+    },
+    cullUndo: async () => { throw new Error('unused'); },
+    cullSession: async (id) => (id === 11 ? refreshedPlan : null),
+    updatePlan: (p) => { updatedPlans.push(p); },
+  });
+
+  await actions.apply(5, 0);
+  assert.equal(busy, false);
+  assert.deepEqual(stored, [{ mode: 'quick', highlightRating: 5, highlightLabel: 0 }]);
+  assert.deepEqual(applyOpts, [{ reject: true, highlightRating: 5, highlightLabel: null }]);
+  assert.equal(changesSeen.length, 1);
+  assert.deepEqual(updatedPlans, [refreshedPlan]);
+  const finalNote = notes.at(-1);
+  assert.equal(finalNote.kind, 'applied');
+  assert.match(finalNote.text, /4/);
+  assert.match(finalNote.text, /1 skipped/i);
+  assert.equal(finalNote.skipped.length, 1);
+  assert.ok(finalNote.skipped[0].startsWith('locked.raw: '), `expected basename in skipped: ${finalNote.skipped[0]}`);
+});
+
+test('createCullBarActions undo restores, respects busy guard, and surfaces failure messages', async () => {
+  let busy = true;
+  let called = 0;
+  const notes = [];
+  const actions = createCullBarActions({
+    sessionId: 12,
+    isBusy: () => busy,
+    setBusy: (b) => { busy = b; },
+    setNote: (n) => { notes.push(n); },
+    onChanges: () => {},
+    loadDefaults: () => ({ mode: 'quick', highlightRating: 0, highlightLabel: 0 }),
+    storeDefaults: () => {},
+    runApply: (_id, _kind, work) => work(),
+    cullApply: async () => { called++; throw new Error('disk full'); },
+    cullUndo: async () => { called++; return { rejected: 0, highlighted: 0, byYou: 0, restored: 3, changes: [], skipped: [] }; },
+    cullSession: async () => null,
+    updatePlan: () => {},
+  });
+
+  // Busy guard ignores re-entrant calls
+  await actions.apply(3, 1);
+  await actions.undo();
+  assert.equal(called, 0);
+
+  // Undo succeeds and clears busy
+  busy = false;
+  await actions.undo();
+  assert.equal(busy, false);
+  assert.equal(called, 1);
+  assert.equal(notes.at(-1).kind, 'undone');
+  assert.match(notes.at(-1).text, /3/);
+
+  // Apply failure records error note and still clears busy
+  await actions.apply(3, 1);
+  assert.equal(busy, false);
+  assert.equal(notes.at(-1).kind, 'error');
+  assert.match(notes.at(-1).text, /disk full/);
 });

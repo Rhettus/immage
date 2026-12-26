@@ -12,9 +12,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { menuKeys, useCardMenu } from "./cardMenu";
 import { runCullApply } from "./background";
-import { commands, type CullApplyResult, type CullChange } from "./commands";
+import { commands, type CullChange } from "./commands";
+import { createCullBarActions, type CullBarNote } from "./cullBarActions";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { errorText } from "./cullError";
 import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
 import { CullKeywordsDialog, type KeywordingAccess } from "./CullKeywordsDialog";
@@ -45,7 +45,7 @@ function Item({ onPick, children, disabled, checked, bar }: { onPick: () => void
     <span className="check" aria-hidden="true">{checked ? <Check size={12} /> : null}</span><span className="name">{children}</span></button>;
 }
 
-type Note = { kind: "applied" | "undone" | "error"; text: string; skipped?: string[] };
+type Note = CullBarNote;
 
 export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
   onChanges: (changes: CullChange[]) => void;   // library entries Apply or Undo rewrote
@@ -64,7 +64,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
     const id = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(id);
   }, [applying !== null]);
-  const [note, setNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<CullBarNote | null>(null);
   const [hist, setHist] = useState(false);
   const id = useId();
   const chips = useRef<HTMLDivElement>(null);
@@ -100,33 +100,20 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, keywording }: {
   const byRun = applying && applying.session === session.id ? applyText(applying, Date.now()) : null;
   const busyNow = busy || !!applying;
 
-  async function finish(r: CullApplyResult, kind: "applied" | "undone", text: string) {
-    onChanges(r.changes);
-    const skipped = r.skipped.map((s) => `${s.path.split(/[\\/]/).pop()}: ${errorText(s.error)}`);
-    setNote({ kind, text: skipped.length ? `${text} ${t("cull.panel.skippedCount", { n: formatNumber(skipped.length) })}` : text, skipped });
-    const next = await commands.cullSession(session.id);
-    if (next) updatePlan(next);
-  }
-  async function apply(rating: number, label: number) {
-    if (busy) return;
-    setBusy(true); setNote(null);
-    try {
-      storeCullDefaults({ ...loadCullDefaults(), highlightRating: rating, highlightLabel: label });
-      const r = await runCullApply(session.id, "apply", () => commands.cullApply(session.id, { reject: true, highlightRating: rating || null, highlightLabel: label || null }));
-      await finish(r, "applied", r.byYou > 0 ? t("cull.panel.appliedEdits", { rejected: formatNumber(r.rejected), n: r.byYou })
-        : t("cull.panel.applied", { rejected: formatNumber(r.rejected), highlighted: formatNumber(r.highlighted) }));
-    } catch (e) { setNote({ kind: "error", text: t("cull.panel.failed", { error: errorText(e) }) }); }
-    finally { setBusy(false); }
-  }
-  async function undo() {
-    if (busy) return;
-    setBusy(true); setNote(null);
-    try {
-      const r = await runCullApply(session.id, "undo", () => commands.cullUndo(session.id));
-      await finish(r, "undone", t("cull.panel.undone", { n: formatNumber(r.restored) }));
-    } catch (e) { setNote({ kind: "error", text: t("cull.panel.failed", { error: errorText(e) }) }); }
-    finally { setBusy(false); }
-  }
+  const { apply, undo } = createCullBarActions({
+    sessionId: session.id,
+    isBusy: () => busy,
+    setBusy,
+    setNote,
+    onChanges,
+    loadDefaults: loadCullDefaults,
+    storeDefaults: storeCullDefaults,
+    runApply: runCullApply,
+    cullApply: commands.cullApply,
+    cullUndo: commands.cullUndo,
+    cullSession: commands.cullSession,
+    updatePlan,
+  });
   const start = () => { const next = firstToReview(plan, blurChecked); if (next !== null) openSetCompare(next); };
 
   // ---- what the bar says ----
