@@ -256,6 +256,7 @@ jobs:
             verify/typed-commands.test.mjs \
             verify/undo-stack.test.mjs \
             verify/ui-updates.test.mjs \
+            verify/ui-controls-helpers.test.mjs \
             verify/updates.test.mjs \
             verify/mcp-host-allowlist.test.mjs \
             verify/assistant-live.test.mjs \
