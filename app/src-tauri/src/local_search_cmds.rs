@@ -299,6 +299,9 @@ struct MultiCursor {
     morfphoto: Vec<(String, Option<String>)>,
     immich: Vec<(String, Option<String>)>,
     local: Option<String>,
+    // how many photos each source was asked for: a source's own cursor holds
+    // only for that number, also once another source has run out
+    size: u32,
 }
 
 fn multi_signature(
@@ -802,10 +805,10 @@ fn run_library_smart_search_with(
 
     let total_sources = morf_jobs.len() + immich_jobs.len() + usize::from(run_local);
     let single_source_first_page = parsed_multi.is_none() && total_sources == 1;
-    let per_source_size = if total_sources <= 1 {
-        args.size
-    } else {
-        (args.size / total_sources as u32).max(1)
+    let per_source_size = match &parsed_multi {
+        Some(c) => c.size.clamp(1, args.size.max(1)),
+        None if total_sources <= 1 => args.size,
+        None => (args.size / total_sources as u32).max(1),
     };
 
     let mut hit_lists: Vec<Vec<LocalHit>> = Vec::new();
@@ -995,6 +998,7 @@ fn run_library_smart_search_with(
             morfphoto: next_morf,
             immich: next_immich,
             local: next_local,
+            size: per_source_size,
         })
         .map_err(|e| e.to_string())?;
         Some(format!("multi:{encoded}"))
@@ -1691,6 +1695,22 @@ mod tests {
             next: next.map(str::to_owned),
             revision: "rev".into(),
         }
+    }
+
+    #[test]
+    fn a_source_keeps_its_page_size_after_another_ran_out() {
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(|_, _| Ok((page_of(&["/nas/a.jpg"], None), 10, 10)));
+        backend.local_fn = Box::new(|_, _| Ok(page_of(&["/local/x.jpg"], Some("local:more"))));
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let roots = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let mut args = LocalSearchArgs { text: "bird".into(), size: 20, ..Default::default() };
+        for _ in 0..3 {
+            args.next = run_library_smart_search_with(&backend, &providers, &args, None, &roots, &[], &|| false).unwrap().next;
+        }
+        // the local cursor is signed with its page size, so another size would restart the search
+        assert_eq!(*backend.calls.borrow(),
+            vec!["morf:/nas:10:", "local:10::ex=1", "local:10:local:more:ex=1", "local:10:local:more:ex=1"]);
     }
 
     #[test]

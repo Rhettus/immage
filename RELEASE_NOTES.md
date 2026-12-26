@@ -280,6 +280,8 @@ Bug fixes
   above it opens as usual, and each photo is listed once.
 - **Immage Accelerator:** One photo or folder with a name your computer cannot
   use, such as one with a colon on Windows, no longer hides the whole folder.
+- **Smart search:** **Load more** in a search of all folders reaches the rest of
+  the results after one source has run out.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
