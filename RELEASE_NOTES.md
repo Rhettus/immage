@@ -238,6 +238,8 @@ Bug fixes
   closes Immage, and a drive that does not answer no longer freezes the window.
 - **Export:** A **Custom name** with a slash, such as **Smith/Jones**, now exports
   into the folder you chose, as **Smith_Jones-001**.
+- **Export:** A shared preset with damaged settings no longer keeps the **Export**
+  dialog from opening. The settings Immage cannot use are left out.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
