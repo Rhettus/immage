@@ -1260,12 +1260,15 @@ pub(crate) async fn path_kind(path: String) -> Option<&'static str> {
 // another application. a sync command on purpose: GTK (Linux) and AppKit
 // (macOS) must start a drag on the main thread, which is the event loop that
 // runs it. it only hands the paths over (no file or database work, no lock),
-// so it returns at once; the drag itself runs on after it returns. "drag-out-done"
+// so it returns at once; the drag itself runs on after it returns. Windows'
+// shell looks at the files as it takes them, so the page first asks whether
+// their folders answer (photoDrag.ts, startDragOut). "drag-out-done"
 // is emitted when the drop happens or the drag is cancelled
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
-    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute()).collect();
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute())
+        .map(crate::cli_process::plain_path).collect();
     if files.is_empty() {
         return Err("no files to drag".into());
     }

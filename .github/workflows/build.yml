@@ -273,6 +273,7 @@ jobs:
             verify/ui-updates.test.mjs \
             verify/ui-controls-helpers.test.mjs \
             verify/updates.test.mjs \
+            verify/drag-out.test.mjs \
             verify/mcp-host-allowlist.test.mjs \
             verify/assistant-live.test.mjs \
             verify/color-equalizer.test.mjs \

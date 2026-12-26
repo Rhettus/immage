@@ -74,6 +74,23 @@ const outgoing = new Set<string>();
 export const draggingOut = (paths: string[]) => paths.length > 0 && paths.every((p) => outgoing.has(p));
 export const finishDragOut = () => outgoing.clear();
 
+// Windows' shell looks at the files while it takes them, on the thread that
+// draws the window: one on a share that stopped answering would hold it. So
+// the folders are asked first, and a drag they do not answer at once for is
+// dropped, as the button is long released by then
+const ASK_MS = 1000;
+export async function startDragOut(paths: string[], windows = /Windows/.test(navigator.userAgent)): Promise<void> {
+  if (windows) {
+    const one = [...new Map(paths.map((p) => [parentDir(p), p])).values()];
+    const there = await Promise.race([
+      Promise.all(one.map((p) => commands.pathKind(p))).then((kinds) => kinds.every(Boolean)),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), ASK_MS); }),
+    ]);
+    if (!there) throw new Error("the photos' folder is not answering");
+  }
+  await commands.dragOut(paths);
+}
+
 // from a cell's pointer down: becomes a drag once the pointer has moved, and
 // swallows the click that would otherwise follow its release
 export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart) {
@@ -206,7 +223,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     end();
     paths.forEach((p) => outgoing.add(p));
     window.setTimeout(() => { if (outgoing.size) finishDragOut(); }, 60000);
-    commands.dragOut(paths).catch(() => finishDragOut());
+    startDragOut(paths).catch(() => finishDragOut());
   };
   const outside = (ev: PointerEvent) =>
     ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight;
