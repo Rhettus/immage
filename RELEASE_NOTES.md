@@ -259,6 +259,8 @@ Bug fixes
 - **Starting Immage twice:** When Immage is already open, starting it again now
   says so. Before, the second Immage closed or reported that its engine keeps
   stopping.
+- **Captions:** **Exposure compensation** in an export caption no longer prints
+  a huge number for a photo that does not record it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

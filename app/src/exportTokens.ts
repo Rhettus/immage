@@ -124,7 +124,8 @@ export function expandText(text: string, i: ImageEntry, meta: Meta): string {
     aperture: e.aperture > 0 ? `f/${round(e.aperture, 1)}` : "",
     shutterSpeed: shutter(e.exposure),
     isoSpeedRating: e.iso > 0 ? `ISO ${Math.round(e.iso)}` : "",
-    exposureBias: e.exposure_bias ? `${e.exposure_bias > 0 ? "+" : ""}${round(e.exposure_bias, 1)} EV` : "",
+    // a file that records none reads as the lowest float there is
+    exposureBias: e.exposure_bias && Math.abs(e.exposure_bias) < 1e30 ? `${e.exposure_bias > 0 ? "+" : ""}${round(e.exposure_bias, 1)} EV` : "",
     subjectDistance: e.focus_distance > 0 ? `${e.focus_distance.toFixed(2)} m` : "",
     rating: shownRating(i) > 0 ? "★".repeat(shownRating(i)) : "",
   };

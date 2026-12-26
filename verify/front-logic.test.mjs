@@ -133,6 +133,9 @@ test('every caption token expands, with fallbacks and unknown tokens kept', () =
   assert.equal(x('{title, none}'), 'T');
   assert.equal(x('{title}', T.EMPTY_META), '');
   assert.equal(T.expandText('{exposureBias}', img({ exif: { exposure_bias: 1 } }), meta), '+1 EV');
+  const unrecorded = img({ exif: { exposure_bias: -3.4028234663852886e38 } });
+  assert.equal(T.expandText('{exposureBias}', unrecorded, meta), '');
+  assert.equal(T.expandText('{exposureBias, none}', unrecorded, meta), 'none');
   for (const [, items] of T.TEXT_TOKENS) for (const [k] of items) assert.notEqual(x(`{${k}}`), `{${k}}`, k);
 });
 test('caption tokens on a photo without exposure data', () => {
