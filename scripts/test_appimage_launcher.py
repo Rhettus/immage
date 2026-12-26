@@ -4,6 +4,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -85,7 +86,23 @@ printf 'libwebkit2gtk-4.1.so.0 => %s/libwebkit2gtk-4.1.so.0 (0x123)\\n' "$TEST_H
             self.assertEqual((result.returncode, result.stderr), (0, ''))
             self.assertIn(f'CWD=<{self.tools}>', result.stdout)
             self.assertIn('ARG=<my backup.zip>', result.stdout)
-        self.assertIn('CWD=<unset>', run('photo.jpg', IMMAGE_WEBKIT='bundled').stdout)
+        # every command cli.rs (wanted) knows, or a script reads the launcher's message as output
+        for word in ('process', 'presets', 'mcp', '--help', '--version', '--json'):
+            with self.subTest(word=word):
+                result = run(word, 'photo.ORF')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertIn(f'CWD=<{self.tools}>', result.stdout)
+        # a photo to open can be named relative to the caller's folder too
+        self.assertIn(f'CWD=<{self.tools}>', run('photo.jpg', IMMAGE_WEBKIT='bundled').stdout)
+
+    def test_the_launcher_knows_every_command(self):
+        source = (ROOT / 'app/src-tauri/src/cli.rs').read_text()
+        body = source[source.index('pub fn wanted('):]
+        body = body[:body.index('\n}\n')]
+        words = [w for w in re.findall(r'"([^"]+)"', body) if w != 'IMMAGE_CLI' and not w.endswith('=')]
+        self.assertIn('process', words)
+        case = re.search(r'case "\$\{1:-\}" in ([^)]*)\)', LAUNCHER.read_text()).group(1).split('|')
+        self.assertEqual([w for w in words if w not in case], [])
 
     def test_wayland_with_display_keeps_bundle(self):
         result = self.run_launcher(XDG_SESSION_TYPE='wayland', DISPLAY=':0', WAYLAND_DISPLAY='wayland-0')

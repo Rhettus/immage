@@ -149,7 +149,7 @@ mod video_transport;
 use cache::Caches;
 use engine::{BaseCancel, Engine, Tagged, Timing};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -411,9 +411,11 @@ fn main() {
     ));
     tauri::async_runtime::set(runtime.handle().clone());
     // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
+    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
+    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
     let arg = std::env::args_os().skip(1)
         .filter(|a| !a.to_string_lossy().starts_with('-'))
-        .find_map(|a| launch_path(Path::new(&a)));
+        .find_map(|a| launch_path(&caller.join(a)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
