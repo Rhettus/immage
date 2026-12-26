@@ -1,6 +1,7 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
 import { editInRefresh } from './specs/edit-in-refresh.mjs';
 import { importBackup } from './specs/import-backup.mjs';
+import { importPrecull } from './specs/import-precull.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
@@ -179,6 +180,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'edit-in-choice': editInChoice,
   'edit-in-refresh': editInRefresh,
   'import-backup': importBackup,
+  'import-precull': importPrecull,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,
   'japanese-screens': japaneseScreens,

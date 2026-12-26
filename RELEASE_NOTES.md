@@ -36,6 +36,13 @@ Improvements
 - **Preferences search:** Type in the search box at the top of **Preferences**
   (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
   to jump straight to its tab and highlight the setting.
+- **Import pre-cull lightbox:** Double-click any photo in **Import** (or
+  press Enter / E) to preview its full-resolution embedded JPEG before copying
+  from your card. Pick (**P**), reject (**X**), or rate (**1**–**5** stars)
+  in the lightbox or on highlighted grid tiles, zoom to 100% with **Z** or a
+  click, and enable **Only import picked or rated** under **Pre-cull** to copy
+  only the keepers. Your card stays read-only, and picks and star ratings are
+  saved to each imported photo's XMP sidecar.
 - **Keyword suggestions:** The **Keywording** card now suggests keywords under
   **Suggested**, from the picture itself and from photos taken nearby. Click
   one to add it, or dismiss it with **×**. Nothing is added by itself. Words

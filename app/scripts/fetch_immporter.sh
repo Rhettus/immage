@@ -14,6 +14,7 @@ repo=https://github.com/Rhettus/immporter
 dir="$root/immporter"
 scan_patch="$root/patches/immporter-scan.patch"
 workflow_patch="$root/patches/immporter-workflow.patch"
+precull_patch="$root/patches/immporter-precull.patch"
 rev=$(head -n 1 "$root/app/immporter.rev" | tr -cd '0-9a-f')
 if [ -z "$rev" ]; then
   echo "app/immporter.rev names no commit" >&2
@@ -29,7 +30,7 @@ apply_patch() {
 }
 if [ -d "$dir/.git" ] &&
    [ "$(git -C "$dir" rev-parse HEAD)" != "$(git -C "$dir" rev-parse --verify "$rev^{commit}" 2>/dev/null || true)" ]; then
-  for patch in "$workflow_patch" "$scan_patch"; do
+  for patch in "$precull_patch" "$workflow_patch" "$scan_patch"; do
     if apply_patch --reverse --check "$patch" 2>/dev/null; then
       apply_patch --reverse "$patch"
     fi
@@ -41,9 +42,9 @@ if [ -d "$dir/.git" ] &&
     git -C "$dir" checkout --detach "$rev"
   fi
 fi
-# The workflow patch uses the scan patch's catalog and dedupe code.
-if ! apply_patch --reverse --check "$workflow_patch" 2>/dev/null; then
-    for patch in "$scan_patch" "$workflow_patch"; do
+# The workflow patch uses the scan patch's catalog and dedupe code, and precull builds on both.
+if ! apply_patch --reverse --check "$precull_patch" 2>/dev/null; then
+    for patch in "$scan_patch" "$workflow_patch" "$precull_patch"; do
         if apply_patch --reverse --check "$patch" 2>/dev/null; then
             continue
         fi

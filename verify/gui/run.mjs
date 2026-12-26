@@ -5,7 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate } from 'node:fs/promises';
-import { constants, rmSync, readFileSync } from 'node:fs';
+import { constants, rmSync, readFileSync, existsSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, resolve, join, basename, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1321,12 +1321,38 @@ with sqlite3.connect(sys.argv[1]) as db:
       report.exportFallbackSeed = seed;
     } else report.exportFallbackSeed = { blocked: 'the engine offers every probed format and depth' };
   }
+  let importFixture = null;
+  if (selectedCases.includes('import-precull')) {
+    const sourceDir = join(fixtures, 'import-card');
+    const destDir = join(fixtures, 'import-dest');
+    await mkdir(sourceDir, { recursive: true });
+    await mkdir(destDir, { recursive: true });
+    const corpusDir = join(root, 'benchmarking/corpus');
+    const rawNames = ['IMG_2586.CR2', 'IMG_2587.CR2', 'IMG_2588.CR2', 'IMG_2589.CR2'];
+    const copied = [];
+    for (const raw of rawNames) {
+      const srcPath = join(corpusDir, raw);
+      if (existsSync(srcPath)) {
+        await copyFile(srcPath, join(sourceDir, raw));
+        copied.push(raw);
+      }
+    }
+    if (copied.length < 4) {
+      for (let i = copied.length; i < 4; i++) {
+        const name = `SAMPLE_${i + 1}.JPG`;
+        await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(sourceDir, name));
+        copied.push(name);
+      }
+    }
+    importFixture = { source: sourceDir, dest: destDir, files: copied };
+  }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,
     XDG_DATA_HOME: join(profile, 'data'), XDG_CONFIG_HOME: join(profile, 'config'),
     XDG_CACHE_HOME: join(profile, 'cache'), XDG_STATE_HOME: join(profile, 'state'),
     ...(isolatedHome ? { HOME: isolatedHome } : {}),
     DT_ENGINE_BIN: engine, TAURI_WEBVIEW_AUTOMATION: 'true',
+    ...(importFixture ? { SDI_AUTOLOAD_SOURCE: importFixture.source, SDI_AUTOLOAD_DEST: importFixture.dest } : {}),
     ...(generativeOrt ? { DT_ORT_LIBRARY: generativeOrt } : {}),
     ...(mirrorRun.address ? { DBUS_SESSION_BUS_ADDRESS: mirrorRun.address } : {}) };
   report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) =>
@@ -1525,7 +1551,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       },
       mcpEnvironment: () => Object.fromEntries(Object.entries(env).filter(([k]) => /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k))),
       // this run's own copied fixture folder and darktable config folder, for cases that add files to them
-      fixtureDir: fixtures, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
+      fixtureDir: fixtures, importFixture, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
       isolatedHome,
       fixtureFiles:()=>readdir(fixtures), engineLog:()=>readFile(join(profile,'data','app.immage','engine.log'),'utf8'),
       // names in this run's own thumbnail cache folder (cache.rs, XDG_CACHE_HOME/app.immage/thumbs); empty before it exists

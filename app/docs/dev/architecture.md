@@ -171,7 +171,7 @@ identifiers.
 | [useDialogFocus.ts](../../src/useDialogFocus.ts) | Shared modal dialog accessibility hook: traps Tab/Shift+Tab focus inside the dialog, restores focus to the trigger element on unmount, and optionally handles Escape when the dialog is topmost. |
 | [Tour.tsx](../../src/Tour.tsx), [Shortcuts.tsx](../../src/Shortcuts.tsx) | The quick-start tour; the keyboard shortcuts sheet, searched through [shortcutsSearch.ts](../../src/shortcutsSearch.ts) (`normalizeShortcutSearch` folds accents and case, `filterShortcutGroups` filters the `ShortcutGroup`s, with aliases for the key symbols: `⌘` also matches cmd and command, `⌥` option and alt). |
 | [menu.ts](../../src/menu.ts), [MenuBar.tsx](../../src/MenuBar.tsx) | The File, Edit, Photo, View and Help menus, defined once for both platforms (`forPlatform`; `nativeSpec` for the macOS bar). MenuBar always draws them in the existing title strip on Windows and Linux. Menu items use the same `ActionId`s as the keys. On macOS, `menu_set` in app_cmds.rs builds the menu bar from the native description; a click emits the `menu` event, which `runMenuAction` in App.tsx handles. |
-| [ImportView.tsx](../../src/ImportView.tsx) | The SD card importer, loaded from `@immporter/embed`; passes its translated labels, including the backup-folder text. The backup copy itself is described in [overview.md](overview.md#import-integration). |
+| [ImportView.tsx](../../src/ImportView.tsx) | The SD card importer, loaded from `@immporter/embed`; passes its translated labels, including the backup-folder and pre-cull lightbox text. The backup copy itself is described in [overview.md](overview.md#import-integration). |
 | [actions.ts](../../src/actions.ts) | The key chords (⌘ or Ctrl held) as an ordered table of matcher and `ActionId` (`chordAction`); App's keydown handler runs the match through the same action table the menus use (`menuActionsRef`, `runMenuAction`). |
 | [PanelCard.tsx](../../src/PanelCard.tsx) | Every side card's title row. `PanelHead` makes the whole row the fold target (a click on a control in it does not fold) with the title as a `panel-title-label` button carrying `aria-expanded`, then the row's buttons, then the `Chevron`; without `onToggle` it is a static title. `PanelAction` is a title-row icon button (26 px, `aria-label`, stops the click from folding). `PanelCard` is a head plus a `Collapse` body, `inert` while folded when `keepMounted`. Used by the adjustment panels, Advanced groups, Masks, History, Metadata, Keywording, Folders, Collections, Editing Presets, Find, Culling, Cull review, Tethering and the static Crop, Heal, Zone System and Negative heads. |
 | [GroupHeading.tsx](../../src/GroupHeading.tsx) | A group folding inside a card: an `h3.group-heading` holding one button with `aria-expanded`, the start-side disclosure arrow (the shared `Chevron` turned, mirrored right to left), the label, optional `extra` (a tag or probe chip) and `count`. Used by the adjustment panels' and Masks' sections (which keep the `fold` class for the GUI specs), Collections' Local and Immich groups, the Presets panel's groups and Editing Presets' groups. |
@@ -664,6 +664,27 @@ Events from Rust: `folder-progress`, `export-progress`, `ai-model`,
 `launch-file`, `plugin-returned`, `plugin-watch-end`, and `engine-state`
 (`down`, `ready`, `slow`, `failed`; see `supervise` in app_cmds.rs). The immporter plugin
 emits its own (`import-done`, `volumes-changed`, ...).
+
+### Import pre-cull
+
+Immage patches the embedded `immporter` plugin via
+`patches/immporter-precull.patch` (applied by
+[fetch_immporter.sh](../../scripts/fetch_immporter.sh)) to support read-only
+pre-culling before import:
+
+- **Full-resolution preview protocol**: `preview://<gen>/<item>` serves full
+  embedded JPEGs from RAW files or paired/standalone JPEGs read-only without
+  re-encoding, passing container orientation in the `X-Orientation` header.
+- **Lightbox & read-ahead**: `ImportLightbox.tsx` decodes previews through a
+  9-frame `ImageBitmap` LRU cache with read-ahead (3 forward, 1 backward),
+  supporting Fit/100% zoom, pan, wheel zoom, and Pick/Reject/Star/Auto-advance
+  shortcuts.
+- **Local persistence & XMP carryover**: `set_precull_marks` is an async Tauri
+  command that updates in-memory scan state and persists flags/ratings via
+  `spawn_blocking` to the `precull_marks` table in `immporter`'s
+  `catalog.sqlite` so the source card stays read-only. During import, marks are
+  written to standard `.xmp` sidecars at the destination and backup folder
+  without overwriting existing sidecars.
 
 ### Backup and restore
 
@@ -1898,7 +1919,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | AI models | `models/` in the runtime folder, one subfolder per kind: `darktable/` (darktable's models and the extra ones such as LaMa; `build/ai-models` in a dev build), `clip/`, `faces/`, `faces-eyes/`, `faces-arcface/`. `model_dirs.rs` moves the folders of releases before 0.53.0 in at startup | until deleted | no; download again |
 | Library and Immich thumbnails and originals | `cache/thumbs`, `cache/immich-thumbs`, `cache/immich-originals`: separate directories retain their existing formats and edited Immich originals stay protected; one shared byte budget evicts the oldest eligible entries across all three | cache | no; **edited Immich originals and their XMP exist only here** |
 | Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read | no; rebuilt |
-| Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent | no |
+| Import catalog, Immich key | the immporter's SQLite catalog (`catalog.sqlite`, including `precull_marks` for pre-cull flags and ratings) under the app data folder (`immporter/`); the key in the system keychain | permanent | no |
 | spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable | no; download again |
 | Added film packs | the same folder, with `immage-pack.json` inside | until removed in the Film Simulation panel | the user's; edits need them |
 | Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked | no |
@@ -1956,7 +1977,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [build_engine_windows.sh](../../scripts/build_engine_windows.sh), [bundle_engine_windows.sh](../../scripts/bundle_engine_windows.sh), [WINDOWS.md](../../WINDOWS.md) | The Windows (MSYS2 UCRT64) build. |
 | [prune_target.mjs](../../scripts/prune_target.mjs) | Frees `src-tauri/target` of earlier builds, which cargo never removes: keeps what the last two builds of each profile use, as cargo lists it. npm runs it before and after every `npm run tauri ...`. |
 | [build_opencv.sh](../../scripts/build_opencv.sh) | OpenCV for HDR Merge's alignment and Panorama Merge: the five modules darktable links and stitching, which the engine links, static, into `build/opencv/install`, which `scripts/build.sh` and `build_engine_windows.sh` hand darktable as `OpenCV_ROOT`. |
-| [fetch_immporter.sh](../../scripts/fetch_immporter.sh), [immporter.rev](../../immporter.rev) | The importer, cloned into the gitignored `immporter/` at a pinned commit. |
+| [fetch_immporter.sh](../../scripts/fetch_immporter.sh), [immporter.rev](../../immporter.rev) | The importer, cloned into the gitignored `immporter/` at a pinned commit and patched (`patches/immporter-scan.patch`, `patches/immporter-workflow.patch`, `patches/immporter-precull.patch`). |
 | [app/docs/](../README.md) | The user guide, for photographers. |
 | [benchmarking/README.md](../../../benchmarking/README.md) | Performance suite, results and findings. |
 | [darktable/dev-doc/](../../../darktable/dev-doc/README.md) | darktable's own developer docs: the module API, pixelpipe, introspection. Read them before changing the engine's calls into darktable. |
@@ -2418,11 +2439,12 @@ hashes to `script-src` and `style-src` only for inline `<script>` and
 writes. Adding an inline `<style>` or `<script>` to `index.html` or
 `splash.html` would break that: check the built `dist/*.html`.
 
-Connections are `ipc:` and `http://ipc.localhost` (Tauri's commands); the
-importer's `thumb` and `media` protocols are in `img-src` and `media-src`
-(`thumb://localhost` on Linux and macOS, `http://thumb.localhost` on Windows,
-which holds while `useHttpsScheme` is unset). Images made from bytes use
-`blob:` and `data:`.
+Connections are `ipc:` and `http://ipc.localhost` (Tauri's commands), plus
+the importer's `preview` protocol (`preview:` / `http://preview.localhost`) for
+lightbox fetches; the importer's `thumb`, `media`, and `preview` protocols are
+in `img-src`, and `media` is in `media-src` (`thumb://localhost` on Linux and
+macOS, `http://thumb.localhost` on Windows, which holds while `useHttpsScheme`
+is unset). Images made from bytes use `blob:` and `data:`.
 
 Each violation is logged: [cspLog.ts](../../src/cspLog.ts), called from
 `main.tsx` and `Splash.tsx`, listens for `securitypolicyviolation`, drops

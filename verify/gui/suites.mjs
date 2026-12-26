@@ -33,6 +33,14 @@ export const cases = {
     liveValidated: false,
     limitation: 'Toggle/select smoke only: the native folder chooser, actual backup copy and its verification/failure reporting remain manual or headless, and the isolated canImport backupRoot term is not asserted here.',
   },
+  'import-precull': {
+    scope: 'Import pre-cull end-to-end: autoloaded 4-CR2 card and granted destination; ImportLightbox full-resolution embedded JPEG via preview:// (1600x1200) with zero CSP violations; Z Fit/zoom toggle, P (Pick), ArrowRight/ArrowLeft, 4 (4-star), X (Reject), A (Auto-advance), and Escape; grid Picked / Rated (2), Rejected (1), and All (4) filter tabs; Pre-cull > Only import picked or rated dropping checked count from 3 to 2; real Import copying only the 2 picked/rated RAWs, writing <picked>.xmp (<rdf:li>Pick</rdf:li>) and <rated>.xmp (xmp:Rating="4"), and leaving the source card unmodified',
+    commits: [],
+    fixture: 'four copied Canon CR2 RAWs (IMG_2586..2589.CR2) from benchmarking/corpus and isolated destination',
+    liveValidated: true,
+    verification: 'Linux ARM64 system WebKitGTK 2.54.2, Wayland DPR 2, maximized workspace 9 (1706x917), workspace 1 and ws9 floating mode restored. Run 2026-12-26T06-46-44.514Z_e0491086_821aaf1d passed startup and all 7 import-precull subchecks with 0 errors and 0 CSP violations (app SHA-256 436e5af129de0ad4e3a3234db3ded2d17e3a57eeb7394ffa6cd1388f4d8f7958, deployed engine 0f80f1ca743781dc7b26de9db0a91129af1c8920aea216ff84e2c2a981c4c1d3); import-precull-lightbox.png inspected (1600x1200 embedded JPEG, Pick active, Fit zoom, clean top/bottom bars).',
+    limitation: 'Uses TAURI_WEBVIEW_AUTOMATION autoload (SDI_AUTOLOAD_SOURCE/DEST) instead of the native OS folder chooser. import-precull-grid.png was withheld by pathFree because the breadcrumb and destination dropdown display the isolated fixture path; WebKitGTK taints cross-origin custom-scheme canvas pixel reads (visually verified via import-precull-lightbox.png).',
+  },
   'edit-in-plugin-prefs': {
     scope: 'Preferences > Plugins: recognized PhotoCraft, Macro Studio and DxO PureRAW cards, configurable defaults and offered modes, Reset to preset, custom RAW/Focus/Raster/Generic strategies, chooser previews, persistence and removal',
     commits: ['67e17111', '5ca50014', '2168eecf', 'f69cbaaf', '3a500bc4', '4d54d772', '6710d18a', 'f9f18b38', '14bc1e89', '02ec5673', '0210805d', '214a1475'],

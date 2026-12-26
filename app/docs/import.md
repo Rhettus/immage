@@ -57,6 +57,39 @@ An imported mark stores file name, size, capture details, and modification
 time. It does not read or hash the full file. Existing hash-based marks remain
 valid.
 
+<a id="pre-cull"></a>
+## Pre-cull photos before importing
+
+Preview full-resolution embedded JPEGs and mark keepers or rejects before
+copying files from your card.
+
+1. Open a photo in the lightbox by double-clicking its tile, clicking the
+   **Preview (Enter)** expand button in the tile's top-right corner, or
+   pressing **Enter** or **E** on a highlighted tile.
+2. Inspect the photo. Click the image or press **Z** to switch between **Fit**
+   and 100% zoom, drag to pan, or scroll to zoom. Use the left and right arrows
+   (**←** and **→**) to move between photos, or turn on **Auto-advance (A)**
+   (**A**) to step to the next photo automatically after marking.
+3. Mark the photo with the bottom bar controls or keyboard shortcuts:
+   - **Pick (P)** (**P**): marks the photo as picked.
+   - **Reject (X)** (**X**): marks the photo as rejected and unchecks it from
+     importing.
+   - **Clear flag** (**U**): removes a pick or reject flag.
+   - **1**–**5** stars (**1**–**5**, or **0** to clear): sets a star rating.
+   - **Select (S)** (**S** or **Space**): checks or unchecks the photo for import without rating it.
+   You can also press **P**, **X**, **U**, and **0**–**5** directly on
+   highlighted tiles in the grid. Press **Esc** to close the lightbox.
+4. Filter the grid by **Picked / Rated** or **Rejected** in the top filter bar
+   once you have marked photos.
+5. To import only keepers, turn on **Only import picked or rated** under
+   **Pre-cull** in the right-hand options panel. Only picked or star-rated
+   photos are checked for import; rejected photos are always skipped.
+
+The card or source folder stays strictly read-only. Immage saves your pre-cull
+marks locally and writes your picks and star ratings to standard `.xmp`
+sidecars in the destination (and backup folder, when enabled) during import,
+without overwriting any existing sidecar.
+
 <a id="3-choose-where-they-go"></a>
 ## 3. Choose where the photos go
 
