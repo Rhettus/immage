@@ -181,6 +181,11 @@ Bug fixes
   the edit was lost without a question.
 - On macOS and Windows, a module you switch on or off, reset, or give a preset
   just before you quit now keeps that change.
+- **Moving photos:** Moving a photo into a folder that holds a link to it, such
+  as a folder of picks made of links, no longer deletes the photo. Before, when
+  one of the photo's edit files was not in that folder yet, the move could remove
+  the only real copy of the photo or of its edit. The photo now stays where it
+  is.
 
 ## 0.53.0
 

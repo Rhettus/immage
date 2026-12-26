@@ -51,6 +51,7 @@ Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back t
 - **Move/Copy:** Drag thumbnails onto a **Folders** entry (hold Alt to copy). Or use **Photo > Move to Folder…** / **Photo > Copy to Folder…** (or right-click menu).
 - **Confirmation dialog:** Summarizes counts, destination, free space, and conflicts. Sort into subfolders using date, camera, lens, rating, or text. Stacked RAW+JPEG/HEIF/ORI companions travel together with XMP/mask sidecars.
 - **Transfers:** Same-drive moves rename files; cross-drive copies verify before removing originals. Use progress bar and **Stop** to manage.
+- **Links:** If the destination folder holds a link to a photo or to one of its edit files, a move leaves that photo where it is. The dialog counts the photo as already in the folder.
 
 ### Troubleshooting macOS SMB transfers
 

@@ -728,7 +728,7 @@ pub(crate) async fn move_plan(app: AppHandle, state: State<'_, AppState>, req: M
         for u in &units {
             let rel: Vec<PathBuf> = u.files.iter().map(|f| f.rel.clone()).collect();
             let (c, there) = if u.here { (Clash::Same, vec![true; rel.len()]) } else { clash(u, &dest, &rel, None) };
-            let here = u.here || (c == Clash::Same && !u.keep_source && aliased(u, &dest, &rel, &there));
+            let here = u.here || (c != Clash::Different && !u.keep_source && aliased(u, &dest, &rel, &there));
             let size: u64 = u.files.iter().map(|f| f.size).sum();
             bytes += u.files.iter().zip(&there).filter(|(_, t)| !**t).map(|(f, _)| f.size).sum::<u64>();
             match &u.files[0].from {
@@ -1144,9 +1144,11 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         if ctx.cancelled() { return Err(CANCELLED.into()); }
         if c == Clash::Same && (copy || u.keep_source) { return Ok(None); }
         if c == Clash::Different && !keep { return Ok(None); }
-        // the sources would go with nothing placed: only if they are not
-        // the very files found there
-        if c == Clash::Same && aliased(u, dest, &selected, &same) { return Ok(None); }
+        // the sources of a move go: not if any file found there, all of
+        // them or only some, is a source under another name
+        if !copy && !u.keep_source && c != Clash::Different && aliased(u, dest, &selected, &same) {
+            return Ok(None);
+        }
         there = same;
         needs_number = c == Clash::Different;
     }
@@ -2434,6 +2436,33 @@ mod tests {
         }
         assert!(transfer_photo(&u, &dest, false, false, &ctx(), &no_open).unwrap().is_none());
         assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()));
+    }
+
+    // a link at the destination must keep its target even when other files
+    // of the unit are not there yet, which is no longer a "same" clash
+    #[cfg(unix)]
+    #[test]
+    fn a_move_beside_a_link_to_its_own_file_removes_nothing() {
+        for (name, linked) in [("photo-link", 0), ("sidecar-link", 1)] {
+            for keep in [false, true] {
+                let d = test_dir(&format!("{name}-{keep}"));
+                let u = photo(&d.join("src"), "S.CR3");
+                let dest = d.join("dest");
+                std::os::unix::fs::symlink(u.files[linked].from.as_ref().unwrap(), dest.join(&u.files[linked].rel)).unwrap();
+                let moved = transfer_photo(&u, &dest, false, keep, &ctx(), &no_open).unwrap();
+                assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()), "{name}: a source was removed");
+                assert!(moved.is_none());
+                assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+            }
+        }
+        // a copy removes nothing, so it still brings what is missing
+        let d = test_dir("photo-link-copy");
+        let u = photo(&d.join("src"), "S.CR3");
+        let dest = d.join("dest");
+        std::os::unix::fs::symlink(u.files[0].from.as_ref().unwrap(), dest.join(&u.files[0].rel)).unwrap();
+        let (gone, _, _) = transfer_photo(&u, &dest, true, false, &ctx(), &no_open).unwrap().unwrap();
+        assert!(!gone);
+        assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file() && dest.join(&f.rel).is_file()));
     }
 
     #[test]
