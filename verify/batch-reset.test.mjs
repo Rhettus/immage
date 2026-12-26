@@ -19,7 +19,7 @@ registerHooks({
       return { url: data('export class Session {}; export const instanceKey = () => {}, mapOpOf = () => {};'), shortCircuit: true };
     }
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './pasteDefaults') {
-      return { url: data('export const filterValuesForPhoto = v => v;'), shortCircuit: true };
+      return { url: data('export const filterValuesForPhoto = v => v; export const withModuleChoices = v => v;'), shortCircuit: true };
     }
     if (spec === './i18n') {
       return { url: data('export const t = key => key;'), shortCircuit: true };

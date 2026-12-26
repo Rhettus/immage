@@ -29,7 +29,7 @@ registerHooks({
       };
     }
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './pasteDefaults') {
-      return { url: data('export const filterValuesForPhoto = v => v;'), shortCircuit: true };
+      return { url: data('export const filterValuesForPhoto = v => v; export const withModuleChoices = v => v;'), shortCircuit: true };
     }
     if (spec === './manifest') {
       return { url: data('export const CONVERSIONS = [], LOCAL_CONTROLS = [], TONE_MAPPER_ALL_OPS = new Set(), TM_SIGMOID = 0, TM_AGX = 1, modules = [], mapOf = new Map(), routeForNegative = v => v;'), shortCircuit: true };
