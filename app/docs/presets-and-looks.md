@@ -59,8 +59,15 @@ Point at an Immage or user preset in **Editing Presets** to preview it on the
 open photo. Move away, scroll, or press **Esc** to return to your edit.
 
 - **Editing Presets list:** shows one preset name per row. Search by name,
-  contents, or metadata using the search field at the top. User presets and
-  built-in Immage presets have separate alphabetical groups with counts.
+  contents, or metadata using the search field at the top. Favorites, user
+  presets, built-in Immage presets, and built-in darktable presets appear in
+  separate collapsible groups with counts.
+- **Favorites:** Click the star on any preset row to add it to **Favorites** at
+  the top of the list. Click a filled star in **Favorites** or in the preset's
+  original group to remove it.
+- **Reorder presets:** Drag any preset row up or down within its group (or press
+  **Alt+Up** / **Alt+Down** on a focused row) to set a custom order. Clear the
+  search field before reordering.
 - **Amount:** (0–200%) sets the strength of an applied adjustment preset.
   Double-click for 100%. Sits below the preset list and stays dimmed
   until you apply a preset.
@@ -98,9 +105,10 @@ Use **Manage presets…** to manage, export, and import presets and looks.
 - **Import:** Add presets and looks from files. Imported presets join their
   group; `.dtstyle` files become looks in **My Looks**. Name conflicts get a
   number (e.g., **Warm (2)**).
-- **Backups:** Editing presets store references to darktable module presets.
-  Include both **Edit presets** and **Keywords & darktable data** in Backup to
-  preserve recipes.
+- **Backups:** Editing presets store references to darktable module presets,
+  and favorite presets and custom ordering are saved with your preferences.
+  Include **Preferences & library**, **Edit presets**, and **Keywords &
+  darktable data** in Backup to preserve your recipes, favorites, and order.
 
 ## Starting new photos from a preset
 

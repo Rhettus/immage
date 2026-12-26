@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { textButton, Blocked } from '../support/scenario.mjs';
+import { waitSetting } from '../support/settings.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
@@ -139,6 +140,76 @@ export async function editingPresets(t) {
   await t.evidence('editing-presets-click-applied');
   await undoRedo(t, 'undo');
   await settledPhoto(t, p => p.hash === plain.hash);
+
+  // --- Favorites (star) and drag-to-reorder ---
+  const favGroup = `${left} .editing-presets-group[data-group="favorites"]`;
+  const groupNames = groupSel => t.driver.observe(sel =>
+    [...document.querySelectorAll(sel)].map(row => row.querySelector('.name')?.textContent),
+    `${groupSel} .editing-preset-row`);
+  const starIn = (groupSel, presetName) =>
+    `${groupSel} .editing-preset-item:has(.editing-preset-row[data-preset=${JSON.stringify(presetName)}]) .editing-preset-star`;
+  const rowIn = (groupSel, presetName) =>
+    `${groupSel} .editing-preset-row[data-preset=${JSON.stringify(presetName)}]`;
+
+  assert.equal(await has(t, favGroup), false, 'Favorites group is hidden until a preset is starred');
+  await click(t, starIn(immageGroup, 'Moody'));
+  await until(() => has(t, favGroup), 'starring a preset reveals the Favorites group');
+  await click(t, starIn(immageGroup, 'Vivid'));
+  await until(async () => (await groupNames(favGroup)).length === 2, 'second favorite added');
+  assert.deepEqual(await groupNames(favGroup), ['Moody', 'Vivid'], 'Favorites keeps starred order');
+  assert.equal(await has(t, `${starIn(favGroup, 'Moody')}[aria-pressed="true"]`), true, 'favorite star is pressed in Favorites');
+  assert.equal(await has(t, `${starIn(immageGroup, 'Moody')}[aria-pressed="true"]`), true, 'favorite star is pressed in original group');
+  await t.evidence('editing-presets-favorites');
+
+  // drag Vivid above Moody inside Favorites; dragging must not apply the preset
+  const dragPreset = async (groupSel, fromName, toName, fraction) => {
+    const from = await reveal(t, rowIn(groupSel, fromName));
+    const to = await reveal(t, rowIn(groupSel, toName));
+    await t.driver.drag({ x: from.x, y: from.y }, { x: to.x, y: to.y + to.bounds.height * fraction });
+  };
+  await dragPreset(favGroup, 'Vivid', 'Moody', -0.25);
+  await until(async () => JSON.stringify(await groupNames(favGroup)) === JSON.stringify(['Vivid', 'Moody']),
+    'dragging Vivid above Moody reorders Favorites');
+  await pause(300);
+  await settledPhoto(t, p => p.hash === plain.hash);
+  await waitSetting(t, 'immage.editingPresets.favorites',
+    v => JSON.stringify(JSON.parse(v ?? '[]')) === JSON.stringify(['builtin:Vivid', 'builtin:Moody']),
+    'reordered favorites saved to settings.json');
+  await t.evidence('editing-presets-favorites-reordered');
+
+  // drag Vivid back below Moody
+  await dragPreset(favGroup, 'Vivid', 'Moody', 0.25);
+  await until(async () => JSON.stringify(await groupNames(favGroup)) === JSON.stringify(['Moody', 'Vivid']),
+    'dragging Vivid below Moody restores Favorites order');
+
+  // drag inside the Immage group and verify custom order persists to settings.json
+  const immageBefore = await groupNames(immageGroup);
+  if (immageBefore.length >= 2) {
+    const [first, second] = immageBefore;
+    await dragPreset(immageGroup, second, first, -0.25);
+    await until(async () => (await groupNames(immageGroup))[0] === second,
+      'dragging reorders presets within the Immage group');
+    await waitSetting(t, 'immage.editingPresets.order', v => {
+      const parsed = JSON.parse(v ?? '{}');
+      return Array.isArray(parsed.immage) && parsed.immage[0] === `builtin:${second}`;
+    }, 'custom group order saved to settings.json');
+    // restore alphabetical order
+    await dragPreset(immageGroup, second, first, 0.25);
+    await until(async () => (await groupNames(immageGroup))[0] === first,
+      'dragging restores original Immage group order');
+  }
+
+  // unstarring removes from Favorites and hides the section when empty
+  await click(t, starIn(favGroup, 'Moody'));
+  await until(async () => JSON.stringify(await groupNames(favGroup)) === JSON.stringify(['Vivid']),
+    'unstarring removes Moody from Favorites');
+  assert.equal(await has(t, `${starIn(immageGroup, 'Moody')}[aria-pressed="false"]`), true,
+    'Moody star resets in original group');
+  await click(t, starIn(favGroup, 'Vivid'));
+  await until(async () => !await has(t, favGroup), 'Favorites group hides when last favorite is unstarred');
+  await waitSetting(t, 'immage.editingPresets.favorites',
+    v => JSON.stringify(JSON.parse(v ?? '[]')) === '[]',
+    'cleared favorites saved to settings.json');
 
   await click(t, `${left} .panel-title .panel-action[aria-label="New preset…"]`);
   const dialog = '.modal-backdrop .modal.new-preset';
