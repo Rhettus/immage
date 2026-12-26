@@ -138,6 +138,9 @@ mod tests {
             body_key(r#"["NIKON CORPORATION","NIKON Z 6","123"]"#),
             r#"["Nikon","Z 6","123"]"#
         );
+        assert_eq!(body_key(r#"["Nikon","Z 6","123"]"#), r#"["Nikon","Z 6","123"]"#);
+        assert_eq!(body_key(r#"["only","two"]"#), r#"["only","two"]"#);
+        assert_eq!(body_key("not json"), "not json");
         assert_eq!(body_key(""), "");
     }
 
@@ -145,6 +148,11 @@ mod tests {
     fn lenses_follow_darktable_rewrites() {
         assert_eq!(lens("RF24-105mm F4 L IS USM"), "Canon RF 24-105mm F4 L IS USM");
         assert_eq!(lens("RF-S18-150mm F3.5-6.3 IS STM"), "Canon RF-S 18-150mm F3.5-6.3 IS STM");
+        // short or non-ASCII RF names never panic on slice bounds
+        assert_eq!(lens("RF"), "Canon RF ");
+        assert_eq!(lens("RF-"), "RF-");
+        assert_eq!(lens("RF-S"), "Canon RF-S ");
+        assert_eq!(lens("RF-é"), "RF-é");
         assert_eq!(lens("NIKKOR Z 24-70mm f/4 S"), "Nikkor Z 24-70mm f/4 S");
         assert_eq!(lens("TAMRON 28-75mm F/2.8"), "Tamron 28-75mm F/2.8");
         assert_eq!(lens("VILTROX AF 85mm"), "Viltrox AF 85mm");
