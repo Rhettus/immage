@@ -314,6 +314,9 @@ Bug fixes
   as if it had no time.
 - **Auto Cull:** The **Closed eyes** check no longer judges a smaller face in the
   background instead of the portrait.
+- **Statistics:** Dates or a folder without photos now say that no photo
+  matches. Before, the page said that your folders were still being read, and
+  hid the filters.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
