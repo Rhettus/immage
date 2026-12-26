@@ -920,15 +920,7 @@ pub(crate) async fn cull_override(app: AppHandle, decision_id: i64, status: Cull
 /// library cannot follow is a note on the result (the review change is already recorded, and the
 /// page must see it); the others still follow.
 fn run_edit(app: &AppHandle, store: &mut Store, session_id: i64, change: impl FnOnce(&mut Store) -> Result<CullEditResult, String>) -> Result<CullEditResult, String> {
-    let session = store.session(session_id)?.ok_or("no such cull session")?;
-    let applied = session.state == crate::cull_store::CullSessionState::Applied;
-    let before: HashMap<i64, CullStatus> = if applied { store.decisions(session_id)?.into_iter().map(|d| (d.id, d.status)).collect() } else { HashMap::new() };
-    let mut result = change(store)?;
-    if applied {
-        let library = EngineLibrary::single(app.clone());
-        cull_apply::follow_library(store, &mut result, &before, &library);
-    }
-    Ok(result)
+    cull_apply::edit_session(store, session_id, &EngineLibrary::single(app.clone()), change)
 }
 
 /// One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.

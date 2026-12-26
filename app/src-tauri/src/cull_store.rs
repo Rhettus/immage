@@ -508,6 +508,8 @@ fn registry() -> &'static Mutex<HashMap<PathBuf, Cell>> {
 pub struct Store {
     shared: Arc<Mutex<Shared>>,
     cache: Arc<DiskCache>,
+    /// the session this store holds busy for its own edit (`edit_session`)
+    held: Option<i64>,
 }
 
 fn now() -> i64 {
@@ -735,7 +737,7 @@ impl Store {
         let cell = registry().lock().unwrap_or_else(|e| e.into_inner()).entry(dir.to_path_buf()).or_default().clone();
         let shared = cell.get_or_init(|| Arc::new(Mutex::new(Shared::load(dir)))).clone();
         let cache = shared.lock().unwrap_or_else(|e| e.into_inner()).cache.clone();
-        Ok(Self { shared, cache })
+        Ok(Self { shared, cache, held: None })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {

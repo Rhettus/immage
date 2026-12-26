@@ -446,6 +446,30 @@ pub(crate) fn follow_library(store: &Store, result: &mut crate::cull_review::Cul
     }
 }
 
+/// Runs a review edit. On an applied session the library follows it, photo by photo; an Undo that ran
+/// beside those writes would be written over by the ones still to come, so the session is busy meanwhile.
+pub(crate) fn edit_session(
+    store: &mut Store,
+    session_id: i64,
+    library: &dyn Library,
+    change: impl FnOnce(&mut Store) -> Result<crate::cull_review::CullEditResult, String>,
+) -> Result<crate::cull_review::CullEditResult, String> {
+    let applied = |store: &Store| Ok::<_, String>(store.session(session_id)?.ok_or("no such cull session")?.state == CullSessionState::Applied);
+    if !applied(store)? {
+        return change(store);
+    }
+    store.while_busy(session_id, |store| {
+        // an Undo may have ended before the session was ours
+        if !applied(store)? {
+            return change(store);
+        }
+        let before = store.decisions(session_id)?.into_iter().map(|d| (d.id, d.status)).collect();
+        let mut result = change(store)?;
+        follow_library(store, &mut result, &before, library);
+        Ok(result)
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -867,6 +891,39 @@ pub(crate) mod tests {
             }
             self.0.write(t, s)
         }
+    }
+
+    /// an Undo, from another command, that comes while the library is being written
+    struct UndoesMeanwhile<'a>(&'a Fake, std::path::PathBuf, i64, Mutex<Vec<Result<(), String>>>);
+
+    impl Library for UndoesMeanwhile<'_> {
+        fn read(&self, t: &CullTarget) -> Result<CullLibraryState, String> {
+            self.0.read(t)
+        }
+        fn write(&self, t: &CullTarget, s: &CullLibraryState) -> Result<(), String> {
+            let other = Store::open(&self.1).unwrap();
+            let undone = undo_session(&other, self.2, self.0).map(|_| ());
+            self.3.lock().unwrap().push(undone);
+            self.0.write(t, s)
+        }
+    }
+
+    #[test]
+    fn an_undo_waits_for_the_library_to_follow_an_edit() {
+        let mut f = fixture();
+        apply_session(&f.store, f.session, &CullApplyOptions::default(), &f.library).unwrap();
+        let sharp = f.store.decisions(f.session).unwrap().into_iter().find(|d| d.path == f.sharp).unwrap().id;
+        let was = lib(&f, &f.sharp);
+        let library = UndoesMeanwhile(&f.library, f._dir.path().join("cull"), f.session, Mutex::default());
+        let edit = crate::cull_review::CullEdit::SetStatus { decision_ids: vec![sharp], status: CullStatus::Reject };
+        edit_session(&mut f.store, f.session, &library, |s| s.edit(f.session, &edit)).unwrap();
+        let tried = library.3.into_inner().unwrap();
+        assert!(!tried.is_empty() && tried.iter().all(|r| r.as_ref().is_err_and(|e| e.contains("cull.error.busy"))), "{tried:?}");
+        assert!(lib(&f, &f.sharp).rejected);
+        // once the edit is through, Undo takes everything back, and edits are taken again
+        undo_session(&f.store, f.session, &f.library).unwrap();
+        assert_eq!(lib(&f, &f.sharp), was);
+        edit_session(&mut f.store, f.session, &f.library, |s| s.undo_edit(f.session)).unwrap();
     }
 
     #[test]

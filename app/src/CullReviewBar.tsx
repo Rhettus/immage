@@ -15,7 +15,7 @@ import { runCullApply } from "./background";
 import { commands, type CullChange } from "./commands";
 import { createCullBarActions, type CullBarNote } from "./cullBarActions";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
+import { editsDone, jumpEdit, labelText, openSetCompare, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
 import { CullKeywordsDialog, type KeywordingAccess } from "./CullKeywordsDialog";
 import {
@@ -114,6 +114,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, announce, keywor
     cullUndo: commands.cullUndo,
     cullSession: commands.cullSession,
     updatePlan,
+    editsDone,
     isOpen: () => cullState().plan?.session.id === session.id,
     announce,
   });

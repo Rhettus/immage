@@ -111,7 +111,7 @@ test('createCullBarActions apply persists defaults, reports changes/skipped/plan
     cullUndo: async () => { throw new Error('unused'); },
     cullSession: async (id) => (id === 11 ? refreshedPlan : null),
     updatePlan: (p) => { updatedPlans.push(p); },
-    isOpen: () => true, announce: () => {},
+    editsDone: async () => {}, isOpen: () => true, announce: () => {},
   });
 
   await actions.apply(5, 0);
@@ -145,7 +145,7 @@ test('createCullBarActions undo restores, respects busy guard, and surfaces fail
     cullUndo: async () => { called++; return { rejected: 0, highlighted: 0, byYou: 0, restored: 3, changes: [], skipped: [] }; },
     cullSession: async () => null,
     updatePlan: () => {},
-    isOpen: () => true, announce: () => {},
+    editsDone: async () => {}, isOpen: () => true, announce: () => {},
   });
 
   // Busy guard ignores re-entrant calls
@@ -184,7 +184,7 @@ test('an Apply that ends after its review was closed does not bring the review b
         loadDefaults: () => ({}), storeDefaults: () => {}, runApply: (_id, _kind, run) => run(),
         cullApply: async () => { showPlan(after); return work(); },
         cullUndo: async () => result, cullSession: async (id) => plan(id), updatePlan,
-        isOpen: () => cullState().plan?.session.id === 20, announce: (text) => announced.push(text),
+        editsDone: async () => {}, isOpen: () => cullState().plan?.session.id === 20, announce: (text) => announced.push(text),
       });
       await actions.apply(0, 0);
       assert.equal(cullState().plan?.session.id ?? null, after?.session.id ?? null, 'the review on show stays');
@@ -193,4 +193,21 @@ test('an Apply that ends after its review was closed does not bring the review b
     }
   }
   showPlan(null);
+});
+
+test('an Undo waits for the review edits still being written', async () => {
+  const order = [];
+  let written;
+  const edit = new Promise((r) => { written = () => { order.push('edit'); r(); }; });
+  const actions = createCullBarActions({
+    sessionId: 1, isBusy: () => false, setBusy: () => {}, setNote: () => {}, onChanges: () => {}, loadDefaults: () => ({}), storeDefaults: () => {},
+    runApply: (_id, _kind, run) => run(), cullApply: async () => ({}), cullSession: async () => null, updatePlan: () => {},
+    cullUndo: async () => { order.push('undo'); return { restored: 1, changes: [], skipped: [] }; },
+    editsDone: () => edit, isOpen: () => true, announce: () => {},
+  });
+  const undone = actions.undo();
+  await new Promise((r) => setTimeout(r, 5));
+  written();
+  await undone;
+  assert.deepEqual(order, ['edit', 'undo']);
 });

@@ -286,6 +286,8 @@ Bug fixes
   shows its review over that folder. Find it in the Auto Cull card.
 - **Auto Cull:** When you leave a review while **Apply** or **Undo** still runs,
   it stays closed. Photos that could not be changed are named in the status line.
+- **Auto Cull:** **Undo** waits for a large change to an applied cull to finish,
+  so no photo stays rejected after it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
