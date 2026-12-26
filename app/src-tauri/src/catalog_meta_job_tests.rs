@@ -386,6 +386,29 @@ fn a_changed_sidecar_is_re_read_alone() {
 }
 
 #[test]
+fn sidecar_only_update_replaces_sidecar_keywords() {
+    let r = rig();
+    let v1 = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:xmp="a" xmlns:dc="b" xmp:Rating="2"><dc:subject><rdf:Bag><rdf:li>old-one</rdf:li><rdf:li>old-two</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let v2 = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:xmp="a" xmlns:dc="b" xmp:Rating="5"><dc:subject><rdf:Bag><rdf:li>new-only</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let fs = fs_with(&[("a.jpg", jpeg_n(1)), ("a.jpg.xmp", v1.as_bytes().to_vec())]);
+    r.scan(&fs);
+    r.meta(&fs);
+    let read_kws = || -> Vec<String> {
+        let c = r.db.read().unwrap();
+        let mut st = c.prepare("SELECT keyword FROM keywords WHERE src='sidecar' ORDER BY keyword").unwrap();
+        st.query_map([], |row| row.get(0)).unwrap().flatten().collect()
+    };
+    assert_eq!(read_kws(), vec!["old-one", "old-two"]);
+
+    fs.add_blob("a.jpg.xmp", v2.as_bytes().to_vec(), BASE_MTIME + 5_000_000_000);
+    r.scan(&fs);
+    let rep = r.meta(&fs);
+    assert_eq!(rep.sidecar_only, 1);
+    assert_eq!(r.q::<Option<i64>>("SELECT rating FROM photos WHERE rel_path='a.jpg'"), Some(5));
+    assert_eq!(read_kws(), vec!["new-only"]);
+}
+
+#[test]
 fn oversized_and_unreadable_sidecars_never_fail_the_photo() {
     let r = rig();
     let big = vec![b'x'; crate::catalog_meta_xmp::MAX_SIDECAR as usize + 10];
