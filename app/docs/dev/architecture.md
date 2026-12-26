@@ -1924,8 +1924,8 @@ look's `look` row; a selection saved as a bare list before the pad gets it
 ticked: `readCopyGroups` in CopySettings.tsx), presets and batch paste with no extra
 code. Their share renders in named instances `op#look` (manifest.ts, the
 `#look` maps, `LOOK_OPS`), never in the user's own instances, so the user's
-sliders read back unchanged on reopen: A third mapped control, `look_strength` (50 to 200, neutral 100, the
-**Strength** slider under the pad), scales every amount `lookAdds` gives. It
+sliders read back unchanged on reopen. A third mapped control, `look_strength`
+(50 to 200, neutral 100, the **Strength** slider under the pad), scales every amount `lookAdds` gives. It
 is kept in the `exposure#look` instance's `deflicker_percentile` (unused in
 manual mode) as half the percent, so that instance is on whenever the pad is
 off center (at 0 EV when only `look_x` moved) or Strength is not 100% (then
@@ -1942,8 +1942,8 @@ A bitmap replaced by a new render or dropped by `clear()` is closed at once
 (a map is nine frames of up to 1800 px); a Look pad drag `hold`s the frames it
 blends, and those are closed when the drag ends.
 A map render that creates the `#look` instances rebuilds the engine's pipes
-afterwards (`session_preview`); measured on a CPU-only i7-9750H, the next
-slider change took about 130 ms instead of 105 ms.
+afterwards (`session_preview`), so the next slider change after it takes
+longer than usual.
 
 - `exposure#look` (exposure and black level from `look_y` alone) and
   `contrastntexture#look` (medium and fine details from `look_x` alone) are the
