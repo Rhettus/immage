@@ -775,3 +775,21 @@ fn bench_500k() {
     let r = run("rescan after edits");
     println!("({:.2} s) changed {}", t.elapsed().as_secs_f64(), r.totals.changed);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_photo_that_cannot_be_looked_at_is_not_taken_for_a_deleted_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.jpg"), "x").unwrap();
+    let fs = RealFs::new(dir.path().to_path_buf());
+    assert_eq!(fs.list(dir.path(), Duration::from_secs(5)).unwrap().len(), 1);
+    // the folder lists its names, but no file in it can be looked at
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let as_root = std::fs::metadata(dir.path().join("a.jpg")).is_ok();
+    let listed = fs.list(dir.path(), Duration::from_secs(5));
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !as_root {
+        assert!(matches!(listed, Err(FsError::Denied)), "{listed:?}");
+    }
+}

@@ -352,6 +352,8 @@ Bug fixes
   many photos are waiting for it.
 - **Library Index:** A color label or keyword taken off a photo, or a deleted
   sidecar, no longer stays in searches and statistics.
+- **Library Index:** A short read error on a network drive no longer marks
+  photos as missing.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

@@ -178,7 +178,11 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
     let mut out = Vec::new();
     for e in rd {
         let e = e.map_err(|e| classify_error(&e))?;
-        let Ok(t) = e.file_type() else { continue };
+        let t = match e.file_type() {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(classify_error(&e)),
+        };
         let name = e.file_name();
         let kind = if t.is_symlink() {
             EntryKind::Symlink
@@ -207,7 +211,10 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
                     dev = device_of(&m);
                 }
                 // vanished between the listing and the stat: the next scan sees what is there
-                Err(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // any other failure says nothing about the file: a list without it would have the
+                // scan mark it missing, and for a folder everything under it
+                Err(e) => return Err(classify_error(&e)),
             }
         }
         out.push(FsEntry { name, kind, size, mtime_ns, dev });
