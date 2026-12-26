@@ -206,6 +206,8 @@ Bug fixes
   you choose its own folder. The export gets a number instead.
 - **Export:** When you answer **Replace it** for all files, a RAW and a JPEG with
   the same name are now both exported. Before, the second replaced the first.
+- **HDR Merge:** A photo that cannot be read now stops the merge, and the message
+  names it. Before, Immage merged the others without telling you.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
