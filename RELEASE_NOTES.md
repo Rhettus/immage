@@ -137,6 +137,9 @@ Bug fixes
   copy of it. Now Immage keeps the file while one of its virtual copies is not
   rejected, and tells you which. The same applies when you undo the last
   enhancement of a photo.
+- **Auto:** Going to another photo while **Auto** in **Basic** is still working
+  no longer leaves the first photo with its tone sliders at 0. The photo keeps
+  the settings it had before.
 - **History:** The entries in the **History** card no longer pile up on one line
   after you open **Import**. Thanks to @fourdogslong and @J-GMann for the
   reports.

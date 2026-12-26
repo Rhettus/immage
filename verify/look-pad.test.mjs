@@ -234,6 +234,30 @@ test('Auto sets the pad to the center while it measures, then puts it back', () 
   }
 });
 
+test('Auto stopped before it ends gives back what it had set, but not what changed since', async () => {
+  const { AutoToneRun } = await import('../app/src/autoTone.ts');
+  const s = { values: { contrast: 25, shadows: 0, exposure: 0.3, look_x: 40, look_y: -60 } };
+  const set = (entries) => { for (const [id, v] of entries) s.values[id] = v; };
+  const look = L.lookHeld(s.values);
+  const run = new AutoToneRun(s);
+  set(run.write([['contrast', 0], ['shadows', 0], ...L.lookCentered(look)]));
+  set(run.write([['exposure', 1.59]]));
+  s.values.exposure = Math.fround(1.59);   // as the engine reads it back
+  assert.deepEqual(Object.fromEntries(run.undo()), { contrast: 25, shadows: 0, exposure: 0.3, look_x: 40, look_y: -60 });
+  // the pad and Contrast moved by hand meanwhile: theirs stay
+  set([['look_y', 20], ['contrast', 10]]);
+  assert.deepEqual(run.own(look), [['look_x', 40]]);
+  assert.deepEqual(Object.fromEntries(run.undo()), { shadows: 0, exposure: 0.3, look_x: 40 });
+  // everywhere App leaves a photo and drops the B&W Mix's Auto, this one goes too
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const drops = app.split('autoPending.current.drop();').slice(1);
+  assert.ok(drops.length >= 4);
+  for (const after of drops) assert.match(after, /^\s*dropAutoTone\(\);/);
+  // while the photo still takes edits: before the open holds it
+  const open = app.slice(app.indexOf('const openFileNow = '));
+  assert.ok(open.indexOf('dropAutoTone();') < open.indexOf('session.current?.hold();'));
+});
+
 test('Copy Settings: a selection saved before the pad copies it, and the rows have their own names', async () => {
   const C = await import('../app/src/CopySettings.tsx');
   // a list saved before the pad: Basic's Look comes ticked

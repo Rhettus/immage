@@ -75,7 +75,7 @@ import { easeZoom, ZOOM_EASE, KEY_ZOOMS, type Placement, type Zoom } from "./zoo
 import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View } from "./session";
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
-import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone";
+import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
 import { lookCentered, lookHeld } from "./lookPadModel";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
@@ -4067,78 +4067,81 @@ export default function App() {
   const autoPending = useRef(new PendingAutoMix<Session>());
   // Basic's Auto: the sliders follow the first frame rendered with AgX's
   // new range. `quiet` is a new photo's, its starting point rather than an
-  // undo step; a photo opened meanwhile drops it
-  const tonePending = useRef<{ s: Session; quiet: boolean; key: SceneKey; look: [string, number][] } | null>(null);
+  // undo step
+  const toneRun = useRef<AutoToneRun<Session> | null>(null);
+  const tonePending = useRef<{ s: Session; key: SceneKey; look: [string, number][] } | null>(null);
   const quietly = (f: () => void) => {
     holdRecord.current = true;
     try { f(); } finally { holdRecord.current = false; }
   };
-  const applyAutoTone = (px: Uint8ClampedArray, width: number, height: number) => {
-    const pending = tonePending.current;
+  // the photo is being left, or Auto failed: what Auto had set so far, the
+  // sliders at 0 and the Look pad at its center, is not kept
+  const dropAutoTone = () => {
+    const run = toneRun.current;
+    toneRun.current = null;
     tonePending.current = null;
-    if (!pending) return;
-    if (pending.s !== session.current) {
-      if (pending.look.length) try { pending.s.setMany(pending.look); } catch { /* the photo is closing */ }
-      return;
-    }
+    if (run && session.current === run.s) run.s.finishEdit(() => quietly(() => changeMany(run.undo())));
+  };
+  const applyAutoTone = (px: Uint8ClampedArray, width: number, height: number) => {
+    const pending = tonePending.current, run = toneRun.current;
+    if (!pending || !run) return;
     const v = autoTone(px, width, height, pending.key);
-    // part of the step Auto began, the Look pad's position back with it
     if (!v) {
-      if (pending.look.length) quietly(() => changeMany(pending.look));
+      dropAutoTone();
       setStatus(t("app.status.autoNothingToMeasure"));
       return;
     }
-    quietly(() => changeMany([...Object.entries(v), ...pending.look]));
+    toneRun.current = null;
+    tonePending.current = null;
+    // part of the step Auto began, the Look pad's position back with it
+    quietly(() => changeMany([...Object.entries(v), ...run.own(pending.look)]));
   };
   const runAutoTone = async (quiet = false) => {
     const s = session.current;
-    if (!s || tonePending.current) return;
-    const gone = () => !isLive(s);
+    if (!isLive(s) || toneRun.current) return;
+    const run = toneRun.current = new AutoToneRun(s);
+    const gone = () => toneRun.current !== run || !isLive(s);
     // AgX measures, and the sliders are judged, without the sliders' own
     // work or the Look pad's, which goes back on top at the end
     const look = lookHeld(s.values);
-    const putLookBack = () => {
-      if (!look.length) return;
-      if (!gone()) quietly(() => changeMany(look));
-      else try { s.setMany(look); } catch { /* the photo is closing */ }
-    };
-    const zero = [...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)];
-    if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
+    const zero = run.write([...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)]);
     try {
+      if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
       // exposure before AgX measures its range, which follows it
       await s.settled();
-      if (gone()) { putLookBack(); return; }
+      if (gone()) return;
       // the scene's tones at the tone mapper's input, where exposure lands
       const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
-      if (gone()) { putLookBack(); return; }
+      if (gone()) return;
       const { exposure, ...key } = autoExposure(s.values.exposure, z);
-      if (exposure !== s.values.exposure) quietly(() => changeMany([["exposure", exposure]]));
+      if (exposure !== s.values.exposure) quietly(() => changeMany(run.write([["exposure", exposure]])));
       let range: [string, number][] = [];
       if (agxRuns(s.values)) {
         await s.settled();
-        if (gone()) { putLookBack(); return; }
+        if (gone()) return;
         const r = await commands.agxAuto();
-        if (gone()) { putLookBack(); return; }
+        if (gone()) return;
         range = [["agx_black", r.black_ev], ["agx_white", r.white_ev]];
       }
-      tonePending.current = { s, quiet, key, look };
+      tonePending.current = { s, key, look };
       baseStale.current = true;
       const changed = range.filter(([id, v]) => Math.abs(s.values[id] - v) >= 0.005);
       if (changed.length) {
-        quietly(() => changeMany(changed));
+        quietly(() => changeMany(run.write(changed)));
       } else {
         // nothing new to render: the frame shown is the one to measure
         await s.settled();
+        if (gone()) return;
         const bc = baseCanvas.current;
-        if (bc?.width && !gone()) {
+        if (bc?.width) {
           const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
           applyAutoTone(img.data, img.width, img.height);
-        } else { tonePending.current = null; putLookBack(); }
+        } else dropAutoTone();
       }
     } catch (e) {
-      tonePending.current = null;
-      putLookBack();
-      if (!gone()) setStatus(t("app.status.autoError", { error: e }));
+      if (toneRun.current !== run) return;
+      dropAutoTone();
+      setStatus(t("app.status.autoError", { error: e }));
     }
   };
 
@@ -6410,6 +6413,7 @@ export default function App() {
     const s = session.current;
     if (!s || s.abandoned) return;
     autoPending.current.drop();
+    dropAutoTone();
     // its failure is close()'s to report
     await s.settled().catch(() => {});
     sending();
@@ -6487,6 +6491,7 @@ export default function App() {
     if (!s) return;
     wbTarget.current = null;
     autoPending.current.drop();
+    dropAutoTone();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
     session.current = null;
@@ -7231,6 +7236,7 @@ export default function App() {
     // not continue into another open, even when that open later fails.
     wbTarget.current = null;
     autoPending.current.drop();
+    dropAutoTone();
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
@@ -7917,6 +7923,7 @@ export default function App() {
     setBaMode("off");
     setAmount(null);
     autoPending.current.drop();
+    dropAutoTone();
     await session.current?.close();
     // before the engine is asked: a closed session takes no edits, so if that
     // fails the caller opens the photo again

@@ -1962,7 +1962,9 @@ longer than usual.
   pasteDefaults.ts and the assistant's in mcp/tools.ts) sets the pad to the center with the sliders it zeroes,
   measures, and puts the position back in the same undo step (`lookHeld`,
   `lookCentered`), so the pad's exposure and tone are not measured as the
-  photo's and undone by Auto.
+  photo's and undone by Auto. A photo left before App's Auto ends gets the
+  pad and the sliders back as they were (`dropAutoTone`, `AutoToneRun` in
+  autoTone.ts), while it still takes edits.
 
 The slider markers (`layer` on `SliderWidget`) are `lookLayer`: the pad
 instance's own amounts in each slider's units, drawn as an orange knob where

@@ -11,6 +11,27 @@ import type { ZoneData } from "./zones";
 
 export const AUTO_TONE_IDS = ["contrast", "highlights", "shadows", "whites", "blacks"];
 
+// what one run of Auto has written so far. a photo left before Auto ends gets
+// its values from before it back, but for those changed by something else since
+export class AutoToneRun<S extends { values: Values }> {
+  private was = new Map<string, number>();
+  private wrote = new Map<string, number>();
+  constructor(readonly s: S) {}
+  // these are about to be written; returns them
+  write(entries: [string, number][]) {
+    for (const [id, v] of entries) {
+      if (!this.was.has(id)) this.was.set(id, this.s.values[id] ?? 0);
+      this.wrote.set(id, v);
+    }
+    return entries;
+  }
+  // the engine's values read back are not exactly those sent
+  private kept(id: string) { return Math.abs((this.s.values[id] ?? 0) - this.wrote.get(id)!) < 0.005; }
+  // of `entries`, those whose control still has what Auto wrote
+  own(entries: [string, number][]) { return entries.filter(([id]) => this.wrote.has(id) && this.kept(id)); }
+  undo(): [string, number][] { return this.own([...this.was]); }
+}
+
 const SAMPLES = 120_000;
 
 // Exposure first, from the engine's zones at the tone mapper's input: the
