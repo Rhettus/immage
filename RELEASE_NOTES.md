@@ -268,6 +268,8 @@ Bug fixes
   drive still loads no longer leaves ORF photos out of the grid.
 - **Lens corrections:** A photo whose edit names a lens Immage does not know can
   have its other lens settings changed in **Basic**.
+- **Generative removal:** A removal stops with an error when part of the photo
+  cannot be rendered, instead of filling from the wrong part of it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
