@@ -358,6 +358,8 @@ Bug fixes
   leaves up to 608 MB on the disk.
 - **Library Index:** On macOS, an external drive is recognized when it is
   plugged in again, and another drive is not taken for it.
+- **Virtual copies:** Removing the open copy when only the copy is listed, as in
+  search results, closes it instead of leaving a photo that cannot be edited.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

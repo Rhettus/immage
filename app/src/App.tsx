@@ -6383,7 +6383,14 @@ export default function App() {
     let problem: string | null = null;
     const left = await engineTurn(async () => {
       const cur = currentRef.current;
-      if (cur && copies.some((i) => i.imgid === cur.imgid) && !await openFileNow(cur.path)) return false;
+      if (cur && copies.some((i) => i.imgid === cur.imgid)) {
+        // a search can list a copy without its original: no photo is open then
+        const original = imagesRef.current.find((i) => i.path === cur.path && !i.copy);
+        if (!original) {
+          if (croppingRef.current) leaveCrop(true);
+          await closePhotoNow();
+        } else if (!await openFileNow(cur.path, original.imgid)) return false;
+      }
       for (const c of copies) {
         try {
           const trashed = await commands.removeVirtualCopy(c.imgid);
