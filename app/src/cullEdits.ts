@@ -158,11 +158,15 @@ function serial<T>(run: () => Promise<T>): Promise<T> {
 // sends one edit; the toast says what it did, with its notes. `quiet` skips the toast (a review toggle's own words)
 export function runEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean } = {}): Promise<CullEditResult | null> {
   const learnFromReviews = loadCullLearn();
-  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn()));
+  const asked = askedOf();
+  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn(), asked));
 }
-async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean): Promise<CullEditResult | null> {
+// the cull an edit or a history step was asked for. another may be on show by the time its turn comes, and ids are
+// small numbers that mean other photos there: it is dropped then
+const askedOf = () => cullState().plan?.session.id;
+async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean, asked: number | undefined): Promise<CullEditResult | null> {
   const s = cullState();
-  if (!s.plan || s.applying) return null;
+  if (!s.plan || s.plan.session.id !== asked || s.applying) return null;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
     const r = await commands.cullEdit(s.plan.session.id, edit, learnFromReviews);
@@ -185,11 +189,12 @@ async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => vo
 
 // one history step back or forward, or a jump to any point of it
 function stepHistory(run: (id: number) => Promise<CullEditResult>, text: string): Promise<void> {
-  return serial(() => sendStep(run, text));
+  const asked = askedOf();
+  return serial(() => sendStep(run, text, asked));
 }
-async function sendStep(run: (id: number) => Promise<CullEditResult>, text: string) {
+async function sendStep(run: (id: number) => Promise<CullEditResult>, text: string, asked: number | undefined) {
   const s = cullState();
-  if (!s.plan || s.applying) return;
+  if (!s.plan || s.plan.session.id !== asked || s.applying) return;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
     const r = await run(s.plan.session.id);

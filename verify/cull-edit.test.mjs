@@ -829,3 +829,22 @@ test('applyEdit ignores a reply from another session, and loadUnfinished keeps o
   assert.deepEqual(S.cullState().unfinished, [{ id: 2, folder: '/b' }], 'stale unfinished reply is ignored');
   S.showPlan(null);
 });
+
+test('an edit or undo still waiting when another cull is shown is not sent to that one', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f, calls } = world({ reply: async (cmd, args) => {
+    if (args.edit?.decisionIds?.[0] === 1) await gate;
+    return reply({ history: hist() });
+  } });
+  const first = E.runEdit({ type: 'setStatus', decisionIds: [1], status: 'keep' });
+  const second = E.runEdit({ type: 'setStatus', decisionIds: [2], status: 'keep' });
+  S.setCull({ history: { cursor: 1, entries: [{ seq: 1, at: 1, label: { key: 'cull.history.keep_one', args: { name: 'a.jpg', n: '1' } } }] } });
+  const undo = E.undoEdit();
+  await new Promise((r) => setTimeout(r, 10));
+  S.showPlan({ ...f.plan, session: session({ id: 2 }) });
+  release();
+  await Promise.all([first, second, undo]);
+  assert.equal(calls.length, 1, 'only the edit already on its way');
+  S.showPlan(null);
+});
