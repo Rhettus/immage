@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 // the app's own imports leave out the .ts the bundler adds
 registerHooks({
@@ -858,15 +858,9 @@ test('Advanced graph cards write through the manifest maps', { skip: skip || fal
   assert.ok(!before.equals(await shot('sat.png')), 'the saturation curve did not change the render');
 });
 
-// the lens card's picker writes lens_pick to its own instance: Simple's
-// field, read and written per instance by the engine. The temporary JPEG
-// carries a known camera model for a usable Lensfun profile.
-test('Advanced lens card picks a lens for its own instance', { skip: skip || false }, async (t) => {
-  const work = mkdtempSync(join(tmpdir(), 'immage-advlens-'));
-  mkdirSync(join(work, 'photos'));
-  const photo = join(work, 'photos', 'stairs.jpg');
-  // The bundled JPEG has no camera metadata. Give its disposable copy a
-  // known camera so the test exercises a correction Lensfun can actually use.
+// The bundled JPEG has no camera metadata. Give its disposable copy a known
+// camera so a test exercises a correction Lensfun can actually use.
+function sampleWithCamera(photo) {
   const make = Buffer.from('Canon\0'), model = Buffer.from('Canon EOS 1000D\0');
   const tiff = Buffer.alloc(38 + make.length + model.length);
   tiff.write('II', 0); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
@@ -881,6 +875,16 @@ test('Advanced lens card picks a lens for its own instance', { skip: skip || fal
   app1.writeUInt16BE(0xffe1, 0); app1.writeUInt16BE(exif.length + 2, 2);
   const jpeg = readFileSync(SAMPLE);
   writeFileSync(photo, Buffer.concat([jpeg.subarray(0, 2), app1, exif, jpeg.subarray(2)]));
+}
+
+// the lens card's picker writes lens_pick to its own instance: Simple's
+// field, read and written per instance by the engine. The temporary JPEG
+// carries a known camera model for a usable Lensfun profile.
+test('Advanced lens card picks a lens for its own instance', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-advlens-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  sampleWithCamera(photo);
   const e = new Engine(work);
   t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
   await e.call({ cmd: 'open', path: photo });
@@ -898,6 +902,42 @@ test('Advanced lens card picks a lens for its own instance', { skip: skip || fal
   assert.equal((await read(0)).params.lens_pick, 0, 'the first instance is unaffected');
   await e.call({ cmd: 'set', op: 'lens', priority: second, params: { lens_pick: 0 }, enabled: true });
   assert.equal((await read(second)).params.lens_pick, 0, 'Auto again');
+});
+
+// Simple writes the whole lens map on every edit, the unchanged pick too. A
+// sidecar written with a newer Lensfun database can name a lens this one lacks
+test('a lens the database does not have stays, and the other lens controls work', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-unknownlens-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  sampleWithCamera(photo);
+  const e = new Engine(work);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  await e.call({ cmd: 'open', path: photo });
+  const known = (await e.call({ cmd: 'lenses' })).lenses[0];
+  assert.ok(known, 'the engine lists lenses');
+  await e.call({ cmd: 'set', op: 'lens', priority: 0, params: { lens_pick: known.hash, has_been_set: 1 }, enabled: true });
+  await e.call({ cmd: 'save' });
+  await e.call({ cmd: 'close' });
+  const xmp = readFileSync(`${photo}.xmp`, 'utf8');
+  const entry = /darktable:operation="lens"[^>]*?darktable:params="([^"]+)"/.exec(xmp);
+  assert.ok(entry, 'the sidecar holds the lens module');
+  const raw = entry[1].startsWith('gz') ? inflateSync(Buffer.from(entry[1].slice(4), 'base64')) : Buffer.from(entry[1], 'hex');
+  const at = raw.indexOf(Buffer.from(known.model ?? known.name));
+  assert.ok(at >= 0, 'the params name the lens');
+  raw.fill(0, at, at + 128);
+  raw.write('Lens From The Future 1mm', at);
+  writeFileSync(`${photo}.xmp`, xmp.replace(entry[1], raw.toString('hex')));
+  await e.call({ cmd: 'open', path: photo });
+  const fields = ['lens_pick', 'modify_flags', 'method'];
+  const read = async () => (await e.call({ cmd: 'get', modules: { 'lens@0': fields } })).modules['lens@0'].params;
+  const before = await read();
+  assert.ok(before.lens_pick > 0 && before.lens_pick !== known.hash, 'the unknown lens is read');
+  const flags = before.modify_flags === 6 ? 7 : 6;
+  await e.call({ cmd: 'set', op: 'lens', priority: 0, params: { ...before, modify_flags: flags }, enabled: true });
+  assert.deepEqual(await read(), { ...before, modify_flags: flags });
+  await assert.rejects(e.call({ cmd: 'set', op: 'lens', priority: 0, params: { lens_pick: before.lens_pick ^ 1 }, enabled: true }),
+    /no such lens/, 'another unknown pick is still refused');
 });
 
 // the levels widget of the RGB levels card (ModuleLevels): darktable's handle

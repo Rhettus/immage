@@ -866,6 +866,9 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   int type = 0;
   if(!lenses_find((unsigned)num, model, sizeof model, &type))
   {
+    // the lens already set, by a sidecar written with a newer database: Simple
+    // writes the whole lens map on every edit, so leave it as it is
+    if((unsigned)num == lenses_hash(lens)) return TRUE;
     *err = g_strdup("no such lens in the Lensfun database");
     return FALSE;
   }
