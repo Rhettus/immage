@@ -73,6 +73,9 @@ Improvements
   together under **Preferences › General › Library Index**. Smart search
   analyzes indexed folders in the background, even if you never opened them.
   Existing Smart search embeddings migrate automatically on startup.
+- **Immage Accelerator:** Folders browsed through Immage Accelerator now show
+  exposure program and metering mode in the Metadata panel, matching local
+  folders (requires Immage Accelerator 0.19.0 or later).
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.

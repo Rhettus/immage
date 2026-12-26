@@ -391,6 +391,10 @@ impl Stored {
             size: Some(self.size),
             width: pixels(self.width),
             height: pixels(self.height),
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            sensor_width: 0,
+            sensor_height: 0,
         };
         let version = VersionFields {
             version: 0,

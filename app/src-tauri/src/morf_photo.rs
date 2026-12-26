@@ -1785,6 +1785,10 @@ pub(crate) struct ExifFields {
     pub(crate) size: Option<i64>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) exposure_program: String,
+    pub(crate) metering_mode: String,
+    pub(crate) sensor_width: u32,
+    pub(crate) sensor_height: u32,
 }
 
 impl ExifFields {
@@ -1810,6 +1814,10 @@ impl ExifFields {
             size: exif.get("size").and_then(Value::as_i64),
             width: Self::dimension(exif, "original_width"),
             height: Self::dimension(exif, "original_height"),
+            exposure_program: text("exposure_program"),
+            metering_mode: text("metering_mode"),
+            sensor_width: Self::dimension(exif, "sensor_width"),
+            sensor_height: Self::dimension(exif, "sensor_height"),
         }
     }
 }
@@ -1993,7 +2001,9 @@ pub(crate) fn library_image(
             "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal, "crop_factor": crop,
             "exposure_bias": exif.bias, "focus_distance": 0,
             "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
-            "file_width": exif.width, "file_height": exif.height
+            "exposure_program": exif.exposure_program, "metering_mode": exif.metering_mode,
+            "file_width": exif.width, "file_height": exif.height,
+            "sensor_width": exif.sensor_width, "sensor_height": exif.sensor_height
         }
     }))
     .map_err(|_| "Invalid Immage Accelerator metadata".into())
