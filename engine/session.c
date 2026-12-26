@@ -585,6 +585,26 @@ static struct
   .threshold = 1.0f,
 };
 
+// whether the saved history of photo `imgid`, or with NO_IMGID of any photo,
+// has an AI Denoise edit this engine cannot read: Immage's own module
+// (engine/aidenoise) did not load. every load of a photo's history rewrites
+// it (develop.c, dt_dev_read_history_ext), leaving out the entries of
+// modules darktable does not know, so opening, a thumbnail or an export
+// would drop the edit
+gboolean session_aidenoise_unreadable(const dt_imgid_t imgid)
+{
+  if(dt_iop_get_module_so("aidenoise")) return FALSE;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT 1 FROM main.history"
+                              " WHERE (?1 = -1 OR imgid = ?1) AND operation = 'aidenoise' LIMIT 1",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dt_is_valid_imgid(imgid) ? imgid : -1);
+  const gboolean found = sqlite3_step(stmt) == SQLITE_ROW;
+  sqlite3_finalize(stmt);
+  return found;
+}
+
 // `version` picks one of the file's versions by imgid, and any other value
 // its lowest. `pipe_kind` "none" opens an edited photo for its edit alone
 // (_open_edit_only), and any other photo as "full"
@@ -611,6 +631,12 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   // snapshots below, which copy the photo's EXIF
   library_refresh_changed(imgid);
   _hold_open(imgid);
+
+  if(session_aidenoise_unreadable(imgid))
+  {
+    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load: not opening it, so as not to lose the edit");
+    return FALSE;
+  }
 
   // a sidecar saved before history was compressed is compressed now, once,
   // so this session starts from the short history and saves stay small
@@ -1142,6 +1168,28 @@ static gboolean _place(dt_iop_module_t *mod, const char *after, const char *befo
   return TRUE;
 }
 
+// a module darktable's order tables do not know, Immage's own aidenoise
+// (engine/aidenoise), joins the photo's order on its first edit, right after
+// `after_op`: darktable keeps that order with the photo as a custom one, so
+// its history is read back. TRUE when it was added
+static gboolean _order_add(dt_iop_module_t *mod, const char *after_op)
+{
+  if(strcmp(mod->op, "aidenoise")
+     || dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, mod->op, mod->multi_priority))
+    return FALSE;
+  GList *prev = dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, after_op, 0);
+  if(!prev) return FALSE;
+  dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
+  g_strlcpy(e->operation, mod->op, sizeof(e->operation));
+  e->instance = mod->multi_priority;
+  _s.dev.iop_order_list = g_list_insert_before(_s.dev.iop_order_list, g_list_next(prev), e);
+  // resync leaves a module outside the order where it was
+  mod->iop_order = 0;
+  dt_ioppr_resync_modules_order(&_s.dev);
+  _s.iop_gen++;
+  return TRUE;
+}
+
 // the instance of `op` with multi_priority `priority`; 0 is the first
 dt_iop_module_t *session_module_at(const char *op, const int priority, char **err)
 {
@@ -1179,7 +1227,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   if(mod->blend_params) memcpy(&was_blend, mod->blend_params, sizeof(was_blend));
   const gboolean was_enabled = mod->enabled;
 
-  gboolean moved = FALSE;
+  gboolean moved = _order_add(mod, "rawprepare");
   if(!_place(mod, after, before, &moved, err)) return FALSE;
 
   // one of color calibration's illuminant controls edited alone

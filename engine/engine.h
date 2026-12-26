@@ -571,6 +571,7 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+gboolean session_aidenoise_unreadable(const dt_imgid_t imgid);
 // `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
 // library_no_sidecars is on (the MCP server's save_edits)
 gboolean session_save_ex(char **err, const gboolean force_sidecar);

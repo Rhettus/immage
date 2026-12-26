@@ -147,3 +147,27 @@ if(IMMAGE_STYLE_BLEND_READER)
   set_target_properties(immage-look-check PROPERTIES LINKER_LANGUAGE CXX
                          RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 endif()
+
+# AI Denoise's darktable module, Immage's own plugin rather than a change to
+# darktable: built as darktable builds its modules (src/iop/CMakeLists.txt,
+# add_iop), with darktable's introspection
+set(_aidn_src "${CMAKE_CURRENT_SOURCE_DIR}/aidenoise/aidenoise.c")
+set(_aidn_intro "${CMAKE_CURRENT_BINARY_DIR}/introspection_aidenoise.c")
+add_custom_command(
+  DEPENDS ${_aidn_src} ${CMAKE_SOURCE_DIR}/src/common/introspection.h ${CMAKE_SOURCE_DIR}/tools/introspection/ast.pm
+  OUTPUT ${_aidn_intro}
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/introspection/
+  COMMAND ${perl_BIN} ${CMAKE_SOURCE_DIR}/tools/introspection/parser.pl ${CMAKE_SOURCE_DIR}/src/ ${_aidn_src} ${_aidn_intro})
+set_source_files_properties(${_aidn_src} PROPERTIES LANGUAGE "")
+add_library(aidenoise MODULE ${_aidn_intro} ${_aidn_src})
+target_include_directories(aidenoise PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/aidenoise" "${DARKTABLE_BINDIR}")
+target_compile_options(aidenoise PRIVATE "SHELL:-include common/module_api.h" "SHELL:-include iop/iop_api.h")
+target_link_libraries(aidenoise lib_darktable)
+# in a folder of its own: darktable stops at startup on a module in its
+# plugins folder that its order tables do not place, so the engine loads this
+# one itself once darktable runs (ai.c, ai_planes_init)
+set_target_properties(aidenoise PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:rawprepare>/immage
+  INSTALL_RPATH ${RPATH_ORIGIN}/../..)
+install(TARGETS aidenoise DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/immage COMPONENT DTApplication)
+add_dependencies(darktable-engine aidenoise)

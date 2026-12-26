@@ -267,6 +267,16 @@ These break silently, and are the reason this page has a checklist:
   without a word. Every photo then fails to open with "module '...' not in
   the pipe" (#125). `app/scripts/bundle_engine_windows.sh` now fails the
   Windows build when a module exports no `dt_module_dt_version`.
+- **AI Denoise renders nothing, or the engine will not start.** The
+  `aidenoise` module (`engine/aidenoise/`) is built against darktable's
+  internal module API and loaded by `ai_planes_init` with
+  `dt_iop_load_module_so`, which no header declares; `_order_add` in
+  session.c inserts it in a photo's order. A changed module API fails the
+  build; a changed loader or order list may fail only at run time, and
+  then the engine log has "[aidenoise] cannot load", and a library with AI
+  Denoise edits stops the engine at startup rather than lose them. Open a
+  photo, turn AI Denoise on, prepare, save, close and reopen it, and check
+  the render changes and the edit is still there.
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually
   safe. Check migrations and compare with target upstream; investigate old/new

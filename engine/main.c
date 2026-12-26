@@ -2013,15 +2013,20 @@ static gboolean _cmd_aidenoise_cancel(JsonObject *req, JsonBuilder *b, char **er
 #endif
 }
 
-// with `refresh`, the open photo's pipes synch again, so a plane that has
-// become ready replaces the pass-through in the next render
+// with `refresh`, the open photo's pipes drop what they cached from the
+// aidenoise module on, so a plane that has become ready replaces the
+// pass-through in the next render
 static gboolean _cmd_aidenoise_status(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
   JsonArray *ids = json_object_has_member(req, "imgids") ? json_object_get_array_member(req, "imgids") : NULL;
   if(!ai_plane_status(ids, b, err)) return FALSE;
   if(json_object_get_boolean_member_with_default(req, "refresh", FALSE) && _s.open)
+  {
+    const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "aidenoise", 0);
+    if(m && m->iop_order != INT_MAX) masks_invalidate_from(m->iop_order, "aidenoise plane ready");
     session_changed(DT_DEV_PIPE_SYNCH);
+  }
   return TRUE;
 #else
   *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
@@ -2859,6 +2864,15 @@ int main(int argc, char **argv)
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
   g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));
 #endif
+  // without Immage's AI Denoise module, any load of an edited photo would
+  // drop its AI Denoise edit (session_aidenoise_unreadable): the engine stops
+  // rather than lose them
+  if(session_aidenoise_unreadable(NO_IMGID))
+  {
+    fprintf(stderr, "darktable-engine: the AI Denoise module did not load, and photos in the library"
+                    " have AI Denoise edits; stopping so as not to lose them\n");
+    return 1;
+  }
   clip_start(out);
   faces_start(out);
   subject_start(out);

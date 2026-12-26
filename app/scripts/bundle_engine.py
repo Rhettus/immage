@@ -98,6 +98,13 @@ shutil.copytree(os.path.join(src, "share", "darktable"), os.path.join(dst, "shar
 if LINUX:
     for f in glob.glob(os.path.join(dst, "lib", "darktable", "libonnxruntime.so.*")):
         os.remove(f)
+# Immage's own AI Denoise module (engine/aidenoise), installed beside
+# darktable's modules in a folder of its own. without it the engine will not
+# start on a library with AI Denoise edits (main.c)
+aidenoise = os.path.join(dst, "lib", "darktable", "plugins", "immage",
+                         "libaidenoise.so")
+if not os.path.isfile(aidenoise):
+    sys.exit(f"no AI Denoise module at {aidenoise}")
 # darktable on macOS loads lensfun's database only from share/lensfun beside
 # its own data (iop/lens.cc); on Linux that is where it looks when the system
 # has no database of its own. the bundle carries the current snapshot from

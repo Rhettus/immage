@@ -35,6 +35,10 @@ cp "$prefix"/etc/ssl/certs/ca-bundle.crt "$dst/share/curl/curl-ca-bundle.crt"
 python3 -I "$root/app/scripts/fetch_lensfun_db.py" "$root/build/lensfun-db"
 cp -r "$root/build/lensfun-db" "$dst/share/lensfun"
 
+# Immage's own AI Denoise module (engine/aidenoise): without it the engine
+# will not start on a library with AI Denoise edits (main.c)
+[ -f "$dst/lib/darktable/plugins/immage/libaidenoise.dll" ] || { echo "no AI Denoise module in the bundle"; exit 1; }
+
 # darktable loads a module only if it finds dt_module_dt_version in it
 # (src/common/module_api.h) and skips it silently otherwise. one dllexport in
 # a module's source stops MinGW exporting the rest of its functions, which
