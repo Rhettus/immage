@@ -147,18 +147,15 @@ pub(crate) fn sync_auto_sources(
         list_sources(&conn).map_err(|e| e.to_string())?
     };
 
-    // Sync `exclusions` table for every non-accelerator source.
+    // Sync `exclusions` for every non-accelerator source. A folder that is no longer excluded has
+    // no rows left, so its source is marked for a full scan, until one completes (`rescan_key`).
     let excl_rows: Vec<(i64, Vec<String>)> = existing
         .iter()
         .filter(|s| s.kind != crate::catalog_container::KIND)
-        .map(|s| {
+        .filter_map(|s| {
             let root = crate::catalog_stats::root_of(s, &availability(&table, s, &system_uuid_of));
-            let rels = if root.is_empty() {
-                Vec::new()
-            } else {
-                crate::catalog_settings::excluded_rel_paths(Path::new(&root), &excluded)
-            };
-            (s.id, rels)
+            // not known where it is: nothing says its exclusions changed
+            (!root.is_empty()).then(|| (s.id, crate::catalog_settings::excluded_rel_paths(Path::new(&root), &excluded)))
         })
         .collect();
     db.exec_priority(move |c| {
@@ -173,6 +170,14 @@ pub(crate) fn sync_auto_sources(
                     continue;
                 }
             }
+            let before: Vec<String> = {
+                let mut q = tx.prepare("SELECT rel_path FROM exclusions WHERE source_id=?1").map_err(e)?;
+                let rows = q.query_map([sid], |r| r.get(0)).map_err(e)?;
+                rows.collect::<Result<_, _>>().map_err(e)?
+            };
+            if before.iter().any(|b| !crate::catalog_scan::is_rel_excluded(b, &rels)) {
+                tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,'1')", [rescan_key(sid)]).map_err(e)?;
+            }
             tx.execute("DELETE FROM exclusions WHERE source_id=?1", [sid]).map_err(e)?;
             for rel in rels {
                 tx.execute("INSERT OR IGNORE INTO exclusions(source_id,rel_path) VALUES(?1,?2)", rusqlite::params![sid, rel])
@@ -183,10 +188,25 @@ pub(crate) fn sync_auto_sources(
     })?;
 
     // read again: an automatic source whose whole folder is excluded is gone
-    let existing = list_sources(&db.read().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let (existing, rescan) = {
+        let conn = db.read().map_err(|e| e.to_string())?;
+        let mut rescan = Vec::new();
+        for s in &existing {
+            let marked = conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key=?1)", [rescan_key(s.id)], |r| r.get::<_, bool>(0))
+                .map_err(|e| e.to_string())?;
+            if marked {
+                rescan.push(s.id);
+            }
+        }
+        (list_sources(&conn).map_err(|e| e.to_string())?, rescan)
+    };
+    let online = |s: &Source| matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. });
+    // asked for by name, so a network folder too, and with automatic indexing off
+    let mut to_scan: Vec<i64> = existing.iter().filter(|s| rescan.contains(&s.id) && online(s)).map(|s| s.id).collect();
 
     if !cfg.auto_index {
-        return Ok(Vec::new());
+        return Ok(to_scan);
     }
 
     let mut covered_roots: Vec<PathBuf> = existing
@@ -199,13 +219,16 @@ pub(crate) fn sync_auto_sources(
         .collect();
 
     // Also include existing auto/launch local sources that were never scanned yet.
-    let mut to_scan = Vec::new();
     for s in &existing {
-        if s.kind == crate::catalog_container::KIND || s.scan_policy != "launch" || s.state != "never_indexed" {
+        if s.kind == crate::catalog_container::KIND
+            || s.scan_policy != "launch"
+            || s.state != "never_indexed"
+            || to_scan.contains(&s.id)
+        {
             continue;
         }
         let is_net = sources::treats_as_network(s, crate::volumes::is_network_fs(&s.fs_type));
-        if !is_net && matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. }) {
+        if !is_net && online(s) {
             to_scan.push(s.id);
         }
     }
@@ -254,6 +277,11 @@ pub(crate) fn sync_auto_sources(
     Ok(added_local)
 }
 
+/// In `meta`: the source holds a folder that was excluded and is not any more.
+fn rescan_key(id: i64) -> String {
+    format!("rescan:{id}")
+}
+
 /// Takes a source out of the index. The folders of the Folders list it covered are kept out of
 /// automatic indexing first: a crash in between leaves the folder indexed, not added back later.
 fn remove_and_keep_out(db: &CatalogDb, settings: &crate::settings::Settings, id: i64) -> Result<(), String> {
@@ -290,6 +318,10 @@ pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
         .name("catalog-auto-scan".into())
         .spawn(move || {
             for id in ids {
+                // a sync offers a source until its scan ends
+                if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) {
+                    continue;
+                }
                 scan_one(&app, &cat, id, false);
                 meta_one(&app, &cat, id);
             }
@@ -588,11 +620,15 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         let ex = crate::catalog_settings::effective_excluded(&app.state::<crate::settings::Settings>());
         crate::catalog_settings::excluded_rel_paths(Path::new(&abs_root), &ex)
     };
+    // the folder above one included again looks unchanged, so no directory is skipped
+    let whole = cat.db.read().ok().is_some_and(|c| {
+        c.query_row("SELECT 1 FROM meta WHERE key=?1", [rescan_key(id)], |_| Ok(())).is_ok()
+    });
     let opts = ScanOptions {
         root: PathBuf::from(&abs_root),
         include_subfolders: src.include_subfolders,
-        dir_skip: src.dir_skip,
-        light,
+        dir_skip: src.dir_skip && !whole,
+        light: light && !whole,
         fresh: false,
         excluded,
     };
@@ -601,6 +637,11 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         *progress.lock().unwrap() = Some(p.clone());
         let _ = app.emit(EVENT_PROGRESS, p);
     });
+    if whole && result.as_ref().is_ok_and(|r| r.state == "complete") {
+        let _ = cat.db.exec(move |c| {
+            c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map(|_| ()).map_err(|e| e.to_string())
+        });
+    }
     drop(_guard);
     let _ = match result {
         Ok(r) => app.emit(EVENT_FINISHED, ScanSummary::from(&r)),
@@ -1232,7 +1273,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: Include in Library Index starts no scan of a subfolder"]
     fn a_subfolder_included_again_is_scanned_again() {
         let (_d, s, db, photos) = rig();
         list(&s, &[&photos], &[]);
