@@ -303,6 +303,7 @@ jobs:
             verify/quit-dialog.test.mjs \
             verify/cull-keywords-dialog.test.mjs \
             verify/catalog-pack-dialogs.test.mjs \
+            verify/morf-photo-prefs.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
