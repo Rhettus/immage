@@ -42,7 +42,7 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
         {on && plane.kind === "failed" && imgid != null && (
           <button className="btn small" onClick={() => retry(imgid)}>{t("app.aidenoise.retry")}</button>
         )}
-        <span className="aidn-bar" aria-hidden="true">
+        <span className={`aidn-bar${done === null ? "" : " on"}`} aria-hidden="true">
           <span style={{ transform: `scaleX(${done ?? 0})`, opacity: done === null ? 0 : 1 }} />
         </span>
       </div>

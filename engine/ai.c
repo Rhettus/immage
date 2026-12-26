@@ -1995,7 +1995,7 @@ void ai_denoise_wait(void)
 }
 
 // ------------------------------------------------------- AI denoise planes
-// darktable's aidenoise module (patches/darktable-engine.patch) mixes in a
+// the aidenoise module (engine/aidenoise/aidenoise.c, a plugin) mixes in a
 // photo's denoise plane, which it finds through dt_aidenoise_hooks. a plane
 // is the network's result for every photosite in the module's input space
 // (rawprepare's output), prepared once per photo by `aidenoise_prepare` on
@@ -2243,6 +2243,16 @@ static void _plane_release(const dt_aidenoise_plane_t *pub)
   const gboolean last = --p->refs == 0 && p->dropped;
   g_mutex_unlock(&_planes_lock);
   if(last) _plane_free(p);
+}
+
+static uint64_t _plane_generation(const dt_imgid_t imgid);
+
+// the open photo's plane, for its frames' identity (session_frame_hash):
+// a plane that lands changes what the aidenoise module renders, which no
+// params say
+uint64_t ai_plane_generation(const dt_imgid_t imgid)
+{
+  return _plane_generation(imgid);
 }
 
 static uint64_t _plane_generation(const dt_imgid_t imgid)

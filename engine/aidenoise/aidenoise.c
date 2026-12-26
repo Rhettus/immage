@@ -101,10 +101,13 @@ dt_iop_colorspace_type_t default_colorspace(dt_iop_module_t *self,
                                             dt_dev_pixelpipe_iop_t *piece)
 {
   // RAW for a raw, RGB for other images, as their input is: as darktable's
-  // temperature module does, the module keeps its input's color space
-  if(piece && piece->dsc_in.cst != IOP_CS_RAW)
-    return IOP_CS_RGB;
-  return IOP_CS_RAW;
+  // temperature module does, the module keeps its input's color space.
+  // without a piece, the pipe's image says it: the pipe sizes the module's
+  // buffers by this answer (pixelpipe_hb.c, piece->colors), and RAW for an
+  // RGB image would give it a quarter of the channels
+  if(piece) return piece->dsc_in.cst != IOP_CS_RAW ? IOP_CS_RGB : IOP_CS_RAW;
+  const dt_image_t *img = pipe ? &pipe->image : self && self->dev ? &self->dev->image_storage : NULL;
+  return img && !dt_image_is_raw(img) ? IOP_CS_RGB : IOP_CS_RAW;
 }
 
 // an image that is not a raw, whose plane is RGB: the decoded file, which
@@ -243,7 +246,7 @@ void process(dt_iop_module_t *self,
     if(piece->dsc_in.channels == 1)
       _copy_out(in, out, roi_in, roi_out);
     else
-      dt_iop_copy_image_roi(out, in, piece->colors, roi_in, roi_out);
+      dt_iop_copy_image_roi(out, in, piece->dsc_in.channels, roi_in, roi_out);
     return;
   }
 

@@ -1880,10 +1880,19 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof and raw overexposure indicator are in no params either
+// the soft proof and raw overexposure indicator are in no params either, nor
+// is AI Denoise's plane, which lands after the edit that asked for it
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
   dt_hash_t hash = print_proof_hash(pipe_hash);
+#ifdef HAVE_AI
+  const dt_iop_module_t *aidn = dt_iop_get_module_by_op_priority(_s.dev.iop, "aidenoise", 0);
+  if(aidn && aidn->enabled && _s.open)
+  {
+    const uint64_t generation = ai_plane_generation(_s.imgid);
+    hash = dt_hash(hash, &generation, sizeof(generation));
+  }
+#endif
   if(_s.dev.rawoverexposed.enabled)
   {
     const int vals[3] = {
