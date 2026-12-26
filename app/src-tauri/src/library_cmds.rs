@@ -2614,4 +2614,17 @@ mod paired_jpeg_tests {
         assert_eq!(paired_jpeg_size_at(&dir.join("P2.ORF")), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dragged_file_keeps_its_name() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Path;
+        let uri = |p: &str| drag::file_uri(Path::new(p));
+        assert_eq!(uri("/a/b-1.orf"), "file:///a/b-1.orf");
+        assert_eq!(uri("/a/Trip #2/100%.jpg"), "file:///a/Trip%20%232/100%25.jpg");
+        assert_eq!(uri("/a/a%41?.jpg"), "file:///a/a%2541%3F.jpg");
+        assert_eq!(uri("/a/é.jpg"), "file:///a/%C3%A9.jpg");
+        assert_eq!(drag::file_uri(Path::new(std::ffi::OsStr::from_bytes(b"/a/\xe9.jpg"))), "file:///a/%E9.jpg");
+    }
 }

@@ -18,6 +18,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// The `file://` URI of `path`: escaped, or a `#` or `%` in a name would name another file.
+pub fn file_uri(path: &std::path::Path) -> String {
+    match gdkx11::glib::filename_to_uri(path, None) {
+        Ok(uri) => uri.into(),
+        // only a relative path has none
+        Err(_) => format!("file://{}", path.display()),
+    }
+}
+
 pub fn start_drag<F: Fn(DragResult, CursorPosition) + Send + 'static>(
     window: &gtk::ApplicationWindow,
     item: DragItem,
@@ -46,7 +55,7 @@ pub fn start_drag<F: Fn(DragResult, CursorPosition) + Send + 'static>(
                     log::debug!("Preparing URIs for drag data");
                     let uris: Vec<String> = paths
                         .iter()
-                        .map(|path| format!("file://{}", path.display()))
+                        .map(|path| file_uri(path))
                         .collect();
                     let uris: Vec<&str> = uris.iter().map(|s| s.as_str()).collect();
                     log::debug!("Setting URIs: {:?}", uris);

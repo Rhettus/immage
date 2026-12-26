@@ -340,6 +340,8 @@ Bug fixes
   system asks for your keyring password.
 - **Import:** A lens name with a slash, such as "EF24-105mm f/4L", no longer
   makes two folders when you sort photos into folders by lens.
+- **Drag and drop:** On Linux, a photo dragged to another program arrives when
+  its name or folder has a "#", a "%" or an accented letter.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
