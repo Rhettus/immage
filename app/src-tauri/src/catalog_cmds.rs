@@ -19,6 +19,7 @@ use crate::catalog_sources::{
 };
 use crate::typed_catalog::*;
 use crate::AppState;
+use rusqlite::OptionalExtension;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -148,7 +149,7 @@ pub(crate) fn sync_auto_sources(
     };
 
     // Sync `exclusions` for every non-accelerator source. A folder that is no longer excluded has
-    // no rows left, so its source is marked for a full scan, until one completes (`rescan_key`).
+    // no rows left, so its source is marked for a full scan, until one ends (`rescan_key`).
     let excl_rows: Vec<(i64, Vec<String>)> = existing
         .iter()
         .filter(|s| s.kind != crate::catalog_container::KIND)
@@ -176,7 +177,7 @@ pub(crate) fn sync_auto_sources(
                 rows.collect::<Result<_, _>>().map_err(e)?
             };
             if before.iter().any(|b| !crate::catalog_scan::is_rel_excluded(b, &rels)) {
-                tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,'1')", [rescan_key(sid)]).map_err(e)?;
+                mark_rescan(&tx, sid).map_err(e)?;
             }
             tx.execute("DELETE FROM exclusions WHERE source_id=?1", [sid]).map_err(e)?;
             for rel in rels {
@@ -192,10 +193,7 @@ pub(crate) fn sync_auto_sources(
         let conn = db.read().map_err(|e| e.to_string())?;
         let mut rescan = Vec::new();
         for s in &existing {
-            let marked = conn
-                .query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key=?1)", [rescan_key(s.id)], |r| r.get::<_, bool>(0))
-                .map_err(|e| e.to_string())?;
-            if marked {
+            if rescan_mark(&conn, s.id).map_err(|e| e.to_string())?.as_deref() == Some(RESCAN_NOW) {
                 rescan.push(s.id);
             }
         }
@@ -277,9 +275,46 @@ pub(crate) fn sync_auto_sources(
     Ok(added_local)
 }
 
-/// In `meta`: the source holds a folder that was excluded and is not any more.
+/// In `meta`: the source's next scan has to read all of it, for example because it holds a folder
+/// that was excluded and is not any more. Kept until a scan with it ends; the value says who starts that scan.
 fn rescan_key(id: i64) -> String {
     format!("rescan:{id}")
+}
+/// A sync offers the source for a scan.
+const RESCAN_NOW: &str = "1";
+/// The user stopped that scan: it is started only when asked for.
+const RESCAN_WHEN_ASKED: &str = "0";
+
+fn rescan_mark(c: &rusqlite::Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT value FROM meta WHERE key=?1", [rescan_key(id)], |r| r.get(0)).optional()
+}
+
+fn mark_rescan(c: &rusqlite::Connection, id: i64) -> rusqlite::Result<()> {
+    c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", [rescan_key(id).as_str(), RESCAN_NOW]).map(|_| ())
+}
+
+/// A scan that read the whole source ended in `state`: its mark is done with. Folders it could not
+/// read do not keep it, or every sync would scan the source again. The flag is looked at on the
+/// writer's thread, so a mark written after the scan was cancelled is never the one taken away.
+fn clear_rescan(db: &CatalogDb, id: i64, state: &str, ctl: &Arc<ScanControl>) -> Result<(), String> {
+    if !matches!(state, "complete" | "incomplete") {
+        return Ok(());
+    }
+    let ctl = ctl.clone();
+    db.exec(move |c| {
+        if ctl.stopped() != crate::catalog_scan::RUN {
+            return Ok(());
+        }
+        c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map(|_| ()).map_err(|e| e.to_string())
+    })
+}
+
+/// Whether a source a sync offered still waits for its scan. Its turn can come long after, when
+/// it was scanned, or stopped, meanwhile.
+fn still_offered(db: &CatalogDb, id: i64) -> bool {
+    let Ok(c) = db.read() else { return false };
+    rescan_mark(&c, id).is_ok_and(|m| m.as_deref() == Some(RESCAN_NOW))
+        || sources::get_source(&c, id).is_ok_and(|s| s.is_some_and(|s| s.state == "never_indexed"))
 }
 
 /// Takes a source out of the index. The folders of the Folders list it covered are kept out of
@@ -319,7 +354,7 @@ pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
         .spawn(move || {
             for id in ids {
                 // a sync offers a source until its scan ends
-                if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) {
+                if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) || !still_offered(&cat.db, id) {
                     continue;
                 }
                 index_one(|| scan_one(&app, &cat, id, false), || meta_one(&app, &cat, id));
@@ -630,27 +665,14 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'stat
         let ex = crate::catalog_settings::effective_excluded_resolved(&app.state::<crate::settings::Settings>());
         crate::catalog_settings::excluded_rel_paths(Path::new(&abs_root), &ex)
     };
-    // the folder above one included again looks unchanged, so no directory is skipped
-    let whole = cat.db.read().ok().is_some_and(|c| {
-        c.query_row("SELECT 1 FROM meta WHERE key=?1", [rescan_key(id)], |_| Ok(())).is_ok()
-    });
-    let opts = ScanOptions {
-        root: PathBuf::from(&abs_root),
-        include_subfolders: src.include_subfolders,
-        dir_skip: src.dir_skip && !whole,
-        light: light && !whole,
-        fresh: false,
-        excluded,
-    };
+    let opts = scan_options(&cat.db, &src, Path::new(&abs_root), light, excluded);
     let fs = RealFs::new(PathBuf::from(&abs_root));
     let result = run_scan(&cat.db, &fs, &src, &opts, &cfg, &ctl, &mut |p| {
         *progress.lock().unwrap() = Some(p.clone());
         let _ = app.emit(EVENT_PROGRESS, p);
     });
-    if whole && result.as_ref().is_ok_and(|r| r.state == "complete") {
-        let _ = cat.db.exec(move |c| {
-            c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map(|_| ()).map_err(|e| e.to_string())
-        });
+    if let (true, Ok(r)) = (opts.fresh, &result) {
+        let _ = clear_rescan(&cat.db, id, r.state, &ctl);
     }
     drop(_guard);
     let state = result.as_ref().map_or("failed", |r| r.state);
@@ -659,6 +681,21 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'stat
         Err(e) => app.emit(EVENT_FINISHED, summary("failed", Some(e))),
     };
     state
+}
+
+/// How `src` is scanned. One marked for a rescan is read whole: the folder above one included again
+/// looks unchanged, so no directory is skipped, and an interrupted run, which has that folder
+/// behind it, is not continued.
+fn scan_options(db: &CatalogDb, src: &Source, root: &Path, light: bool, excluded: Vec<String>) -> ScanOptions {
+    let whole = db.read().ok().is_some_and(|c| rescan_mark(&c, src.id).is_ok_and(|m| m.is_some()));
+    ScanOptions {
+        root: root.to_path_buf(),
+        include_subfolders: src.include_subfolders,
+        dir_skip: src.dir_skip && !whole,
+        light: light && !whole,
+        fresh: whole,
+        excluded,
+    }
 }
 
 fn for_jobs(cat: &Catalog, job_id: Option<i64>, f: impl Fn(&ScanControl)) {
@@ -793,10 +830,35 @@ pub async fn job_resume(_app: AppHandle, job_id: Option<i64>) -> Result<(), Stri
 #[tauri::command]
 #[specta::specta]
 pub async fn job_cancel(_app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
-    if let Some(cat) = catalog_if_open() {
-        for_jobs(&cat, job_id, |c| c.cancel());
+    blocking(move || {
+        if let Some(cat) = catalog_if_open() {
+            stop_jobs(&cat, job_id);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The user stops a job. A scan of a source marked for one is not started again by a sync: the mark
+/// changes before the scan is cancelled, so that no sync finds the source idle and still marked.
+fn stop_jobs(cat: &Catalog, job_id: Option<i64>) {
+    let ids: Vec<i64> = {
+        let scans = cat.scans.lock().unwrap();
+        let this = |a: &&Active| job_id.is_none() || a.progress.lock().unwrap().as_ref().map(|p| p.job_id) == job_id;
+        scans.iter().filter(this).map(|a| a.source_id).collect()
+    };
+    if !ids.is_empty() {
+        let kept = cat.db.exec_priority(move |c| {
+            for id in ids {
+                c.execute("UPDATE meta SET value=?2 WHERE key=?1", [rescan_key(id).as_str(), RESCAN_WHEN_ASKED]).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        });
+        if let Err(e) = kept {
+            eprintln!("catalog: the stopped scan may start again: {e}");
+        }
     }
-    Ok(())
+    for_jobs(cat, job_id, |c| c.cancel());
 }
 
 /// The last progress of every running scan.
@@ -1327,6 +1389,107 @@ mod tests {
             index_one(|| state, || read = true);
             assert_eq!(read, reads, "{state}");
         }
+    }
+
+    fn catalog_of(db: CatalogDb) -> Catalog {
+        Catalog { db: Arc::new(db), scans: Mutex::new(Vec::new()), metas: Mutex::new(Vec::new()), accel_source_id: AtomicI64::new(0) }
+    }
+    /// A scan of the source as `scan_one` registers it, with the job the page names it by.
+    fn scanning(cat: &Catalog, source_id: i64, job_id: i64) -> Arc<ScanControl> {
+        let ctl = Arc::new(ScanControl::default());
+        let p = Progress {
+            source_id, job_id, run_id: 1, phase: "finding".into(), dirs_done: 0, dirs_queued: 0, found: 0, new: 0, changed: 0, unchanged: 0,
+            errors: 0, elapsed_s: 0.0, rate_per_s: 0.0, eta_s: None, current_dir: None, paused: false,
+        };
+        cat.scans.lock().unwrap().push(Active {
+            source_id,
+            ctl: ctl.clone(),
+            progress: Arc::new(Mutex::new(Some(p))),
+            done: Arc::new((Mutex::new(false), Condvar::new())),
+        });
+        ctl
+    }
+    /// `photos` indexed, with Exports excluded and included again: the source is marked for a scan.
+    fn included_again() -> (tempfile::TempDir, crate::settings::Settings, CatalogDb, PathBuf, i64) {
+        let (d, s, db, photos) = rig();
+        list(&s, &[&photos], &[]);
+        let id = sync_auto_sources(&db, &s, None).unwrap()[0];
+        scanned(&db, id);
+        for excluded in [true, false] {
+            crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), excluded).unwrap();
+            sync_auto_sources(&db, &s, None).unwrap();
+        }
+        (d, s, db, photos, id)
+    }
+
+    #[test]
+    fn a_stopped_rescan_is_not_started_again_by_a_sync() {
+        let (_d, s, db, _photos, id) = included_again();
+        let cat = catalog_of(db);
+        let ctl = scanning(&cat, id, 7);
+        // another job's Stop is not this scan's
+        stop_jobs(&cat, Some(8));
+        assert_eq!(sync_auto_sources(&cat.db, &s, None).unwrap(), [id]);
+        assert!(still_offered(&cat.db, id));
+        assert_eq!(ctl.stopped(), crate::catalog_scan::RUN);
+
+        stop_jobs(&cat, Some(7));
+        assert_eq!(ctl.stopped(), crate::catalog_scan::CANCEL);
+        cat.scans.lock().unwrap().clear();
+        assert!(sync_auto_sources(&cat.db, &s, None).unwrap().is_empty(), "Stop lasts");
+        assert!(!still_offered(&cat.db, id), "also for a sync that offered it before");
+        // the scan the user asks for later still reads everything
+        let src = sources::get_source(&cat.db.read().unwrap(), id).unwrap().unwrap();
+        assert!(scan_options(&cat.db, &src, Path::new("/x"), true, Vec::new()).fresh);
+    }
+
+    #[test]
+    fn a_rescan_with_an_unreadable_folder_is_not_repeated() {
+        for (state, left) in [("complete", 0), ("incomplete", 0), ("cancelled", 1), ("offline", 1), ("interrupted", 1), ("failed", 1)] {
+            let (_d, s, db, _photos, id) = included_again();
+            clear_rescan(&db, id, state, &Arc::default()).unwrap();
+            assert_eq!(sync_auto_sources(&db, &s, None).unwrap().len(), left, "{state}");
+        }
+        // cancelled after its last folder: the mark may be a newer one
+        let (_d, s, db, _photos, id) = included_again();
+        let ctl = Arc::new(ScanControl::default());
+        ctl.cancel();
+        clear_rescan(&db, id, "complete", &ctl).unwrap();
+        assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), [id]);
+    }
+
+    #[test]
+    fn a_marked_scan_does_not_continue_an_interrupted_one() {
+        let (_d, _s, db, photos, id) = included_again();
+        std::fs::write(photos.join("a.jpg"), b"x").unwrap();
+        std::fs::write(photos.join("Exports/b.jpg"), b"x").unwrap();
+        std::fs::create_dir(photos.join("Later")).unwrap();
+        let fs = RealFs::new(photos.clone());
+        // a run that had listed the top folder, without Exports, when the app was killed
+        let identity = crate::catalog_scan::ScanFs::identity(&fs);
+        let cp = serde_json::json!({ "frontier": [["Later", 1]], "dirs_done": 1, "files_listed": 1, "identity": identity }).to_string();
+        let old = db
+            .exec(move |c| {
+                let e = |e: rusqlite::Error| e.to_string();
+                let job = crate::catalog_db::create_job(c, "scan", id, "{}").map_err(e)?;
+                let run = crate::catalog_db::start_run(c, id, job, "full").map_err(e)?;
+                crate::catalog_db::save_checkpoint(c, job, &cp, "{}", "interrupted").map_err(e)?;
+                Ok(run)
+            })
+            .unwrap();
+        let src = sources::get_source(&db.read().unwrap(), id).unwrap().unwrap();
+        let scan = || {
+            let opts = scan_options(&db, &src, &photos, false, Vec::new());
+            run_scan(&db, &fs, &src, &opts, &ScanConfig::for_network(false), &ScanControl::default(), &mut |_| {}).unwrap()
+        };
+        let r = scan();
+        assert_eq!((r.state, r.resumed), ("complete", false));
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM photos WHERE status='present' AND rel_path='Exports/b.jpg'"), 1);
+        clear_rescan(&db, id, r.state, &Arc::default()).unwrap();
+        // and the run it replaced is over: continuing it now would take what it never saw for gone
+        let r = scan();
+        assert!(!r.resumed && r.run_id != old);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM photos WHERE status='present'"), 2);
     }
 
     #[test]

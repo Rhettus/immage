@@ -1256,6 +1256,19 @@ pub struct JobRow {
     pub run_id: Option<i64>,
 }
 
+/// A new run takes the place of the source's interrupted ones. One continued after it would sweep
+/// everything only the new run had seen.
+pub fn drop_interrupted(c: &Connection, source_id: i64) -> rusqlite::Result<()> {
+    const OLD: &str = "SELECT run_id FROM jobs WHERE source_id=?1 AND kind='scan' AND state='interrupted'";
+    c.execute(&format!("DELETE FROM scan_gone WHERE run_id IN ({OLD})"), [source_id])?;
+    c.execute(&format!("UPDATE scan_runs SET state='cancelled', finished_at=?2 WHERE id IN ({OLD})"), params![source_id, now_s()])?;
+    c.execute(
+        "UPDATE jobs SET state='cancelled', checkpoint=NULL, updated_at=?2, finished_at=?2 WHERE source_id=?1 AND kind='scan' AND state='interrupted'",
+        params![source_id, now_s()],
+    )
+    .map(|_| ())
+}
+
 pub fn interrupted_job(c: &Connection, source_id: i64) -> rusqlite::Result<Option<JobRow>> {
     c.query_row(
         "SELECT id,source_id,state,payload,checkpoint,run_id FROM jobs

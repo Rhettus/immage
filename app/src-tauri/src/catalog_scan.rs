@@ -827,6 +827,7 @@ pub fn run_scan(
         None => {
             let payload = serde_json::json!({"light": opts.light}).to_string();
             let (j, r) = io(db.exec(move |c| {
+                catalog_db::drop_interrupted(c, sid).map_err(|e| e.to_string())?;
                 let j = catalog_db::create_job(c, "scan", sid, &payload).map_err(|e| e.to_string())?;
                 let r = catalog_db::start_run(c, sid, j, mode).map_err(|e| e.to_string())?;
                 Ok((j, r))
