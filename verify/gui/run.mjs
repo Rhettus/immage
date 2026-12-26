@@ -601,6 +601,11 @@ try {
     const { prepareLutFixture } = await import('./support/lut-fixture.mjs');
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
+  // a second photo to switch to, or to turn beside the open one
+  if (selectedCases.includes('photo-switch') || selectedCases.includes('grid-hidden-photo')) {
+    const { secondPhoto } = await import('./specs/photo-switch.mjs');
+    await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
+  }
   // a second photo, whose History card has no snapshots of the first's
   if (selectedCases.includes('snapshots'))
     await copyFile(copiedFixture, join(fixtures, `snapshots-second${extname(copiedFixture)}`));

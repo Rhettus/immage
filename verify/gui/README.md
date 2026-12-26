@@ -342,6 +342,13 @@ Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a cre
 It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
 redo.
 
+## Photo switch and grid cases
+
+Run `--case photo-switch` and `--case grid-hidden-photo`, each on its own. The runner adds a copy of the fixture as a
+second photo. The first makes the copied folder read-only and checks the question asked before an unsaved photo is
+left. The second turns a photo in the grid beside the open one, and checks that Delete Rejected keeps a file with a
+virtual copy.
+
 ## Snapshots case
 
 Run `--case snapshots` on its own with a RAW fixture. The runner adds a copy of it as a second photo. It takes a

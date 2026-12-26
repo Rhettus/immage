@@ -154,6 +154,7 @@ import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { autoCullSections } from './specs/auto-cull-sections.mjs';
 import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
 import { autoCullKeywords } from './specs/auto-cull-keywords.mjs';
+import { photoSwitch, gridHiddenPhoto } from './specs/photo-switch.mjs';
 import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
 import { filmPacks } from './specs/film-packs.mjs';
 import { snapshots } from './specs/snapshots.mjs';
@@ -243,6 +244,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-grid-position': autoCullGridPosition,
   'auto-cull-leave': autoCullLeave,
   'auto-cull-resume': autoCullResume,
+  'photo-switch': photoSwitch,
+  'grid-hidden-photo': gridHiddenPhoto,
   'reset-photo-sidecar': resetPhotoSidecar,
   'film-packs': filmPacks,
   snapshots,
