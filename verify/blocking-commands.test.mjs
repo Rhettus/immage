@@ -42,6 +42,27 @@ test('the detector sees a direct request and a bare lock, and ignores comments',
   assert.deepEqual(blockingUses('x.rs', 'engine.lock().unwrap().request(req)'), []);
 });
 
+// commands that wait for the system's keyring on the window's event loop, which every non-async command runs on:
+// a locked keyring asks the user, and the window would hang meanwhile
+export function keyringOnTheLoop(src) {
+  const found = [];
+  for (const m of code(src).matchAll(/#\[tauri::command\][\s\S]*?\n\}/g)) {
+    const [, isAsync, name] = m[0].match(/pub(?:\([^)]*\))?\s+(async\s+)?fn\s+(\w+)/) ?? [];
+    if (name && !isAsync && /\b(get_password|set_password|delete_credential)\(|\bentry\(/.test(m[0])) found.push(name);
+  }
+  return found;
+}
+
+test('no command waits for the keyring on the event loop', () => {
+  const command = (async, body) => `#[tauri::command]\n#[specta::specta]\npub ${async}fn key(app: AppHandle) -> bool {\n    ${body}\n}\n`;
+  assert.deepEqual(keyringOnTheLoop(command('', 'entry(&app)?.get_password().is_ok()')), ['key']);
+  assert.deepEqual(keyringOnTheLoop(command('async ', 'entry(&app)?.get_password().is_ok()')), []);
+  assert.deepEqual(keyringOnTheLoop(command('', 'true')), []);
+  const found = readdirSync(root + dir).filter((f) => f.endsWith('.rs')).flatMap((f) =>
+    keyringOnTheLoop(readFileSync(root + dir + f, 'utf8')).map((name) => `${f}: ${name}`));
+  assert.deepEqual(found, []);
+});
+
 test('the Rust layer reaches the engine without holding up the runtime', () => {
   const found = readdirSync(root + dir).filter((f) => f.endsWith('.rs')).flatMap((f) =>
     blockingUses(f, readFileSync(root + dir + f, 'utf8')).map((u) => `${f}: ${u}`));
