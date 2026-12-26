@@ -156,6 +156,8 @@ Bug fixes
   selections of several photos, and applying or undoing an Auto Cull.
 - **Sliders:** A value typed with a decimal comma, such as **0,5**, now sets 0.5.
   Immage dropped the comma and set 5.
+- Moving or deleting a photo no longer takes along the edit of another photo
+  whose name ends in a number, such as `IMG_01.JPG` beside `IMG.JPG`.
 
 ## 0.53.0
 

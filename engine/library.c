@@ -1542,6 +1542,16 @@ gboolean library_forget_folder(const char *path, char **err)
   return FALSE;
 }
 
+// "stem_01.ext.xmp" or ".dtdata" is also what a photo named "stem_01.ext"
+// calls its own: with that photo in the folder, the sidecar is that photo's
+static gboolean _has_own_photo(const char *sidecar)
+{
+  gchar *photo = g_strndup(sidecar, strrchr(sidecar, '.') - sidecar);
+  const gboolean found = g_file_test(photo, G_FILE_TEST_IS_REGULAR);
+  g_free(photo);
+  return found;
+}
+
 // every sidecar of the file `imgid` belongs to, all versions' and any left
 // over, as darktable deletes with the file (control_jobs.c, _delete_job_run())
 // the photo's xmp sidecars: file.ext.xmp and file_NN.ext.xmp. darktable's
@@ -1566,7 +1576,8 @@ static GList *_find_xmp_sidecars(const char *image_path)
       continue;
     const char *v = name + stem_len;
     const char *vend = name + len - tail_len;
-    if(v != vend)
+    const gboolean version = v != vend;
+    if(version)
     {
       // a version: "_" and at least two digits
       if(*v != '_' || vend - v < 3) continue;
@@ -1576,7 +1587,7 @@ static GList *_find_xmp_sidecars(const char *image_path)
       if(!digits) continue;
     }
     gchar *file = g_build_filename(dir, name, NULL);
-    if(dt_util_test_image_file(file)) list = g_list_prepend(list, file);
+    if(dt_util_test_image_file(file) && !(version && _has_own_photo(file))) list = g_list_prepend(list, file);
     else g_free(file);
   }
   if(d) g_dir_close(d);
@@ -1828,8 +1839,18 @@ gboolean library_sidecars(const dt_imgid_t imgid, JsonBuilder *b, char **err)
   json_builder_set_member_name(b, "files");
   json_builder_begin_array(b);
   GList *files = g_list_concat(_find_xmp_sidecars(path), dt_dtdata_find_all(path));
+  // darktable's .dtdata search takes a numbered neighbor's too
+  gchar *base = g_path_get_basename(path);
+  gchar *own = g_strconcat(base, DT_DTDATA_EXT, NULL);
   for(GList *l = files; l; l = g_list_next(l))
-    if(!session_snapshot_data(l->data)) json_builder_add_string_value(b, l->data);
+  {
+    gchar *name = g_path_get_basename(l->data);
+    const gboolean neighbors = g_str_has_suffix(name, DT_DTDATA_EXT) && strcmp(name, own) && _has_own_photo(l->data);
+    if(!neighbors && !session_snapshot_data(l->data)) json_builder_add_string_value(b, l->data);
+    g_free(name);
+  }
+  g_free(own);
+  g_free(base);
   g_list_free_full(files, g_free);
   json_builder_end_array(b);
   return TRUE;
