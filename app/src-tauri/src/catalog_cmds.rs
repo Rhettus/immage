@@ -322,10 +322,18 @@ pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
                 if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) {
                     continue;
                 }
-                scan_one(&app, &cat, id, false);
-                meta_one(&app, &cat, id);
+                index_one(|| scan_one(&app, &cat, id, false), || meta_one(&app, &cat, id));
             }
         });
+}
+
+/// Scans, then reads the photos' metadata, but only if the scan got to its end (as
+/// `goodEnough` in catalogEvents.ts): after one that was stopped, the metadata job would go on with
+/// what the user stopped, or hold up the metadata of the scan that takes its place.
+fn index_one(scan: impl FnOnce() -> &'static str, read: impl FnOnce()) {
+    if matches!(scan(), "complete" | "incomplete") {
+        read();
+    }
 }
 
 /// Opens `catalog.sqlite` on first use (must be called from a blocking thread).
@@ -563,13 +571,15 @@ async fn start_scans(app: AppHandle, ids: Vec<i64>, light: bool) -> Result<(), S
     .await
 }
 
-fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
+/// Scans one source and says how that ended (`ScanReport::state`).
+fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) -> &'static str {
     let summary = |state: &str, error: Option<String>| ScanSummary {
         source_id: id, job_id: 0, state: state.into(), resumed: false, elapsed_s: 0.0, found: 0, folders: 0, new: 0, changed: 0,
         unchanged: 0, missing: 0, unreadable: 0, incomplete_dirs: vec![], files_per_s_list: 0.0, error,
     };
     let fail = |m: String| {
         let _ = app.emit(EVENT_FINISHED, summary("failed", Some(m)));
+        "failed"
     };
     let ctl = Arc::new(ScanControl::default());
     let progress = Arc::new(Mutex::new(None));
@@ -591,7 +601,7 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
     let (src, avail) = (st.source, st.availability);
     if let Some(why) = covered(app, &table, &src) {
         let _ = app.emit(EVENT_FINISHED, summary(COVERED, Some(why)));
-        return;
+        return COVERED;
     }
     // an idle automount is woken by a scan: it is an explicit act
     let avail = match avail {
@@ -610,7 +620,7 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         }
         _ => {
             let _ = app.emit(EVENT_FINISHED, summary("offline", Some("The source is not reachable.".into())));
-            return;
+            return "offline";
         }
     };
     let network = sources::treats_as_network(&src, crate::volumes::is_network_fs(&src.fs_type));
@@ -643,10 +653,12 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         });
     }
     drop(_guard);
+    let state = result.as_ref().map_or("failed", |r| r.state);
     let _ = match result {
         Ok(r) => app.emit(EVENT_FINISHED, ScanSummary::from(&r)),
         Err(e) => app.emit(EVENT_FINISHED, summary("failed", Some(e))),
     };
+    state
 }
 
 fn for_jobs(cat: &Catalog, job_id: Option<i64>, f: impl Fn(&ScanControl)) {
@@ -1286,6 +1298,35 @@ mod tests {
         sync_auto_sources(&db, &s, None).unwrap();
         crate::catalog_settings::set_excluded(&s, &photos.join("Exports"), false).unwrap();
         assert_eq!(sync_auto_sources(&db, &s, None).unwrap(), [id], "its photos are not in the index until a scan");
+    }
+
+    #[test]
+    fn metadata_is_read_only_after_a_scan_that_got_to_its_end() {
+        let (_d, _s, db, photos) = rig();
+        std::fs::write(photos.join("a.jpg"), b"x").unwrap();
+        let src = sources::add_source(&db, &photos, &AddOptions::default()).unwrap();
+        let o = ScanOptions { root: photos.clone(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() };
+        // the state the scan ended in, and whether the metadata was read after it
+        let index = |ctl: &ScanControl| {
+            let (mut ended, mut read) = ("", false);
+            index_one(
+                || {
+                    ended = run_scan(&db, &RealFs::new(photos.clone()), &src, &o, &ScanConfig::for_network(false), ctl, &mut |_| {}).unwrap().state;
+                    ended
+                },
+                || read = true,
+            );
+            (ended, read)
+        };
+        let stopped = ScanControl::default();
+        stopped.cancel();
+        assert_eq!(index(&stopped), ("cancelled", false));
+        assert_eq!(index(&ScanControl::default()), ("complete", true));
+        for (state, reads) in [("incomplete", true), ("offline", false), ("interrupted", false), ("failed", false), (COVERED, false)] {
+            let mut read = false;
+            index_one(|| state, || read = true);
+            assert_eq!(read, reads, "{state}");
+        }
     }
 
     #[test]
