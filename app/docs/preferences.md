@@ -152,7 +152,7 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 | **Performance profile** | Preview while you drag |
 | --- | --- |
 | **Quality** | 100% detail. |
-| **Balanced** (default) | 75% detail. |
+| **Balanced** (default) | 75% detail. When Immage edits on the CPU, a slow slider's preview gets smaller while you drag, down to 50%. |
 | **Performance** | 50% detail (smaller drafts and **Detail loupe** on). |
 
 In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
