@@ -288,6 +288,7 @@ jobs:
             verify/backup-dialog.test.mjs \
             verify/metadata-panel.test.mjs \
             verify/location-editor.test.mjs \
+            verify/hdr-dialog.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
