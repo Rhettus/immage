@@ -66,6 +66,26 @@ mean the graphics card is missing. If **Edit on the GPU** finds no card on
 Linux, install your card's OpenCL driver (see
 [Performance preferences](preferences.md#performance)) and restart Immage.
 
+### The engine keeps restarting
+
+Some graphics drivers stop Immage's engine when a graphics card takes too long
+on a large photo. This happens with some AMD graphics cards in Intel Macs.
+
+On macOS and Linux, Immage then starts the engine again on the CPU and shows
+**The graphics driver stopped the engine. Immage now edits on the CPU until you
+quit and reopen Immage.** Editing and exports are slower on the CPU, but the
+engine no longer stops. The next time you open Immage, it uses the graphics
+card again. **Preferences → Performance → GPU** shows why the graphics card is
+off.
+
+Turning off **Edit on the GPU** does not prevent this: Immage still uses the
+graphics card for exports and for rendering the whole photo in the background.
+If the engine stops again after every start, create a
+[support bundle](#support-bundle) and report it.
+
+If the engine stops answering instead of restarting, use the restart button in
+the message that appears.
+
 ## Support bundle
 
 **Help > Create Support Bundle…** collects what a bug report needs into one

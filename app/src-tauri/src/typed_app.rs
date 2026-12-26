@@ -43,6 +43,9 @@ pub struct OpenclDevice {
 pub struct Toggle {
     pub running: bool,
     pub next: bool,
+    /// true once an engine crashed in the GPU driver this session: the
+    /// engine now runs without OpenCL until Immage restarts
+    pub cpu_fallback: bool,
 }
 
 // each is null when missing, as in a development build that has not bundled

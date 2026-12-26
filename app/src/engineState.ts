@@ -8,7 +8,9 @@
 
 export type EngineEvent =
   | { state: "down"; epoch: number }
-  | { state: "ready"; epoch: number }
+  // gpu_off: this engine was started without OpenCL after the last one
+  // crashed in the GPU driver (app_cmds.rs, supervise)
+  | { state: "ready"; epoch: number; gpu_off?: boolean }
   | { state: "slow"; op: string; seconds: number }
   | { state: "failed" };
 
@@ -54,7 +56,9 @@ export function step(s: EngineState, e: EngineEvent, now: number): { state: Engi
         restore: false,
       };
     case "ready":
-      if (e.epoch > s.epoch) return { state: { ...s, epoch: e.epoch, notice: null }, restore: true };
+      // an engine started without OpenCL after a GPU crash can open the
+      // photo the last one died on
+      if (e.epoch > s.epoch) return { state: { ...s, epoch: e.epoch, notice: null, ...(e.gpu_off ? { skip: null } : {}) }, restore: true };
       // a slow request answered after all
       return { state: s.notice?.kind === "slow" ? { ...s, notice: null } : s, restore: false };
     case "slow":

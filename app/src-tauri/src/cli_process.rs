@@ -656,6 +656,13 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         // a photo that ends the engine does not end the run
         let mut engine = engine.borrow_mut();
         if done.is_err() && engine.request(json!({ "cmd": "version" })).is_err() {
+            // a crash in the GPU driver would take the next engine down on
+            // the same photo kind: the rest of the run goes on the CPU
+            let link = engine.link();
+            link.wait_stderr(std::time::Duration::from_millis(500));
+            if crate::engine::last_crash_was_gpu(&private.dir) && link.set_cpu_only() {
+                let _ = writeln!(std::io::stderr(), "the engine crashed in the GPU driver; the rest of the run uses the CPU");
+            }
             engine.respawn().map_err(|e| failed(format!("the engine stopped and cannot start again: {e}")))?;
         }
     }

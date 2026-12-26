@@ -93,6 +93,11 @@ Performance
 
 Bug fixes
 
+- **Engine restarts:** On macOS and Linux, when the graphics driver stops
+  Immage's engine, as some AMD graphics cards in Intel Macs do on large photos,
+  Immage now uses the CPU until you quit and reopen it, and says so. Before,
+  the engine restarted into the same failure again and again. Command-line
+  exports also continue on the CPU. Reported by @ssarangi.
 - **Masks:** A **Linear Gradient** you bent or softened in darktable keeps its
   shape when you edit the mask in Immage. It became straight before.
 - **Masks, Heal and Liquify:** On a photo you rotated or flipped, shapes and
