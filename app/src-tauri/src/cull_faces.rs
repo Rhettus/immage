@@ -314,6 +314,21 @@ mod tests {
     }
 
     #[test]
+    fn decode_rejects_short_outputs_without_panicking() {
+        let [cls, obj, bbox, kps] = outputs_with_one_face(40 * 80 + 40);
+        let lb = letterbox_for(1000, 1000);
+        let short_cases = [
+            DetOutputs { cls: [&cls[0][..10], &cls[1], &cls[2]], obj: [&obj[0], &obj[1], &obj[2]], bbox: [&bbox[0], &bbox[1], &bbox[2]], kps: [&kps[0], &kps[1], &kps[2]] },
+            DetOutputs { cls: [&cls[0], &cls[1], &cls[2]], obj: [&obj[0], &obj[1][..5], &obj[2]], bbox: [&bbox[0], &bbox[1], &bbox[2]], kps: [&kps[0], &kps[1], &kps[2]] },
+            DetOutputs { cls: [&cls[0], &cls[1], &cls[2]], obj: [&obj[0], &obj[1], &obj[2]], bbox: [&bbox[0], &bbox[1], &bbox[2][..10]], kps: [&kps[0], &kps[1], &kps[2]] },
+            DetOutputs { cls: [&cls[0], &cls[1], &cls[2]], obj: [&obj[0], &obj[1], &obj[2]], bbox: [&bbox[0], &bbox[1], &bbox[2]], kps: [&kps[0][..20], &kps[1], &kps[2]] },
+        ];
+        for det in &short_cases {
+            assert!(faces_from_outputs(det, &lb, 1000, 1000).is_empty());
+        }
+    }
+
+    #[test]
     fn overlapping_boxes_keep_the_best() {
         let mut a = face(0.30, 0.30, 0.20, 0.20);
         let mut b = face(0.31, 0.31, 0.20, 0.20);
