@@ -182,6 +182,9 @@ pub(crate) fn sync_auto_sources(
         tx.commit().map_err(e)
     })?;
 
+    // read again: an automatic source whose whole folder is excluded is gone
+    let existing = list_sources(&db.read().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+
     if !cfg.auto_index {
         return Ok(Vec::new());
     }
@@ -1206,7 +1209,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: the sync still offers the folder it just dropped, and its scan fails"]
     fn a_folder_excluded_before_its_first_scan_is_not_scanned() {
         let (_d, s, db, photos) = rig();
         list(&s, &[&photos], &[]);
