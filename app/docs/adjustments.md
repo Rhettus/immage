@@ -36,10 +36,21 @@ The first panel, as noise is best removed before everything else: AI Denoise wor
 
 ### AI Denoise
 
-AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
+AI Denoise on a RAW works in one of two ways, for all photos:
+
+- **DNG file** (the default): writes a denoised copy beside the RAW, about twice the photo's megapixels in MB (65 MB for a 32 MP photo), which other apps can open. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).
+- **In place**: writes no file. The denoising is an edit on the photo, described below.
+
+The first time you open **Denoise › AI Denoise** with a RAW, it asks which you want, with **New DNG file** marked as the default. After that, a **DNG file | In place** switch at the top of the section changes it, as does **AI Denoise on raws** in Preferences › General. Each time a DNG is written, the section offers to switch to **In place**; **Don't show again** stops the offer. The section shows only the chosen way: DNG mode has just **Denoise to DNG…**, and In place mode has the switch and sliders. An in-place edit already on a photo stays on in DNG mode; switch to **In place** to see or change it. JPEGs and other non-raw photos have no DNG, so they are always denoised in place.
+
+With **AI Denoise…** on photos selected in the grid, DNG mode writes a DNG beside each; In place mode puts the edit on each, and each is prepared when you open it.
+
+#### In place
+
+An in-place AI Denoise is an edit like any other: it is saved with the photo's edits, copied and pasted with them, and undone from History. Nothing is written beside the RAW, and the photo keeps its full resolution.
 
 1. Open a photo and turn on **Denoise › AI Denoise › Enable**.
-2. The line under the switch shows the photo's state: **Waiting to prepare**, **Preparing… 42%** with a progress bar, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. You can keep editing meanwhile.
+2. The line under the switch shows the photo's state: briefly, while Immage looks for a copy prepared earlier, a sliding bar; then **Waiting to prepare**, **Preparing… 42%** with a progress bar, then **Ready**. Preparing runs the AI model once for the photo, in the background, when the photo is open with the switch on; it takes from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. You can keep editing meanwhile.
    - If you are zoomed in when you turn it on, the part of the photo in view is denoised first, in a few seconds, so you can judge the result straight away; the rest follows. Until then, the rest of the photo shows without AI Denoise: pan away, or zoom out, and the denoised area fades into the rest.
    - Exports and thumbnails use AI Denoise only once the whole photo is ready.
 3. Adjust:
@@ -48,17 +59,17 @@ AI Denoise is an edit like any other: it is saved with the photo's edits, copied
 
 Both sliders change the photo at once: the model does not run again.
 
-- **JPEGs**, PNGs, TIFFs and other non-raw photos are denoised as decoded, before any other adjustment, with darktable's RGB model, a 55 MB download the first time. A raw denoises better: by the time a JPEG is written, the camera has sharpened and compressed its noise, which is then harder to tell from detail. HDR files (EXR, floating-point TIFF) are not supported, and a non-raw photo has no **Export denoised DNG…**.
+- **JPEGs**, PNGs, TIFFs and other non-raw photos are denoised as decoded, before any other adjustment, with darktable's RGB model, a 55 MB download the first time. A raw denoises better: by the time a JPEG is written, the camera has sharpened and compressed its noise, which is then harder to tell from detail. HDR files (EXR, floating-point TIFF) are not supported, and a non-raw photo has no denoised DNG.
 - **Bayer** raws are denoised on the sensor data. **Fujifilm X-Trans** raws are denoised with [RawForge](https://github.com/rymuelle/RawForge)'s X-Trans model, a 10 MB download the first time you denoise a Fujifilm raw, then put back on the X-Trans pattern; it takes about twice as long as a Bayer raw. Without it (offline, say), they use the RawNIND model for demosaiced raws. Other sensors (monochrome, Foveon, linear DNGs) show **Not available for this camera's sensor**.
 - If **Profiled Denoise** is also on, the section says so. Turn it off unless you want both.
-- **Export denoised DNG…** under the switch still writes a denoised DNG for use in other apps. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).
+- For a denoised DNG instead, switch the section to **DNG file**. See [Denoised DNG for other apps](#denoised-dng-for-other-apps).
 - The prepared data is kept in Immage's cache, about 80 MB for a 40 MP photo. Set its limit or clear it in **Preferences › Performance › Cache**; a cleared photo is prepared again the next time it is opened with AI Denoise on.
 
 ### Denoised DNG for other apps
 
 To use the denoised photo in another app, write it to a DNG beside the original.
 
-1. Open the RAW and choose **Export denoised DNG…** under **Denoise › AI Denoise**.
+1. Open the RAW and choose **Denoise to DNG…** under **Denoise › AI Denoise**, in DNG mode.
 2. Move the preview to a noisy area. Adjust **Amount**, then hold the
    preview to compare it with the original.
 3. Click **Denoise**. Find the DNG beside the RAW or on top of its
@@ -71,7 +82,7 @@ rating. Other supported RAWs keep their separate denoised DNGs.
 
 ### Change or undo AI Denoise
 
-1. Open the enhanced DNG and choose **Export denoised DNG…** in **Denoise**. The dialog
+1. Open the enhanced DNG and choose **Change denoise…** under **Denoise › AI Denoise**, in either mode. The dialog
    shows the saved **Amount**.
 2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
    Immage updates the DNG and reapplies any existing removals. Keep the

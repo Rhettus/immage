@@ -71,6 +71,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 ### Choose how generated photos open
 
 - **Open generated photos**: Opens HDR merge, panorama, AI Denoise, positive export, or first plugin result for editing.
+- **AI Denoise on raws**: **DNG file** (default) writes a denoised copy beside each RAW; **In place** denoises as an edit, with no file. The same switch is at the top of **Denoise › AI Denoise**. See [AI Denoise](adjustments.md#ai-denoise).
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 

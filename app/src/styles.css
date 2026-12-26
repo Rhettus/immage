@@ -493,9 +493,35 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 .aidn-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left;
   transition: transform 0.4s linear, opacity 0.2s; }
 .aidn-hint { margin: 0; }
+/* the first use: the two ways, as two buttons of fixed layout */
+.aidn-choice { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
+.aidn-choice-title { font-size: var(--fs-small); color: var(--text); }
+.aidn-option { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px; text-align: left;
+  background: var(--inset); border: 1px solid var(--border, #333); border-radius: 6px; color: var(--text-2);
+  cursor: pointer; }
+.aidn-option > svg { flex: none; margin-top: 1px; color: var(--text); }
+.aidn-option.default { border-color: var(--focus, #555); }
+.aidn-option:hover, .aidn-option:focus-visible { border-color: var(--accent); color: var(--text); }
+.aidn-option-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aidn-option-name { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: var(--fs-small); }
+.aidn-option-text { font-size: var(--fs-caption); line-height: 1.35; }
+.aidn-option .tag { padding: 0 6px; border: 1px solid var(--focus, #555); border-radius: 999px;
+  font-size: var(--fs-micro); color: var(--text-2); }
+.aidn-mode { margin: 2px 0 8px; }
+.aidn-todng { align-self: flex-start; }
+.aidn-nudge { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px; border-radius: 6px;
+  background: var(--inset); font-size: var(--fs-caption); color: var(--text-2); }
+.aidn-nudge-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.aidn-nudge-actions .btn { display: inline-flex; align-items: center; gap: 4px; }
+.aidn-x { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: var(--text-3); cursor: pointer; }
+.aidn-x:hover { color: var(--text); background: var(--border, #333); }
 .aidn-error { color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
   -webkit-box-orient: vertical; overflow: hidden; }
-.aidn-dng { align-self: flex-start; }
+/* while the engine is asked whether the photo is prepared: a sliding band */
+.aidn-bar.looking > span { width: 30%; animation: aidn-looking 1.1s ease-in-out infinite; }
+@keyframes aidn-looking { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .aidn-bar.looking > span { animation: none; width: 100%; opacity: 0.4; } }
 /* AI Denoise's dialog: the piece at 1:1, and the small photo that moves it */
 .modal.denoise { width: min(860px, calc(100vw - 32px)); }
 .modal.hdr-merge { width: min(440px, calc(100vw - 32px)); }

@@ -29,8 +29,11 @@ purpose to record more shadow detail, or underexpose only to protect highlights.
 
 Improvements
 
-- **AI Denoise as an edit:** Turn on **Denoise › AI Denoise** to denoise the
-  RAW itself, before demosaic, at full resolution and with no DNG written
+- **AI Denoise in place:** AI Denoise on a RAW can now work in place
+  instead of writing a DNG. The first time you open **Denoise › AI Denoise**,
+  it asks which you want, with the DNG as the default, and a switch at the
+  top of the section changes it later. In place, the RAW itself is denoised,
+  before demosaic, at full resolution and with no DNG written
   beside it. The model runs once per photo in the background while
   the photo is open, with a progress bar. When you are zoomed in, the part in
   view is denoised first, in a few seconds, so you can judge it while the rest
@@ -38,9 +41,8 @@ Improvements
   **Detail** gives back fine texture without its noise. Fujifilm X-Trans
   raws use RawForge's X-Trans model, a 10 MB download. JPEGs and other
   non-raw photos are denoised too, with darktable's RGB model (a 55 MB
-  download), though less well than a raw. The edit is saved,
-  copied and pasted like any other. **Export denoised DNG…** still writes a
-  DNG for other apps, and **Preferences › Performance › Cache** sets how much
+  download), though less well than a raw. The edit is saved, copied and
+  pasted like any other. **Preferences › Performance › Cache** sets how much
   space the prepared photos take. AI Denoise and Profiled Denoise now have
   their own **Denoise** panel, first in Adjustments.
 - **Preferences › New Photos:** The **Exposure compensation** setting is now

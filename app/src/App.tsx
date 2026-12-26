@@ -117,7 +117,9 @@ import { ExportDialog } from "./ExportDialog";
 import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
 import { AiDenoiseStatus } from "./AiDenoiseStatus";
+import { AiDenoiseChoice, AiDenoiseDng, AiDenoiseModeSwitch, dngMegabytes } from "./AiDenoiseMode";
 import * as aidenoiseQueue from "./aidenoiseQueue";
+import * as denoiseModeStore from "./denoiseMode";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
 import { Tour } from "./Tour";
@@ -1800,6 +1802,9 @@ export default function App() {
   }, [current, enhanceRevision]);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
   const denoiseRunningRef = useRef(false);
+  // AI Denoise on raws: a DNG beside the raw, or the edit in place (AiDenoiseMode.tsx)
+  const denoiseMode = denoiseModeStore.useDenoiseMode();
+  const dngNudge = denoiseModeStore.useDngNudge();
   const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
   // the brackets Merge to HDR's dialog is asking about
   const [hdrMerging, setHdrMerging] = useState<ImageEntry[] | null>(null);
@@ -1956,6 +1961,7 @@ export default function App() {
       return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount, job, hideStop));
     }, ({ result, action }) => {
       refresh(new Set([parentDir(result.path)]));
+      denoiseModeStore.noteDngWritten(baseName(result.path));
       return { text: t("app.denoise.wrote", { name: baseName(result.path) }), ok: true,
                action: action(true) };
     }, title);
@@ -3133,9 +3139,11 @@ export default function App() {
   const aidnImgid = values.aidn_on === 1 && session.current ? session.current.imgid : null;
   const aidnPath = aidnImgid !== null ? current?.path : undefined;
   const aidnRaw = aidnImgid !== null ? session.current?.raw : undefined;
+  // asked again whenever the state is unknown: Clear in Preferences forgets it
+  const aidnUnknown = aidenoiseQueue.usePlane(aidnImgid).kind === "unknown";
   useEffect(() => {
-    if (aidnImgid !== null) void aidenoiseQueue.want(aidnImgid, true, aidnPath, aidnRaw);
-  }, [aidnImgid, aidnPath, aidnRaw]);
+    if (aidnImgid !== null && aidnUnknown) void aidenoiseQueue.want(aidnImgid, true, aidnPath, aidnRaw);
+  }, [aidnImgid, aidnPath, aidnRaw, aidnUnknown]);
   useEffect(() => {
     aidenoiseQueue.setOnReady((imgid) => { if (session.current?.imgid === imgid) session.current.redraw(); });
   }, []);
@@ -11258,6 +11266,14 @@ export default function App() {
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   const hasPhoto = current !== null;
   const isRaw = !!current && (session.current?.raw ?? false);
+  // AI Denoise's mode is for raws on disk: a JPEG has no DNG, and an Immich
+  // photo not saved locally has neither
+  const aidnModeRaw = isRaw && !(currentEntry?.remote && !currentEntry.remote.localPath);
+  // a denoised DNG is changed or undone in its own dialog, whatever the mode
+  const aidnDngBody = aidnModeRaw && (denoiseMode === "dng" || sharedRecipe?.denoise != null);
+  const openDenoiseDng = () => {
+    if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe });
+  };
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
     () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
@@ -13080,13 +13096,21 @@ export default function App() {
                                <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
                              </div>
                          : (<>
-                           <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
-                             profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0}
-                             busy={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
-                             onExportDng={session.current && !session.current.raw ? undefined
-                               : () => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }} />
+                           {!aidnDngBody && (!aidnModeRaw || denoiseMode === "inplace") && (
+                             <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
+                               profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0} />
+                           )}
+                           {aidnDngBody && (
+                             <AiDenoiseDng busy={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
+                               onExportDng={openDenoiseDng} nudge={dngNudge} denoised={sharedRecipe?.denoise != null} />
+                           )}
                          </>)
                        ) : undefined}
+                       denoiseHead={p.id === "denoise" && aidnModeRaw ? (denoiseMode === null
+                         ? <AiDenoiseChoice megabytes={currentEntry?.width && currentEntry.height
+                             ? dngMegabytes(currentEntry.width, currentEntry.height) : null} />
+                         : <AiDenoiseModeSwitch mode={denoiseMode} />) : undefined}
+                       denoiseHidden={p.id === "denoise" && aidnModeRaw && (denoiseMode !== "inplace" || aidnDngBody)}
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current
                                     ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
@@ -13306,9 +13330,18 @@ export default function App() {
                   mergeable={hdrBrackets(sources.map(originalOf)).length}
                   onMergeHdr={() => setHdrMerging(hdrBrackets(sources.map(originalOf)))}
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
-                  onDenoise={grid && denoisePreview ? () => setBatchDenoise({
-                    preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
-                  }) : undefined} denoiseBusy={denoiseRunning}
+                  onDenoise={grid && denoisePreview ? () => {
+                    // in place, the edit goes on each photo as a paste does, and
+                    // each is prepared when opened; else a DNG beside each
+                    if (denoiseModeStore.loadDenoiseMode() === "inplace") {
+                      void pasteSettings({ values: { aidn_on: 1, aidn_amount: 100, aidn_detail: 50 } },
+                                         { name: t("dialogs.denoise.title"), targets: denoiseTargets, grid, options: {} });
+                      return;
+                    }
+                    setBatchDenoise({
+                      preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
+                    });
+                  } : undefined} denoiseBusy={denoiseRunning}
                   onShowInLibrary={jumpTarget ? () => showInLibrary(jumpTarget) : undefined}
                   reveal={!hit ? null : hit.remote ? hit.remote.localPath ?? (isRemote(hit) ? null : hit.path) : hit.path}
                   rejected={hit && localPhoto(hit) ? local.filter((i) => i.rejected).length : null}

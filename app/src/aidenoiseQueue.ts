@@ -92,7 +92,9 @@ export async function want(imgid: number, first = false, path?: string, raw?: bo
   let state: string;
   try {
     state = (await commands.aidenoiseStatus([imgid], false)).photos[0]?.state ?? "unsupported";
-  } catch {
+  } catch (e) {
+    // the engine restarted, say: offer Retry rather than wait on nothing
+    if (!states.has(imgid)) set(imgid, { kind: "failed", error: String(e) });
     return;
   }
   if (state === "ready") return set(imgid, { kind: "ready" });

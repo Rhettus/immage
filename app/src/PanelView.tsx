@@ -117,6 +117,8 @@ export type PanelProps = {
   wbTools?: React.ReactNode;   // the picker and presets, above Temp
   toneTools?: React.ReactNode;   // Auto, above Exposure
   denoiseTools?: React.ReactNode;   // AI Denoise's status line, under its switch; alone for a photo with no switch
+  denoiseHead?: React.ReactNode;   // AI Denoise's first-use choice or its mode switch, above its controls
+  denoiseHidden?: boolean;   // AI Denoise's switch and sliders are not offered (AiDenoiseMode.tsx)
   onPreview: (values: Values | null) => void;   // a swatch under the pointer
   onOptionPreview?: (preview: OptionPreview | null) => void;   // a slider ⌥-dragged
   onAdvancedEdit?: AdvancedEdit;   // records an Advanced card edit for undo
@@ -207,7 +209,7 @@ export function PanelView(props: PanelProps) {
 }
 
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
-                     onAuto, wbTools, toneTools, denoiseTools, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
+                     onAuto, wbTools, toneTools, denoiseTools, denoiseHead, denoiseHidden, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
                      advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced }: PanelProps) {
   const histogram = useSyncExternalStore(p.graph === "tonecurve" ? histograms.subscribe : noHistogramSubscription, p.graph === "tonecurve" ? histograms.get : noHistogram);
   const pointMode = p.graph === "tonecurve" && values.tc_mode === 1;
@@ -239,7 +241,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const toggleSection = (title: string) => setClosed(toggleClosedSection(`${p.id}/${title}`));
   const [advanced, toggleAdvanced] = useAdvanced(p.id);
   // Whites: Advanced is AgX's
-  const shown = (c: Control) => choiceShows(c.id, values) && (c.id !== "whites_brilliance" || values.tm_mode === TM_AGX);
+  const shown = (c: Control) => choiceShows(c.id, values) && (c.id !== "whites_brilliance" || values.tm_mode === TM_AGX)
+    && !(denoiseHidden && c.id.startsWith("aidn_"));
   const noToneMapper = !!session && (!session.toneMappable || values.tm_mode === TM_NONE);
   const advancedIds = p.sections.flatMap((sec) => sec.controls).filter((c) => isAdvancedControl(c.id) && shown(c)).map((c) => c.id);
   const [tab, setTab] = useState(0);
@@ -462,6 +465,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                   <div className="note">{t("fields.panel.wbModuleNote")}</div>
                 )}
                 {s.title === "Tone" && toneTools}
+                {s.title === "AI Denoise" && denoiseHead}
                 {s.title === "AI Denoise" && !s.controls.some(shown) && denoiseTools}
                 {detailRows(s.controls.filter(shown), (c) => {
                   if (c.id.startsWith("ce_")) return c.id === "ce_0_0"

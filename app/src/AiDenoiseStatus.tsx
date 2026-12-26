@@ -3,9 +3,8 @@
 
 // the AI Denoise section's status line, under its switch: whether the
 // photo's plane is ready, being prepared or waiting its turn (aidenoiseQueue.ts).
-// one line of fixed height, so the sliders below never move. Export
-// Denoised DNG keeps the old way, a DNG beside the raw, for other apps; a
-// photo that is not a raw has none
+// one line of fixed height, so the sliders below never move. the DNG way
+// is AiDenoiseMode.tsx's, shown instead of this in DNG mode
 
 import { retry, usePlane } from "./aidenoiseQueue";
 import { t } from "./i18n";
@@ -14,15 +13,14 @@ type Props = {
   imgid: number | null;
   on: boolean;
   profiled: boolean;     // Profiled Denoise is also on
-  busy: boolean;         // a DNG denoise already runs
-  onExportDng?: () => void;   // none for a photo that is not a raw
 };
 
-export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Props) {
+export function AiDenoiseStatus({ imgid, on, profiled }: Props) {
   const plane = usePlane(imgid);
   let text: string;
   let tone = "";
   let done: number | null = null;
+  let looking = false;   // asking the engine whether the photo is prepared
   if (!on) text = t("app.aidenoise.off");
   else switch (plane.kind) {
     case "ready": text = t("app.aidenoise.ready"); tone = "ok"; break;
@@ -33,7 +31,7 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
       break;
     case "failed": text = t("app.aidenoise.failed"); tone = "bad"; break;
     case "unsupported": text = t("app.aidenoise.unsupported"); tone = "bad"; break;
-    default: text = t("app.aidenoise.checking");
+    default: text = t("app.aidenoise.checking"); looking = true;
   }
   return (
     <div className="aidn">
@@ -42,9 +40,11 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
         {on && plane.kind === "failed" && imgid != null && (
           <button className="btn small" onClick={() => retry(imgid)}>{t("app.aidenoise.retry")}</button>
         )}
-        <span className={`aidn-bar${done === null ? "" : " on"}`} aria-hidden="true">
-          <span style={{ transform: `scaleX(${done ?? 0})`, opacity: done === null ? 0 : 1 }} />
-        </span>
+        {looking
+          ? <span className="aidn-bar on looking" aria-hidden="true"><span /></span>
+          : <span className={`aidn-bar${done === null ? "" : " on"}`} aria-hidden="true">
+              <span style={{ transform: `scaleX(${done ?? 0})`, opacity: done === null ? 0 : 1 }} />
+            </span>}
       </div>
       {/* the reason, as the activity line has it: a model that did not
           download, a photo that cannot be read */}
@@ -52,11 +52,6 @@ export function AiDenoiseStatus({ imgid, on, profiled, busy, onExportDng }: Prop
         <div className="note-plain aidn-hint aidn-error">{plane.error}</div>
       )}
       {on && profiled && <div className="note-plain aidn-hint">{t("app.aidenoise.withProfiled")}</div>}
-      {onExportDng && (
-        <button className="btn small aidn-dng" disabled={imgid == null || busy} onClick={onExportDng}>
-          {t("app.aidenoise.exportDng")}
-        </button>
-      )}
     </div>
   );
 }

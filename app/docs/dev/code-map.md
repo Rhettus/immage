@@ -20,7 +20,7 @@ This is the compact routing index loaded into every agent session. Read [archite
 | New engine command | `engine/main.c` (`_commands[]`, `_cmd_<name>`) + area `.c` file | `*_cmds.rs` (`#[tauri::command]`, `#[specta::specta]`) → `bindings.rs`; `verify/engine-commands.test.mjs`, `verify/engine-protocol.py` |
 | Rendering, frames, zoom | `app/src/session.ts` (`pump`, `renderView`, `draftView`) | `App.tsx` (`currentView`, `paintFrame`, `animateTo`); `session_cmds.rs` (`render`); `engine/session.c` (`session_render`) |
 | Export option | `app/src/exportSettings.ts` (`Settings`) | `ExportDialog.tsx`, `background.ts`; `export_cmds.rs`; `engine/export.c` (`export_export`, `_frame_style`) |
-| AI feature / denoise | `app/src/App.tsx` (`runAi`, `runDenoise`) | `aiModel.ts` (`withModel`); `ai_cmds.rs`; `engine/ai.c` (`HAVE_AI`), `engine/device.c` |
+| AI feature / denoise | `app/src/App.tsx` (`runAi`, `runDenoise`); AI Denoise's DNG or in-place choice in `AiDenoiseMode.tsx` and `denoiseMode.ts` | `aiModel.ts` (`withModel`); `ai_cmds.rs`; `engine/ai.c` (`HAVE_AI`), `engine/device.c` |
 | AI Denoise edit (pre-demosaic) | `aidenoiseQueue.ts`, `AiDenoiseStatus.tsx`; `aidn_*` in `manifest.ts` | `aidenoise_*` in `ai_cmds.rs`; plane code in `engine/ai.c`; the module itself in `engine/aidenoise/` (Immage's own darktable plugin, loaded by `ai_planes_init`; no darktable patch) |
 | Preference | `app/src/Preferences.tsx` (`load*`/`store*`, `PrefRow`) | `PrefsUI.tsx`; consumers call `load*()` live |
 | Editing Presets | `app/src/EditingPresets.tsx` | `App.tsx` (`editingEntries`, `applyEditingPreset`), `Presets.tsx`, `presetMetadata.ts`, `batchPaste.ts` |
