@@ -168,6 +168,7 @@ pub fn library_hidden(settings: &Settings) -> Vec<String> {
 }
 
 /// Effective excluded directories: user exclusions unioned with hidden folders.
+/// Lexical only (no filesystem I/O), safe on the main thread and for UI display.
 pub fn effective_excluded(settings: &Settings) -> Vec<PathBuf> {
     let cfg = load(settings);
     let mut out: Vec<PathBuf> = Vec::new();
@@ -181,6 +182,46 @@ pub fn effective_excluded(settings: &Settings) -> Vec<PathBuf> {
             out.push(norm);
         }
     }
+    out
+}
+
+fn canonical_path(path: &Path) -> Option<PathBuf> {
+    if !crate::volumes::answering(path) {
+        return None;
+    }
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return Some(normalize_path(&real));
+    }
+    // If the excluded directory itself does not exist yet, still resolve a symlinked ancestor.
+    let mut cur = path;
+    let mut tail = Vec::new();
+    while let (Some(parent), Some(name)) = (cur.parent(), cur.file_name()) {
+        tail.push(name);
+        if let Ok(mut real) = std::fs::canonicalize(parent) {
+            for part in tail.into_iter().rev() {
+                real.push(part);
+            }
+            return Some(normalize_path(&real));
+        }
+        cur = parent;
+    }
+    None
+}
+
+/// Effective excluded directories plus their canonicalized targets (for symlinked
+/// roots, which `catalog_sources::add_source` canonicalizes). Blocking: call only
+/// on worker/blocking threads.
+pub fn effective_excluded_resolved(settings: &Settings) -> Vec<PathBuf> {
+    let mut out = effective_excluded(settings);
+    let mut extra = Vec::new();
+    for p in &out {
+        if let Some(real) = canonical_path(p) {
+            if !out.contains(&real) && !extra.contains(&real) {
+                extra.push(real);
+            }
+        }
+    }
+    out.extend(extra);
     out
 }
 
@@ -306,5 +347,25 @@ mod tests {
         assert_eq!(excluded_rel_paths(Path::new("/photos/Exports/Web"), &ex), vec![""]);
         // unrelated root -> empty
         assert!(excluded_rel_paths(Path::new("/archive"), &ex).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn effective_excluded_resolved_matches_symlinked_roots() {
+        let (dir, s) = temp_settings("symlink");
+        let real_root = dir.path().join("real");
+        let exports = real_root.join("Exports");
+        std::fs::create_dir_all(&exports).unwrap();
+        let link_root = dir.path().join("link");
+        std::os::unix::fs::symlink(&real_root, &link_root).unwrap();
+
+        set_excluded(&s, &link_root.join("Exports"), true).unwrap();
+        set_excluded(&s, &link_root.join("Future"), true).unwrap();
+
+        let resolved = effective_excluded_resolved(&s);
+        let canon_root = std::fs::canonicalize(&real_root).unwrap();
+        assert!(is_excluded(&canon_root.join("Exports/a.jpg"), &resolved));
+        assert!(is_excluded(&canon_root.join("Future/b.jpg"), &resolved));
+        assert_eq!(excluded_rel_paths(&canon_root, &resolved), vec!["Exports", "Future"]);
     }
 }

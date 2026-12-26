@@ -223,7 +223,7 @@ pub async fn settings_set(
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let s = tauri::Manager::state::<Settings>(&app);
-                let effective = crate::catalog_settings::effective_excluded(&s);
+                let effective = crate::catalog_settings::effective_excluded_resolved(&s);
                 if let Some(cache) = cache.as_ref() {
                     cache.set_excluded(effective);
                 }

@@ -350,6 +350,7 @@ impl Service {
                 }
                 let path = Path::new(&row.path);
                 if !selected(path, &selection)
+                    || self.cache.is_blocked_path(&row.path)
                     || (availability_is_checked
                         && self.progress.is_unavailable(row.variant_id, &row.path))
                 {
@@ -403,6 +404,7 @@ impl Service {
         }
         let path = Path::new(&row.path);
         if !selected(path, &library_selection(&self.runtime))
+            || self.cache.is_blocked_path(&row.path)
             || self.providers.cached().for_path(path) == ClipProvider::MorfPhoto
             || !self.providers.cached().local_work_allowed(path)
             || self.deferred(&row.path)
@@ -460,6 +462,7 @@ impl Service {
         }
         let path = Path::new(&row.path);
         if !selected(path, &library_selection(&self.runtime))
+            || self.cache.is_blocked_path(&row.path)
             || self.providers.cached().for_path(path) != ClipProvider::Local
             || !self.providers.cached().local_work_allowed(path)
             || self.deferred(&row.path)
@@ -692,7 +695,10 @@ fn count_backlog_without(
         after = rows.last().map_or(0, |row| row.0);
         rows.retain(|(_, path, needs_meta, needs_edit)| {
             let p = Path::new(path);
-            if !selected(p, selection) || crate::volumes::under_any(unmounted, p) {
+            if !selected(p, selection)
+                || cache.is_blocked_path(path)
+                || crate::volumes::under_any(unmounted, p)
+            {
                 return false;
             }
             let (m, e) = row_needs_local_work(p, *needs_meta, *needs_edit, providers);
@@ -1067,6 +1073,23 @@ mod tests {
             Path::new("/photos/a.jpg"),
             &serde_json::Value::Null
         ));
+    }
+
+    #[test]
+    fn backlog_skips_excluded_catalog_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        cache.upsert_variant("/photos/keep.jpg", "", "s1", "e1", None, None, None).unwrap();
+        cache.upsert_variant("/photos/exports/skip.jpg", "", "s2", "e2", None, None, None).unwrap();
+        cache.set_excluded(vec![PathBuf::from("/photos/exports")]);
+        let config = json!({"folders":["/photos"],"hidden":[]});
+        let stop = AtomicBool::new(false);
+        let unavailable = Mutex::new(HashMap::new());
+        let providers = ActiveProviders::default();
+        assert_eq!(
+            count_backlog_without(&cache, &config, &providers, &stop, &unavailable, &[], 64),
+            Some(1)
+        );
     }
 
     #[test]

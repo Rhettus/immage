@@ -138,7 +138,7 @@ pub(crate) fn sync_auto_sources(
 ) -> Result<Vec<i64>, String> {
     let _sync_guard = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cfg = crate::catalog_settings::prune_removed(settings)?;
-    let excluded = crate::catalog_settings::effective_excluded(settings);
+    let excluded = crate::catalog_settings::effective_excluded_resolved(settings);
     let _ = purge_excluded_paths(db, &excluded)?;
 
     let table = MountTable::current();
@@ -617,7 +617,7 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
     let mut cfg = ScanConfig::for_network(network);
     cfg.progress_every = Duration::from_millis(250);
     let excluded = {
-        let ex = crate::catalog_settings::effective_excluded(&app.state::<crate::settings::Settings>());
+        let ex = crate::catalog_settings::effective_excluded_resolved(&app.state::<crate::settings::Settings>());
         crate::catalog_settings::excluded_rel_paths(Path::new(&abs_root), &ex)
     };
     // the folder above one included again looks unchanged, so no directory is skipped
@@ -1057,7 +1057,7 @@ pub async fn catalog_set_excluded(app: AppHandle, path: String, excluded: bool) 
     blocking(move || {
         let s = app.state::<crate::settings::Settings>();
         crate::catalog_settings::set_excluded(&s, Path::new(&path), excluded)?;
-        let effective = crate::catalog_settings::effective_excluded(&s);
+        let effective = crate::catalog_settings::effective_excluded_resolved(&s);
         let state = app.state::<AppState>();
         if let Some(cache) = state.search_cache.as_ref() {
             cache.set_excluded(effective);

@@ -523,11 +523,17 @@ fn main() {
                 tauri::async_runtime::spawn_blocking(move || {
                     let s = handle.state::<settings::Settings>();
                     let accel = catalog_container::accelerator_root(&rt);
-                    match catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
-                        Ok(added) => catalog_cmds::start_auto_scans(&handle, added),
-                        Err(e) => eprintln!("catalog startup sync: {e}"),
+                    let added = match catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => added,
+                        Err(e) => {
+                            eprintln!("catalog startup sync: {e}");
+                            Vec::new()
+                        }
+                    };
+                    let ex = catalog_settings::effective_excluded_resolved(&s);
+                    if let Some((cache, _)) = discovery.as_ref() {
+                        cache.set_excluded(ex.clone());
                     }
-                    let ex = catalog_settings::effective_excluded(&s);
                     match catalog_migrate_cache::migrate_legacy_search_cache(&rt, &db, &ex, accel.as_deref()) {
                         Ok(st) if !st.already_done && (st.assets_imported > 0 || st.legacy_deleted) => {
                             eprintln!(
@@ -538,7 +544,8 @@ fn main() {
                         Err(e) => eprintln!("catalog legacy cache migration: {e}"),
                         _ => {}
                     }
-                    // after the import, whose rows it would otherwise make first
+                    // after the import, whose rows scans and discovery would otherwise make first
+                    catalog_cmds::start_auto_scans(&handle, added);
                     if let Some((cache, queue)) = discovery {
                         search_discovery::submit(&cache, &queue, &rt, None);
                     }
