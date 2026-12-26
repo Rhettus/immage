@@ -126,6 +126,7 @@ jobs:
             verify/mcp-tools.test.mjs \
             verify/catalog-ui.test.mjs \
             verify/catalog-tree-store.test.mjs \
+            verify/capture-time-activity.test.mjs \
             verify/stats-catalog.test.mjs \
             verify/stats-degenerate.test.mjs \
             verify/stats-exposure.test.mjs \
