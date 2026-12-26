@@ -328,6 +328,8 @@ Bug fixes
 - **Command line on Linux:** The AppImage finds photos and folders named
   relative to your current folder with `process`, `presets` and `mcp`, and when
   you open a photo by its name.
+- **Masks:** A mask named like "Sky #2" no longer loses its adjustment when you
+  reshape a mask named "Sky".
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

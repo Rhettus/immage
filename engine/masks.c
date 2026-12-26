@@ -349,7 +349,8 @@ static gboolean _holds_mask(const dt_masks_point_group_t *pt, const dt_masks_for
   if(pt->formid == root->formid) return TRUE;
   const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, pt->formid);
   const size_t n = strlen(root->name);
-  return f && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
+  // a group is a mask of its own, whose name may well be "<name> #2"
+  return f && !(f->type & DT_MASKS_GROUP) && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
 }
 
 // the combined masks holding mask `root` in an older edit's way, as one of
