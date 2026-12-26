@@ -396,7 +396,8 @@ mtime is less than 60 seconds old. Stale or future timestamps are refreshed;
 missing/failed metadata retains the previous best-effort update behavior.
 Original directories create their `.used` marker once, then use the same throttle.
 There is no growing in-memory path table or background flush queue. Eviction
-still sorts persistent mtimes and protects edited originals, with recency rounded
+still sorts persistent mtimes and protects originals with edits or results beside
+them, with recency rounded
 to roughly one minute. Cache contents, budgets and intentional writes are unchanged.
 
 `cargo test --manifest-path app/src-tauri/Cargo.toml --offline --bin immage --no-default-features cache::tests`

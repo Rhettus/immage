@@ -29,7 +29,7 @@ This file also stores library folders, panel layout, and export/print settings. 
 | Window | `~/.config/app.immage` | Same as Data | Same as Data |
 
 - **Data**: Settings, presets, looks, keywords, Auto Cull reviews, search data, models, and logs.
-- **Cache**: Thumbnails, previews, and map images. Recreated as needed. (Edited Immich downloads are also here; export to keep elsewhere).
+- **Cache**: Thumbnails, previews, and map images. Recreated as needed. Immich downloads are also here. A download with an edit, or with results saved beside it, is kept.
 - **Window**: Window size and position.
 
 Photo edits live in XMP sidecars beside your photos.
@@ -164,7 +164,7 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Cache
 
-The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails/previews. Immage stops caching when free disk space drops below 5 GB.
+The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
 
 ### Measuring
 

@@ -1808,7 +1808,8 @@ pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usag
     }).await.map_err(|e| e.to_string())
 }
 
-// Clear the shared disk cache and morfPhoto thumbnails. Edited originals stay.
+// Clear the shared disk cache and morfPhoto thumbnails. Originals with edits or
+// results beside them stay.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Caches>, which: String) -> Result<(), String> {

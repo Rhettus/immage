@@ -19,6 +19,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MB: u64 = 1024 * 1024;
 const GB: u64 = 1024 * MB;
+// holds the file name of the download in an Immich original's folder, so a
+// result left there on its own is not taken for the original
+pub(crate) const ORIGINAL_RECORD: &str = ".original";
 // below this much free space a thumbnail is not written, whatever the limit
 const MIN_FREE: u64 = 5 * GB;
 
@@ -75,7 +78,8 @@ struct Entry {
     path: PathBuf,
     size: u64,
     time: SystemTime,
-    // a sidecar holds the user's edit of a downloaded original: never evicted
+    // a downloaded original with something of the user's beside it, its edit
+    // or a result: never evicted
     keep: bool,
     // a rendered preview of an edited photo (edit- name): evicted last
     edited: bool,
@@ -265,7 +269,7 @@ impl DiskCache {
         (total, list.iter().filter(|e| e.edited).map(|e| e.size).sum())
     }
 
-    // everything but edited originals
+    // everything but originals with an edit or a result beside them
     pub fn clear(&self) {
         let mut used = self.used.lock().unwrap();
         let mut total = 0;
@@ -347,15 +351,35 @@ fn entry(path: &Path) -> Option<Entry> {
         return Some(Entry { path: path.into(), size: meta.len(), time: meta.modified().ok()?, keep: false, edited });
     }
     let mut e = Entry { path: path.into(), size: 0, time: UNIX_EPOCH, keep: false, edited: false };
+    // files that are not the cache's own: the download, and whatever was
+    // written beside it (HDR, panorama, export, Edit In)
+    let mut files = Vec::new();
     for f in std::fs::read_dir(path).ok()?.flatten() {
-        let Ok(m) = f.metadata() else { continue };
+        let Ok(m) = f.metadata() else {
+            e.keep = true;
+            continue;
+        };
+        // the cache makes no subfolders, so one holds results
         if !m.is_file() {
+            e.keep = true;
             continue;
         }
         e.size += m.len();
         e.time = e.time.max(m.modified().unwrap_or(UNIX_EPOCH));
-        e.keep |= f.file_name().to_string_lossy().to_lowercase().ends_with(".xmp");
+        let name = f.file_name();
+        let text = name.to_string_lossy();
+        e.keep |= text.to_lowercase().ends_with(".xmp");
+        if !(matches!(text.as_ref(), ".used" | ".DS_Store" | ORIGINAL_RECORD) || text.ends_with(".part")) {
+            files.push(name);
+        }
     }
+    e.keep |= match files.as_slice() {
+        [] => false,
+        // downloads made before the name was recorded count as the original
+        [only] => std::fs::read_to_string(path.join(ORIGINAL_RECORD))
+            .is_ok_and(|name| only.to_string_lossy() != name),
+        _ => true,
+    };
     Some(e)
 }
 
@@ -931,6 +955,56 @@ mod tests {
         assert!(dir.join("x1").exists() && !dir.join("x2").exists() && dir.join("x3").exists());
         c.clear();
         assert!(dir.join("x1").exists() && !dir.join("x3").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // a downloaded Immich original, as immich_search::original() leaves it
+    fn download(dir: &Path, id: &str, files: &[&str]) {
+        for file in files {
+            let path = dir.join(id).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, [0; 400]).unwrap();
+            age(&path, 300);
+        }
+    }
+
+    #[test]
+    fn results_beside_a_downloaded_original_stay() {
+        // an HDR merge, an export into a subfolder, and a result whose
+        // original was moved away
+        let kept: [(&str, &[&str]); 3] = [
+            ("merged", &["a.raw", "a-hdr.dng"]),
+            ("exported", &["a.raw", "Export/a.jpg"]),
+            ("moved", &[".original", "a-hdr.dng"]),
+        ];
+        let dir = test_dir("cache-results");
+        for (id, files) in kept {
+            download(&dir, id, files);
+        }
+        std::fs::write(dir.join("moved/.original"), b"a.raw").unwrap();
+        download(&dir, "plain", &["a.raw", ".used", ".DS_Store"]);
+        download(&dir, "named", &[".original", "a.raw"]);
+        std::fs::write(dir.join("named/.original"), b"a.raw").unwrap();
+        download(&dir, "partial", &["a.raw.part"]);
+        let check = |how: &str| {
+            for (id, files) in kept {
+                for file in files {
+                    assert!(dir.join(id).join(file).exists(), "{how} removed {id}/{file}");
+                }
+            }
+            for id in ["plain", "named", "partial"] {
+                assert!(!dir.join(id).exists(), "{how} kept {id}");
+            }
+        };
+        let c = DiskCache::new(dir.clone(), 100, false);
+        c.set_limit(100);
+        check("eviction");
+        download(&dir, "plain", &["a.raw"]);
+        download(&dir, "named", &["a.raw"]);
+        std::fs::write(dir.join("named/.original"), b"a.raw").unwrap();
+        download(&dir, "partial", &["a.raw.part"]);
+        c.clear();
+        check("clear");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

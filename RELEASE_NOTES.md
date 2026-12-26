@@ -110,6 +110,9 @@ Performance
 
 Bug fixes
 
+- **Immich downloads:** HDR and panorama merges, exports to the same folder or a
+  subfolder, and **Edit In** files made from a downloaded photo you had not
+  edited are no longer deleted when you clear the cache or when it fills up.
 - **Engine restarts:** On macOS and Linux, when the graphics driver stops
   Immage's engine, as some AMD graphics cards in Intel Macs do on large photos,
   Immage now uses the CPU until you quit and reopen it, and says so. Before,

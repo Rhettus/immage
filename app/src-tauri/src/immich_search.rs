@@ -424,7 +424,12 @@ impl Immich {
         let name = Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
         let file = dir.join(&name);
+        // the cache keeps a folder that holds any other file (cache.rs)
+        let record = dir.join(crate::cache::ORIGINAL_RECORD);
         if file.is_file() {
+            if !record.exists() {
+                let _ = std::fs::write(&record, &name);
+            }
             return Ok((file, false));
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -438,6 +443,7 @@ impl Immich {
         }
         drop(out);
         std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+        let _ = std::fs::write(&record, &name);
         Ok((file, true))
     }
 
@@ -1032,6 +1038,12 @@ mod tests {
         assert_eq!(f, dir.join("o/ab-12/A.RAF"));
         assert_eq!(c.original("ab-12", "A.RAF", &dir.join("o")).unwrap(), (f.clone(), false));
         assert_eq!(std::fs::read(&f).unwrap(), b"raw bytes");
+        // the download is named for the cache, also one made before it was
+        let record = f.with_file_name(crate::cache::ORIGINAL_RECORD);
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), "A.RAF");
+        std::fs::remove_file(&record).unwrap();
+        c.original("ab-12", "A.RAF", &dir.join("o")).unwrap();
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), "A.RAF");
         orig.assert();
         assert!(c.thumb("../x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
