@@ -202,6 +202,7 @@ jobs:
             verify/compare-align.test.mjs \
             verify/custom-hsl.test.mjs \
             verify/hidden-modules.test.mjs \
+            verify/immich-prefs.test.mjs \
             verify/justified-layout.test.mjs \
             verify/lens-method.test.mjs \
             verify/negative-adjust.test.mjs \
