@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+// Engine-free tests for DenoiseDialog.tsx: persisted amount loading/clamping,
+// preview fetch + error display, run/close/Escape/backdrop flows, batch counts,
+// and shared-recipe (already denoised / missing base / undo) button states.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+const listeners = new Map();
+globalThis.window = globalThis;
+globalThis.devicePixelRatio = 2;
+globalThis.addEventListener = (type, fn) => {
+  if (!listeners.has(type)) listeners.set(type, new Set());
+  listeners.get(type).add(fn);
+};
+globalThis.removeEventListener = (type, fn) => { listeners.get(type)?.delete(fn); };
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
+globalThis.document = { activeElement: null, documentElement: { lang: '', dir: '' } };
+
+const calls = [];
+let invokeHandler = async () => new ArrayBuffer(16);
+globalThis.__invoke = async (cmd, args) => {
+  calls.push([cmd, args]);
+  return invokeHandler(cmd, args);
+};
+
+const component = new URL('../app/src/DenoiseDialog.tsx', import.meta.url).href;
+const hooks = `const h = () => globalThis.__hooks;
+  export const useState = (v) => h().state(v);
+  export const useRef = (v) => h().ref(v);
+  export const useEffect = (f, d) => h().effect(f, d);`;
+
+await import('./load-app-ts.mjs');
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === 'react' && ctx.parentURL === component) {
+      return { url: 'data:text/javascript,' + encodeURIComponent(hooks), shortCircuit: true };
+    }
+    if (spec === './useDialogFocus' && ctx.parentURL === component) {
+      return { url: 'data:text/javascript,export const useDialogFocus=()=>({current:null});', shortCircuit: true };
+    }
+    if (spec === '@tauri-apps/api/core') {
+      return { url: 'data:text/javascript,export const invoke=(c,a)=>globalThis.__invoke(c,a);export class Channel{}', shortCircuit: true };
+    }
+    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
+    return next(spec, ctx);
+  },
+});
+
+const { DenoiseDialog } = await import(component);
+const { settings } = await import('../app/src/settings.ts');
+
+const nodes = (n) => Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : [];
+const textOf = (n) => typeof n === 'string' || typeof n === 'number' ? String(n)
+  : Array.isArray(n) ? n.map(textOf).join('')
+  : n && typeof n === 'object' ? textOf(n.props?.children) : '';
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+function mount(initialProps) {
+  const slots = [];
+  let tree = [];
+  const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  const render = () => {
+    let i = 0;
+    const pending = [];
+    globalThis.__hooks = {
+      state(init) {
+        const idx = i++;
+        if (slots[idx] === undefined) slots[idx] = typeof init === 'function' ? init() : init;
+        return [slots[idx], (v) => {
+          const next = typeof v === 'function' ? v(slots[idx]) : v;
+          if (Object.is(next, slots[idx])) return;
+          slots[idx] = next;
+          render();
+        }];
+      },
+      ref(init) { const idx = i++; if (slots[idx] === undefined) slots[idx] = { current: init }; return slots[idx]; },
+      effect(fn, deps) {
+        const idx = i++;
+        const prev = slots[idx];
+        if (!prev || deps === undefined || !same(prev.deps, deps)) {
+          pending.push(() => { prev?.clean?.(); slots[idx] = { deps, clean: fn() }; });
+        }
+      },
+    };
+    tree = nodes(DenoiseDialog(initialProps));
+    for (const run of pending) run();
+  };
+  render();
+  return {
+    all: () => tree,
+    unmount: () => { for (const s of slots) s?.clean?.(); },
+    slider: () => tree.find((n) => n.type === 'input' && n.props?.type === 'range'),
+    buttons: () => tree.filter((n) => n.type === 'button'),
+    backdrop: () => tree.find((n) => n.props?.className === 'modal-backdrop'),
+    stateText: () => textOf(tree.find((n) => String(n.props?.className || '').includes('denoise-state'))),
+  };
+}
+
+function fakePiece(w = 2, h = 2) {
+  const count = w * h * 3;
+  const buf = new ArrayBuffer(16 + 8 * count);
+  const view = new DataView(buf);
+  view.setUint32(0, w, true);
+  view.setUint32(4, h, true);
+  view.setFloat32(8, 0.25, true);
+  view.setFloat32(12, 0.25, true);
+  return buf;
+}
+
+test('loads persisted amount, fetches preview at DPR-scaled size, and persists new amount on run', async () => {
+  calls.length = 0;
+  listeners.clear();
+  settings.set('immage.denoiseAmount', '65');
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+
+  let prepared = 0;
+  const ran = [];
+  let closed = 0;
+  const ui = mount({
+    imgid: 42,
+    center: { u: 0.5, v: 0.4 },
+    prepare: async () => { prepared++; },
+    onRun: (amt) => ran.push(amt),
+    onClose: () => { closed++; },
+  });
+
+  await flush();
+  assert.equal(prepared, 1);
+  assert.equal(ui.slider().props.value, 65);
+  const previewCall = calls.find(([cmd]) => cmd === 'ai_denoise_preview');
+  assert.ok(previewCall, 'expected ai_denoise_preview invocation');
+  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: null });
+  assert.equal(ui.stateText(), '', 'busy overlay clears after preview arrives');
+
+  // Change slider and click primary Denoise button
+  ui.slider().props.onChange({ target: { value: '82' } });
+  assert.equal(ui.slider().props.value, 82);
+  const primary = ui.buttons().find((b) => b.props.className === 'btn primary');
+  primary.props.onClick();
+
+  assert.deepEqual(ran, [82]);
+  assert.equal(closed, 1);
+  assert.equal(settings.get('immage.denoiseAmount'), '82');
+  ui.unmount();
+});
+
+test('invalid stored amount defaults to 100, preview failure shows error, and Escape/backdrop close', async () => {
+  calls.length = 0;
+  listeners.clear();
+  settings.set('immage.denoiseAmount', '0');
+  invokeHandler = async (cmd) => {
+    if (cmd === 'ai_denoise_preview') throw new Error('GPU out of memory');
+    return {};
+  };
+
+  let closed = 0;
+  const ran = [];
+  const ui = mount({
+    imgid: 7,
+    center: { u: 0.5, v: 0.5 },
+    prepare: async () => {},
+    onRun: (amt) => ran.push(amt),
+    onClose: () => { closed++; },
+  });
+
+  await flush();
+  assert.equal(ui.slider().props.value, 100, 'out-of-range 0 falls back to 100');
+  assert.match(ui.stateText(), /GPU out of memory/);
+
+  // Dispatch Escape on window
+  for (const fn of [...(listeners.get('keydown') ?? [])]) fn({ key: 'Escape' });
+  assert.equal(closed, 1);
+  assert.deepEqual(ran, []);
+
+  // Backdrop click on self closes; click on child does not
+  const bd = ui.backdrop();
+  bd.props.onPointerDown({ target: {}, currentTarget: bd });
+  assert.equal(closed, 1);
+  bd.props.onPointerDown({ target: bd, currentTarget: bd });
+  assert.equal(closed, 2);
+  ui.unmount();
+});
+
+test('shared recipe skips preview, initializes from saved denoise, and guards missing base / undo', async () => {
+  calls.length = 0;
+  listeners.clear();
+  let undone = 0;
+  let prepared = 0;
+
+  // Missing base with removals: slider, primary, and Undo are all disabled
+  const uiLocked = mount({
+    imgid: 10,
+    center: { u: 0.5, v: 0.5 },
+    prepare: async () => { prepared++; },
+    onRun: () => {},
+    onClose: () => {},
+    onUndo: () => { undone++; },
+    shared: { denoise: 0.42, base_available: false, removals: [{ id: 1 }] },
+  });
+  await flush();
+  assert.equal(prepared, 0, 'prepare must not run in shared mode');
+  assert.equal(calls.filter(([c]) => c === 'ai_denoise_preview').length, 0);
+  assert.equal(uiLocked.slider().props.value, 42);
+  assert.equal(uiLocked.slider().props.disabled, true);
+  assert.equal(uiLocked.buttons().find((b) => b.props.className === 'btn primary').props.disabled, true);
+  const undoBtnLocked = uiLocked.buttons().find((b) => textOf(b).toLowerCase().includes('undo'));
+  assert.ok(undoBtnLocked, 'Undo button rendered when shared.denoise is set');
+  assert.equal(undoBtnLocked.props.disabled, true, 'Undo disabled when base missing and removals present');
+  uiLocked.unmount();
+
+  // Missing base without removals: Undo stays enabled and invokes onUndo
+  const uiUndoable = mount({
+    imgid: 11,
+    center: { u: 0.5, v: 0.5 },
+    prepare: async () => {},
+    onRun: () => {},
+    onClose: () => {},
+    onUndo: () => { undone++; },
+    shared: { denoise: 0.75, base_available: false, removals: [] },
+  });
+  await flush();
+  const undoBtn = uiUndoable.buttons().find((b) => textOf(b).toLowerCase().includes('undo'));
+  assert.equal(undoBtn.props.disabled, false);
+  undoBtn.props.onClick();
+  assert.equal(undone, 1);
+  uiUndoable.unmount();
+});
+
+test('batch mode passes preview path and renders count and skipped notes', async () => {
+  calls.length = 0;
+  listeners.clear();
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+
+  const ui = mount({
+    imgid: 99,
+    batch: { preview: { imgid: 99, path: '/raws/DSC0001.ARW' }, count: 5, skipped: 2 },
+    center: { u: 0.3, v: 0.7 },
+    prepare: async () => {},
+    onRun: () => {},
+    onClose: () => {},
+  });
+  await flush();
+
+  const previewCall = calls.find(([c]) => c === 'ai_denoise_preview');
+  assert.equal(previewCall[1].path, '/raws/DSC0001.ARW');
+  const notes = ui.all().filter((n) => n.type === 'p' && n.props?.className === 'note-plain').map(textOf).join('\n');
+  assert.match(notes, /\b5\b/);
+  assert.match(notes, /\b2\b/);
+  ui.unmount();
+});

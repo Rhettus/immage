@@ -284,6 +284,7 @@ jobs:
             verify/keywording.test.mjs \
             verify/folder-move-dialog.test.mjs \
             verify/rename-dialog.test.mjs \
+            verify/denoise-dialog.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
