@@ -223,6 +223,9 @@ Bug fixes
   the same folder are now always carried over. Before, they could be lost.
 - **Auto Cull:** If a new run cannot read any photo, for example because the drive
   was disconnected, your earlier cull and its review are kept.
+- **Move and Copy:** A photo no longer picks up the edit of another photo that an
+  earlier move or deletion left in the destination folder. Immage reports it as a
+  conflict, and **Keep both** gives the photo a number.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
