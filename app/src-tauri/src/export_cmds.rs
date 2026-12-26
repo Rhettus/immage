@@ -5,8 +5,8 @@ use serde_json::{json, Number, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
 use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -934,6 +934,50 @@ pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, a
     })
 }
 
+// when this run of the app first exported to Immich
+fn first_immich_export() -> SystemTime {
+    static FIRST: OnceLock<SystemTime> = OnceLock::new();
+    *FIRST.get_or_init(SystemTime::now)
+}
+
+// a new folder for one export to Immich in `root`, the cache's immich-export.
+// each export has its own, so that one ending never deletes a file or the
+// folder of another. first deletes what an app that was killed left there
+// over a day before `first`, this run's first such export: later things may
+// belong to an export that is still running, however long the computer slept
+fn immich_folder(root: &Path, first: SystemTime) -> std::io::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(root)?;
+    if let Some(before) = first.checked_sub(Duration::from_secs(24 * 60 * 60)) {
+        sweep_older(root, before);
+    }
+    tempfile::Builder::new().prefix("export-").tempdir_in(root)
+}
+
+// deletes the direct children of `root` last changed before `before`. links
+// are left alone, `root` itself being one included. what cannot be deleted
+// stays for the next time
+fn sweep_older(root: &Path, before: SystemTime) {
+    if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.modified().is_ok_and(|t| t < before) {
+            continue;
+        }
+        // neither is true of a link; remove_dir_all does not follow those inside
+        let _ = if meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else if meta.is_file() {
+            std::fs::remove_file(&path)
+        } else {
+            continue;
+        };
+    }
+}
+
 // export images one at a time on the engine's export thread (main.c,
 // _export_run), without engine(), so the photo is edited meanwhile. each
 // renders its edit as it was when the export was asked for, which the
@@ -965,8 +1009,8 @@ pub(crate) async fn export_images(
         if config.kind != "macro-studio" { return Err("macro-export-context".into()); }
         Some((source, id.clone()))
     } else { None };
-    // to Immich: rendered into a folder of the cache, each file uploaded and
-    // deleted, then the lot added to the album
+    // to Immich: rendered into a folder of its own in the cache, each file
+    // uploaded and deleted, then the lot added to the album
     let immich = match &options.immich_album {
         Some(_) => {
             let conn = tauri_plugin_immporter::immich_connection(&app)
@@ -977,13 +1021,19 @@ pub(crate) async fn export_images(
         }
         None => None,
     };
-    let dir = match &immich {
-        Some(_) => app.path().app_cache_dir().map_err(|e| e.to_string())?.join("immich-export"),
+    // deleted with what is in it when dropped, so on every way out
+    let staging = match &immich {
+        Some(_) => {
+            let root = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("immich-export");
+            Some(tauri::async_runtime::spawn_blocking(move || immich_folder(&root, first_immich_export()))
+                .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?)
+        }
+        None => None,
+    };
+    let dir = match &staging {
+        Some(folder) => folder.path().to_path_buf(),
         None => export_dir(&options.dir, options.subfolder.as_deref()),
     };
-    if immich.is_some() {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    }
     let conflict = if immich.is_some() { "unique" } else { options.conflict.as_str() };
     let ext = extension(&options.format);
     let path_text = |p: &Path| p.to_string_lossy().into_owned();
@@ -1016,7 +1066,7 @@ pub(crate) async fn export_images(
             (None, Some(c)) => c,
             _ => conflict,
         };
-        // to Immich every image renders into the one cache folder
+        // to Immich every image renders into the export's cache folder
         let item_dir = match &immich {
             Some(_) => Ok(dir.clone()),
             None => item_dir(&dir, item),
@@ -1096,9 +1146,11 @@ pub(crate) async fn export_images(
                     (Ok(_), Some(c)) => {
                         let (c, file) = (c.clone(), target.clone());
                         let created = immich_upload::iso_time(item.created.as_deref());
-                        let up = tauri::async_runtime::spawn_blocking(move || c.upload(&file, &created))
-                            .await.map_err(|e| e.to_string()).and_then(|r| r);
-                        let _ = std::fs::remove_file(&target);
+                        let up = tauri::async_runtime::spawn_blocking(move || {
+                            let up = c.upload(&file, &created);
+                            let _ = std::fs::remove_file(&file);
+                            up
+                        }).await.map_err(|e| e.to_string()).and_then(|r| r);
                         match up {
                             Ok((id, dup)) => {
                                 if dup { duplicates += 1 } else { uploaded += 1 }
@@ -1123,9 +1175,10 @@ pub(crate) async fn export_images(
     let _ = tauri::async_runtime::spawn_blocking(move || t.request(tag, json!({ "cmd": "export_release", "job": held })))
         .await;
     if let (Some(c), Some(album)) = (immich, options.immich_album.clone()) {
-        let _ = std::fs::remove_dir(&dir);
-        let added = tauri::async_runtime::spawn_blocking(move || c.add_to_album(&album, &ids))
-            .await.map_err(|e| e.to_string()).and_then(|r| r);
+        let added = tauri::async_runtime::spawn_blocking(move || {
+            drop(staging);
+            c.add_to_album(&album, &ids)
+        }).await.map_err(|e| e.to_string()).and_then(|r| r);
         if let Err(e) = added {
             failed.push(ExportFailure { file: String::new(), error: e });
         }
@@ -1533,6 +1586,66 @@ mod tests {
         assert_eq!(map.lock().unwrap().keys().copied().collect::<Vec<_>>(), [1]);
         drop(other);
         assert!(map.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_immich_export_has_its_own_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("cache/immich-export");
+        let now = SystemTime::now();
+        let (a, b) = (immich_folder(&root, now).unwrap(), immich_folder(&root, now).unwrap());
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().parent() == Some(&root) && b.path().parent() == Some(&root));
+        std::fs::write(a.path().join("IMG_1.jpg"), b"a").unwrap();
+        std::fs::write(b.path().join("IMG_1.jpg"), b"b").unwrap();
+        // one ends, with a file still in its folder; the other goes on
+        let gone = a.path().to_path_buf();
+        drop(a);
+        assert!(!gone.exists());
+        assert_eq!(std::fs::read(b.path().join("IMG_1.jpg")).unwrap(), b"b");
+        std::fs::write(b.path().join("IMG_2.jpg"), b"b").unwrap();
+        // and an export between two photos keeps its empty folder
+        std::fs::remove_file(b.path().join("IMG_1.jpg")).unwrap();
+        std::fs::remove_file(b.path().join("IMG_2.jpg")).unwrap();
+        drop(immich_folder(&root, now).unwrap());
+        assert!(b.path().is_dir());
+    }
+
+    #[test]
+    fn a_new_immich_export_deletes_only_day_old_leftovers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("immich-export");
+        let beside = tmp.path().join("beside");
+        std::fs::create_dir_all(root.join("export-killed/deeper")).unwrap();
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::write(root.join("export-killed/deeper/IMG_1.jpg"), b"x").unwrap();
+        // as 0.53.0 and before left them
+        std::fs::write(root.join("IMG_1.jpg"), b"x").unwrap();
+        std::fs::write(beside.join("keep.jpg"), b"x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&beside, root.join("link")).unwrap();
+            std::os::unix::fs::symlink(beside.join("keep.jpg"), root.join("link.jpg")).unwrap();
+            std::os::unix::fs::symlink(&beside, root.join("export-killed/link")).unwrap();
+        }
+        let made = SystemTime::now();
+        let hours = |n: u64| made + Duration::from_secs(n * 60 * 60);
+        drop(immich_folder(&root, hours(23)).unwrap());
+        assert!(root.join("IMG_1.jpg").exists() && root.join("export-killed/deeper/IMG_1.jpg").exists());
+        let new = immich_folder(&root, hours(25)).unwrap();
+        assert!(!root.join("IMG_1.jpg").exists() && !root.join("export-killed").exists());
+        assert!(new.path().is_dir());
+        // nothing outside the folder, and nothing through a link
+        assert!(beside.join("keep.jpg").exists());
+        #[cfg(unix)]
+        {
+            assert!(std::fs::symlink_metadata(root.join("link")).is_ok());
+            // the folder being a link itself: exported to, but not swept
+            let linked = tmp.path().join("linked");
+            std::os::unix::fs::symlink(&beside, &linked).unwrap();
+            drop(immich_folder(&linked, hours(25)).unwrap());
+            assert!(beside.join("keep.jpg").exists());
+        }
     }
 
     #[test]

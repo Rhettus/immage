@@ -165,6 +165,9 @@ Bug fixes
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
+- **Immich:** Two exports to Immich at the same time no longer disturb each
+  other. Before, photos of the second export could fail when the first one
+  finished.
 - **Smart search:** With **Sync thumbnails for offline browsing** on, unedited
   photos on your NAS now show their synced thumbnail in every search of all
   folders. When Immich answered for the Immage Accelerator, some thumbnails
