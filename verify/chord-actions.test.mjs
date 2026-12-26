@@ -50,6 +50,8 @@ function original(e, IS_MAC) {
   const cmd = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
   if (cmd(e) && e.shiftKey && e.code === "KeyP") return { id: "perf-overlay", prevent: false };
   if (cmd(e) && e.shiftKey && (e.key === "e" || e.key === "E")) return { id: "export", prevent: true };
+  // added since: by letter, also where Q has A's place (AZERTY)
+  if (cmd(e) && !e.shiftKey && !e.altKey && (e.key === "q" || e.key === "Q")) return { id: "quit", prevent: true };
   if (cmd(e) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P")) return { id: "print", prevent: true };
   if (cmd(e) && (e.key === "c" || e.key === "C" || e.code === "KeyC") && e.shiftKey) return { id: "copy-settings", prevent: true };
   if (cmd(e) && e.code === "KeyV" && (e.shiftKey || e.altKey)) return { id: e.altKey ? "paste-previous" : "paste-settings", prevent: true };

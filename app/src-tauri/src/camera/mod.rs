@@ -347,9 +347,29 @@ pub(crate) fn still_capture_active() -> bool {
     CAPTURES.active.load(Ordering::SeqCst) > 0
 }
 
-// Immage is quitting: no new shot starts, those under way finish.
-pub(crate) fn refuse_captures() {
-    CAPTURES.refusing.store(true, Ordering::SeqCst);
+// Immage is quitting: no new shot starts, those under way finish. `false`: it
+// stays open after all.
+pub(crate) fn refuse_captures(on: bool) {
+    CAPTURES.refusing.store(on, Ordering::SeqCst);
+}
+
+// Before a relaunch, which cannot be held back as quitting is: no new shot,
+// and those under way saved. The page goes on once this answers.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_finish() {
+    refuse_captures(true);
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+    while still_capture_active() && tokio::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+// That relaunch did not happen: shots are taken again.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn camera_resume() {
+    refuse_captures(false);
 }
 
 pub(crate) fn stop_gphoto_preview() {

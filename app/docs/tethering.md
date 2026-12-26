@@ -104,8 +104,10 @@ in **Wi-Fi Connection → PC Connection** on the same local network.
 2. Check the **Camera** card (exposure mode, compensation, shutter, aperture,
    ISO, white balance, High Res Shot, AF, drive, metering). Change settings by
    selecting a value tile or using **Read camera exposure**.
-3. Select the large shutter button and keep Immage open until saved. Live view
-   pauses during transfer.
+3. Select the large shutter button. Live view pauses during transfer.
+
+If you quit during a transfer, Immage saves the photo first and then closes. Do
+not turn off or unplug the camera until Immage has closed.
 
 If a photo arrives but Immage cannot save it under its intended name, Immage
 keeps it in the destination folder in a file whose name starts with

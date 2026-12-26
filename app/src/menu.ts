@@ -58,7 +58,8 @@ export const MENUS: Menu[] = [
       item("preferences", t("menu.preferences"), "⌘,"), sep(),
       role("services"), sep(),
       role("hide"), role("hideOthers"), role("showAll"), sep(),
-      role("quit"),
+      // not the native role, which ends the app without asking anyone
+      item("quit", t("menu.quit-app"), "⌘Q", "mac"),
     ],
   },
   {

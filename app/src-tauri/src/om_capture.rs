@@ -883,10 +883,6 @@ pub(crate) fn begin_shutdown() {
     preview::request_stop();
 }
 
-pub(crate) fn has_parked_usb() -> bool {
-    usb_ptp::has_parked()
-}
-
 pub(crate) fn release_parked() {
     usb_ptp::release_parked();
 }

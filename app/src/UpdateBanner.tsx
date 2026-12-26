@@ -6,11 +6,11 @@
 import { useState } from "react";
 import { t } from "./i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { installUpdate, later, relaunch, releaseUrl, skipVersion, useBannerShown, useUpdate } from "./updates";
+import { type Around, installUpdate, later, type Prepare, relaunch, releaseUrl, skipVersion, useBannerShown, useUpdate } from "./updates";
 
 const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
-export function UpdateBanner({ prepare }: { prepare: () => Promise<void> }) {
+export function UpdateBanner(steps: { prepare: Prepare } & Around) {
   const state = useUpdate();
   const shown = useBannerShown();
   const [notes, setNotes] = useState(false);
@@ -52,7 +52,7 @@ export function UpdateBanner({ prepare }: { prepare: () => Promise<void> }) {
             <button className="btn" onClick={skipVersion}>{t("dialogs.update.skipVersion")}</button>
             <button className="btn" onClick={later}>{t("dialogs.update.later")}</button>
             {canInstall
-              ? <button className="btn primary" onClick={() => void installUpdate(prepare)}>{t("dialogs.update.installRelaunch")}</button>
+              ? <button className="btn primary" onClick={() => void installUpdate(steps.prepare, steps)}>{t("dialogs.update.installRelaunch")}</button>
               : <button className="btn primary" onClick={page}>{t("dialogs.update.releasePage")}</button>}
           </>
         )}
@@ -63,7 +63,7 @@ export function UpdateBanner({ prepare }: { prepare: () => Promise<void> }) {
               ? <button className="btn primary" onClick={() => void relaunch()}>{t("dialogs.update.relaunch")}</button>
               : <>
                   <button className="btn" onClick={later}>{t("dialogs.update.later")}</button>
-                  <button className="btn primary" onClick={() => void installUpdate(prepare)}>{t("dialogs.update.tryAgain")}</button>
+                  <button className="btn primary" onClick={() => void installUpdate(steps.prepare, steps)}>{t("dialogs.update.tryAgain")}</button>
                 </>}
           </>
         )}

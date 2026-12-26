@@ -69,6 +69,7 @@ mod memory_budget;
 mod settings;
 #[cfg(target_os = "linux")]
 mod scale;
+mod quit;
 #[cfg(target_os = "linux")]
 mod renderer;
 #[cfg(target_os = "linux")]
@@ -452,7 +453,18 @@ fn main() {
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively
         .on_menu_event(|app, event| {
+            // Quit does not depend on the page answering
+            if event.id().as_ref() == "quit" {
+                quit::ask(app);
+                return;
+            }
             let _ = app.emit("menu", event.id().as_ref());
+        })
+        .manage(quit::Quit::default())
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                quit::page_loading(webview.app_handle());
+            }
         })
         .setup(|app| {
             memory_budget::watch(app.handle().clone());
@@ -691,46 +703,13 @@ fn main() {
         .invoke_handler(bindings::handler())
         .build(context)
         .expect("error while running Immage");
-    static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     app.run(move |_app, _event| {
-        use std::sync::atomic::Ordering;
-        // a shot, a setting being changed, live view or a camera kept
-        // connected: quitting waits for each, then goes on by itself
-        let camera_busy = || {
-            camera::still_capture_active() || om_capture::active() || camera::live_view_active()
-        };
-        let close_after_camera = || {
-            camera::refuse_captures();
-            if PREVIEW_EXIT
-                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                let app = _app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let wait = |limit: u64, busy: &dyn Fn() -> bool| {
-                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(limit);
-                        while busy() && std::time::Instant::now() < deadline {
-                            std::thread::sleep(std::time::Duration::from_millis(50));
-                        }
-                    };
-                    // A shot already fired owns the camera until its file is
-                    // saved, so the camera is shut down only after it. An OM
-                    // camera's longest transfer gives up at 120 s by itself.
-                    wait(180, &camera::still_capture_active);
-                    om_capture::begin_shutdown();
-                    camera::stop_gphoto_preview();
-                    wait(20, &|| om_capture::active() || camera::live_view_active());
-                    om_capture::release_parked();
-                    PREVIEW_EXIT.store(2, Ordering::Release);
-                    app.exit(0);
-                });
-            }
-        };
-        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
-            if exit_state != 2 && (exit_state == 1 || camera_busy() || om_capture::has_parked_usb()) {
+        // held until everything is saved (quit.rs), which then asks to exit
+        // itself. a relaunch cannot be held: its callers save first
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
+            if *code != Some(tauri::RESTART_EXIT_CODE) && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_exit();
-                close_after_camera();
+                quit::ask(_app);
             }
         }
         if let tauri::RunEvent::WindowEvent {
@@ -739,10 +718,9 @@ fn main() {
             ..
         } = &_event
         {
-            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
-            if label == "main" && exit_state != 2 && (exit_state == 1 || camera_busy()) {
+            if label == "main" && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_close();
-                close_after_camera();
+                quit::ask(_app);
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
@@ -750,6 +728,12 @@ fn main() {
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
                 assistant.quit();
+            }
+            // an edit the page could not save: macOS's Quit in the Dock and
+            // logout come straight here, and a stuck page is not waited for.
+            // before the app goes, which on Linux ends the engine with it
+            if let Some(state) = _app.try_state::<AppState>() {
+                state.engine_link.quit_within(quit::ENGINE_WAIT);
             }
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();

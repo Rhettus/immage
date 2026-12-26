@@ -227,6 +227,8 @@ export const commands = {
 	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
 	cameraWait: (ms: number) => __TAURI_INVOKE<void>("camera_wait", { ms }),
 	cameraRelease: (camera: CameraRef) => __TAURI_INVOKE<void>("camera_release", { camera }),
+	cameraFinish: () => __TAURI_INVOKE<void>("camera_finish"),
+	cameraResume: () => __TAURI_INVOKE<void>("camera_resume"),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
@@ -376,6 +378,10 @@ export const commands = {
 	licenses: () => __TAURI_INVOKE<Licenses>("licenses"),
 	engineQuit: () => __TAURI_INVOKE<null>("engine_quit"),
 	engineRestart: () => __TAURI_INVOKE<void>("engine_restart"),
+	quitApp: () => __TAURI_INVOKE<void>("quit_app"),
+	/**  The page listens for "quit-asked". */
+	quitReady: () => __TAURI_INVOKE<void>("quit_ready"),
+	quitStep: (step: QuitStep) => __TAURI_INVOKE<void>("quit_step", { step }),
 	menuSet: (menus: NativeMenu[]) => __TAURI_INVOKE<null>("menu_set", { menus }),
 	cspViolation: (directive: string, blocked: string, source: string, line: number, sample: string) => __TAURI_INVOKE<void>("csp_violation", { directive, blocked, source, line, sample }),
 	stallBeat: (beat: Beat) => __TAURI_INVOKE<void>("stall_beat", { beat }),
@@ -2972,6 +2978,23 @@ export type Progress = {
 	current_dir: string | null,
 	paused: boolean,
 };
+
+/**  What the page says of its part. Any of them tells that it heard. */
+export type QuitStep = 
+/**  a batch changes photos, or the user is asked something: no limit */
+"busy" | 
+/**  a photo is opening ahead of the save */
+"opening" | 
+/**  the last save is on its way */
+"saving" | 
+/**  it failed, and the user is asked */
+"failed" | "done" | 
+/**  the user's Quit anyway while a shot is saved: the edit still is */
+"skipShot" | 
+/**  the user's Quit anyway */
+"anyway" | 
+/**  the user's Keep Immage open */
+"keep";
 
 export type RasterfileInfo = {
 	has_source: boolean,

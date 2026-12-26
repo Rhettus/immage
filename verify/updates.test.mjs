@@ -199,7 +199,9 @@ test('installUpdate: download failure allows retry, prepare timeout keeps engine
     assert.match(renderBanner(), /Try Again/);
 
     // 2) Retry proceeds past download; hanging prepare() times out with engineGone=false
-    const p1 = U.installUpdate(() => { prepareCalls++; return new Promise(() => {}); });
+    // and what is still queued is told so, and shots are allowed again
+    let givenUp, resumed = 0;
+    const p1 = U.installUpdate((g) => { givenUp = g; prepareCalls++; return new Promise(() => {}); }, { resume: () => { resumed++; } });
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(readState().state.kind, 'installing');
     assert.equal(timers.size, 1);
@@ -209,6 +211,8 @@ test('installUpdate: download failure allows retry, prepare timeout keeps engine
     assert.equal(readState().state.message, 'the install did not finish');
     assert.equal(readState().state.engineGone, false);
     assert.equal(prepareCalls, 1);
+    assert.equal(givenUp(), true);
+    assert.equal(resumed, 1);
 
     // 3) Retry succeeds in prepare(), then hanging update.install() times out with engineGone=true
     const p2 = U.installUpdate(async () => { prepareCalls++; });

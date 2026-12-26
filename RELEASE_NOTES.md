@@ -171,6 +171,9 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **Quitting:** Immage saves your last edit before it closes. On Linux, an edit
+  made just before you closed Immage could be lost. If the edit cannot be saved,
+  Immage asks whether to quit anyway or stay open.
 - **Windows and Linux:** **File › Quit** and **Ctrl+Q** close Immage again.
 - **B&W Mix:** **Auto** no longer changes the wrong photo. If you selected it
   and moved to the next photo at once, the next photo could lose its own mix.

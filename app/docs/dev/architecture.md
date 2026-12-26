@@ -377,6 +377,7 @@ Grid’s bottom toolbar can override the saved pair-stacking preference for the 
 | [FolderMoveDialog.tsx](../../src/FolderMoveDialog.tsx) | The confirmation for moving or copying a whole folder: shows the `FolderMovePlan` (counts, bytes, whether the move is instant on one volume, free space, clashes to overwrite one by one) with a Move or Copy choice. App.tsx builds the plan with `folderMovePlan` and runs `folderMove` on confirm; the Rust side is move_cmds.rs. |
 | [RenameDialog.tsx](../../src/RenameDialog.tsx) | Photo > Rename: a filename pattern with the export tokens plus `{originalname}` and metadata tokens (title, caption, creator, copyright), a preview of every new name and the engine's refusals mapped to messages (`renameErrors`, `dialogs.rename.*`). Confirmed in App.tsx through `renameFiles`. |
 | [ResetPhotosDialog.tsx](../../src/ResetPhotosDialog.tsx) | The confirmation before resetting the edits of one or more photos (`ResetPhotosDialog`, a `<dialog>` with Cancel focused), with a "don't ask again" box passed to `onConfirm` as `skipConfirmation`. Mounted by App.tsx from `resetConfirmation`. |
+| [quitting.ts](../../src/quitting.ts), [QuitDialog.tsx](../../src/QuitDialog.tsx) | The page's part of [quitting](#quitting). `Quitting` answers "quit-asked": it takes an engine turn, saves and closes the open photo and keeps the turn, or asks when the save fails. `QuitDialog` appears after a second, or at once for a failure. |
 | [UnsavedPhotoDialog.tsx](../../src/UnsavedPhotoDialog.tsx) | The question when the open photo cannot be saved and another is being opened (`UnsavedPhotoDialog`): Leave without saving, or Stay on this photo (focused, and what Esc does). `leaveUnsaved` in App.tsx mounts it, and `openFileNow` waits for the answer: leaving abandons the session, staying brings its viewer back. |
 | [SavedFiltersPanel.tsx](../../src/SavedFiltersPanel.tsx) | The Collections card in the left panel (`SavedFiltersPanel`): the saved filters in a local and an Immich group, applied with `onApply` (an Immich album through `onAlbum`), renamed, deleted and reordered by pointer drag (`DRAG_SLOP`; a single click waits `CLICK_DELAY` for a possible double click, since the webview exposes no system interval). Keys Tab, Space and Enter stay inside it. A row's `RemoveButton` asks before deleting; its right-click menu (`SavedFilterMenu`, also opened by the menu key or Shift+F10, placed on screen and focused, arrows move, Escape returns focus to the row, keys kept from the app) renames, updates from the current Find (`updateSaved`, off when `sameFind`), moves up or down and deletes. Rows do not scroll inside the card. Mounted by App.tsx; the store is savedFilters.ts. |
 | [secondaryClick.ts](../../src/secondaryClick.ts) | `SecondaryClickGuard`: WebKit can report the click that follows a secondary-button gesture as a primary click, so the guard keeps the originating pointer button (`pointerDown`) until that click arrives and tells the handler to ignore it. Used by Filmstrip.tsx and HistogramView.tsx. |
@@ -592,6 +593,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [print_cmds.rs](../../src-tauri/src/print_cmds.rs) | Print profiles, `softproof`, printers, `print_photo` and `print_sheet`, `fonts` and the PDF picker. |
 | [edit_cmds.rs](../../src-tauri/src/edit_cmds.rs) | Masks, ranges, zones, spots, `upright`, `lenses`, `colormapping_acquire`, `rasterfile_*`, looks (`looks_list`, `look_*`, `import_look`), AgX presets and profiles, and the film simulation stocks. |
 | [ai_cmds.rs](../../src-tauri/src/ai_cmds.rs) | The AI selections and depth, `ai_denoise` and its preview, `ai_accel`, and AI model download (`install_model`, `install_extra`, through reqwest; darktable's archives checked against the sha256 pinned per darktable version in `MODEL_RELEASES`, written by `scripts/pin_models.py`, or against the release's published versions.json for an unpinned version, then unpacked by the engine's `unpack`; downloads are cut off past the expected size, and extra models are fetched from a fixed commit, or from the model's own GitHub release pinned by its checksum; an extra model's `also` files, such as Face masks' YuNet, are fetched into its folder before it, and its config.json is written last). `ai_face` sends the engine's `ai_mask` with kind `face`. |
+| [quit.rs](../../src-tauri/src/quit.rs) | Quitting: `Quit` (`Running`, `Asked`, `Leaving`), the waits for a shot and for the page's save with their limits, and the commands `quit_app`, `quit_ready` and `quit_step`. See [Quitting](#quitting). |
 | [app_cmds.rs](../../src-tauri/src/app_cmds.rs) | Preferences' darktable resources, GPU edits and window renderer, the performance overlay and reports (`perf_*`, `machine_block`), the GPU check (`gpu_check_parity`), `build`, `about`, `licenses`, `engine_quit`, `engine_restart` with the `supervise` thread, the macOS native menu (`menu_set`), Full Screen Preview and the CSP violation log. |
 | [engine.rs](../../src-tauri/src/engine.rs) | The engine child and its protocol (above); `perf_mark` and the `-d perf` parser. |
 | [perf_trace.rs](../../src-tauri/src/perf_trace.rs) | `TracedMutex<T>`, the mutex around `AppState.engine`. While a recording runs (`start` / `stop`, from `perf_trace_start` and its stop in app_cmds.rs) every `lock(operation, request)` notes when it asked, when it got the lock and when its `Guard` dropped, as a `Span` on a native monotonic clock (at most 30,000 spans, then `dropped` counts); `snapshot` returns the finished spans and the owners still pending, and `Guard::set_output_ms` attaches the engine's own timings. With recording off the cost is one relaxed atomic load. A separate `recording` mutex guards the span list and is never held while the engine lock is waited for. Read by the performance reports to show who held the engine lock. |
@@ -1380,12 +1382,12 @@ I/O never runs on the event loop: commands are `async` and move to `tauri::async
 (`take_om_photo`, `om_exposure`, `om_more`, `discard_om_preview_recovery`, `camera_release`, the USB commands, the keychain
 commands), and live view is one long `spawn_blocking` worker. Ownership of the camera is one atomic,
 `CAMERA_IN_USE`, taken by `CameraUse::acquire` and released on drop; a second user gets `busy`.
-Every shot of any driver runs in `camera/mod.rs`'s `CAPTURES`: a task that owns a `CaptureHold` from the request until its file is saved, so a queued shot, a transfer and a shot without live view all count in `still_capture_active()`, even when the page dropped the command. Quitting refuses new holds (`refuse_captures`), waits up to 180 s for the count to reach zero, and only then calls `begin_shutdown()` and allows live view its 20 s (`main.rs`, `close_after_camera`). The two atomics take no lock and are raised before `CameraUse` and `PREVIEW`.
+Every shot of any driver runs in `camera/mod.rs`'s `CAPTURES`: a task that owns a `CaptureHold` from the request until its file is saved, so a queued shot, a transfer and a shot without live view all count in `still_capture_active()`, even when the page dropped the command. Quitting refuses new holds (`refuse_captures`), waits up to 180 s for the count to reach zero, lets the page save, and only then calls `begin_shutdown()` ([Quitting](#quitting)). A relaunch cannot be held back, so its callers ask `camera_finish` first. The two atomics take no lock and are raised before `CameraUse` and `PREVIEW`.
 
 `CAMERA_CLOSING` (`begin_shutdown`) refuses new owners and bumps `RELEASE_EPOCH` (`SeqCst`). Lock order is `CameraUse` (outermost atomic, capturing `RELEASE_EPOCH` into `OWNER_EPOCH`) -> `PREVIEW` or `PARKED`; `PREVIEW` and `PARKED` never nest with each other. `PREVIEW` in preview.rs holds the live-view state, one pending `SessionCommand` and `controlling` (one
 command at a time, else `busy`); it is never held across camera I/O or a channel send, and
 `PREVIEW_WAKE` (condvar) wakes the worker for a new command or a stop (`STOP`, `request_stop`).
-Replies to queued commands travel on `tokio::sync::oneshot`. `PARKED` in `usb_ptp.rs` (Linux only, `ParkSlot<UsbSession>`) is a pure leaf mutex held only to store or `take()` an `Option<UsbSession>` and mirror `HAS_PARKED` (checked lock-free on the event loop via `has_parked_usb()`); `PARKED` is never held across USB I/O or `TRACE`. `release_parked()` does not acquire `CameraUse`: it bumps `RELEASE_EPOCH` (so any in-flight `CameraUse` sees `owner_epoch != release_epoch()` on drop and closes instead of re-parking), takes from `PARKED`, drops the lock, and closes outside the lock. In main.rs, closing the main window while `om_capture::active()` is refused (an idle parked session does not block window close); `RunEvent::ExitRequested` prevents exit while `preview::active()` or `has_parked_usb()`, runs `begin_shutdown()`, waits for `om_capture::active()` (at most 20 s), and calls `release_parked()` before exiting, with `RunEvent::Exit` calling `begin_shutdown()` and `release_parked()` as a backstop.
+Replies to queued commands travel on `tokio::sync::oneshot`. `PARKED` in `usb_ptp.rs` (Linux only, `ParkSlot<UsbSession>`) is a pure leaf mutex held only to store or `take()` an `Option<UsbSession>` and mirror an atomic; `PARKED` is never held across USB I/O or `TRACE`. `release_parked()` does not acquire `CameraUse`: it bumps `RELEASE_EPOCH` (so any in-flight `CameraUse` sees `owner_epoch != release_epoch()` on drop and closes instead of re-parking), takes from `PARKED`, drops the lock, and closes outside the lock. Quitting (quit.rs, `camera_at_rest`) runs `begin_shutdown()` once no shot is left, waits at most 20 s for `om_capture::active()` and live view, and calls `release_parked()`; `RunEvent::Exit` does the same without the wait, as a backstop.
 
 **Page files.** The page side is the [Tethering](#tethering) table under Front end.
 
@@ -1978,6 +1980,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
 | [verify/session-switch.test.mjs](../../../verify/session-switch.test.mjs) | Every editing method of the page's Session on a held and on a closed photo: nothing changes and nothing is sent to the engine, whose next photo keeps its sidecar. Every method of the class is listed there as an edit or not, so a new one must be added. |
 | [verify/engine-turn.test.mjs](../../../verify/engine-turn.test.mjs) | The queue's order, and App.tsx read as source: nothing opens, closes or replaces the engine's photo outside a turn, and no turn waits for another, which would never end. No engine needed (it is in CI). |
+| [verify/quitting.test.mjs](../../../verify/quitting.test.mjs) | The page's part of quitting: the save takes its turn and keeps it, a batch goes first, a failed save asks, Quit anyway. The waits and limits are tested in quit.rs. No engine needed (it is in CI). |
 | [verify/capabilities.test.mjs](../../../verify/capabilities.test.mjs) | Every method the page calls on its Tauri window has its permission in `src-tauri/capabilities/`. No engine needed (it is in CI). |
 | [verify/pending-auto-mix.test.mjs](../../../verify/pending-auto-mix.test.mjs) | The B&W Mix's Auto asked for just before a photo is left does not reach the next one. No engine needed (it is in CI). |
 | [verify/session-save.test.mjs](../../../verify/session-save.test.mjs) | The page's Session on a real engine when saving goes wrong: a failed autosave retried on close, a close that waits for a save under way, an edit made during a save, an engine error with edits queued, a folder that cannot be written. |
@@ -2020,6 +2023,40 @@ root package otherwise searches for shared libraries and can miss the installed
 a configuration error instead of shipping an engine without panorama support.
 Verify the Windows configure log says `Panorama Merge enabled`, then select two
 overlapping local photos and check the projection preview and Merge action.
+
+
+## Quitting
+
+Closing the main window, Quit in the menu (on macOS our own item, not the native
+role) and `RunEvent::ExitRequested` all call `quit::ask`, which holds the exit and
+does the waiting on a blocking thread:
+
+1. New shots are refused, and a shot under way is waited for (180 s).
+2. The page gets `quit-asked` (`save`) and says what it does with `quit_step`:
+   `opening` while another turn has the engine's photo, `busy` while that is a batch
+   or a question to the user, `saving`, then `done`, or `failed`.
+3. The camera is shut down (20 s for live view) and `app.exit(0)` runs, which passes.
+
+| Wait | Limit | Then |
+|---|---|---|
+| The page has not registered (`quit_ready`), or was reloaded | none | quit |
+| The page answers at all | 2 s | quit |
+| `busy`: a batch or a question | none | the dialog's **Quit anyway** |
+| `opening` | 15 s | quit |
+| `saving`, counted again when the save is sent | 15 s | quit |
+| `failed` | none | **Quit anyway**, or **Keep Immage open**, which allows shots again |
+
+Quitting again during `busy` or `failed` asks the page whether it is `still` there: a
+page that died does not answer within 2 s, and Immage quits.
+
+`RunEvent::Exit` is the backstop, and all that macOS's Dock > Quit and logout reach:
+`Link::quit_within` sends the engine `quit` without the engine lock and waits 3 s for
+its answer, which comes after its save. `supervise` parks its thread rather than
+return, because on Linux an engine it restarted dies with the thread that started it.
+
+A relaunch (`RESTART_EXIT_CODE`) cannot be held. Its callers (Preferences, the
+Performance Tuner, the updater) ask `camera_finish`, then save and stop the engine in
+one turn (`stopEngine` in App.tsx).
 
 ## Module options and metadata editing
 

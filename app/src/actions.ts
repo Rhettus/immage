@@ -19,6 +19,7 @@ const ctrlOnly = (e: Chord) => e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftK
 const CHORDS: [(e: Chord) => boolean, (e: Chord) => ActionId, "keep"?][] = [
   [(e) => cmd(e) && e.shiftKey && e.code === "KeyP", () => "perf-overlay", "keep"],
   [(e) => cmd(e) && e.shiftKey && isKey(e, "e"), () => "export"],
+  [(e) => cmd(e) && !e.shiftKey && !e.altKey && isKey(e, "q"), () => "quit"],
   // ⌘P: the Print panel, as Lightroom's Print module
   [(e) => cmd(e) && !e.shiftKey && !e.altKey && isKey(e, "p"), () => "print"],
   // Copy Settings, Paste and Previous, as Lightroom's ⇧⌘C, ⇧⌘V and ⌥⌘V

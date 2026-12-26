@@ -97,6 +97,8 @@ import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { PendingAutoMix } from "./pendingAutoMix";
 import { EngineTurns } from "./engineTurn";
+import { QuitDialog } from "./QuitDialog";
+import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
@@ -5432,7 +5434,8 @@ export default function App() {
   // menu bar on macOS; both run the same actions as the keys
   const disabledMenuActionsRef = useRef<ReadonlySet<ActionId>>(new Set());
   const runMenuAction = useCallback((id: ActionId) => {
-    if (pastingRef.current || disabledMenuActionsRef.current.has(id)) return;
+    // quitting waits for a batch by itself
+    if (id !== "quit" && (pastingRef.current || disabledMenuActionsRef.current.has(id))) return;
     const el = document.activeElement as HTMLInputElement | null;
     if (fieldKeeps(el, "a")) {
       const editing = ["undo", "redo", "select-all", "cut", "copy", "paste"];
@@ -6337,6 +6340,69 @@ export default function App() {
 
   // no photo open: the last one was deleted
   const closePhoto = () => engineTurn(() => closePhotoNow());
+  // the open photo saved and closed for good: Immage is quitting or starting
+  // again. throws when it cannot be saved, with the photo still in use
+  const saveForLeaving = async (sending = () => {}) => {
+    if (croppingRef.current) leaveCrop(true);
+    await Promise.allSettled([...pendingEdits.current]);
+    await settings.flush().catch(() => {});
+    const s = session.current;
+    if (!s || s.abandoned) return;
+    autoPending.current.drop();
+    // its failure is close()'s to report
+    await s.settled().catch(() => {});
+    sending();
+    await s.close();
+  };
+  const [quitView, setQuitView] = useState<QuitView | null>(null);
+  const saveForLeavingRef = useRef(saveForLeaving);
+  saveForLeavingRef.current = saveForLeaving;
+  const unsavedRef = useRef(false);
+  unsavedRef.current = !!unsavedPhoto;
+  const [quitting] = useState(() => new Quitting({
+    step: (step) => { void commands.quitStep(step); },
+    busy: () => pastingRef.current || unsavedRef.current,
+    turn: (run) => engineTurns.current.run(run),
+    save: (sending) => saveForLeavingRef.current(sending),
+    show: setQuitView,
+  }));
+  useEffect(() => {
+    const off = listen<"camera" | "save" | "still">("quit-asked", (e) => quitting.asked(e.payload));
+    void off.then(() => commands.quitReady());
+    return () => { void off.then((f) => f()); };
+  }, [quitting]);
+  // a batch ended, or a question about the photo being left came up
+  useEffect(() => { quitting.waits(); }, [quitting, pasting, unsavedPhoto]);
+  // before the installer replaces the engine's files, or Immage starts again:
+  // the edit saved, then the engine stopped
+  // `givenUp`: nobody waits for it any more, so the engine must stay
+  const stopEngine = (givenUp = () => false) => engineTurn(async () => {
+    if (givenUp()) throw new Error("given up");
+    await saveForLeaving();
+    if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
+    if (givenUp()) {
+      await closePhotoNow();
+      throw new Error("given up");
+    }
+    await commands.engineQuit();
+  });
+  // a relaunch cannot wait for a shot once it began
+  const saveAndRelaunch = async () => {
+    try {
+      await commands.cameraFinish();
+      await stopEngine();
+      await relaunch();
+    } catch (e) {
+      void commands.cameraResume();
+      setStatus(t("app.status.error", { error: e }));
+      throw e;
+    }
+  };
+  // the update's limit starts once a batch and a shot are over
+  const beforeUpdate = async () => {
+    await engineTurn(async () => {});
+    await commands.cameraFinish();
+  };
   const closePhotoNow = async (confirmSave = false) => {
     const s = session.current;
     if (!s) return;
@@ -10689,7 +10755,7 @@ export default function App() {
       "user-guide": () => { void openUrl("https://immage.photo/guide/"); },
       "support-bundle": () => { void openSupportBundleRef.current(); },
       "about": () => { setPrefsOpen("about"); },
-      "quit": () => { void settings.flush().finally(() => getCurrentWindow().close()); },
+      "quit": () => { void commands.quitApp(); },
       "cut": () => { document.execCommand("cut"); },
       "copy": () => { document.execCommand("copy"); },
       "paste": () => {
@@ -10716,6 +10782,8 @@ export default function App() {
     };
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === "Backslash") releaseBefore(); };
     const onKey = (e: KeyboardEvent) => {
+      // from every view, and during a batch, which quitting waits for
+      if (chordAction(e)?.id === "quit") { e.preventDefault(); run("quit"); return; }
       if (pastingRef.current) { e.preventDefault(); return; }
       const t = e.target;
       // a dialog owns the keyboard while it is open
@@ -13536,6 +13604,9 @@ export default function App() {
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     {unsavedPhoto && <UnsavedPhotoDialog {...unsavedPhoto} />}
+    {/* that question is answered first: quitting waits for it */}
+    {quitView && !unsavedPhoto && <QuitDialog view={quitView} name={baseName(current?.path ?? "")}
+                             onAnyway={() => quitting.anyway()} onKeep={() => quitting.keep()} />}
     {resetConfirmation && <ResetPhotosDialog count={resetConfirmation.count} sidecar={resetConfirmation.sidecar}
       onClose={() => setResetConfirmation(null)} onConfirm={(skipConfirmation, deleteSidecar) => {
         setResetConfirmation(null);
@@ -13711,30 +13782,14 @@ export default function App() {
                              .catch((e) => setStatus(t("app.status.gpuCheckError", { error: e })));
                          } : null}
                          onTune={current ? () => { setPrefsOpen(false); setTunerOpen(true); } : null}
-                         onRelaunch={async () => {
-                           if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-                           await session.current?.close();
-                           await commands.engineQuit();
-                           await relaunch();
-                         }}
+                         onRelaunch={saveAndRelaunch}
                          onClose={() => { session.current?.refreshModuleChoices(); setPrefsOpen(false); setPrefsCard(undefined); }} />
     )}
     {tunerOpen && <PerformanceTuner run={runGuiBenchmark} photo={current?.path} raw={session.current?.raw} previewArea={viewport()}
       onOverlay={setPerfHud}
-      onRelaunch={async () => {
-        if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-        await session.current?.close();
-        await commands.engineQuit();
-        await relaunch();
-      }}
+      onRelaunch={saveAndRelaunch}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
-    <UpdateBanner prepare={async () => {
-      // the edit saved now, then the engine stopped, before the installer
-      // replaces its files
-      if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
-      await session.current?.close();
-      await commands.engineQuit();
-    }} />
+    <UpdateBanner prepare={stopEngine} wait={beforeUpdate} resume={() => { void commands.cameraResume(); }} />
     {newPreset && (
       <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}

@@ -52,6 +52,8 @@ pub struct Conn {
     // shared so that a restart can kill the child without the engine lock
     child: Arc<Mutex<Child>>,
     dead: AtomicBool,
+    // the engine answered quit_within's request: the open photo is saved
+    saved: AtomicBool,
     // set when read_stderr has written the child's last line to the log: a
     // crash's backtrace comes on stderr, after stdout has closed (dead)
     stderr_done: Arc<AtomicBool>,
@@ -289,6 +291,33 @@ impl Link {
         self.manual.store(true, Ordering::SeqCst);
         let conn = self.current();
         let _ = conn.child.lock().unwrap().kill();
+    }
+
+    // the app is about to go: the engine saves the open photo, with at most
+    // `limit` for it. without the engine lock, which a long request may hold.
+    // returns once the engine answers and does not wait for its dt_cleanup(),
+    // which can hang (Engine::quit). "answered" is not "saved": the engine says
+    // ok even when the sidecar cannot be written
+    pub fn quit_within(&self, limit: Duration) {
+        self.begin_quit();
+        let conn = self.current();
+        let over = || conn.saved.load(Ordering::SeqCst) || conn.dead.load(Ordering::SeqCst);
+        if over() {
+            return;
+        }
+        // a write can block behind another writer or a full pipe
+        let (stdin, base) = (conn.stdin.clone(), self.bases.load(Ordering::SeqCst));
+        std::thread::spawn(move || {
+            if let Ok(mut stdin) = stdin.lock() {
+                let _ = writeln!(stdin, "{}", json!({ "cmd": "cancel_base", "id": base }))
+                    .and_then(|_| writeln!(stdin, "{}", json!({ "cmd": "quit", "rid": QUIT_RID })))
+                    .and_then(|_| stdin.flush());
+            }
+        });
+        let until = Instant::now() + limit;
+        while !over() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     // whether the last death was asked for with restart()
@@ -707,6 +736,10 @@ fn read_stdout(stdout: ChildStdout, replies: Sender<Value>, conn: Arc<Conn>, lin
         { let current = link.current.lock().unwrap();
           if conn.epoch == current.epoch { link.library_ids.lock().unwrap().reply(&mut reply); } }
         link.holds.note(&reply, Instant::now());
+        if reply["rid"].as_u64() == Some(QUIT_RID) {
+            conn.saved.store(true, Ordering::SeqCst);
+            continue;
+        }
         match reply["tag"].as_u64() {
             Some(tag) if reply["progress"].as_bool() == Some(true) => {
                 if let Some(f) = progress.lock().unwrap().get(&tag) {
@@ -1184,6 +1217,7 @@ impl Engine {
             progress: Arc::new(Mutex::new(HashMap::new())),
             child: Arc::new(Mutex::new(child)),
             dead: AtomicBool::new(false),
+            saved: AtomicBool::new(false),
             stderr_done,
         });
         let link = match link {
@@ -1405,6 +1439,9 @@ impl Engine {
 }
 
 const QUIT_WAIT: Duration = Duration::from_secs(5);
+// Link::quit_within's request: its reply is read_stdout's, not a caller's. no
+// counter reaches it, and it fits the engine's signed 64-bit integer
+const QUIT_RID: u64 = (1 << 53) - 1;
 
 // EOF alone cannot stop an engine stuck in an import or driver call. Linux
 // must kill it even when Immage aborts and no Rust destructors run.
@@ -1654,6 +1691,68 @@ done
         engine.quit();
         assert!(link.quitting());
         assert_eq!(link.wait_dead(), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    // it must not wait for the engine lock: request() holds it here
+    #[cfg(unix)]
+    #[test]
+    fn quit_within_saves_while_a_request_holds_the_engine() {
+        // the engine finishes the request it is at, then answers quit and hangs in its cleanup
+        let (root, bin) = script_engine("quit-within", r#"
+d=${0%/*}
+read -r line
+echo x > "$d/busy"
+sleep 0.5
+echo '{"ok":true,"rid":1}'
+while read -r line; do
+    printf '%s\n' "$line" >> "$d/seen"
+    case "$line" in *'"quit"'*)
+        rid=${line##*'"rid":'}
+        printf '{"ok":true,"rid":%s}\n' "${rid%%[!0-9]*}"
+        exec sleep 60;;
+    esac
+done
+"#);
+        let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
+        let link = engine.link();
+        let busy = std::thread::spawn(move || {
+            let reply = engine.request(serde_json::json!({ "cmd": "x" }));
+            (engine, reply)
+        });
+        while !root.join("busy").exists() { std::thread::sleep(Duration::from_millis(5)); }
+        let started = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(std::fs::read_to_string(root.join("seen")).unwrap().contains("\"quit\""));
+        assert_eq!(link.wait_dead(), None, "no other engine is started");
+        // answered already: at once
+        let again = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(again.elapsed() < Duration::from_millis(500));
+        let (engine, reply) = busy.join().unwrap();
+        assert_eq!(reply.unwrap()["rid"], 1, "the request got its own reply, not quit's");
+        let _ = engine.conn.child.lock().unwrap().kill();
+        drop(engine);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_within_gives_up_on_a_stuck_engine_and_skips_a_dead_one() {
+        let (root, bin) = script_engine("quit-stuck", "exec sleep 60");
+        let engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
+        let link = engine.link();
+        let started = Instant::now();
+        link.quit_within(Duration::from_millis(300));
+        assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(3));
+        let _ = engine.conn.child.lock().unwrap().kill();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !link.current().dead.load(std::sync::atomic::Ordering::SeqCst) { assert!(Instant::now() < until); std::thread::sleep(Duration::from_millis(5)); }
+        let started = Instant::now();
+        link.quit_within(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(engine);
         std::fs::remove_dir_all(root).unwrap();
     }
 

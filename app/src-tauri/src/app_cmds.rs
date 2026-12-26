@@ -448,7 +448,7 @@ pub(crate) fn supervise(app: AppHandle) {
         // the failed request has released the lock by now
         let mut engine = state.engine("engine_respawn");
         if link.quitting() {
-            return;
+            break;
         }
         match engine.respawn() {
             Ok(()) => {
@@ -463,6 +463,12 @@ pub(crate) fn supervise(app: AppHandle) {
                 return;
             }
         }
+    }
+    // Linux ends a child when the thread that started it ends
+    // (engine.rs, kill_with_parent), and this one started the engine that is
+    // now saving: it stays until the app goes
+    loop {
+        std::thread::park();
     }
 }
 

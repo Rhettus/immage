@@ -50,6 +50,11 @@ Keep the photo and its XMP file together when you move or back up a folder.
 If a notice says Immage cannot save, check that you can write to the folder
 and that the disk has free space. The next edit tries to save again.
 
+When you quit, Immage saves your last edit before it closes. If that takes more
+than a second, a message says what Immage is waiting for. Select **Quit anyway**
+to close at once. If the edit cannot be saved, you can also select **Keep Immage
+open**.
+
 If you also edit in darktable, read [darktable
 compatibility](darktable.md#compatibility) before sharing edits between
 versions.
