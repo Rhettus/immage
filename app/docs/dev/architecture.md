@@ -1993,8 +1993,11 @@ photo. On release the position goes to the session as one edit, and the blend
 stays until `Session.idle`, so the render replaces it. Before the nine are in,
 a drag edits live as any slider does.
 Its key (`lookMapKey`) is every value but the pad's, masks, Custom HSL, the look
-and the photo, so moving the dot never re-renders it. It runs only while the
-Basic panel and its Look section are open and the window is visible. No locks,
+and the photo, so moving the dot never re-renders it. PanelView makes it only
+while Basic is open on its Look tab (it keeps the tab, `basicView`), since a
+key from every panel's values changes with every edit and would render Basic
+again past its memo on the Sliders tab. The map runs only while the Basic
+panel and its Look section are open and the window is visible. No locks,
 threads or Rust commands: the queue holds the engine for at most one preview at
 a time, each job waits for `Session.idle`, so it yields to every edit, drag,
 hover preview and render; `invalidate`/`clear` drop pending jobs and an
