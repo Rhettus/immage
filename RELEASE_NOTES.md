@@ -236,6 +236,8 @@ Bug fixes
   index from reading the photos after it.
 - **Windows:** Dragging a photo from a network drive out of Immage no longer
   closes Immage, and a drive that does not answer no longer freezes the window.
+- **Export:** A **Custom name** with a slash, such as **Smith/Jones**, now exports
+  into the folder you chose, as **Smith_Jones-001**.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

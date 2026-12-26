@@ -827,6 +827,12 @@ fn export_stem(item: &ExportItem) -> String {
     }
 }
 
+// the page sends names without separators; one that has them would write
+// outside the folder the user chose
+fn one_name(stem: &str) -> Result<(), String> {
+    if Path::new(stem).file_name() == Some(std::ffi::OsStr::new(stem)) { Ok(()) } else { Err(format!("not a file name: {stem}")) }
+}
+
 // each image's file in a folder export, and whether it is already there,
 // so that the dialog can ask what to do before exporting
 #[tauri::command]
@@ -847,7 +853,9 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
             // a subfolder refused here is refused again by the export, which reports it
             let dir = item_dir(&dir, item).unwrap_or_else(|_| root.to_path_buf());
             let path = dir.join(format!("{}.{ext}", export_stem(item)));
-            files.push(ExistingFile { exists: path.exists(), path: path.to_string_lossy().into_owned() });
+            // a name refused here is refused by the export too
+            let exists = one_name(&export_stem(item)).is_ok() && path.exists();
+            files.push(ExistingFile { exists, path: path.to_string_lossy().into_owned() });
         }
         files
     }).await.unwrap_or_default()
@@ -1103,10 +1111,10 @@ pub(crate) async fn export_images(
             _ => conflict,
         };
         // to Immich every image renders into the export's cache folder
-        let item_dir = match &immich {
+        let item_dir = one_name(&stem).and_then(|()| match &immich {
             Some(_) => Ok(dir.clone()),
             None => item_dir(&dir, item),
-        };
+        });
         let asked = immich.is_none() && item.conflict.is_some();
         // the folder may be on a share, so it is looked at on a blocking thread
         let chosen = match item_dir {
@@ -1591,6 +1599,20 @@ mod tests {
         assert_eq!(choose(&one, dir, "old", "skip", true), None);
         // names differing only in case are one name
         assert_eq!(chosen(&one, dir, "img_1", "overwrite", false), "img_1-1.jpg");
+    }
+
+    #[test]
+    fn an_export_name_never_leads_to_another_folder() {
+        for good in ["IMG_1", "Paris-001", "a.b", "..-001", ".hidden"] {
+            assert!(one_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", ".", "..", "../x", "Smith/Jones", "/etc/x", "x/", "a/../b"] {
+            assert!(one_name(bad).is_err(), "{bad}");
+        }
+        #[cfg(windows)]
+        for bad in [r"..\x", r"C:\x", "C:x", r"\x"] {
+            assert!(one_name(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

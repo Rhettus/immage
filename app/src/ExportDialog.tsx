@@ -23,7 +23,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { useDialogFocus } from "./useDialogFocus";
 import { SLOP } from "./photoDrag";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
-import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
+import { customStem, DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
 import { exportSummary } from "./exportResult";
 import {
@@ -463,7 +463,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   // without its extension
   const stemFor = (i: ImageEntry, meta: Meta, seq: number, total: number) =>
     s.naming === "original" ? i.filename.replace(/\.[^.]+$/, "")
-      : s.naming === "custom" ? `${s.customName.trim()}-${String(seq).padStart(3, "0")}`
+      : s.naming === "custom" ? customStem(s.customName, seq)
       : expand(s.template, i, meta, seq, total, s.dateFormat);
   // the folder under the chosen one the export puts that photo in
   const subdirFor = (i: ImageEntry, meta: Meta, seq: number, total: number) =>

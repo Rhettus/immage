@@ -85,6 +85,11 @@ export function expand(template: string, i: ImageEntry, meta: Meta, seq: number,
   return fill(template, i, vals) || vals.filename;
 }
 
+// the "Custom name + number" of photo `seq`. what a file name cannot carry is
+// replaced as in a pattern, so a name never leads to another folder
+export const customStem = (name: string, seq: number): string =>
+  `${name.trim().replace(/[/\\:*?"<>|\n\r\t]+/g, "_")}-${String(seq).padStart(3, "0")}`;
+
 // a subfolder for Move, Copy and Export: each part of the pattern between
 // slashes is filled in as a file name is, and a part left empty (a photo
 // without a capture date, say) is dropped, so the photo goes one level up.

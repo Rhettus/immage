@@ -27,7 +27,7 @@ registerHooks({
 });
 
 const { settings } = await import('../app/src/settings.ts');
-const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
+const { customStem, expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
 const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, colorOptionsFor, colorSpaces, canHdr, withHdrMode, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
@@ -179,4 +179,11 @@ test('HDR color spaces: AVIF, HEIF, JPEG XL and PNG at 10 bits or more, not upsc
   assert.equal(withHdrMode('hlg_rec2020', 'off'), 'srgb');
   assert.equal(withHdrMode('prophoto', 'off'), 'prophoto');
   assert.equal(DEFAULTS.pqPeak, 1000);
+});
+
+test('a custom name never leads to another folder', () => {
+  assert.equal(customStem(' Paris ', 7), 'Paris-007');
+  for (const name of ['../x', '/some/path/x', 'Smith/Jones', '..\\x', 'C:\\x'])
+    assert.doesNotMatch(customStem(name, 1), /[/\\:]/, name);
+  assert.equal(customStem('Smith/Jones', 1), 'Smith_Jones-001');
 });
