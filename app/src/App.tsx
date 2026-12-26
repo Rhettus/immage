@@ -96,6 +96,7 @@ import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { PendingAutoMix } from "./pendingAutoMix";
+import { EngineTurns } from "./engineTurn";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
@@ -5553,15 +5554,22 @@ export default function App() {
       let reopened = false;
       if (plan.reopen) {
         engine.current = reopening(engine.current, plan.reopen, Date.now());
-        // the photo is not open in this engine, though the page still shows it
-        currentRef.current = null;
-        const copy = l.copy;
+        const copy = l.copy, path = plan.reopen;
         const id = copy === null ? null
-          : imagesRef.current.find((i) => i.path === plan.reopen && i.version === copy)?.imgid ?? null;
-        reopened = await openFile(plan.reopen, id);
+          : imagesRef.current.find((i) => i.path === path && i.version === copy)?.imgid ?? null;
+        const asked = ++openGen.current;
+        reopened = await engineTurn(async () => {
+          if (stale()) return false;
+          // the photo is not open in this engine, though the page still shows it
+          if (asked === openGen.current) {
+            currentRef.current = null;
+            if (await openFileNow(path, id)) return true;
+          }
+          if (!stale() && session.current?.abandoned) await closePhotoNow();
+          return false;
+        });
         if (stale()) return;
         if (reopened && l.before) setBefore(true);
-        if (!reopened && session.current?.abandoned) await closePhoto();
       } else if (plan.refused) {
         await closePhoto();
         setStatus(t("app.status.engineStoppedAgain", { name: baseName(plan.refused) }));
@@ -5833,13 +5841,20 @@ export default function App() {
   // writing a sidecar beside a file in the Trash
   // the open photo, about to go from its folder: the next one that stays
   // opens instead, or none
-  const leavePhoto = async (gone: (i: ImageEntry) => boolean) => {
-    const shownNow = shownRef.current, at = shownNow.findIndex((i) => isOpen(i));
-    const next = [...shownNow.slice(at + 1), ...shownNow.slice(0, Math.max(0, at)).reverse()]
-      .find((i) => !gone(i) && localPhoto(i));
-    if (next) {
-      if (!await openFile(next.path, next.imgid)) throw new Error("could not leave the open photo");
-    } else await closePhoto();
+  const leavePhoto = (gone: (i: ImageEntry) => boolean) => {
+    // as it is now: the photos that go are hidden from it meanwhile
+    const shownNow = shownRef.current;
+    return engineTurn(async () => {
+      const cur = currentRef.current;
+      if (!cur) return;
+      const at = shownNow.findIndex((i) => isOpen(i));
+      if (!gone(shownNow[at] ?? imagesRef.current.find((i) => isOpen(i)) ?? cur as ImageEntry)) return;
+      const next = [...shownNow.slice(at + 1), ...shownNow.slice(0, Math.max(0, at)).reverse()]
+        .find((i) => !gone(i) && localPhoto(i));
+      if (next) {
+        if (!await openFileNow(next.path, next.imgid)) throw new Error("could not leave the open photo");
+      } else await closePhotoNow();
+    });
   };
   // photos dropped on a folder of the Folders panel (photoDrag.ts): asks
   // what moving them there would do, for the confirmation
@@ -5869,11 +5884,14 @@ export default function App() {
     setMoveDialog({ ...ask, list, req, plan: null, error: null });
     try {
       if (ask.denoiseSource) {
-        if (session.current !== ask.denoiseSource || ask.denoiseSource.abandoned) throw t("app.denoise.copyFailed");
-        if (beforeRef.current) setBefore(false);
-        endDragRef.current();
-        ask.denoiseSource.flushEdits();
-        await ask.denoiseSource.flush();
+        const source = ask.denoiseSource;
+        await engineTurn(async () => {
+          if (session.current !== source || source.abandoned) throw t("app.denoise.copyFailed");
+          if (beforeRef.current) setBefore(false);
+          endDragRef.current();
+          source.flushEdits();
+          await source.flush();
+        });
       }
       const plan = await commands.movePlan(req);
       setMoveDialog((d) => (d?.req === req ? { ...d, plan } : d));
@@ -5977,11 +5995,10 @@ export default function App() {
     const dir = folderRef.current;
     const moving = !copy && files.size > 0;
     if (moving) {
-      const cur = imagesRef.current.find((i) => isOpen(i));
       pendingDeletes.current.add(gone);
       updateImages(imagesRef.current);
       try {
-        if (cur && gone(cur)) await leavePhoto(gone);
+        await leavePhoto(gone);
       } catch (e) {
         pendingDeletes.current.delete(gone);
         if (dir && folderRef.current === dir && !immichRef.current) await showFolder(dir, true);
@@ -6039,11 +6056,10 @@ export default function App() {
     setFolderMoveDialog(null);
     setFolderTransfer({ source: req.source, target: plan.target });
     if (!copy) {
-      const current = currentRef.current;
       pendingDeletes.current.add(gone);
       updateImages(imagesRef.current);
       try {
-        if (current && within(current.path, req.source)) await leavePhoto(gone);
+        await leavePhoto(gone);
       } catch (error) {
         pendingDeletes.current.delete(gone);
         folderMoveBusy.current = false;
@@ -6145,18 +6161,21 @@ export default function App() {
     const query = search?.query as SearchQuery | null | undefined;
     const selected = imagesRef.current.filter((photo) => selectionRef.current.has(photo.imgid));
     const anchor = imagesRef.current.find((photo) => photo.imgid === pickAnchor.current);
-    await openChain.current;
-    const active = imagesRef.current.find((photo) => isOpen(photo))
-      ?? (openCell && isOpen(openCell) ? openCell : null);
-    const leaving = !!active && items.some((item) => item.path === active.path);
-    if (leaving) {
-      if (croppingRef.current) leaveCrop(true);
-      await closePhoto(true);
-    }
-
-    const result = await commands.renameFiles(items).catch(async (error) => {
-      if (leaving) await openFile(active.path, active.imgid);
-      throw error;
+    const { result, active, asked } = await engineTurn(async () => {
+      const asked = openGen.current;
+      const open = imagesRef.current.find((photo) => isOpen(photo))
+        ?? (openCell && isOpen(openCell) ? openCell : null);
+      // the open photo, when it is renamed
+      const active = open && items.some((item) => item.path === open.path) ? open : null;
+      if (active) {
+        if (croppingRef.current) leaveCrop(true);
+        await closePhotoNow(true);
+      }
+      const result = await commands.renameFiles(items).catch(async (error) => {
+        if (active) await openFileNow(active.path, active.imgid);
+        throw error;
+      });
+      return { result, active, asked };
     });
 
     const moved = new Map(result.rows
@@ -6178,7 +6197,7 @@ export default function App() {
     const identity = (path: string, version?: number) => JSON.stringify([path, version ?? 0]);
     const refreshed = new Map(imagesRef.current.map((photo) => [identity(photo.path, photo.version), photo]));
     const matching = (photo: ImageEntry) => refreshed.get(identity(moved.get(photo.path) ?? photo.path, photo.version));
-    if (leaving) {
+    if (active) {
       const path = moved.get(active.path) ?? active.path;
       let restored = matching(active);
       if (!restored && active.copy) {
@@ -6186,8 +6205,11 @@ export default function App() {
         const photos = await openFolder(parentDir(path)).catch(() => []);
         restored = photos.find((photo) => photo.path === path && photo.version === active.version);
       }
-      if (restored) await openFile(restored.path, restored.imgid);
-      else if (!active.copy) await openFile(path);
+      if (restored || !active.copy) await engineTurn(async () => {
+        // not over a photo the user opened meanwhile
+        if (asked !== openGen.current && session.current) return;
+        await openFileNow(restored?.path ?? path, restored?.imgid);
+      });
     }
     if (refresh) {
       setSelection(new Set(selected.flatMap((photo) => {
@@ -6226,12 +6248,11 @@ export default function App() {
     // an original takes its virtual copies with it; a copy goes alone
     const ids = new Set(list.map((i) => i.imgid)), files = new Set(list.filter((i) => !i.copy).map((i) => i.path));
     const gone = (i: ImageEntry) => ids.has(i.imgid) || files.has(i.path);
-    const cur = imagesRef.current.find((i) => isOpen(i));
     const dir = folderRef.current;
     pendingDeletes.current.add(gone);
     updateImages(imagesRef.current);
     try {
-      if (cur && gone(cur)) await leavePhoto(gone);
+      await leavePhoto(gone);
       const reply = await commands.trashFiles(list.map((i) => i.imgid), trashOnly ? true : null);
       // a copy the list did not show kept its file: read the folder again
       if (reply.kept.length) {
@@ -6305,7 +6326,8 @@ export default function App() {
   };
 
   // no photo open: the last one was deleted
-  const closePhoto = async (confirmSave = false) => {
+  const closePhoto = () => engineTurn(() => closePhotoNow());
+  const closePhotoNow = async (confirmSave = false) => {
     const s = session.current;
     if (!s) return;
     wbTarget.current = null;
@@ -7019,27 +7041,27 @@ export default function App() {
   // opens run one at a time: a newer request replaces any still waiting, so
   // only the latest click wins and two never interleave in the engine
   const openGen = useRef(0);
-  const openChain = useRef<Promise<unknown>>(Promise.resolve());
+  const engineTurns = useRef(new EngineTurns());
+  const engineTurn = <T,>(turn: () => Promise<T>) => engineTurns.current.run(turn);
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
-  const openFile = (path: string, imgid: number | null = null, reload: boolean | Session = false,
+  // `refresh`: the session to read its file again, unless another replaced it
+  const openFile = (path: string, imgid: number | null = null, refresh: false | Session = false,
                     onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
-    const refresh = typeof reload !== "boolean" ? reload : null;
+    // a batch reopens its own photo at the end
+    if (!refresh && pastingRef.current) return Promise.resolve(false);
     const gen = refresh ? openGen.current : ++openGen.current;
-    const run = openChain.current.then(() => {
+    return engineTurn(async () => {
+      if (gen !== openGen.current) return false;
       if (refresh) {
-        if (gen !== openGen.current || refresh !== session.current || pastingRef.current) return false;
+        if (refresh !== session.current) return false;
         if (croppingRef.current) leaveCrop(true);
       }
-      if (!reload && gen !== openGen.current) return false;
-      return openFileNow(path, imgid, !!reload, onFirstFrame, remote, keepTethering);
+      return openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
     });
-    openChain.current = run.catch(() => false);
-    return run;
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
                              onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
-    if (pastingRef.current && !reload) return false;
     const originalId = (path: string) => imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
     const cur = currentRef.current;
     const alreadyOpen = (path: string, id: number | null) =>
@@ -7652,12 +7674,15 @@ export default function App() {
   const copySettings = async (on: Set<string>) => {
     const gridSource = gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
     if (gridSource && isVideo(gridSource)) return;
+    await engineTurn(() => copySettingsNow(on, gridSource));
+  };
+  const copySettingsNow = async (on: Set<string>, gridSource: ImageEntry | null | undefined) => {
     if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
       // Read the selected grid photo's settings in a background session without
       // rendering it into the hidden viewer or writing any sidecar.
       let s: Session | null = null;
       try {
-        await closePhoto();
+        await closePhotoNow();
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
@@ -7739,222 +7764,240 @@ export default function App() {
     session.current = null;
     await commands.closeImage();
   };
+  // an operation that takes the engine's photo from the viewer, after the opens
+  // asked for before it. the page takes no other photo or edit meanwhile
+  const batchTurn = <T,>(shown: { label: string; done: number; total: number; onStop?: () => void }, run: () => Promise<T>): Promise<T> => {
+    pastingRef.current = true;
+    setPasting(shown);
+    return engineTurn(async () => {
+      try { return await run(); }
+      finally {
+        pastingRef.current = false;
+        setPasting(null);
+      }
+    });
+  };
+  // the photo a batch took from the viewer, back in it
+  const reopenAfterBatch = (photo: { path: string; imgid: number | null }) => openFileNow(photo.path, photo.imgid, true);
+  // whether `photo`, open when something was asked for, still is
+  const stillOpen = (photo: { path: string; imgid: number | null }) =>
+    isLive(session.current) && currentRef.current?.path === photo.path && currentRef.current.imgid === photo.imgid;
   // what Preferences gives a new photo, for a photo set up without the viewer
   const newPhotoDefaults = () =>
     newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
-  const pasteSettings = async (previousClip?: Clip, editingPreset?: {
+  const pasteSettings = async (previousClip?: Clip | (() => Clip | undefined), editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
-    const c = previousClip ?? clip.current, active = currentRef.current;
-    if (!c || croppingRef.current || pastingRef.current || aiBusy) return;
-    const entry = gridRef.current
-      ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? openCell)
-      : (imagesRef.current.find(i => isOpen(i, active)) ?? openCell);
-    const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
-      : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
-    if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-    const frozen = structuredClone(c);
-    const defaults = newPhotoDefaults();
-    const hadSession = !!session.current && !!active;
-    const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
-    const before = hadSession && !editingPreset?.grid ? snapshot(session.current!, label) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.pastePreparing"), done: 0, total: 0 });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      const result = await runPaste(targets, frozen,
-        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
-      if (result.token !== null) {
-        if (editingPreset?.grid) {
-          const gridUndo = gridPresetUndo.current;
-          passKeywordUndo();
-          for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
-          gridUndo.future = [];
-          gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
-          if (gridUndo.past.length > 200)
-            void commands.pasteBatch("release", gridUndo.past.shift()!.token, null).catch(() => {});
-        } else if (before) {
-          discardPastes(undo.current.future);
-          undo.current.future = [];
-          undo.current.key = "";
-          before.batch = { token: result.token, recovery: result.recovery };
-          undo.current.past.push(before);
-          if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
-        } else {
-          void commands.pasteBatch("release", result.token, null).catch(() => {});
+    if (!(previousClip ?? clip.current) || croppingRef.current || pastingRef.current || aiBusy) return;
+    await batchTurn({ label: t("app.status.pastePreparing"), done: 0, total: 0 }, async () => {
+      // a photo still opening when this was asked for is the one it is for
+      const c = typeof previousClip === "function" ? previousClip() : previousClip ?? clip.current, active = currentRef.current;
+      if (!c) return;
+      const cell = openCell && isOpen(openCell, active) ? openCell : null;
+      const entry = gridRef.current
+        ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? cell)
+        : (imagesRef.current.find(i => isOpen(i, active)) ?? cell);
+      const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
+        : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
+      if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+      const frozen = structuredClone(c);
+      const defaults = newPhotoDefaults();
+      const hadSession = !!session.current && !!active;
+      const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
+      const before = hadSession && !editingPreset?.grid ? snapshot(session.current!, label) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        const result = await runPaste(targets, frozen,
+          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
+        if (result.token !== null) {
+          if (editingPreset?.grid) {
+            const gridUndo = gridPresetUndo.current;
+            passKeywordUndo();
+            for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
+            gridUndo.future = [];
+            gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
+            if (gridUndo.past.length > 200)
+              void commands.pasteBatch("release", gridUndo.past.shift()!.token, null).catch(() => {});
+          } else if (before) {
+            discardPastes(undo.current.future);
+            undo.current.future = [];
+            undo.current.key = "";
+            before.batch = { token: result.token, recovery: result.recovery };
+            undo.current.past.push(before);
+            if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+          } else {
+            void commands.pasteBatch("release", result.token, null).catch(() => {});
+          }
         }
+        const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
+        message = result.error ? t("app.status.pasteError", { error: result.error })
+          : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
+          : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
+            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
+      } catch (e) { message = t("app.status.pasteError", { error: e }); }
+      finally {
+        // No normal navigation: preserve selection and both undo stacks.
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
-      message = result.error ? t("app.status.pasteError", { error: result.error })
-        : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
-        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
-          + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
-    } catch (e) { message = t("app.status.pasteError", { error: e }); }
-    finally {
-      // No normal navigation: preserve selection and both undo stacks.
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const stepGridPreset = async (back: boolean) => {
     const history = gridPresetUndo.current;
     const from = back ? history.past : history.future;
     const step = from.at(-1);
     if (!step || pastingRef.current) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    pastingRef.current = true;
-    setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: step.label }), done: 0, total: 0 });
-    let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: step.label });
-    try {
-      if (hadSession) await pauseForPaste();
-      const updates = await restorePaste(step.token, step.recovery ? "abort" : back ? "undo" : "redo");
-      updates.forEach(pasteSaved);
-      const failures = updates.filter((update) => update.error);
-      if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
-      from.pop();
-      if (step.recovery) void commands.pasteBatch("release", step.token, null).catch(() => {});
-      else (back ? history.future : history.past).push(step);
-    } catch (error) {
-      message = t("app.status.pasteError", { error });
-    } finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setStatus(message);
-    }
+    await batchTurn({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: step.label }), done: 0, total: 0 }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: step.label });
+      try {
+        if (hadSession) await pauseForPaste();
+        const updates = await restorePaste(step.token, step.recovery ? "abort" : back ? "undo" : "redo");
+        updates.forEach(pasteSaved);
+        const failures = updates.filter((update) => update.error);
+        if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
+        from.pop();
+        if (step.recovery) void commands.pasteBatch("release", step.token, null).catch(() => {});
+        else (back ? history.future : history.past).push(step);
+      } catch (error) {
+        message = t("app.status.pasteError", { error });
+      } finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setStatus(message);
+      }
+    });
   };
   // Auto-calibrate the selected photos as one roll (rollAuto.ts): one negadoctor
   // set and one balance for all: the open photo's film base and hand-set
   // fields, the rest from each frame's photo area. A batch like a paste, with
   // a Stop that restores every photo
   const calibrateRoll = async () => {
-    const active = currentRef.current, open = session.current;
-    if (!open || !active || croppingRef.current || pastingRef.current || aiBusy) return;
-    if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
-    const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
-    const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
-    // the open photo is always one of them
-    const targets = picked.some(i => i.imgid === active.imgid) ? picked
-      : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
-    if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-    // the box is in the uncropped frame; a crop on the open photo is the
-    // photo area, as it is for the panel's own conversion
-    const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
-    const area: [number, number, number, number] = !open.uncropped()
-      ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
-    // every frame takes the open photo's profiles, whatever it had: the roll
-    // is one conversion, measured as the photo it was set up on
-    const profiles = (["neg_input_profile", "neg_working_profile"] as const)
-      .map((id): [string, number] => [id, v[id]]);
-    const defaults = newPhotoDefaults();
-    const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
-    pastingRef.current = true;
+    const active = currentRef.current;
+    if (!isLive(session.current) || !active || croppingRef.current || pastingRef.current || aiBusy) return;
     rollCancelRef.current = false;
     const stop = () => {
       rollCancelRef.current = true;
       setPasting(p => p && { ...p, label: t("library.activity.stopping"), onStop: undefined });
     };
-    // painted before the first await
-    setPasting({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop });
-    let message = "";
-    try {
-      await pauseForPaste();
-      const result = await runRollCalibration(targets, {
-        reference: fromValues(v), area,
-        convert: async (s) => {
-          s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
-                                         toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
-          offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
-        },
-        prepare: s => preparePastePhoto(s, defaults),
-        progress: (phase, done, total) => {
-          if (rollCancelRef.current) return;
-          const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
-          setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
-        },
-        saved: pasteSaved, canceled: () => rollCancelRef.current,
-      });
-      if (result.token !== null) {
-        discardPastes(undo.current.future);
-        undo.current.future = [];
-        undo.current.key = "";
-        before.batch = { token: result.token, recovery: result.recovery };
-        undo.current.past.push(before);
-        if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+    await batchTurn({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop }, async () => {
+      if (!stillOpen(active)) return;
+      const open = session.current!;
+      if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
+      const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
+      const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
+      // the open photo is always one of them
+      const targets = picked.some(i => i.imgid === active.imgid) ? picked
+        : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
+      if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+      // the box is in the uncropped frame; a crop on the open photo is the
+      // photo area, as it is for the panel's own conversion
+      const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
+      const area: [number, number, number, number] = !open.uncropped()
+        ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
+      // every frame takes the open photo's profiles, whatever it had: the roll
+      // is one conversion, measured as the photo it was set up on
+      const profiles = (["neg_input_profile", "neg_working_profile"] as const)
+        .map((id): [string, number] => [id, v[id]]);
+      const defaults = newPhotoDefaults();
+      const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
+      let message = "";
+      try {
+        await pauseForPaste();
+        const result = await runRollCalibration(targets, {
+          reference: fromValues(v), area,
+          convert: async (s) => {
+            s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
+                                           toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
+            offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
+          },
+          prepare: s => preparePastePhoto(s, defaults),
+          progress: (phase, done, total) => {
+            if (rollCancelRef.current) return;
+            const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
+            setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
+          },
+          saved: pasteSaved, canceled: () => rollCancelRef.current,
+        });
+        if (result.token !== null) {
+          discardPastes(undo.current.future);
+          undo.current.future = [];
+          undo.current.key = "";
+          before.batch = { token: result.token, recovery: result.recovery };
+          undo.current.past.push(before);
+          if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+        }
+        message = result.canceled && !result.error ? t("app.status.rollCanceled")
+          : result.tooFew && !result.error ? t("app.status.rollTooFew")
+          : result.error ? t("app.status.rollError", { error: result.error })
+          : t("app.status.rollDone", { n: targets.length })
+            + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
+      } catch (e) { message = t("app.status.rollError", { error: e }); }
+      finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenError");
+        setHistoryRev(n => n + 1);
+        keepStatusUntil.current = performance.now() + 10000;
+        setStatus(message);
       }
-      message = result.canceled && !result.error ? t("app.status.rollCanceled")
-        : result.tooFew && !result.error ? t("app.status.rollTooFew")
-        : result.error ? t("app.status.rollError", { error: result.error })
-        : t("app.status.rollDone", { n: targets.length })
-          + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
-    } catch (e) { message = t("app.status.rollError", { error: e }); }
-    finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      keepStatusUntil.current = performance.now() + 10000;
-      setStatus(message);
-    }
+    });
   };
   // Lightroom's Previous: the last photo's settings, the parts Copy Settings
   // has ticked
   const pastePrevious = () => {
-    const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx));
+    // read in its turn: the photo being left while the next one opens is the previous one
+    if (previous.current) void pasteSettings(() => {
+      const p = previous.current;
+      return p ? makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl, p.agx) : undefined;
+    });
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo
   // step, kept as a paste's is: a snapshot of the photo before and after
   const startOver = async () => {
     const active = currentRef.current;
-    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy) return;
+    if (!active || !isLive(session.current) || croppingRef.current || pastingRef.current || aiBusy) return;
     const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
     const [target] = pasteTargets(imagesRef.current, new Set<number>(), entry, (i) => !localPhoto(i)).targets;
     if (!target) { setStatus(t("app.status.discardRemoteHistory")); return; }
     const defaults = newPhotoDefaults();
-    const before = snapshot(session.current, "Discard history");
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 });
-    let message = "";
-    try {
-      await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
-      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+    await batchTurn({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 }, async () => {
+      if (!stillOpen(active)) return;
+      const before = snapshot(session.current!, "Discard history");
+      let message = "";
       try {
-        const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
-        pasteSaved({ imgid: target.imgid, error: null, ...r });
-        const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-        try { await preparePastePhoto(s, defaults); }
-        finally { await s.close(); }
-        await commands.pasteBatch("commit", token, null);
-      } catch (e) {
-        const updates = await restorePaste(token, "abort").catch(() => []);
-        updates.forEach(pasteSaved);
-        await commands.pasteBatch("release", token, null).catch(() => {});
-        throw e;
+        await pauseForPaste();
+        const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
+        if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+        try {
+          const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
+          pasteSaved({ imgid: target.imgid, error: null, ...r });
+          const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
+          try { await preparePastePhoto(s, defaults); }
+          finally { await s.close(); }
+          await commands.pasteBatch("commit", token, null);
+        } catch (e) {
+          const updates = await restorePaste(token, "abort").catch(() => []);
+          updates.forEach(pasteSaved);
+          await commands.pasteBatch("release", token, null).catch(() => {});
+          throw e;
+        }
+        const r = await commands.meta(target.imgid);
+        pasteSaved({ imgid: target.imgid, edited: r.image.edited, error: null });
+        discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+        message = t("app.status.historyDiscarded");
+      } catch (e) { message = t("app.status.historyDiscardError", { error: e }); }
+      finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      const r = await commands.meta(target.imgid);
-      pasteSaved({ imgid: target.imgid, edited: r.image.edited, error: null });
-      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
-      message = t("app.status.historyDiscarded");
-    } catch (e) { message = t("app.status.historyDiscardError", { error: e }); }
-    finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const requestResetPhotos = (targets: ImageEntry[]) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
@@ -7973,63 +8016,59 @@ export default function App() {
   };
   const resetPhotos = async (targets: ImageEntry[], deleteSidecar: boolean) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
-        (target) => resetOptions(target.imgid, deleteSidecar));
-      if (result.token !== null) {
-        if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
-        else void commands.pasteBatch("release", result.token, null).catch(() => {});
+    await batchTurn({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        else await commands.closeImage();
+        const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved,
+          (target) => resetOptions(target.imgid, deleteSidecar));
+        if (result.token !== null) {
+          if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
+          else void commands.pasteBatch("release", result.token, null).catch(() => {});
+        }
+        message = result.error ? t("app.status.resetError", { error: result.error })
+          : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
+            + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
+      } catch (e) { message = t("app.status.resetError", { error: e }); }
+      finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      message = result.error ? t("app.status.resetError", { error: result.error })
-        : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
-          + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
-    } catch (e) { message = t("app.status.resetError", { error: e }); }
-    finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const transformPhotos = async (targets: ImageEntry[], how: Turn) => {
     if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
-    const active = currentRef.current;
-    const hadSession = !!session.current && !!active;
-    const defaults = newPhotoDefaults();
-    const actionName = how === "cw" ? "Rotate clockwise" : how === "ccw" ? "Rotate counter-clockwise" : how === "h" ? "Flip horizontal" : "Flip vertical";
-    const before = hadSession ? snapshot(session.current!, targets.length === 1 ? actionName : `${actionName} (${targets.length} photos)`) : null;
-    pastingRef.current = true;
-    setPasting({ label: t("app.status.transformProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
-    let message = "";
-    try {
-      if (hadSession) await pauseForPaste();
-      else await commands.closeImage();
-      const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
-      if (result.token !== null) {
-        if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
-        else void commands.pasteBatch("release", result.token, null).catch(() => {});
+    await batchTurn({ label: t("app.status.transformProgress", { done: 0, total: targets.length }), done: 0, total: targets.length }, async () => {
+      const active = currentRef.current;
+      const hadSession = !!session.current && !!active;
+      const defaults = newPhotoDefaults();
+      const actionName = how === "cw" ? "Rotate clockwise" : how === "ccw" ? "Rotate counter-clockwise" : how === "h" ? "Flip horizontal" : "Flip vertical";
+      const before = hadSession ? snapshot(session.current!, targets.length === 1 ? actionName : `${actionName} (${targets.length} photos)`) : null;
+      let message = "";
+      try {
+        if (hadSession) await pauseForPaste();
+        else await commands.closeImage();
+        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+        if (result.token !== null) {
+          if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
+          else void commands.pasteBatch("release", result.token, null).catch(() => {});
+        }
+        message = result.error ? t("app.status.transformError", { error: result.error })
+          : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
+      } catch (e) { message = t("app.status.transformError", { error: e }); }
+      finally {
+        if (hadSession && !session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
       }
-      message = result.error ? t("app.status.transformError", { error: result.error })
-        : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
-    } catch (e) { message = t("app.status.transformError", { error: e }); }
-    finally {
-      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-    }
+    });
   };
   const retouchScaleChanged = (a: Snap, b: Snap) => [...a.advanced].some(([key, card]) => {
     const next = b.advanced.get(key);
@@ -8055,32 +8094,33 @@ export default function App() {
         setStatus(t("app.status.finishCropHistory", { action: t(back ? "app.status.statusUndo" : "app.status.statusRedo"), label: target.label }));
         break;
       }
-      const at = snapshot(s, target.label);
       if (target.batch) {
-        const active = currentRef.current!;
-        pastingRef.current = true;
-        setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 });
-        let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
-        let ok = false;
-        try {
-          await pauseForPaste();
-          const updates = await restorePaste(target.batch.token, target.batch.recovery ? "abort" : back ? "undo" : "redo");
-          updates.forEach(pasteSaved);
-          const failures = updates.filter(i => i.error);
-          if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
-          from.pop();
-          if (target.batch.recovery) discardPastes([target]);
-          else { at.batch = target.batch; to.push(at); }
-          ok = true;
-        } catch (e) { message = t("app.status.pasteError", { error: e }); }
-        finally {
-          if (!session.current && !await openFile(active.path, active.imgid, true)) message += t("app.status.pasteReopenError");
-          pastingRef.current = false;
-          setPasting(null);
-          setStatus(message);
-        }
+        const active = currentRef.current!, batch = target.batch;
+        const ok = await batchTurn({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 }, async () => {
+          if (!stillOpen(active) || undo.current !== u || from.at(-1) !== target) return false;
+          const at = snapshot(session.current!, target.label);
+          let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
+          let ok = false;
+          try {
+            await pauseForPaste();
+            const updates = await restorePaste(batch.token, batch.recovery ? "abort" : back ? "undo" : "redo");
+            updates.forEach(pasteSaved);
+            const failures = updates.filter(i => i.error);
+            if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
+            from.pop();
+            if (batch.recovery) discardPastes([target]);
+            else { at.batch = batch; to.push(at); }
+            ok = true;
+          } catch (e) { message = t("app.status.pasteError", { error: e }); }
+          finally {
+            if (!session.current && !await reopenAfterBatch(active)) message += t("app.status.pasteReopenError");
+            setStatus(message);
+          }
+          return ok;
+        });
         if (!ok) break;
       } else {
+        const at = snapshot(s, target.label);
         from.pop();
         to.push(at);
         let next = target;
@@ -8121,8 +8161,8 @@ export default function App() {
     leaveBefore();
     userEdits.current++;
     try {
-      const base = await s.compressHistory();
-      if (session.current !== s) return;
+      const base = await engineTurn(async () => (isLive(s) ? s.compressHistory() : null));
+      if (!base || session.current !== s) return;
       discardPastes([...undo.current.past, ...undo.current.future]);
       undo.current = { past: [], future: [], key: "", at: 0 };
       void commands.dtdataSweep(s.imgid).catch(() => {});
@@ -9247,7 +9287,7 @@ export default function App() {
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const takeSnapshot = async () => {
     const s = session.current;
-    if (!s || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    if (!isLive(s) || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
     const imgid = s.imgid;
     if (snapshotsOf(snapsRef.current, imgid).length >= MAX_SNAPSHOTS) return;
     // named after the History step the photo is at
@@ -9260,9 +9300,12 @@ export default function App() {
     window.clearTimeout(captureTimer.current);
     if (s.showingBefore) s.showBefore(null);
     try {
-      await s.saveForSnapshot();
-      if (session.current !== s) return;
-      const r = await commands.snapshot("take", imgid, null);
+      const r = await engineTurn(async () => {
+        if (!isLive(s)) return null;
+        await s.saveForSnapshot();
+        return commands.snapshot("take", imgid, null);
+      });
+      if (!r) return;
       setSnaps((all) => addSnapshot(all, imgid, { id: r.id!, snap: r.snap!, name, time: Date.now() }));
     } catch (e) {
       setStatus(t("app.snapshots.takeError", { error: e }));
@@ -9276,42 +9319,41 @@ export default function App() {
   // one History step, kept as Discard history's is: the photo's history before and after
   const restoreSnapshot = async (item: PhotoSnapshot) => {
     const active = currentRef.current;
-    if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
+    if (!active || !isLive(session.current) || croppingRef.current || pastingRef.current || aiBusy || takingRef.current) return;
     const imgid = session.current.imgid;
     endSnapCompare();
     leaveBefore();
-    const before = snapshot(session.current, t("app.snapshots.restoreStep"));
-    pastingRef.current = true;
-    setPasting({ label: t("app.snapshots.restoring"), done: 0, total: 0 });
-    let message = "", lost = false;
-    try {
-      await pauseForPaste();
-      const { token } = await commands.pasteBatch("begin", null, [imgid]);
-      if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+    await batchTurn({ label: t("app.snapshots.restoring"), done: 0, total: 0 }, async () => {
+      if (!stillOpen(active)) return;
+      const before = snapshot(session.current!, t("app.snapshots.restoreStep"));
+      let message = "", lost = false;
       try {
-        const r = await commands.snapshot("restore", null, item.id);
-        await commands.pasteBatch("commit", token, null);
-        pasteSaved({ imgid, edited: !!r.edited, error: null });
+        await pauseForPaste();
+        const { token } = await commands.pasteBatch("begin", null, [imgid]);
+        if (token == null) throw Error(t("app.status.historyEngineNoToken"));
+        try {
+          const r = await commands.snapshot("restore", null, item.id);
+          await commands.pasteBatch("commit", token, null);
+          pasteSaved({ imgid, edited: !!r.edited, error: null });
+        } catch (e) {
+          const updates = await restorePaste(token, "abort").catch(() => []);
+          updates.forEach(pasteSaved);
+          await commands.pasteBatch("release", token, null).catch(() => {});
+          throw e;
+        }
+        discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
+        message = t("app.snapshots.restored");
       } catch (e) {
-        const updates = await restorePaste(token, "abort").catch(() => []);
-        updates.forEach(pasteSaved);
-        await commands.pasteBatch("release", token, null).catch(() => {});
-        throw e;
+        lost = isGone(e);
+        message = t("app.snapshots.restoreError", { error: e });
+      } finally {
+        if (!session.current && !await reopenAfterBatch(active))
+          message += t("app.status.pasteReopenPhotoError");
+        setHistoryRev(n => n + 1);
+        setStatus(message);
+        if (lost) snapshotGone(imgid, item.id);
       }
-      discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
-      message = t("app.snapshots.restored");
-    } catch (e) {
-      lost = isGone(e);
-      message = t("app.snapshots.restoreError", { error: e });
-    } finally {
-      if (!session.current && !await openFile(active.path, active.imgid, true))
-        message += t("app.status.pasteReopenPhotoError");
-      pastingRef.current = false;
-      setPasting(null);
-      setHistoryRev(n => n + 1);
-      setStatus(message);
-      if (lost) snapshotGone(imgid, item.id);
-    }
+    });
   };
   const renameTaken = (item: PhotoSnapshot, name: string) => {
     const imgid = currentRef.current?.imgid;

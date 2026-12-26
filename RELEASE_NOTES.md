@@ -164,6 +164,10 @@ Bug fixes
   album** no longer spill out of their selector.
 - **B&W Mix:** **Auto** no longer changes the wrong photo. If you selected it
   and moved to the next photo at once, the next photo could lose its own mix.
+- **Copy, paste and batch changes:** Immage now waits for a photo that is still
+  opening. If you copied settings in the grid and opened another photo at once,
+  the copy could hold the other photo's settings. A paste, rotation or reset
+  started while a photo was opening could also mix the two photos.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
