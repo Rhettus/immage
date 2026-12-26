@@ -12696,18 +12696,15 @@ export default function App() {
                     density={st.params.density ?? 1}
                     hardness={st.params.hardness ?? 0}
                     points={gndPoints}
-                    onDragPoints={(pts, preserveRotation) => {
+                    onDragPoints={(pts, preserveRotation, gesture) => {
                       void s.graduatedndPoints(gndActive, "to_grad", pts.xa, pts.ya, pts.xb, pts.yb).then((res) => {
                         if (!res) return;
                         const edit: Record<string, number> = { offset: res.offset };
                         if (!preserveRotation) edit.rotation = res.rotation;
-                        // the drag records only at onCommit, and this can land after pointerup
-                        userEdits.current++;
+                        // before the change, or Undo would go back to the dragged line; one step a drag
+                        record([`${gndActive.op}#${gndActive.priority}:placement`], "Graduated density", gesture);
                         s.setFields(gndActive.op, gndActive.priority, edit, true);
                       });
-                    }}
-                    onCommit={() => {
-                      record([`${gndActive.op}#${gndActive.priority}:placement`], "Graduated density");
                     }}
                     onWheelAdjust={(field, val) => {
                       record([`${gndActive.op}#${gndActive.priority}:${field}`], "Graduated density");
