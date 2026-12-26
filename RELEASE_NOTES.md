@@ -330,6 +330,8 @@ Bug fixes
   you open a photo by its name.
 - **Masks:** A mask named like "Sky #2" no longer loses its adjustment when you
   reshape a mask named "Sky".
+- **Masks:** Very long mask names no longer break a mask. A name is cut to 90
+  characters, or to about 30 in Japanese or Chinese.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

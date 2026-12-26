@@ -158,6 +158,7 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaMo
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
+import { fitMaskName } from "./maskName";
 import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
@@ -13170,9 +13171,10 @@ export default function App() {
                         raw={session.current?.raw ?? true} image={full.current} thumbMaps={thumbMaps}
                         onDelete={deleteMask}
                         onPeek={setPeekName} onRangeHover={hoverMaskRange}
-                        onRename={(from, to) => {
+                        onRename={(from, typed) => {
                           const s = session.current;
-                          if (!s) return;
+                          const to = fitMaskName(typed);
+                          if (!s || to === from) return;
                           if (s.masks.some((q) => q.name === to)) { setStatus(t("app.status.masksAlreadyNamed", { name: to })); return; }
                           record(["mask:rename"]);
                           s.renameMask(from, to);

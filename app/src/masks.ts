@@ -8,6 +8,7 @@
 import type { CustomHslColor } from "./bindings";
 import type { ModuleState, Refine } from "./commands";
 import { LOCAL_CONTROLS, type Params, type Values } from "./manifest";
+import { fitMaskName, MASK_NAME_BYTES } from "./maskName";
 
 type Mode = { mode?: "add" | "subtract" };
 export type Ellipse = { type: "ellipse"; x: number; y: number; rx: number; ry: number; angle: number;
@@ -184,6 +185,7 @@ export const neutralLocal = (): Values => Object.fromEntries(LOCAL_CONTROLS.map(
 // a new mask's name: what it is ("Sky", "Linear"), numbered from 2 when
 // that name is taken (the caller renames the first to "<name> 1")
 export function nextMaskName(masks: Mask[], base = "Mask"): string {
+  base = fitMaskName(base, MASK_NAME_BYTES - 4);  // room for the number
   if (!masks.some((m) => m.name === base || m.name === `${base} 1`)) return base;
   for (let k = 2; ; k++) if (!masks.some((m) => m.name === `${base} ${k}`)) return `${base} ${k}`;
 }

@@ -42,6 +42,11 @@ static void _channels_json(JsonBuilder *b, const GPtrArray *chans);
 // instances named "<name>" that carry the mask's adjustments. all of it is
 // ordinary darktable history, so stock darktable shows the same masks
 #define _MASK_PREFIX "immage: "
+// the longest name of a mask, in bytes (app/src/maskName.ts, MASK_NAME_BYTES).
+// darktable keeps 127 of a form's or instance's name, and the longest made
+// from a mask's is "immage channels: immage hsl: <name>#10000": a name cut
+// short there is not found again
+#define _MASK_NAME_BYTES 90
 
 // a client mask's name from its group's, or NULL for a group that is not one
 const char *masks_mask_name(const char *full)
@@ -1249,6 +1254,12 @@ static void _record_unused_mask(const dt_mask_id_t id)
 gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
 {
   dt_masks_form_t *grp = _mask_group(name);
+  // an edit made before this limit keeps its longer name
+  if(!grp && strlen(name) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", name);
+    return FALSE;
+  }
   // what a refused shape goes back to: the forms and, below, the members
   GHashTable *before = g_hash_table_new(NULL, NULL);
   for(GList *l = _s.dev.forms; l; l = g_list_next(l)) g_hash_table_add(before, l->data);
@@ -4000,6 +4011,11 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
   if(!to || !to[0] || _mask_group(to))
   {
     *err = g_strdup_printf("there is already a mask named '%s'", to ? to : "");
+    return FALSE;
+  }
+  if(strlen(to) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", to);
     return FALSE;
   }
   dt_masks_form_t *ranged = _ranges_group(grp);
