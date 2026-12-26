@@ -261,6 +261,9 @@ Bug fixes
   stopping.
 - **Captions:** **Exposure compensation** in an export caption no longer prints
   a huge number for a photo that does not record it.
+- **File name patterns:** **Rename**, export names and subfolders keep an
+  underscore at the start of a name, such as **_DSC1234**, and separators as
+  you type them, such as **" - "**.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

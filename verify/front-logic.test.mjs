@@ -101,9 +101,23 @@ test('empty metadata trims separators and falls back to the original name', () =
   assert.equal(T.expand('{year}-{lens}-{iso}-{filename}', i, e, 1, 1, 'YYYY'), 'DSC');
   assert.equal(T.expand('{datecaptured}', i, e, 1, 1, 'YYYY'), 'DSC');
   assert.equal(T.expand('', i, e, 1, 1, 'YYYY'), 'DSC');
-  assert.equal(T.expand('a__b  c--d', i, e, 1, 1, 'YYYY'), 'a_b c-d');
+  assert.equal(T.expand('a__b  c--d', i, e, 1, 1, 'YYYY'), 'a__b  c--d', 'typed separators stay');
   assert.equal(T.expand('{filename}', img({ filename: 'a.b.c.jpg' }), e, 1, 1, ''), 'a.b.c');
   assert.equal(T.expand('{filename}', img({ filename: 'noext' }), e, 1, 1, ''), 'noext');
+});
+test('separators typed or in a value stay; an empty token takes one along', () => {
+  const x = (t, filename = '_DSC1234.NEF', m = meta) => T.expand(t, img({ filename }), m, 1, 1, 'YYYYMMDD');
+  assert.equal(x('{filename}-{seq}'), '_DSC1234-001');
+  assert.equal(x('{filename}', 'IMG__12.NEF'), 'IMG__12');
+  assert.equal(x('{datecaptured} - {title}'), '20240305 - T');
+  assert.equal(T.folderPath('{datecaptured} - {title}', img(), meta, 1, 1, 'YYYYMMDD'), '20240305 - T');
+  const none = T.EMPTY_META;
+  assert.equal(x('{datecaptured} - {title}', 'a.NEF', none), '20240305');
+  assert.equal(x('{datecaptured} - {title} - {seq}', 'a.NEF', none), '20240305 - 001');
+  assert.equal(x('{title}_{filename}', '_DSC1.NEF', none), '_DSC1');
+  assert.equal(x('{filename}{title}-{seq}', 'IMG_.NEF', none), 'IMG_-001');
+  assert.equal(x('{title}', 'a.NEF', { ...meta, title: 'Why?' }), 'Why');
+  assert.equal(x('..{seq}.'), '001', 'no hidden name');
 });
 test('a malformed capture time yields empty date tokens', () => {
   const i = img({ exif: { datetime: 'garbage' } });
