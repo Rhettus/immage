@@ -1626,7 +1626,7 @@ static GMutex _export_pool_lock;
 // (hdrmerge.c), imported. replies { path, image }. it reads each bracket
 // through an export pipe of its own, as an export does, so a tagged one
 static gboolean _positive_import(const char *path, JsonBuilder *b, char **err);
-static void _neutral_history(const dt_imgid_t imgid);
+static void _neutral_history(const dt_imgid_t imgid, const gboolean settled);
 
 // a merge's embedded preview (strip.h, rendered_metadata). `write` puts a
 // small copy of the merge at the path it is given, by the merge's own writer
@@ -1695,7 +1695,7 @@ static uint8_t *_merge_preview(gboolean (*write)(const char *path, void *data), 
   const dt_imgid_t imgid = !g_mkdir_with_parents(dir, 0700) && write(dng, data) ? library_import(dng) : NO_IMGID;
   if(dt_is_valid_imgid(imgid))
   {
-    if(neutral) _neutral_history(imgid);
+    if(neutral) _neutral_history(imgid, FALSE);
     JsonObject *req = json_object_new();
     json_object_set_string_member(req, "out", jpeg);
     json_object_set_string_member(req, "format", "jpeg");
@@ -2131,7 +2131,7 @@ static gboolean _positive_import(const char *path, JsonBuilder *b, char **err)
     *err = g_strdup_printf("wrote '%s', but could not import it", path);
     return FALSE;
   }
-  _neutral_history(imgid);
+  _neutral_history(imgid, TRUE);
   if(library_write_sidecar(imgid))
   {
     *err = g_strdup_printf("wrote '%s', but could not save its starting history", path);
@@ -2145,8 +2145,12 @@ static gboolean _positive_import(const char *path, JsonBuilder *b, char **err)
   return TRUE;
 }
 
-// only the modules a baked conversion needs, as its persistent history
-static void _neutral_history(const dt_imgid_t imgid)
+// only the modules a baked conversion needs, as its persistent history.
+// `settled` also says so when all that is left is what darktable turns on by
+// itself: such a history reads as a new photo's (session.c, _automatic_history)
+// and would get the new-photo defaults, on top of the conversion. exposure,
+// saved as off, is an entry darktable never makes
+static void _neutral_history(const dt_imgid_t imgid, const gboolean settled)
 {
   dt_develop_t dev;
   dt_dev_init(&dev, FALSE);
@@ -2159,7 +2163,8 @@ static void _neutral_history(const dt_imgid_t imgid)
       || !g_strcmp0(m->op, "temperature") || !g_strcmp0(m->op, "colorin")
       || !g_strcmp0(m->op, "colorout") || !g_strcmp0(m->op, "gamma")
       || !g_strcmp0(m->op, "flip") || !g_strcmp0(m->op, "scalepixels");
-    if(m->enabled && !essential)
+    const gboolean marks = settled && !g_strcmp0(m->op, "exposure") && m->multi_priority == 0;
+    if((m->enabled && !essential) || marks)
     {
       m->enabled = FALSE;
       dt_dev_add_history_item_ext(&dev, m, FALSE, TRUE);

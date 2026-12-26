@@ -514,14 +514,15 @@ static gboolean _maybe_automatic(const dt_imgid_t imgid)
 
 // and the part that needs the loaded modules: each entry is a module that
 // is on by default, at its defaults, or one of darktable's own automatic
-// presets. a saved baseline of a JPEG, or a preset of the user's applied in
+// presets, on or off as the preset has it. a saved baseline of a JPEG, or a preset of the user's applied in
 // darktable, has others
 static gboolean _automatic_history(void)
 {
   gboolean automatic = TRUE;
   sqlite3_stmt *stmt;
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
-                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1",
+                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1"
+                              " AND (enabled != 0) = ?3",
                               -1, &stmt, NULL);
   for(const GList *l = _s.dev.history; l && automatic; l = g_list_next(l))
   {
@@ -532,6 +533,7 @@ static gboolean _automatic_history(void)
       continue;
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, item->op_name, -1, SQLITE_TRANSIENT);
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, item->multi_name, -1, SQLITE_TRANSIENT);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 3, item->enabled != 0);
     automatic = !item->multi_name_hand_edited && sqlite3_step(stmt) == SQLITE_ROW;
     sqlite3_reset(stmt);
   }

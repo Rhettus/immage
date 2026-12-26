@@ -104,6 +104,9 @@ Bug fixes
   photos taken with DR200 or DR400, and could affect other cameras with a
   similar setting, such as Nikon Active D-Lighting. DNGs you already made do not
   change.
+- **Export Positive:** A film negative exported to the library as a TIFF opens
+  as you converted it. Your **New Photos** settings, such as a preset, could be
+  applied on top of the conversion.
 - **Export:** The message after an export names the folder the files are in. It
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich

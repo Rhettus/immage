@@ -59,6 +59,7 @@ ENGINE_SCRIPTS = [
     ("camera-bias.test.mjs", []),
     ("curved-gradient.test.mjs", []),
     ("turned-positions.test.mjs", []),
+    ("negative-export.test.mjs", []),
 ]
 EXTENDED_SCRIPTS = [("stress", [])]
 
