@@ -904,7 +904,7 @@ static gboolean _cmd_colormapping_acquire(JsonObject *req, JsonBuilder *b, char 
 
 static gboolean _cmd_lut_folder(JsonObject *req, JsonBuilder *b, char **err)
 {
-  files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", ""));
+  engine_add_bool(b, "changed", files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", "")));
   return TRUE;
 }
 
@@ -2712,7 +2712,7 @@ int main(int argc, char **argv)
   g_ptr_array_add(m, (gpointer)"--library");
   g_ptr_array_add(m, (gpointer)":memory:");
   int i = 1, thumb_threads = _THUMB_THREADS;
-  const char *film_pack = NULL;
+  const char *film_pack = NULL, *lut_folder = NULL;
   while(i < argc && g_strcmp0(argv[i], "--core"))
   {
     // read the count before CLAMP: the macro evaluates its argument more
@@ -2724,6 +2724,8 @@ int main(int argc, char **argv)
     }
     // the film pack new edits use; none given leaves darktable's setting
     if(!g_strcmp0(argv[i], "--film-pack") && i + 1 < argc) film_pack = argv[++i];
+    // the 3D LUT folder: as a --conf it would win over every later change
+    if(!g_strcmp0(argv[i], "--lut-folder") && i + 1 < argc) lut_folder = argv[++i];
     if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
@@ -2768,6 +2770,7 @@ int main(int argc, char **argv)
   // (library_write_sidecar)
   dt_conf_set_string("write_sidecar_files", "never");
   if(film_pack) film_use_pack(film_pack);
+  if(lut_folder) files_set_lut_folder(lut_folder);
 #ifdef HAVE_AI
 #ifdef __linux__
   // darktable's "auto" tries CUDA, MIGraphX and OpenVINO in turn for each

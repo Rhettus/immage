@@ -1853,10 +1853,11 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof and raw overexposure indicator are in no params either
+// the soft proof, the raw overexposure indicator and the LUT folder are in no
+// params either
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
-  dt_hash_t hash = print_proof_hash(pipe_hash);
+  dt_hash_t hash = files_frame_hash(print_proof_hash(pipe_hash));
   if(_s.dev.rawoverexposed.enabled)
   {
     const int vals[3] = {

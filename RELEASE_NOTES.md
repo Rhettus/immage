@@ -109,6 +109,9 @@ Bug fixes
   photos taken with DR200 or DR400, and could affect other cameras with a
   similar setting, such as Nikon Active D-Lighting. DNGs you already made do not
   change.
+- **3D LUT folder:** A new folder in **Preferences › Modules** works at once,
+  and an open photo that uses a LUT updates. Before, Immage could keep the old
+  folder until you restarted it.
 - **Export Positive:** A film negative exported to the library as a TIFF opens
   as you converted it. Your **New Photos** settings, such as a preset, could be
   applied on top of the conversion.

@@ -72,12 +72,16 @@ export async function advancedFileCards(t) {
     const listed = await selectOf(t, file);
     assert.deepEqual(listed.options.map(o => o.label), ['film/dim.cube', 'film/invert.cube']);
     await t.evidence('lut-listed');
-    // the folder reaches the engine at once and the frame follows the next edit,
-    // here the other file: dim.cube halves the colors against the unaffected photo
+    // the folder reaches the engine at once and the frame follows with no edit:
+    // the photo's file, missing until now, inverts the colors
+    const found = await settledPhoto(t, p => meanError(p, folderBase) > 10);
+    t.measure({ name: 'lut-folder-applied', meanAbsoluteError: meanError(found, folderBase) });
+    await t.evidence('lut-folder-applied');
+    // the other file: dim.cube halves the colors against the unaffected photo
     const dim = listed.options.find(o => o.label === 'film/dim.cube');
     await choose(t, `${file} select`, dim.value);
     await until(async () => (await selectOf(t, file)).current === 'film/dim.cube', 'dim.cube chosen');
-    const dimmed = await settledPhoto(t, p => meanError(p, folderBase) > 10);
+    const dimmed = await settledPhoto(t, p => meanError(p, folderBase) > 10 && meanError(p, found) > 10);
     t.measure({ name: 'lut-dim', meanAbsoluteError: meanError(dimmed, folderBase), luma: [folderBase.luma, dimmed.luma] });
     assert(dimmed.luma < folderBase.luma, `a dimming LUT darkens: luma ${dimmed.luma} not below ${folderBase.luma}`);
     await t.evidence('lut-dim');

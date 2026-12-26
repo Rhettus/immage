@@ -76,11 +76,12 @@ pub(crate) async fn lut_files(app: AppHandle, state: State<'_, AppState>, settin
 
 // Preferences' 3D LUT folder, handed to the engine at once so a photo that
 // uses a LUT renders from it (an empty one is darktable's default, the home
-// folder)
+// folder). true when the open photo uses a LUT, so its view is drawn again
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn lut_folder(state: State<'_, AppState>, folder: String) -> Result<(), String> {
-    state.request("lut_folder", json!({ "cmd": "lut_folder", "folder": folder.trim() })).map(|_| ())
+pub(crate) async fn lut_folder(state: State<'_, AppState>, folder: String) -> Result<bool, String> {
+    let reply = state.request("lut_folder", json!({ "cmd": "lut_folder", "folder": folder.trim() }))?;
+    Ok(reply["changed"].as_bool().unwrap_or(false))
 }
 
 // the markers the Watermark card offers (the engine's `watermarks`), which a

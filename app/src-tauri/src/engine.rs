@@ -1040,6 +1040,10 @@ impl Engine {
             .arg("--thumb-threads")
             .arg(thumb_threads(runtime).to_string())
             .args(film_pack(runtime).map(|id| ["--film-pack".to_string(), id]).into_iter().flatten())
+            // lut3d reads the LUT folder from darktable's config, so a photo
+            // that uses a LUT renders after a restart too; not a --conf, which
+            // would win over lut_folder's later changes. empty is the home folder
+            .args(["--lut-folder", &lut_folder(runtime).unwrap_or_default()])
             .args((!sidecars).then_some("--no-sidecars"))
             .arg("--core")
             .arg("--configdir")
@@ -1061,10 +1065,6 @@ impl Engine {
             // _opencl_apply_scheduling_profile)
             .args(["--conf", "opencl_scheduling_profile=default"])
             .args(["--conf", &format!("resourcelevel={}", resource_level(runtime))])
-            // lut3d's process reads the LUT folder from darktable's config, so
-            // a photo that uses a LUT renders after a restart too; lut_files
-            // sets it again as Preferences changes it
-            .args(lut_folder(runtime).filter(|f| !f.is_empty()).map(|f| ["--conf".to_string(), format!("plugins/darkroom/lut3d/def_path={f}")]).into_iter().flatten())
             // per-module timings, for Preferences' performance overlay; they
             // only print, and stay out of the log
             .args(["-d", "perf"])
@@ -1975,6 +1975,7 @@ done
         let settings = Settings::load(&root);
         settings.set(crate::settings::THUMB_THREADS, "5").unwrap();
         settings.set(crate::settings::FILM_PACK, "89d780cd").unwrap();
+        settings.set(crate::settings::LUT_FOLDER, "/looks/my luts").unwrap();
         let bin = root.join("engine");
         let seen = root.join("args");
         std::fs::write(&bin, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec sleep 60\n", seen.display())).unwrap();
@@ -1993,6 +1994,9 @@ done
         assert!(at("--thumb-threads") < at("--core"));
         assert_eq!(list[at("--film-pack") + 1], "89d780cd");
         assert!(at("--film-pack") < at("--core"));
+        assert_eq!(list[at("--lut-folder") + 1], "/looks/my luts");
+        assert!(at("--lut-folder") < at("--core"));
+        assert!(!args.contains("def_path"), "a --conf would keep the folder from changing");
         assert!(at("--models") < at("--core"));
         assert!(at("--core") < at("--configdir"));
         assert_eq!(list[at("--configdir") + 1], root.join("config").to_string_lossy());

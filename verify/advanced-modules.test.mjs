@@ -47,8 +47,8 @@ const skip = !existsSync(ENGINE) ? `engine not built (${ENGINE})`
 
 // the engine child: one JSON line per request, replies in order
 class Engine {
-  constructor(work) {
-    const args = ['--core', '--configdir', join(work, 'config'), '--cachedir', join(work, 'cache'),
+  constructor(work, own = []) {
+    const args = [...own, '--core', '--configdir', join(work, 'config'), '--cachedir', join(work, 'cache'),
       '--conf', 'opencl=false', '--conf', 'resourcelevel=0'];
     this.child = spawn(ENGINE, args, { stdio: ['pipe', 'pipe', 'ignore'],
       env: { ...process.env, XDG_DATA_HOME: join(work, 'data') } });
@@ -1344,6 +1344,60 @@ test('Advanced LUT 3D and watermark file choosers', { skip: skip || false }, asy
   assert.equal(reopened.current, 'film/invert.cube');
   // reading the field is the name's hash for both instances' defaults too
   assert.equal((await read('lut3d', 'lut_file')).defaults.lut_file, 0);
+});
+
+// Preferences' 3D LUT folder: the engine starts with the one stored, and a
+// change takes at once, on the open photo too (it needed a restart when the
+// folder came as a --conf, which wins over every later change)
+test('The 3D LUT folder changes while the engine runs', { skip: skip || false }, async (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'immage-lutfolder-'));
+  mkdirSync(join(work, 'photos'));
+  const photo = join(work, 'photos', 'stairs.jpg');
+  copyFileSync(SAMPLE, photo);
+  // the same name in both folders: one inverts the colors, one leaves them
+  const luts = ['a', 'b', 'none'].map((n) => join(work, n));
+  luts.forEach((dir, n) => {
+    mkdirSync(dir);
+    if (n === 2) return;
+    const cube = ['LUT_3D_SIZE 2'];
+    for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++)
+      cube.push(n ? `${r} ${g} ${b}` : `${1 - r} ${1 - g} ${1 - b}`);
+    writeFileSync(join(dir, 'look.cube'), cube.join('\n') + '\n');
+  });
+  const e = new Engine(work, ['--lut-folder', luts[0]]);
+  t.after(() => { e.stop(); rmSync(work, { recursive: true, force: true }); });
+  await e.call({ cmd: 'open', path: photo });
+  const frame = async () => {
+    const out = join(work, 'frame.ppm');
+    const r = await e.call({ cmd: 'render', width: 96, height: 64, out });
+    return { hash: r.hash, data: readFileSync(out) };
+  };
+  const mean = (a, b) => { let d = 0; for (let i = 20; i < a.data.length; i++) d += Math.abs(a.data[i] - b.data[i]); return d / (a.data.length - 20); };
+  const plain = await frame();
+  assert.equal((await e.call({ cmd: 'lut_files' })).folder, luts[0], 'the folder it started with');
+  assert.equal((await e.call({ cmd: 'lut_folder', folder: luts[1] })).changed, false, 'no LUT in the photo: nothing to draw again');
+  assert.equal((await e.call({ cmd: 'lut_files' })).folder, luts[1], 'a later choice takes');
+  assert.equal((await frame()).hash, plain.hash, 'and a photo without a LUT keeps its frame');
+  await e.call({ cmd: 'lut_folder', folder: luts[0] });
+  const pick = await e.call({ cmd: 'lut_files', pick: join(luts[0], 'look.cube') });
+  await e.call({ cmd: 'set', op: 'lut3d', priority: 0, params: { lut_file: pick.current_hash }, enabled: true });
+  const inverted = await frame();
+  assert.ok(mean(plain, inverted) > 40, 'the first folder\'s LUT');
+  assert.equal((await e.call({ cmd: 'lut_folder', folder: luts[1] })).changed, true);
+  const same = await frame();
+  assert.ok(mean(plain, same) < 2, `the second folder's LUT of that name, with no other edit (${mean(plain, same)})`);
+  assert.notEqual(same.hash, inverted.hash, 'another frame for the page, which keeps them by hash');
+  assert.equal((await e.call({ cmd: 'lut_folder', folder: luts[1] })).changed, false, 'the same folder again');
+  // off, the LUT is still read again for when it is turned on
+  await e.call({ cmd: 'set', op: 'lut3d', priority: 0, params: {}, enabled: false });
+  await frame();
+  await e.call({ cmd: 'lut_folder', folder: luts[0] });
+  await e.call({ cmd: 'set', op: 'lut3d', priority: 0, params: {}, enabled: true });
+  assert.ok(mean(await frame(), inverted) < 1, 'the first folder again');
+  await e.call({ cmd: 'lut_folder', folder: luts[2] });
+  assert.ok(mean(await frame(), plain) < 2, 'a folder without the file: no LUT');
+  await e.call({ cmd: 'lut_folder', folder: '' });
+  assert.notEqual((await e.call({ cmd: 'lut_files' })).folder, luts[2], 'empty is the home folder');
 });
 
 // the alignment grid of Composite and Watermark (alignment.ts), over the int

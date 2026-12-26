@@ -97,7 +97,7 @@ Includes:
 - **RGB primaries:** Red, green, and blue adjustments.
 - **Color correction:** Shadow/highlight color grid.
 - **Color look up table:** Preset selection and interactive patch grid.
-- **LUT 3D:** Load `.cube`, `.3dl`, or png hald CLUT files from your 3D LUT folder.
+- **LUT 3D:** Load `.cube`, `.3dl`, or png hald CLUT files from your 3D LUT folder. Set the folder in **Preferences › Modules**. If you change the folder, a photo that uses a LUT looks for the same file name in the new folder.
 - **Color mapping:** Transfer palette and tonal spread between photos using source/target cluster acquisition.
 
 ## B&W modules

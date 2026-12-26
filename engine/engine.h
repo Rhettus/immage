@@ -459,7 +459,8 @@ gboolean files_is_field(const dt_iop_module_t *mod, const char *name);
 gboolean files_read(dt_iop_module_t *mod, const char *name, const gboolean from_defaults, double *num,
                     char **err);
 gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
-void files_set_lut_folder(const char *folder);
+gboolean files_set_lut_folder(const char *folder);
+dt_hash_t files_frame_hash(dt_hash_t hash);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
 gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);

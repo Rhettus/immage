@@ -198,6 +198,7 @@ import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as 
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
+import { onLutFolder } from "./lutFolder";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
@@ -8712,6 +8713,12 @@ export default function App() {
       if (baModeRef.current !== "off") captureBefore();
     }).catch((e) => setStatus(t("app.status.softProofError", { error: e })));
   };
+  // the 3D LUT folder changed in Preferences, and the open photo uses a LUT
+  useEffect(() => onLutFolder((changed) => {
+    if (!changed) return;
+    session.current?.redraw();
+    if (baModeRef.current !== "off") captureBefore();
+  }));
   const [rawOverexposed, setRawOverexposed] = useState<RawOverexposedState>(loadRawOverexposedSettings);
   const rawOverexposedRef = useRef(rawOverexposed);
   rawOverexposedRef.current = rawOverexposed;
