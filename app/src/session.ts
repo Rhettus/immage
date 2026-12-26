@@ -437,7 +437,7 @@ export class Session {
   async refreshWb() {
     clearTimeout(this.wbTimer);
     // a batch's background session shows no panels
-    if (this.dead || this.background) return;
+    if (this.gone || this.background) return;
     let now = false, locked = false, trouble = 0;
     const cats = new Map<number, number>();
     try {
@@ -453,7 +453,7 @@ export class Session {
     } catch { return; }
     const same = now === this.wbInModule && locked === this.wbLocked && trouble === this.wbTrouble
       && JSON.stringify([...cats]) === JSON.stringify([...this.catTrouble]);
-    if (same || this.dead) return;
+    if (same || this.gone) return;
     this.wbInModule = now;
     this.wbLocked = locked;
     this.wbTrouble = trouble;
@@ -593,6 +593,7 @@ export class Session {
 
   // Refresh unused tools without replacing any current global or masked edits.
   refreshModuleChoices() {
+    if (this.closing) return;
     for (const c of MODULE_CHOICES) {
       const current = this.values[c.control];
       const option = c.options.find((o) => o.value === current);
@@ -628,6 +629,7 @@ export class Session {
   }
 
   set(id: string, v: number, coalesce = false) {
+    if (this.closing) return;
     if (!mapOf.has(id) || this.values[id] === v) return;
     if (id === "tm_mode" && !this.toneMappable && v !== TM_NONE) return;
     if (id in NO_TM_CHOICES && v === 0 && (!this.toneMappable || this.values.tm_mode === TM_NONE)) return;
@@ -738,6 +740,7 @@ export class Session {
   // the user's first change to the photo, called before it is set: the
   // engine hears of it ahead of the change, in the pump's order
   endBaseline() {
+    if (this.closing) return;
     if (!this.baseline) return;
     this.baseline = false;
     this.baselineEnd = true;
@@ -747,7 +750,7 @@ export class Session {
   // Persist one-time automatic baseline adjustments (e.g. a plugin return)
   // without marking the photo edited.
   commitBaseline() {
-    if (this.dead) return;
+    if (this.closing || this.dead) return;
     this.unsaved = true;
     this.scheduleSave();
   }
@@ -766,7 +769,7 @@ export class Session {
   // queued, and only the next edit or render starts it again: that error ends
   // the wait
   async settled() {
-    while (!this.idle && !this.dead) {
+    while (!this.idle && !this.gone) {
       if (this.backgroundFailure && !this.busy) throw Error(this.backgroundFailure);
       if (this.pumpFailure && !this.busy && this.editFrame === null && !this.baseInFlight) throw Error(this.pumpFailure);
       await new Promise((r) => setTimeout(r, 20));
@@ -1103,9 +1106,9 @@ export class Session {
   private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean, shift: boolean) => Promise<T | null>,
                             apply: (value: T) => void, point = false) {
     const epoch = this.readoutEpoch();
-    if (epoch === null || this.dead || this.viewing) return;
+    if (epoch === null || this.gone || this.viewing) return;
     this.onModuleAreaPick?.(async (area, sampleHue, shift = false) => {
-      const current = () => !this.dead && !this.before && !this.viewing && this.readoutEpoch() === epoch;
+      const current = () => !this.gone && !this.before && !this.viewing && this.readoutEpoch() === epoch;
       if (!current()) return;
       try {
         this.flushEdits();
@@ -1121,11 +1124,11 @@ export class Session {
 
   private async readModule<T>(read: (epoch: number) => Promise<T>, flush = true): Promise<T | null> {
     const epoch = this.readoutEpoch();
-    if (epoch === null || this.dead || this.before || this.viewing) return null;
+    if (epoch === null || this.gone || this.before || this.viewing) return null;
     // Passive diagnostics yield to the normal edit and preview schedule.
     if (flush) this.flushEdits();
     const activity = this.pipeActivity;
-    const current = () => !this.dead && !this.before && !this.viewing
+    const current = () => !this.gone && !this.before && !this.viewing
       && this.readoutEpoch() === epoch && this.pipeActivity === activity;
     try {
       await this.settled();
@@ -1139,13 +1142,14 @@ export class Session {
   }
 
   async refreshMaskStates() {
-    if (this.dead) return;
+    if (this.gone) return;
     await this.settled();
-    if (this.dead) return;
+    if (this.gone) return;
     await this.loadMasks();
   }
 
   bypass(op: string, on: boolean) {
+    if (on && this.closing) return;
     if (on) this.bypassed.add(op); else this.bypassed.delete(op);
     this.dirty.add(op);
     this.needRender = true;
@@ -1198,10 +1202,31 @@ export class Session {
   // goes on, so `editsSent` holds after one too. a new object each time
   sendError: { error: string } | null = null;
 
-  // close() has begun: the photo is being left or opened again, and its last
-  // edits are on their way to its sidecar
+  // the photo being left or opened again. held: another is on its way, so an
+  // edit made now was meant for that one and is refused, while those made
+  // before still reach the engine. leaving: close() is saving them. over: the
+  // close succeeded, and the engine may already have the next photo open.
+  // the engine's edits name no photo, so from then on nothing is sent
+  private held = false;
   private leaving = false;
-  get closing() { return this.leaving; }
+  private over = false;
+  get closing() { return this.held || this.leaving || this.over; }
+
+  // refuse edits from now on, and take them again (the photo stays open)
+  hold() { this.held = true; }
+  release() { this.held = false; }
+
+  // the engine no longer has this session's photo open
+  private get gone() { return this.dead || this.over; }
+
+  // engine edits sent outside the pump (rasterfileEdit, compressHistory,
+  // pasteAdvanced): a close waits for them, as the next open could overtake one
+  private directs = 0;
+  private async direct<T>(f: () => Promise<T>): Promise<T> {
+    if (this.closing) throw Error("the photo is being closed");
+    this.directs++;
+    try { return await f(); } finally { this.directs--; }
+  }
 
   private get customHslPending() {
     return this.customHslDirty.size > 0 || this.customHslBwDirty !== null;
@@ -1236,6 +1261,7 @@ export class Session {
   }
 
   setSpots(spots: Spot[], restore?: { revision: symbol; presence: ReadonlyMap<number, boolean> }) {
+    if (this.closing) return;
     if (restore) {
       // A snapshot may predate a projection refresh. Its missing forms are
       // deletions only if the Basic edit actually changed their presence.
@@ -1270,6 +1296,7 @@ export class Session {
 
   // a fill and blur layer's settings, those given
   setFill(layer: number, patch: Partial<FillSettings>) {
+    if (this.closing) return;
     this.layers = this.layers.map((l, k) => (k === layer ? { ...l, ...patch } : l));
     this.fillDirty.add(layer);
     this.needRender = true;
@@ -1278,6 +1305,7 @@ export class Session {
 
   // every layer's settings at once (undo), with the spots that go with them
   setLayers(layers: FillSettings[]) {
+    if (this.closing) return;
     this.layers = layers.length ? layers : [DEFAULT_FILL];
     this.layers.forEach((_, k) => this.fillDirty.add(k));
     this.needRender = true;
@@ -1379,6 +1407,7 @@ export class Session {
   private mask(name: string) { return this.masks.find((m) => m.name === name); }
 
   addMask(name: string, shapes: Shape[]) {
+    if (this.closing) return;
     this.masks = [...this.masks, { name, shapes, invert: false, values: { ...neutralLocal(), ...Object.fromEntries(
       MASK_MODULE_CHOICES.map((c) => [c.control, loadModuleChoice(c.id, "masks")])) } }];
     this.edited = true;
@@ -1388,6 +1417,7 @@ export class Session {
   }
 
   setShapes(name: string, shapes: Shape[]) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, shapes } : m));
     this.edited = true;
     this.dirtyShapes.add(name);
@@ -1402,6 +1432,7 @@ export class Session {
   }
 
   setLocalMany(name: string, entries: [string, number][]) {
+    if (this.closing) return;
     const [id] = entries[0] ?? [];
     this.activeDetailControl = id && entries.length === 1 && this.size().draft && isDetailControl(id) ? id : null;
     this.onDetailControl?.(this.activeDetailControl);
@@ -1436,18 +1467,21 @@ export class Session {
   }
 
   setInvert(name: string, invert: boolean) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, invert } : m));
     this.dirtyCustomHsl(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
   setOpacity(name: string, opacity: number) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, opacity } : m));
     this.dirtyCustomHsl(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
   setHidden(name: string, hidden: boolean) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, hidden } : m));
     // a module first adjusted while hidden was never sent, being off: showing
     // the mask goes over every module, and sendMaskQueues skips those that
@@ -1466,6 +1500,7 @@ export class Session {
   // Add one allowlisted darktable module instance to this mask. The mask
   // instance is created at the module's natural pipe position when needed.
   addMaskModule(name: string, op: string) {
+    if (this.closing) return;
     const mask = this.mask(name), entry = MASK_MODULES.find((m) => m.op === op);
     if (!mask || !entry || this.maskOps.get(name)?.has(op)) return;
     const have = this.maskOps.get(name) ?? new Set<string>();
@@ -1490,6 +1525,7 @@ export class Session {
   }
 
   removeMaskModule(name: string, op: string, priority?: number) {
+    if (this.closing) return;
     const inst = this.instances.find((i) => i.owner === "mask" && i.mask === name && i.op === op
       && (priority === undefined || i.priority === priority));
     if (!inst) return;
@@ -1505,6 +1541,7 @@ export class Session {
   }
 
   setRefine(name: string, refine: Refine) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, refine } : m));
     this.dirtyCustomHsl(name);
     const ops = this.maskOps.get(name);
@@ -1515,6 +1552,7 @@ export class Session {
   // `adjustments` only the mask is copied (shape, invert, opacity, refine),
   // its adjustments starting as those of a new mask
   duplicateMask(name: string, to: string, adjustments = true) {
+    if (this.closing) return;
     const m = this.mask(name);
     if (!m) return;
     if (adjustments) {
@@ -1543,6 +1581,7 @@ export class Session {
   // every adjustment of the mask back to neutral, its tool choices, shape,
   // invert, opacity, refine and hidden kept
   resetMaskAdjustments(name: string) {
+    if (this.closing) return;
     const m = this.mask(name);
     if (!m) return;
     const keep = Object.fromEntries(MASK_MODULE_CHOICES.map((c) => [c.control, m.values[c.control]]));
@@ -1560,6 +1599,7 @@ export class Session {
   // Copy Settings and undo carry opaque native module state, including fields
   // that neither the mask sliders nor the Advanced card exposes.
   setMaskStates(name: string, states: Record<string, ModuleState>, edits: Record<string, Params> = {}) {
+    if (this.closing) return;
     const current = this.mask(name);
     if (!current) return;
     const next = structuredClone(states);
@@ -1584,6 +1624,7 @@ export class Session {
   }
 
   setMaskModuleFlags(name: string, disabledModules: string[], enabledModules: string[]) {
+    if (this.closing) return;
     const current = this.mask(name);
     if (!current) return;
     if (JSON.stringify(current.disabledModules ?? []) === JSON.stringify(disabledModules)
@@ -1597,6 +1638,7 @@ export class Session {
   // a mask under a new name; one the engine has not yet heard of is only
   // renamed here
   renameMask(name: string, to: string) {
+    if (this.closing) return;
     this.masks = this.masks.map((m) => (m.name === name ? { ...m, name: to } : m));
     const move = <V>(map: Map<string, V>) => {
       const v = map.get(name);
@@ -1621,6 +1663,7 @@ export class Session {
   }
 
   deleteMask(name: string) {
+    if (this.closing) return;
     this.masks = this.masks.filter((m) => m.name !== name);
     this.dirtyShapes.delete(name);
     this.dirtyLocal.delete(name);
@@ -1795,6 +1838,7 @@ export class Session {
   }
 
   setLookAmount(v: number) {
+    if (this.closing) return;
     this.lookAmount = v;
     this.wantLookAmount = v;
     this.needRender = true;
@@ -1803,6 +1847,7 @@ export class Session {
 
   // put a look on, or with null take it off
   setLook(path: string | null, name: string | null) {
+    if (this.closing) return;
     this.look = name;
     this.lookPath = path;
     this.lookAmount = 100;
@@ -1838,6 +1883,7 @@ export class Session {
 
   // show the image as it was before any edit, or back as edited
   showBefore(keep: ((id: string) => boolean) | null) {
+    if (keep && this.closing) return;
     this.before = keep;
     // the look goes with the edit; without its file it cannot come back
     if (this.look && this.lookPath) this.wantLook = keep ? null : this.lookPath;
@@ -1851,6 +1897,7 @@ export class Session {
 
   // a panel at its defaults while its eye is held, or back as edited (null)
   peek(ids: ReadonlySet<string> | null) {
+    if (ids && this.closing) return;
     if (!ids?.size) ids = null;
     const was = this.peeked;
     if (!was && !ids) return;
@@ -1879,6 +1926,7 @@ export class Session {
   }
 
   setCustomHsl(colors: CustomHslColor[], mask?: string | null, coalesce = false) {
+    if (this.closing) return;
     const key = mask ?? "";
     if (mask) {
       this.masks = this.masks.map((m) => (m.name === mask ? { ...m, customHsl: colors } : m));
@@ -1894,6 +1942,7 @@ export class Session {
 
   // several controls at once, as one round of edits (a point curve drag)
   setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>, explicitFilmPack = false) {
+    if (this.closing) return;
     const nextTm = entries.find(([id]) => id === "tm_mode")?.[1] ?? this.values.tm_mode;
     entries = [...new Map(entries)].filter(([id, v]) => {
       if (!mapOf.has(id) || this.values[id] === v) return false;
@@ -1942,6 +1991,7 @@ export class Session {
   // Reset native parameters too: slider writes cover only part of a module.
   // Replay all mapped controls afterwards, including the settings Reset keeps.
   resetModules() {
+    if (this.closing) return;
     this.resetModulesPending = true;
     this.needRender = true;
     void this.pump();
@@ -1950,6 +2000,10 @@ export class Session {
   // a history item's instance switched, reset, or restored for undo
   // ("opened": as the photo opened)
   setModuleState(h: { op: string; priority?: number | null }, req: ModuleRequest) {
+    if (this.closing) return;
+    this.queueModuleState(h, req);
+  }
+  private queueModuleState(h: { op: string; priority?: number | null }, req: ModuleRequest) {
     if (h.priority == null) return;
     this.touched.add(instanceKey(h));
     this.modulePending.push({ key: instanceKey(h), op: h.op, priority: h.priority, req });
@@ -2050,6 +2104,7 @@ export class Session {
   }
 
   setLiquify(priority: number, paths: LiquifyNode[][], enabled: boolean | null, coalesce = false) {
+    if (this.closing) return;
     const key = `liquify#${priority}`;
     this.cardsShown.add(key);
     const prev = this.liquify.get(priority);
@@ -2106,7 +2161,10 @@ export class Session {
   // which no card field holds, so an undo restores the instance's raw state,
   // as it does a preset's. `record` runs once the engine has made a change,
   // while this session still holds the state before it
-  async rasterfileEdit(priority: number, action: "import" | "clear", record?: () => void) {
+  rasterfileEdit(priority: number, action: "import" | "clear", record?: () => void) {
+    return this.direct(() => this.rasterfileEditNow(priority, action, record));
+  }
+  private async rasterfileEditNow(priority: number, action: "import" | "clear", record?: () => void) {
     this.flushEdits();
     await this.settled();
     const key = `rasterfile#${priority}`;
@@ -2134,10 +2192,12 @@ export class Session {
   }
 
   setFields(op: string, priority: number, params: Params, coalesce = false) {
+    if (this.closing) return;
     this.setAdvanced(op, priority, params, true, coalesce);
   }
 
   setAdvancedEnabled(op: string, priority: number, on: boolean) {
+    if (this.closing) return;
     this.setAdvanced(op, priority, {}, on);
   }
 
@@ -2170,6 +2230,7 @@ export class Session {
   // state it restores (the pump sends module_state first)
   restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
                   customAgx: boolean, colorBalance?: HistoryColorBalance, liquifyTarget?: ReadonlyMap<number, LiquifyState>) {
+    if (this.closing) return;
     const replayBalance = colorBalance && rewritten.has("colorbalancergb");
     const current = this.historyAdvanced();
     // Older snapshots can predate opening the Retouch card. Supply only the
@@ -2210,6 +2271,7 @@ export class Session {
   // Add module: the module's first instance, switched on, as darktable's
   // module groups do when you enable one
   addModule(op: string) {
+    if (this.closing) return;
     this.cardsShown.add(`${op}#0`);
     this.lastAdded = `${op}#0`;
     this.setAdvanced(op, 0, {}, true);
@@ -2220,6 +2282,7 @@ export class Session {
   // card is marked added when it appears
   private addingNamed: { op: string; name: string } | null = null;
   addNamedModule(op: string, name: string) {
+    if (this.closing) return;
     this.addingNamed = { op, name };
     this.markNamedAdded();
   }
@@ -2235,6 +2298,7 @@ export class Session {
   // a shared card's module switch (the tone mappers): this instance off,
   // the other module's first instance on; the old one keeps its settings
   switchModule(op: string, priority: number, to: string) {
+    if (this.closing) return;
     this.cardsShown.add(`${to}#0`);
     this.lastAdded = `${to}#0`;
     this.setAdvanced(op, priority, {}, false);
@@ -2320,6 +2384,7 @@ export class Session {
   private deletingInstance: string | null = null;
 
   instanceAction(a: InstanceAction) {
+    if (this.closing) { a.done?.("the photo is being closed"); return; }
     const key = `${a.op}#${a.priority}`;
     if (a.action === "delete") {
       if (this.instancesDeleted.has(key)) return;
@@ -2348,6 +2413,7 @@ export class Session {
   // undo: make, delete, rename and reorder instances to match `target`.
   // a key the engine never made cannot come back; one made since is deleted
   restoreInstances(target: InstanceEntry[] | null) {
+    if (this.closing) return;
     const now = this.instanceLayout();
     if (!target || !now) return;
     const key = (i: { op: string; priority: number }) => `${i.op}#${i.priority}`;
@@ -2476,15 +2542,15 @@ export class Session {
   // user changed that Simple's sliders do not show (advancedCopies), and of
   // those the sliders drive, the settings they do not say (basicBeyond)
   async copyAdvanced(): Promise<AdvancedCopy[]> {
-    if (this.dead) return [];
+    if (this.gone) return [];
     await this.settled();
-    if (this.dead) return [];
+    if (this.gone) return [];
     const out: AdvancedCopy[] = [];
     const list = await commands.instances();
     out.push(...await this.basicBeyond(basicCopies(list)));
-    if (this.dead) return [];
+    if (this.gone) return [];
     for (const i of advancedCopies(list)) {
-      if (this.dead) return [];
+      if (this.gone) return [];
       const r = await traced("module_state", () => commands.moduleState(i.op, i.priority, null, null, null, null));
       out.push({ op: i.op, priority: i.priority, name: i.hand_edited ? i.name : "", state: r.now });
     }
@@ -2513,11 +2579,11 @@ export class Session {
     if (!held.length) return [];
     for (const { op } of held) if (!Session.paths.has(op))
       Session.paths.set(op, schemaPaths((await commands.moduleSchema(op)).fields).filter((p) => !photoField(op, p)));
-    if (this.dead) return [];
+    if (this.gone) return [];
     const { modules: read } = await commands.getParams(Object.fromEntries(held.map((i) => [keyOf(i), Session.paths.get(i.op)!])));
     const out: AdvancedCopy[] = [];
     for (const i of held) {
-      if (this.dead) return [];
+      if (this.gone) return [];
       const copy = await this.beyondOf(i, keyOf(i), read[keyOf(i)]);
       if (copy) out.push(copy);
     }
@@ -2539,7 +2605,9 @@ export class Session {
   // paste them: each restores the instance darktable's paste would pick
   // (pasteTarget), else a new one after the module's last, named as the copy
   async pasteAdvanced(copies: AdvancedCopy[]) {
-    if (!copies.length) return;
+    if (copies.length) await this.direct(() => this.pasteAdvancedNow(copies));
+  }
+  private async pasteAdvancedNow(copies: AdvancedCopy[]) {
     await this.settled();
     let list = await commands.instances();
     const used = new Set<string>();
@@ -2569,7 +2637,7 @@ export class Session {
         const mine = mapsFor(key).length ? this.moduleEdit(key, this.values, () => false).params : {};
         const held = conversionsOn(this.values).some((v) => v.off.has(c.op));
         this.setAdvanced(c.op, priority, { ...mine, ...c.fields }, c.state.enabled && !held);
-      } else this.setModuleState({ op: c.op, priority }, { restore: c.state });
+      } else this.queueModuleState({ op: c.op, priority }, { restore: c.state });
     }
     this.setInstances(list);
     this.instancesLoad = null;
@@ -2598,7 +2666,7 @@ export class Session {
   // paste another look, else undefined
   async copyAgx(): Promise<Params | undefined> {
     await this.settled();
-    if (this.dead || !this.toneMappable || this.values.tm_mode !== TM_AGX) return undefined;
+    if (this.gone || !this.toneMappable || this.values.tm_mode !== TM_AGX) return undefined;
     const { params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
     return this.agxBeyondBasic(params) ? params : undefined;
   }
@@ -2607,6 +2675,7 @@ export class Session {
   // AgX Default pasted onto them is no change, as they read as AgX Default.
   // sliders read from an unmatched look are offsets of it, not the user's
   replaceAgxLook() {
+    if (this.closing) return;
     const info = this.info.agx;
     if (!this.toneMappable || !info?.enabled || !this.agxBeyondBasic(info.params)) return;
     const unmatched = this.hasUnmappedAgxProfile();
@@ -2658,7 +2727,7 @@ export class Session {
   // the list changes, and the pump sends this.values as it finds them.
   async rereadAgxProfile(): Promise<boolean> {
     await this.settled();
-    const busy = () => this.dead || this.viewing || this.dirty.size > 0
+    const busy = () => this.gone || this.viewing || this.dirty.size > 0
       || [...this.advancedDirty.values()].some((e) => e.op === "agx");
     if (busy() || !this.info.agx) return false;
     const before = { ...this.values };
@@ -2680,10 +2749,10 @@ export class Session {
   async refreshFilmPackIdentity() {
     if (!this.filmPackMayHaveChanged && !this.dirty.has("spektrafilm")) return;
     await this.settled();
-    if (this.dead || this.viewing) return;
+    if (this.gone || this.viewing) return;
     const old = SF_PACK_FIELDS.map((field) => this.values[sfId(field)]);
     const reply = await traced("get_params", () => commands.getParams({ spektrafilm: [...SF_PACK_FIELDS] }));
-    if (this.dead || this.viewing || this.dirty.has("spektrafilm")
+    if (this.gone || this.viewing || this.dirty.has("spektrafilm")
         || SF_PACK_FIELDS.some((field, index) => this.values[sfId(field)] !== old[index])) return;
     const params = reply.modules.spektrafilm.params;
     const current = this.info.spektrafilm;
@@ -3063,7 +3132,7 @@ export class Session {
   }
 
   private async pump() {
-    if (this.backgroundFailure || this.dead) return;
+    if (this.backgroundFailure || this.gone) return;
     this.pipeActivity++;
     if (this.busy) {
       perf.event("pump.busy", { base: !!this.base, editPending: this.editPending });
@@ -3097,7 +3166,7 @@ export class Session {
              || this.advancedDirty.size || this.advancedStale.size || this.liquifyDirty.size || this.liquifyStale.size
              || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
-        if (this.editFrame !== null || this.dead) break;
+        if (this.editFrame !== null || this.gone) break;
         // before the change that ended it; a save it makes is the one due
         if (this.baselineEnd) {
           this.baselineEnd = false;
@@ -3668,7 +3737,7 @@ export class Session {
   }
 
   private scheduleSave() {
-    if (this.background || this.dead) return; // the batch explicitly saves/checks each target
+    if (this.background || this.gone) return; // the batch explicitly saves/checks each target
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       // the engine holds the Before view's settings; save once it is gone
@@ -3693,7 +3762,7 @@ export class Session {
   // here while the close saved, and would save the next photo
   private async saveNow(due = false) {
     while (this.saving) await this.saving.catch(() => {});
-    if (this.dead || (due && !this.unsaved)) return;
+    if (this.gone || (due && !this.unsaved)) return;
     window.clearTimeout(this.saveTimer);
     this.unsaved = false;
     const run = (async () => {
@@ -3706,15 +3775,20 @@ export class Session {
     try { await run; } finally { this.saving = null; }
   }
 
-  // everything sent, and no save under way
+  // everything sent, and no save or direct edit under way
   private async settledAndSaved() {
-    await this.settled();
-    while (this.saving) await this.saving.catch(() => {});
+    for (;;) {
+      await this.settled();
+      if (this.saving) await this.saving.catch(() => {});
+      else if (this.directs && !this.gone) await new Promise((r) => setTimeout(r, 20));
+      else return;
+    }
   }
 
   // darktable's compress history stack: the edit saved now, which compresses
   // what is stored, and that history read back to stand for the opened one
-  async compressHistory() {
+  compressHistory() { return this.direct(() => this.compressHistoryNow()); }
+  private async compressHistoryNow() {
     if (this.before) this.showBefore(null);
     this.peek(null);
     await this.settled();
@@ -3741,6 +3815,7 @@ export class Session {
   }
 
   async saveForPreview() {
+    if (this.gone) return;
     if (!this.unsaved && !this.saving && !this.dirty.size && !this.modulePending.length && !this.liquifyDirty.size) return;
     this.flushEdits();
     await this.settledAndSaved();
@@ -3753,21 +3828,22 @@ export class Session {
   async saveForSnapshot() {
     this.flushEdits();
     await this.settledAndSaved();
-    if (this.dead || this.viewing) throw Error("the photo is showing another view");
+    if (this.gone || this.viewing) throw Error("the photo is showing another view");
     if (!this.unsaved && !this.baseline) return;
     await this.saveNow();
   }
 
-  // the edit saved for certain, the photo left open
-  flush() { return this.finish(true); }
+  // the edit saved, the photo left open; without `confirm` only when unsaved
+  flush(confirm = true) { return this.finish(confirm); }
 
+  // final once it succeeds: this session sends the engine nothing more
   async close(confirmSave = false) {
-    if (this.dead) return;
+    if (this.gone) return;
     const epoch = this.readoutEpoch;
     this.leaving = true;
     this.readoutEpoch = () => null;
     try {
-      await this.finish(confirmSave);
+      await this.finish(confirmSave, true);
     } catch (e) {
       // not saved: the photo stays open, and in use
       this.leaving = false;
@@ -3776,7 +3852,7 @@ export class Session {
     }
   }
 
-  private async finish(confirmSave: boolean) {
+  private async finish(confirmSave: boolean, last = false) {
     this.requestRender();
     if (this.before) this.showBefore(null);
     this.peek(null);
@@ -3786,10 +3862,16 @@ export class Session {
     if (this.bypassed.size) { this.bypassed.clear(); void this.pump(); }
     for (;;) {
       await this.settledAndSaved();
-      // Rename needs a save acknowledgment even if the autosave already ran.
-      if (!this.unsaved && !confirmSave) return;
       if (this.dead) {
         if (confirmSave) throw Error("the engine restarted before the photo was saved");
+        return;
+      }
+      if (this.over) return;
+      // closed in the same tick as this check, so nothing slips in between
+      if (last && !this.idle) continue;
+      // Rename needs a save acknowledgment even if the autosave already ran.
+      if (!this.unsaved && !confirmSave) {
+        this.over = last;
         return;
       }
       await this.saveNow();

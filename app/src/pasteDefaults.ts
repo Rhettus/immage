@@ -134,6 +134,7 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
     const tone = autoTone(frame.pixels, frame.width, frame.height, key);
     if (tone) s.setMany(Object.entries(tone));
   }
-  // Keep baseline=true until close writes the defaults as the unedited state.
-  await s.close();
+  // Keep baseline=true until this writes the defaults as the unedited state.
+  // Not close(): the paste goes on in this session.
+  await s.flush(false);
 }

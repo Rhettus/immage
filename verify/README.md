@@ -67,7 +67,7 @@ What the page does when a save fails or overlaps another runs headless on a real
 engine:
 
 ```bash
-node --test verify/session-save.test.mjs
+node --test verify/session-save.test.mjs verify/session-switch.test.mjs
 ```
 
 An edit not saved yet must survive the engine's end. This headless check sends

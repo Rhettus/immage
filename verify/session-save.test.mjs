@@ -73,27 +73,6 @@ test('saving', { timeout: 300000 }, async (t) => {
       } finally { restore(); }
     });
 
-    await t.test('no save is sent after the close', async () => {
-      const { s } = await live(a);
-      let calls = 0, closed = false, late = 0;
-      // an edit made during a slow save: its autosave falls due while the
-      // close is still saving
-      const restore = stub('save', async (real) => {
-        if (closed) late++;
-        if (!calls++) s.setMany([['exposure', 0.55]]);
-        await wait(900);
-        return real();
-      });
-      try {
-        s.setMany([['exposure', 0.45]]);
-        await s.close();
-        closed = true;
-        await wait(1500);
-        assert.equal(late, 0);
-        assert.equal(calls, 2);
-      } finally { restore(); }
-    });
-
     await t.test('an edit made while a save runs is saved too', async () => {
       const { s } = await live(a);
       s.setMany([['exposure', 0.6]]);
@@ -103,8 +82,10 @@ test('saving', { timeout: 300000 }, async (t) => {
         if (!calls++) { s.setMany([['exposure', -1.1]]); await wait(300); }
         return r;
       });
-      try { await s.close(); } finally { restore(); }
+      // a close refuses edits; flush leaves the photo in use
+      try { await s.flush(); } finally { restore(); }
       assert.equal(calls, 2);
+      await s.close();
       const again = await live(a);
       assert.ok(Math.abs(again.s.values.exposure + 1.1) < 0.01, String(again.s.values.exposure));
       await again.s.close();

@@ -1521,7 +1521,7 @@ export default function App() {
       if (kind === "color") {
         const targets = new Set(spotSelection.map((i) => s.spots[i]));
         const color = (await commands.sample(x, y, box, "retouch", activeLayer, null)).picker?.mean;
-        if (!color || session.current !== s) return;
+        if (!color || !isLive(s)) return;
         setSpotTool((tl) => ({ ...tl, fill_color: color }));
         editSpots(s.spots.map((spot) => targets.has(spot) && spot.mode === "fill"
           ? { ...spot, fill_color: color } : spot), "spot:edit:sample");
@@ -1529,7 +1529,7 @@ export default function App() {
       }
       // the range reads the photo as the fill instance receives it
       const v = await commands.sample(x, y, null, "retouch_in", activeLayer, null);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r: Range = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const custom = ((s.layers[activeLayer] ?? DEFAULT_FILL).ranges as unknown as Range[]).some((q) => q.type === "parametric");
       editFill({ ranges: [custom ? { type: "parametric", channels: rangeChannels(r) } : r] as unknown as FillSettings["ranges"] });
@@ -1569,7 +1569,7 @@ export default function App() {
     const layer = pick.mode === "repick" ? (pick.index ?? 0) : currentColors.length;
     try {
       const v = await commands.sample(x, y, box, "hsl_in", layer, maskName);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const baseRange: ColorRange = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const ucsHue = v.ucsHue ?? v.hue;
       const fulcrum = Math.max(0.01, Math.min(1, v.luminance || 0.1845));
@@ -1688,11 +1688,13 @@ export default function App() {
   // a hue band across 0/1 is the complement, turned round (blend_gui.c's
   // blend_color_picker_apply)
   const pickArea = async (area: [number, number, number, number] | null, [x, y]: [number, number]) => {
-    const m = session.current?.masks.find((q) => q.name === maskSel);
+    const s = session.current;
+    const m = s?.masks.find((q) => q.name === maskSel);
     const k = m?.shapes.findIndex((q) => q.type === "parametric") ?? -1;
     if (!m || k < 0) return;
     try {
       const v = await commands.sample(x, y, area, null, null, null);
+      if (!isLive(s)) return;
       const r = v.channels[pickChan];
       const par = m.shapes[k] as ParametricRange;
       if (!r) return;
@@ -1763,7 +1765,7 @@ export default function App() {
     try {
       const paths = consent ? await withInstalledModel(model, consent.missing, () => { setStatus(working); return run(); })
         : await withModel(model, () => { setStatus(working); return run(); });
-      if (session.current !== s) setStatus("");
+      if (!isLive(s)) setStatus("");
       else if (!paths.length) setStatus(t("app.status.nothingFound"));
       else { done(paths); setStatus(""); }
     } catch (e) {
@@ -2382,7 +2384,7 @@ export default function App() {
     try {
       const paths = await commands.aiMask("depth", depth, null, null, null) as ObjectShape["paths"];
       const m = s.masks.find((x) => x.name === name);
-      if (token !== depthToken.current || !m || m.shapes[k]?.type !== "object") return;
+      if (!isLive(s) || token !== depthToken.current || !m || m.shapes[k]?.type !== "object") return;
       record([`mask:depth:${name}`]);
       s.setShapes(name, m.shapes.map((x, i) => (i === k ? { ...x, paths, depth, feather } as Shape : x)));
       syncMasks();
@@ -2661,7 +2663,7 @@ export default function App() {
           mono = isMono(await s.preview(64, { bw_mode: 0 }, l.path));
           lookMono.current.set(l.path, mono);
         } catch { mono = true; }
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
       }
       toColor = !mono;
     }
@@ -3139,6 +3141,10 @@ export default function App() {
   };
   const placementRef = useRef<Placement | null>(null);
   const session = useRef<Session | null>(null);
+  // the photo is still the one open, and takes edits: asked after every wait
+  // that leads to one. session.current alone stays the old photo's until the
+  // next one is open
+  const isLive = (s: Session | null | undefined): s is Session => !!s && session.current === s && !s.closing;
   // a preset saved on the AgX card joins Basic › Profile after the open
   // photo's values were read: match the photo's profile again
   const agxRevisionSeen = useRef(agxRevision);
@@ -4017,7 +4023,7 @@ export default function App() {
   const runAutoTone = async (quiet = false) => {
     const s = session.current;
     if (!s || tonePending.current) return;
-    const gone = () => session.current !== s;
+    const gone = () => !isLive(s);
     // AgX measures, and the sliders are judged, without the sliders' own work
     const zero = AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]);
     if (quiet) quietly(() => changeMany(zero)); else changeMany(zero, "auto tone");
@@ -4107,9 +4113,9 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r = await commands.upright(UPRIGHT_FITS[mode], null, uprightAspect(s.values, s.context));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       changeMany([["tf_upright", mode], ...baseOf(r), ["tf_gn", 0],
                   ["tf_vertical", 0], ["tf_horizontal", 0], ["tf_shear", 0], ["tf_rotate", 0]], `Upright ${UPRIGHT_MODES[mode]}`);
     } catch (e) {
@@ -4131,9 +4137,9 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const r = await commands.upright("level", null, uprightAspect(s.values, s.context));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const c = controlById.get("tf_rotate")!;
       const to = Math.round(Math.min(c.max, Math.max(c.min, rotateOf(r.rotation, s.values.tf_base_r ?? 0, s.context)))
                             / c.step) * c.step;
@@ -4160,7 +4166,7 @@ export default function App() {
       base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 });
       note = t("fields.upright.guided");
     }
-    if (session.current !== s) return;
+    if (!isLive(s)) return;
     setUprightNote(note);
     changeMany([...entries, ...base], "Guided Upright");
   };
@@ -4170,7 +4176,7 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const p = await commands.points(shown, "input") as number[];
       const next = guidesOf(s.values);
       const guide = p.slice(0, 4) as Guide;
@@ -4191,7 +4197,7 @@ export default function App() {
     busyUpright(true);
     try {
       await s.settled();
-      if (session.current === s) await fitGuides(s, guidesOf(s.values).filter((_, i) => i !== index));
+      if (isLive(s)) await fitGuides(s, guidesOf(s.values).filter((_, i) => i !== index));
     } finally {
       busyUpright(false);
     }
@@ -4304,7 +4310,7 @@ export default function App() {
       // "Auto", "AUTO1", "Auto (white priority)": the camera judged the light
       const m = await commands.meta(s.imgid)
         .catch(() => null);
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       if (cameraUsedAutoWB(m?.image.exif?.white_balance)) anchor = { temp: s.neutral.temp, tint: s.neutral.tint };
     }
     // an uncropped negative shows the sprocket holes and the film border, bare
@@ -7023,7 +7029,15 @@ export default function App() {
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
     if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    // an edit made from here on was meant for the photo being opened
+    session.current?.hold();
     const restoreViewer = () => {
+      const kept = session.current;
+      if (kept && !kept.abandoned) {
+        kept.release();
+        // what the panels showed of a refused edit
+        setValues({ ...kept.values });
+      }
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
@@ -7081,7 +7095,6 @@ export default function App() {
             if (!await leaveUnsaved(baseName(cur?.path ?? path), e)) {
               restoreViewer();
               editedPreviews.release();
-              setValues({ ...o.values });
               return false;
             }
             o.abandon();
@@ -7488,6 +7501,8 @@ export default function App() {
     ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
+    // refused by the session too: no undo step for it
+    if (session.current?.closing) return;
     userEdits.current++;
     // A newer edit wins: invalidate the earlier pick's remaining rounds before
     // this edit changes values or Undo grouping, including quiet automatic rounds.
@@ -7511,6 +7526,7 @@ export default function App() {
   };
   // jump to a recorded state: only what differs is sent
   const restore = (target: Snap) => {
+    if (session.current?.closing) return;
     userEdits.current++;
     // Undo/redo replaces the values a refinement would refine from.
     wbTarget.current = null;
@@ -7629,7 +7645,7 @@ export default function App() {
       if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
-    if (session.current !== s) return;
+    if (!isLive(s)) return;
     clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
@@ -7679,9 +7695,11 @@ export default function App() {
     setBaMode("off");
     setAmount(null);
     await session.current?.close();
-    await commands.closeImage();
+    // before the engine is asked: a closed session takes no edits, so if that
+    // fails the caller opens the photo again
     pasteUndoSession.current = session.current;
     session.current = null;
+    await commands.closeImage();
   };
   // what Preferences gives a new photo, for a photo set up without the viewer
   const newPhotoDefaults = () =>
@@ -7983,7 +8001,7 @@ export default function App() {
   // `steps` at once, as a click in the History panel: only the state
   // arrived at is sent
   const stepHistory = async (back: boolean, steps = 1) => {
-    if (!session.current || pastingRef.current) return;
+    if (!isLive(session.current) || pastingRef.current) return;
     const u = undo.current, from = back ? u.past : u.future, to = back ? u.future : u.past;
     if (!from.length) return;
     // a pasted step is undone by reopening the photo, without restore
@@ -8049,7 +8067,7 @@ export default function App() {
           try { await s.settled(); }
           catch { break; } // Session already reported the error.
           finally { pastingRef.current = false; }
-          if (session.current !== s) return;
+          if (!isLive(s)) return;
         }
       }
     }
@@ -8061,7 +8079,7 @@ export default function App() {
   // darktable, and nothing is left to undo
   const compressHistory = async () => {
     const s = session.current;
-    if (!s || croppingRef.current) return;
+    if (!isLive(s) || croppingRef.current) return;
     leaveBefore();
     userEdits.current++;
     try {
@@ -8263,6 +8281,7 @@ export default function App() {
     if (!s) return;
     try {
       const { mean, fourth } = await negSample(box, "temperature") as Stats & { fourth?: number | null };
+      if (!isLive(s)) return;
       record(["adv:temperature#0:wb_pick"], "White balance");
       s.setFields("temperature", 0, pickedCoefficients([...mean, fourth ?? 0]));
     } catch (e) {
@@ -8346,7 +8365,7 @@ export default function App() {
           }
           profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
         } else profiles = await negRemembered(s);
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
         const plan = calibration ? calibrationApplyPlan(calibration) : null;
         fullCalibration = plan?.hasFullParams ?? false;
         const negEntries = plan ? plan.negEntries : toValues(PRESETS[film]);
@@ -8359,13 +8378,13 @@ export default function App() {
       let p = fromValues(s.values);
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
-        if (session.current !== s) return;
+        if (!isLive(s)) return;
         // a border picked by hand, not a calibration's, can make a reference frame
         if (!calibration) setNegBorder(box);
         p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
       const entries = toValues(p).filter(([id, v]) => s.values[id] !== v);
       if (converting) {
         quietly(() => changeMany(entries));
@@ -8392,6 +8411,8 @@ export default function App() {
           s.bypass("crop", false);
         }
       }
+      // left meanwhile: kept for the next time it opens
+      if (!isLive(s)) return;
       if (crop) changeMany([
         ["crop_l", crop.l], ["crop_t", crop.t], ["crop_r", crop.r], ["crop_b", crop.b],
         ["crop_rd", 0], ["crop_rn", 0],
@@ -8502,7 +8523,7 @@ export default function App() {
     if (p) {
       try { await s.refreshFilmPackIdentity(); }
       catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
-      if (session.current !== s) return;
+      if (!isLive(s)) return;
     }
     const settings = p ? sfPresetValues(p, sfStocksRef.current?.default_pack) : [];
     changeMany([...(s.values.neg_on === 1 ? negOffEntries(s) : []), ["sf_on", 1], ...settings,
@@ -8516,7 +8537,7 @@ export default function App() {
     if (!s) return;
     try { await s.refreshFilmPackIdentity(); }
     catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
-    if (session.current === s) changeMany(packIdentityValues(pack), t("fields.filmPacks.useInPhoto"), undefined, true);
+    if (isLive(s)) changeMany(packIdentityValues(pack), t("fields.filmPacks.useInPhoto"), undefined, true);
   };
   const sfFilm = (hash: number) => {
     const s = session.current, stock = sfStocks?.stocks.find((x) => !x.printing && x.hash === hash);
@@ -9287,6 +9308,7 @@ export default function App() {
 
   const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
+    if (s?.closing) return;
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
     leaveBefore();
@@ -9311,7 +9333,7 @@ export default function App() {
     if (!goBack) return;
     storeUndoCameraBias(true);
     const s = session.current;
-    if (!s || s.imgid !== biasPhoto) return;
+    if (!isLive(s) || s.imgid !== biasPhoto) return;
     // on a photo still as it opened this is its starting point, not a step
     if (s.wasEdited || undo.current.past.length) changeMany([["exp_bias", 1]]);
     else {
@@ -9429,6 +9451,7 @@ export default function App() {
   useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
   const change = (c: Control, v: number, gesture?: number) => perf.time("slider.handler", () => {
+    if (session.current?.closing) return;
     if (c.id === "profile") {
       const s = session.current;
       if (!s) return;
@@ -10272,7 +10295,7 @@ export default function App() {
     try {
       await s.settled();
       const stats = await negSample(box);
-      if (session.current !== s || negAreaRef.current) return;
+      if (!isLive(s) || negAreaRef.current) return;
       const entries = toValues(autoArea(fromValues(s.values), stats)).filter(([id, v]) => s.values[id] !== v);
       quietly(() => changeMany(entries));
       setNegArea(box);
@@ -10289,7 +10312,7 @@ export default function App() {
     if (!balance) return;
     try {
       await s.settled();
-      if (session.current === s && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
+      if (isLive(s) && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
         await startWB(null, true);
     } catch (e) {
       setStatus(t("app.status.autoError", { error: e }));
@@ -10305,7 +10328,7 @@ export default function App() {
     // a shape still on its way is sent in the frame it was drawn in
     // an error is reported where it happens (onError)
     try { await s.settled(); } catch { return; }
-    if (session.current !== s) return;
+    if (!isLive(s)) return;
     changeMany(s.turned(how));
     s.reloadShapes();
     if (croppingRef.current) {

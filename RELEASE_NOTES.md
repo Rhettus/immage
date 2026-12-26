@@ -171,6 +171,10 @@ Bug fixes
   letter.
 - **Library Index:** A file name with non-English characters no longer keeps
   the photos in its folder from being indexed.
+- **Switching photos:** A slider moved, a preset applied or an undo made while the
+  next photo is still opening no longer changes that next photo. The same is true
+  for an automatic adjustment, color pick or AI mask that finishes after you
+  switch.
 - **Saving edits:** When Immage cannot save an edit, for example because a network
   drive dropped out, it tries again at your next edit and when you open another
   photo. If the save still fails, Immage asks before it leaves the photo. Before,
