@@ -193,11 +193,13 @@ pub(crate) async fn camera_capture(
     folder: String,
     camera: CameraRef,
     naming: Option<CaptureNaming>,
+    collect: bool,
     on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
     CAPTURES.run(async move {
         match camera {
-            CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, on_progress).await,
+            CameraRef::Gphoto { .. } if collect => Err("nothing".into()),
+            CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, collect, on_progress).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             CameraRef::Gphoto { model, port } => gphoto::capture(gphoto_directory(&app)?, model, port, folder, naming, on_progress).await,
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]

@@ -832,9 +832,14 @@ impl Drop for Camera {
     }
 }
 
+// the record mode (0xD00D) makes a RAW, alone or with a JPEG
+fn records_raw(format: &[u8]) -> bool {
+    matches!(format, [0x20, 0] | [0x21..=0x24, 1])
+}
+
 fn check_shooting_mode(camera: &mut Camera) -> Result<bool, &'static str> {
     let format = camera.data(0x1015, &[0xD00D], 2).map_err(|_| "settings")?;
-    if !matches!(format.as_slice(), [0x20, 0] | [0x21..=0x24, 1]) {
+    if !records_raw(&format) {
         return Err("rawDisabled");
     }
     let drive = camera.data(0x1015, &[0xD009], 2).map_err(|_| "settings")?;
@@ -1136,6 +1141,8 @@ pub(crate) async fn take_om_photo(
     folder: String,
     connection: OmConnection,
     naming: Option<CaptureNaming>,
+    // read the shot the camera already holds (PreviewStatus::shots), and never fire
+    collect: bool,
     on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
     let target = parse_connection(connection)?;
@@ -1164,10 +1171,15 @@ pub(crate) async fn take_om_photo(
     .map_err(String::from)?;
     let (first, naming) = first;
     let staged_handle = staged.as_file().try_clone().map_err(|_| "destination")?;
-    match preview::try_capture(staged_handle, on_progress.clone()).await {
+    match preview::try_capture(staged_handle, collect, on_progress.clone()).await {
         preview::SessionDispatch::Completed(result) => {
             tauri::async_runtime::spawn_blocking(move || {
-                let (expected_size, staged) = transferred(result, staged)?;
+                // publish() can only check a RAW: a JPEG is kept as it came
+                if matches!(result, Ok((_, CaptureFile::Preview))) {
+                    crate::capture_file::keep(staged, "JPG");
+                    return Err("jpegOnly");
+                }
+                let (expected_size, staged) = transferred(result.map(|(size, _)| size), staged)?;
                 let _ = on_progress.send(CaptureProgress::Saving);
                 let destinations = std::iter::once(first).chain(
                     naming
@@ -1190,6 +1202,7 @@ pub(crate) async fn take_om_photo(
             .map_err(|_| "uncertain")?
             .map_err(String::from)
         }
+        preview::SessionDispatch::Inactive if collect => Err("nothing".into()),
         preview::SessionDispatch::Inactive => {
             tauri::async_runtime::spawn_blocking(move || {
                 shoot_staged(

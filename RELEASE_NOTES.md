@@ -116,6 +116,9 @@ Performance
 
 Bug fixes
 
+- **Tethering:** A photo you take with the shutter button on an OM System camera
+  during live view is now saved to your destination folder. Before, Immage never
+  fetched the photo, and the camera could stop responding.
 - **Delete Rejected Photo** no longer deletes a virtual copy you have not
   rejected. Before, rejecting an original deleted the file and every virtual
   copy of it. Now Immage keeps the file while one of its virtual copies is not

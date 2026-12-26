@@ -4886,7 +4886,9 @@ export default function App() {
 
   const captureEditsKey = (folder: string, filename: string) =>
     `immage.captureEdits:${folder.replaceAll("\\", "/").replace(/\/+$/, "")}/${filename}`;
-  const takeOmPhoto = async (crop: CropRect | null) => {
+  // `collect`: a shot made with the camera's own shutter, which the camera holds, is saved the same way; null when
+  // the camera holds none after all
+  const takeOmPhoto = async (crop: CropRect | null, collect = false) => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
       || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
     const entry = shootingSessions.active;
@@ -4902,7 +4904,7 @@ export default function App() {
       const progress = new Channel<CaptureProgress>();
       progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
       const saved = await commands.cameraCapture(destination, camera,
-        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
+        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, collect, progress);
       if (entry) setSessionFrames(count => count + 1);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       // a reference frame converts the shot and crops it where the live
@@ -4917,6 +4919,8 @@ export default function App() {
       setStatus(t("app.library.omSaved", { folder: destination }));
       return saved.filename;
     } catch (error) {
+      // busy: the camera tells again
+      if (collect && ["nothing", "busy"].includes(String(error))) return null;
       const messages: Record<string, string> = {
         busy: "app.library.omPreviewBusy",
         recovery: "app.library.omPreviewRecovery",
@@ -4934,6 +4938,7 @@ export default function App() {
         shortExposureRequired: "app.library.omExposureRequired",
         noRaw: "app.library.omNoRaw",
         pendingTransfer: "app.library.omPendingTransfer",
+        jpegOnly: "app.tethering.jpegOnlySaved",
         ambiguous: "app.library.omAmbiguous",
         releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
         save: "app.library.omSaveFailed",

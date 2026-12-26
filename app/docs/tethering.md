@@ -106,6 +106,12 @@ in **Wi-Fi Connection → PC Connection** on the same local network.
    selecting a value tile or using **Read camera exposure**.
 3. Select the large shutter button. Live view pauses during transfer.
 
+During live view you can also press the shutter button on an OM System camera.
+Immage saves the photo to the destination folder, with the same file naming.
+Keep the destination folder open in the Library until the photo is saved. If the
+camera is set to JPEG only, the photo is saved in a file whose name starts with
+**Recovered-**.
+
 If you quit during a transfer, Immage saves the photo first and then closes. Do
 not turn off or unplug the camera until Immage has closed.
 

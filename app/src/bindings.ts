@@ -218,7 +218,7 @@ export const commands = {
 	 *  one change. The key is the property code in hex, as `Other`.
 	 */
 	cameraMoreSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<Setting[]>("camera_more_settings", { camera, change }),
-	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
+	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, collect: boolean, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, collect, onProgress }),
 	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
 	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
 	cameraPreviewStart: (camera: CameraRef, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("camera_preview_start", { camera, recover, onStatus }),
@@ -2889,6 +2889,7 @@ export type PreviewStatus = {
 	status: string,
 	sequence: number,
 	settings: number,
+	shots: number,
 };
 
 export type PrintProfile = {
