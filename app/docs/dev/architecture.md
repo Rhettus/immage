@@ -952,7 +952,10 @@ with `--allow-save`. The design and review outcome are in `notes/design-mcp.md`.
     refused). `set_module` validates every path, limit and enum name before
     anything is sent, then edits as the Advanced card does: `editOf` for the
     layout's side effects, `setFields` / `setAdvancedEnabled`, `reloadAdvanced`,
-    and reports the Simple controls that moved. Switching a tone mapper on while
+    and reports the Simple controls that moved. Both tools also request the
+    fields an open card loaded (curve nodes), so reading a module leaves the
+    card its settings (`verify/assistant-cards.test.mjs`, real engine).
+    Switching a tone mapper on while
     another is on is refused. Instances cannot be added or moved.
   - `list_masks`, `add_mask`, `edit_mask`, `delete_mask` (`mcp/masks.ts`): see
     [Assistant mask tools](masks.md#assistant-mask-tools).

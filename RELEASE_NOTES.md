@@ -158,6 +158,9 @@ Bug fixes
   Immage dropped the comma and set 5.
 - Moving or deleting a photo no longer takes along the edit of another photo
   whose name ends in a number, such as `IMG_01.JPG` beside `IMG.JPG`.
+- **AI assistant:** When the assistant reads or changes a module, its open card
+  keeps its curve. Before, the card showed a straight curve, and your next drag
+  replaced the curve you had set.
 
 ## 0.53.0
 

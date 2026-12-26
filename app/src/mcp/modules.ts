@@ -114,7 +114,10 @@ async function read(ctx: Ctx, inst: Instance, leaves: Leaf[], reload: boolean) {
   const { s } = ctx;
   await ctx.step();
   if (reload) await s.reloadAdvanced(inst.op, inst.priority);
-  else await s.loadAdvanced(inst.op, inst.priority, leaves.map((l) => l.path));
+  // loadAdvanced keeps only what it is asked for, so also ask for what an
+  // open card loaded: its curve has more elements than the leaves do
+  else await s.loadAdvanced(inst.op, inst.priority,
+    [...new Set([...(s["advancedFields"].get(keyOf(inst)) ?? []), ...leaves.map((l) => l.path)])]);
   const card = s.advanced.get(keyOf(inst));
   if (!card) throw new Error(`${inst.op} could not be read`);
   return card;
