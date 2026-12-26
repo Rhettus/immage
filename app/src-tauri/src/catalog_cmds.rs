@@ -370,15 +370,18 @@ fn cancel_outdated(cat: &Catalog, db: &CatalogDb, plain: &[PathBuf], now: &[Excl
     let mut waits = cancel_jobs(cat, &going);
     let mut again = Vec::new();
     for a in cat.scans.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        // one the user stopped is not started again
-        if going.contains(&a.source_id) || a.ctl.stopped() != crate::catalog_scan::RUN {
+        if going.contains(&a.source_id) {
             continue;
         }
         let Some(x) = now.iter().find(|x| x.source_id == a.source_id) else { continue };
         let using = a.using.lock().unwrap_or_else(|e| e.into_inner());
         if using.as_ref().is_some_and(|u| u.plain != plain && u.rels != x.rels) {
-            a.ctl.cancel();
-            again.push(a.source_id);
+            // one the user stopped is not started again, but the folder it is still listing can be one
+            // to purge: it is waited for too
+            if a.ctl.stopped() == crate::catalog_scan::RUN {
+                a.ctl.cancel();
+                again.push(a.source_id);
+            }
             waits.push(a.done.clone());
         }
     }
@@ -1778,6 +1781,34 @@ mod tests {
         });
         assert_eq!(rels, ["Exports"]);
         assert_eq!(using.lock().unwrap().as_ref().unwrap().rels, ["Exports"]);
+    }
+
+    #[test]
+    fn a_folder_excluded_while_a_stopped_scan_ends_is_purged() {
+        let t = Two::new();
+        let (id, db) = (t.ids[0], t.cat.db.clone());
+        let done: Done = Arc::default();
+        t.cat.scans.lock().unwrap()[0].done = done.clone();
+        stop_jobs(&t.cat, Some(1));
+        t.exclude(&t.photos.join("Later"), true);
+        std::thread::scope(|scope| {
+            // the listing it was in arrives after Stop
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                db.exec(move |c| {
+                    c.execute_batch(&format!(
+                        "INSERT INTO dirs(id,source_id,parent_id,rel_path) VALUES(1,{id},NULL,'Later');
+                         INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at) VALUES({id},1,'a.jpg','Later/a.jpg','jpg',1,1,1,1);"
+                    ))
+                    .map_err(|e| e.to_string())
+                })
+                .unwrap();
+                *done.0.lock().unwrap() = true;
+                done.1.notify_all();
+            });
+            assert_eq!(t.sync(), (vec![], [true, false]), "and it stays stopped");
+        });
+        assert_eq!(count(&t.cat.db, "SELECT COUNT(*) FROM photos"), 0);
     }
 
     #[test]
