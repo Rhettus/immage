@@ -348,6 +348,8 @@ Bug fixes
   Accelerator serves.
 - **Find:** Photos of a drive that is mounted at another place are found again
   without opening their folder first.
+- **Find:** Searches keep working while background analysis is paused, however
+  many photos are waiting for it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
