@@ -3111,6 +3111,13 @@ JsonObject *library_preset_metadata(const dt_imgid_t imgid)
   return result;
 }
 
+// darktable treats one star and reject as toggles: applying either to a photo
+// that already has it clears it. a request says what the photo is to have
+static void _set_rating(const dt_imgid_t imgid, const int rating)
+{
+  if(dt_ratings_get(imgid) != rating) dt_ratings_apply_on_image(imgid, rating, FALSE, FALSE, FALSE);
+}
+
 // rating (0-5), rejected, labels (bit mask: red 1, yellow 2, green 4, blue
 // 8, purple 16) and the text fields; whatever the request names is set, and
 // the sidecar written
@@ -3173,8 +3180,8 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
   if(json_object_has_member(req, "rejected") && json_object_get_boolean_member(req, "rejected"))
   {
     if(restoring && json_object_has_member(req, "rating"))
-      dt_ratings_apply_on_image(imgid, CLAMP(json_object_get_int_member(req, "rating"), 0, 5), FALSE, FALSE, FALSE);
-    dt_ratings_apply_on_image(imgid, DT_VIEW_REJECT, FALSE, FALSE, FALSE);
+      _set_rating(imgid, CLAMP(json_object_get_int_member(req, "rating"), 0, 5));
+    _set_rating(imgid, DT_VIEW_REJECT);
   }
   else if(json_object_has_member(req, "rating") || json_object_has_member(req, "rejected"))
   {
@@ -3192,7 +3199,7 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
         dt_image_cache_read_release(img);
       }
     }
-    dt_ratings_apply_on_image(imgid, r, FALSE, FALSE, FALSE);
+    _set_rating(imgid, r);
   }
   if(json_object_has_member(req, "labels"))
   {

@@ -692,6 +692,49 @@ class Run:
         for req in reqs:
             self.run_one(name, req)
 
+    def rating_toggle_cases(self):
+        """Setting the rating or reject flag a photo already has keeps it:
+        darktable toggles one star and reject, `meta_set` is absolute."""
+        def ask(cmd, **fields):
+            reply = self.run_one('7 ratings', R(cmd, **fields))[0]
+            assert reply['ok'], reply
+            return reply
+
+        photo = Path(self.tmp) / 'ratings.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('import', files=[str(photo)])['images'][0]['imgid']
+
+        def marks():
+            image = ask('meta', imgid=imgid)['image']
+            return image['rating'], image['rejected'], image['labels']
+
+        def put(want, **fields):
+            ask('meta_set', imgid=imgid, **fields)
+            got = marks()
+            assert got[:len(want)] == want, f'meta_set {fields}: {got}, wanted {want}'
+
+        put((1, False), rating=1)
+        put((1, False), rating=1)
+        # an Auto Cull apply and its undo send all three of a photo's marks
+        put((1, False, 2), rating=1, rejected=False, labels=2)
+        put((1, False, 0), rating=1, rejected=False, labels=0)
+        put((1, False), rejected=False)
+        ask('meta_set', imgid=imgid, rejected=True)
+        rejected = marks()
+        assert rejected[1], rejected
+        put(rejected, rejected=True)
+        put(rejected, rejected=True, labels=0)
+        put((1, False), rating=1, rejected=False)
+        ask('meta_set', imgid=imgid, rejected=True)
+        # undoing a metadata paste restores the stars beside the reject flag
+        token = ask('paste_batch', action='begin-metadata-only', imgids=[imgid])['token']
+        put((1, False), rating=1, rejected=False)
+        ask('paste_batch', action='commit', token=token)
+        ask('paste_batch', action='undo', token=token)
+        assert marks() == rejected, f'undo: {marks()}, wanted {rejected}'
+        put((1, False), rating=1, rejected=False)
+        ask('paste_batch', action='release', token=token)
+
     def exposure_area_cases(self):
         def ask(cmd, **fields):
             return self.run_one('8 Exposure mapping', R(cmd, **fields))[0]
@@ -1824,6 +1867,7 @@ class Run:
         original = next(image for image in reloaded if image['version'] == 0)
         assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
         assert original['metadata']['title'] == '', original
+        self.rating_toggle_cases()
         self.exposure_area_cases()
         self.agx_auto_cases()
         self.agx_own_presets_cases()

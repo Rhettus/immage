@@ -151,6 +151,9 @@ Bug fixes
   were made again as you scrolled.
 - **Quick start guide:** The notes in the **Edit** step no longer cover each
   other.
+- Giving a photo a one-star rating it already has, or rejecting a photo that is
+  already rejected, no longer clears the star or the reject flag. This affects
+  selections of several photos, and applying or undoing an Auto Cull.
 
 ## 0.53.0
 
