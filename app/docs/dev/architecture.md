@@ -1938,6 +1938,9 @@ The map's renders go through `PreviewCache` (Presets.tsx), shared with the
 preset tiles: `invalidate()` drops the queued jobs (built for the old size and
 values), `clear()` also drops a render still running for the previous photo,
 and neither renders while the Before view or a peek is on (`Session.comparing`).
+A bitmap replaced by a new render or dropped by `clear()` is closed at once
+(a map is nine frames of up to 1800 px); a Look pad drag `hold`s the frames it
+blends, and those are closed when the drag ends.
 A map render that creates the `#look` instances rebuilds the engine's pipes
 afterwards (`session_preview`); measured on a CPU-only i7-9750H, the next
 slider change took about 130 ms instead of 105 ms.

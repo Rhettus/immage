@@ -146,7 +146,9 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
   };
   // how many of the nine are in for the current edit, null when no map is wanted
   const done = key ? frames.filter((f) => cache.current!.isFresh(f)).length : null;
-  return { ready, done };
+  // a drag's frames stay open until it ends, though the map may replace them
+  const hold = (bs: ImageBitmap[]) => cache.current!.hold(bs);
+  return { ready, done, hold };
 }
 
 export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, onChange, onShow, onLive }: {
@@ -165,12 +167,12 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
   const pad = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ pointer: number; gesture: number; last: { x: number; y: number };
-                        frames: ImageBitmap[] | null } | null>(null);
+                        frames: ImageBitmap[] | null; release?: () => void } | null>(null);
   // where the dot is: the props, or during a blended drag the pointer
   const [held, setHeld] = useState<{ x: number; y: number } | null>(null);
   const pos = useRef({ x, y });
   if (!drag.current?.frames) pos.current = { x, y };
-  const { ready, done } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas);
+  const { ready, done, hold } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas);
   const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
@@ -180,6 +182,7 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
   useEffect(() => () => {
     if (blend.current?.raf) cancelAnimationFrame(blend.current.raf);
     if (drag.current?.frames) { hand.current.onLive(null); hand.current.onShow(null); }
+    drag.current?.release?.();
     drag.current = null;
   }, []);
 
@@ -215,6 +218,7 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
     if (!d.frames) return;
     const { x: ex, y: ey } = pos.current;
     if (blend.current?.raf) { cancelAnimationFrame(blend.current.raf); blend.current.raf = 0; }
+    d.release?.();
     setHeld(null);
     onLive(null);
     if (ex !== x || ey !== y) onChange([[LOOK_X, ex], [LOOK_Y, ey]], d.gesture);
@@ -243,7 +247,8 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
              e.currentTarget.setPointerCapture(e.pointerId);
              e.currentTarget.focus();
              const p = at(e), gesture = ++nextGesture;
-             drag.current = { pointer: e.pointerId, gesture, last: p, frames: ready() };
+             const frames = ready();
+             drag.current = { pointer: e.pointerId, gesture, last: p, frames, release: frames ? hold(frames) : undefined };
              // ⌥ held: the dot moves from where it is, a fifth as far
              if (!e.altKey) set(p.x, p.y, gesture);
            }}

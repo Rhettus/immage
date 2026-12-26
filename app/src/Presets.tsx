@@ -283,6 +283,10 @@ export class PreviewCache {
   private version = 0;
   // bumped by clear(): a render that was running then is another photo's
   private generation = 0;
+  // bitmaps a caller still draws (a Look pad drag's frames), and those of
+  // them replaced or cleared meanwhile: closed when the last hold ends
+  private held = new Map<ImageBitmap, number>();
+  private retired = new Set<ImageBitmap>();
 
   constructor(private isIdle: () => boolean, private onLoaded: () => void) {}
 
@@ -301,7 +305,34 @@ export class PreviewCache {
   // old state (sizes, values); the callers request again
   invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
 
-  clear() { this.invalidate(); this.generation++; this.bitmaps.clear(); }
+  clear() {
+    this.invalidate();
+    this.generation++;
+    for (const b of this.bitmaps.values()) this.retire(b);
+    this.bitmaps.clear();
+  }
+
+  // keep these open until the returned release is called, even if replaced
+  // or cleared meanwhile; each bitmap is up to 1800 px, so a replaced one is
+  // closed at once rather than left for the collector
+  hold(bitmaps: ImageBitmap[]): () => void {
+    for (const b of bitmaps) this.held.set(b, (this.held.get(b) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      for (const b of bitmaps) {
+        const n = (this.held.get(b) ?? 1) - 1;
+        if (n > 0) { this.held.set(b, n); continue; }
+        this.held.delete(b);
+        if (this.retired.delete(b)) b.close();
+      }
+    };
+  }
+
+  private retire(b: ImageBitmap) {
+    if (this.held.has(b)) this.retired.add(b); else b.close();
+  }
 
   private async run() {
     if (this.running) return;
@@ -319,6 +350,8 @@ export class PreviewCache {
           const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
           // cleared while it rendered: another photo's, never shown
           if (generation !== this.generation) { bitmap.close(); continue; }
+          const old = this.bitmaps.get(job.key);
+          if (old && old !== bitmap) this.retire(old);
           this.bitmaps.set(job.key, bitmap);
           if (version === this.version) this.fresh.add(job.key);
           this.onLoaded();

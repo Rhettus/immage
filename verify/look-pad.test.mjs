@@ -287,3 +287,53 @@ test('PreviewCache: emptied while it waits for an idle session, it stops without
     process.off('unhandledRejection', onRejection);
   }
 });
+
+test('PreviewCache closes replaced bitmaps, but not the frames a drag still holds', async () => {
+  const { PreviewCache } = await import('../app/src/Presets.tsx');
+  const made = [];
+  globalThis.ImageData ??= class { constructor(p, w, h) { this.data = p; this.width = w; this.height = h; } };
+  const was = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async (img) => {
+    const b = { width: img.width, height: img.height, closed: false, close() { this.closed = true; } };
+    made.push(b);
+    return b;
+  };
+  try {
+    const frame = { pixels: new Uint8ClampedArray(4), width: 1, height: 1 };
+    const job = (key) => ({ key, run: async () => frame });
+    const wait = () => new Promise((r) => setTimeout(r, 30));
+    const cache = new PreviewCache(() => true, () => {});
+    cache.request([job('a'), job('b')]);
+    await wait();
+    const [a1, b1] = [cache.get('a'), cache.get('b')];
+    // a drag holds the frames, then an edit renders the map again
+    const release = cache.hold([a1, b1]);
+    cache.invalidate();
+    cache.request([job('a'), job('b')]);
+    await wait();
+    assert.notEqual(cache.get('a'), a1);
+    assert.equal(a1.closed, false);
+    assert.equal(b1.closed, false);
+    release();
+    assert.equal(a1.closed, true);
+    assert.equal(b1.closed, true);
+    release();   // twice is harmless
+    // not held: closed as soon as it is replaced
+    const a2 = cache.get('a');
+    cache.invalidate();
+    cache.request([job('a')]);
+    await wait();
+    assert.equal(a2.closed, true);
+    // clear() closes the rest, a held one when its hold ends
+    const a3 = cache.get('a'), b2 = cache.get('b');
+    const r2 = cache.hold([a3]);
+    cache.clear();
+    assert.equal(b2.closed, true);
+    assert.equal(a3.closed, false);
+    r2();
+    assert.equal(a3.closed, true);
+    assert.equal(made.filter((b) => !b.closed).length, 0);
+  } finally {
+    globalThis.createImageBitmap = was;
+  }
+});
