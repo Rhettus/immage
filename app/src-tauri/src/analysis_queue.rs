@@ -384,4 +384,32 @@ mod tests {
         assert!(v);
         assert!(took < Duration::from_secs(1));
     }
+    #[test]
+    fn cancel_drops_queued_closures_and_clears_queued_count() {
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let queue = AnalysisQueue::new(1, 4);
+        queue.pause(true);
+        let d1 = Arc::new(AtomicBool::new(false));
+        let d2 = Arc::new(AtomicBool::new(false));
+        let g1 = DropFlag(d1.clone());
+        let g2 = DropFlag(d2.clone());
+        assert!(queue.submit("q1".into(), move |_| {
+            let _keep = g1;
+            panic!("cancelled queued closure must not run");
+        }));
+        assert!(queue.submit("q2".into(), move |_| {
+            let _keep = g2;
+            panic!("cancelled queued closure must not run");
+        }));
+        assert_eq!(queue.status().queued, 2);
+        assert!(!d1.load(Ordering::SeqCst) && !d2.load(Ordering::SeqCst));
+        queue.cancel();
+        assert_eq!(queue.status().queued, 0);
+        assert!(d1.load(Ordering::SeqCst) && d2.load(Ordering::SeqCst));
+    }
 }
