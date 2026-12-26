@@ -519,3 +519,22 @@ fn when_every_source_fails_the_error_is_reported_and_nothing_is_published() {
     assert!(rig.store.install_blocking().is_err());
     assert!(!rig.store.final_dir().exists());
 }
+
+#[test]
+fn marker_write_failure_leaves_pack_installed_and_unverified() {
+    let mut server = Server::new();
+    let rig = Rig::new(&server);
+    serve_all(&mut server, &rig);
+    rig.store.install_blocking().unwrap();
+    assert!(rig.store.info().verified_at.is_some());
+    // Replace the marker file with a directory so writing it fails on every platform
+    let marker = rig.store.marker();
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
+    let check = rig.store.check_files().unwrap();
+    assert_eq!((check.files, check.files_ok), (2, 2));
+    assert!(check.failed.is_empty());
+    let info = rig.store.info();
+    assert_eq!(info.state, PackState::Installed);
+    assert!(info.verified_at.is_none(), "unwritable marker must not fabricate a verified timestamp");
+}
