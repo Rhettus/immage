@@ -251,7 +251,27 @@ pub(super) fn write(
 
 #[cfg(test)]
 mod tests {
-    use super::too_large;
+    use super::*;
+
+    fn write_solid_tiff(path: &Path, w: u32, h: u32, rgb: [u16; 3], icc: Option<&[u8]>) {
+        let mut f = BufWriter::new(File::create(path).unwrap());
+        let mut tiff = TiffEncoder::new(&mut f).unwrap();
+        let mut img = tiff.new_image::<colortype::RGB16>(w, h).unwrap();
+        if let Some(profile) = icc {
+            img.encoder().write_tag(Tag::IccProfile, profile).unwrap();
+        }
+        let pixels: Vec<u16> = (0..(w * h) as usize).flat_map(|_| rgb).collect();
+        img.write_data(&pixels).unwrap();
+        f.flush().unwrap();
+    }
+
+    fn be_u16(b: &[u8], at: usize) -> u16 {
+        u16::from_be_bytes([b[at], b[at + 1]])
+    }
+
+    fn be_u32(b: &[u8], at: usize) -> u32 {
+        u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+    }
 
     #[test]
     fn predicts_layer_limit_without_rejecting_a_single_high_resolution_psd() {
@@ -260,5 +280,168 @@ mod tests {
         assert!(too_large(&[camera_size; 3], true, true));
         assert!(too_large(&[camera_size; 3], true, false));
         assert!(!too_large(&[(960, 640); 3], true, false));
+    }
+
+    #[test]
+    fn writes_single_image_psd_8bit_and_16bit_with_and_without_icc() {
+        let dir = tempfile::tempdir().unwrap();
+        let icc = b"TEST_ICC_PROFILE!"; // 17 bytes (odd -> checks 2-byte resource padding)
+        let src_icc = dir.path().join("with_icc.tif");
+        let src_plain = dir.path().join("plain.tif");
+        let color = [0x1234, 0x5678, 0x9ABC];
+        write_solid_tiff(&src_icc, 3, 2, color, Some(icc));
+        write_solid_tiff(&src_plain, 3, 2, color, None);
+
+        for (wide, depth) in [(false, 8u16), (true, 16u16)] {
+            let out = dir.path().join(format!("single_{depth}.psd"));
+            write(&[&src_icc], &out, true, wide).unwrap();
+            let bytes = std::fs::read(&out).unwrap();
+            assert_eq!(&bytes[0..4], b"8BPS");
+            assert_eq!(be_u16(&bytes, 4), 1);
+            assert_eq!(be_u16(&bytes, 12), 3); // RGB channels
+            assert_eq!(be_u32(&bytes, 14), 2); // height
+            assert_eq!(be_u32(&bytes, 18), 3); // width
+            assert_eq!(be_u16(&bytes, 22), depth);
+            assert_eq!(be_u16(&bytes, 24), 3); // RGB color mode
+            assert_eq!(be_u32(&bytes, 26), 0); // color mode data len
+
+            let res_len = be_u32(&bytes, 30) as usize;
+            assert_eq!(res_len, 12 + 18); // 8BIM + 0x040f + 0x0000 + len(4) + 17 + 1 pad
+            assert_eq!(&bytes[34..42], b"8BIM\x04\x0f\0\0");
+            assert_eq!(be_u32(&bytes, 42) as usize, icc.len());
+            assert_eq!(&bytes[46..46 + icc.len()], icc);
+            assert_eq!(bytes[46 + icc.len()], 0);
+
+            let layer_pos = 34 + res_len;
+            assert_eq!(be_u32(&bytes, layer_pos), 0); // unlayered
+            let img_pos = layer_pos + 4;
+            assert_eq!(be_u16(&bytes, img_pos), 0); // raw compression
+            let data = &bytes[img_pos + 2..];
+            if wide {
+                assert_eq!(data.len(), 3 * 6 * 2);
+                for (ch, expected) in color.iter().enumerate() {
+                    for px in 0..6 {
+                        let off = (ch * 6 + px) * 2;
+                        assert_eq!(be_u16(data, off), *expected);
+                    }
+                }
+            } else {
+                assert_eq!(data.len(), 3 * 6);
+                for (ch, expected) in color.iter().enumerate() {
+                    for px in 0..6 {
+                        assert_eq!(data[ch * 6 + px], (*expected >> 8) as u8);
+                    }
+                }
+            }
+        }
+
+        let out_plain = dir.path().join("plain.psd");
+        write(&[&src_plain], &out_plain, true, false).unwrap();
+        let plain_bytes = std::fs::read(&out_plain).unwrap();
+        assert_eq!(be_u32(&plain_bytes, 30), 0); // no ICC resource block
+    }
+
+    #[test]
+    fn writes_layered_psd_with_mixed_sizes_centered_bounds_and_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let back = dir.path().join("back.tif");
+        let front = dir.path().join("front.tif");
+        write_solid_tiff(&back, 6, 4, [0x1100, 0x2200, 0x3300], None);
+        write_solid_tiff(&front, 2, 2, [0xAA00, 0xBB00, 0xCC00], None);
+
+        for wide in [false, true] {
+            let out = dir.path().join(format!("layered_{wide}.psd"));
+            write(&[&back, &front], &out, true, wide).unwrap();
+            let b = std::fs::read(&out).unwrap();
+            assert_eq!(&b[0..4], b"8BPS");
+            assert_eq!(be_u32(&b, 14), 4); // canvas height = max(4, 2)
+            assert_eq!(be_u32(&b, 18), 6); // canvas width = max(6, 2)
+            assert_eq!(be_u16(&b, 22), if wide { 16 } else { 8 });
+            assert_eq!(be_u32(&b, 30), 0); // no ICC
+
+            let layer_sec_len = be_u32(&b, 34) as usize;
+            assert!(layer_sec_len > 0);
+            let mut cur = 38;
+            if wide {
+                assert_eq!(&b[cur..cur + 8], &[0; 8]);
+                assert_eq!(&b[cur + 8..cur + 16], b"8BIMLr16");
+                cur += 16;
+            }
+            let layers_len = be_u32(&b, cur) as usize;
+            cur += 4;
+            assert!(layers_len > 0);
+            assert_eq!(be_u16(&b, cur), 2); // 2 layers
+            cur += 2;
+
+            let expected = [
+                ([0u32, 0, 4, 6], b"back".as_slice()),
+                ([1u32, 2, 3, 4], b"front".as_slice()),
+            ];
+            for (bounds, name) in expected {
+                let rect = [
+                    be_u32(&b, cur),
+                    be_u32(&b, cur + 4),
+                    be_u32(&b, cur + 8),
+                    be_u32(&b, cur + 12),
+                ];
+                assert_eq!(rect, bounds);
+                cur += 16;
+                assert_eq!(be_u16(&b, cur), 3); // 3 channels
+                cur += 2 + 3 * 6; // 3 * (channel_id u16 + len u32)
+                assert_eq!(&b[cur..cur + 8], b"8BIMnorm");
+                cur += 8 + 4; // blend sig + opacity/clipping/flags/filler
+                let extra_len = be_u32(&b, cur) as usize;
+                cur += 4;
+                let name_len = b[cur + 8] as usize;
+                assert_eq!(&b[cur + 9..cur + 9 + name_len], name);
+                cur += extra_len;
+            }
+        }
+    }
+
+    #[test]
+    fn writes_layered_tiff_8bit_and_16bit_with_icc_and_photoshop_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let icc = b"FAKE_ICC_DATA";
+        let base = dir.path().join("base.tif");
+        let inset = dir.path().join("inset.tif");
+        write_solid_tiff(&base, 6, 4, [0x0000, 0x4400, 0x8800], Some(icc));
+        write_solid_tiff(&inset, 2, 2, [0xFF00, 0xEE00, 0x0000], None);
+
+        for wide in [false, true] {
+            let out = dir.path().join(format!("layered_{wide}.tif"));
+            write(&[&base, &inset], &out, false, wide).unwrap();
+            let mut dec = TiffDecoder::new(BufReader::new(File::open(&out).unwrap())).unwrap();
+            assert_eq!(dec.dimensions(), (6, 4));
+            assert_eq!(dec.icc_profile().unwrap().as_deref(), Some(icc.as_slice()));
+            let img = DynamicImage::from_decoder(dec).unwrap().into_rgb16();
+            // Corner pixel (0, 0) is outside the centered 2x2 inset -> shows base color.
+            let corner = img.get_pixel(0, 0).0;
+            if wide {
+                assert_eq!(corner, [0x0000, 0x4400, 0x8800]);
+            } else {
+                assert_eq!([corner[0] >> 8, corner[1] >> 8, corner[2] >> 8], [0x00, 0x44, 0x88]);
+            }
+
+            let raw = std::fs::read(&out).unwrap();
+            let sig = b"Adobe Photoshop Document Data Block\0";
+            let pos = raw.windows(sig.len()).position(|w| w == sig).expect("Tag 37724 Photoshop block");
+            let tag_sig = match (cfg!(target_endian = "little"), wide) {
+                (true, true) => b"MIB861rL",
+                (true, false) => b"MIB8ryaL",
+                (false, true) => b"8BIMLr16",
+                (false, false) => b"8BIMLayr",
+            };
+            assert_eq!(&raw[pos + sig.len()..pos + sig.len() + 8], tag_sig);
+            let mask_sig = if cfg!(target_endian = "little") { b"MIB8ksML" } else { b"8BIMLMsk" };
+            assert!(raw.windows(8).any(|w| w == mask_sig), "missing LMsk block");
+        }
+    }
+
+    #[test]
+    fn rejects_empty_input_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("empty.psd");
+        assert!(write(&[], &out, true, true).is_err());
     }
 }
