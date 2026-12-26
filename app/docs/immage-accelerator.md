@@ -66,6 +66,7 @@ Use **Replace** to update the key, **Forget** to remove it and disable the integ
 In **Preferences → Immage Accelerator**, turn on **Sync thumbnails for offline browsing** to cache server thumbnails locally. 
 
 - Thumbnails download and refresh in the background.
+- Folders and searches show the synced thumbnail of an unedited photo, also when Immich answers a Smart search. Immage renders edited photos itself.
 - Downloads pause when free disk space runs low.
 - Use **Clear** in Cache preferences or **Forget** in Accelerator preferences to remove offline copies.
 - Disconnected shares show cached thumbnails and catalog data; opening originals requires reconnection.

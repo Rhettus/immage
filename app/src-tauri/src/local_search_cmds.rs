@@ -1039,7 +1039,7 @@ pub async fn local_search(
         .analysis_queue
         .submit_foreground(format!("local-search:{request_id}"), move |job| {
             let cancelled = || job.cancelled() || ticket.cancelled();
-            let result = (|| {
+            let mut result: Result<LocalPage, String> = (|| {
                 if cancelled() {
                     return Err("Search cancelled".into());
                 }
@@ -1245,6 +1245,14 @@ pub async fn local_search(
                     &cancelled,
                 )
             })();
+            if let (Ok(page), false) = (&mut result, cancelled()) {
+                crate::mirror_query::mark_served(
+                    &runtime,
+                    &morf_photo::load(&runtime),
+                    &app.state::<AppState>().mirror.snapshot(),
+                    page.items.iter_mut().map(|hit| &mut hit.image),
+                );
+            }
             let _ = job.commit(|| ticket.publish(|| send.send(result)));
         })
     {

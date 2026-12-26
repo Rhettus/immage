@@ -112,6 +112,10 @@ Bug fixes
   could say "the original folders" when they were in a subfolder. Export
   messages now also follow your language, and long choices such as **Immich
   album** no longer spill out of their selector.
+- **Smart search:** With **Sync thumbnails for offline browsing** on, unedited
+  photos on your NAS now show their synced thumbnail in every search of all
+  folders. When Immich answered for the Immage Accelerator, some thumbnails
+  were made again as you scrolled.
 - **Quick start guide:** The notes in the **Edit** step no longer cover each
   other.
 
