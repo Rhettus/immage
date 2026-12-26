@@ -171,6 +171,8 @@ Bug fixes
   letter.
 - **Library Index:** A file name with non-English characters no longer keeps
   the photos in its folder from being indexed.
+- On macOS and Windows, a module you switch on or off, reset, or give a preset
+  just before you quit now keeps that change.
 
 ## 0.53.0
 

@@ -1842,6 +1842,8 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
   {
     dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
     session_changed(DT_DEV_PIPE_TOP_CHANGED);
+    // here, not _CMD_EDITS in main.c: the command is also used only to read
+    _s.unsaved = TRUE;
   }
   json_builder_set_member_name(b, "now");
   session_module_state_json(b, mod, TRUE);
