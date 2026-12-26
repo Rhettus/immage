@@ -868,6 +868,11 @@ impl Store {
         if total >= ID_STRIDE - 1 {
             return Err("too many photos for one cull".into());
         }
+        // a run that could read no photo (a drive that went away) has nothing to show, and must not replace
+        // the scope's earlier cull and its review
+        if items.is_empty() && !failed.is_empty() {
+            return Err("cull.error.nothingRead".into());
+        }
         let rejects = items.iter().filter(|i| i.planned.proposed == CullStatus::Reject).count() as i64;
         let highlights = items.iter().filter(|i| i.planned.highlight).count() as i64;
         let groups = items.iter().filter_map(|i| i.planned.group).max().unwrap_or(0) as i64;
@@ -1131,6 +1136,17 @@ mod tests {
                 planned,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_rerun_that_read_no_photo_leaves_the_earlier_cull_alone() {
+        let (dir, mut store) = store();
+        let first = store.create_session_with("trip", "folder:/p", &CullSettings::default(), items(), vec![], None).unwrap().0.id;
+        let failed = vec![CullFailure { path: "/p/a.jpg".into(), error: "gone".into() }];
+        let before = files(&dir);
+        assert_eq!(store.create_session_with("trip", "folder:/p", &CullSettings::default(), vec![], failed, None).unwrap_err(), "cull.error.nothingRead");
+        assert_eq!(store.sessions().unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>(), [first]);
+        assert_eq!(files(&dir), before);
     }
 
     #[test]

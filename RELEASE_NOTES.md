@@ -221,6 +221,8 @@ Bug fixes
   goes to a photo in that other cull.
 - **Auto Cull:** Changes you make to the review just before or during a new run of
   the same folder are now always carried over. Before, they could be lost.
+- **Auto Cull:** If a new run cannot read any photo, for example because the drive
+  was disconnected, your earlier cull and its review are kept.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.

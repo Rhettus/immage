@@ -7219,6 +7219,7 @@
   "cull.error.deleteApplied": "Dieser Cull ist angewendet. Machen Sie ihn rückgängig, bevor Sie ihn löschen.",
   "cull.error.analysisReset": "Die Analyse der intelligenten Suche wurde zurückgesetzt, während der Cull lief. Starten Sie Auto Cull erneut.",
   "cull.error.queueUnavailable": "Die Analysewarteschlange ist nicht verfügbar. Versuchen Sie es gleich noch einmal.",
+  "cull.error.nothingRead": "Kein Foto konnte gelesen werden, daher wurde nichts aussortiert. Prüfen Sie, ob das Laufwerk des Ordners verbunden ist, und starten Sie Auto Cull erneut.",
   "cull.factor.alike.similarity": "Ähnlichkeit {value}",
   "cull.factor.alike.colors": "Farben weichen um {value} % ab",
   "cull.factor.distinct.label": "Anders als die behaltenen Bilder",

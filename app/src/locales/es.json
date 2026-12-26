@@ -7219,6 +7219,7 @@
   "cull.error.deleteApplied": "Esta selección está aplicada. Deshazla antes de eliminarla.",
   "cull.error.analysisReset": "El análisis de la búsqueda inteligente se restableció mientras se ejecutaba la selección. Vuelve a ejecutar Auto Cull.",
   "cull.error.queueUnavailable": "La cola de análisis no está disponible. Inténtalo de nuevo en un momento.",
+  "cull.error.nothingRead": "No se pudo leer ninguna foto, así que no se seleccionó nada. Comprueba que la unidad de la carpeta esté conectada y vuelve a ejecutar Auto Cull.",
   "cull.factor.alike.similarity": "similitud {value}",
   "cull.factor.alike.colors": "los colores difieren un {value} %",
   "cull.factor.distinct.label": "Distinta de las fotos conservadas",

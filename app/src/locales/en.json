@@ -7219,6 +7219,7 @@
   "cull.error.deleteApplied": "This cull is applied. Undo it before deleting it.",
   "cull.error.analysisReset": "Smart search's analysis was reset while the cull ran. Run Auto Cull again.",
   "cull.error.queueUnavailable": "The analysis queue is not available. Try again in a moment.",
+  "cull.error.nothingRead": "No photo could be read, so nothing was culled. Check that the folder's drive is connected, then run Auto Cull again.",
   "cull.factor.alike.similarity": "similarity {value}",
   "cull.factor.alike.colors": "colors differ by {value}%",
   "cull.factor.distinct.label": "Different from the kept frames",

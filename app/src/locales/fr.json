@@ -7219,6 +7219,7 @@
   "cull.error.deleteApplied": "Ce tri est appliqué. Annulez-le avant de le supprimer.",
   "cull.error.analysisReset": "L'analyse de la recherche intelligente a été réinitialisée pendant le tri. Relancez Auto Cull.",
   "cull.error.queueUnavailable": "La file d'analyse n'est pas disponible. Réessayez dans un instant.",
+  "cull.error.nothingRead": "Aucune photo n'a pu être lue, donc aucun tri n'a été fait. Vérifiez que le disque du dossier est connecté, puis relancez Auto Cull.",
   "cull.factor.alike.similarity": "similarité {value}",
   "cull.factor.alike.colors": "couleurs différentes de {value} %",
   "cull.factor.distinct.label": "Différente des vues conservées",
