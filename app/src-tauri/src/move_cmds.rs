@@ -34,6 +34,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 // that is not answering; the write that hangs is left to its thread
 const STALL: Duration = Duration::from_secs(30);
 const CHUNK: usize = 1 << 20;
+// a copy is flushed after this many bytes. a write only fills the computer's
+// memory, so flushing a long video at its end alone can take a slow drive
+// longer than STALL, with nothing to show that it is still writing
+const FLUSH_STEP: u64 = 32 << 20;
 const CANCELLED: &str = "cancelled";
 const WORKER_LIMIT: usize = 8;
 
@@ -275,6 +279,9 @@ struct Ctx {
     activity: AtomicU64,
     // tests corrupt the copy here, before it is read back
     before_verify: Option<fn(&Path)>,
+    flush_step: u64,
+    // tests see here how many bytes a flush is for
+    before_flush: Option<fn(u64)>,
 }
 
 impl Ctx {
@@ -290,8 +297,21 @@ impl Ctx {
             bytes: AtomicU64::new(0),
             activity: AtomicU64::new(0),
             before_verify: None,
+            flush_step: FLUSH_STEP,
+            before_flush: None,
         }
     }
+}
+
+/// Flushes the `pending` bytes written since the last flush, and says that the drive took them.
+fn flush(file: &File, path: &Path, pending: &mut u64, ctx: &Ctx) -> Result<(), String> {
+    if let Some(f) = ctx.before_flush {
+        f(*pending);
+    }
+    sync_transfer_file(file, path)?;
+    *pending = 0;
+    ctx.activity.fetch_add(1, Ordering::SeqCst);
+    Ok(())
 }
 
 fn text(p: &Path) -> String {
@@ -880,6 +900,7 @@ fn publish_by_exclusive_copy(part: &Path, target: &Path, expected: &str,
         .map_err(|e| transfer_io_error("create destination without replacement", target, e))?;
     let result = (|| {
         let mut buf = vec![0; CHUNK];
+        let mut pending = 0;
         loop {
             if ctx.cancelled() { return Err(CANCELLED.into()); }
             let n = match input.read(&mut buf) {
@@ -890,11 +911,13 @@ fn publish_by_exclusive_copy(part: &Path, target: &Path, expected: &str,
             output.write_all(&buf[..n]).map_err(|e| transfer_io_error("write destination", target, e))?;
             // These bytes were counted during the first copy.
             ctx.activity.fetch_add(1, Ordering::SeqCst);
+            pending += n as u64;
+            if pending >= ctx.flush_step { flush(&output, target, &mut pending, ctx)?; }
         }
         if let Some(t) = mtime {
             let _ = output.set_modified(t);
         }
-        sync_transfer_file(&output, target)?;
+        flush(&output, target, &mut pending, ctx)?;
         drop_cache(&output);
         drop(output);
         if sums(target, Some(ctx))?.sha256 != expected {
@@ -942,6 +965,7 @@ fn copy_verified_with(from: &mut dyn Read, target: &Path, expect: Option<&str>, 
     };
     let (mut a, mut b) = (Sha256::new(), <sha1::Sha1 as sha1::Digest>::new());
     let mut buf = vec![0u8; CHUNK];
+    let mut pending = 0;
     loop {
         if ctx.cancelled() {
             drop(out);
@@ -966,8 +990,15 @@ fn copy_verified_with(from: &mut dyn Read, target: &Path, expect: Option<&str>, 
         }
         ctx.bytes.fetch_add(n as u64, Ordering::SeqCst);
         ctx.activity.fetch_add(1, Ordering::SeqCst);
+        pending += n as u64;
+        if pending >= ctx.flush_step {
+            if let Err(e) = flush(&out, &part, &mut pending, ctx) {
+                drop(out);
+                return Err(fail(e));
+            }
+        }
     }
-    if let Err(e) = sync_transfer_file(&out, &part) {
+    if let Err(e) = flush(&out, &part, &mut pending, ctx) {
         drop(out);
         return Err(fail(e));
     }
@@ -2256,6 +2287,27 @@ mod tests {
         assert!(d.join("src/blocked.ORF").exists(), "late cancelled worker removed the original");
         assert!(dest.join("blocked.ORF.xmp").exists());
         assert!(!dest.join(".blocked.ORF.immage-part").exists());
+    }
+
+    #[test]
+    fn a_long_copy_is_flushed_in_steps_that_each_count_as_an_answer() {
+        static LARGEST: AtomicU64 = AtomicU64::new(0);
+        static FLUSHES: AtomicU64 = AtomicU64::new(0);
+        let d = test_dir("flush-steps");
+        let mut c = Ctx::new(Arc::new(AtomicBool::new(false)));
+        assert!(c.flush_step <= 64 << 20, "at 3 MB/s, 64 MB take 21 of the 30 seconds");
+        c.flush_step = 2 * CHUNK as u64;
+        c.before_flush = Some(|bytes| {
+            LARGEST.fetch_max(bytes, Ordering::SeqCst);
+            FLUSHES.fetch_add(1, Ordering::SeqCst);
+        });
+        let video = vec![7u8; 9 * CHUNK + 5];
+        copy_verified(&mut &video[..], &d.join("dest/clip.MOV"), None, None, &c).unwrap();
+        assert!(LARGEST.load(Ordering::SeqCst) <= 2 * CHUNK as u64);
+        assert_eq!(FLUSHES.load(Ordering::SeqCst), 5);
+        // the reads of the copy and of its check, and every flush
+        assert!(c.activity.load(Ordering::SeqCst) >= 10 + 10 + 5);
+        assert_eq!(std::fs::read(d.join("dest/clip.MOV")).unwrap(), video);
     }
 
     #[test]

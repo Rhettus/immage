@@ -334,6 +334,8 @@ Bug fixes
   characters, or to about 30 in Japanese or Chinese.
 - **AgX presets:** Loading a darktable style (`.dtstyle`) into the **Profile**
   menu again after you exported it with new settings now loads the new settings.
+- **Move and Copy:** A long video no longer fails with "stopped answering" on a
+  slow USB drive or memory card that is still writing it.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
