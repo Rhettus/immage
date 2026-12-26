@@ -139,6 +139,11 @@ export function chips(s: StatsState): Chip[] {
   return out.sort((a, b) => rank(a.key) - rank(b.key));
 }
 
+/** The state with some of its filters replaced: what a chart row's Open in grid shows. */
+export function withFilter(s: StatsState, override?: Partial<StatsFilter>): StatsState {
+  return override ? { ...s, filter: { ...s.filter, ...override } } : s;
+}
+
 export const activeCount = (s: StatsState) => chips(s).length;
 
 export function removeChip(s: StatsState, key: string): StatsState {
