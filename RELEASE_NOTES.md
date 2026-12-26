@@ -278,6 +278,8 @@ Bug fixes
   longer makes each later move or copy of that photo fail.
 - **Include Subfolders:** A folder that holds a link to itself or to a folder
   above it opens as usual, and each photo is listed once.
+- **Immage Accelerator:** One photo or folder with a name your computer cannot
+  use, such as one with a colon on Windows, no longer hides the whole folder.
 - **Export:** Two exports running at the same time no longer replace each
   other's files. When both have a photo with the same name, the second file gets
   a number.
