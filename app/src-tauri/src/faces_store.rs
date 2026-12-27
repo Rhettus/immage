@@ -9,7 +9,8 @@
 //! a new face that overlaps (IoU >= 0.5) a reviewed one of the same photo inherits its person and
 //! state. Every change returns an undo entry that restores the rows it touched.
 //! RAW+JPG companions (same folder and stem) are scanned once: the second file's faces are copies
-//! (`companion_of`), and a review decision on one face is applied to its twin in the companion.
+//! (`companion_of`), and a review decision on one face is applied to its twin in the companion. Two files
+//! scanned at the same moment each find their own faces; the second write links them (`put_scan_at`).
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::path::Path;
@@ -451,6 +452,9 @@ fn iou(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
     }
 }
 
+/// How much two boxes overlap (IoU) to be the same face, in another scan or in the other file of the shot.
+const SAME_FACE: f64 = 0.5;
+
 /// A cluster or person id with the embeddings of its faces.
 pub type Members = Vec<(i64, Vec<Vec<f32>>)>;
 
@@ -462,7 +466,7 @@ impl FaceStore {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
         Self::from_connection(db).map(|s| FaceStore { path: Some(path.to_path_buf()), ..s })
     }
-    pub fn from_connection(db: Connection) -> Result<Self, String> {
+    pub fn from_connection(mut db: Connection) -> Result<Self, String> {
         db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
         let _ = db.pragma_update(None, "journal_mode", "WAL");
         // deleted names and faces are overwritten, not left in free pages
@@ -500,6 +504,7 @@ impl FaceStore {
         // photos whose faces are in the displayed orientation (every scan since the RAW preview rotation fix writes one;
         // the rows of earlier scans of RAW files may hold faces of the unturned preview, see `rotate_photo`)
         db.execute_batch("CREATE TABLE IF NOT EXISTS rot_done (path TEXT PRIMARY KEY) WITHOUT ROWID;").map_err(|e| e.to_string())?;
+        Self::link_stored_pairs(&mut db)?;
         Ok(Self { db: Mutex::new(db), epoch: Default::default(), undo: Mutex::new(Vec::new()), path: None, kept: Default::default(), lost: Default::default() })
     }
     pub(crate) fn db(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
@@ -523,20 +528,21 @@ impl FaceStore {
     /// The photo of the same folder and stem that was scanned already (a RAW and its JPG), with
     /// the same picture shape, if any.
     pub fn companion(&self, path: &str, width: u32, height: u32, model: &str) -> Result<Option<String>, String> {
-        let p = Path::new(path);
-        let (Some(dir), Some(stem)) = (p.parent().and_then(|d| d.to_str()), p.file_stem().and_then(|s| s.to_str())) else {
-            return Ok(None);
-        };
-        let like = format!("{}/{}.%", dir.replace('%', "\\%").replace('_', "\\_"), stem.replace('%', "\\%").replace('_', "\\_"));
-        let db = self.db()?;
+        Self::companion_in(&*self.db()?, path, width, height, model)
+    }
+    fn companion_in(db: &Connection, path: &str, width: u32, height: u32, model: &str) -> Result<Option<String>, String> {
         let mut q = db
-            .prepare("SELECT path,width,height FROM photos WHERE path LIKE ?1 ESCAPE '\\' AND path<>?2 AND model=?3 AND status='done' AND companion_of IS NULL AND fingerprint<>'' ORDER BY path")
+            .prepare("SELECT path,width,height FROM photos WHERE shot=?1 AND path<>?2 AND model=?3 AND status='done' AND companion_of IS NULL AND fingerprint<>'' ORDER BY path")
             .map_err(|e| e.to_string())?;
         let rows = q
-            .query_map(params![like, path, model], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
+            .query_map(params![shot_key(path), path, model], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
             .map_err(|e| e.to_string())?;
         for row in rows {
             let (other, w, h) = row.map_err(|e| e.to_string())?;
+            // a shot also holds the copy in `Processed/`, which is a picture of its own
+            if Path::new(&other).parent() != Path::new(path).parent() {
+                continue;
+            }
             // the same stem but another shape is another picture; the aspect ratio must agree within 1 %
             let (a, b) = (width as f64 / height as f64, w as f64 / h as f64);
             if (a / b - 1.0).abs() < 0.01 {
@@ -544,6 +550,83 @@ impl FaceStore {
             }
         }
         Ok(None)
+    }
+
+    /// Makes a stored photo mirror `primary`, with the photos that mirrored it, and gives each file of the shot the
+    /// answers the user gave in another.
+    fn link_companion(db: &Connection, path: &str, primary: &str) -> Result<(), String> {
+        // the files of a shot, which is indexed (companion_of is not)
+        let shot = shot_key(path);
+        db.execute("UPDATE photos SET companion_of=?2 WHERE shot=?3 AND (path=?1 OR companion_of=?1)", params![path, primary, shot]).map_err(|e| e.to_string())?;
+        let mirrors: Vec<String> = db
+            .prepare("SELECT path FROM photos WHERE shot=?2 AND companion_of=?1 ORDER BY path")
+            .and_then(|mut q| q.query_map([primary, shot.as_str()], |r| r.get(0)).and_then(|m| m.collect()))
+            .map_err(|e| e.to_string())?;
+        for m in &mirrors {
+            Self::copy_answers(db, m, primary)?;
+        }
+        for m in &mirrors {
+            Self::copy_answers(db, primary, m)?;
+        }
+        Ok(())
+    }
+
+    /// What the user decided about the faces of `from`, for the same faces of `to` they have not reviewed. A person
+    /// they said a face is not is not put on it.
+    fn copy_answers(db: &Connection, from: &str, to: &str) -> Result<(), String> {
+        type Face = (i64, (f64, f64, f64, f64), Option<i64>, String);
+        let faces = |path: &str, state: &str| -> Result<Vec<Face>, String> {
+            db.prepare(&format!("SELECT id,x,y,w,h,person_id,state FROM faces WHERE path=?1 AND state{state}'unreviewed' ORDER BY id"))
+                .and_then(|mut q| {
+                    q.query_map([path], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), r.get(5)?, r.get(6)?))).and_then(|m| m.collect())
+                })
+                .map_err(|e| e.to_string())
+        };
+        let answered = faces(from, "<>")?;
+        if answered.is_empty() {
+            return Ok(());
+        }
+        for (id, bbox, _, _) in faces(to, "=")? {
+            let twin = answered.iter().map(|f| (iou(f.1, bbox), f)).filter(|(v, _)| *v >= SAME_FACE).max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, (_, _, person, state))) = twin else { continue };
+            db.execute(
+                "UPDATE faces SET person_id=?2,state=?3,suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL
+                 WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM person_rejections WHERE face_id=?1 AND person_id=?2)",
+                params![id, person, state],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Links the pairs stored apart by a scan of both files at once, before the write looked for the companion. Once per store.
+    fn link_stored_pairs(db: &mut Connection) -> Result<(), String> {
+        let done = |db: &Connection| -> Result<bool, String> {
+            db.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key='pairs_linked')", [], |r| r.get(0)).map_err(|e| e.to_string())
+        };
+        if done(db)? {
+            return Ok(());
+        }
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        // another connection may have done it meanwhile
+        if done(&tx)? {
+            return Ok(());
+        }
+        let apart: Vec<(String, u32, u32, String)> = tx
+            .prepare(
+                "SELECT path,width,height,model FROM photos WHERE status='done' AND companion_of IS NULL AND fingerprint<>''
+                 AND shot IN (SELECT shot FROM photos GROUP BY shot HAVING COUNT(*)>1) ORDER BY path",
+            )
+            .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).and_then(|m| m.collect()))
+            .map_err(|e| e.to_string())?;
+        // the first file of a shot stays the primary: the later ones find it, and it finds none left
+        for (path, width, height, model) in apart.iter().rev() {
+            if let Some(primary) = Self::companion_in(&tx, path, *width, *height, model)? {
+                Self::link_companion(&tx, path, &primary)?;
+            }
+        }
+        tx.execute("INSERT INTO meta(key,value) VALUES('pairs_linked','1')", []).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     /// Stores a photo's faces, replacing the earlier result, keeping what the user decided about
@@ -596,6 +679,16 @@ impl FaceStore {
             let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(|e| e.to_string())?;
             rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?.into_iter().filter(|(_, f)| old.iter().any(|o| o.id == *f)).collect()
         };
+        // asked again here, where writes take turns: the companion may have been stored, or linked to a photo of its own,
+        // since the scan began
+        let companion_of = match companion_of {
+            Some(c) => {
+                let root: Option<Option<String>> =
+                    tx.query_row("SELECT companion_of FROM photos WHERE path=?1", [c], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+                Some(root.flatten().unwrap_or_else(|| c.to_string())).filter(|c| c != path)
+            }
+            None => Self::companion_in(&tx, path, width, height, model)?,
+        };
         tx.execute("DELETE FROM faces WHERE path=?1", [path]).map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot) VALUES(?1,?2,?3,?4,?5,?6,'done',NULL,?7,?8)
@@ -610,7 +703,7 @@ impl FaceStore {
             let bbox = (f64::from(f.x), f64::from(f.y), f64::from(f.w), f64::from(f.h));
             for (k, o) in old.iter().enumerate() {
                 let v = iou(o.bbox, bbox);
-                if v >= 0.5 {
+                if v >= SAME_FACE {
                     candidates.push((v, n, k));
                 }
             }
@@ -683,20 +776,8 @@ impl FaceStore {
         for p in people {
             Self::refresh_cover(&tx, p)?;
         }
-        if let Some(primary) = companion_of {
-            // a mirror starts with what the user already decided about the primary's faces
-            for id in &ids {
-                tx.execute(
-                    "UPDATE faces SET person_id=t.person_id, state=t.state FROM (
-                         SELECT person_id,state FROM faces p
-                         WHERE p.path=?2 AND p.state<>'unreviewed'
-                           AND ABS((p.x+p.w/2)-(SELECT x+w/2 FROM faces WHERE id=?1)) < 0.05
-                           AND ABS((p.y+p.h/2)-(SELECT y+h/2 FROM faces WHERE id=?1)) < 0.05
-                         LIMIT 1) AS t WHERE faces.id=?1",
-                    params![id, primary],
-                )
-                .map_err(|e| e.to_string())?;
-            }
+        if let Some(primary) = &companion_of {
+            Self::link_companion(&tx, path, primary)?;
         }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(ids)
@@ -1339,8 +1420,7 @@ impl FaceStore {
                     .map_err(|e| e.to_string())?;
                 for row in rows {
                     let (oid, ox, oy, ow, oh) = row.map_err(|e| e.to_string())?;
-                    let centre = ((x + w / 2.0) - (ox + ow / 2.0)).hypot((y + h / 2.0) - (oy + oh / 2.0));
-                    if centre < 0.05 && (w / ow - 1.0).abs() < 0.25 && !all.contains(&oid) {
+                    if iou((x, y, w, h), (ox, oy, ow, oh)) >= SAME_FACE && !all.contains(&oid) {
                         all.push(oid);
                     }
                 }
@@ -2070,6 +2150,106 @@ mod tests {
         assert_eq!(s.face(b[1]).unwrap().unwrap().state, "rejected");
         assert_eq!(s.face(c[1]).unwrap().unwrap().state, "rejected", "every mirror of the primary follows");
         assert_eq!(s.list_people(false).unwrap()[0].faces, 3);
+    }
+
+    /// The two files of a pair scanned at the same moment: each asked for its companion before the other was stored.
+    #[test]
+    fn a_pair_scanned_at_once_is_linked_and_shares_names() {
+        let s = store();
+        assert_eq!(s.companion("/d/IMG_1.CR3", 1000, 800, "m1").unwrap(), None);
+        assert_eq!(s.companion("/d/IMG_1.jpg", 1000, 800, "m1").unwrap(), None);
+        let raw = scan(&s, "/d/IMG_1.CR3", &[nf(0.1, 1.0), nf(0.5, 0.2)]);
+        // found on its own, so not in quite the same place
+        let jpg = scan(&s, "/d/IMG_1.jpg", &[nf(0.105, 1.0), nf(0.5, 0.2)]);
+        let ann = s.create_person("Ann", &[raw[0]]).unwrap();
+        assert_eq!(s.face(jpg[0]).unwrap().unwrap().person_id, Some(ann), "naming one names its twin");
+        assert_eq!(s.face(jpg[1]).unwrap().unwrap().person_id, None);
+        let uid: String = s.db().unwrap().query_row("SELECT uid FROM people WHERE id=?1", [ann], |r| r.get(0)).unwrap();
+        let filter = crate::search_filters::PeopleFilter {
+            include: vec![crate::search_filters::PersonRef { source: crate::search_filters::PersonSource::Local, id: uid }],
+            ..Default::default()
+        };
+        assert_eq!(s.filter_paths(&filter).unwrap().allow.unwrap().len(), 2, "both files are found");
+        // another shape, another folder and another name stay apart
+        s.put_scan("/d/IMG_2.CR3", "fp", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        s.put_scan("/d/IMG_2.jpg", "fp", "m1", 1000, 1000, &[nf(0.1, 1.0)], None).unwrap();
+        scan(&s, "/d/Processed/IMG_2.jpg", &[nf(0.1, 1.0)]);
+        let linked: i64 = s.db().unwrap().query_row("SELECT COUNT(*) FROM photos WHERE companion_of IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(linked, 1);
+    }
+
+    #[test]
+    fn linking_a_pair_carries_names_both_ways_and_overwrites_no_answer() {
+        let s = store();
+        let raw = scan(&s, "/d/IMG_1.CR3", &[nf(0.1, 1.0), nf(0.4, 0.2), nf(0.7, 0.5)]);
+        let jpg = scan(&s, "/d/IMG_1.jpg", &[nf(0.1, 1.0), nf(0.4, 0.2), nf(0.7, 0.5)]);
+        // as a scan of both at once stored them before
+        s.db().unwrap().execute_batch("UPDATE photos SET companion_of=NULL; DELETE FROM meta WHERE key='pairs_linked'").unwrap();
+        let ann = s.create_person("Ann", &[jpg[0]]).unwrap();
+        let bob = s.create_person("Bob", &[raw[1]]).unwrap();
+        s.assign(ann, &[jpg[1]]).unwrap();
+        s.reject_for_person(bob, &[raw[2]]).unwrap();
+        s.assign(bob, &[jpg[2]]).unwrap();
+        assert_eq!(s.face(raw[0]).unwrap().unwrap().person_id, None);
+        let db = s.db.into_inner().unwrap();
+        let s = FaceStore::from_connection(db).unwrap();
+        let person = |id: i64| s.face(id).unwrap().unwrap().person_id;
+        assert_eq!(person(raw[0]), Some(ann), "the name reaches the other file");
+        assert_eq!((person(raw[1]), person(jpg[1])), (Some(bob), Some(ann)), "two different answers both stay");
+        assert_eq!(person(raw[2]), None, "a face the user said is not Bob is not named Bob");
+        s.unassign(&[raw[0]]).unwrap();
+        assert_eq!(person(jpg[0]), None, "linked from now on");
+    }
+
+    /// Both files are scanned again at once, each having found the other: neither may end up mirroring itself.
+    #[test]
+    fn a_pair_scanned_again_at_once_never_mirrors_in_a_circle() {
+        let s = store();
+        scan(&s, "/d/IMG_1.CR3", &[nf(0.1, 1.0)]);
+        scan(&s, "/d/IMG_1.jpg", &[nf(0.1, 1.0)]);
+        s.db().unwrap().execute_batch("UPDATE photos SET companion_of=NULL").unwrap();
+        s.put_scan("/d/IMG_1.jpg", "fp2", "m1", 1000, 800, &[nf(0.1, 1.0)], Some("/d/IMG_1.CR3")).unwrap();
+        s.put_scan("/d/IMG_1.CR3", "fp2", "m1", 1000, 800, &[nf(0.1, 1.0)], Some("/d/IMG_1.jpg")).unwrap();
+        // a third file joins the same primary
+        s.put_scan("/d/IMG_1.tif", "fp", "m1", 1000, 800, &[nf(0.1, 1.0)], Some("/d/IMG_1.jpg")).unwrap();
+        let db = s.db().unwrap();
+        let mut q = db.prepare("SELECT path,companion_of FROM photos ORDER BY path").unwrap();
+        let rows: Vec<(String, Option<String>)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        let raw = Some("/d/IMG_1.CR3".to_string());
+        assert_eq!(rows, [("/d/IMG_1.CR3".to_string(), None), ("/d/IMG_1.jpg".to_string(), raw.clone()), ("/d/IMG_1.tif".to_string(), raw)]);
+    }
+
+    #[test]
+    fn naming_a_face_in_a_crowd_leaves_its_neighbour_in_the_other_file_alone() {
+        let s = store();
+        let small = |x: f32, e: f32| NewFace { w: 0.03, h: 0.04, ..nf(x, e) };
+        let faces = [small(0.10, 1.0), small(0.14, 0.2)];
+        let raw = scan(&s, "/d/IMG_1.CR3", &faces);
+        let jpg = s.put_scan("/d/IMG_1.jpg", "fp", "m1", 1000, 800, &faces, Some("/d/IMG_1.CR3")).unwrap();
+        let ann = s.create_person("Ann", &[raw[0]]).unwrap();
+        assert_eq!(s.face(jpg[0]).unwrap().unwrap().person_id, Some(ann));
+        assert_eq!(s.face(jpg[1]).unwrap().unwrap().person_id, None, "the person beside Ann is not Ann");
+    }
+
+    #[test]
+    #[ignore = "a timing: 40,000 pairs stored apart"]
+    fn linking_a_large_store_timing() {
+        let s = store();
+        {
+            let db = s.db().unwrap();
+            db.execute_batch("BEGIN; DELETE FROM meta WHERE key='pairs_linked'").unwrap();
+            for i in 0..80_000 {
+                let path = format!("/d/{}/IMG_{:05}.{}", i / 2000, i / 2, if i % 2 == 0 { "CR3" } else { "jpg" });
+                db.execute("INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,shot) VALUES(?1,'f','m1',1,1000,800,?2)", params![path, shot_key(&path)]).unwrap();
+                db.execute("INSERT INTO faces(path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model) VALUES(?1,0.1,0.1,0.2,0.2,0.9,x'',1,0,1,x'','m1')", [&path]).unwrap();
+            }
+            db.execute_batch("COMMIT").unwrap();
+        }
+        let start = std::time::Instant::now();
+        FaceStore::link_stored_pairs(&mut s.db().unwrap()).unwrap();
+        eprintln!("linked in {:?}", start.elapsed());
+        let linked: i64 = s.db().unwrap().query_row("SELECT COUNT(*) FROM photos WHERE companion_of IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(linked, 40_000);
     }
 
     #[test]

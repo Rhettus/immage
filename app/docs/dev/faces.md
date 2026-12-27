@@ -33,6 +33,12 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
 - Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
   `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
   (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).
+- A RAW and its JPEG (same folder and name, same shape within 1 %) are one picture: the second file scanned copies the
+  first's faces and mirrors it (`photos.companion_of`), and an answer about a face goes to the same face (IoU >= 0.5)
+  in the other file. Two photos are scanned at a time, so both files of a pair can miss each other and find their own
+  faces. `put_scan_at` therefore looks for the companion again inside its transaction, where writes take turns, and
+  `link_companion` fills in the answers both ways, never over one the user gave. `link_stored_pairs` does the same
+  once, when the store opens, for pairs stored apart before (`meta` key `pairs_linked`).
 - `faces.scope` (settings, written by the page) is "catalog" (the Library's folders, `library_selection`) or
   "folder" (only folders given to `faces_scan_folder` / `faces_scan_folder_with`, kept across a restart in
   faces.sqlite). Network shares are left out unless the user allowed them (`faces.network_sources`). Crops reach
