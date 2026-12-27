@@ -308,6 +308,7 @@ jobs:
             verify/saved-filters-panel.test.mjs \
             verify/film-packs-ui.test.mjs \
             verify/cache-theme-prefs.test.mjs \
+            verify/history-panel.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
