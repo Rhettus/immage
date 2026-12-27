@@ -4684,6 +4684,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-sum-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; font-variant-numeric: tabular-nums; }
 .cull-sum-row.sub { padding-block: 2px; padding-inline-start: 14px; color: var(--text-2); font-size: var(--fs-small); }
 .cull-sum .cull-pair.sub { padding-block: 2px; padding-inline-start: 14px; }
+.cull-sum .cull-check.sub { padding-block: 4px; padding-inline-start: 14px; font-size: var(--fs-small); color: var(--text-2); }
 
 /* the badge on a reviewed photo: an opaque pill with fixed colors, glyph plus word, so color is never the only signal */
 .cull-badge { position: absolute; inset-block-start: 6px; inset-inline-start: 8px; padding: 1px 7px; border-radius: 9px; font-size: var(--fs-micro); font-weight: 600; line-height: 1.5;

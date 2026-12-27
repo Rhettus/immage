@@ -116,8 +116,8 @@ test('createCullBarActions apply persists defaults, reports changes/skipped/plan
 
   await actions.apply(5, 0);
   assert.equal(busy, false);
-  assert.deepEqual(stored, [{ mode: 'quick', highlightRating: 5, highlightLabel: 0 }]);
-  assert.deepEqual(applyOpts, [{ reject: true, highlightRating: 5, highlightLabel: null }]);
+  assert.deepEqual(stored, [{ mode: 'quick', highlightRating: 5, highlightLabel: 0, tagSets: false, colorSets: false }]);
+  assert.deepEqual(applyOpts, [{ reject: true, highlightRating: 5, highlightLabel: null, tagSets: false, colorSets: false }]);
   assert.equal(changesSeen.length, 1);
   assert.deepEqual(updatedPlans, [refreshedPlan]);
   const finalNote = notes.at(-1);
@@ -126,6 +126,10 @@ test('createCullBarActions apply persists defaults, reports changes/skipped/plan
   assert.match(finalNote.text, /1 skipped/i);
   assert.equal(finalNote.skipped.length, 1);
   assert.ok(finalNote.skipped[0].startsWith('locked.raw: '), `expected basename in skipped: ${finalNote.skipped[0]}`);
+
+  await actions.apply(0, 4, true, true);
+  assert.deepEqual(stored.at(-1), { mode: 'quick', highlightRating: 0, highlightLabel: 4, tagSets: true, colorSets: true });
+  assert.deepEqual(applyOpts.at(-1), { reject: true, highlightRating: null, highlightLabel: 4, tagSets: true, colorSets: true });
 });
 
 test('createCullBarActions undo restores, respects busy guard, and surfaces failure messages', async () => {

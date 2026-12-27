@@ -56,6 +56,9 @@ pub struct CullApplied {
     pub target: CullTarget,
     pub before: CullLibraryState,
     pub after: CullLibraryState,
+    /// keywords this Apply added (not present before), so Undo removes only those
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_keywords: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
@@ -1290,6 +1293,7 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 2 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 2 },
+            added_keywords: Vec::new(),
         };
         store.set_applied(id, std::slice::from_ref(&record)).unwrap();
         assert!(store.decision(id).unwrap().unwrap().applied);
@@ -1477,6 +1481,7 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 0 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 0 },
+            added_keywords: Vec::new(),
         };
         store.set_applied(decisions[0].id, std::slice::from_ref(&record)).unwrap();
         drop(store);
@@ -1579,6 +1584,7 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 0 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 0 },
+            added_keywords: Vec::new(),
         };
         store.set_applied(decisions[0].id, std::slice::from_ref(&record)).unwrap();
         assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Planned);

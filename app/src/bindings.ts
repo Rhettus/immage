@@ -1143,7 +1143,7 @@ export type Coverage = {
 export type CoverageState = "ready" | "indexing" | "paused" | "no-roots" | "empty";
 
 export type CullApplyOptions = {
-	/**  flag the rejects (default). Off applies only the highlight options. */
+	/**  flag the rejects (default). Off applies only the highlight and set options. */
 	reject?: boolean,
 	/**  give each highlight at least this many stars (1-5); never lowers one */
 	highlightRating?: number | null,
@@ -1152,6 +1152,10 @@ export type CullApplyOptions = {
 	 *  purple 16) to each highlight
 	 */
 	highlightLabel?: number | null,
+	/**  tag every photo in a look-alike set with a hierarchical keyword (`Look-alikes|Set N`) */
+	tagSets?: boolean,
+	/**  cycle color labels across look-alike sets so adjacent sets stand out in the grid */
+	colorSets?: boolean,
 };
 
 export type CullApplyResult = {
@@ -1176,6 +1180,8 @@ export type CullApplyResult = {
 export type CullChange = {
 	target: CullTarget,
 	state: CullLibraryState,
+	/**  updated keywords when Apply or Undo changed them */
+	keywords?: string[] | null,
 };
 
 export type CullDecision = {

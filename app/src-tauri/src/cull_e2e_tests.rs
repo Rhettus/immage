@@ -170,7 +170,7 @@ fn a_second_run_reads_the_analysis_cache() {
 #[test]
 fn apply_and_undo_restore_every_rating_flag_and_label() {
     let (mut shoot, session, all) = shoot(&settings());
-    let options = CullApplyOptions { reject: true, highlight_rating: Some(5), highlight_label: Some(4) };
+    let options = CullApplyOptions { reject: true, highlight_rating: Some(5), highlight_label: Some(4), ..Default::default() };
     let result = cull_apply::apply_session(&shoot.store, session, &options, &shoot.library).unwrap();
     assert!(result.skipped.is_empty(), "{:?}", result.skipped);
     assert_eq!(result.session.state, CullSessionState::Applied);
