@@ -3717,7 +3717,9 @@ export default function App() {
   const sharpLater = () => zoomRef.current === "fit" && !!quickFit() && !autoPending.current.waiting
     && !tonePending.current && !wbTarget.current;
   const quickFit = (): View | null => {
-    const s = session.current, f = full.current;
+    // while a photo opens, session.current is still the one before, whose
+    // frame of the same size is not this photo's
+    const s = session.current?.left ? null : session.current, f = full.current;
     if (!editsOnCpu()) return null;
     const dpr = window.devicePixelRatio || 1;
     const sharp = settledFit();

@@ -3947,6 +3947,8 @@ export class Session {
   }
 
   get abandoned() { return this.dead; }
+  // the photo is being left, or has been: its frames say nothing of the next
+  get left() { return this.leaving || this.gone; }
 
   // the engine restarted: this session's photo is not open in the new one,
   // so nothing more is sent for it, and closing it asks the engine nothing.
