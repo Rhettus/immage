@@ -2990,10 +2990,13 @@ export class Session {
   private needThumb = false;
   // a base is rendering, and nothing has asked it to stop yet: `stale` is
   // then set, and `wake` lets the pump go on without it
-  private base: { stale: boolean; wake: () => void; copy: number | null } | null = null;
+  private base: { stale: boolean; wake: () => void; copy: number | null; loupe: boolean } | null = null;
   // until the base's render is over, stopped or not
   private baseInFlight: Promise<void> | null = null;
   get baseRendering() { return !!this.base && !this.base.stale; }
+  // the same, but for the Detail loupe's picture, which renders there too:
+  // asking for the base again would not bring it back
+  get baseCanWait() { return this.baseRendering && !this.base!.loupe; }
   // a base in flight stopped, as an edit stops it, for work the user waits
   // on: true when one was, so the caller asks for it again after
   stopBase(): boolean {
@@ -3228,7 +3231,7 @@ export class Session {
   private async idleRender(view: View, every: boolean, use: (f: Frame) => void, have: Frame[] = []) {
     let wake = () => {};
     const woken = new Promise<void>((r) => { wake = r; });
-    const run = { stale: false, wake, copy: every ? view.scale ?? null : null };
+    const run = { stale: false, wake, copy: every ? view.scale ?? null : null, loupe: !!view.loupe };
     this.base = run;
     const fillPreviewHidden = this.fillPreviewHidden;
     const done = this.renderView(view, "base", undefined, every, have)

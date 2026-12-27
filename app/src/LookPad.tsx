@@ -109,8 +109,8 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
     // not in the Before view or a peek: the engine renders those settings then
     () => {
       const s = live.current;
-      if (s && !s.idle && s.idleButBase && s.baseRendering && !s.comparing && document.visibilityState === "visible"
-          && cache.current!.queued && cache.current!.queued && !padHasFrames()) stoppedBase.current = s.stopBase() || stoppedBase.current;
+      if (s && !s.idle && s.idleButBase && s.baseCanWait && !s.comparing && document.visibilityState === "visible"
+          && cache.current!.queued && !padHasFrames()) stoppedBase.current = s.stopBase() || stoppedBase.current;
       return !!s?.idle && !s.comparing && document.visibilityState === "visible";
     },
     () => {
