@@ -156,6 +156,10 @@ Performance
 - **High-resolution RAW photos:** Immage uses much less memory while you pause
   on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
   fill the memory of a computer with 16 GB or less.
+- **Sharp photo sooner without a GPU:** When Immage edits on the CPU, the photo
+  shows the result of a change at the window's size first, and then at full
+  detail a moment later. This helps most on a Retina screen. Opening a photo
+  is quicker in the same way.
 - **First slider move after previews:** Moving a slider after the preset
   previews (or other previews) were drawn no longer makes Immage start the
   photo again from the raw file.

@@ -3176,6 +3176,13 @@ export class Session {
   // idle and kept as the frame that view shows: zooming back out is then
   // instant. the main pipe keeps its cache of the window shown
   private fitView: View | null = null;
+  // a fitted frame requestFit asked for is kept: the view can show it now
+  onFitKept?: () => void;
+  // a frame of the image as it is now is at hand for this view: showing it
+  // needs no render
+  hasFrame(view: View) {
+    return this.current.has(this.frameKey(view, false));
+  }
   requestFit(view: View) {
     if (this.viewing || this.current.has(this.frameKey(view, false))) return;
     this.fitView = view;
@@ -3744,20 +3751,35 @@ export class Session {
           }
           continue;
         }
-        if (!this.dirty.size && !this.needRender && this.needThumb) {
-          this.needThumb = false;
-          await this.idleRender(this.thumbSize(), false, (thumb) => this.onThumb?.(thumb));
-          continue;
-        }
+        // the fitted frame before the base: editing on the CPU it is the
+        // sharp frame after a quick one (App's quickFit), which the user
+        // looks at; the base only lies under it
         if (!this.dirty.size && !this.needRender && this.fitView) {
           const view = this.fitView, key = this.frameKey(view, false);
           this.fitView = null;
           if (this.viewing || this.current.has(key)) continue;
           end(job);
+          let kept: Frame | null = null;
           await this.idleRender(view, true, (f) => {
-            if (!this.viewing && !this.current.has(key)) this.keepFrame(key, f);
+            if (!this.viewing && !this.current.has(key)) { this.keepFrame(key, f); kept = f; }
           }, this.heldFor(key));
           job = begin();
+          if (kept) {
+            // the whole image in a box at least the base's: it is the base
+            // too, which would render the same pixels again (3072 px both,
+            // 6.5 s on an i7-9750H)
+            const box = this.thumbSize();
+            if (this.needThumb && view.width >= box.width && view.height >= box.height) {
+              this.needThumb = false;
+              this.onThumb?.(kept);
+            }
+            this.onFitKept?.();
+          }
+          continue;
+        }
+        if (!this.dirty.size && !this.needRender && this.needThumb) {
+          this.needThumb = false;
+          await this.idleRender(this.thumbSize(), false, (thumb) => this.onThumb?.(thumb));
           continue;
         }
         if (!this.dirty.size && !this.needRender && this.needCopy) {

@@ -245,6 +245,8 @@ import { SectionStatus } from "./SectionStatus";
 import { RemoveButton } from "./RemoveButton";
 
 const MAX_PREVIEW = 2560;
+// a sharp fitted frame predicted slower than this settles in two steps (quickFit)
+const QUICK_FIT_MS = 700;
 
 const OTHER_MENUS = forPlatform(MENUS, false);
 // what a layer keeps of its frame to be placed (framePlace)
@@ -3514,7 +3516,12 @@ export default function App() {
       const s = session.current;
       if (!s) return;
       if (!s.idle) { scheduleBase(400); return; }
-      if (baseStale.current || baseLowRes.current) s.requestThumb();
+      if (!(baseStale.current || baseLowRes.current)) return;
+      // a quick fitted frame on show: its sharp one is the base too
+      // (Session's fitted job), and the base alone leaves Grain and Diffuse
+      // out, so it cannot be the sharp one
+      if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
+      else s.requestThumb();
     }, delay);
   };
   // the whole image at the zoom's scale (100% above it), once the base and
@@ -3529,6 +3536,8 @@ export default function App() {
       if (!s || !f || anim.current.raf) return;
       if (!s.idle) { scheduleCopy(400); return; }
       if (centeredZoom(zoomRef.current)) {
+        // a quick fitted frame on show: its sharp one first
+        if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
         // a photo that fits at 100% already shows every pixel
         if (fitScale() < 1) s.requestCopy(1, f);
         return;
@@ -3645,6 +3654,37 @@ export default function App() {
     return renderDimensions(w - m, h - m, MAX_PREVIEW);
   };
   const settledFit = (): View => settledFitView(fitView(), loadPreview(), settledScale());
+  // editing on the CPU, a fitted photo settles in two steps when its sharp
+  // frame would be slow: first at the window's size in points (a quarter of
+  // a Retina screen's pixels, and on other screens the window's own pixels
+  // rather than the 3072 px box), then the sharp frame on the base pipe once the editor is
+  // idle (scheduleCopy's requestFit), shown as soon as it is kept. null:
+  // the sharp frame is in hand, or quick enough, or there is no gain
+  // the quick frame shows the edit: its sharp one (seconds of CPU, all of
+  // it given up to the next edit) waits for a pause in editing, unless an
+  // Auto or a white balance pick is waiting to measure the base
+  const SHARP_AFTER_MS = 4000;
+  const sharpLater = () => zoomRef.current === "fit" && !!quickFit() && !autoPending.current.waiting
+    && !tonePending.current && !wbTarget.current;
+  const quickFit = (): View | null => {
+    const s = session.current, f = full.current;
+    if (!editsOnCpu()) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const sharp = settledFit();
+    const v = fitView(), quick = { width: Math.round(v.width / dpr), height: Math.round(v.height / dpr) };
+    // worth it only when the sharp frame has at least twice the pixels: the
+    // 3072 px box is well past the window on a screen of 1 or 2 pixels a point
+    if (sharp.width * sharp.height < 2 * quick.width * quick.height) return null;
+    // no session yet: a photo's first frame, asked for while it opens
+    if (s?.hasFrame(sharp)) return null;
+    // before the photo's size is known (its first frame), no rate either
+    if (s && f) {
+      const k = Math.min(1, sharp.width / f.w, sharp.height / f.h);
+      const ms = s.predictRenderMs(f.w * k * f.h * k);
+      if (ms !== null && ms < QUICK_FIT_MS) return null;
+    }
+    return quick;
+  };
   // the view at k times the full frame's size each way, k < 1 a drag's
   // during a zoom that renders ahead (animateTo), the view it ends on
   const viewAt = (k: number, draft = false): View => {
@@ -3656,7 +3696,7 @@ export default function App() {
     if (zoom === "fit" || !f) {
       const { width, height } = fitView();
       if (k === 1) {
-        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : settledFit();
+        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : quickFit() ?? settledFit();
       }
       return { width: Math.round(width * k), height: Math.round(height * k), draft: true };
     }
@@ -4065,13 +4105,15 @@ export default function App() {
       baseLowRes.current = loadPreview() !== "performance"
         && (f.width + 1 < Math.floor(f.fullWidth * scale)
           || f.height + 1 < Math.floor(f.fullHeight * scale));
-      scheduleBase(500);
+      scheduleBase(sharpLater() ? SHARP_AFTER_MS : 500);
     } else if (f.view.scale === undefined) {
       updateHistogram(f);
     } else if (baseStale.current) {
       scheduleBase(300);
     }
-    if (!f.before) scheduleCopy(600);
+    if (!f.before) scheduleCopy(sharpLater() ? SHARP_AFTER_MS : 600);
+    // the drag pipe warmed at the view's size now (once per size, Session)
+    if (!f.before && !f.view.draft) session.current?.warmDrafts();
     if (performance.now() >= keepStatusUntil.current) setStatus("");
   }, []);
   // timed for the performance overlay
@@ -7406,6 +7448,8 @@ export default function App() {
         ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
+      // the sharp fitted frame after a quick one is in: show it (no render)
+      s.onFitKept = () => { if (session.current === s && !dragging.current) s.requestRender(); };
       s.onThumb = (f) => {
         if (frameOwner.current !== token) return;
         perf.drawStart(f.trace);
