@@ -174,7 +174,7 @@ A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Den
 - A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
 - Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
 - **Auto Cull** compares the camera's RAW photos.
-- Use the bottom toolbar button to stack or unstack all photos in the view.
+- Use the bottom toolbar button to stack or unstack all photos in the view. When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies

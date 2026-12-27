@@ -89,7 +89,7 @@ import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fet
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
-import { buildStackView, movedCompanions, selectionAfterCollapse, stackGroupKey, toggleStackKey, type StackBadge } from "./stacking";
+import { buildStackView, movedCompanions, selectionAfterCollapse, splitStacks, stackGroupKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
 import { addSnapshot, keepSnapshots, removeSnapshot, renameSnapshot, snapshotsOf, MAX_SNAPSHOTS,
@@ -11608,7 +11608,7 @@ export default function App() {
   const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
   const versionGroups = useMemo(() => stackViewEnabled ? stackGroups(images) : [], [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
-  const passing = useMemo(() => {
+  const passingAlone = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
     return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -11622,6 +11622,16 @@ export default function App() {
   // the cover is the finished DNG, but a cull works on the original: its review
   // drops a set's other files, which would take a whole stack under a DNG
   const originalHeaded = reviewing || filling;
+  // stacks taken apart with the toolbar show the files the badge shows: one
+  // file of a photo can match alone (a face, a rating). The file types and
+  // rejects chosen in the filter still leave files out
+  const splitting = grid && stackPairs && gridStackOverride === false && !originalHeaded;
+  const passing = useMemo(() => {
+    if (!splitting) return passingAlone;
+    const matching = new Set(passingAlone);
+    const wanted = { ...NO_FILTER, kinds: filter.kinds, rejected: filter.rejected };
+    return splitStacks(passingAlone, coverPartners(stackGroups(images), (i) => matching.has(i)), (i) => passes(i, wanted));
+  }, [splitting, passingAlone, images, filter.kinds, filter.rejected]);
   const allPartners = useMemo(() => {
     if (originalHeaded) return originalPartners(versionGroups);
     const shownFiles = new Set(passing);
@@ -11700,7 +11710,7 @@ export default function App() {
   const toggleGridStacking = () => {
     const nextEnabled = !stackViewEnabled;
     if (nextEnabled) {
-      const shownFiles = new Set(passing);
+      const shownFiles = new Set(passingAlone);
       const heads = new Map<number, number>();
       for (const [head, companions] of coverPartners(stackGroups(images), (i) => shownFiles.has(i))) {
         for (const companion of companions) heads.set(companion.imgid, head);

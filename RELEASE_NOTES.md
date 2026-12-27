@@ -246,6 +246,10 @@ Bug fixes
 - **History:** The entries in the **History** card no longer pile up on one line
   after you open **Import**. Thanks to @fourdogslong and @J-GMann for the
   reports.
+- **Stacks in Find results:** The stack button in the bottom toolbar now shows
+  every file of a RAW, JPEG and DNG stack when it unstacks a filtered grid.
+  Before, a file could disappear when only the other file matched, for example
+  in a search for a person.
 - **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
   edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
   photo's edit, rating and keywords, or show a virtual copy you did not make.
