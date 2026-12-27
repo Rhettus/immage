@@ -311,6 +311,7 @@ jobs:
             verify/history-panel.test.mjs \
             verify/folder-tree-ui.test.mjs \
             verify/editing-presets-ui.test.mjs \
+            verify/plugin-prefs.test.mjs \
             verify/tone-equalizer.test.mjs \
             app/tests/renderDimensions.test.mjs \
             verify/upgrade-paths.test.mjs
