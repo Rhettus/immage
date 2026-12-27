@@ -9,6 +9,7 @@
 // a value past its limits or a name the enum lacks refuses the whole call.
 import { LAYOUTS, editOf, shows } from "../advancedLayout";
 import { TONE_MAPPER_OPS } from "../manifest";
+import { IN_PLACE_REFUSED, inPlaceAllowed } from "../denoiseMode";
 import { commands, type Instance, type ModuleSchema, type SchemaField } from "../commands";
 import type { Session } from "../session";
 import type { Ctx } from "./tools";
@@ -176,6 +177,7 @@ export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: un
   // a change to a field switches the module on, as in darktable and the cards
   const turnsOn = enable === true || (enable === undefined && entries.length > 0 && !inst.enabled);
   if (turnsOn && inst.switchable === false) rejected.push(`${inst.op} cannot be applied to this photo`);
+  if (turnsOn && inst.op === "aidenoise" && !inst.enabled && !inPlaceAllowed()) rejected.push(IN_PLACE_REFUSED);
   if (turnsOn && !toneMapperOk(s, inst.op)) rejected.push(`${inst.op} is a tone mapper, and this photo has none to give (not a RAW)`);
   if (turnsOn && TONE_MAPPER_OPS.has(inst.op) && toneMapperOk(s, inst.op)) {
     await s.loadInstances();

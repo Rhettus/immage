@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use crate::typed_edit::{FontFamily, FontsReply};
 use crate::typed_export::{PrintProfile, PrintProfilesReply, PrintReply, PrinterInfoReply, PrintersReply};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use crate::AppState;
 use crate::export_cmds::pick_files;
 use crate::export_cmds::pick_save;
@@ -122,6 +122,7 @@ pub(crate) async fn print_photo(app: AppHandle, state: State<'_, AppState>, imgi
         }
         None => None,
     };
+    prepare_denoise(&app, &state, &[imgid]).await?;
     let tagged = state.tagged.clone();
     let held = tagged.tag();
     state.request("print_photo", json!({ "cmd": "export_hold", "job": held, "imgids": [imgid] }))?;
@@ -157,6 +158,7 @@ pub(crate) async fn print_sheet(app: AppHandle, state: State<'_, AppState>, job:
         }
         None => None,
     };
+    prepare_denoise(&app, &state, &imgids).await?;
     let tagged = state.tagged.clone();
     state.request("print_sheet", json!({ "cmd": "export_hold", "job": job, "imgids": imgids }))?;
     req["cmd"] = json!("print");
@@ -171,6 +173,22 @@ pub(crate) async fn print_sheet(app: AppHandle, state: State<'_, AppState>, job:
     print_reply(result, pdf.as_deref())
 }
 
+// the photos' AI Denoise prepared before they print (ai_cmds.rs,
+// aidenoise_for_export), or they would print without it
+async fn prepare_denoise(app: &AppHandle, state: &AppState, imgids: &[i64]) -> Result<(), String> {
+    for &imgid in imgids {
+        // print-denoise tells the Print panel this photo is being prepared
+        // (PrintPanel.tsx), which also follows the editor's preparing of it
+        let emitter = app.clone();
+        let progress: crate::ai_cmds::ProgressFn = Box::new(move |p: &Value| {
+            let _ = emitter.emit("print-denoise", json!({ "imgid": imgid, "done": p["done"] }));
+        });
+        let prepared = crate::ai_cmds::aidenoise_for_export(app, state, imgid, None, Default::default(), progress).await;
+        let _ = app.emit("print-denoise", json!({ "imgid": imgid, "done": 1 }));
+        prepared.map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

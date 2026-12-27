@@ -97,6 +97,44 @@
           ]
         },
         {
+          "title": "Look",
+          "controls": [
+            {
+              "id": "look_x",
+              "label": "Soft / Sharp",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "look_y",
+              "label": "Dark / Bright",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "look_strength",
+              "label": "Strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 50,
+              "max": 200,
+              "step": 5,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
+        },
+        {
           "title": "White Balance",
           "controls": [
             {
@@ -2553,7 +2591,41 @@
         },
         {
           "title": "AI Denoise",
-          "controls": []
+          "controls": [
+            {
+              "id": "aidn_on",
+              "label": "Enable",
+              "kind": "toggle",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "aidn_amount",
+              "label": "Amount",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "aidn_detail",
+              "label": "Detail",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
         },
         {
           "title": "Profiled Denoise",
@@ -5151,6 +5223,31 @@
               "min": -3,
               "max": 3,
               "step": 0.01,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "camera-exposure-bias",
+      "title": "Compensate camera exposure",
+      "hidden": true,
+      "conditional": false,
+      "tabs": false,
+      "sections": [
+        {
+          "title": "Compensate camera exposure",
+          "controls": [
+            {
+              "id": "exp_bias",
+              "label": "Compensate camera exposure",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
               "nonlinear": false,
               "status": "pending"
             }

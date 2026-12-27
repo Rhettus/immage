@@ -7,6 +7,7 @@ import { Trash } from "lucide-react";
 import { PrefCard, PrefRow } from "./PrefsUI";
 import { settings } from "./settings";
 import { formatNumber, t } from "./i18n";
+import { DENOISE_SIZES, forgetAll, loadDenoiseLimit, storeDenoiseLimit } from "./aidenoiseQueue";
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -54,6 +55,13 @@ export function CachePrefs() {
   const [usage, setUsage] = useState<Usage | null>(null);
   const measure = () => commands.cacheUsage().then(setUsage).catch(() => {});
   useEffect(() => { void measure(); }, []);
+  // AI Denoise's prepared photos, kept apart: clearing them means the network
+  // runs again for each photo with the switch on
+  const [planes, setPlanes] = useState<{ bytes: number; count: number } | null>(null);
+  const [denoiseLimit, setDenoiseLimit] = useState(loadDenoiseLimit);
+  const measurePlanes = (clear = false, limit = denoiseLimit) =>
+    commands.aidenoiseCache(clear, Math.round(limit / MB)).then((r) => setPlanes({ bytes: r.bytes ?? 0, count: r.count })).catch(() => {});
+  useEffect(() => { void measurePlanes(); }, []);
 
   const choose = (total: number) => {
     const next = { total };
@@ -94,6 +102,26 @@ export function CachePrefs() {
           </select>
           <button className="tool" style={{ marginLeft: 8 }} disabled={!totalUsed} title={t("cache.clear", { name: t("cache.title") })}
                   onClick={() => void commands.cacheClear("all").then(measure).catch(() => {})}>
+            <Trash className="icon" strokeWidth={1.8} />
+          </button>
+        </PrefRow>
+        <PrefRow id="AiDenoiseCache" label={t("cache.aidenoise")}
+                 summary={planes ? t("cache.aidenoiseUsage", { size: formatCacheSize(planes.bytes), n: planes.count })
+                                 : t("cache.measuring")}
+                 hint={t("cache.aidenoiseHint")}>
+          <select className="field cache-size" value={denoiseLimit}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setDenoiseLimit(v);
+                    storeDenoiseLimit(v);
+                    void measurePlanes(false, v);
+                  }}>
+            {[...new Set([...DENOISE_SIZES, denoiseLimit])].sort((a, b) => a - b)
+              .map((value) => <option key={value} value={value}>{formatCacheSize(value)}</option>)}
+          </select>
+          <button className="tool" style={{ marginLeft: 8 }} disabled={!planes?.count}
+                  title={t("cache.clear", { name: t("cache.aidenoise") })}
+                  onClick={() => void measurePlanes(true).then(forgetAll)}>
             <Trash className="icon" strokeWidth={1.8} />
           </button>
         </PrefRow>

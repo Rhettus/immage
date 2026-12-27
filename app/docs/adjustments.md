@@ -135,7 +135,8 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
 - **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
-- **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (raws only).
+- **AI Denoise**: removes noise with an AI model. See [AI Denoise](#ai-denoise).
+- **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (Detail on raws only), using darktable's noise profile for the camera.
 
 ### AI Denoise
 
@@ -162,6 +163,59 @@ rating. Other supported RAWs keep their separate denoised DNGs.
    original beside the DNG for this step.
 3. If denoise is the last enhancement, Immage offers to move the DNG and
    its edits to the Trash. Cancel to keep the DNG as it is.
+
+### Denoise in place
+
+Remove noise as an edit on the photo, without a new file.
+
+**darktable and other apps cannot show this edit.** They open the photo with
+its noise. If you save the photo in darktable, AI Denoise is removed from its
+edits. Use a DNG file for a photo you share with other apps.
+
+1. In **Preferences › General › Workspace**, find **AI Denoise** and select
+   **In place**. Read the message, then select **Turn on in place**. This
+   applies to all photos until you select **DNG file** again.
+2. Open a photo. In **Detail › AI Denoise**, turn on **Enable**. Immage
+   prepares the photo in the background, and you can keep editing. If you are
+   zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
+3. Adjust **Amount** and **Detail**. The photo changes at once.
+
+Preparing runs once for each photo. It can take several minutes on a computer
+without a fast graphics card. Select **Stop** to end it, and **Prepare** to start
+it again. If you open another photo that needs preparing, Immage prepares that
+one first.
+
+#### In-place controls
+
+- **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
+- **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, without its noise.
+- **Profiled Denoise**: turn it off unless you want both.
+
+#### What to know about in place
+
+- The edit is saved, copied, pasted and undone like any other edit.
+- **AI Denoise…** on photos selected in the grid puts the edit on each photo.
+- An export or print prepares the photo first if needed, so the denoise is never left out.
+- While **DNG file** is selected, Immage asks before a paste or preset puts this
+  edit on a photo. Select **Paste without it** to leave the edit out. A preset
+  for new photos leaves it out without asking.
+- A photo that already has the edit keeps it when you select **DNG file**. Its
+  switch and sliders stay visible, so you can turn it off.
+- JPEGs and other non-RAW photos can be denoised in place. A RAW gives a better
+  result. Floating-point images are not supported.
+- Bayer and Fujifilm X-Trans RAWs are supported. Other sensors show **Not
+  available for this camera's sensor**.
+- The first use downloads a model: 55 MB for non-RAW photos, 10 MB more for Fujifilm RAWs.
+- Prepared photos use space in Immage's cache, about 80 MB for a 40 MP RAW
+  and 240 MB for a 40 MP JPEG or other non-RAW photo. Set the limit in **Preferences › Performance › Cache**.
+
+#### In place with other enhancements
+
+- **Generative removal**: the removal preview shows the photo without the
+  in-place denoise. The DNG it saves keeps the edit, and Immage prepares the
+  DNG when you open it.
+- **Denoise to a DNG**: the DNG's own pixels are denoised, so Immage turns
+  the in-place edit off on the DNG. The RAW keeps its edit.
 
 ## Lens Corrections
 

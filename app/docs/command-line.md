@@ -114,6 +114,13 @@ immage process ~/Pictures/Trip --out ~/Exports/Trip --xmp ~/Pictures/Best.ORF.xm
 To also save this edit to the photos' XMP files, add `--save-edits`. Their own
 edits are then replaced.
 
+A photo with [AI Denoise in place](adjustments.md#denoise-in-place) on is denoised
+in the file. If Immage has not prepared that photo yet, `process` prepares it
+first, which can take several minutes a photo. A preset that turns the edit on
+is refused until you select **In place** in Immage's
+Preferences. Immage and `process` share prepared photos, so
+a photo prepared in either is not prepared again.
+
 ## Save a backup
 
 1. Create the folder for your backups, if you do not have one.

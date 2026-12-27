@@ -84,10 +84,14 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
 let progress: Promise<unknown> | null = null;
 const afterRender = new Map<number, string>();
 
-const listenForExports = () => progress ??= listen<{ job: number; done: number; total: number }>(
-  "export-progress", ({ payload: { job, done, total } }) => {
+// `denoise`: a photo's AI Denoise prepared before it exports (export_cmds.rs),
+// its share done
+const listenForExports = () => progress ??= listen<{ job: number; done: number; total: number; denoise?: number }>(
+  "export-progress", ({ payload: { job, done, total, denoise } }) => {
     const finishing = afterRender.get(job);
-    update(job, finishing && done === total ? { what: finishing, done, total: 0 } : { done });
+    const stage = typeof denoise === "number"
+      ? t("app.aidenoise.exportStage", { pct: Math.round(denoise * 100) }) : null;
+    update(job, finishing && done === total ? { what: finishing, done, total: 0, stage: null } : { done, stage });
   });
 
 // runs `run`, which starts export_images under the job number it is given,
@@ -318,6 +322,14 @@ export function stopCull() {
 export function runInBackground<R>(what: string, run: () => Promise<R>, summarize: (r: R) => Outcome | null,
                                    failed: string): Promise<R | null> {
   return track(start(what, 0, null), run, summarize, failed);
+}
+
+// as runInBackground, the work told how to show a stage on its line, as
+// "preparing AI Denoise 40%" (null clears it)
+export function runInBackgroundStaged<R>(what: string, run: (stage: (text: string | null) => void) => Promise<R>,
+                                         summarize: (r: R) => Outcome | null, failed: string): Promise<R | null> {
+  const id = start(what, 0, null);
+  return track(id, () => run((stage) => update(id, { stage })), summarize, failed);
 }
 
 // A series of independent photos processed by an existing single-photo command.

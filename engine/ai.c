@@ -22,6 +22,18 @@
 #include "engine.h"
 #include "develop/imageop_math.h"
 
+#ifdef HAVE_AI
+#include "aidenoise/aidenoise_plane.h"
+#include "develop/imageop_math.h"
+#include "control/jobs.h"
+// g_utime() is a macro over the system's
+#ifdef _WIN32
+#include <sys/utime.h>
+#else
+#include <utime.h>
+#endif
+#endif
+
 // the image as shown, about `size` across, as 8-bit RGB (the AI models'
 // input, and the spot tool's search). `color`: without the color
 // equalizer, which is the app's black and white, so the models still see
@@ -1441,6 +1453,8 @@ gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err)
 // of its own, here starting with the raw's edit. the lib's functions are
 // static, so the job is repeated here on the same public calls
 #define _DENOISE_MODEL "rawdenoise-nind"
+// darktable's RGB model, for the planes of photos that are not raws
+#define _RGB_MODEL "denoise-nind"
 
 static struct
 {
@@ -1486,6 +1500,17 @@ void ai_denoise_release_jobs(void)
   if(g_atomic_pointer_get(&_dn_busy) != _DN_THREAD) g_atomic_pointer_set(&_dn_busy, NULL);
 }
 
+static void _planes_forget(const dt_imgid_t imgid);
+static gint _plane_running, _plane_cancel, _plane_done;
+static GPrivate _planes_off;
+
+// why a denoise cannot start: another holds the model (_dn_busy)
+char *ai_denoise_busy_error(void)
+{
+  return g_strdup(g_atomic_int_get(&_plane_running) ? "AI Denoise is still preparing a photo"
+                                                    : "AI Denoise is still writing a DNG");
+}
+
 // the models' results for a photo whose file changed. only the image ids
 // go: the AI thread reads its results without the lock (_mask_cache[].p),
 // and replaces them, under it, on its next run
@@ -1498,6 +1523,7 @@ void ai_forget_image(const dt_imgid_t imgid)
   if(_guide.key.imgid == imgid) _guide.key.imgid = NO_IMGID;
   if(_face_cache.key.imgid == imgid) _face_cache.key.imgid = NO_IMGID;
   eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+  _planes_forget(imgid);
 }
 
 void ai_denoise_forget(void)
@@ -1765,11 +1791,12 @@ static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst, const d
   dt_tag_free_result(&tags);
   dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, TRUE, FALSE);
 
+  // and minus the denoise in place, as the DNG's pixels are denoised already
   dt_lock_image(dst);
   sqlite3_stmt *stmt;
   const char *drop = cls == DT_RESTORE_SENSOR_CLASS_BAYER
-    ? "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma')"
-    : "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma', 'demosaic')";
+    ? "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma', 'aidenoise')"
+    : "DELETE FROM main.history WHERE imgid = ?1 AND operation IN ('rawprepare', 'scalepixels', 'rotatepixels', 'gamma', 'demosaic', 'aidenoise')";
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), drop, -1, &stmt, NULL);
   DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dst);
   sqlite3_step(stmt);
@@ -1825,24 +1852,9 @@ static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst, const d
   dt_history_hash_write_from_history(dst, DT_HISTORY_HASH_CURRENT);
 }
 
-// the requested raw, described and classified, with its model loaded.
-// both the DNG and the preview start from the edit as the client sees it,
-// and the preview's pipe reads it from the library
-static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
+// the photo decoded, so that its buf_dsc describes the sensor
+static gboolean _denoise_describe(const dt_imgid_t imgid, dt_image_t *meta, char **err)
 {
-  if(!imgid && _s.open) imgid = _s.imgid;
-  if(!dt_is_valid_imgid(imgid))
-  {
-    *err = g_strdup("no image open");
-    return FALSE;
-  }
-  if(g_atomic_pointer_get(&_dn_busy))
-  {
-    *err = g_strdup("AI Denoise is still writing a DNG");
-    return FALSE;
-  }
-  if(_s.open && imgid == _s.imgid && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
-  // load the raw so that buf_dsc describes the sensor
   dt_mipmap_buffer_t warm;
   dt_mipmap_cache_get(&warm, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   const gboolean loaded = warm.buf != NULL;
@@ -1855,6 +1867,37 @@ static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_s
   }
   *meta = *img;
   dt_image_cache_read_release(img);
+  return TRUE;
+}
+
+// the requested raw, described and classified, with its model loaded.
+// both the DNG and the preview start from the edit as the client sees it,
+// and the preview's pipe reads it from the library
+static gboolean _denoise_load(dt_imgid_t imgid, dt_image_t *meta, char **err)
+{
+  if(!imgid && _s.open) imgid = _s.imgid;
+  if(!dt_is_valid_imgid(imgid))
+  {
+    *err = g_strdup("no image open");
+    return FALSE;
+  }
+  if(g_atomic_pointer_get(&_dn_busy))
+  {
+    *err = ai_denoise_busy_error();
+    return FALSE;
+  }
+  if(session_aidenoise_unreadable(imgid))
+  {
+    *err = g_strdup("the AI Denoise module did not load, and this photo has an AI Denoise edit");
+    return FALSE;
+  }
+  if(_s.open && imgid == _s.imgid && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  return _denoise_describe(imgid, meta, err);
+}
+
+static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
+{
+  if(!_denoise_load(imgid, meta, err)) return FALSE;
   *cls = dt_restore_classify_sensor(meta);
   if(*cls == DT_RESTORE_SENSOR_CLASS_UNSUPPORTED)
   {
@@ -1951,11 +1994,14 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
 
   float *before = NULL, *after = NULL;
   int w = 0, h = 0;
+  // the DNG shown here leaves out the photo's denoise in place (_denoise_inherit)
+  ai_planes_hide(TRUE);
   const int res = linear
     ? dt_restore_raw_linear_preview_piped(_dn.ctx, &meta, meta.id, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
                                           &before, &after, &w, &h)
     : dt_restore_raw_bayer_preview_piped(_dn.ctx, &meta, meta.id, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
                                          &before, &after, &w, &h);
+  ai_planes_hide(FALSE);
   if(res || !before || !after || w <= 0 || h <= 0)
   {
     g_free(before);
@@ -2001,7 +2047,15 @@ typedef struct
   dt_imgid_t snap;
   float strength;
   char *path, *out;
+  gboolean plane;   // prepare the aidenoise module's plane rather than a DNG
+  gboolean rgb;     // the plane of a photo that is not a raw (_plane_rgb)
+  gboolean read;    // the plane's photo is described: `meta`, `cls` and `rgb`
+  FILE *reply;      // for the plane's progress lines
+  int qx, qy, qw, qh;   // the plane's area in view, prepared first; qw 0 for none
 } _denoise_job_t;
+
+static gboolean _plane_do(_denoise_job_t *job, JsonBuilder *b, char **err);
+static void _plane_finished(void);
 
 static void _denoise_job_free(_denoise_job_t *job)
 {
@@ -2065,7 +2119,8 @@ void ai_denoise_run(gpointer data, gpointer user_data)
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "tag");
   json_builder_add_int_value(b, job->tag);
-  const gboolean ok = _denoise_do(job, b, &err);
+  job->reply = out;
+  const gboolean ok = job->plane ? _plane_do(job, b, &err) : _denoise_do(job, b, &err);
   json_builder_set_member_name(b, "ok");
   json_builder_add_boolean_value(b, ok);
   if(!ok)
@@ -2074,6 +2129,7 @@ void ai_denoise_run(gpointer data, gpointer user_data)
     json_builder_add_string_value(b, err ? err : "AI denoise failed");
   }
   json_builder_end_object(b);
+  if(job->plane) _plane_finished();
   _denoise_job_free(job);
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_THREAD, NULL);
   engine_reply(out, b);
@@ -2089,6 +2145,1697 @@ void ai_denoise_wait(void)
   ai_denoise_pool = NULL;
   eng_unlock(&_denoise_pool_lock, ENG_LOCK_POOL);
   if(pool) g_thread_pool_free(pool, FALSE, TRUE);
+}
+
+// ------------------------------------------------------- AI denoise planes
+// the aidenoise module (engine/aidenoise/aidenoise.c, a plugin) mixes in a
+// photo's denoise plane, which it finds through dt_aidenoise_hooks. a plane
+// is the network's result for every photosite in the module's input space
+// (rawprepare's output), prepared once per photo by `aidenoise_prepare` on
+// the denoise thread and kept in the cache folder as <key>.plane: a header,
+// then one uint16 per photosite, or three per pixel for a photo that is not
+// a raw (_plane_rgb). the key covers the file (path, size,
+// modification time) and the model, so a changed raw or model gives a new
+// plane and the old one is left for the size limit to remove. <key>.quick
+// is the same for the area in view only, prepared first so the photo shows
+// the result in a second or two; the whole plane replaces it
+
+#define _PLANE_MAGIC "IMMDNP01"
+#define _PLANE_HEADER 64
+#define _PLANE_SLOTS 4
+
+typedef struct
+{
+  char magic[8];
+  int32_t width, height;
+  float threshold[DT_AIDENOISE_BANDS];
+  int32_t channels;   // 3 for RGB; 0 in planes written before, all of a raw's
+  int32_t x, y;       // a quick plane's area in the full size, which is
+  int32_t full_width, full_height;   // 0 for a whole plane
+} _plane_header_t;
+
+typedef struct
+{
+  dt_aidenoise_plane_t pub;   // what the module sees; first, for the cast back
+  GMappedFile *map;
+  char *file;
+  dt_imgid_t imgid;
+  int refs;
+  gboolean dropped;           // out of the slots: freed at its last release
+} _plane_t;
+
+// the planes mapped, a handful: the open photo and the ones being exported.
+// `_planes_wanted` holds the photos a render found without one, for
+// `aidenoise_status`
+static GMutex _planes_lock;
+static _plane_t *_planes[_PLANE_SLOTS];
+static int _planes_next = 0;
+static GHashTable *_planes_wanted = NULL;
+// photos the editor's pipes found no plane for, so that a frame does not
+// look for the file again, and the open photo's generation, which every
+// frame's hash asks for (session_frame_hash): both would read the original's
+// size and time, on a drive that may be slow. _planes_forget drops them, as
+// does opening a photo; `_planes_epoch` counts those
+static GHashTable *_planes_none = NULL;
+static struct { dt_imgid_t imgid; uint64_t value; } _planes_generation = { .imgid = NO_IMGID };
+static guint _planes_epoch = 0;
+// the plane being prepared, from its request on: whether one is, whether
+// `aidenoise_cancel` has asked to stop it, and how far it is in thousandths
+// (-1 not known)
+static gint _plane_running = 0, _plane_cancel = 0, _plane_done = -1;
+static gint64 _plane_tag = 0;   // its request's; on the main loop
+// darktable's models stop at their next tile when the job they are given is
+// cancelled. its headless session makes no jobs (dt_control_job_create), so a
+// supply is made at the start, while nothing else runs (ai_planes_init). a
+// cancelled one cannot be used again; with none left, the model runs to its
+// end and the result is dropped. `_plane_job` is under _planes_lock
+#define _PLANE_JOBS 512
+static GQueue _plane_jobs = G_QUEUE_INIT;
+static dt_job_t *_plane_job = NULL;
+
+// the job of the plane being prepared is done with
+static void _plane_finished(void)
+{
+  g_mutex_lock(&_planes_lock);
+  dt_job_t *job = _plane_job;
+  _plane_job = NULL;
+  const gboolean cancelled = g_atomic_int_get(&_plane_cancel) != 0;
+  if(job && !cancelled) g_queue_push_tail(&_plane_jobs, job);
+  g_mutex_unlock(&_planes_lock);
+  if(job && cancelled) dt_control_job_dispose(job);
+  g_atomic_int_set(&_plane_running, 0);
+}
+
+// no plane for the pipes this thread runs, while `hide`: a preview of pixels
+// that are not the file's, which the file's plane would put back
+void ai_planes_hide(const gboolean hide)
+{
+  g_private_set(&_planes_off, GINT_TO_POINTER(hide));
+}
+
+static gchar *_plane_dir(void)
+{
+  // `immage process` runs an engine on a copy of darktable's data, thrown
+  // away after: it shares the app's planes instead (cli_process.rs)
+  const char *shared = g_getenv("IMMAGE_AIDENOISE_CACHE");
+  if(shared && shared[0]) return g_strdup(shared);
+  char cache[PATH_MAX] = { 0 };
+  dt_loc_get_user_cache_dir(cache, sizeof(cache));
+  return g_build_filename(cache, "aidenoise", NULL);
+}
+
+// RawForge's X-Trans model (_rawforge_xtrans) is used when its folder is in
+// the models folder; a stat, so the pipes' threads may ask too
+#define _RF_MODEL "rawforge-xtrans"
+static gboolean _rawforge_available(void)
+{
+  if(!ai_models_dir) return FALSE;
+  gchar *f = g_build_filename(ai_models_dir, _RF_MODEL, "model.onnx", NULL);
+  const gboolean ok = g_file_test(f, G_FILE_TEST_IS_REGULAR);
+  g_free(f);
+  return ok;
+}
+
+// a photo whose plane comes from the RGB model: decoded to 0-1 floats with its
+// own transfer curve (JPEG, PNG, 8- and 16-bit TIFF and the like), as the
+// model takes them. HDR files, linear and unbounded, are left out
+static gboolean _plane_rgb(const dt_image_t *img)
+{
+  return img && !dt_image_is_raw(img) && !dt_image_is_hdr(img);
+}
+
+static dt_restore_context_t *_rgb_ctx = NULL;
+
+// the RGB model, kept between photos; on the denoise thread only
+static dt_restore_context_t *_denoise_rgb_ctx(char **err)
+{
+  if(_rgb_ctx) return _rgb_ctx;
+  if(!ai_models_dir)
+  {
+    *err = g_strdup("no models folder given (--models)");
+    return NULL;
+  }
+  if(!_dn.env)
+  {
+    _dn.env = g_new0(dt_restore_env_t, 1);
+    _dn.env->ai_env = dt_ai_env_init(ai_models_dir);
+  }
+  eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  dt_ai_env_refresh(_dn.env->ai_env);
+  dt_conf_set_string("plugins/ai/models/active/denoise", _RGB_MODEL);
+  dt_conf_set_string(DT_AI_CONF_PROVIDER, "CPU");
+  _rgb_ctx = dt_restore_load_denoise(_dn.env);
+  eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  if(!_rgb_ctx)
+  {
+    *err = g_strdup_printf("cannot load the '%s' model from %s", _RGB_MODEL, ai_models_dir);
+    return NULL;
+  }
+  // the pixels go in as sRGB numbers (_plane_rgb_do): no profile, and every
+  // pixel denoised
+  dt_restore_set_profile(_rgb_ctx, NULL);
+  dt_restore_set_preserve_wide_gamut(_rgb_ctx, FALSE);
+  return _rgb_ctx;
+}
+
+static uint64_t _plane_key(const char *path, const GStatBuf *st, const char *model)
+{
+  gchar *id = g_strdup_printf("%s|%" G_GINT64_FORMAT "|%" G_GINT64_FORMAT "|%s|1", path,
+                              (gint64)st->st_size, (gint64)st->st_mtime, model);
+  uint64_t key = dt_hash(DT_INITHASH, id, strlen(id));
+  g_free(id);
+  return key ? key : 1;
+}
+
+// the model that makes, or made, a photo's plane, for its file name: an
+// X-Trans plane from RawNIND is not reused once RawForge is there. a raw not
+// yet decoded does not say its sensor, so then a RawForge plane on disk counts
+static const char *_plane_model(const dt_imgid_t imgid, const char *path, const GStatBuf *st)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  const uint32_t filters = img ? img->buf_dsc.filters : 0;
+  const gboolean rgb = _plane_rgb(img);
+  if(img) dt_image_cache_read_release(img);
+  if(rgb) return _RGB_MODEL;
+  if(!_rawforge_available()) return _DENOISE_MODEL;
+  if(filters == 9u) return _RF_MODEL;
+  if(filters) return _DENOISE_MODEL;
+  gchar *dir = _plane_dir();
+  gchar *name = g_strdup_printf("%016" PRIx64 ".plane", _plane_key(path, st, _RF_MODEL));
+  gchar *f = g_build_filename(dir, name, NULL);
+  const gboolean rf = g_file_test(f, G_FILE_TEST_IS_REGULAR);
+  g_free(f);
+  g_free(name);
+  g_free(dir);
+  return rf ? _RF_MODEL : _DENOISE_MODEL;
+}
+
+// the plane file of `imgid` as its raw is now, and its generation (the key,
+// never 0); NULL when the raw cannot be found
+static gchar *_plane_file_ext(const dt_imgid_t imgid, uint64_t *generation, const char *ext)
+{
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  GStatBuf st;
+  if(!path[0] || drives_path_held(path) || g_stat(path, &st)) return NULL;
+  const uint64_t key = _plane_key(path, &st, _plane_model(imgid, path, &st));
+  if(generation) *generation = key;
+  gchar *dir = _plane_dir();
+  gchar *name = g_strdup_printf("%016" PRIx64 "%s", key, ext);
+  gchar *file = g_build_filename(dir, name, NULL);
+  g_free(dir);
+  g_free(name);
+  return file;
+}
+
+static gchar *_plane_file(const dt_imgid_t imgid, uint64_t *generation)
+{
+  return _plane_file_ext(imgid, generation, ".plane");
+}
+
+static _plane_t *_plane_map(const char *file, const dt_imgid_t imgid)
+{
+  GMappedFile *map = g_mapped_file_new(file, FALSE, NULL);
+  if(!map) return NULL;
+  const char *bytes = g_mapped_file_get_contents(map);
+  const size_t len = g_mapped_file_get_length(map);
+  _plane_header_t h;
+  if(len < _PLANE_HEADER) goto bad;
+  memcpy(&h, bytes, sizeof(h));
+  const int channels = h.channels ? h.channels : 1;
+  if(memcmp(h.magic, _PLANE_MAGIC, 8) || h.width <= 0 || h.height <= 0
+     || (channels != 1 && channels != 3)
+     // divided, as the product of a damaged file's sizes can wrap around
+     || (size_t)h.width > (len - _PLANE_HEADER) / sizeof(uint16_t) / channels / h.height)
+    goto bad;
+  _plane_t *p = g_new0(_plane_t, 1);
+  p->map = map;
+  p->imgid = imgid;
+  const gboolean part = h.full_width > 0 && h.full_height > 0;
+  if(part && (h.x < 0 || h.y < 0 || h.width > h.full_width || h.height > h.full_height
+              || h.x > h.full_width - h.width || h.y > h.full_height - h.height))
+  {
+    g_free(p);
+    goto bad;
+  }
+  p->pub.width = h.width;
+  p->pub.height = h.height;
+  p->pub.x = part ? h.x : 0;
+  p->pub.y = part ? h.y : 0;
+  p->pub.full_width = part ? h.full_width : h.width;
+  p->pub.full_height = part ? h.full_height : h.height;
+  p->pub.channels = channels;
+  memcpy(p->pub.threshold, h.threshold, sizeof(h.threshold));
+  p->pub.data = (const uint16_t *)(bytes + _PLANE_HEADER);
+  // its last use, for the size limit (ai_plane_cache): many systems do not
+  // keep the time a file was read
+  g_utime(file, NULL);
+  p->file = g_strdup(file);
+  return p;
+bad:
+  g_mapped_file_unref(map);
+  return NULL;
+}
+
+static void _plane_free(_plane_t *p)
+{
+  g_mapped_file_unref(p->map);
+  g_free(p->file);
+  g_free(p);
+}
+
+static gboolean _plane_partial(const _plane_t *p)
+{
+  return p->pub.width != p->pub.full_width || p->pub.height != p->pub.full_height;
+}
+
+// the module's dt_aidenoise_hooks: from the pipes' threads. a quick plane
+// goes only to the open photo's pipes on screen: an export or a thumbnail
+// would keep its patch
+static const dt_aidenoise_plane_t *_plane_acquire(const dt_imgid_t imgid, const int width, const int height,
+                                                  const void *pipe)
+{
+  if(g_private_get(&_planes_off)) return NULL;
+  const gboolean screen = pipe && (pipe == &_s.pipe || pipe == &_s.drag.pipe || pipe == &_s.base.pipe);
+  g_mutex_lock(&_planes_lock);
+  for(int k = 0; k < _PLANE_SLOTS; k++)
+  {
+    _plane_t *p = _planes[k];
+    if(p && p->imgid == imgid && p->pub.full_width == width && p->pub.full_height == height
+       && (screen || !_plane_partial(p)))
+    {
+      p->refs++;
+      g_mutex_unlock(&_planes_lock);
+      return &p->pub;
+    }
+  }
+  const gboolean none = screen && g_hash_table_contains(_planes_none, GINT_TO_POINTER(imgid));
+  const guint epoch = _planes_epoch;
+  g_mutex_unlock(&_planes_lock);
+  if(none) return NULL;
+
+  gchar *file = _plane_file(imgid, NULL);
+  _plane_t *p = file ? _plane_map(file, imgid) : NULL;
+  g_free(file);
+  if(!p && screen)
+  {
+    file = _plane_file_ext(imgid, NULL, ".quick");
+    p = file ? _plane_map(file, imgid) : NULL;
+    g_free(file);
+  }
+
+  g_mutex_lock(&_planes_lock);
+  if(!p || p->pub.full_width != width || p->pub.full_height != height)
+  {
+    if(p) _plane_free(p);
+    g_hash_table_add(_planes_wanted, GINT_TO_POINTER(imgid));
+    if(screen && epoch == _planes_epoch) g_hash_table_add(_planes_none, GINT_TO_POINTER(imgid));
+    g_mutex_unlock(&_planes_lock);
+    return NULL;
+  }
+  p->refs = 1;
+  // a free slot, or the next one no render is reading; with none, the plane
+  // lives for this render only
+  int slot = -1;
+  for(int k = 0; k < _PLANE_SLOTS && slot < 0; k++)
+    if(!_planes[k]) slot = k;
+  for(int k = 0; k < _PLANE_SLOTS && slot < 0; k++)
+  {
+    const int s = (_planes_next + k) % _PLANE_SLOTS;
+    if(!_planes[s]->refs) slot = s;
+  }
+  if(slot >= 0)
+  {
+    if(_planes[slot]) _plane_free(_planes[slot]);
+    _planes[slot] = p;
+    _planes_next = (slot + 1) % _PLANE_SLOTS;
+  }
+  else
+    p->dropped = TRUE;
+  g_mutex_unlock(&_planes_lock);
+  return &p->pub;
+}
+
+static void _plane_release(const dt_aidenoise_plane_t *pub)
+{
+  _plane_t *p = (_plane_t *)pub;
+  g_mutex_lock(&_planes_lock);
+  const gboolean last = --p->refs == 0 && p->dropped;
+  g_mutex_unlock(&_planes_lock);
+  if(last) _plane_free(p);
+}
+
+// the open photo's plane, for its frames' identity (session_frame_hash):
+// a plane that lands changes what the aidenoise module renders, which no
+// params say. kept until a plane comes or goes
+uint64_t ai_plane_generation(const dt_imgid_t imgid)
+{
+  g_mutex_lock(&_planes_lock);
+  const gboolean known = _planes_generation.imgid == imgid;
+  const uint64_t value = _planes_generation.value;
+  const guint epoch = _planes_epoch;
+  g_mutex_unlock(&_planes_lock);
+  if(known) return value;
+
+  uint64_t generation = 0;
+  gchar *file = _plane_file(imgid, &generation);
+  if(!file || !g_file_test(file, G_FILE_TEST_IS_REGULAR))
+  {
+    // a quick plane is another picture than the whole one, and than none
+    g_free(file);
+    file = _plane_file_ext(imgid, NULL, ".quick");
+    generation = file && g_file_test(file, G_FILE_TEST_IS_REGULAR) ? generation ^ 1 : 0;
+  }
+  g_free(file);
+
+  g_mutex_lock(&_planes_lock);
+  if(epoch == _planes_epoch)
+  {
+    _planes_generation.imgid = imgid;
+    _planes_generation.value = generation;
+  }
+  g_mutex_unlock(&_planes_lock);
+  return generation;
+}
+
+// what is known of `imgid`'s plane file, under _planes_lock
+static void _planes_unknown(const dt_imgid_t imgid)
+{
+  _planes_epoch++;
+  if(dt_is_valid_imgid(imgid))
+    g_hash_table_remove(_planes_none, GINT_TO_POINTER(imgid));
+  else
+    g_hash_table_remove_all(_planes_none);
+  if(!dt_is_valid_imgid(imgid) || _planes_generation.imgid == imgid) _planes_generation.imgid = NO_IMGID;
+}
+
+// a photo opens: `immage process` may have prepared it meanwhile
+void ai_planes_opened(const dt_imgid_t imgid)
+{
+  g_mutex_lock(&_planes_lock);
+  if(_planes_none) _planes_unknown(imgid);
+  // one still mapped is used again (_plane_map)
+  for(int k = 0; k < _PLANE_SLOTS; k++)
+    if(_planes[k] && _planes[k]->imgid == imgid) g_utime(_planes[k]->file, NULL);
+  g_mutex_unlock(&_planes_lock);
+}
+
+// planes of `imgid` (all of them with NO_IMGID) leave the slots, so the next
+// render maps the file anew
+static void _planes_forget(const dt_imgid_t imgid)
+{
+  g_mutex_lock(&_planes_lock);
+  if(_planes_none) _planes_unknown(imgid);
+  for(int k = 0; k < _PLANE_SLOTS; k++)
+  {
+    _plane_t *p = _planes[k];
+    if(!p || (dt_is_valid_imgid(imgid) && p->imgid != imgid)) continue;
+    _planes[k] = NULL;
+    if(p->refs)
+      p->dropped = TRUE;
+    else
+      _plane_free(p);
+  }
+  g_mutex_unlock(&_planes_lock);
+}
+
+// darktable's own module loader (imageop.c), which no header declares
+int dt_iop_load_module_so(void *m, const char *libname, const char *module_name);
+
+// the aidenoise module is Immage's own darktable plugin (engine/aidenoise),
+// not part of darktable, in a folder darktable does not scan:
+// <plugins>/immage. darktable will not start with a module its order tables
+// do not place, so it is loaded here, once darktable runs, and placed in the
+// default order after rawprepare. a photo's own order gets it on the
+// photo's first AI Denoise edit (session.c, _order_add). its hooks are a
+// symbol in its library
+void ai_planes_init(void)
+{
+  _planes_wanted = g_hash_table_new(NULL, NULL);
+  _planes_none = g_hash_table_new(NULL, NULL);
+  // (_plane_jobs) no thread runs yet that would take darktable's control for
+  // a running one meanwhile
+  const int control = dt_atomic_get_int(&darktable.control->running);
+  dt_atomic_set_int(&darktable.control->running, DT_CONTROL_STATE_RUNNING);
+  for(int k = 0; k < _PLANE_JOBS; k++)
+  {
+    dt_job_t *job = dt_control_job_create(NULL, "AI Denoise");
+    if(job) g_queue_push_tail(&_plane_jobs, job);
+  }
+  dt_atomic_set_int(&darktable.control->running, control);
+  char dir[PATH_MAX] = { 0 };
+  dt_loc_get_plugindir(dir, sizeof(dir));
+  gchar *where = g_build_filename(dir, "plugins", "immage", NULL);
+  // named as darktable names its modules (common/module.c), which
+  // g_module_build_path does not on macOS
+  gchar *lib = g_strdup_printf("%s%s%saidenoise%s", where, G_DIR_SEPARATOR_S, SHARED_MODULE_PREFIX,
+                               SHARED_MODULE_SUFFIX);
+  g_free(where);
+  dt_iop_module_so_t *so = calloc(1, sizeof(dt_iop_module_so_t));
+  gpointer sym = NULL;
+  const gboolean loaded = so && !dt_iop_load_module_so(so, lib, "aidenoise");
+  if(loaded && g_module_symbol(so->module, "dt_aidenoise_hooks", &sym) && sym)
+  {
+    dt_aidenoise_hooks_t *hooks = sym;
+    hooks->acquire = _plane_acquire;
+    hooks->release = _plane_release;
+    darktable.iop = g_list_append(darktable.iop, so);
+    GList *prev = dt_ioppr_get_iop_order_link(darktable.iop_order_list, "rawprepare", 0);
+    if(prev && !dt_ioppr_get_iop_order_link(darktable.iop_order_list, "aidenoise", 0))
+    {
+      dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
+      g_strlcpy(e->operation, "aidenoise", sizeof(e->operation));
+      darktable.iop_order_list = g_list_insert_before(darktable.iop_order_list, g_list_next(prev), e);
+    }
+    g_free(lib);
+    return;
+  }
+  dt_print(DT_DEBUG_ALWAYS, "[aidenoise] cannot load %s: AI Denoise renders nothing", lib);
+  if(loaded && so->module) g_module_close(so->module);
+  free(so);
+  g_free(lib);
+}
+
+
+// rawprepare's black and white for the photosite at (x, y) of the sensor
+static inline float _plane_norm(const dt_image_t *meta, const int x, const int y, const float adc)
+{
+  const int id = ((y & 1) << 1) | (x & 1);
+  const float black = meta->raw_black_level_separate[id];
+  const float range = (float)meta->raw_white_point - black;
+  return range > 0.0f ? (adc - black) / range : 0.0f;
+}
+
+typedef struct
+{
+  FILE *out;
+  gint64 tag;
+  gint stop;
+} _plane_progress_t;
+
+// the network's progress, as lines with the request's tag, `progress` true
+// and `done` 0-1 (engine.rs passes them on), about twice a second
+static gpointer _plane_progress_run(gpointer data)
+{
+  _plane_progress_t *pr = data;
+  double last = -1.0;
+  while(!g_atomic_int_get(&pr->stop))
+  {
+    const int permille = g_atomic_int_get(&_plane_done);
+    const double done = permille < 0 ? -1.0 : permille / 1000.0;
+    if(done >= 0.0 && done != last)
+    {
+      last = done;
+      JsonBuilder *b = json_builder_new();
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "tag");
+      json_builder_add_int_value(b, pr->tag);
+      json_builder_set_member_name(b, "progress");
+      json_builder_add_boolean_value(b, TRUE);
+      json_builder_set_member_name(b, "done");
+      json_builder_add_double_value(b, done);
+      json_builder_end_object(b);
+      engine_reply(pr->out, b);
+      g_object_unref(b);
+    }
+    g_usleep(500000);
+  }
+  return NULL;
+}
+
+// RawForge's X-Trans denoiser (TreeNetDenoiseXTrans, MIT,
+// github.com/rymuelle/RawForge), when its folder is in the models folder: a
+// three-channel network over the demosaiced raw in camera RGB without white
+// balance, scaled (raw - black) / white as RawForge feeds it (get_image.py),
+// in 256 px tiles overlapping by a quarter and blended (InferenceWorker.py).
+// The result is interleaved RGB in rawprepare's scale, as
+// dt_restore_raw_linear's is; caller dt_free_align()s it
+#define _RF_TILE 256
+#define _RF_OVERLAP 64
+
+
+// tile origins along a side of n pixels: every TILE - OVERLAP, the last
+// one flush with the far edge
+static int _rf_origins(const int n, int *o, const int max)
+{
+  int k = 0;
+  for(int p = 0; k < max; p += _RF_TILE - _RF_OVERLAP)
+  {
+    if(p + _RF_TILE >= n)
+    {
+      o[k++] = MAX(0, n - _RF_TILE);
+      break;
+    }
+    o[k++] = p;
+  }
+  return k;
+}
+
+// a pixel's weight inside a tile: a ramp across the overlap at each side,
+// so neighbouring tiles cross-fade instead of meeting at a seam
+static inline float _rf_ramp(const int i)
+{
+  return fminf(1.0f, fminf((i + 1.0f) / (_RF_OVERLAP + 1.0f), (float)(_RF_TILE - i) / (_RF_OVERLAP + 1.0f)));
+}
+
+// the raw through rawprepare, highlights and demosaic only (no white
+// balance, no raw or AI denoise): camera RGB in rawprepare's scale, 4
+// channels, for RawForge's own preprocessing. as darktable's
+// restore_raw_linear.c builds its minimal pipe (_run_demosaic_pipe)
+static int _raw_demosaic(const dt_imgid_t imgid, float **out, int *out_w, int *out_h)
+{
+  *out = NULL;
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, imgid);
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  dt_dev_pixelpipe_t pipe;
+  const int iw = mbuf.width, ih = mbuf.height;
+  if(!mbuf.buf || !iw || !ih || !dt_dev_pixelpipe_init_export(&pipe, iw, ih, IMAGEIO_FLOAT, FALSE))
+  {
+    dt_mipmap_cache_release(&mbuf);
+    dt_dev_cleanup(&dev);
+    return 1;
+  }
+  dt_ioppr_resync_modules_order(&dev);
+  dt_dev_pixelpipe_set_input(&pipe, &dev, (float *)mbuf.buf, iw, ih, mbuf.iscale);
+  dt_dev_pixelpipe_create_nodes(&pipe, &dev);
+  dt_dev_pixelpipe_synch_all(&pipe, &dev);
+  int ret = 1;
+  if(pipe.nodes)
+  {
+    dt_dev_pixelpipe_disable_after(&pipe, "demosaic");
+    for(GList *n = pipe.nodes; n; n = g_list_next(n))
+    {
+      dt_dev_pixelpipe_iop_t *piece = n->data;
+      if(dt_iop_module_is(piece->module, "temperature") || dt_iop_module_is(piece->module, "rawdenoise")
+         || dt_iop_module_is(piece->module, "aidenoise"))
+        piece->enabled = FALSE;
+    }
+    dt_dev_pixelpipe_get_dimensions(&pipe, &dev, iw, ih, &pipe.processed_width, &pipe.processed_height);
+    dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, 0, 0, pipe.processed_width, pipe.processed_height, 1.0f);
+    const size_t n = (size_t)pipe.backbuf_width * pipe.backbuf_height * 4;
+    if(pipe.backbuf && n && (*out = dt_alloc_align_float(n)))
+    {
+      memcpy(*out, pipe.backbuf, n * sizeof(float));
+      *out_w = pipe.backbuf_width;
+      *out_h = pipe.backbuf_height;
+      ret = 0;
+    }
+  }
+  dt_dev_pixelpipe_cleanup(&pipe);
+  dt_mipmap_cache_release(&mbuf);
+  dt_dev_cleanup(&dev);
+  return ret;
+}
+
+static void _plane_quick_raw(_denoise_job_t *job, const float *src, const int W, const int fw,
+                             const int fh, const uint16_t *data);
+
+// with `job`'s area in view, the tiles over it go first, and once they are
+// done its quick plane is made from them (`src`, `W`: the raw)
+static float *_rawforge_xtrans(const dt_imgid_t imgid, const dt_image_t *meta, _denoise_job_t *job,
+                               const float *src, const int W, int *ow, int *oh, char **err)
+{
+  float *rgba = NULL;
+  int w = 0, h = 0;
+  if(_raw_demosaic(imgid, &rgba, &w, &h) || !rgba || w < _RF_TILE || h < _RF_TILE)
+  {
+    dt_free_align(rgba);
+    *err = g_strdup("cannot demosaic the raw for the X-Trans model");
+    return NULL;
+  }
+  eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  dt_ai_context_t *ctx = dt_ai_load_model(_dn.env->ai_env, _RF_MODEL, NULL, DT_AI_PROVIDER_CPU);
+  eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+  if(!ctx)
+  {
+    dt_free_align(rgba);
+    *err = g_strdup_printf("cannot load the '%s' model from %s", _RF_MODEL, ai_models_dir);
+    return NULL;
+  }
+
+  // darktable's scale is (raw - black) / (white - black), RawForge's
+  // (raw - black) / white
+  const float white = (float)meta->raw_white_point;
+  const float black = (float)meta->raw_black_level;
+  const float k = white > black && white > 0.0f ? (white - black) / white : 1.0f;
+
+  int xs[256], ys[256];
+  const int nx = _rf_origins(w, xs, G_N_ELEMENTS(xs)), ny = _rf_origins(h, ys, G_N_ELEMENTS(ys));
+  const size_t npix = (size_t)w * h;
+  const size_t tpix = (size_t)_RF_TILE * _RF_TILE;
+  float *acc = dt_calloc_align_float(npix * 3);
+  float *wsum = dt_calloc_align_float(npix);
+  float *tin = dt_alloc_align_float(tpix * 3);
+  float *tout = dt_alloc_align_float(tpix * 3);
+  float cond[1] = { 0.0f };
+  int64_t shape[4] = { 1, 3, _RF_TILE, _RF_TILE }, cshape[2] = { 1, 1 };
+  const int nin = dt_ai_get_input_count(ctx);
+  dt_ai_tensor_t in[2] = { { 0 } };
+  for(int i = 0; i < nin && i < 2; i++)
+  {
+    const char *name = dt_ai_get_input_name(ctx, i);
+    if(name && !strcmp(name, "cond"))
+      in[i] = (dt_ai_tensor_t){ .data = cond, .type = DT_AI_FLOAT, .shape = cshape, .ndim = 2 };
+    else
+      in[i] = (dt_ai_tensor_t){ .data = tin, .type = DT_AI_FLOAT, .shape = shape, .ndim = 4 };
+  }
+  dt_ai_tensor_t out = { .data = tout, .type = DT_AI_FLOAT, .shape = shape, .ndim = 4 };
+
+  gboolean ok = acc && wsum && tin && tout && nin >= 1 && nin <= 2;
+  const gboolean quick = job && job->qw > 0;
+  int ran = 0;
+  for(int pass = quick ? 0 : 1; ok && pass < 2; pass++)
+  {
+  for(int ty = 0; ok && ty < ny; ty++)
+    for(int tx = 0; ok && tx < nx; tx++)
+    {
+      if(g_atomic_int_get(&_plane_cancel))
+      {
+        ok = FALSE;
+        break;
+      }
+      const int x0 = xs[tx], y0 = ys[ty];
+      // pass 0: the tiles over the area in view; pass 1: the rest
+      const gboolean over = quick && x0 < job->qx + job->qw && x0 + _RF_TILE > job->qx
+                            && y0 < job->qy + job->qh && y0 + _RF_TILE > job->qy;
+      if(quick && over != (pass == 0)) continue;
+      DT_OMP_FOR()
+      for(int y = 0; y < _RF_TILE; y++)
+        for(int x = 0; x < _RF_TILE; x++)
+        {
+          const float *p = rgba + ((size_t)(y0 + y) * w + x0 + x) * 4;
+          for(int c = 0; c < 3; c++) tin[c * tpix + (size_t)y * _RF_TILE + x] = p[c] * k;
+        }
+      if(dt_ai_run(ctx, in, nin, &out, 1))
+      {
+        ok = FALSE;
+        break;
+      }
+      DT_OMP_FOR()
+      for(int y = 0; y < _RF_TILE; y++)
+        for(int x = 0; x < _RF_TILE; x++)
+        {
+          const float wt = _rf_ramp(x) * _rf_ramp(y);
+          const size_t i = (size_t)(y0 + y) * w + x0 + x;
+          for(int c = 0; c < 3; c++) acc[i * 3 + c] += wt * tout[c * tpix + (size_t)y * _RF_TILE + x];
+          wsum[i] += wt;
+        }
+      g_atomic_int_set(&_plane_done, ++ran * 1000 / (nx * ny));
+    }
+  // every tile over the area is in: its photosites have their final value
+  if(ok && pass == 0 && job->qx + job->qw <= w && job->qy + job->qh <= h)
+  {
+    const int cx = meta->crop_x, cy = meta->crop_y;
+    uint16_t *data = g_try_malloc((size_t)job->qw * job->qh * sizeof(uint16_t));
+    if(data)
+    {
+      DT_OMP_FOR()
+      for(int y = 0; y < job->qh; y++)
+        for(int x = 0; x < job->qw; x++)
+        {
+          const size_t i = (size_t)(y + job->qy) * w + x + job->qx;
+          const int c = FCxtrans(y + job->qy + cy, x + job->qx + cx, NULL, meta->buf_dsc.xtrans);
+          const float v = wsum[i] > 0.0f ? acc[i * 3 + c] / (wsum[i] * k) : 0.0f;
+          data[(size_t)y * job->qw + x] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+        }
+      _plane_quick_raw(job, src, W, w, h, data);
+      g_free(data);
+    }
+  }
+  }
+  dt_ai_unload_model(ctx);
+  dt_free_align(rgba);
+  dt_free_align(tin);
+  dt_free_align(tout);
+  if(ok)
+  {
+    DT_OMP_FOR()
+    for(size_t i = 0; i < npix; i++)
+      for(int c = 0; c < 3; c++) acc[i * 3 + c] = acc[i * 3 + c] / (wsum[i] * k);
+  }
+  dt_free_align(wsum);
+  if(!ok)
+  {
+    dt_free_align(acc);
+    if(!*err && !g_atomic_int_get(&_plane_cancel))
+      *err = g_strdup("the X-Trans model failed on this photo");
+    return NULL;
+  }
+  *ow = w;
+  *oh = h;
+  return acc;
+}
+
+// the progress lines start, and `aidenoise_cancel` may stop the work
+static void _plane_begin(_denoise_job_t *job, _plane_progress_t *pr, GThread **reporter)
+{
+  *pr = (_plane_progress_t){ .out = job->reply, .tag = job->tag };
+  *reporter = job->reply && job->tag ? g_thread_new("aidenoise progress", _plane_progress_run, pr) : NULL;
+}
+
+// whether the work was cancelled
+static gboolean _plane_end(_plane_progress_t *pr, GThread *reporter)
+{
+  if(reporter)
+  {
+    g_atomic_int_set(&pr->stop, 1);
+    g_thread_join(reporter);
+  }
+  return g_atomic_int_get(&_plane_cancel) != 0;
+}
+
+// darktable's Bayer denoise reports its progress only through a darktable
+// job shown by its control loop, which the engine does not run. it first copies the raw into the output,
+// then writes each tile's interior as it goes, tile row by tile row
+// (restore_raw_bayer.c). the progress is the share of a grid of 4x4 blocks
+// where a pixel holds neither the value the output starts as (one no raw
+// reaches) nor the raw's own: the model has been there. highlights near the
+// white point, which the copy clips, are left out
+#define _BAYER_UNSET 0xFFFF
+#define _BAYER_GRID 48
+typedef struct
+{
+  const uint16_t *cfa;
+  const float *src;
+  float white;
+  int W, x0, y0, w, h;
+  gint stop;
+} _bayer_watch_t;
+
+static gpointer _bayer_watch_run(gpointer data)
+{
+  _bayer_watch_t *bw = data;
+  while(!g_atomic_int_get(&bw->stop))
+  {
+    int written = 0;
+    for(int j = 0; j < _BAYER_GRID; j++)
+      for(int i = 0; i < _BAYER_GRID; i++)
+      {
+        const int y0 = bw->y0 + (int)(((double)j + 0.5) * bw->h / _BAYER_GRID);
+        const int x0 = bw->x0 + (int)(((double)i + 0.5) * bw->w / _BAYER_GRID);
+        gboolean done = FALSE;
+        for(int y = y0; y < MIN(y0 + 4, bw->y0 + bw->h) && !done; y++)
+          for(int x = x0; x < MIN(x0 + 4, bw->x0 + bw->w) && !done; x++)
+          {
+            const size_t k = (size_t)y * bw->W + x;
+            const uint16_t v = ((const volatile uint16_t *)bw->cfa)[k];
+            const float s = bw->src[k];
+            done = v != _BAYER_UNSET && s < 0.9f * bw->white && v != (uint16_t)(MAX(s, 0.0f) + 0.5f);
+          }
+        written += done;
+      }
+    const int permille = written * 1000 / (_BAYER_GRID * _BAYER_GRID);
+    if(permille > g_atomic_int_get(&_plane_done)) g_atomic_int_set(&_plane_done, MIN(permille, 999));
+    g_usleep(250000);
+  }
+  return NULL;
+}
+
+// `plane`, `h`'s size, to the cache folder as `meta`'s file with `ext`,
+// written whole or not at all; the file's name, or NULL
+static gchar *_plane_store(const dt_image_t *meta, _plane_header_t *h, const uint16_t *plane,
+                           const char *ext, uint64_t *generation)
+{
+  const size_t n = (size_t)h->width * h->height * h->channels;
+  memcpy(h->magic, _PLANE_MAGIC, 8);
+  char head[_PLANE_HEADER] = { 0 };
+  memcpy(head, h, sizeof(*h));
+  gchar *file = _plane_file_ext(meta->id, generation, ext);
+  gchar *dir = _plane_dir();
+  // the process in the name: the app's engine and `immage process` share
+  // the folder
+  gchar *part = file ? g_strdup_printf("%s.%d.part", file, (int)getpid()) : NULL;
+  FILE *f = part && !g_mkdir_with_parents(dir, 0700) ? g_fopen(part, "wb") : NULL;
+  gboolean ok = f && fwrite(head, 1, sizeof(head), f) == sizeof(head)
+       && fwrite(plane, sizeof(uint16_t), n, f) == n;
+  if(f && fclose(f)) ok = FALSE;
+  if(ok && g_rename(part, file)) ok = FALSE;
+  if(!ok && part) g_unlink(part);
+  g_free(part);
+  g_free(dir);
+  if(!ok) g_clear_pointer(&file, g_free);
+  return file;
+}
+
+// detail recovery's thresholds, from the spread `sigma` of the difference
+static void _plane_thresholds(_plane_header_t *h, const float sigma)
+{
+  for(int k = 0; k < DT_AIDENOISE_BANDS; k++) h->threshold[k] = sigma * dt_aidenoise_band_mul[k];
+}
+
+// `plane` (freed here) to the cache folder as `meta`'s, with detail
+// recovery's thresholds from `sigma`, and the reply
+static gboolean _plane_write(const dt_image_t *meta, uint16_t *plane, const int pw, const int ph,
+                             const int channels, const float sigma, const gint64 t0,
+                             JsonBuilder *b, char **err)
+{
+  _plane_header_t h = { .width = pw, .height = ph, .channels = channels };
+  _plane_thresholds(&h, sigma);
+  uint64_t generation = 0;
+  gchar *file = _plane_store(meta, &h, plane, ".plane", &generation);
+  g_free(plane);
+  if(!file)
+  {
+    *err = g_strdup("cannot write the denoise plane to the cache folder");
+    return FALSE;
+  }
+  // the whole plane covers what the quick one did
+  gchar *quick = _plane_file_ext(meta->id, NULL, ".quick");
+  if(quick) g_unlink(quick);
+  g_free(quick);
+  _planes_forget(meta->id);
+  g_mutex_lock(&_planes_lock);
+  g_hash_table_remove(_planes_wanted, GINT_TO_POINTER(meta->id));
+  g_mutex_unlock(&_planes_lock);
+  json_builder_set_member_name(b, "imgid");
+  json_builder_add_int_value(b, meta->id);
+  engine_add_string(b, "file", file);
+  gchar *gen = g_strdup_printf("%016" PRIx64, generation);
+  engine_add_string(b, "generation", gen);
+  g_free(gen);
+  json_builder_set_member_name(b, "seconds");
+  json_builder_add_double_value(b, engine_ms_since(t0) / 1000.0);
+  g_free(file);
+  return TRUE;
+}
+
+static inline float _srgb_decode(const float v)
+{
+  const float c = CLAMP(v, 0.0f, 1.0f);
+  return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static inline float _srgb_encode(const float v)
+{
+  return v <= 0.0031308f ? 12.92f * MAX(v, 0.0f) : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
+}
+
+typedef struct
+{
+  uint16_t *plane;
+  int width, height;
+  gboolean quiet;   // the quick plane's rows: not the progress
+} _plane_rows_t;
+
+// dt_restore_process_tiled's rows, linear, back to the file's encoding; a
+// cancel stops it
+static int _plane_rgb_row(const float *scanline, const int out_w, const int y, void *data)
+{
+  _plane_rows_t *r = data;
+  if(g_atomic_int_get(&_plane_cancel)) return 1;
+  if(!r->quiet) g_atomic_int_set(&_plane_done, (int)((y + 1) * 1000LL / r->height));
+  uint16_t *row = r->plane + (size_t)y * r->width * 3;
+  for(int k = 0; k < out_w * 3; k++)
+  {
+    row[k] = (uint16_t)lrintf(CLAMP(_srgb_encode(scanline[k]), 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+  }
+  return 0;
+}
+
+// the RGB model shifts brightness and color a little (a gray photo comes back
+// tinted): the difference between the photo and the plane, averaged over
+// blocks of 32 pixels, where the noise in it averages out, and smoothed over
+// their neighbors, is put back into the plane. what is left of the
+// difference is the noise
+#define _BIAS_BLOCK 32
+static void _plane_rgb_unbias(uint16_t *plane, const float *lin, const int W, const int H)
+{
+  const int gw = (W + _BIAS_BLOCK - 1) / _BIAS_BLOCK, gh = (H + _BIAS_BLOCK - 1) / _BIAS_BLOCK;
+  float *grid = g_try_malloc0((size_t)gw * gh * 3 * sizeof(float));
+  float *smooth = g_try_malloc0((size_t)gw * gh * 3 * sizeof(float));
+  if(!grid || !smooth)
+  {
+    g_free(grid);
+    g_free(smooth);
+    return;
+  }
+  DT_OMP_FOR()
+  for(int gy = 0; gy < gh; gy++)
+    for(int gx = 0; gx < gw; gx++)
+    {
+      double acc[3] = { 0.0, 0.0, 0.0 };
+      int n = 0;
+      for(int y = gy * _BIAS_BLOCK; y < MIN(H, (gy + 1) * _BIAS_BLOCK); y++)
+        for(int x = gx * _BIAS_BLOCK; x < MIN(W, (gx + 1) * _BIAS_BLOCK); x++, n++)
+        {
+          const size_t k = (size_t)y * W + x;
+          for(int c = 0; c < 3; c++)
+            acc[c] += _srgb_encode(lin[k * 4 + c]) - plane[k * 3 + c] / DT_AIDENOISE_PLANE_SCALE;
+        }
+      for(int c = 0; c < 3; c++) grid[((size_t)gy * gw + gx) * 3 + c] = n ? (float)(acc[c] / n) : 0.0f;
+    }
+  DT_OMP_FOR()
+  for(int gy = 0; gy < gh; gy++)
+    for(int gx = 0; gx < gw; gx++)
+    {
+      float acc[3] = { 0.0f, 0.0f, 0.0f };
+      int n = 0;
+      for(int dy = -1; dy <= 1; dy++)
+        for(int dx = -1; dx <= 1; dx++)
+        {
+          const int yy = gy + dy, xx = gx + dx;
+          if(yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
+          for(int c = 0; c < 3; c++) acc[c] += grid[((size_t)yy * gw + xx) * 3 + c];
+          n++;
+        }
+      for(int c = 0; c < 3; c++) smooth[((size_t)gy * gw + gx) * 3 + c] = acc[c] / n;
+    }
+  DT_OMP_FOR()
+  for(int y = 0; y < H; y++)
+  {
+    const float fy = CLAMP((y + 0.5f) / _BIAS_BLOCK - 0.5f, 0.0f, gh - 1.0f);
+    const int y0 = (int)fy, y1 = MIN(y0 + 1, gh - 1);
+    const float wy = fy - y0;
+    for(int x = 0; x < W; x++)
+    {
+      const float fx = CLAMP((x + 0.5f) / _BIAS_BLOCK - 0.5f, 0.0f, gw - 1.0f);
+      const int x0 = (int)fx, x1 = MIN(x0 + 1, gw - 1);
+      const float wx = fx - x0;
+      uint16_t *const px = plane + ((size_t)y * W + x) * 3;
+      for(int c = 0; c < 3; c++)
+      {
+        const float b = (1 - wy) * ((1 - wx) * smooth[((size_t)y0 * gw + x0) * 3 + c] + wx * smooth[((size_t)y0 * gw + x1) * 3 + c])
+                        + wy * ((1 - wx) * smooth[((size_t)y1 * gw + x0) * 3 + c] + wx * smooth[((size_t)y1 * gw + x1) * 3 + c]);
+        const float v = px[c] / DT_AIDENOISE_PLANE_SCALE + b;
+        px[c] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+      }
+    }
+  }
+  g_free(grid);
+  g_free(smooth);
+}
+
+// the plane of a photo that is not a raw: the RGB model's result for every
+// pixel, in the module's input space, which is the decoded file (0-1, with
+// its own transfer curve). the model takes linear values and encodes them as
+// sRGB itself, so they are decoded as sRGB first and encoded again after:
+// the model sees the file's numbers
+// ------------------------------------------------------- the quick plane
+// the area in view is prepared before the rest, so the photo shows the
+// result in a second or two rather than after the whole photo. the model
+// reads _QUICK_PAD more on each side, so the area's edges match the whole
+// plane's; the area itself keeps _QUICK_MARGIN around the view, for small
+// pans. a view of more than _QUICK_MAX of the photo has no quick plane: it
+// would take nearly as long as the whole
+#define _QUICK_PAD 64
+#define _QUICK_MARGIN 128
+#define _QUICK_MAX 0.4
+
+// the area the main pipe last rendered, mapped back through the modules
+// after aidenoise into its input, in the plane's full size (`fw` x `fh`),
+// with the margin, into `job`. the module's own processed area will not do:
+// highlight reconstruction reads the whole raw at any zoom. on the main
+// loop, which renders
+static void _plane_view(_denoise_job_t *job, const int fw, const int fh)
+{
+  job->qw = 0;
+  if(!_s.open || _s.pipeless || _s.imgid != job->meta.id || fw <= 0 || fh <= 0) return;
+  const dt_dev_pixelpipe_iop_t *aidn = NULL, *last = NULL;
+  for(const GList *l = _s.pipe.nodes; l; l = g_list_next(l))
+  {
+    const dt_dev_pixelpipe_iop_t *p = l->data;
+    if(!p->enabled || !p->module) continue;
+    if(!strcmp(p->module->op, "aidenoise")) aidn = p;
+    last = p;
+  }
+  if(!aidn || !last) return;
+  const dt_iop_roi_t *roi = &last->processed_roi_out;
+  const float s = roi->scale > 0.0f ? roi->scale : 1.0f;
+  if(roi->width <= 0 || roi->height <= 0) return;
+  // points around the view's edge: lens corrections and rotation bend it
+  enum { N = 5 };
+  float pts[4 * N * 2];
+  int n = 0;
+  for(int k = 0; k < N; k++)
+  {
+    const float t = (float)k / (N - 1);
+    const float x = roi->x + t * roi->width, y = roi->y + t * roi->height;
+    const float xs[4] = { x, x, roi->x, roi->x + roi->width };
+    const float ys[4] = { roi->y, roi->y + roi->height, y, y };
+    for(int e = 0; e < 4; e++)
+    {
+      pts[n * 2] = xs[e] / s;
+      pts[n * 2 + 1] = ys[e] / s;
+      n++;
+    }
+  }
+  if(!dt_dev_distort_backtransform_plus(&_s.dev, &_s.pipe, aidn->module->iop_order,
+                                        DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, n))
+    return;
+  float x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+  for(int k = 0; k < n; k++)
+  {
+    if(!isfinite(pts[k * 2]) || !isfinite(pts[k * 2 + 1])) return;
+    x0 = fminf(x0, pts[k * 2]);
+    x1 = fmaxf(x1, pts[k * 2]);
+    y0 = fminf(y0, pts[k * 2 + 1]);
+    y1 = fmaxf(y1, pts[k * 2 + 1]);
+  }
+  const int qx0 = MAX(0, (int)x0 - _QUICK_MARGIN), qy0 = MAX(0, (int)y0 - _QUICK_MARGIN);
+  const int qx1 = MIN(fw, (int)ceilf(x1) + _QUICK_MARGIN), qy1 = MIN(fh, (int)ceilf(y1) + _QUICK_MARGIN);
+  if(qx1 <= qx0 || qy1 <= qy0 || (double)(qx1 - qx0) * (qy1 - qy0) > _QUICK_MAX * fw * fh) return;
+  job->qx = qx0;
+  job->qy = qy0;
+  job->qw = qx1 - qx0;
+  job->qh = qy1 - qy0;
+}
+
+// the quick plane to the cache folder, and a progress line with `partial`
+// for the page to render with it (aidenoiseQueue.ts)
+static void _plane_quick_store(_denoise_job_t *job, _plane_header_t *h, const uint16_t *data)
+{
+  gchar *file = _plane_store(&job->meta, h, data, ".quick", NULL);
+  if(!file) return;
+  g_free(file);
+  _planes_forget(job->meta.id);
+  if(!job->reply || !job->tag) return;
+  const int permille = g_atomic_int_get(&_plane_done);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "tag");
+  json_builder_add_int_value(b, job->tag);
+  json_builder_set_member_name(b, "progress");
+  json_builder_add_boolean_value(b, TRUE);
+  json_builder_set_member_name(b, "done");
+  json_builder_add_double_value(b, permille < 0 ? 0.0 : permille / 1000.0);
+  json_builder_set_member_name(b, "partial");
+  json_builder_add_boolean_value(b, TRUE);
+  json_builder_end_object(b);
+  engine_reply(job->reply, b);
+  g_object_unref(b);
+}
+
+// a raw's quick plane from `data` (job's area, one value per photosite in
+// rawprepare's scale), its thresholds from the area as _plane_do takes them
+// from the whole
+static void _plane_quick_raw(_denoise_job_t *job, const float *src, const int W, const int fw,
+                             const int fh, const uint16_t *data)
+{
+  const dt_image_t *meta = &job->meta;
+  const int cx = meta->crop_x, cy = meta->crop_y;
+  double sum = 0.0, sum2 = 0.0;
+  DT_OMP_FOR(reduction(+ : sum, sum2))
+  for(int y = 0; y < job->qh; y++)
+    for(int x = 0; x < job->qw; x++)
+    {
+      const int sx = x + job->qx + cx, sy = y + job->qy + cy;
+      const float d = dt_aidenoise_vst(_plane_norm(meta, sx, sy, src[(size_t)sy * W + sx]))
+                      - dt_aidenoise_vst(data[(size_t)y * job->qw + x] / DT_AIDENOISE_PLANE_SCALE);
+      sum += d;
+      sum2 += (double)d * d;
+    }
+  const double n = (double)job->qw * job->qh, mean = sum / n;
+  _plane_header_t h = { .width = job->qw, .height = job->qh, .channels = 1, .x = job->qx, .y = job->qy,
+                        .full_width = fw, .full_height = fh };
+  _plane_thresholds(&h, (float)sqrt(fmax(0.0, sum2 / n - mean * mean)));
+  _plane_quick_store(job, &h, data);
+}
+
+// a Bayer raw's quick plane: the model over the area and its pad only, as
+// a raw of their size. the offset is kept even, so the color pattern and
+// the black levels per photosite stay as the whole raw has them
+static void _plane_quick_bayer(_denoise_job_t *job, const float *src, const int W, const int fw, const int fh)
+{
+  const dt_image_t *meta = &job->meta;
+  const int cx = meta->crop_x, cy = meta->crop_y;
+  int sx0 = MAX(cx, job->qx + cx - _QUICK_PAD), sy0 = MAX(cy, job->qy + cy - _QUICK_PAD);
+  sx0 -= sx0 & 1;
+  sy0 -= sy0 & 1;
+  const int sx1 = MIN(cx + fw, job->qx + job->qw + cx + _QUICK_PAD);
+  const int sy1 = MIN(cy + fh, job->qy + job->qh + cy + _QUICK_PAD);
+  const int sw = (sx1 - sx0) & ~1, sh = (sy1 - sy0) & ~1;
+  if(sw < job->qw || sh < job->qh) return;
+  float *sub = g_try_malloc((size_t)sw * sh * sizeof(float));
+  uint16_t *cfa = g_try_malloc((size_t)sw * sh * sizeof(uint16_t));
+  uint16_t *data = g_try_malloc((size_t)job->qw * job->qh * sizeof(uint16_t));
+  if(sub && cfa && data)
+  {
+    for(int y = 0; y < sh; y++)
+      memcpy(sub + (size_t)y * sw, src + (size_t)(y + sy0) * W + sx0, sw * sizeof(float));
+    dt_image_t m = *meta;
+    m.width = m.p_width = sw;
+    m.height = m.p_height = sh;
+    m.crop_x = m.crop_y = m.crop_right = m.crop_bottom = 0;
+    if(!dt_restore_raw_bayer(_dn.ctx, &m, sub, sw, sh, cfa, 1.0f, _plane_job) && !g_atomic_int_get(&_plane_cancel))
+    {
+      DT_OMP_FOR()
+      for(int y = 0; y < job->qh; y++)
+        for(int x = 0; x < job->qw; x++)
+        {
+          const int sx = x + job->qx + cx, sy = y + job->qy + cy;
+          const float v = _plane_norm(meta, sx, sy, cfa[(size_t)(sy - sy0) * sw + sx - sx0]);
+          data[(size_t)y * job->qw + x] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+        }
+      _plane_quick_raw(job, src, W, fw, fh, data);
+    }
+  }
+  g_free(sub);
+  g_free(cfa);
+  g_free(data);
+}
+
+// a photo that is not a raw: the RGB model over the area and its pad, from
+// `lin`, the whole photo decoded to linear
+static void _plane_quick_rgb(_denoise_job_t *job, dt_restore_context_t *ctx, const float *lin,
+                             const int W, const int H)
+{
+  const int x0 = MAX(0, job->qx - _QUICK_PAD), y0 = MAX(0, job->qy - _QUICK_PAD);
+  const int sw = MIN(W, job->qx + job->qw + _QUICK_PAD) - x0;
+  const int sh = MIN(H, job->qy + job->qh + _QUICK_PAD) - y0;
+  float *sub = dt_alloc_align_float((size_t)sw * sh * 4);
+  uint16_t *plane = g_try_malloc((size_t)sw * sh * 3 * sizeof(uint16_t));
+  uint16_t *data = g_try_malloc((size_t)job->qw * job->qh * 3 * sizeof(uint16_t));
+  _plane_rows_t rows = { .plane = plane, .width = sw, .height = sh, .quiet = TRUE };
+  if(sub && plane && data)
+  {
+    for(int y = 0; y < sh; y++)
+      memcpy(sub + (size_t)y * sw * 4, lin + ((size_t)(y + y0) * W + x0) * 4, (size_t)sw * 4 * sizeof(float));
+    if(!dt_restore_process_tiled(ctx, sub, sw, sh, 1, _plane_rgb_row, &rows, _plane_job))
+    {
+      _plane_rgb_unbias(plane, sub, sw, sh);
+      const int ox = job->qx - x0, oy = job->qy - y0;
+      double sum = 0.0, sum2 = 0.0;
+      for(int y = 0; y < job->qh; y++)
+      {
+        memcpy(data + (size_t)y * job->qw * 3, plane + ((size_t)(y + oy) * sw + ox) * 3,
+               (size_t)job->qw * 3 * sizeof(uint16_t));
+        for(int x = 0; x < job->qw; x++)
+        {
+          const float *i = sub + ((size_t)(y + oy) * sw + x + ox) * 4;
+          const uint16_t *o = data + ((size_t)y * job->qw + x) * 3;
+          const float d = (_srgb_encode(i[0]) + _srgb_encode(i[1]) + _srgb_encode(i[2])) / 3.0f
+                          - (o[0] + o[1] + o[2]) / (3.0f * DT_AIDENOISE_PLANE_SCALE);
+          sum += d;
+          sum2 += (double)d * d;
+        }
+      }
+      const double n = (double)job->qw * job->qh, mean = sum / n;
+      _plane_header_t h = { .width = job->qw, .height = job->qh, .channels = 3, .x = job->qx, .y = job->qy,
+                            .full_width = W, .full_height = H };
+      _plane_thresholds(&h, (float)sqrt(fmax(0.0, sum2 / n - mean * mean)));
+      _plane_quick_store(job, &h, data);
+    }
+  }
+  dt_free_align(sub);
+  g_free(plane);
+  g_free(data);
+}
+
+static gboolean _plane_rgb_do(_denoise_job_t *job, JsonBuilder *b, char **err)
+{
+  const gint64 t0 = g_get_monotonic_time();
+  const dt_image_t *meta = &job->meta;
+  const int W = meta->width, H = meta->height;
+  dt_restore_context_t *ctx = _denoise_rgb_ctx(err);
+  if(!ctx) return FALSE;
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, meta->id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  const gboolean usable = mbuf.buf && mbuf.width == W && mbuf.height == H
+                          && meta->buf_dsc.datatype == TYPE_FLOAT && meta->buf_dsc.channels == 4;
+  const size_t n = (size_t)W * H;
+  float *lin = usable ? dt_alloc_align_float(n * 4) : NULL;
+  if(lin)
+  {
+    const float *const in = (const float *)mbuf.buf;
+    DT_OMP_FOR()
+    for(size_t k = 0; k < n * 4; k++) lin[k] = _srgb_decode(in[k]);
+  }
+  dt_mipmap_cache_release(&mbuf);
+  if(!lin)
+  {
+    *err = g_strdup(usable ? "not enough memory for AI denoise" : "cannot read the photo");
+    return FALSE;
+  }
+
+  _plane_progress_t pr = { 0 };
+  GThread *reporter = NULL;
+  _plane_begin(job, &pr, &reporter);
+  if(job->qw > 0) _plane_quick_rgb(job, ctx, lin, W, H);
+  uint16_t *plane = g_try_malloc(n * 3 * sizeof(uint16_t));
+  _plane_rows_t rows = { .plane = plane, .width = W, .height = H };
+  const gboolean ok = plane && !dt_restore_process_tiled(ctx, lin, W, H, 1, _plane_rgb_row, &rows, _plane_job);
+  const gboolean cancelled = _plane_end(&pr, reporter);
+  if(!ok)
+  {
+    dt_free_align(lin);
+    g_free(plane);
+    *err = g_strdup(cancelled ? "cancelled" : "the denoise model failed on this photo");
+    return FALSE;
+  }
+
+  _plane_rgb_unbias(plane, lin, W, H);
+
+  // detail recovery's thresholds, from the spread of the brightness
+  // difference over the whole photo (as the module takes it back)
+  double sum = 0.0, sum2 = 0.0;
+  DT_OMP_FOR(reduction(+ : sum, sum2))
+  for(size_t k = 0; k < n; k++)
+  {
+    const float *i = lin + k * 4;
+    const uint16_t *o = plane + k * 3;
+    const float d = (_srgb_encode(i[0]) + _srgb_encode(i[1]) + _srgb_encode(i[2])) / 3.0f
+                    - (o[0] + o[1] + o[2]) / (3.0f * DT_AIDENOISE_PLANE_SCALE);
+    sum += d;
+    sum2 += (double)d * d;
+  }
+  dt_free_align(lin);
+  const double mean = sum / n;
+  const float sigma = (float)sqrt(fmax(0.0, sum2 / n - mean * mean));
+  return _plane_write(meta, plane, W, H, 3, sigma, t0, b, err);
+}
+
+// what `job`'s photo is, and the model for it
+static gboolean _plane_describe(_denoise_job_t *job, char **err)
+{
+  if(!job->read && !_denoise_describe(job->meta.id, &job->meta, err)) return FALSE;
+  job->read = TRUE;
+  job->rgb = _plane_rgb(&job->meta);
+  job->cls = job->rgb ? DT_RESTORE_SENSOR_CLASS_UNSUPPORTED : dt_restore_classify_sensor(&job->meta);
+  if(job->rgb || job->cls == DT_RESTORE_SENSOR_CLASS_BAYER || job->cls == DT_RESTORE_SENSOR_CLASS_XTRANS)
+    return TRUE;
+  *err = g_strdup("unsupported");
+  return FALSE;
+}
+
+static gboolean _plane_do(_denoise_job_t *job, JsonBuilder *b, char **err)
+{
+  if(!_plane_describe(job, err)) return FALSE;
+  // asked twice, as by an export while the page prepared it: done already
+  uint64_t generation = 0;
+  gchar *done = _plane_file(job->meta.id, &generation);
+  if(done && g_file_test(done, G_FILE_TEST_IS_REGULAR))
+  {
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, job->meta.id);
+    engine_add_string(b, "file", done);
+    gchar *gen = g_strdup_printf("%016" PRIx64, generation);
+    engine_add_string(b, "generation", gen);
+    g_free(gen);
+    json_builder_set_member_name(b, "seconds");
+    json_builder_add_double_value(b, 0.0);
+    g_free(done);
+    return TRUE;
+  }
+  g_free(done);
+  if(!g_atomic_int_get(&_plane_cancel) && !job->rgb && !_denoise_ctx(job->cls, err)) return FALSE;
+  if(g_atomic_int_get(&_plane_cancel))
+  {
+    *err = g_strdup("cancelled");
+    return FALSE;
+  }
+  if(job->rgb) return _plane_rgb_do(job, b, err);
+  const gint64 t0 = g_get_monotonic_time();
+  const dt_image_t *meta = &job->meta;
+  const int W = meta->width, H = meta->height;
+  const int cx = meta->crop_x, cy = meta->crop_y;
+  const int pw = W - cx - meta->crop_right, ph = H - cy - meta->crop_bottom;
+  if(pw <= 0 || ph <= 0)
+  {
+    *err = g_strdup("the raw has no image area");
+    return FALSE;
+  }
+  float *src = _denoise_cfa(meta);
+  if(!src)
+  {
+    *err = g_strdup("cannot read the raw");
+    return FALSE;
+  }
+
+  _plane_progress_t pr = { 0 };
+  GThread *reporter = NULL;
+  _plane_begin(job, &pr, &reporter);
+
+  uint16_t *plane = g_try_malloc((size_t)pw * ph * sizeof(uint16_t));
+  gboolean ok = plane != NULL;
+  if(ok && job->cls == DT_RESTORE_SENSOR_CLASS_BAYER)
+  {
+    if(job->qw > 0) _plane_quick_bayer(job, src, W, pw, ph);
+    uint16_t *cfa = g_try_malloc((size_t)W * H * sizeof(uint16_t));
+    _bayer_watch_t bw = { .cfa = cfa, .src = src, .white = (float)meta->raw_white_point,
+                          .W = W, .x0 = cx, .y0 = cy, .w = pw, .h = ph };
+    GThread *watch = NULL;
+    if(cfa)
+    {
+      for(size_t k = 0; k < (size_t)W * H; k++) cfa[k] = _BAYER_UNSET;
+      watch = g_thread_new("aidenoise bayer progress", _bayer_watch_run, &bw);
+    }
+    ok = cfa && !dt_restore_raw_bayer(_dn.ctx, meta, src, W, H, cfa, 1.0f, _plane_job);
+    if(watch)
+    {
+      g_atomic_int_set(&bw.stop, 1);
+      g_thread_join(watch);
+    }
+    // stopped, or cancelled as its last tile ran
+    if(ok && g_atomic_int_get(&_plane_cancel)) ok = FALSE;
+    if(ok)
+      DT_OMP_FOR()
+      for(int y = 0; y < ph; y++)
+        for(int x = 0; x < pw; x++)
+        {
+          const float v = _plane_norm(meta, x + cx, y + cy, cfa[(size_t)(y + cy) * W + x + cx]);
+          plane[(size_t)y * pw + x] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+        }
+    g_free(cfa);
+  }
+  else if(ok && job->cls == DT_RESTORE_SENSOR_CLASS_XTRANS)
+  {
+    // RawForge's X-Trans model when it is there, else RawNIND's linear one,
+    // denoise the demosaiced raw (camera RGB, in rawprepare's scale), and each photosite
+    // takes its own colour back, as darktable's raw denoise preview does
+    // (restore_raw_linear.c, dt_restore_raw_linear_preview_piped)
+    float *rgb = NULL;
+    int lw = 0, lh = 0;
+    if(_rawforge_available())
+      rgb = _rawforge_xtrans(job->snap, meta, job->qw > 0 ? job : NULL, src, W, &lw, &lh, err);
+    else if(dt_restore_raw_linear(_dn.ctx, job->snap, &rgb, &lw, &lh, 1.0f, _plane_job))
+      rgb = NULL;
+    ok = rgb && lw == pw && lh == ph;
+    if(ok)
+      DT_OMP_FOR()
+      for(int y = 0; y < ph; y++)
+        for(int x = 0; x < pw; x++)
+        {
+          const int c = FCxtrans(y + cy, x + cx, NULL, meta->buf_dsc.xtrans);
+          const float v = rgb[((size_t)y * pw + x) * 3 + c];
+          plane[(size_t)y * pw + x] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+        }
+    else if(rgb && (lw != pw || lh != ph))
+      dt_print(DT_DEBUG_ALWAYS, "[aidenoise] linear result %dx%d, the raw's image area %dx%d", lw, lh, pw, ph);
+    dt_free_align(rgb);
+  }
+  else if(ok)
+  {
+    ok = FALSE;
+    *err = g_strdup("AI denoise works on Bayer and X-Trans raws only");
+  }
+
+  const gboolean cancelled = _plane_end(&pr, reporter);
+  if(!ok)
+  {
+    g_free(src);
+    g_free(plane);
+    if(!*err) *err = g_strdup(cancelled ? "cancelled" : "the denoise model failed on this photo");
+    return FALSE;
+  }
+
+  // detail recovery's thresholds: the spread of the difference over the
+  // whole photo, so every zoom and export uses the same
+  double sum = 0.0, sum2 = 0.0;
+  DT_OMP_FOR(reduction(+ : sum, sum2))
+  for(int y = 0; y < ph; y++)
+    for(int x = 0; x < pw; x++)
+    {
+      const float s = _plane_norm(meta, x + cx, y + cy, src[(size_t)(y + cy) * W + x + cx]);
+      const float d = dt_aidenoise_vst(s)
+                      - dt_aidenoise_vst(plane[(size_t)y * pw + x] / DT_AIDENOISE_PLANE_SCALE);
+      sum += d;
+      sum2 += (double)d * d;
+    }
+  g_free(src);
+  const double n = (double)pw * ph, mean = sum / n;
+  const float sigma = (float)sqrt(fmax(0.0, sum2 / n - mean * mean));
+
+  return _plane_write(meta, plane, pw, ph, 1, sigma, t0, b, err);
+}
+
+// what _denoise_load does before it reads the photo, whose edit is saved
+static gboolean _plane_request(dt_imgid_t *imgid, char **err)
+{
+  if(!*imgid && _s.open) *imgid = _s.imgid;
+  if(!dt_is_valid_imgid(*imgid) || !dt_image_exists(*imgid))
+  {
+    *err = g_strdup(dt_is_valid_imgid(*imgid) ? "no such image" : "no image open");
+    return FALSE;
+  }
+  if(g_atomic_pointer_get(&_dn_busy))
+  {
+    *err = ai_denoise_busy_error();
+    return FALSE;
+  }
+  if(session_aidenoise_unreadable(*imgid))
+  {
+    *err = g_strdup("the AI Denoise module did not load");
+    return FALSE;
+  }
+  return !(_s.open && *imgid == _s.imgid && _s.unsaved && !_s.before) || session_save(err);
+}
+
+// prepare the plane of `imgid` (the open photo with 0) on the denoise
+// thread; the reply comes with the tag, progress lines before it
+gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err)
+{
+  if(!tag)
+  {
+    *err = g_strdup("aidenoise_prepare needs a tag");
+    return FALSE;
+  }
+  _denoise_job_t *job = g_new0(_denoise_job_t, 1);
+  job->tag = tag;
+  job->plane = TRUE;
+  job->strength = 1.0f;
+  dt_imgid_t id = imgid;
+  if(!_plane_request(&id, err))
+  {
+    g_free(job);
+    return FALSE;
+  }
+  job->meta.id = id;
+  // the open photo is decoded: what it is, and the area in view, which goes
+  // first. RawNIND's linear X-Trans model runs on the whole photo in one go
+  // (dt_restore_raw_linear), so it has no quick plane. any other photo is
+  // read on the denoise thread, as decoding it here would hold up the editor
+  if(_s.open && !_s.pipeless && id == _s.imgid)
+  {
+    if(!_plane_describe(job, err))
+    {
+      g_free(job);
+      return FALSE;
+    }
+    const dt_image_t *m = &job->meta;
+    if(job->rgb)
+      _plane_view(job, m->width, m->height);
+    else if(job->cls == DT_RESTORE_SENSOR_CLASS_BAYER || _rawforge_available())
+      _plane_view(job, m->width - m->crop_x - m->crop_right, m->height - m->crop_y - m->crop_bottom);
+  }
+  // the X-Trans models demosaic through the photo's history; a snapshot keeps
+  // that steady while the photo is edited
+  if(!job->read || job->cls == DT_RESTORE_SENSOR_CLASS_XTRANS)
+  {
+    job->snap = library_snapshot(id);
+    if(!dt_is_valid_imgid(job->snap))
+    {
+      g_free(job);
+      *err = g_strdup("cannot copy the photo's edit");
+      return FALSE;
+    }
+  }
+  // from here a cancel reaches it, before its thread has it too
+  g_atomic_int_set(&_plane_cancel, 0);
+  g_atomic_int_set(&_plane_done, -1);
+  g_atomic_int_set(&_plane_running, 1);
+  _plane_tag = tag;
+  g_mutex_lock(&_planes_lock);
+  _plane_job = g_queue_pop_head(&_plane_jobs);
+  g_mutex_unlock(&_planes_lock);
+  eng_lock(&_denoise_pool_lock, ENG_LOCK_POOL);
+  const gboolean queued = ai_denoise_pool != NULL;
+  if(queued)
+  {
+    g_atomic_pointer_set(&_dn_busy, _DN_THREAD);
+    g_thread_pool_push(ai_denoise_pool, job, NULL);
+  }
+  eng_unlock(&_denoise_pool_lock, ENG_LOCK_POOL);
+  if(!queued)
+  {
+    _plane_finished();
+    _denoise_job_free(job);
+    *err = g_strdup("the engine is stopping");
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "imgid");
+  json_builder_add_int_value(b, job->meta.id);
+  return TRUE;
+}
+
+// stop the plane being prepared, if it is the one of request `tag` (any with
+// 0): it may be an export's by now, which the page's Stop is not for
+gboolean ai_plane_cancel(const gint64 tag, JsonBuilder *b, char **err)
+{
+  const gboolean running = g_atomic_int_get(&_plane_running) != 0 && (!tag || tag == _plane_tag);
+  if(running)
+  {
+    g_mutex_lock(&_planes_lock);
+    g_atomic_int_set(&_plane_cancel, 1);
+    if(_plane_job) dt_control_job_cancel(_plane_job);
+    g_mutex_unlock(&_planes_lock);
+  }
+  json_builder_set_member_name(b, "cancelled");
+  json_builder_add_boolean_value(b, running);
+  return TRUE;
+}
+
+// whether the photo's edit, as saved, has an aidenoise instance switched on:
+// the last history item of each instance below history_end
+static gboolean _plane_enabled(const dt_imgid_t imgid)
+{
+  // the open photo as it is now, saved or not: an export of it writes its
+  // edit first (_cmd_export)
+  if(_s.open && imgid == _s.imgid)
+  {
+    for(const GList *l = _s.dev.iop; l; l = g_list_next(l))
+    {
+      const dt_iop_module_t *m = l->data;
+      if(m->enabled && !strcmp(m->op, "aidenoise")) return TRUE;
+    }
+    return FALSE;
+  }
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT 1 FROM main.history AS h"
+                              " WHERE h.imgid = ?1 AND h.operation = 'aidenoise' AND h.enabled = 1"
+                              "   AND h.num = (SELECT MAX(h2.num) FROM main.history AS h2"
+                              "                 WHERE h2.imgid = ?1 AND h2.operation = 'aidenoise'"
+                              "                   AND h2.multi_priority = h.multi_priority"
+                              "                   AND h2.num < (SELECT history_end FROM main.images WHERE id = ?1))"
+                              " LIMIT 1", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  const gboolean on = sqlite3_step(stmt) == SQLITE_ROW;
+  sqlite3_finalize(stmt);
+  return on;
+}
+
+// the photo's pixels are denoised now (a shared DNG, enhance.c): its edit in
+// place, which came with its raw's edit, goes off, or it would be denoised
+// twice. nothing happens to a photo without one
+void ai_inplace_off(const dt_imgid_t imgid)
+{
+  sqlite3_stmt *stmt;
+  dt_lock_image(imgid);
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "UPDATE main.history SET enabled = 0"
+                              " WHERE imgid = ?1 AND operation = 'aidenoise' AND enabled != 0", -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+  const gboolean had = sqlite3_changes(dt_database_get(darktable.db)) > 0;
+  dt_unlock_image(imgid);
+  if(!had) return;
+  dt_history_hash_write_from_history(imgid, DT_HISTORY_HASH_CURRENT);
+  dt_mipmap_cache_remove(imgid);
+  if(library_write_sidecar(imgid))
+    fprintf(stderr, "[engine] could not write the sidecar of image %d without its AI Denoise edit\n", imgid);
+}
+
+// for each of `imgids`: "ready" (a plane for the photo as it is now),
+// "missing" or "unsupported" (an HDR file or a monochrome raw), and whether a render asked for
+// it, and whether its saved edit has AI Denoise on (`enabled`), which an
+// export needs prepared first. a plane that became ready for the open photo
+// clears the pipes' caches from the module on (main.c, _cmd_aidenoise_status), so the next
+// render takes it
+gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err)
+{
+  json_builder_set_member_name(b, "photos");
+  json_builder_begin_array(b);
+  const guint n = imgids ? json_array_get_length(imgids) : 0;
+  for(guint k = 0; k < n; k++)
+  {
+    const dt_imgid_t imgid = json_array_get_int_element(imgids, k);
+    const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+    // what the raw holds is known only once it is decoded (_denoise_source):
+    // a Foveon or linear raw passing here fails at prepare as unsupported
+    const gboolean rgb = _plane_rgb(img);
+    const gboolean raw = (img && dt_image_is_raw(img) && !dt_image_is_monochrome(img)) || rgb;
+    if(img) dt_image_cache_read_release(img);
+    // a quick plane alone is not ready: the rest of the photo has none
+    // one with the edit off is not looked for: that would read the size and
+    // time of the original, for every photo of any export
+    const gboolean enabled = _plane_enabled(imgid);
+    gchar *file = raw && enabled ? _plane_file(imgid, NULL) : NULL;
+    const gboolean ready = file && g_file_test(file, G_FILE_TEST_IS_REGULAR);
+    // asked for by what is about to use it: the limit takes others first
+    if(ready) g_utime(file, NULL);
+    g_free(file);
+    g_mutex_lock(&_planes_lock);
+    if(ready) _planes_unknown(imgid);
+    const gboolean wanted = g_hash_table_contains(_planes_wanted, GINT_TO_POINTER(imgid));
+    g_mutex_unlock(&_planes_lock);
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, imgid);
+    engine_add_string(b, "state", !raw ? "unsupported" : ready ? "ready" : "missing");
+    json_builder_set_member_name(b, "wanted");
+    json_builder_add_boolean_value(b, wanted);
+    json_builder_set_member_name(b, "enabled");
+    json_builder_add_boolean_value(b, enabled);
+    // which model it needs: darktable's RGB one for a photo that is not a raw
+    json_builder_set_member_name(b, "rgb");
+    json_builder_add_boolean_value(b, rgb);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  return TRUE;
+}
+
+// the cache folder's planes: their size, and with `limit_mb` the oldest
+// removed until the rest fit; `clear` removes them all
+gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder *b, char **err)
+{
+  gchar *dir = _plane_dir();
+  GDir *d = g_dir_open(dir, 0, NULL);
+  GArray *files = g_array_new(FALSE, FALSE, sizeof(struct { gchar *path; gint64 size, time; }));
+  typedef struct { gchar *path; gint64 size, time; } entry_t;
+  gint64 total = 0;
+  const gchar *name;
+  while(d && (name = g_dir_read_name(d)))
+  {
+    if(!g_str_has_suffix(name, ".plane") && !g_str_has_suffix(name, ".quick")) continue;
+    gchar *path = g_build_filename(dir, name, NULL);
+    GStatBuf st;
+    if(g_stat(path, &st))
+    {
+      g_free(path);
+      continue;
+    }
+    entry_t e = { path, (gint64)st.st_size, (gint64)st.st_mtime };
+    g_array_append_val(files, e);
+    total += e.size;
+  }
+  if(d) g_dir_close(d);
+  // oldest use first
+  for(guint i = 1; i < files->len; i++)
+    for(guint j = i; j > 0 && g_array_index(files, entry_t, j).time < g_array_index(files, entry_t, j - 1).time; j--)
+    {
+      entry_t t = g_array_index(files, entry_t, j);
+      g_array_index(files, entry_t, j) = g_array_index(files, entry_t, j - 1);
+      g_array_index(files, entry_t, j - 1) = t;
+    }
+  const gint64 limit = clear ? 0 : limit_mb > 0 ? limit_mb * 1024 * 1024 : G_MAXINT64;
+  int removed = 0;
+  for(guint i = 0; i < files->len && total > limit; i++)
+  {
+    entry_t *e = &g_array_index(files, entry_t, i);
+    if(!g_unlink(e->path))
+    {
+      total -= e->size;
+      removed++;
+    }
+  }
+  for(guint i = 0; i < files->len; i++) g_free(g_array_index(files, entry_t, i).path);
+  const int count = (int)files->len - removed;
+  g_array_free(files, TRUE);
+  g_free(dir);
+  if(removed) _planes_forget(NO_IMGID);
+  json_builder_set_member_name(b, "bytes");
+  json_builder_add_int_value(b, total);
+  json_builder_set_member_name(b, "count");
+  json_builder_add_int_value(b, count);
+  json_builder_set_member_name(b, "removed");
+  json_builder_add_int_value(b, removed);
+  return TRUE;
 }
 
 // the open raw denoised at `strength` (0-1) into <name>_raw-denoise.dng

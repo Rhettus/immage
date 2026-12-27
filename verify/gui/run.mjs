@@ -549,6 +549,18 @@ try {
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
     report.batchDenoiseFixture = { extension: ext, model };
   }
+  if (selectedCases.includes('aidenoise-mode')) {
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(extname(copiedFixture)))
+      throw new Blocked('aidenoise-mode needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const model = 'rawdenoise-nind';
+    try {
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`aidenoise-mode needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
+    }
+  }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(ext))

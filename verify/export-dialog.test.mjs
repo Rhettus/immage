@@ -69,6 +69,7 @@ registerHooks({
       if (spec === './Keywording') return { url: 'data:text/javascript,export const KeywordChips=()=>null;export const KeywordInput=()=>null;export const parseKeyword=(s)=>s.trim();', shortCircuit: true };
       if (spec === './background') return { url: 'data:text/javascript,export const runExport=(...a)=>globalThis.__runExport(...a);', shortCircuit: true };
       if (spec === './photoDrag') return { url: 'data:text/javascript,export const SLOP=5;', shortCircuit: true };
+      if (spec === './aidenoiseQueue') return { url: 'data:text/javascript,export const usePlane=()=>({kind:"unknown"});export const want=async()=>{};export const unwant=()=>{};', shortCircuit: true };
     }
     return next(spec, ctx);
   },

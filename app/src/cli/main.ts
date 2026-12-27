@@ -7,6 +7,7 @@
 import "./prelude";
 import { missing, opened } from "./host";
 import { ready } from "../settings";
+import { IN_PLACE_REFUSED, inPlaceAllowed, turnsOnInPlace } from "../denoiseMode";
 import { loadNewPhotosPreset, presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "../mcp/presets";
 import { runPaste } from "../batchPaste";
@@ -41,6 +42,7 @@ async function edit(request: string): Promise<string> {
   const clip = preset
     ? { values: presetValues(preset), ...(presetHasHsl(preset) ? { customHsl: preset.customHsl ?? [] } : {}) }
     : { values: {} };
+  if (turnsOnInPlace(clip, preset?.modulePresets) && !inPlaceAllowed()) throw new Error(`${preset!.name}: ${IN_PLACE_REFUSED}`);
   missing.length = 0;
   opened.raw = true;
   let failure: string | null = null, edited = false;

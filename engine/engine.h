@@ -583,6 +583,7 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+gboolean session_aidenoise_unreadable(const dt_imgid_t imgid);
 // `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
 // library_no_sidecars is on (the MCP server's save_edits)
 gboolean session_save_ex(char **err, const gboolean force_sidecar);
@@ -876,6 +877,16 @@ extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
 gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_init(void);
+uint64_t ai_plane_generation(const dt_imgid_t imgid);
+gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_plane_cancel(const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_opened(const dt_imgid_t imgid);
+void ai_planes_hide(const gboolean hide);
+void ai_inplace_off(const dt_imgid_t imgid);
+char *ai_denoise_busy_error(void);
+gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err);
+gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder *b, char **err);
 
 // facemask.c: face masks' detection and parsing, run by ai.c on its thread
 #define FACEMASK_SIZE 512

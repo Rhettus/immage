@@ -420,6 +420,12 @@ function checkHistoryCarryOver(t, stem, srcHistory, dstHistory) {
     const d = dst.find(x => x.operation === e.operation && x.multiPriority === e.multiPriority);
     assert(d, `${stem}: ${key} carries over to the denoised DNG`);
     assert.equal(d.enabled, e.enabled, `${stem}: ${key} keeps its enabled state`);
+    // mask_manager is only the marker darktable keeps the drawn shapes under: it has
+    // no settings or blending, and the import fills its empty fields with defaults
+    if (e.operation === 'mask_manager') {
+      assert.match(e.params + d.params, /^0*$/, `${stem}: ${key} holds no settings`);
+      continue;
+    }
     assert.equal(d.params, e.params, `${stem}: ${key} params carry over verbatim`);
     assert.equal(d.blendopParams, e.blendopParams, `${stem}: ${key} blend/mask data carries over verbatim`);
   }
@@ -546,14 +552,20 @@ export async function batchDenoise(t) {
       assert(after && groupsKey(activeGroups(historyOf(after))) === groupsKey(srcActive),
         'the source sidecar is unchanged by the batch');
     } else {
-      // the unedited second RAW: no structural requirement beyond contiguity,
-      // and none of the first photo's edits may appear
-      const secondSource = await settledHistory(t, `${src.name}.xmp`, () => true, `${stem} source sidecar`);
-      checkHistoryCarryOver(t, stem, secondSource, dstHistory);
-      for (const e of dstHistory.entries)
-        assert(![...firstExpected.values()].some(x => x.operation === e.operation
-          && x.multiPriority === e.multiPriority && x.params === e.params),
-        `${stem}: no edit of the first photo leaked into the unedited second DNG (${e.operation})`);
+      // the unedited second RAW: it has no sidecar, before the batch or after it,
+      // so there is no structural requirement beyond contiguity, and none of the
+      // first photo's edits may appear
+      assert.equal(await sidecarText(t, `${src.name}.xmp`), null, `${stem}: the batch leaves an unedited source without a sidecar`);
+      assert.deepEqual(dstHistory.entries.map(e => e.num), dstHistory.entries.map((_, i) => i),
+        `${stem}: the denoised history is contiguous from 0`);
+      assert.equal(dstHistory.end, dstHistory.entries.length, `${stem}: history_end matches the stack`);
+      // the edits this case makes. both files are copies of one RAW, so the
+      // modules set up for the camera are the same in both
+      const edits = [...firstExpected.values()].filter(x => ['exposure', 'flip', 'mask_manager'].includes(x.operation));
+      assert(edits.length >= 3, `the first photo has its Exposure, flip and mask: ${edits.map(x => x.operation)}`);
+      for (const x of edits)
+        assert(!dstHistory.entries.some(e => x.operation === e.operation && x.multiPriority === e.multiPriority && x.params === e.params),
+          `${stem}: no edit of the first photo leaked into the unedited second DNG (${x.operation})`);
       t.measure({ name: `${stem}-history`, denoised: dstHistory.entries.map(e => `${e.operation}#${e.multiPriority}`),
         historyEnd: dstHistory.end });
     }

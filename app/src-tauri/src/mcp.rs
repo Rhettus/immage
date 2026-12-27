@@ -869,6 +869,7 @@ impl LazyHeadless<'_> {
             }
             Private::new(runtime, small)?
         };
+        crate::cli_process::share_aidenoise_cache(runtime);
         let engine = Engine::spawn_without_sidecars(&bin, &private.dir, &models)
             .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
         let engine = Rc::new(RefCell::new(engine));

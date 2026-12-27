@@ -1130,6 +1130,7 @@ static dt_imgid_t _real_version(const dt_imgid_t imgid)
 dt_imgid_t library_snapshot(const dt_imgid_t imgid)
 {
   static gint made = 0;
+  if(session_aidenoise_unreadable(imgid)) return NO_IMGID;
   const dt_imgid_t snap = dt_image_duplicate_with_version(imgid, _SNAPSHOT_VERSION + g_atomic_int_add(&made, 1));
   if(!dt_is_valid_imgid(snap)) return NO_IMGID;
   dt_history_copy_and_paste_on_image(imgid, snap, FALSE, NULL, TRUE, TRUE, FALSE);
@@ -1545,6 +1546,11 @@ gboolean library_copy(const dt_imgid_t src, JsonBuilder *b, char **err)
   if(!dt_is_valid_imgid(src) || !dt_image_exists(src))
   {
     *err = g_strdup("no such image");
+    return FALSE;
+  }
+  if(session_aidenoise_unreadable(src))
+  {
+    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
     return FALSE;
   }
   // the copy starts from the edit as the client sees it
@@ -3023,6 +3029,12 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
     { *err = g_strdup("no such image"); return FALSE; }
     if(_source_preview(imgid, size, size > 0 && camera_preview, out, b, err)) return TRUE;
     if(*err) return FALSE;
+  }
+
+  if(session_aidenoise_unreadable(imgid))
+  {
+    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
+    return FALSE;
   }
 
   // Size zero requests native-resolution inspection independently of the editor.

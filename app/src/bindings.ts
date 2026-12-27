@@ -409,6 +409,10 @@ export const commands = {
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
 	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),
 	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string | null) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path }),
+	aidenoisePrepare: (imgid: number) => __TAURI_INVOKE<DenoisePlaneReply>("aidenoise_prepare", { imgid }),
+	aidenoiseCancel: (imgid: number) => __TAURI_INVOKE<void>("aidenoise_cancel", { imgid }),
+	aidenoiseStatus: (imgids: number[], refresh: boolean) => __TAURI_INVOKE<DenoisePlaneStates>("aidenoise_status", { imgids, refresh }),
+	aidenoiseCache: (clear: boolean, limitMb: number) => __TAURI_INVOKE<DenoiseCache>("aidenoise_cache", { clear, limitMb }),
 	aiAccel: () => __TAURI_INVOKE<AccelProvider[]>("ai_accel"),
 	maskShapes: (name: string, shapes: Value[]) => __TAURI_INVOKE<null>("mask_shapes", { name, shapes }),
 	combine: (name: string, members: CombineMember[], ranges: Value[] | null) => __TAURI_INVOKE<null>("combine", { name, members, ranges }),
@@ -1442,6 +1446,30 @@ export type Defs = {
 	focal: FocalDef[],
 	aperture: ApertureDef[],
 	shutter: ShutterDef[],
+};
+
+export type DenoiseCache = {
+	bytes: number | null,
+	count: number,
+	removed: number,
+};
+
+export type DenoisePlaneReply = {
+	imgid: number,
+	generation: string,
+	seconds: number | null,
+};
+
+export type DenoisePlaneState = {
+	imgid: number,
+	state: string,
+	wanted: boolean,
+	enabled?: boolean,
+	rgb?: boolean,
+};
+
+export type DenoisePlaneStates = {
+	photos: DenoisePlaneState[],
 };
 
 export type DepthMap = {

@@ -45,6 +45,7 @@ import { FOCUS_MODE_KEY, settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
+import { AiDenoiseModeSwitch } from "./AiDenoiseMode";
 import { loadKeywordLanguage, SAME, storeKeywordLanguage } from "./keywordLanguage";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
@@ -1176,6 +1177,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 )}
                 <PrefRow id="Open generated photos" label={t("prefs.row.opengen")} summary={t("prefs.row.opengen.summary")} hint={t("prefs.row.opengen.hint")}>
                   <PrefSwitch checked={openGenerated} onChange={onOpenGenerated} />
+                </PrefRow>
+                <PrefRow id="AI Denoise" label={t("prefs.row.aidenoise")} summary={t("prefs.row.aidenoise.summary")}
+                         hint={t("prefs.row.aidenoise.hint")}>
+                  <AiDenoiseModeSwitch label={t("prefs.row.aidenoise")} />
                 </PrefRow>
                 <PrefRow id="Generated positive format" label={t("prefs.row.posformat")} summary={t("prefs.row.posformat.summary")}
                          hint={t("prefs.row.posformat.hint")}>

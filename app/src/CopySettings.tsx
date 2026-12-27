@@ -56,6 +56,8 @@ export const COPY_GROUPS: CopyGroup[] = [
 // it, and a film simulation, which replaces the photo's tone mapper
 const OFF_BY_DEFAULT = ["crop", "masks", "negative", "film"];
 
+// AI Denoise in place: listed only once it is in use, as a DNG has nothing to copy
+const AI_DENOISE = "detail:AI Denoise";
 const PROFILE = "basic:Profile";
 const WHITE_BALANCE = "basic:White Balance";
 const AUTO_WB_ON_PASTE = "auto-wb-on-paste";
@@ -203,7 +205,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
 
 // `readModules` lists the photo's Advanced modules. it may have to open the
 // photo, so the dialog shows first and can be used meanwhile
-export function CopyDialog({ onCopy, onClose, readModules }: { onCopy: (on: Set<string>) => void; onClose: () => void;
+export function CopyDialog({ onCopy, onClose, readModules, inPlace }: { onCopy: (on: Set<string>) => void; onClose: () => void; inPlace: boolean;
                                                                readModules: (wanted: () => boolean) => Promise<CopyModule[]> }) {
   const [on, setOn] = useState(loadCopyGroups);
   const [modules, setModules] = useState<CopyModule[] | null>(null);
@@ -258,7 +260,7 @@ export function CopyDialog({ onCopy, onClose, readModules }: { onCopy: (on: Set<
           />
         </div>
         <div className="modal-body copy-groups">
-          {COPY_GROUPS.map((g) => (
+          {COPY_GROUPS.filter((g) => g.id !== AI_DENOISE || inPlace || modules?.some((m) => m.op === "aidenoise")).map((g) => (
             <div key={g.id}>
               <label className="row check">
                 <input type="checkbox" data-copy-group={g.id} checked={on.has(g.id)} onChange={() => toggle(g.id)} />

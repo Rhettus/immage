@@ -698,8 +698,16 @@ gboolean lama_remove_run(JsonObject *req, JsonBuilder *b, char **err)
 
   // Render the patched native pixels through the snapshot's full history.
   int w = 0, h = 0;
+  // without the photo's AI Denoise in place: its prepared pixels are the
+  // file's, and would paint what was removed back in
+#ifdef HAVE_AI
+  ai_planes_hide(TRUE);
+#endif
   const lama_baseline_result_t render_res = lama_baseline_render_preview(
     baseline, imgid, source_imgid, max_edge, &rgba, &w, &h, err);
+#ifdef HAVE_AI
+  ai_planes_hide(FALSE);
+#endif
   if(render_res != LAMA_BASELINE_OK || !rgba)
   {
     if(!*err) *err = g_strdup_printf("preview render failed: %s",

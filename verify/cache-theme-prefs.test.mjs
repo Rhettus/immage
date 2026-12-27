@@ -112,6 +112,7 @@ registerHooks({
     if (spec === './commands') return { url: 'stub:commands', shortCircuit: true };
     if (spec === './settings') return { url: 'stub:settings', shortCircuit: true };
     if (spec === './PrefsUI') return { url: 'stub:prefsui', shortCircuit: true };
+    if (spec === './aidenoiseQueue') return { url: 'stub:planes', shortCircuit: true };
     if (spec === './themes') return { url: 'stub:themes', shortCircuit: true };
     return next(spec, ctx);
   },
@@ -154,6 +155,11 @@ export const Share = (p) => ({ type: 'Share', props: p });`,
         source: `export const PrefCard = (props) => ({ type: 'PrefCard', props });
 export const PrefRow = (props) => ({ type: 'PrefRow', props });`,
       };
+    }
+    if (url === 'stub:planes') {
+      return { format: 'module', shortCircuit: true, source: `const GB = 1024 ** 3;
+export const DENOISE_SIZES = [5, 20].map((n) => n * GB);
+export const loadDenoiseLimit = () => 20 * GB, storeDenoiseLimit = () => {}, forgetAll = () => {};` };
     }
     if (url === 'stub:themes') {
       return {
@@ -250,6 +256,7 @@ test('CachePrefs: loadLimits migration, formatCacheSize, full bar, limit change,
   };
   mockCommands.cacheUsage = async () => { usageCalls++; return { ...currentUsage }; };
   mockCommands.cacheLimits = async (l) => { limitCalls.push(l); };
+  mockCommands.aidenoiseCache = async () => ({ bytes: 0, count: 0 });
   mockCommands.cacheClear = async (kind) => {
     clearCalls.push(kind);
     currentUsage = { thumbs: 0, thumbsEdited: 0, morfphotoThumbs: 0, immichThumbs: 0, immichOriginals: 0 };
@@ -268,7 +275,7 @@ test('CachePrefs: loadLimits migration, formatCacheSize, full bar, limit change,
   assert.equal(find(tree, (n) => n.type === 'button').props.disabled, false);
 
   // Select includes custom 3 GB limit sorted alongside SIZES
-  const options = collect(tree, (n) => n.type === 'option').map((o) => o.props.value);
+  const options = collect(find(tree, (n) => n.type === 'select'), (n) => n.type === 'option').map((o) => o.props.value);
   assert.ok(options.includes(3 * GB));
   assert.deepEqual(options, [...options].sort((a, b) => a - b));
   assert.equal(options.length, SIZES.length + 1);

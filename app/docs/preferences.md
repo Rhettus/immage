@@ -74,6 +74,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 ### Choose how generated photos open
 
 - **Open generated photos**: Opens HDR merge, panorama, AI Denoise, positive export, or first plugin result for editing.
+- **AI Denoise**: **DNG file** (default) saves a denoised copy beside each RAW. **In place** denoises as an edit, with no file. darktable and other apps do not show an in-place denoise, so Immage asks first. See [Denoise in place](adjustments.md#denoise-in-place).
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 
@@ -172,6 +173,8 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 ### Cache
 
 The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
+
+**AI Denoise** shows the space taken by photos prepared for [AI Denoise in place](adjustments.md#denoise-in-place) (default limit 20 GB; the least recently used go first). **Clear** removes them; each is prepared again the next time it is opened with AI Denoise on.
 
 ### Measuring
 

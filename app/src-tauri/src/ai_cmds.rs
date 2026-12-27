@@ -3,6 +3,8 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use crate::typed_edit::{AccelProvider, AiAccelReply, DepthMap};
 use crate::typed_export::GeneratedReply;
@@ -16,16 +18,35 @@ use crate::frame_output;
 // the open photo, and a thread of the engine's then answers with the tag:
 // AI Denoise and the AI selections, whose models take seconds to a
 // minute, while the engine is free for editing
-async fn on_engine_thread(state: &AppState, mut req: Value) -> Result<Value, String> {
+async fn on_engine_thread(state: &AppState, req: Value) -> Result<Value, String> {
+    on_engine_thread_with(state, req, None).await
+}
+
+// what a job's progress lines are handed to
+pub(crate) type ProgressFn = Box<dyn Fn(&Value) + Send + Sync + 'static>;
+
+// on_engine_thread with the job's progress lines handed to `progress`
+async fn on_engine_thread_with(state: &AppState, req: Value, progress: Option<ProgressFn>)
+    -> Result<Value, String> {
+    on_engine_thread_tagged(state, state.tagged.tag(), req, progress).await
+}
+
+// the same under a tag the caller took, to cancel the job by
+async fn on_engine_thread_tagged(state: &AppState, tag: u64, mut req: Value, progress: Option<ProgressFn>)
+    -> Result<Value, String> {
     let tagged = state.tagged.clone();
-    let tag = tagged.tag();
     req["tag"] = json!(tag);
     let answer = tagged.expect(tag)?;
+    let watched = progress.is_some();
+    if let Some(f) = progress { tagged.watch(tag, f); }
     if let Err(e) = state.request("on_engine_thread", req) {
         tagged.forget(tag);
+        if watched { tagged.unwatch(tag); }
         return Err(e);
     }
-    tauri::async_runtime::spawn_blocking(move || answer.wait()).await.map_err(|e| e.to_string())?
+    let reply = tauri::async_runtime::spawn_blocking(move || answer.wait()).await.map_err(|e| e.to_string())?;
+    if watched { state.tagged.unwatch(tag); }
+    reply
 }
 
 // select an object with the AI model: clicks [[x, y, include]] and/or a
@@ -389,6 +410,20 @@ const EXTRA_MODELS: &[ExtraModel] = &[ExtraModel {
   "task": "mask", "arch": "depthanything", "backend": "onnx", "version": "1.0" }"#,
     also: &[],
 }, ExtraModel {
+    id: "rawforge-xtrans",
+    // RawForge's TreeNet X-Trans denoiser by rymuelle, MIT
+    // (https://github.com/rymuelle/RawForge), from its onnx_v1.0.0 release.
+    // AI Denoise uses it for X-Trans raws when it is installed, else
+    // RawNIND's linear model (engine/ai.c, _plane_model)
+    url: "https://github.com/rymuelle/RawForge/releases/download/onnx_v1.0.0/xtrans_fixed_exposure_no_conditioning_400.onnx",
+    sha256: "51c47cfcda0170ebb8d83ee76b92748016cb81a85ab811ab92af1cd0e1a20f55",
+    size: 9996092,
+    mb: 10,
+    config: r#"{ "id": "rawforge-xtrans", "name": "rawforge x-trans denoise",
+  "description": "TreeNet raw denoiser for Fujifilm X-Trans sensors, from RawForge (MIT)",
+  "task": "rawforge", "arch": "treenet", "backend": "onnx", "version": "1.0" }"#,
+    also: &[],
+}, ExtraModel {
     id: "mask-face-parsing",
     // SegFormer-B1 face parsing by yakhyo (code MIT), from its release. The
     // weights are trained on CelebAMask-HQ (non-commercial research only)
@@ -461,6 +496,10 @@ fn install_once(dir: &Path, id: &str, install: impl FnOnce() -> Result<(), Strin
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_model_ensure(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    ensure_model(app, &state, id).await
+}
+
+async fn ensure_model(app: AppHandle, state: &AppState, id: String) -> Result<(), String> {
     let dir = state.models_dir.clone();
     if installed(&dir, &id) {
         return Ok(());
@@ -659,6 +698,160 @@ pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, pl
         original: original.into(), result: result.into(), plugin: "ai-denoise".into(), applied: false,
     })?;
     serde_json::from_value(reply).map_err(|e| format!("ai_denoise: unexpected reply: {e}"))
+}
+
+// AI Denoise as an edit: darktable's aidenoise module mixes in a photo's
+// plane, the network's result prepared once per photo into the cache folder
+// (engine ai.c). this prepares one on the engine's denoise thread; the page
+// queues the photos (aidenoiseQueue.ts)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>, imgid: i64)
+    -> Result<crate::typed_export::DenoisePlaneReply, String> {
+    // the `aidenoise-progress` event: the photo and its share done, 0 to 1;
+    // `partial` once the area in view is ready, before the rest
+    let emitter = app.clone();
+    let progress: ProgressFn = Box::new(move |p: &Value| {
+        let _ = emitter.emit("aidenoise-progress",
+                             json!({ "imgid": imgid, "done": p["done"], "partial": p["partial"].as_bool().unwrap_or(false) }));
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.plane_cancels.lock().unwrap().insert(imgid, cancel.clone());
+    let reply = prepare_plane(&app, &state, imgid, &cancel, progress).await;
+    {
+        let mut cancels = state.plane_cancels.lock().unwrap();
+        if cancels.get(&imgid).is_some_and(|c| Arc::ptr_eq(c, &cancel)) { cancels.remove(&imgid); }
+    }
+    serde_json::from_value(reply?).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))
+}
+
+// the engine's answers while its one denoise thread is taken (ai.c,
+// ai_denoise_busy_error)
+fn denoise_busy(error: &str) -> bool {
+    error.contains("still writing a DNG") || error.contains("still preparing a photo")
+}
+
+const PLANE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+// what a prepare ends with once its `cancel` is set
+pub(crate) const PLANE_CANCELLED: &str = "cancelled";
+
+// prepares the plane of `imgid`, for the page and for exports. a DNG being
+// written, or another photo being prepared, is waited out. a set `cancel`
+// stops this photo's prepare and no other, also while it waits. the cache
+// folder is then held to its limit, whoever asked
+async fn prepare_plane(app: &AppHandle, state: &AppState, imgid: i64, cancel: &Arc<AtomicBool>,
+                       progress: ProgressFn) -> Result<Value, String> {
+    let progress: Arc<dyn Fn(&Value) + Send + Sync> = Arc::from(progress);
+    loop {
+        if cancel.load(Ordering::SeqCst) { return Err(PLANE_CANCELLED.into()); }
+        let tag = state.tagged.tag();
+        let done = Arc::new(AtomicBool::new(false));
+        let watch = {
+            let (done, app, cancel) = (done.clone(), app.clone(), cancel.clone());
+            tauri::async_runtime::spawn(async move {
+                // asked until the prepare has ended: a first cancel can reach
+                // the engine before the prepare it is for
+                while !done.load(Ordering::SeqCst) {
+                    if cancel.load(Ordering::SeqCst) {
+                        let _ = app.state::<AppState>().request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel", "tag": tag }));
+                    }
+                    tokio::time::sleep(PLANE_POLL).await;
+                }
+            })
+        };
+        let each = progress.clone();
+        let reply = on_engine_thread_tagged(state, tag, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
+                                            Some(Box::new(move |v: &Value| each(v)))).await;
+        done.store(true, Ordering::SeqCst);
+        let _ = watch.await;
+        match reply {
+            Err(e) if denoise_busy(&e) => tokio::time::sleep(PLANE_POLL * 4).await,
+            Err(_) if cancel.load(Ordering::SeqCst) => return Err(PLANE_CANCELLED.into()),
+            Err(e) => return Err(e),
+            Ok(reply) => {
+                let limit = plane_limit_mb(app.state::<crate::settings::Settings>().get(PLANE_LIMIT_KEY).as_deref());
+                let _ = state.request("aidenoise_cache", json!({ "cmd": "aidenoise_cache", "clear": false, "limit_mb": limit }));
+                return Ok(reply);
+            }
+        }
+    }
+}
+
+// the cache folder's limit as Preferences stores it, in bytes
+// (aidenoiseQueue.ts, loadDenoiseLimit), 20 GB when unset
+pub(crate) const PLANE_LIMIT_KEY: &str = "immage.aidenoiseCacheLimit";
+
+pub(crate) fn plane_limit_mb(stored: Option<&str>) -> u64 {
+    const MB: f64 = 1024.0 * 1024.0;
+    match stored.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        // never 0, which the engine takes for no limit
+        Some(bytes) => ((bytes / MB).round() as u64).clamp(1, i32::MAX as u64),
+        None => 20 * 1024,
+    }
+}
+
+// before a photo is exported (export_cmds.rs, export_images): a photo whose
+// saved edit has AI Denoise on, with no plane prepared (a batch paste never
+// opened, a plane gone past the cache limit), is prepared first, or it would
+// export without the denoise. `progress` gets the share done, 0 to 1; a set
+// `cancel` stops the prepare. Ok(false) when nothing needed preparing
+pub(crate) async fn aidenoise_for_export(app: &AppHandle, state: &AppState, imgid: i64, source: Option<&str>,
+                                         cancel: Arc<AtomicBool>, progress: ProgressFn) -> Result<bool, String> {
+    // an engine built without AI has no AI Denoise to prepare
+    let Ok(reply) = state.request("aidenoise_status",
+                                  json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
+        else { return Ok(false) };
+    let states: crate::typed_export::DenoisePlaneStates = serde_json::from_value(reply)
+        .map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))?;
+    let Some(photo) = states.photos.into_iter().next().filter(|p| p.enabled && p.state == "missing")
+        else { return Ok(false) };
+    // the models the page fetches on first use (aidenoiseQueue.ts, models)
+    if photo.rgb {
+        ensure_model(app.clone(), state, "denoise-nind".into()).await?;
+    } else {
+        ensure_model(app.clone(), state, "rawdenoise-nind".into()).await?;
+        if source.is_some_and(|p| p.to_ascii_lowercase().ends_with(".raf")) {
+            // without RawForge, X-Trans falls back to RawNIND's linear model
+            let _ = ensure_model(app.clone(), state, "rawforge-xtrans".into()).await;
+        }
+    }
+    // the RGB model takes a while to load before its first progress line
+    progress(&json!({ "done": 0 }));
+    // one the page prepared meanwhile answers at once
+    prepare_plane(app, state, imgid, &cancel, progress).await.map(|_| true)
+}
+
+// stops the page's prepare of `imgid`, which then ends with
+// PLANE_CANCELLED; an export's own is stopped with its job
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn aidenoise_cancel(state: State<'_, AppState>, imgid: i64) {
+    if let Some(cancel) = state.plane_cancels.lock().unwrap().get(&imgid) {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+// which of `imgids` have a plane. `refresh` synchs the open photo's pipes,
+// so a plane that has just become ready shows in the next render
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_status(state: State<'_, AppState>, imgids: Vec<i64>, refresh: bool)
+    -> Result<crate::typed_export::DenoisePlaneStates, String> {
+    let reply = state.request("aidenoise_status",
+                              json!({ "cmd": "aidenoise_status", "imgids": imgids, "refresh": refresh }))?;
+    serde_json::from_value(reply).map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))
+}
+
+// the cache folder's planes: the oldest removed past `limit_mb` (0: no
+// limit), all of them with `clear`
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aidenoise_cache(state: State<'_, AppState>, clear: bool, limit_mb: u32)
+    -> Result<crate::typed_export::DenoiseCache, String> {
+    let reply = state.request("aidenoise_cache",
+                              json!({ "cmd": "aidenoise_cache", "clear": clear, "limit_mb": limit_mb }))?;
+    serde_json::from_value(reply).map_err(|e| format!("aidenoise_cache: unexpected reply: {e}"))
 }
 
 // AI Denoise's preview: a crop about `size` pixels square centered on (u, v)
@@ -1039,7 +1232,7 @@ mod tests {
             install_extra(&log, &dir, m).expect(m.id);
         }
         for id in ["mask-object-sam21-small", "rawdenoise-nind", "mask-subject-birefnet-lite", "lama",
-                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing"] {
+                   "mask-scene-segformer-b2", "mask-depth-da2-small", "mask-face-parsing", "rawforge-xtrans"] {
             assert!(dir.join(id).join("config.json").exists(), "{id} has no config.json");
         }
         // a 404 is not tried again, and leaves no file
@@ -1057,5 +1250,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+}
+
+#[cfg(test)]
+mod plane_tests {
+    use super::*;
+
+    #[test]
+    fn the_plane_limit_is_never_no_limit() {
+        assert_eq!(plane_limit_mb(None), 20 * 1024);
+        assert_eq!(plane_limit_mb(Some("5368709120")), 5 * 1024);
+        for odd in ["", "0", "-1", "NaN", "inf", "null"] { assert_eq!(plane_limit_mb(Some(odd)), 20 * 1024, "{odd}"); }
+        assert_eq!(plane_limit_mb(Some("10")), 1);
+        assert_eq!(plane_limit_mb(Some("1e300")), i32::MAX as u64);
+    }
+
+    #[test]
+    fn a_taken_denoise_thread_is_waited_for_and_a_failure_is_not() {
+        // as engine/ai.c words them (ai_denoise_busy_error)
+        let engine = include_str!("../../../engine/ai.c");
+        for busy in ["AI Denoise is still preparing a photo", "AI Denoise is still writing a DNG"] {
+            assert!(engine.contains(busy) && denoise_busy(busy), "{busy}");
+        }
+        assert!(!denoise_busy("raw photos only") && !denoise_busy(PLANE_CANCELLED));
     }
 }

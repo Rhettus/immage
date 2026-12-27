@@ -174,6 +174,12 @@ Choose **Current image**, **Selected (N)**, or **All shown (N)**.
 2. Select photos and click **Export**.
 3. Check the progress message or click **Stop** to cancel. Edits are locked at export start.
 
+A photo with [AI Denoise in place](adjustments.md#denoise-in-place) on that has not been prepared
+yet is prepared before it exports, so it never exports without the denoise. The
+progress message shows **preparing AI Denoise** and its percentage meanwhile. This
+can take several minutes. The preview starts preparing its photo when the dialog opens, and shows the denoise
+once it is ready.
+
 A generative removal that you have not saved is not in the export. The dialog
 shows a note when this applies to a photo you export. See
 [Export a photo with a removal](heal.md#export-a-photo-with-a-removal).

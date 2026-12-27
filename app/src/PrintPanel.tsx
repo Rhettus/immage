@@ -6,7 +6,8 @@
 // layout, the grid of cells the selected photos fill), the printer
 // profile, and Print (or Save PDF). the settings are kept between photos
 // and runs (print.ts); the page they lay out is shown in the viewer (App.tsx)
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n";
 import { cellsLayout, fromUnit, layout, PDF, PDF_DPI, PDF_PAPERS, shown, sourcePpi, toUnit, type Margins,
          type Paper, type PrintLayout, type PrintSettings, type Printer, type PrinterInfo, type Profile, type Proof, type Unit } from "./print";
@@ -39,6 +40,23 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
   const cells = s.layout === "cells";
   const cl = paper && cells ? cellsLayout(paper, s, photos, pdf ? undefined : info?.margins) : null;
   const noPhoto = cells ? photos === 0 : disabled;
+  // a photo with AI Denoise on is prepared before it prints (print_cmds.rs,
+  // prepare_denoise), which can take minutes: print-denoise says which photo,
+  // and its share shows on the button, the editor's preparing of it included
+  const [denoising, setDenoising] = useState<{ imgid: number; pct: number } | null>(null);
+  useEffect(() => {
+    if (!busy) { setDenoising(null); return; }
+    // done is a fraction; at 1 the photo renders as any other
+    const step = (imgid: number, done: number | undefined, start: boolean) => setDenoising((d) =>
+      (done ?? 0) >= 1 ? (d?.imgid === imgid ? null : d)
+        : start || d?.imgid === imgid
+          ? { imgid, pct: Math.max(d?.imgid === imgid ? d.pct : 0, Math.round((done ?? 0) * 100)) } : d);
+    const offs = [
+      listen<{ imgid: number; done?: number }>("print-denoise", (e) => step(e.payload.imgid, e.payload.done, true)),
+      listen<{ imgid: number; done?: number }>("aidenoise-progress", (e) => step(e.payload.imgid, e.payload.done, false)),
+    ];
+    return () => { offs.forEach((off) => void off.then((f) => f())); };
+  }, [busy]);
   const ready = !noPhoto && available === true && !!paper && !!(cells ? cl?.fits : l?.fits) && !busy && (pdf || !!info);
 
   if (available === false) return (
@@ -343,7 +361,8 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
 
       <section>
         <button className="btn primary print-go" data-action="print-go" disabled={!ready} onClick={onPrint}>
-          {busy ? (pdf ? t("dialogs.common.saving") : t("dialogs.print.printing")) : pdf ? t("dialogs.print.savePdf") : t("dialogs.print.print")}
+          {busy && denoising != null ? t("dialogs.print.denoising", { pct: denoising.pct })
+            : busy ? (pdf ? t("dialogs.common.saving") : t("dialogs.print.printing")) : pdf ? t("dialogs.print.savePdf") : t("dialogs.print.print")}
         </button>
         {note && <p className={`note-plain${note.error ? " warn" : ""}`} data-print-note>{note.text}</p>}
       </section>

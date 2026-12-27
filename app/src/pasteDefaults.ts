@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
+import { inPlaceAllowed, withoutInPlace } from "./denoiseMode";
 import { commands } from "./commands";
 import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
@@ -20,7 +21,8 @@ export type PasteDefaults = {
 // the app's paste and the command line both start a photo from it
 export function newPhotoDefaults(preset: Preset | undefined): PasteDefaults {
   return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), undoBias: loadUndoCameraBias(), auto: loadAutoToneNew(),
-    preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
+    // AI Denoise in place goes on no photo by itself while it is not allowed (denoiseMode.ts)
+    preset: preset ? { values: inPlaceAllowed() ? presetValues(preset) : withoutInPlace({ values: presetValues(preset) }).values, customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
 }
 
 // Controls that only apply to a scene-referred tone mapper (AgX/Sigmoid)

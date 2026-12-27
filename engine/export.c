@@ -1591,6 +1591,11 @@ gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
     *err = g_strdup("no such image");
     return FALSE;
   }
+  if(session_aidenoise_unreadable(imgid))
+  {
+    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
+    return FALSE;
+  }
   // a transient preview goes to shared memory, not to `out`
   if(json_object_get_boolean_member_with_default(req, "transient", FALSE))
     return _export_write(imgid, req, out, out, err);

@@ -102,7 +102,7 @@ import { EngineTurns } from "./engineTurn";
 import { QuitDialog, StopWorkDialog, type StopWork } from "./QuitDialog";
 import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runCull, runningWork, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runningWork, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { runCovers, arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
@@ -124,6 +124,10 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 import { ExportDialog } from "./ExportDialog";
 import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
+import { AiDenoiseStatus } from "./AiDenoiseStatus";
+import { InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
+import * as aidenoiseQueue from "./aidenoiseQueue";
+import * as denoiseModeStore from "./denoiseMode";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
 import { Tour } from "./Tour";
@@ -1843,6 +1847,8 @@ export default function App() {
   const [enhanceRecipe, setEnhanceRecipe] = useState<{ photo: Opened; recipe: EnhanceRecipe | null } | null>(null);
   const [enhanceRevision, setEnhanceRevision] = useState(0);
   const sharedRecipe = enhanceRecipe && enhanceRecipe.photo === current ? enhanceRecipe.recipe : null;
+  const sharedRecipeRef = useRef(sharedRecipe);
+  sharedRecipeRef.current = sharedRecipe;
   // the file a shown removal preview would be saved in
   const removalCopy = useMemo(() => {
     if (!generativePreview || !current) return null;
@@ -1866,6 +1872,8 @@ export default function App() {
   }, [current, enhanceRevision]);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
   const denoiseRunningRef = useRef(false);
+  // AI Denoise: a DNG beside the raw, or the edit in place (AiDenoiseMode.tsx)
+  const denoiseMode = useDenoiseMode();
   const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
   // the brackets Merge to HDR's dialog is asking about
   const [hdrMerging, setHdrMerging] = useState<ImageEntry[] | null>(null);
@@ -1968,7 +1976,11 @@ export default function App() {
   };
   const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number, job: number, hideStop?: () => void) => {
     const owner = session.current;
+    // a DNG with the edit in place on is denoised in its pixels instead, not
+    // twice (the engine turns it off on the DNG's other versions)
+    const twice = !!owner && owner.imgid === imgid && !!sharedRecipeRef.current && owner.values.aidn_on === 1;
     try {
+      if (twice) changeMany([["aidn_on", 0]], t("dialogs.denoise.title"));
       if (owner?.imgid === imgid) await owner.saveForPreview();
       let result: EnhanceApplyReply;
       try {
@@ -1984,6 +1996,7 @@ export default function App() {
       refreshEnhanced(result.path);
       return { result, action: (offer: boolean) => enhancedAction(result, owner, !lamaApplyStale(result), offer) };
     } catch (error) {
+      if (twice && isLive(owner)) changeMany([["aidn_on", 1]], t("dialogs.denoise.title"));
       throw enhanceError(error);
     }
   };
@@ -2043,11 +2056,29 @@ export default function App() {
     setPositiveExporting(true);
     const format = loadNegativeExportFormat();
     const title = kind === "negative" ? "Converted positive" : "Film simulation";
-    void runInBackground(`${title}: ${baseName(from)}`, async () => {
+    void runInBackgroundStaged(`${title}: ${baseName(from)}`, async (stage) => {
       s.flushEdits();
       await s.settled();
       if (session.current !== s) throw new Error("the open photo changed; export it again");
-      return await commands.positiveExport(s.imgid, from, format, kind);
+      // AI Denoise not yet prepared is prepared first (export_cmds.rs,
+      // positive_export): positive-denoise says so, and the editor's own
+      // preparing of the photo, if it is the one running, gives the share
+      const imgid = s.imgid;
+      let shown: number | null = null;
+      const step = (done: number | undefined, start: boolean) => {
+        if (!start && shown === null) return;
+        shown = (done ?? 0) >= 1 ? null : Math.max(shown ?? 0, Math.round((done ?? 0) * 100));
+        stage(shown === null ? null : t("app.aidenoise.exportStage", { pct: shown }));
+      };
+      const offs = [
+        listen<{ imgid: number; done?: number }>("positive-denoise", (e) => { if (e.payload.imgid === imgid) step(e.payload.done, true); }),
+        listen<{ imgid: number; done?: number }>("aidenoise-progress", (e) => { if (e.payload.imgid === imgid) step(e.payload.done, false); }),
+      ];
+      try {
+        return await commands.positiveExport(imgid, from, format, kind);
+      } finally {
+        offs.forEach((off) => void off.then((f) => f()));
+      }
     }, (r) => {
       returns.current.set(r.path, { original: r.original, result: r.path,
                                     plugin: kind === "negative" ? "negative-positive" : "film-positive", applied: true });
@@ -2664,6 +2695,13 @@ export default function App() {
     const s = session.current;
     if (!s) return;
     const values = resolvedPresetValues(preset, s);
+    // AI Denoise in place is put on a photo only once the user allowed it
+    if (values.aidn_on === 1 && !denoiseModeStore.inPlaceAllowed()) {
+      void denoiseModeStore.allowInPlace("paste").then((yes) => {
+        if (session.current === s) applyPreset(yes ? preset : { ...preset, ...denoiseModeStore.withoutInPlace({ values: preset.values }) }, swap);
+      });
+      return;
+    }
     const filmOn = values.sf_on === 1;
     if (filmOn && s.values.neg_on === 1 && !swap) {
       setExclusive({ title: t("app.panel.filmSimulation"),
@@ -3260,6 +3298,27 @@ export default function App() {
       if (read && session.current === s) setValues({ ...s.values });
     }, (e) => console.error("AgX profile:", e));
   }, [agxRevision]);
+  // AI Denoise's switch on: the photo's plane is prepared in the background,
+  // the open photo first, and the photo drawn again once it is ready
+  const aidnOpen = session.current?.imgid;
+  const aidnImgid = values.aidn_on === 1 && aidnOpen !== undefined ? aidnOpen : null;
+  const aidnPath = aidnImgid !== null ? current?.path : undefined;
+  const aidnRaw = aidnImgid !== null ? session.current?.raw : undefined;
+  // asked again whenever the state is unknown: Clear in Preferences forgets it
+  const aidnUnknown = aidenoiseQueue.usePlane(aidnImgid).kind === "unknown";
+  const aidnWas = useRef<number | null>(null);
+  useEffect(() => {
+    if (aidnImgid !== null) void aidenoiseQueue.want("open", aidnImgid, aidnPath, aidnRaw);
+    // turned off on the photo still open, which stops it; else that photo was left
+    else aidenoiseQueue.unwant("open", aidnWas.current !== null && aidnWas.current === aidnOpen ? aidnOpen : undefined);
+    aidnWas.current = aidnImgid;
+  }, [aidnImgid, aidnOpen, aidnPath, aidnRaw, aidnUnknown]);
+  // a DNG's denoise, and the preview in its dialog, have the model first
+  const dngDenoise = !!denoising || !!batchDenoise || denoiseRunning;
+  useEffect(() => { aidenoiseQueue.hold(dngDenoise); }, [dngDenoise]);
+  useEffect(() => {
+    aidenoiseQueue.setOnReady((imgid) => { if (session.current?.imgid === imgid) session.current.redraw(); });
+  }, []);
   // the grid keeps the edited photo open, so no close queues its culling
   // preview: queue it here once its edits are saved (editedPreviews.ts)
   useEffect(() => {
@@ -5757,6 +5816,7 @@ export default function App() {
     // every image id the page holds is of the old library
     setSelection(new Set());
     setCompare(null);
+    aidenoiseQueue.reset();
     try {
       if (l.search) {
         showSkip(reach(l.search, !!immichBaseRef.current).skipped);
@@ -8292,7 +8352,12 @@ export default function App() {
       const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
         : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
       if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-      const frozen = structuredClone(c);
+      let frozen = structuredClone(c), options = editingPreset?.options;
+      // AI Denoise in place is put on photos only once the user allowed it
+      if (denoiseModeStore.turnsOnInPlace(frozen, options?.modules) && !(await denoiseModeStore.allowInPlace("paste"))) {
+        frozen = denoiseModeStore.withoutInPlace(frozen);
+        if (options?.modules) options = { ...options, modules: denoiseModeStore.modulesWithoutInPlace(options.modules) };
+      }
       const defaults = newPhotoDefaults();
       const hadSession = !!session.current && !!active;
       const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
@@ -8301,7 +8366,7 @@ export default function App() {
       try {
         if (hadSession) await pauseForPaste();
         const result = await runPaste(targets, frozen,
-          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path), editingPreset?.options);
+          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path), options);
         if (result.token !== null) {
           if (editingPreset?.grid) {
             const gridUndo = gridPresetUndo.current;
@@ -12091,6 +12156,17 @@ export default function App() {
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   const hasPhoto = current !== null;
   const isRaw = !!current && (session.current?.raw ?? false);
+  // an Immich photo not saved locally is denoised neither way
+  const aidnRemote = !!currentEntry?.remote && !currentEntry.remote.localPath;
+  // the edit's controls: in place, and in either mode on a photo that has the
+  // edit, so it can be seen and turned off. a denoised DNG is changed or
+  // undone in its own dialog instead
+  const aidnDenoised = sharedRecipe?.denoise != null;
+  const aidnEdit = hasPhoto && !aidnRemote && (values.aidn_on === 1 || (denoiseMode === "inplace" && !aidnDenoised));
+  const aidnDng = denoiseMode === "dng" || aidnDenoised;
+  const openDenoiseDng = () => {
+    if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe });
+  };
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
     () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
@@ -13927,7 +14003,8 @@ export default function App() {
                             reasonFor={(op) => TONE_MAPPER_OPS.has(op) && session.current && !session.current.toneMappable
                               ? t("fields.advanced.toneMapperNonRaw") : undefined} />
           )}
-          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced") && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
+          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced")
+            && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
@@ -13942,23 +14019,28 @@ export default function App() {
                                    onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
                          </div>
                        ) : undefined}
-                       denoiseTools={p.id === "detail" ? (
-                         session.current && !session.current.raw ? <div className="note-plain">{t("app.denoise.rawOnly")}</div>
-                         : currentEntry?.remote && !currentEntry.remote.localPath
+                       denoiseTools={p.id === "detail" ? (<>
+                         {aidnEdit && (
+                           <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
+                             profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0} />
+                         )}
+                         {aidnDng && session.current && !session.current.raw ? !aidnEdit && <div className="note-plain">{t("app.denoise.rawOnly")}</div>
+                         : aidnRemote
                            ? <div className="denoise-tools">
                                <button className="btn small" disabled={aiBusy || denoiseRunning || !!moveDialog || !!folderMoveDialog}
-                                       onClick={() => void saveImmichForDenoise(currentEntry)}>{t("app.denoise.saveLocal")}</button>
+                                       onClick={() => void saveImmichForDenoise(currentEntry!)}>{t("app.denoise.saveLocal")}</button>
                                <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
                              </div>
-                         : (
+                         : aidnDng && (
                            <div className="denoise-tools">
                              <button className="btn small" disabled={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
                                      title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid, recipe: sharedRecipe }); }}>{t("app.denoise.action")}</button>
+                                     onClick={openDenoiseDng}>{t("app.denoise.action")}</button>
                              <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
                            </div>
-                         )
-                       ) : undefined}
+                         )}
+                       </>) : undefined}
+                       denoiseHidden={p.id === "detail" && !aidnEdit}
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current
                                     ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
@@ -14129,8 +14211,10 @@ export default function App() {
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
+      // in place, a JPEG or other RGB photo is denoised too; a DNG is made only from raws
+      const denoiseInplace = denoiseMode === "inplace";
       const denoiseTargets = [...new Map(fileMenu.selected.map(originalOf)
-        .filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW").map((i) => [i.imgid, i])).values()];
+        .filter((i) => localPhoto(i) && (denoiseInplace || fileKind(i.filename) === "RAW")).map((i) => [i.imgid, i])).values()];
       const hitOriginal = hit && originalOf(hit);
       const denoisePreview = denoiseTargets.find((i) => i.imgid === hitOriginal?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
@@ -14185,9 +14269,18 @@ export default function App() {
                   mergeable={hdrBrackets(sources.map(originalOf)).length}
                   onMergeHdr={() => setHdrMerging(hdrBrackets(sources.map(originalOf)))}
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
-                  onDenoise={grid && denoisePreview ? () => setBatchDenoise({
-                    preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
-                  }) : undefined} denoiseBusy={denoiseRunning}
+                  onDenoise={grid && denoisePreview ? () => {
+                    // in place, the edit goes on each photo as a paste does, and
+                    // each is prepared when opened; else a DNG beside each
+                    if (denoiseInplace) {
+                      void pasteSettings({ values: { aidn_on: 1, aidn_amount: 100, aidn_detail: 50 } },
+                                         { name: t("dialogs.denoise.title"), targets: denoiseTargets, grid, options: {} });
+                      return;
+                    }
+                    setBatchDenoise({
+                      preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
+                    });
+                  } : undefined} denoiseBusy={denoiseRunning}
                   onShowInLibrary={jumpTarget ? () => showInLibrary(jumpTarget) : undefined}
                   reveal={!hit ? null : hit.remote ? hit.remote.localPath ?? (isRemote(hit) ? null : hit.path) : hit.path}
                   rejected={hit && localPhoto(hit) ? local.filter((i) => i.rejected).length : null}
@@ -14298,7 +14391,8 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)} />}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)}
+                             inPlace={denoiseMode === "inplace" || values.aidn_on === 1} />}
     {hdrMerging && <HdrDialog count={hdrMerging.length} onRun={(align) => runHdrMerge(hdrMerging, align)}
                               onClose={() => setHdrMerging(null)} />}
     {panoMerging && <PanoDialog photos={panoMerging}
@@ -14347,6 +14441,7 @@ export default function App() {
         </div>
       </div>
     )}
+    <InPlaceDialog />
     {exclusive && (
       <div className="modal-backdrop">
         <div className="modal neg-warn" role="dialog" aria-modal="true" aria-labelledby="exclusive-warn-title">

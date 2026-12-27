@@ -128,6 +128,7 @@ import { openFailureRecovery } from './specs/open-failure.mjs';
 import { photoFilter } from './specs/photo-filter.mjs';
 import { startupRestore } from './specs/startup-restore.mjs';
 import { cameraBias } from './specs/camera-bias.mjs';
+import { aidenoiseMode } from './specs/aidenoise-mode.mjs';
 import { firstExportWalkthrough } from './specs/first-export-walkthrough.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
@@ -191,6 +192,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'export-dng': exportDng,
   'export-hdr': exportHdr,
   'camera-bias': cameraBias,
+  'aidenoise-mode': aidenoiseMode,
   'assistant-off': assistantOff,
   'assistant-live': assistantLive,
   'assistant-noop': assistantNoop,

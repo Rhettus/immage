@@ -34,11 +34,20 @@ pub(crate) async fn export_formats(state: State<'_, AppState>) -> Result<ExportF
 // overwrite.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn positive_export(state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
+pub(crate) async fn positive_export(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
                          imgid: i64, original: String, format: String, kind: String) -> Result<GeneratedReply, String> {
     if format != "dng" && format != "tiff" {
         return Err("choose DNG or TIFF for generated positives".into());
     }
+    // AI Denoise on but not prepared: prepared first, as for an export;
+    // positive-denoise shows it on the job's line (App.tsx, exportPositive)
+    let emitter = app.clone();
+    let progress: crate::ai_cmds::ProgressFn = Box::new(move |p: &Value| {
+        let _ = emitter.emit("positive-denoise", json!({ "imgid": imgid, "done": p["done"] }));
+    });
+    let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, imgid, Some(&original), Default::default(), progress).await;
+    let _ = app.emit("positive-denoise", json!({ "imgid": imgid, "done": 1 }));
+    prepared.map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
     let (name, plugin) = match kind.as_str() {
         "negative" => ("positive", "negative-positive"),
         "film" => ("film", "film-positive"),
@@ -1137,6 +1146,29 @@ pub(crate) async fn export_images(
             Err(error) => failed.push(ExportFailure { file: path_text(&dir.join(format!("{stem}.{ext}"))), error }),
             Ok((first, None)) => skipped.push(path_text(&first)),
             Ok((_, Some(target))) => {
+                // AI Denoise on but not yet prepared: prepared now, its share
+                // shown as the job's stage (background.ts), so the photo does
+                // not export without it
+                let progress: crate::ai_cmds::ProgressFn = {
+                    let app = app.clone();
+                    Box::new(move |p: &Value| {
+                        let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total, "denoise": p["done"] }));
+                    })
+                };
+                let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, item.imgid, item.source_path.as_deref(),
+                                                                    cancel.clone(), progress).await;
+                if prepared.as_ref().is_ok_and(|p| *p) {
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total }));
+                }
+                if let Err(e) = prepared {
+                    if cancel.load(Ordering::SeqCst) {
+                        cancelled = true;
+                        break;
+                    }
+                    failed.push(ExportFailure { file: path_text(&target), error: format!("AI Denoise could not be prepared: {e}") });
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
+                    continue;
+                }
                 let mut req = json!({
                     "cmd": "export", "job": held, "imgid": item.imgid, "out": target, "format": options.format,
                     "color_space": options.color_space,

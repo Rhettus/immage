@@ -51,6 +51,15 @@ Improvements
   keeps meaning the same person. Turning People off or deleting its data stops
   any scan, and a restore never turns it on. As a Preview, its grouping and
   screens may still change.
+- **AI Denoise in place (optional):** AI Denoise can now work as an edit on the
+  photo, without a new file. A DNG beside the RAW stays the default. To use the
+  new way, select **In place** for **AI Denoise** in **Preferences › General**.
+  **darktable and other apps cannot show this edit**, and darktable removes it
+  when it saves the photo, so Immage explains this and asks before it is turned
+  on. Each photo is prepared once, in the background, with the part in view
+  first. Then **Amount** and **Detail** change it at once. The edit is saved,
+  copied, pasted and undone like any other, also works on JPEGs, and is always
+  included when you export or print. By @ssarangi.
 - **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
   **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
   and left for **Soft**. The pad shows your photo in nine parts, each with the

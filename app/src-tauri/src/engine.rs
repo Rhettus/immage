@@ -16,6 +16,11 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+// where an engine on a copy of darktable's data keeps AI Denoise's planes:
+// the app's, set by `immage process` and `immage mcp` (cli_process.rs,
+// share_aidenoise_cache) before they start one
+pub(crate) static AIDENOISE_CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 pub struct Engine {
     conn: Arc<Conn>,
     link: Arc<Link>,
@@ -673,6 +678,16 @@ impl Tagged {
         reply
     }
 
+    // hands the progress lines of `tag` to `progress` until unwatch(), for a
+    // request answered later on an engine thread (ai_cmds.rs, on_engine_thread)
+    pub fn watch(&self, tag: u64, progress: impl Fn(&Value) + Send + 'static) {
+        self.link.current().progress.lock().unwrap().insert(tag, Box::new(progress));
+    }
+
+    pub fn unwatch(&self, tag: u64) {
+        self.link.current().progress.lock().unwrap().remove(&tag);
+    }
+
     // a line that gets no reply, written while others wait on theirs, as
     // `merge_cancel` (main.c, _read_requests)
     pub fn send(&self, req: Value) -> Result<(), String> {
@@ -1129,6 +1144,9 @@ impl Engine {
             writeln!(log, "[immage] the last engine crashed in the GPU driver: this one runs without OpenCL until Immage restarts")?;
         }
         let mut cmd = Command::new(bin);
+        if let Some(dir) = AIDENOISE_CACHE.get() {
+            cmd.env("IMMAGE_AIDENOISE_CACHE", dir);
+        }
         cmd
             .arg("--models")
             .arg(models)
