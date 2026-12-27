@@ -14,7 +14,7 @@ const end = source.indexOf('  // the grid or the editor', start);
 const { code } = transformSync('restore.ts', source.slice(start, end));
 const create = new Function('env', `with (env) { ${code}; return restoreLast; }`);
 const photo = { path: '/photos/a.raw', imgid: 7, version: 0 };
-function fixture({ entries = [photo], fails = false, missingFolder = false, known = null } = {}) {
+function fixture({ entries = [photo], fails = false, missingFolder = false, known = null, meanwhile = null } = {}) {
   const views = [], opened = [], folders = [], statuses = [], ids = [];
   let ready;
   const env = {
@@ -28,6 +28,7 @@ function fixture({ entries = [photo], fails = false, missingFolder = false, know
       env.shownGen.current++;
       if (missingFolder && dir === '/photos') return null;
       await null;
+      meanwhile?.(env);
       // the cached listing comes first, as in showFolder
       if (known) {
         env.onKnown.current?.(known);
@@ -114,4 +115,12 @@ test('the cached listing opens nothing for a saved grid, a virtual copy or a mis
     assert.deepEqual(f.opened, []);
     assert.deepEqual(f.views, [true]);
   }
+});
+test('the listing of a folder picked during startup does not open the last photo', async () => {
+  // showFolder drops the list of a folder left meanwhile
+  const f = fixture({ known: [photo], entries: [], meanwhile: env => env.shownGen.current++ });
+  await f.run(f.lib);
+  assert.deepEqual(f.opened, []);
+  assert.deepEqual(f.views, [true]);
+  assert.equal(f.env.onKnown.current, null);
 });

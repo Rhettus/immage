@@ -5890,6 +5890,8 @@ export default function App() {
       };
       onKnown.current = (known) => {
         onKnown.current = null;
+        // the listing of a folder picked meanwhile is not this restore's
+        if (shownGen.current !== gen) return;
         if (!want || (lib.version ?? 0) !== 0 || opened.p || currentRef.current) return;
         if (!known.some((k) => k.path === want && !k.copy && (k.version ?? 0) === 0)) return;
         early = true;
@@ -5914,10 +5916,10 @@ export default function App() {
       const shown = showFolder(dir, false, tryOpen, lib.current ?? undefined);
       gen = shownGen.current;
       const list = await shown;
+      onKnown.current = null;
       // another folder or photo was opened meanwhile, and stays
       if (shownGen.current !== gen) return;
       if (!list) continue;
-      onKnown.current = null;
       tryOpen(list);
       if (opened.p && await opened.p) return;
       // an early open that failed left the grid: back to it
