@@ -1404,7 +1404,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .progress .bar { height: 100%; background: var(--accent); transition: width 0.2s; }
 .summary { margin: 8px 18px 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
 .summary.error { color: var(--error); }
-.export-removal { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.export-removal { margin-block-end: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .export-removal > span { min-inline-size: 0; }
 .export-removal > .btn { flex: none; }
 .modal-body .hint { margin: 2px 0 8px 102px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
