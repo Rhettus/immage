@@ -634,6 +634,7 @@ pub struct EyeState {
 
 #[tauri::command]
 #[specta::specta]
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 pub async fn faces_eye_state(ai: State<'_, AiState>, state: State<'_, AppState>, face: i64) -> Result<EyeState, String> {
     let none = EyeState { available: false, right: None, left: None, verdict: None };
     let Some(eyes_root) = ai.faces.eyes() else { return Ok(none) };

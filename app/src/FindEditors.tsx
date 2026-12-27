@@ -21,6 +21,7 @@ import { shutter } from "./exportTokens";
 import { RangeSlider } from "./RangeSlider";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
+import { FacesEditor } from "./FindFaces";
 
 // values to tick, any of them, with how many photos have each; a long list
 // scrolls in its own box (CSS) and gets a box to find one in. Past MOST_USED
@@ -662,5 +663,7 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
                  onChange={(e) => patchSearch({ favorites: e.target.checked })} />
         </div>
       );
+    case "faces":
+      return <FacesEditor state={state} send={send} />;
   }
 }

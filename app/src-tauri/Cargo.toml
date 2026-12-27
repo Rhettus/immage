@@ -72,7 +72,7 @@ tauri-specta = { version = "=2.0.0-rc.28", features = ["derive", "typescript"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_json"] }
 specta-typescript = "=0.0.15"
 serde_json = { version = "1", features = ["float_roundtrip"] }
-rusqlite = { version = "0.41.1", features = ["functions"] }
+rusqlite = { version = "0.41.1", features = ["backup", "functions"] }
 # unique names for partial downloads, staged files and the video transport (clip_models.rs, video_transport.rs)
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2"] }

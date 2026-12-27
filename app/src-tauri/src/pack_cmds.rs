@@ -13,14 +13,13 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
-#[allow(dead_code)] // the faces_* fields are read by the dormant People commands
 pub struct AiState {
     pub packs: Arc<PackManager>,
     /// The Faces pack (YuNet, SFace), its switch, store, background service and the places it writes to
     /// (faces_cmds.rs, faces_service.rs).
     pub faces: Arc<crate::faces_models::Models>,
-    /// The People side (faces.sqlite and the scan service) is opened on first use, never at start-up: nothing
-    /// in this build asks for it until People ships (see `People`).
+    /// The People side (faces.sqlite and the scan service), opened on first use, never at start-up: a user who
+    /// never turns People on has no database and no thread (people.rs).
     pub people: crate::people::Lazy,
     pub faces_crops: std::path::PathBuf,
     pub faces_runtime: std::path::PathBuf,

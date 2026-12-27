@@ -12,6 +12,7 @@ import { settingOf, type CategoryKey, type Chip, type FindState, type Group } fr
 import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, SETTING_RANGE, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
+import { peopleState } from "./peopleStore";
 
 export const GROUP_TITLE: Record<Group, () => string> = {
   photo: () => t("library.find.group.photo"), camera: () => t("library.find.group.camera"),
@@ -37,6 +38,7 @@ export function categoryTitle(key: CategoryKey): string {
     case "people": return t("library.filters.people");
     case "albums": return t("library.filters.albums");
     case "favorites": return t("library.filters.favorites");
+    case "faces": return t("library.find.faces.title");
   }
 }
 
@@ -91,6 +93,13 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "people": return chosen(list, nameOf(names.people));
     case "albums": return chosen(list, nameOf(names.albums));
     case "favorites": return t("library.filters.favorites");
+    case "faces": {
+      const fx = v.faces!, people = peopleState().data.people;
+      const nm = (id: number) => people.find((p) => p.id === id)?.name ?? "...";
+      return [fx.include.length ? fx.include.map(nm).join(fx.together ? " + " : ", ") : "",
+              fx.exclude.length ? t("library.find.faces.not", { name: fx.exclude.map(nm).join(", ") }) : "",
+              fx.none ? t("library.find.faces.noPeopleRow") : "", fx.unnamed ? t("library.find.faces.unnamed") : ""].filter(Boolean).join(" · ");
+    }
   }
 }
 

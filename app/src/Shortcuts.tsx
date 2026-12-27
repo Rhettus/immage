@@ -41,6 +41,8 @@ const GROUPS: ShortcutGroup[] = [
 ["L", t("dialogs.shortcuts.view.entry3")],
 ["Tab", t("dialogs.shortcuts.view.entry4")],
 ["⇧Tab", t("dialogs.shortcuts.view.entry5")],
+["⇧P", t("dialogs.shortcuts.view.people")],
+["⇧F", t("dialogs.shortcuts.view.faces")],
 ["Z", t("dialogs.shortcuts.view.entry6")],
 ["⌘= ⌘-", t("dialogs.shortcuts.view.entry7")],
 ["Click", t("dialogs.shortcuts.view.entry8")],

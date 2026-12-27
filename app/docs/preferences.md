@@ -95,7 +95,7 @@ Download optional models as needed:
 
 | Model | Download size | What it does |
 | --- | --- | --- |
-| **Faces (YuNet + SFace)** | ~39 MB | Finds faces for **Subject focus** and **Closed eyes**. |
+| **Faces (YuNet + SFace)** | ~39 MB | Finds faces for [People](people.md), **Subject focus** and **Closed eyes**. |
 | **Select Subject (BiRefNet lite)** | ~224 MB | Finds main subject for masks and **Subject focus**. |
 | **Generative removal (LaMa)** | ~208 MB | Fills objects/brushes in **Heal** (non-commercial/educational use only). |
 | **Face masks (face parsing)** | ~56 MB | Selects faces and face parts for **Face** masks (non-commercial use only). |
@@ -128,10 +128,16 @@ photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
 ## Backup
 
 1. Open **General › Backup** and select **Back Up…**.
-2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data).
+2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, People & face data). Every available part starts selected except **People & face data**.
 3. Save the ZIP file.
 
 To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
+
+**People & face data** holds the names you gave people and the face data,
+which is biometric. Tick it only when you want it in the backup, and keep a
+ZIP that holds it as carefully as your photos. Restoring it replaces your
+current people and face data; Immage keeps a copy of what it replaced with
+its pre-restore copies.
 
 To save or restore backups in a script, see [Use Immage from the command line](command-line.md#save-a-backup).
 
@@ -246,6 +252,32 @@ Enable **Experimental tethering** to show camera icon. Choose **Wi-Fi** or **USB
 ## Immich
 
 Set server address, API key, and matching folder. See [Connect to Immich](immich.md).
+
+## Faces
+
+Preferences > Faces (between Tethering and Plugins) holds everything about [People](people.md) that is not naming people.
+
+- **People** switch: off stops scanning and keeps the data. Turning it on for the first time opens the People view, whose
+  card asks what to scan and for your consent; turning it on again later asks once and uses what you kept. It is disabled
+  until the model is installed. Below it: the face recognizer in use (SFace; an ArcFace test build is named only when
+  one is installed locally, and there is no switch for it) and how many network folders are left out of the scan. **Open People** goes to the view.
+- **Recognition**:
+  - **Same person strictness** (Looser groups, Balanced, Stricter groups): looser puts more faces under one person (and may mix
+    people), stricter keeps people apart (and may split one person). It applies at once and nothing is re-scanned.
+  - **Scan thoroughness**: *Balanced (default)* is the fastest. *Thorough* also scans in tiles to find small faces, for example in
+    group photos: about 33% more faces found, but about 4 times slower (measured on a family photo sample). Changing it says that
+    Thorough scanning takes about 4 times longer and that your photos will be scanned again in the background, with the names and
+    groups you made kept, and waits for you to confirm.
+  - **Face matching model**: shown only when an ArcFace test build is installed locally. SFace is the default and licence-clean;
+    ArcFace has a non-commercial licence and is not part of Immage releases. Switching asks first, re-processes all photos and
+    keeps the names and groups you made. Without the ArcFace file the row is a plain line saying SFace is in use.
+  - **Reprocess all faces...** re-scans every photo with the current settings after a confirmation: names are kept where the same
+    face is found again, and a face the scan no longer finds loses its name. The scan strip in People shows the progress.
+- **Model**: the Faces model's own card, with the same download (and its consent), check and remove states as under AI models.
+- **Data**: photos scanned, faces, people, groups to review, photos that could not be read (**Show** lists them), the size of
+  the face database and of the face picture cache, refreshed while the page is open. **Delete all face data...** says how
+  many people and faces and how much space, then removes every person, face, group and face picture, turns Faces off, and
+  leaves your photos alone.
 
 ## Plugins
 

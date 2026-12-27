@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-//! The People side of Faces (`faces.sqlite` and the scan service), opened on first use. Nothing in this build
-//! calls it at start-up: Auto Cull needs only the detector and the eye model, and the `faces_*` commands are not
-//! registered until People ships, so no database is opened and no thread runs for a user who never asks.
+//! The People side of Faces (`faces.sqlite` and the scan service), opened on first use. Nothing calls it at
+//! start-up: Auto Cull needs only the detector and the eye model, and the `faces_*` commands open it when People
+//! asks, so no database is opened and no thread runs for a user who never turns People on.
 use crate::faces_service::Control;
 use crate::faces_store::FaceStore;
 use std::sync::{Arc, OnceLock};

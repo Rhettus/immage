@@ -116,6 +116,54 @@ pub fn shot_key(path: &str) -> String {
     format!("{}/{}", dir.to_string_lossy(), stem)
 }
 
+/// A consistent copy of a faces.sqlite at `dest` through SQLite's online backup, safe while the app has it open.
+pub fn snapshot_to(src: &Path, dest: &Path) -> Result<(), String> {
+    let from = Connection::open_with_flags(src, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    from.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    let mut to = Connection::open(dest).map_err(|e| e.to_string())?;
+    let backup = rusqlite::backup::Backup::new(&from, &mut to).map_err(|e| e.to_string())?;
+    backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| e.to_string())
+}
+
+/// Whether a file is a faces.sqlite this build can restore: a SQLite database that passes its integrity check, has the
+/// People tables, and was not written by a newer Immage. Returns its schema version.
+pub fn check_backup(file: &Path) -> Result<i64, String> {
+    let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| "not a SQLite database".to_string())?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|_| "not a SQLite database".to_string())?;
+    if version > SCHEMA_VERSION {
+        return Err(format!("it was made by a newer Immage (face data version {version}, this one reads {SCHEMA_VERSION})"));
+    }
+    if version < 1 {
+        return Err("it is not face data".into());
+    }
+    let ok: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if ok != "ok" {
+        return Err("it is damaged".into());
+    }
+    for table in ["photos", "faces", "people"] {
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1", [table], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err(format!("it has no {table} table"));
+        }
+    }
+    Ok(version)
+}
+
+/// Puts a checked backup into the live faces.sqlite through the online backup (the app may have it open: its next read sees
+/// the restored pages), then brings an older schema up to date.
+pub fn restore_into(staged: &Path, live: &Path) -> Result<(), String> {
+    check_backup(staged)?;
+    {
+        let from = Connection::open_with_flags(staged, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+        let mut to = Connection::open(live).map_err(|e| e.to_string())?;
+        to.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        let backup = rusqlite::backup::Backup::new(&from, &mut to).map_err(|e| e.to_string())?;
+        backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| e.to_string())?;
+    }
+    // a store of an older version is migrated now: the open app does not do it again
+    FaceStore::open(live).map(|_| ())
+}
+
 pub struct FaceStore {
     db: Mutex<Connection>,
     undo: Mutex<Vec<Undo>>,
@@ -798,6 +846,7 @@ impl FaceStore {
             .map(|o| o.map(|b| emb_from(&b)))
             .map_err(|e| e.to_string())
     }
+    #[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
     pub fn landmarks(&self, id: i64) -> Result<Option<[f32; 10]>, String> {
         let blob: Option<Vec<u8>> = self.db()?.query_row("SELECT lm FROM faces WHERE id=?1", [id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
         Ok(blob.and_then(|b| emb_from(&b).try_into().ok()))

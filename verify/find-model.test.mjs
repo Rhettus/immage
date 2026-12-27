@@ -99,9 +99,14 @@ test('visibleCategories', () => {
     assert.ok(!im.includes(k));
   }
   for (const k of hidden) assert.ok(im.includes(k));
-  const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true);
-  assert.equal(both.length, 17);
+  const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true, true);
+  assert.equal(both.length, 18);
   assert.deepEqual(both, CATEGORIES);
+  // People is hidden entirely while it is off, and shown (after Keywords) when it is on
+  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'both' }, true)).includes('faces'));
+  const withFaces = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true, true));
+  assert.equal(withFaces[withFaces.indexOf('keywords') + 1], 'faces');
+  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true, true)).includes('faces'));
 });
 
 test('local metadata filters keep saved values while Immich uses only capture days', () => {

@@ -17,25 +17,17 @@ mod catalog_meta;
 mod catalog_meta_iso;
 mod catalog_meta_tiff;
 mod catalog_meta_xmp;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cluster;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cmds;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_culling;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_detect;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_eyes;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_models;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_service;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod people;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_store;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
 mod clip_models;
 mod packs;
