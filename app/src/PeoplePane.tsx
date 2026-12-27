@@ -12,7 +12,7 @@ import { PackConsentDialog } from "./PackDialogs";
 import { PeopleView } from "./PeopleView";
 import { t } from "./i18n";
 
-export function PeoplePane({ folder, onOpenPhoto, onOpenGrid }: { folder: string | null; onOpenPhoto?: (path: string) => void; onOpenGrid?: (p: { id: number; name: string }) => void }) {
+export function PeoplePane({ folder, onOpenPhoto, onOpenGrid }: { folder: string | null; onOpenPhoto?: (path: string) => void; onOpenGrid?: (p: { uid: string; name: string }) => void }) {
   // the whole-library scope covers the Library's folders (faces_service.rs, `library_selection`)
   const hasCatalog = loadLibrary().folders.length > 0;
   const { packs, refresh, setPacks } = usePacks();

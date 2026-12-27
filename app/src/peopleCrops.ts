@@ -6,7 +6,7 @@
 // object URLs in a bounded cache. A crop the backend cannot hand over (null) is remembered as "none" and the
 // tile draws its own placeholder (`placeholderStyle`); a tile that asks again after RETRY_MS tries once more, as
 // a crop can fail for a moment (the photo busy while the scan reads it) and the picture is there the next time.
-import { peopleApi } from "./peopleStore";
+import { onFaceDataReplaced, peopleApi } from "./peopleStore";
 
 const MAX_INFLIGHT = 6;
 const KEEP = 3000;
@@ -66,6 +66,7 @@ export function wantCrop(face: number, size: number, cb: (url: string | null) =>
 export const cropSizeFor = (tile: number) => (tile > 112 ? 192 : 128);
 export const cropsInFlight = () => inflight;
 export const clearCrops = () => { urls.forEach((u) => { if (u) URL.revokeObjectURL(u); }); urls.clear(); failedAt.clear(); wants.clear(); queue.length = 0; };
+onFaceDataReplaced(clearCrops);
 
 // a placeholder that is not a photo: a gradient from the face's number (never a real person's picture)
 export function placeholderStyle(face: number): React.CSSProperties {

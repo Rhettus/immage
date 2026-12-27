@@ -86,7 +86,7 @@ test('needsSearch', () => {
 });
 
 test('visibleCategories', () => {
-  const hidden = ['place', 'people', 'albums', 'favorites'];
+  const hidden = ['place', 'albums', 'favorites'];
   const local = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true));
   for (const k of hidden) assert.ok(!local.includes(k));
   assert.equal(local.length, 13);
@@ -100,13 +100,14 @@ test('visibleCategories', () => {
   }
   for (const k of hidden) assert.ok(im.includes(k));
   const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true, true);
-  assert.equal(both.length, 18);
+  assert.equal(both.length, 17);
   assert.deepEqual(both, CATEGORIES);
-  // People is hidden entirely while it is off, and shown (after Keywords) when it is on
-  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'both' }, true)).includes('faces'));
+  // one People row, after Keywords: this computer's people while People is on, Immich's once Immich is searched
   const withFaces = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true, true));
-  assert.equal(withFaces[withFaces.indexOf('keywords') + 1], 'faces');
-  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true, true)).includes('faces'));
+  assert.equal(withFaces[withFaces.indexOf('keywords') + 1], 'people');
+  assert.ok(keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true, true)).includes('people'));
+  assert.ok(keys(visibleCategories({ ...NO_SEARCH, source: 'both' }, true)).includes('people'), "Immich's people, People off");
+  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true)).includes('people'), 'neither source has people');
 });
 
 test('local metadata filters keep saved values while Immich uses only capture days', () => {
@@ -228,9 +229,17 @@ test('active filters count categories, not values', () => {
 });
 
 test('chips excludes', () => {
+  const immichBob = { source: 'immich', id: 'p' }, localAnn = { source: 'local', id: 'u1' };
+  const people = (p) => ({ include: [], exclude: [], together: false, none: false, unnamed: false, ...p });
   const s = st({ source: 'both', personIds: ['p'], tagIds: ['t'], minRating: 2, takenFrom: '2020-01-01' },
-    { keywords: ['k'], minRating: 2, takenFrom: '2020-01-01' });
+    { keywords: ['k'], minRating: 2, takenFrom: '2020-01-01', people: people({ include: [immichBob] }) });
   const by = (cs) => Object.fromEntries(cs.map(c => [c.key, c.excludes]));
+  // people only Immich knows leave this computer's photos out; ours only, Immich's; both, neither
+  const pe = (p) => by(chips(st({ source: 'both' }, { people: people(p) }), true, true)).people;
+  assert.equal(pe({ include: [localAnn] }), 'immich');
+  assert.equal(pe({ include: [localAnn, immichBob] }), null);
+  assert.equal(pe({ include: [localAnn, immichBob], together: true }), 'immich');
+  assert.equal(pe({ include: [immichBob], unnamed: true }), 'immich', 'Immich is not asked about unnamed faces');
   let e = by(chips(s, true));
   assert.equal(e.people, 'local'); assert.equal(e.keywords, 'immich'); assert.equal(e.rating, null); assert.equal(e.taken, null);
   const ed = chips(st({ source: 'both' }, { edited: 'edited' }), true);

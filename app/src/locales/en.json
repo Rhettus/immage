@@ -4255,7 +4255,7 @@
   "prefs.faces.resumeTitle": "Turn on People again?",
   "prefs.faces.resumeBody": "Scanning starts again for what you chose before. The people and faces you kept are used.",
   "prefs.faces.resume": "Turn on",
-  "prefs.faces.deleteBody": "Delete face data for {people} people and {faces} faces ({size})? This removes names, faces, groups, face pictures and the data used to compare faces, and turns Faces off. Your photos are not changed. This cannot be undone.",
+  "prefs.faces.deleteBody": "Delete face data for {people} people and {faces} faces ({size})? This removes names, faces, groups, face pictures and the data used to compare faces, and turns Faces off. Your photos are not changed. This cannot be undone. Copies kept from earlier restores are deleted too. Backup files you saved yourself are not changed: delete those that hold People & face data separately.",
   "people.scope.folderOnly": "Folder",
   "people.face.aria": "Face {i} of {n}, {name}",
   "people.overlay.label": "Faces in this photo",
@@ -4333,7 +4333,7 @@
   "people.off.confirm": "Turn off",
   "people.delete.act": "Delete all face data...",
   "people.delete.title": "Delete all face data?",
-  "people.delete.body": "Delete face data for {people} people and {faces} faces? This removes names, faces, face crops and the data used to compare faces. Your photos are not changed. This cannot be undone.",
+  "people.delete.body": "Delete face data for {people} people and {faces} faces? This removes names, faces, face crops and the data used to compare faces. Your photos are not changed. This cannot be undone. Copies kept from earlier restores are deleted too. Backup files you saved yourself are not changed: delete those that hold People & face data separately.",
   "people.delete.confirm": "Delete face data",
   "people.scan.line": "Finding faces: {done} of {total} photos - about {left} left",
   "people.scan.lineNoEta": "Finding faces: {done} of {total} photos",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Excluded folders and subfolders are never scanned in the background or saved to the Library Index.",
   "catalog.prefs.excludedNone": "None",
   "app.previewTag": "Preview",
-  "people.previewHint": "People is a preview: how it groups faces and its screens may still change."
+  "people.previewHint": "People is a preview: how it groups faces and its screens may still change.",
+  "library.find.faces.fromHere": "{name} · on this computer",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Removed person",
+  "library.find.faces.hintImmich": "Choose people Immich knows to keep or leave out their photos."
 }

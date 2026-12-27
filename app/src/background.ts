@@ -332,7 +332,8 @@ export function runPhotoBatch<R>(what: string, total: number, run: (advance: (do
 export function stopJob(job: Job) {
   if (!job.cancel) return;
   update(job.id, { stopping: true });
-  void (job.cancel === "faces" ? commands.analysisPause(true)
+  // the face scan's Stop is People's own (faces_pause): Smart search and the rest carry on
+  void (job.cancel === "faces" ? commands.facesPause(true)
     : job.cancel === "export" ? commands.exportCancel(job.id)
     : job.cancel === "cull" ? commands.cullCancel(job.id)
     : job.cancel === "move" ? commands.moveCancel(job.id) : commands.mergeCancel(job.id));

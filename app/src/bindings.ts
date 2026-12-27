@@ -70,7 +70,9 @@ export const commands = {
 	facesFailedPhotos: (limit: number) => __TAURI_INVOKE<string[]>("faces_failed_photos", { limit }),
 	/**  `faces_crop` as the JPEG bytes (the page cannot read a path: the CSP has no file scheme), like `thumb_cached`. */
 	facesCropBytes: (face: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("faces_crop_bytes", { face, size }),
-	facesRetry: () => __TAURI_INVOKE<void>("faces_retry"),
+	/**  Stops or resumes People's scanning only (until a restart): Smart search and other background analysis carry on. */
+	facesPause: (paused: boolean) => __TAURI_INVOKE<null>("faces_pause", { paused }),
+	facesRetry: () => __TAURI_INVOKE<null>("faces_retry"),
 	facesSettings: () => __TAURI_INVOKE<FacesSettings>("faces_settings"),
 	/**  Sets how readily faces are called the same person and regroups at once; nothing is scanned again. */
 	facesSetStrictness: (level: string) => __TAURI_INVOKE<FacesSettings>("faces_set_strictness", { level }),
@@ -111,6 +113,13 @@ export const commands = {
 	facesStats: () => __TAURI_INVOKE<FacesStats>("faces_stats"),
 	/**  The faces of one photo for the editor's overlay (read only, one indexed query). */
 	facesPhotoFaces: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces", { path }),
+	/**
+	 *  The faces of the photo open in the editor, placed on its picture as shown: a face is kept in the photo as its file
+	 *  shows it, and the edit's crop, straighten, rotation and lens corrections move it (the engine's `points` with
+	 *  `from: "oriented"`, engine/masks.c). A box is the rectangle around its four corners there; a face the crop leaves out
+	 *  is not listed.
+	 */
+	facesPhotoFacesShown: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces_shown", { path }),
 	facesFilterPaths: (people: PeopleFilter) => __TAURI_INVOKE<FilterPaths>("faces_filter_paths", { people }),
 	/**
 	 *  "Not the same" for two groups, two people, or a group and a person; remembered, so the suggestions and the
@@ -123,7 +132,11 @@ export const commands = {
 	facesNotFace: (faces: number[]) => __TAURI_INVOKE<null>("faces_not_face", { faces }),
 	/**  Reverses the latest change; returns what it was. */
 	facesUndo: () => __TAURI_INVOKE<string | null>("faces_undo"),
-	/**  Deletes every face, person, group and crop, and turns the switch off so nothing is scanned again unasked. */
+	/**
+	 *  Deletes every face, person, group and crop, and the copies of face data kept from earlier restores, and turns the
+	 *  switch off so nothing is scanned again unasked. A scan in progress stops at its next photo, and the photo it is on
+	 *  is refused its write (faces_store.rs `put_scan_at`). Backups the user saved elsewhere are not touched.
+	 */
 	facesDeleteAll: () => __TAURI_INVOKE<null>("faces_delete_all"),
 	/**
 	 *  A face's picture as a JPEG file in the local cache, made from the source photo the first time it
@@ -1685,6 +1698,13 @@ export type FacesStatus = {
 	health: string,
 	failure: string | null,
 	undo: string | null,
+	/**  People's own Stop (`faces_pause`): scanning waits; Smart search and the rest carry on. */
+	paused: boolean,
+	/**
+	 *  The face data's identity, new after Delete all or a restore: the page drops the face pictures it holds when it
+	 *  changes. None while there is no face data.
+	 */
+	instance: string | null,
 };
 
 export type FacetReply = {
@@ -2902,13 +2922,14 @@ export type PendingRoot = {
 };
 
 /**
- *  Photos by the people in them. `include` matches photos with any of those people (all of them when
- *  `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
- *  nobody is named for. Only confirmed faces count as a person being in a photo.
+ *  Photos by the people in them, whichever source knows them. `include` matches photos with any of those people
+ *  (all of them when `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos
+ *  with a face nobody is named for. Each source answers for its own people only: a source that knows none of the
+ *  people included has no photo to show. Only confirmed faces count as a person being in a photo.
  */
 export type PeopleFilter = {
-	include?: number[],
-	exclude?: number[],
+	include?: PersonRef[],
+	exclude?: PersonRef[],
 	together?: boolean,
 	none?: boolean,
 	unnamed?: boolean,
@@ -2920,8 +2941,19 @@ export type PersonPhotos = {
 	total: number,
 };
 
+/**
+ *  A person as a filter names them: their source and that source's permanent id (People's `uid`, an Immich
+ *  person id). Never a row id, which can be given again after a delete or a restore.
+ */
+export type PersonRef = {
+	source: PersonSource,
+	id: string,
+};
+
 export type PersonRow = {
 	id: number,
+	/**  The permanent id saved filters keep (row ids can be given again after a delete or a restore). */
+	uid: string,
 	name: string,
 	state: string,
 	faces: number,
@@ -2931,6 +2963,9 @@ export type PersonRow = {
 	/**  Unreviewed faces the analysis suggests for this person. */
 	suggestions: number,
 };
+
+/**  Where a person is known: Immage's own People (faces.sqlite) or an Immich server. */
+export type PersonSource = "local" | "immich";
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
 

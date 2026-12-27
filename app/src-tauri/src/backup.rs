@@ -47,6 +47,13 @@ const COMPONENTS: [(&str, &str, Option<&str>); 8] = [
     ("faces", "People & face data", Some("faces.sqlite")),
 ];
 
+/// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup).
+const LOCAL_ONLY: [&str; 3] = [
+    "ai.faces.enabled",
+    "ai.faces.analysis_consent",
+    crate::faces_service::NETWORK_SOURCES_KEY,
+];
+
 fn label(id: &str) -> &'static str {
     COMPONENTS.iter().find(|c| c.0 == id).map(|c| c.1).unwrap_or("")
 }
@@ -677,7 +684,15 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
     match id {
         "settings" => {
             let text = std::fs::read_to_string(dir.join(settings::FILE)).map_err(|e| io(&dir, e))?;
-            let map = settings::parse(&text).ok_or("the settings in the backup are damaged")?;
+            let mut map = settings::parse(&text).ok_or("the settings in the backup are damaged")?;
+            // People's switch, its consent and the shares it may read were given on the computer that made the
+            // backup: they stay as this computer has them, so a restore never turns face scanning on here
+            for key in LOCAL_ONLY {
+                match settings.get(key) {
+                    Some(v) => map.insert(key.to_string(), v),
+                    None => map.remove(key),
+                };
+            }
             settings.replace_all(map)
         }
         "looks" => {
@@ -692,7 +707,10 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
             Ok(())
         }
         // into the live database through the online backup (the app keeps it open), then migrated if it is older
-        "faces" => crate::faces_store::restore_into(&dir.join("faces.sqlite"), &runtime.join("faces.sqlite")),
+        // the face pictures cached were of the faces replaced (faces_cmds.rs `crop_dir`)
+        "faces" => crate::faces_store::restore_into(&dir.join("faces.sqlite"), &runtime.join("faces.sqlite")).map(|()| {
+            let _ = std::fs::remove_dir_all(runtime.join("faces-crops"));
+        }),
         other => {
             let dest = file_source(runtime, other).ok_or_else(|| format!("unknown backup component \"{other}\""))?;
             let staged = dir.join(dest.file_name().unwrap());
@@ -918,6 +936,12 @@ pub async fn backup_restore(app: AppHandle, path: String, components: Vec<String
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, crate::AppState> = app.state();
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        // the open face store is told first: a scan or analysis begun before may not write into the restored data
+        if components.iter().any(|c| c == "faces") {
+            if let Some(store) = app.try_state::<crate::pack_cmds::AiState>().and_then(|ai| ai.people.opened().cloned()) {
+                store.replaced()?;
+            }
+        }
         restore(&state.runtime, &app.state::<Settings>(), Path::new(&path), &components, &stamp, &|run| {
             // the engine lock is held while the file is swapped, so the
             // supervisor cannot start the new engine on the old file
@@ -1094,6 +1118,42 @@ mod tests {
         assert!(!components(&r3, &s3).iter().find(|c| c.id == "faces").unwrap().available);
         let none = r3.join("n.zip");
         create(&r3, &s3, &["faces".into()], &none, "1", "now", &|_| Ok(()), &cull_learn_log::backup).unwrap_err();
+    }
+
+    #[test]
+    fn a_restore_brings_no_scan_queue_no_face_pictures_and_no_consent() {
+        let (r, s) = runtime("faces-q", "one");
+        let open = faces_store_at(&r, &["Ann"]);
+        open.meta_set("folders", r#"[["/photos/a",true,false],["/mnt/share",true,true]]"#).unwrap();
+        open.meta_set("folders_known", r#"[["/photos/a",true,false]]"#).unwrap();
+        let instance = open.instance().unwrap();
+        s.set("ai.faces.enabled", "1").unwrap();
+        s.set("ai.faces.analysis_consent", "1700000000").unwrap();
+        s.set(crate::faces_service::NETWORK_SOURCES_KEY, r#"["/mnt/share"]"#).unwrap();
+        let zip = r.join("q.zip");
+        make(&r, &s, &["faces".into(), "settings".into()], &zip);
+        // the computer it is restored on never turned People on, and has pictures of its own faces cached
+        let (r2, s2) = runtime("faces-q2", "two");
+        let crops = r2.join("faces-crops/old");
+        std::fs::create_dir_all(&crops).unwrap();
+        std::fs::write(crops.join("1-64.jpg"), b"x").unwrap();
+        restore_all(&r2, &s2, &zip, &["faces".into(), "settings".into()], "20261111-000070").unwrap();
+        let restored = crate::faces_store::FaceStore::open(&r2.join("faces.sqlite")).unwrap();
+        assert_eq!(restored.list_people(false).unwrap().len(), 1, "the people come back");
+        assert_eq!(restored.meta_get("folders").unwrap(), None, "no folder is queued to scan");
+        assert_eq!(restored.meta_get("folders_known").unwrap(), None);
+        assert_ne!(restored.instance().unwrap(), instance, "a new instance");
+        assert!(!r2.join("faces-crops").exists(), "the cached face pictures were of other faces");
+        for key in LOCAL_ONLY {
+            assert_eq!(s2.get(key), None, "{key} stays as this computer has it");
+        }
+        assert_eq!(s2.get("immage.theme").as_deref(), Some("one"), "the rest of the settings are restored");
+        // and on a computer where People is on, its own consent stays
+        let (r3, s3) = runtime("faces-q3", "three");
+        s3.set("ai.faces.enabled", "1").unwrap();
+        restore_all(&r3, &s3, &zip, &["settings".into()], "20261111-000071").unwrap();
+        assert_eq!(s3.get("ai.faces.enabled").as_deref(), Some("1"));
+        assert_eq!(s3.get("ai.faces.analysis_consent"), None);
     }
 
     #[test]

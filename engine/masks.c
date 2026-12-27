@@ -6214,10 +6214,39 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
   return TRUE;
 }
 
+// a point (0-1) of the picture as its file shows it, turned by the EXIF
+// orientation and nothing else of the edit (what a face scan measures,
+// faces_service.rs), as a point of the shown image: the turn is undone as
+// flip.c's distort_backtransform does, a raw's sensor margins (rawprepare's
+// crop, which the scanned picture never had) are added back, and the point
+// goes from the input through every module, as Guided's lines do
+// (`_to_shown`), so flip's own turn, the crop, straighten and lens
+// corrections all move it
+static void _oriented_to_shown(const float x, const float y, float *ox, float *oy)
+{
+  const dt_image_t *img = &_s.dev.image_storage;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  float fx = x, fy = y;
+  if(o & ORIENTATION_SWAP_XY)
+  {
+    fx = y;
+    fy = x;
+  }
+  if(o & ORIENTATION_FLIP_X) fx = 1.0f - fx;
+  if(o & ORIENTATION_FLIP_Y) fy = 1.0f - fy;
+  if(dt_image_is_raw(img) && img->p_width > 0 && img->p_height > 0 && img->width > 0 && img->height > 0)
+  {
+    fx = (img->crop_x + fx * img->p_width) / (float)img->width;
+    fy = (img->crop_y + fy * img->p_height) / (float)img->height;
+  }
+  _to_shown(fx, fy, ox, oy);
+}
+
 // points (x, y pairs, 0-1) of the shown image as points of the input
 // image, before any distortion, or the reverse: where Guided's lines,
-// kept in the input, show
-void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
+// kept in the input, show. `oriented`: the points are of the picture as its
+// file shows it (`_oriented_to_shown`), and go to the shown image
+void masks_points(JsonArray *pts, const gboolean to_shown, const gboolean oriented, JsonBuilder *b)
 {
   json_builder_set_member_name(b, "points");
   json_builder_begin_array(b);
@@ -6227,7 +6256,8 @@ void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
     const float x = json_array_get_double_element(pts, 2 * k);
     const float y = json_array_get_double_element(pts, 2 * k + 1);
     float ox, oy;
-    if(to_shown) _to_shown(x, y, &ox, &oy);
+    if(oriented) _oriented_to_shown(x, y, &ox, &oy);
+    else if(to_shown) _to_shown(x, y, &ox, &oy);
     else _to_input(x, y, &ox, &oy);
     json_builder_add_double_value(b, ox);
     json_builder_add_double_value(b, oy);

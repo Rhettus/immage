@@ -16,8 +16,9 @@ import { NamePopover } from "./PeopleName";
 import { ensurePeople, ignoreTiles, notPerson, nameTiles, usePeople, type NameTarget, type PhotoFace } from "./peopleStore";
 import { usePhotoFaces } from "./usePhotoFaces";
 
-export function FaceOverlay({ path, selected, onSelect }: { path: string; selected: number | null; onSelect: (face: number | null) => void }) {
-  const { faces } = usePhotoFaces(path, true);
+// `frame` changes when the picture's geometry may have (a crop, a committed edit): the boxes are placed again
+export function FaceOverlay({ path, frame, selected, onSelect }: { path: string; frame: string; selected: number | null; onSelect: (face: number | null) => void }) {
+  const { faces } = usePhotoFaces(path, true, frame);
   const people = usePeople().data.people;
   useEffect(() => { void ensurePeople(); }, []);
   const [pick, setPick] = useState<{ face: PhotoFace; rect: DOMRect } | null>(null);
@@ -29,7 +30,7 @@ export function FaceOverlay({ path, selected, onSelect }: { path: string; select
     <div className="face-layer" role="group" aria-label={t("people.overlay.label")}>
       {faces.map((f, i) => (
         <button key={f.face} type="button" ref={(el) => { if (el) refs.current.set(f.face, el); else refs.current.delete(f.face); }}
-                className={`face-box${selected === f.face ? " selected" : ""}`} data-state={f.state} data-side={labelSide(f)} style={boxStyle(f)}
+                className={`people-face-box${selected === f.face ? " selected" : ""}`} data-state={f.state} data-side={labelSide(f)} style={boxStyle(f)}
                 aria-label={faceAria(f, i, faces.length, t)} aria-haspopup="dialog" aria-expanded={pick?.face.face === f.face}
                 onFocus={() => onSelect(f.face)} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
                 onClick={(e) => { e.stopPropagation(); onSelect(f.face); setPick({ face: f, rect: e.currentTarget.getBoundingClientRect() }); }}>

@@ -41,7 +41,7 @@ export async function runOverlayTest() {
   await frames(10);
   const expected = orderFaces(await h().fake.photoFaces(h().photo));
   const layer = () => $(".face-layer")!.getBoundingClientRect();
-  const boxes = () => $$<HTMLButtonElement>(".face-box");
+  const boxes = () => $$<HTMLButtonElement>(".people-face-box");
   const checkGeometry = (where: string) => {
     const l = layer(), bs = boxes();
     if (bs.length !== expected.length) { fail(`${where}: ${bs.length} boxes for ${expected.length} faces`); return; }
@@ -72,8 +72,8 @@ export async function runOverlayTest() {
   const m1 = moved(base, snap(stage), ".face-label");
   if (m1.length) fail(`focus moved ${m1.join(", ")}`);
   first.blur();
-  $$<HTMLInputElement>(".faces-chip")[1]?.click(); await frames(3);
-  const m2 = moved(base, snap(stage), ".face-label, .faces-chip");
+  $$<HTMLInputElement>(".people-chip")[1]?.click(); await frames(3);
+  const m2 = moved(base, snap(stage), ".face-label, .people-chip");
   if (m2.length) fail(`a chip moved ${m2.join(", ")}`);
   if (!boxes()[1].classList.contains("selected")) fail("a chip did not select its box");
 
@@ -84,14 +84,14 @@ export async function runOverlayTest() {
   un.click(); await frames(4);
   const input = $<HTMLInputElement>(".face-pop .people-name input");
   if (!input) { fail("clicking a face did not open the name box"); return out; }
-  const m3 = moved(base, snap(stage), ".face-pop, .face-label, .faces-chip");
+  const m3 = moved(base, snap(stage), ".face-pop, .face-label, .people-chip");
   if (m3.length) fail(`the name box moved ${m3.join(", ")}`);
   typeInto(input, "Zed"); await frames(2);
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await frames(12);
   if (!h().calls.slice(before).some((c) => c.startsWith("create:Zed:1"))) fail(`naming did not reach the backend (${h().calls.slice(before).join(",")})`);
   if (!boxes().some((b) => /, Zed$/.test(b.getAttribute("aria-label") ?? ""))) fail("the box did not take the name");
-  if (!$$(".faces-chip").some((c) => c.textContent === "Zed")) fail("the card did not take the name");
+  if (!$$(".people-chip").some((c) => c.textContent === "Zed")) fail("the card did not take the name");
 
   // "Not a face" on a suggested one removes its box
   const sug = boxes().find((b) => b.dataset.state === "suggested");

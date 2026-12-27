@@ -168,6 +168,14 @@ pub async fn analysis_set(
             }
             settings.set(ai::enabled_key(id), if enabled { "1" } else { "0" })?;
             ai.faces.enabled_flag().store(enabled, Ordering::Release);
+            if !enabled {
+                // off means off: no folder stays queued to start when People is on again, or after a restart
+                match ai.people.started() {
+                    Some(service) => service.forget_folders(),
+                    None if ai.people.exists() => crate::faces_service::forget_saved_folders(ai.people.store()?),
+                    None => {}
+                }
+            }
             Ok(analysis_settings(&settings))
         })
     }).await.map_err(|e| e.to_string())?

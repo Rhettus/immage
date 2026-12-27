@@ -195,7 +195,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markScope, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, setPeople, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -222,7 +222,7 @@ const Statistics = lazy(() => import("./Statistics"));
 import { PeoplePane } from "./PeoplePane";
 import { FaceOverlay } from "./FaceOverlay";
 import { PeopleCard } from "./PeopleCard";
-import { NO_FACES, wantFaceSets } from "./facesFilter";
+import { NO_PEOPLE, immichAnswers, wantFaceSets } from "./facesFilter";
 import { useFaceSetsVersion } from "./useFaceSets";
 import "./people.css";
 import { peopleState, setPeopleOn, setScanFolderTotal, startPeople, useFacesOn, usePeopleBadge, usePeopleOn } from "./peopleStore";
@@ -5091,7 +5091,8 @@ export default function App() {
       local: (q, next, signal) => localSearch(q.form, q.filters, q.folder, q.recursive, next, signal, q.seed, [...pendingSearchMetadata.current]),
       immich: async (q, next, signal) => {
         const f = q.filters;
-        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f))
+        // a People filter Immich cannot answer (facesFilter.ts `immichAnswers`) shows no Immich photos rather than all
+        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f) || !immichAnswers(f.people))
           return { items: [], next: null };
         const page = await searchImmichPage(q.form, next);
         if (signal.aborted) throw new Error("Search cancelled");
@@ -5394,7 +5395,7 @@ export default function App() {
   // a People filter's paths arrive after the filter is set (the list is filtered again then), and are asked for
   // again after a change to the faces makes the kept ones stale
   const faceSetsVersion = useFaceSetsVersion();
-  useEffect(() => { wantFaceSets(filter.faces); }, [filter.faces, faceSetsVersion]);
+  useEffect(() => { wantFaceSets(filter.people); }, [filter.people, faceSetsVersion]);
   const localCount = images.filter((i) => !isRemote(i)).length;
   useEffect(() => { setScanFolderTotal(folder, reading ? 0 : localCount); }, [folder, localCount, reading]);
   // leaving the grid leaves People, so G comes back to the grid
@@ -10984,7 +10985,8 @@ export default function App() {
         return;
       }
       // Shift+F shows or hides the face boxes over the open photo
-      if (e.shiftKey && (e.key === "f" || e.key === "F") && !previewRef.current && !gridRef.current && facesAvailableRef.current) {
+      // (by the key's place, as Shift+P: the same key on every keyboard layout)
+      if (e.shiftKey && e.code === "KeyF" && !cmd(e) && !e.altKey && !previewRef.current && !gridRef.current && facesAvailableRef.current) {
         e.preventDefault();
         run("faces");
         return;
@@ -12573,7 +12575,7 @@ export default function App() {
                       || (hoverShown === "panel" && rightMode === "adjust" && !cropping) ? "" : " off"}`} />
             {showFaces && facesAvailable && currentEntry && !grid && !cropping && !preview && full.current && (
               <div className="mask-box face-box-layer" ref={faceBox}>
-                <FaceOverlay path={currentEntry.path} selected={faceSel} onSelect={setFaceSel} />
+                <FaceOverlay path={currentEntry.path} frame={`${full.current.w}x${full.current.h}:${historyRev}`} selected={faceSel} onSelect={setFaceSel} />
               </div>
             )}
             {masksMode && current && !cropping && !preview && full.current && (
@@ -13047,7 +13049,7 @@ export default function App() {
         {peopleOn && <div className="people-pane-slot"><div className="people-host">
           <PeoplePane folder={folder}
             onOpenPhoto={(p) => { setPeopleOn(false); setGrid(false); void openLaunched(p); }}
-            onOpenGrid={(p) => { changeFind({ ...find, filter: { ...find.filter, faces: { ...NO_FACES, include: [p.id] } } }); setPeopleOn(false); }} />
+            onOpenGrid={(p) => { changeFind(setPeople(find, { ...NO_PEOPLE, include: [{ source: "local", id: p.uid }] })); setPeopleOn(false); }} />
         </div></div>}
         {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>
           <Suspense fallback={null}>

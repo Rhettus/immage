@@ -14,7 +14,7 @@
 import { dateOfBound, EXPOSURE_TABS, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, rangeOf, settingCleared, type Filter } from "./filter";
 import { fileKind, PICK_KEYWORD } from "./library";
 import { NO_SEARCH, type ImmichSearch } from "./immich";
-import { NO_FACES, facesOnFilter, normalizeFaces, type FaceFilter } from "./facesFilter";
+import { NO_PEOPLE, immichAnswers, immichPersonIds, normalizePeople, peopleOnFilter, refKey, type PeopleFilter } from "./facesFilter";
 
 export type FindState = { search: ImmichSearch; filter: Filter };
 
@@ -104,7 +104,7 @@ export type Group = "photo" | "camera" | "when" | "immich";
 export const GROUPS: Group[] = ["photo", "camera", "when", "immich"];
 
 export type CategoryKey = "rating" | "edits" | "kinds" | "keywords" | "cameras" | "bodies" | "lenses" | "focal" | "exposure"
-  | "taken" | "gps" | "geometry" | "metadata" | "place" | "people" | "albums" | "favorites" | "faces";
+  | "taken" | "gps" | "geometry" | "metadata" | "place" | "people" | "albums" | "favorites";
 
 // `local`: needs this computer's photos (hidden for Immich-only searches);
 // `immich`: a server field (shown, tagged IMMICH, once Immich is in the
@@ -119,7 +119,7 @@ export const CATEGORIES: Category[] = [
   { key: "kinds", group: "photo", only: null },
   { key: "geometry", group: "photo", only: "local" },
   { key: "keywords", group: "photo", only: null },
-  { key: "faces", group: "photo", only: "local" },
+  { key: "people", group: "photo", only: null },
   { key: "metadata", group: "photo", only: "local" },
   { key: "cameras", group: "camera", only: null },
   { key: "bodies", group: "camera", only: "local" },
@@ -129,16 +129,17 @@ export const CATEGORIES: Category[] = [
   { key: "taken", group: "when", only: null },
   { key: "gps", group: "when", only: "local" },
   { key: "place", group: "when", only: "immich" },
-  { key: "people", group: "immich", only: "immich" },
   { key: "albums", group: "immich", only: "immich" },
   { key: "favorites", group: "immich", only: "immich" },
 ];
 
 // the categories a search shows, in order
-// `faces`: People is on (its row is hidden entirely while it is off)
+// `faces`: People is on. The People row lists this computer's people while it is on and local photos are searched,
+// and Immich's people once Immich is: hidden when neither has any
 export function visibleCategories(s: ImmichSearch, immichAvailable: boolean, faces = false): Category[] {
   const r = reach(s, immichAvailable);
-  return CATEGORIES.filter((c) => c.key === "faces" && !faces ? false : c.only === "local" ? r.local : c.only === "immich" ? r.immich : true);
+  return CATEGORIES.filter((c) => c.key === "people" ? (faces && r.local) || r.immich
+    : c.only === "local" ? r.local : c.only === "immich" ? r.immich : true);
 }
 
 // whether a shared row (camera, lens, keywords) edits the server's fields
@@ -180,7 +181,7 @@ export type Setting = {
   textField?: Filter["textField"]; textQuery?: string;
   make?: string; model?: string; lens?: string; country?: string; city?: string;
   flags?: ("favorites" | "raw")[];
-  faces?: FaceFilter;
+  people?: PeopleFilter;
 };
 
 // what a category is set to in this state, or null when it is not on.
@@ -241,13 +242,11 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
     case "place":
       return s.country || s.city ? { country: s.country, city: s.city } : null;
     case "people":
-      return s.personIds.length ? { values: s.personIds } : null;
+      return peopleOnFilter(f.people) ? { people: f.people } : null;
     case "albums":
       return s.albumIds.length ? { values: s.albumIds } : null;
     case "favorites":
       return s.favorites ? { flags: ["favorites"] } : null;
-    case "faces":
-      return facesOnFilter(f.faces) ? { faces: normalizeFaces(f.faces) } : null;
   }
 }
 
@@ -271,10 +270,9 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
     case "geometry": return { search: s, filter: { ...f, orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0 } };
     case "metadata": return { search: s, filter: { ...f, textField: "any", textQuery: "", noMetadataText: false } };
     case "place": return { search: { ...s, country: "", city: "" }, filter: f };
-    case "people": return { search: { ...s, personIds: [] }, filter: f };
+    case "people": return setPeople(st, NO_PEOPLE);
     case "albums": return { search: { ...s, albumIds: [] }, filter: f };
     case "favorites": return { search: { ...s, favorites: false }, filter: f };
-    case "faces": return { search: s, filter: { ...f, faces: NO_FACES } };
   }
 }
 
@@ -286,6 +284,10 @@ export function clearAll(st: FindState): FindState {
 }
 
 // ---- rows that write both halves -------------------------------------
+
+// the people, whichever source knows them: the filter holds them, and Immich's search is sent the ones it knows
+export const setPeople = (st: FindState, people: PeopleFilter): FindState =>
+  ({ search: { ...st.search, personIds: immichPersonIds(people) }, filter: { ...st.filter, people } });
 
 // the minimum rating, on the folder filter and the server search alike
 export const setStars = (st: FindState, n: number): FindState =>
@@ -334,8 +336,13 @@ const dropsImmich = (key: CategoryKey, st: FindState) => {
   const f = st.filter;
   if (key === "rating") return f.unrated || f.keywords.includes(PICK_KEYWORD) || f.rejected !== "all" || f.labels !== 0 || f.unlabeled;
   if (key === "taken") return hasCaptureTime(f);
-  return key === "edits" || key === "bodies" || key === "keywords" || key === "gps" || key === "geometry" || key === "metadata" || key === "faces";
+  if (key === "people") return !immichAnswers(f.people);
+  return key === "edits" || key === "bodies" || key === "keywords" || key === "gps" || key === "geometry" || key === "metadata";
 };
+// the local photos a setting leaves out: a People filter whose included people are all Immich's
+const dropsLocal = (key: CategoryKey, st: FindState) =>
+  key === "people" && st.filter.people.include.length > 0 && st.filter.people.include.every((r) => r.source === "immich")
+  && !st.filter.people.none && !st.filter.people.unnamed;
 
 export function chips(st: FindState, immichAvailable: boolean, faces = false): Chip[] {
   const r = reach(st.search, immichAvailable);
@@ -344,7 +351,7 @@ export function chips(st: FindState, immichAvailable: boolean, faces = false): C
   return visibleCategories(st.search, immichAvailable, faces).flatMap((c) => {
     const setting = settingOf(c.key, st, server);
     if (!setting) return [];
-    const excludes = !both ? null : c.only === "immich" ? "local" : dropsImmich(c.key, st) ? "immich" : null;
+    const excludes = !both ? null : c.only === "immich" || dropsLocal(c.key, st) ? "local" : dropsImmich(c.key, st) ? "immich" : null;
     return [{ key: c.key, setting, excludes }];
   });
 }
@@ -366,9 +373,12 @@ function canonical(st: FindState): unknown {
     return [k, Array.isArray(v) ? [...v].sort() : v];
   }));
   const textQuery = (st.filter.textQuery ?? "").trim().toLowerCase();
+  const p = normalizePeople(st.filter.people);
+  const people = { ...p, include: [...p.include].sort((a, b) => refKey(a).localeCompare(refKey(b))),
+                   exclude: [...p.exclude].sort((a, b) => refKey(a).localeCompare(refKey(b))) };
   return {
-    search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim() }),
-    filter: sort({ ...NO_FILTER, ...st.filter, textQuery, textField: textQuery ? st.filter.textField : "any",
+    search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim(), personIds: immichPersonIds(people) }),
+    filter: sort({ ...NO_FILTER, ...st.filter, people, textQuery, textField: textQuery ? st.filter.textField : "any",
                    // the 35 mm switch alone filters nothing
                    focal35: st.filter.minFocal || st.filter.maxFocal ? st.filter.focal35 : true }),
   };
@@ -384,5 +394,10 @@ export function normalizeFind(v: unknown): FindState {
   // focal lengths ticked before there was a 35 mm switch are real ones, and
   // are listed only with it off
   if (o.filter?.focal?.length && o.filter.focal35 === undefined) filter.focal35 = false;
-  return { search: { ...NO_SEARCH, ...(o.search ?? {}) }, filter: { ...filter, faces: normalizeFaces(filter.faces) } };
+  // a filter saved before People shared Find's People row kept Immich's people in the search: they are the filter's now
+  const saved = (o.filter as { people?: Partial<PeopleFilter> } | undefined)?.people;
+  const people = saved ? normalizePeople(saved)
+    : normalizePeople({ include: (o.search?.personIds ?? []).map((id) => ({ source: "immich" as const, id })) });
+  delete (filter as { faces?: unknown }).faces;
+  return setPeople({ search: { ...NO_SEARCH, ...(o.search ?? {}) }, filter }, people);
 }

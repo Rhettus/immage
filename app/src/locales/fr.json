@@ -4255,7 +4255,7 @@
   "prefs.faces.resumeTitle": "Réactiver Personnes ?",
   "prefs.faces.resumeBody": "L’analyse reprend pour ce que vous aviez choisi. Les personnes et les visages conservés sont utilisés.",
   "prefs.faces.resume": "Activer",
-  "prefs.faces.deleteBody": "Supprimer les données de visage de {people} personnes et de {faces} visages ({size}) ? Cela efface les noms, les visages, les groupes, les images de visages et les données servant à les comparer, et désactive les visages. Vos photos ne sont pas modifiées. Cette action est irréversible.",
+  "prefs.faces.deleteBody": "Supprimer les données de visage de {people} personnes et de {faces} visages ({size}) ? Cela efface les noms, les visages, les groupes, les images de visages et les données servant à les comparer, et désactive les visages. Vos photos ne sont pas modifiées. Cette action est irréversible. Les copies conservées lors de restaurations précédentes sont aussi supprimées. Les sauvegardes que vous avez enregistrées ne changent pas : supprimez séparément celles qui contiennent Personnes et données de visage.",
   "people.scope.folderOnly": "Dossier",
   "people.face.aria": "Visage {i} sur {n}, {name}",
   "people.overlay.label": "Visages de cette photo",
@@ -4333,7 +4333,7 @@
   "people.off.confirm": "Désactiver",
   "people.delete.act": "Supprimer toutes les données de visage...",
   "people.delete.title": "Supprimer toutes les données de visage ?",
-  "people.delete.body": "Supprimer les données de visage de {people} personnes et de {faces} visages ? Cela efface les noms, les visages, leurs vignettes et les données servant à les comparer. Vos photos ne sont pas modifiées. Cette action est irréversible.",
+  "people.delete.body": "Supprimer les données de visage de {people} personnes et de {faces} visages ? Cela efface les noms, les visages, leurs vignettes et les données servant à les comparer. Vos photos ne sont pas modifiées. Cette action est irréversible. Les copies conservées lors de restaurations précédentes sont aussi supprimées. Les sauvegardes que vous avez enregistrées ne changent pas : supprimez séparément celles qui contiennent Personnes et données de visage.",
   "people.delete.confirm": "Supprimer les données de visage",
   "people.scan.line": "Recherche des visages : {done} photos sur {total} - environ {left} restantes",
   "people.scan.lineNoEta": "Recherche des visages : {done} photos sur {total}",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Les dossiers et sous-dossiers exclus ne sont jamais analysés en arrière-plan ni enregistrés dans l'index de bibliothèque.",
   "catalog.prefs.excludedNone": "Aucun",
   "app.previewTag": "Aperçu",
-  "people.previewHint": "Personnes est un aperçu : le regroupement des visages et ses écrans peuvent encore changer."
+  "people.previewHint": "Personnes est un aperçu : le regroupement des visages et ses écrans peuvent encore changer.",
+  "library.find.faces.fromHere": "{name} · sur cet ordinateur",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Personne retirée",
+  "library.find.faces.hintImmich": "Choisissez des personnes connues d'Immich pour garder ou écarter leurs photos."
 }

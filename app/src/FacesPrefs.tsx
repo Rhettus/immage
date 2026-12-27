@@ -5,6 +5,7 @@
 // view's consent card, never a silent enable), the model pack, what the recognizer and the optional eye model are, the
 // network folders left out, the numbers the face store holds, and Delete all face data. Every row has the height it
 // will have when its numbers arrive, so a refresh of the numbers moves nothing.
+import { SegmentedControl } from "./SegmentedControl";
 import "./people.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FacesSettings, FacesStats } from "./bindings";
@@ -115,12 +116,9 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
           <>
           <PrefRow id="Recognizer" label={t("prefs.faces.matching")}
                    hint={<>{t("prefs.faces.matching.sface")}<br />{t("prefs.faces.matching.arcface")}</>}>
-            <div className="segmented small" role="group" aria-label={t("prefs.faces.matching")}>
-              {(["sface", "arcface"] as const).map((v) => (
-                <button key={v} className={(cfg?.recognizer ?? stats.recognizer) === v ? "active" : ""} aria-pressed={(cfg?.recognizer ?? stats.recognizer) === v}
-                        disabled={!cfg} onClick={() => askKind(v)}>{v === "sface" ? "SFace" : "ArcFace"}</button>
-              ))}
-            </div>
+            <SegmentedControl size="small" label={t("prefs.faces.matching")} disabled={!cfg}
+                              value={(cfg?.recognizer ?? stats.recognizer) === "arcface" ? "arcface" : "sface"} onChange={askKind}
+                              options={[{ value: "sface", label: "SFace" }, { value: "arcface", label: "ArcFace" }]} />
           </PrefRow>
           <div className="faces-confirm" role="status" data-for="recognizer">
             {pendingKind !== null && <>
@@ -130,25 +128,19 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
             </>}
           </div>
           </>
-        ) : <PrefRow id="Recognizer" label={t("prefs.faces.recognizer")}><span className="faces-val">{recognizer}</span></PrefRow>}
+        ) : <PrefRow id="Recognizer" label={t("prefs.faces.recognizer")}><span className="pref-value">{recognizer}</span></PrefRow>}
         <p className="faces-line" role="status">{notes.network > 0 ? t("prefs.faces.network", { n: notes.network, count: formatNumber(notes.network) }) : ""}</p>
         {onOpenPeople && <div className="faces-act"><button type="button" className="btn small" onClick={onOpenPeople}>{t("prefs.faces.open")}</button></div>}
       </PrefCard>
 
       <PrefCard title={t("prefs.faces.recognition")} card="faces/recognition">
         <PrefRow id="Same person strictness" label={t("prefs.faces.strictness")} hint={t("prefs.faces.strictnessHint")}>
-          <div className="segmented small" role="group" aria-label={t("prefs.faces.strictness")}>
-            {(["loose", "balanced", "strict"] as const).map((v) => (
-              <button key={v} className={strict === v ? "active" : ""} aria-pressed={strict === v} disabled={!cfg} onClick={() => setStrict(v)}>{t(`prefs.faces.strict.${v}`)}</button>
-            ))}
-          </div>
+          <SegmentedControl size="small" label={t("prefs.faces.strictness")} disabled={!cfg} value={strict} onChange={setStrict}
+                            options={(["loose", "balanced", "strict"] as const).map((v) => ({ value: v, label: t(`prefs.faces.strict.${v}`) }))} />
         </PrefRow>
         <PrefRow id="Scan thoroughness" label={t("prefs.faces.detail")} hint={<>{t("prefs.faces.detail.balancedHint")}<br />{t("prefs.faces.detail.thoroughHint")}</>}>
-          <div className="segmented small" role="group" aria-label={t("prefs.faces.detail")}>
-            {([1024, 1600] as const).map((v) => (
-              <button key={v} className={detail === v ? "active" : ""} aria-pressed={detail === v} disabled={!cfg} onClick={() => askDetail(v)}>{t(v === 1024 ? "prefs.faces.detail.balanced" : "prefs.faces.detail.thorough")}</button>
-            ))}
-          </div>
+          <SegmentedControl size="small" label={t("prefs.faces.detail")} disabled={!cfg} value={detail} onChange={askDetail}
+                            options={[{ value: 1024, label: t("prefs.faces.detail.balanced") }, { value: 1600, label: t("prefs.faces.detail.thorough") }]} />
         </PrefRow>
         <div className="faces-confirm" role="status" data-for="detail">
           {pendingSize !== null && <>

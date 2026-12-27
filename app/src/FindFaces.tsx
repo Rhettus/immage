@@ -1,81 +1,88 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// Find's People row editor (notes/faces-ux-spec.md 4.1): pick people by typing, keep them as include chips, flip a
-// chip to exclude, choose Any of them or All together, and the two special cases: photos with no people and photos
-// with faces still to name. The filter is data (facesFilter.ts); the photos it keeps are decided from path sets.
+// Find's one People row (notes/faces-ux-spec.md 4.1): pick people by typing, from this computer's People and from
+// Immich, keep them as include chips, flip a chip to exclude, choose Any of them or All together, and, for this
+// computer's photos, the two special cases: photos with no people and photos with faces still to name. A person is
+// kept by their source and permanent id (facesFilter.ts), so a saved filter keeps meaning the same person.
+import { SegmentedControl } from "./SegmentedControl";
 import { Ban, Plus, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { NO_FACES, normalizeFaces, setsUnavailable, type FaceFilter } from "./facesFilter";
-import type { FindState } from "./findModel";
+import { useEffect, useState } from "react";
+import type { Named } from "./commands";
+import { NO_PEOPLE, normalizePeople, sameRef, setsUnavailable, refKey, type PeopleFilter, type PersonRef } from "./facesFilter";
+import { setPeople, type FindState } from "./findModel";
 import { t } from "./i18n";
 import { useFaceSetsVersion } from "./useFaceSets";
+import { PersonPicker } from "./PeopleName";
 import { ensurePeople, usePeople } from "./peopleStore";
 
-export function FacesEditor({ state, send }: { state: FindState; send: (next: FindState) => void }) {
-  const f = normalizeFaces(state.filter.faces);
+type Option = { ref: PersonRef; name: string; photos: number | null };
+
+export function PeopleEditor({ state, send, local, immich, immichPeople }: {
+  state: FindState; send: (next: FindState) => void;
+  local: boolean;            // this computer's People is on and its photos are searched
+  immich: boolean;           // Immich is searched
+  immichPeople: Named[];
+}) {
+  const f = normalizePeople(state.filter.people);
   const s = usePeople();
   useFaceSetsVersion();
-  useEffect(() => { void ensurePeople(); }, []);
+  useEffect(() => { if (local) void ensurePeople(); }, [local]);
   const [q, setQ] = useState("");
-  const [hi, setHi] = useState(0);
-  const id = useId();
-  const people = s.data.people.filter((p) => p.state === "active");
-  const name = (pid: number) => people.find((p) => p.id === pid)?.name ?? "";
-  const patch = (p: Partial<FaceFilter>) => send({ ...state, filter: { ...state.filter, faces: { ...f, ...p } } });
-  const taken = new Set([...f.include, ...f.exclude]);
+  const all: Option[] = [
+    ...(local ? s.data.people.filter((p) => p.state === "active").map((p) => ({ ref: { source: "local" as const, id: p.uid }, name: p.name, photos: p.photos })) : []),
+    ...(immich ? immichPeople.map((p) => ({ ref: { source: "immich" as const, id: p.id }, name: p.name, photos: null })) : []),
+  ];
+  // the source is named only when both are listed
+  const both = local && immich;
+  const label = (o: Option) => both ? t(o.ref.source === "local" ? "library.find.faces.fromHere" : "library.find.faces.fromImmich", { name: o.name }) : o.name;
+  const known = (r: PersonRef): Option => all.find((o) => sameRef(o.ref, r)) ?? { ref: r, name: t("library.find.faces.gone"), photos: null };
+  const patch = (p: Partial<PeopleFilter>) => send(setPeople(state, { ...f, ...p }));
+  const taken = new Set([...f.include, ...f.exclude].map(refKey));
   const norm = (x: string) => x.trim().toLowerCase();
-  const options = people.filter((p) => !taken.has(p.id) && (!q.trim() || norm(p.name).includes(norm(q)))).slice(0, 8);
-  const add = (pid: number) => { patch({ include: [...f.include, pid] }); setQ(""); setHi(0); };
-  const flip = (pid: number, to: "include" | "exclude") =>
-    patch(to === "exclude" ? { include: f.include.filter((x) => x !== pid), exclude: [...f.exclude, pid] }
-                           : { exclude: f.exclude.filter((x) => x !== pid), include: [...f.include, pid] });
-  const drop = (pid: number) => patch({ include: f.include.filter((x) => x !== pid), exclude: f.exclude.filter((x) => x !== pid) });
-  const chip = (pid: number, kind: "include" | "exclude") => (
-    <span key={`${kind}${pid}`} className="ff-chip" data-kind={kind}>
-      {kind === "exclude" && <Ban size={11} aria-hidden="true" />}
-      <span>{kind === "exclude" ? t("library.find.faces.not", { name: name(pid) }) : name(pid)}</span>
-      <button type="button" className="ff-chip-btn" aria-label={t(kind === "include" ? "library.find.faces.excludeOne" : "library.find.faces.includeOne", { name: name(pid) })}
-              title={t(kind === "include" ? "library.find.faces.excludeOne" : "library.find.faces.includeOne", { name: name(pid) })} onClick={() => flip(pid, kind === "include" ? "exclude" : "include")}>
-        {kind === "include" ? <Ban size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}
-      </button>
-      <button type="button" className="ff-chip-btn" aria-label={t("library.find.faces.remove", { name: name(pid) })} onClick={() => drop(pid)}><X size={11} aria-hidden="true" /></button>
-    </span>
-  );
+  const options = all.filter((o) => !taken.has(refKey(o.ref)) && (!q.trim() || norm(o.name).includes(norm(q)))).slice(0, 8);
+  const without = (list: PersonRef[], r: PersonRef) => list.filter((x) => !sameRef(x, r));
+  const add = (r: PersonRef) => { patch({ include: [...f.include, r] }); setQ(""); };
+  const flip = (r: PersonRef, to: "include" | "exclude") =>
+    patch(to === "exclude" ? { include: without(f.include, r), exclude: [...f.exclude, r] }
+                           : { exclude: without(f.exclude, r), include: [...f.include, r] });
+  const drop = (r: PersonRef) => patch({ include: without(f.include, r), exclude: without(f.exclude, r) });
+  const chip = (r: PersonRef, kind: "include" | "exclude") => {
+    const name = label(known(r));
+    return (
+      <span key={`${kind}${refKey(r)}`} className="ff-chip" data-kind={kind}>
+        {kind === "exclude" && <Ban size={11} aria-hidden="true" />}
+        <span>{kind === "exclude" ? t("library.find.faces.not", { name }) : name}</span>
+        <button type="button" className="ff-chip-btn" aria-label={t(kind === "include" ? "library.find.faces.excludeOne" : "library.find.faces.includeOne", { name })}
+                title={t(kind === "include" ? "library.find.faces.excludeOne" : "library.find.faces.includeOne", { name })} onClick={() => flip(r, kind === "include" ? "exclude" : "include")}>
+          {kind === "include" ? <Ban size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}
+        </button>
+        <button type="button" className="ff-chip-btn" aria-label={t("library.find.faces.remove", { name })} onClick={() => drop(r)}><X size={11} aria-hidden="true" /></button>
+      </span>
+    );
+  };
   return (
     <div className="ff">
-      <p className="fe-hint">{t("library.find.faces.hint")}</p>
-      {(f.include.length > 0 || f.exclude.length > 0) && <div className="ff-chips">{f.include.map((p) => chip(p, "include"))}{f.exclude.map((p) => chip(p, "exclude"))}</div>}
-      <input className="ff-input" role="combobox" aria-expanded={options.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" value={q} placeholder={t("library.find.faces.add")}
-             aria-label={t("library.find.faces.add")} autoComplete="off" spellCheck={false} onChange={(e) => { setQ(e.target.value); setHi(0); }}
-             aria-activedescendant={options.length ? `${id}-${Math.min(hi, options.length - 1)}` : undefined}
-             onKeyDown={(e) => {
-               if (e.key === "ArrowDown") { e.preventDefault(); setHi(Math.min(hi + 1, options.length - 1)); }
-               else if (e.key === "ArrowUp") { e.preventDefault(); setHi(Math.max(hi - 1, 0)); }
-               else if (e.key === "Enter" && options.length) { e.preventDefault(); add(options[Math.min(hi, options.length - 1)].id); }
-             }} />
-      <ul id={`${id}-list`} role="listbox" className="ff-list" aria-label={t("library.find.faces.people")}>
-        {options.map((p, i) => (
-          <li key={p.id} id={`${id}-${i}`} role="option" aria-selected={i === Math.min(hi, options.length - 1)} onPointerMove={() => setHi(i)} onClick={() => add(p.id)}>
-            <span>{p.name}</span><span className="ff-n">{p.photos}</span>
-          </li>
-        ))}
-        {!options.length && <li aria-disabled="true"><span className="ff-n">{people.length ? t("library.find.faces.none") : t("library.find.faces.noPeople")}</span></li>}
-      </ul>
-      <div className="segmented small" role="group" aria-label={t("library.find.faces.match")}>
-        {([false, true] as const).map((v) => (
-          <button key={String(v)} className={f.together === v ? "active" : ""} aria-pressed={f.together === v} disabled={f.include.length < 2 && v}
-                  onClick={() => patch({ together: v })}>{v ? t("library.find.faces.together") : t("library.find.faces.any")}</button>
-        ))}
+      <p className="fe-hint">{t(local ? "library.find.faces.hint" : "library.find.faces.hintImmich")}</p>
+      {(f.include.length > 0 || f.exclude.length > 0) && <div className="ff-chips">{f.include.map((r) => chip(r, "include"))}{f.exclude.map((r) => chip(r, "exclude"))}</div>}
+      <div className="ff-pick">
+        <PersonPicker className="ff-input" value={q} onValue={setQ} label={t("library.find.faces.add")} listLabel={t("library.find.faces.people")}
+                      placeholder={t("library.find.faces.add")} onAccept={(i) => add(options[i].ref)}
+                      empty={<span className="ff-n">{all.length ? t("library.find.faces.none") : t("library.find.faces.noPeople")}</span>}
+                      options={options.map((o) => ({ key: refKey(o.ref), label: <><span>{label(o)}</span>{o.photos !== null && <span className="ff-n">{o.photos}</span>}</> }))} />
       </div>
-      <div className="meta-grid">
+      <SegmentedControl size="small" label={t("library.find.faces.match")} value={f.together ? "together" : "any"}
+                        onChange={(v) => patch({ together: v === "together" })}
+                        options={[{ value: "any", label: t("library.find.faces.any") },
+                                  { value: "together", label: t("library.find.faces.together"), disabled: f.include.length < 2 }]} />
+      {local && <div className="meta-grid">
         <span className="k">{t("library.find.faces.noPeopleRow")}</span>
         <input type="checkbox" className="switch" aria-label={t("library.find.faces.noPeopleRow")} checked={f.none} onChange={(e) => patch({ none: e.target.checked })} />
         <span className="k">{t("library.find.faces.unnamed")}</span>
         <input type="checkbox" className="switch" aria-label={t("library.find.faces.unnamed")} checked={f.unnamed} onChange={(e) => patch({ unnamed: e.target.checked })} />
-      </div>
+      </div>}
       {(f.none || f.unnamed) && setsUnavailable() && <p className="fe-hint after">{t("library.find.faces.unavailable")}</p>}
-      {JSON.stringify(f) !== JSON.stringify(NO_FACES) && <button type="button" className="people-link" onClick={() => patch({ ...NO_FACES })}>{t("library.find.faces.clear")}</button>}
+      {JSON.stringify(f) !== JSON.stringify(NO_PEOPLE) && <button type="button" className="people-link" onClick={() => patch({ ...NO_PEOPLE })}>{t("library.find.faces.clear")}</button>}
     </div>
   );
 }

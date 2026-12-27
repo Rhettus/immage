@@ -20,8 +20,8 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 /* the scan strip, the toolbar, the selection bar and the Undo line: fixed rows */
 .people-strip, .people-bar, .people-selbar, .people-undo { display: flex; align-items: center; gap: 12px; padding-inline: 16px; min-width: 0; white-space: nowrap; }
 .people-strip { color: var(--text-2); font-variant-numeric: tabular-nums; border-block-end: 1px solid var(--inset); }
-.people-strip[data-tone="warn"] { color: var(--cat-warn, #f5c518); }
-.people-strip[data-tone="bad"] { color: var(--cat-error, #ff6b6b); }
+.people-strip[data-tone="warn"] { color: var(--warn); }
+.people-strip[data-tone="bad"] { color: var(--error); }
 .people-strip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .people-btn {
   flex: none; height: 22px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--inset); color: var(--text); font-size: var(--fs-small); cursor: pointer;
@@ -39,7 +39,7 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .people-sel-count { flex: none; min-width: 14ch; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .people-undo { border-block-start: 1px solid var(--inset); }
 .people-undo-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.people-error { color: var(--cat-error, #ff6b6b); }
+.people-error { color: var(--error); }
 
 /* rail, centre, inspector */
 .people-body { display: grid; grid-template-columns: 232px minmax(0, 1fr) 280px; min-height: 0; min-width: 0; }
@@ -105,7 +105,7 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
   position: absolute; z-index: 5; width: 260px; box-sizing: border-box; padding: 10px; border-radius: 10px; background: var(--panel);
   box-shadow: 0 0 0 1px var(--hover), 0 8px 24px rgba(0, 0, 0, .45);
 }
-.people-name label { display: block; color: var(--text-2); margin-bottom: 6px; }
+.people-name-title { display: block; color: var(--text-2); margin-bottom: 6px; }
 .people-name input { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--hover); border-radius: var(--radius-ctl); background: var(--card); color: var(--text); font-size: var(--fs-body); }
 .people-name ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 248px; overflow-y: auto; }
 .people-name li { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-body); }
@@ -143,7 +143,7 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .people-consent .why { height: 18px; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
 .people-consent .foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-2); border-block-start: 1px solid var(--inset); padding-top: 12px; }
 .people-consent .big { height: 32px; padding: 0 16px; font-size: var(--fs-body); }
-.people-consent .error { height: 18px; margin: 0; color: var(--cat-error, #ff6b6b); font-size: var(--fs-small); }
+.people-consent .error { height: 18px; margin: 0; color: var(--error); font-size: var(--fs-small); }
 
 /* dialogs */
 .people-merge { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 8px 0 12px; }
@@ -160,7 +160,7 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .pcell { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--inset); }
 .pcell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .people-strip-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
-.people-strip-note[data-tone="warn"] { color: var(--cat-warn, #f5c518); }
+.people-strip-note[data-tone="warn"] { color: var(--warn); }
 .people-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--fs-small); text-decoration: underline; cursor: pointer; }
 .people-link:hover { color: var(--text); }
 .people-failed { margin: 8px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; font-size: var(--fs-small); color: var(--text-2); }
@@ -193,9 +193,9 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .ff-chip-btn { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--text-2); cursor: pointer; }
 .ff-chip-btn:hover { background: var(--hover); color: var(--text); }
 .ff-input { height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--hover); border-radius: var(--radius-ctl); background: var(--card); color: var(--text); font-size: var(--fs-body); }
-.ff-list { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; }
-.ff-list li { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-body); }
-.ff-list li[aria-selected="true"] { background: var(--inset); }
+.ff-pick [role="listbox"] { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; }
+.ff-pick [role="listbox"] li { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-body); }
+.ff-pick [role="listbox"] li[aria-selected="true"] { background: var(--inset); }
 .ff-n { color: var(--text-2); font-size: var(--fs-small); }
 
 /* a person's page: a fixed head (breadcrumb 28, top 72 + padding, tabs 32), then the photos or the faces */
@@ -217,25 +217,48 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 
 /* the face boxes over the photo: the layer is the picture's size, a box a percentage of it; labels and outlines paint, they never size */
 .face-layer { position: absolute; inset: 0; pointer-events: none; }
-.face-box {
+.people-face-box {
   position: absolute; box-sizing: border-box; padding: 0; border: 0; border-radius: 4px; background: none; pointer-events: auto; cursor: pointer;
   outline: 2px solid rgba(var(--guide), .9); outline-offset: 0; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .35);
 }
-.face-box[data-state="suggested"] { outline-style: dashed; }
-.face-box[data-state="unassigned"] { outline-style: dotted; outline-color: rgba(var(--guide), .7); }
-.face-box:hover, .face-box:focus-visible, .face-box.selected { outline-width: 3px; }
-.face-box:focus-visible { outline-color: var(--focus, #fff); }
+.people-face-box[data-state="suggested"] { outline-style: dashed; }
+.people-face-box[data-state="unassigned"] { outline-style: dotted; outline-color: rgba(var(--guide), .7); }
+.people-face-box:hover, .people-face-box:focus-visible, .people-face-box.selected { outline-width: 3px; }
+.people-face-box:focus-visible { outline-color: var(--focus); }
 .face-label {
   position: absolute; inset-inline-start: 0; bottom: 100%; margin-bottom: 4px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis;
   background: color-mix(in srgb, var(--card) 88%, transparent); color: var(--text); font-size: var(--fs-small); line-height: 16px; opacity: 0; pointer-events: none;
 }
-.face-box[data-side="below"] .face-label { bottom: auto; top: 100%; margin-bottom: 0; margin-top: 4px; }
+.people-face-box[data-side="below"] .face-label { bottom: auto; top: 100%; margin-bottom: 0; margin-top: 4px; }
 /* a face with a name (or a suggestion) always shows it; "Unnamed face" waits for the pointer so a crowd stays readable */
-.face-box:not([data-state="unassigned"]) .face-label, .face-box:hover .face-label, .face-box:focus-visible .face-label, .face-box.selected .face-label { opacity: 1; }
+.people-face-box:not([data-state="unassigned"]) .face-label, .people-face-box:hover .face-label, .people-face-box:focus-visible .face-label, .people-face-box.selected .face-label { opacity: 1; }
 .face-pop-actions { display: flex; gap: 6px; margin-top: 8px; }
 
 
 /* the closed-eye tag on the main face's box: inside the box, at its foot, so it moves nothing and is always readable */
 .face-eyes { position: absolute; inset-inline: 2px; bottom: 2px; height: 18px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; max-width: calc(100% - 4px);
-  overflow: hidden; border-radius: 9px; background: rgba(0, 0, 0, .72); color: #ffb454; font-size: var(--fs-micro); line-height: 18px; white-space: nowrap; pointer-events: none; }
-.face-eyes.closed { color: #ff6b5a; }
+  overflow: hidden; border-radius: 9px; background: rgba(0, 0, 0, .72); color: var(--warn); font-size: var(--fs-micro); line-height: 18px; white-space: nowrap; pointer-events: none; }
+.face-eyes.closed { color: var(--error); }
+
+/* the Library People card (PeopleCard.tsx): Keywording's chips with the face's picture; the chosen face is pressed */
+.panel-title-count { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
+.kw-chip.people-chip { gap: 6px; padding: 2px 8px 2px 2px; border: 1px solid transparent; font: inherit; color: var(--text); cursor: pointer; }
+.kw-chip.people-chip:hover { background: var(--hover); }
+.kw-chip.people-chip[aria-pressed="true"] { border-color: var(--accent); }
+.kw-chip.people-chip[data-state="unassigned"] { color: var(--text-2); }
+.people-chip-crop { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; flex: none; }
+
+/* Preferences > Faces (FacesPrefs.tsx): a status line under a row, the confirm line a rescan asks for, the card's
+   buttons, and the face data's numbers as a two-column list */
+.faces-line { margin: 4px 0; min-height: 1.25em; color: var(--text-2); font-size: var(--fs-small); }
+.faces-line.faces-quiet { color: var(--text-3); }
+.faces-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; color: var(--text-2); font-size: var(--fs-small); }
+.faces-confirm:empty { min-height: 0; }
+.faces-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.faces-stats { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: var(--fs-small); }
+.faces-stats dt { color: var(--text-2); }
+.faces-stats dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.faces-stats .faces-show { margin-inline-start: 8px; }
+
+/* the Backup dialog's note under People & face data (BackupDialog.tsx) */
+.backup-faces-note { margin: 2px 0 6px 24px; color: var(--text-2); font-size: var(--fs-small); }

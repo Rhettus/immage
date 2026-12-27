@@ -11,7 +11,7 @@ import { commands } from "./commands";
 import type { ClusterRow, FaceFilter, FaceRow, FacesSettings, FacesStats, FacesStatus, MergeSuggestion, PersonRow, Side } from "./bindings";
 import { settings } from "./settings";
 import { fromBackend } from "./faceOverlayModel";
-import { dropFaceSets, setFaceSource, type FaceFilter as PeopleQuery } from "./facesFilter";
+import { dropFaceSets, setFaceSource, type PeopleFilter as PeopleQuery } from "./facesFilter";
 import { setScanJob } from "./background";
 import {
   folderNeedsRescan, mergeUndo, faceKey, groupKey, keyId, maybeKey, needsReview, scanJob, scanView, type PeopleData, type ScanCtx, type ScanView, type UndoEntry, type UndoKind,
@@ -29,6 +29,8 @@ export type FilterPaths = { allow: string[] | null; deny: string[] };
 export type PeopleApi = {
   personPhotos(person: number, offset: number, limit: number): Promise<PersonPhotos>;
   photoFaces(path: string): Promise<PhotoFace[]>;
+  // the open photo's faces placed on its picture as the edit shows it (crop, straighten, rotation)
+  photoFacesShown(path: string): Promise<PhotoFace[]>;
   filterPaths(f: PeopleQuery): Promise<FilterPaths>;
   status(): Promise<FacesStatus>;
   paused(): Promise<boolean>;
@@ -69,9 +71,10 @@ export type PeopleApi = {
 const real: PeopleApi = {
   personPhotos: (person, offset, limit) => commands.facesPersonPhotos(person, offset, limit),
   photoFaces: async (path) => fromBackend(await commands.facesPhotoFaces(path)),
+  photoFacesShown: async (path) => fromBackend(await commands.facesPhotoFacesShown(path)),
   filterPaths: (f) => commands.facesFilterPaths(f),
   status: () => commands.facesStatus(),
-  paused: async () => (await commands.analysisStatus()).paused,
+  paused: async () => (await commands.facesStatus()).paused,   // People's own Stop; Smart search is not paused by it
   people: () => commands.facesPeople(true),
   groups: () => commands.facesGroups(),
   list: (f, o, n) => commands.facesList(f, o, n),
@@ -99,7 +102,7 @@ const real: PeopleApi = {
   retry: async () => { await commands.facesRetry(); },
   scanFolder: async (path) => { await commands.facesScanFolderWith(path, true, false); },   // network shares stay off: no control turns them on
   setEnabled: async (on) => { await commands.analysisSet({ id: "faces", enabled: on }); },
-  pause: async (paused) => { await commands.analysisPause(paused); },
+  pause: async (paused) => { await commands.facesPause(paused); },
   crop: async (face, size) => new Blob([await commands.facesCropBytes(face, size)], { type: "image/jpeg" }),
   subscribe: (onChanged, onProgress) => {
     const stops: (() => void)[] = [];
@@ -185,12 +188,18 @@ export function setScanFolderTotal(open: string | null, n: number) {
   folderSeen = { open, n };
   const next = open !== null && n > 0 && open === scopeFolderPath(open) ? n : null;
   if (next === folderTotal) return;
-  if (folderNeedsRescan(folderTotal, next, state.on) && open) void api.scanFolder(open).catch(() => { /* the next read asks again */ });
+  // only while People is on: a scan is never started by the count of a folder (the backend refuses one anyway)
+  if (folderNeedsRescan(folderTotal, next, state.on) && open && state.status?.enabled) void api.scanFolder(open).catch(() => { /* the next read asks again */ });
   folderTotal = next;
   if (state.status) applyStatus(state.status, state.paused);
 }
 
+// the face data was replaced (Delete all, a restore): face ids may be given again, so pictures held for the old ones go
+const replaced = new Set<() => void>();
+export const onFaceDataReplaced = (f: () => void) => { replaced.add(f); };
+
 function applyStatus(s: FacesStatus, paused: boolean) {
+  if (state.status && state.status.instance !== s.instance) replaced.forEach((f) => f());
   const before = state.scan.kind;
   const first = scanView(s, paused, scanCtx());
   notePace(first.kind, first.done);
@@ -296,8 +305,11 @@ export function startPeople(): () => void {
       applyStatus({ ...state.status, scanned: p.scanned, pending: p.pending, faces_found: p.faces_found }, state.paused);
     },
   );
-  // the status is memory-only and always read; the lists only when what they depend on changed (or an event said so)
+  // the status is read every 2 s while People is on or its view is open, and every 30 s otherwise (it then opens
+  // nothing: faces_cmds.rs `faces_status`); the lists only when what they depend on changed (or an event said so)
+  let quiet = 0;
   const poll = setInterval(() => {
+    if (!state.on && !state.status?.enabled && ++quiet % 15 !== 0) return;
     void refreshStatus().then(() => {
       if (state.on && (sigOf(state.status) !== listSig || dirty)) void refreshAll();
     });
@@ -353,14 +365,25 @@ export async function undoLast(steps: number) {
   finally { setPeople({ busy: false }); void refreshAll(true); }
 }
 
-// the faces behind tiles: a group's and a suggestion's are asked for, a face is itself
+// every face a list filter has, a page at a time (the backend gives at most LIST_PAGE at once)
+const LIST_PAGE = 2000;
+async function allFaces(f: FaceFilter): Promise<number[]> {
+  const out: number[] = [];
+  for (let offset = 0; ; offset += LIST_PAGE) {
+    const page = await api.list(f, offset, LIST_PAGE);
+    out.push(...page.map((x) => x.id));
+    if (page.length < LIST_PAGE) return out;
+  }
+}
+
+// the faces behind tiles: all of a group's and a suggestion's are asked for, a face is itself
 export async function facesOf(keys: readonly string[]): Promise<number[]> {
   const out: number[] = [];
   for (const k of keys) {
     const id = keyId(k);
     if (k.startsWith("f:")) out.push(id);
-    else if (k.startsWith("g:")) out.push(...(await api.list({ kind: "cluster", id }, 0, 2000)).map((f) => f.id));
-    else if (k.startsWith("s:")) out.push(...(await api.list({ kind: "suggested", id }, 0, 2000)).map((f) => f.id));
+    else if (k.startsWith("g:")) out.push(...await allFaces({ kind: "cluster", id }));
+    else if (k.startsWith("s:")) out.push(...await allFaces({ kind: "suggested", id }));
   }
   return [...new Set(out)];
 }
@@ -487,15 +510,22 @@ export async function turnOn(scope: Scope, folder: string | null) {
     if (scope === "folder" && folder) settings.set(SCOPE_FOLDER_KEY, folder); else settings.remove(SCOPE_FOLDER_KEY);
     settings.set(CONSENT_KEY, new Date().toISOString());
     setScanFolderTotal(folderSeen.open, folderSeen.n);
-    if (scope === "folder" && folder) await api.scanFolder(folder);
+    // on first: the backend scans only while People is on (faces_service.rs `may_scan`)
     await api.setEnabled(true);
+    if (scope === "folder" && folder) await api.scanFolder(folder);
     await refreshAll(true);
   } catch (e) { setPeople({ error: String(e) }); }
   finally { setPeople({ busy: false }); }
 }
 // People turned on again after having been off (its consent is already recorded; the first time is the People view's card)
 export async function resumePeople() {
-  try { await api.setEnabled(true); await refreshAll(true); } catch (e) { setPeople({ error: String(e) }); }
+  try {
+    await api.setEnabled(true);
+    // turning off emptied the backend's folder queue: the folder People scans is asked for again
+    const folder = settings.get(SCOPE_FOLDER_KEY);
+    if (settings.get(SCOPE_KEY) === "folder" && folder) await api.scanFolder(folder);
+    await refreshAll(true);
+  } catch (e) { setPeople({ error: String(e) }); }
 }
 export async function turnOff() {
   try { await api.setEnabled(false); await refreshAll(true); } catch (e) { setPeople({ error: String(e) }); }

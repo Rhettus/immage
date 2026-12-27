@@ -4413,7 +4413,7 @@
   "prefs.faces.resumeTitle": "人物を再びオンにしますか？",
   "prefs.faces.resumeBody": "以前に選択した対象のスキャンが再開されます。保持していた人物と顔が使用されます。",
   "prefs.faces.resume": "オンにする",
-  "prefs.faces.deleteBody": "{people}人、{faces}件の顔（{size}）の顔データを削除しますか？名前、顔、グループ、顔画像、および顔の比較に使用するデータが削除され、顔はオフになります。写真は変更されません。この操作は元に戻せません。",
+  "prefs.faces.deleteBody": "{people}人、{faces}件の顔（{size}）の顔データを削除しますか？名前、顔、グループ、顔画像、および顔の比較に使用するデータが削除され、顔はオフになります。写真は変更されません。この操作は元に戻せません。 以前の復元で保存されたコピーも削除されます。ご自身で保存したバックアップファイルは変更されません。人物と顔データを含むものは別途削除してください。",
   "people.scope.folderOnly": "フォルダー",
   "people.face.aria": "顔 {i}/{n}、{name}",
   "people.overlay.label": "この写真の顔",
@@ -4491,7 +4491,7 @@
   "people.off.confirm": "オフにする",
   "people.delete.act": "すべての顔データを削除…",
   "people.delete.title": "すべての顔データを削除しますか？",
-  "people.delete.body": "{people}人、{faces}件の顔の顔データを削除しますか？名前、顔、顔の切り抜き、および顔の比較に使用するデータが削除されます。写真は変更されません。この操作は元に戻せません。",
+  "people.delete.body": "{people}人、{faces}件の顔の顔データを削除しますか？名前、顔、顔の切り抜き、および顔の比較に使用するデータが削除されます。写真は変更されません。この操作は元に戻せません。 以前の復元で保存されたコピーも削除されます。ご自身で保存したバックアップファイルは変更されません。人物と顔データを含むものは別途削除してください。",
   "people.delete.confirm": "顔データを削除",
   "people.scan.line": "顔を検出中：{done}/{total}枚 - 残り約{left}",
   "people.scan.lineNoEta": "顔を検出中：{done}/{total}枚",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "除外されたフォルダとサブフォルダはバックグラウンドでスキャンされず、ライブラリインデックスにも保存されません。",
   "catalog.prefs.excludedNone": "なし",
   "app.previewTag": "プレビュー",
-  "people.previewHint": "人物はプレビュー版です。顔のグループ分けや画面は今後変わる可能性があります。"
+  "people.previewHint": "人物はプレビュー版です。顔のグループ分けや画面は今後変わる可能性があります。",
+  "library.find.faces.fromHere": "{name} · このコンピューター",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "削除された人物",
+  "library.find.faces.hintImmich": "Immich が知っている人物を選んで、その写真を表示または除外します。"
 }

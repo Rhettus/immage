@@ -4253,7 +4253,7 @@
   "prefs.faces.resumeTitle": "Personen wieder einschalten?",
   "prefs.faces.resumeBody": "Die Suche startet erneut für Ihre vorherige Auswahl. Die behaltenen Personen und Gesichter werden verwendet.",
   "prefs.faces.resume": "Einschalten",
-  "prefs.faces.deleteBody": "Gesichtsdaten für {people} Personen und {faces} Gesichter ({size}) löschen? Dabei werden Namen, Gesichter, Gruppen, Gesichtsbilder und die Daten zum Vergleichen von Gesichtern entfernt, und Gesichter wird ausgeschaltet. Ihre Fotos bleiben unverändert. Dies kann nicht rückgängig gemacht werden.",
+  "prefs.faces.deleteBody": "Gesichtsdaten für {people} Personen und {faces} Gesichter ({size}) löschen? Dabei werden Namen, Gesichter, Gruppen, Gesichtsbilder und die Daten zum Vergleichen von Gesichtern entfernt, und Gesichter wird ausgeschaltet. Ihre Fotos bleiben unverändert. Dies kann nicht rückgängig gemacht werden. Kopien aus früheren Wiederherstellungen werden ebenfalls gelöscht. Von Ihnen gespeicherte Sicherungsdateien bleiben unverändert: Löschen Sie solche mit Personen und Gesichtsdaten separat.",
   "people.scope.folderOnly": "Ordner",
   "people.face.aria": "Gesicht {i} von {n}, {name}",
   "people.overlay.label": "Gesichter in diesem Foto",
@@ -4331,7 +4331,7 @@
   "people.off.confirm": "Ausschalten",
   "people.delete.act": "Alle Gesichtsdaten löschen...",
   "people.delete.title": "Alle Gesichtsdaten löschen?",
-  "people.delete.body": "Gesichtsdaten für {people} Personen und {faces} Gesichter löschen? Dabei werden Namen, Gesichter, Gesichtsausschnitte und die Daten zum Vergleichen von Gesichtern entfernt. Ihre Fotos bleiben unverändert. Dies kann nicht rückgängig gemacht werden.",
+  "people.delete.body": "Gesichtsdaten für {people} Personen und {faces} Gesichter löschen? Dabei werden Namen, Gesichter, Gesichtsausschnitte und die Daten zum Vergleichen von Gesichtern entfernt. Ihre Fotos bleiben unverändert. Dies kann nicht rückgängig gemacht werden. Kopien aus früheren Wiederherstellungen werden ebenfalls gelöscht. Von Ihnen gespeicherte Sicherungsdateien bleiben unverändert: Löschen Sie solche mit Personen und Gesichtsdaten separat.",
   "people.delete.confirm": "Gesichtsdaten löschen",
   "people.scan.line": "Gesichter werden gesucht: {done} von {total} Fotos - noch etwa {left}",
   "people.scan.lineNoEta": "Gesichter werden gesucht: {done} von {total} Fotos",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Ausgeschlossene Ordner und Unterordner werden weder im Hintergrund durchsucht noch im Bibliotheksindex gespeichert.",
   "catalog.prefs.excludedNone": "Keine",
   "app.previewTag": "Vorschau",
-  "people.previewHint": "Personen ist eine Vorschau: wie Gesichter gruppiert werden und die Ansichten können sich noch ändern."
+  "people.previewHint": "Personen ist eine Vorschau: wie Gesichter gruppiert werden und die Ansichten können sich noch ändern.",
+  "library.find.faces.fromHere": "{name} · auf diesem Computer",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Entfernte Person",
+  "library.find.faces.hintImmich": "Wählen Sie Personen, die Immich kennt, um ihre Fotos zu zeigen oder auszuschließen."
 }

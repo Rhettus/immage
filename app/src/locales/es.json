@@ -4253,7 +4253,7 @@
   "prefs.faces.resumeTitle": "¿Volver a activar Personas?",
   "prefs.faces.resumeBody": "El análisis se reanuda con lo que elegiste antes. Se usan las personas y caras que conservaste.",
   "prefs.faces.resume": "Activar",
-  "prefs.faces.deleteBody": "¿Borrar los datos faciales de {people} personas y {faces} caras ({size})? Esto elimina nombres, caras, grupos, imágenes de caras y los datos usados para compararlas, y desactiva Caras. Tus fotos no cambian. No se puede deshacer.",
+  "prefs.faces.deleteBody": "¿Borrar los datos faciales de {people} personas y {faces} caras ({size})? Esto elimina nombres, caras, grupos, imágenes de caras y los datos usados para compararlas, y desactiva Caras. Tus fotos no cambian. No se puede deshacer. También se eliminan las copias guardadas de restauraciones anteriores. Las copias de seguridad que guardó usted no cambian: elimine aparte las que contengan Personas y datos faciales.",
   "people.scope.folderOnly": "Carpeta",
   "people.face.aria": "Cara {i} de {n}, {name}",
   "people.overlay.label": "Caras en esta foto",
@@ -4331,7 +4331,7 @@
   "people.off.confirm": "Desactivar",
   "people.delete.act": "Borrar todos los datos faciales...",
   "people.delete.title": "¿Borrar todos los datos faciales?",
-  "people.delete.body": "¿Borrar los datos faciales de {people} personas y {faces} caras? Esto elimina nombres, caras, recortes de caras y los datos usados para compararlas. Tus fotos no cambian. No se puede deshacer.",
+  "people.delete.body": "¿Borrar los datos faciales de {people} personas y {faces} caras? Esto elimina nombres, caras, recortes de caras y los datos usados para compararlas. Tus fotos no cambian. No se puede deshacer. También se eliminan las copias guardadas de restauraciones anteriores. Las copias de seguridad que guardó usted no cambian: elimine aparte las que contengan Personas y datos faciales.",
   "people.delete.confirm": "Borrar datos faciales",
   "people.scan.line": "Buscando caras: {done} de {total} fotos - quedan unos {left}",
   "people.scan.lineNoEta": "Buscando caras: {done} de {total} fotos",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Las carpetas y subcarpetas excluidas nunca se escanean en segundo plano ni se guardan en el índice de biblioteca.",
   "catalog.prefs.excludedNone": "Ninguna",
   "app.previewTag": "Vista previa",
-  "people.previewHint": "Personas es una vista previa: cómo agrupa las caras y sus pantallas aún pueden cambiar."
+  "people.previewHint": "Personas es una vista previa: cómo agrupa las caras y sus pantallas aún pueden cambiar.",
+  "library.find.faces.fromHere": "{name} · en este equipo",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Persona eliminada",
+  "library.find.faces.hintImmich": "Elija personas que Immich conoce para mostrar u omitir sus fotos."
 }

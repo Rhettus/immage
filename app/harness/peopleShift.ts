@@ -319,7 +319,7 @@ export async function runPeopleShift() {
   base = snapshot(view);
   press(grid(), "d");
   await frames(3);
-  const nameTitle = $(".people-name label")?.textContent ?? "";
+  const nameTitle = $(".people-name-title")?.textContent ?? "";
   out.nameTitle = nameTitle;
   if (!/^Name this group \(\d+ faces?\)$/.test(nameTitle)) fail(`naming: the box says "${nameTitle}" for a selected group`);
   let kbd = $<HTMLInputElement>(".people-name input");

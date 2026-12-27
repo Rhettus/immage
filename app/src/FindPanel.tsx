@@ -258,7 +258,7 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
                              tag={c.only === "immich" && r.local && r.immich ? t("library.find.group.immich") : undefined}
                              excludes={active.find((a) => a.key === c.key)?.excludes}
                              onToggle={() => toggle(c.key)} onClear={() => send(clearCategory(state, c.key))}>
-                    <FilterEditor cat={c.key} state={state} send={send} images={images} local={r.local} server={server} {...names}
+                    <FilterEditor cat={c.key} state={state} send={send} images={images} local={r.local} server={server} immich={r.immich} faces={facesOn} {...names}
                                   library={library.lists} busy={library.busy} />
                   </FilterRow>
                 );

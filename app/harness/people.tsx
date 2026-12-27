@@ -102,7 +102,7 @@ const groupSize = (c: number) => {
 const isUnknown = (f: F) => f.state === "unreviewed" && f.person === null && f.maybe === null && (f.cluster === null || groupSize(f.cluster) < 2);
 const rows = (): PersonRow[] => db.people.map((p) => {
   const mine = db.faces.filter((f) => f.person === p.id && f.state !== "rejected");
-  return { id: p.id, name: p.name, state: p.state, faces: mine.length, photos: mine.length, cover_face_id: p.cover, cover_manual: p.manual,
+  return { id: p.id, uid: `uid-${p.id}`, name: p.name, state: p.state, faces: mine.length, photos: mine.length, cover_face_id: p.cover, cover_manual: p.manual,
            suggestions: db.faces.filter((f) => f.maybe === p.id && f.person === null && f.state === "unreviewed").length };
 });
 const faceRow = (f: F): FaceRow => ({ id: f.id, path: f.path, x: 0.2, y: 0.2, w: 0.3, h: 0.3, score: 0.9, frontal: 0.8, person_id: f.person, state: f.state, suggested_person: f.maybe, suggested_sim: f.maybe ? 0.5 : null, cluster_id: f.cluster });
@@ -111,7 +111,7 @@ const status = (): FacesStatus => {
   const groups = new Set(unrev.filter((f) => f.cluster !== null).map((f) => f.cluster)).size;
   return { enabled: scan.enabled, installed: scan.installed, eyes_available: false, scanned: scan.scanned, faces_found: db.faces.length, pending: scan.pending, folders_waiting: scan.fw,
     infer_ms: scan.pending && !scan.fw ? 300 : null, health: scan.health, failure: scan.failure, undo: undoStack.length ? "change" : null, offline_folders: scan.offline, recognizer: "sface",
-    skipped_network_sources: scan.net,
+    skipped_network_sources: scan.net, paused: scan.paused, instance: "harness",
     totals: { photos: scan.photos ?? db.faces.length, failed_photos: scan.failed, ignored_faces: db.faces.filter((f) => f.state === "rejected").length, ignored_people: db.people.filter((p) => p.state === "ignored").length,
               unknown: db.faces.filter((f) => isUnknown(f)).length, faces: db.faces.filter((f) => f.state !== "rejected").length, people: db.people.filter((p) => p.state === "active").length,
               unreviewed: unrev.length, groups, suggestions: unrev.filter((f) => f.maybe !== null).length } };
@@ -139,13 +139,15 @@ const fake: PeopleApi = {
     const all = db.faces.filter((f) => f.person === person && f.state !== "rejected").map((f) => f.path);
     return wait({ paths: all.slice(offset, offset + limit), total: all.length });
   },
+  photoFacesShown: (path) => fake.photoFaces(path),
   photoFaces: (path) => wait(db.faces.filter((f) => f.path === path && f.state !== "rejected").map((f, i) => ({
     face: f.id, x: 0.1 + 0.22 * i, y: 0.2 + (f.id % 5) * 0.05, w: 0.16, h: 0.28, person: f.person ?? f.maybe, name: db.people.find((p) => p.id === (f.person ?? f.maybe))?.name ?? null,
     state: f.person !== null ? "confirmed" as const : f.maybe !== null ? "suggested" as const : "unassigned" as const, confidence: 0.9,
   }))),
   filterPaths: (f) => {
     const alive = db.faces.filter((x) => x.state !== "rejected");
-    const of = (id: number) => new Set(alive.filter((x) => x.person === id).map((x) => x.path));
+    // a person by their permanent id (uid-<row>), as Find keeps them; another source's person is in no photo here
+    const of = (r: { source: string; id: string }) => new Set(r.source !== "local" ? [] : alive.filter((x) => `uid-${x.person}` === r.id).map((x) => x.path));
     const deny = new Set<string>();
     for (const id of f.exclude) of(id).forEach((p) => deny.add(p));
     if (f.none) alive.forEach((x) => deny.add(x.path));
@@ -284,7 +286,7 @@ function Harness() {
     <div style={{ position: "fixed", inset: 0, width, display: "flex" }}>
       <div style={{ position: "relative", flex: 1, display: "flex" }}>
         <div className="people-host">
-          <PeopleView onOpenPhoto={(path) => calls.push(`openPhoto:${path}`)} onOpenGrid={(pp) => calls.push(`openGrid:${pp.id}`)} folder={q.get("nofolder") === "1" ? null : "/synthetic/Shoot"} hasCatalog={true} pack={pack} onPack={(a) => { if (a === "download") { calls.push("pack:download"); setPack(packFor("installed")); scan.installed = true; } }} />
+          <PeopleView onOpenPhoto={(path) => calls.push(`openPhoto:${path}`)} onOpenGrid={(pp) => calls.push(`openGrid:${pp.uid}`)} folder={q.get("nofolder") === "1" ? null : "/synthetic/Shoot"} hasCatalog={true} pack={pack} onPack={(a) => { if (a === "download") { calls.push("pack:download"); setPack(packFor("installed")); scan.installed = true; } }} />
         </div>
       </div>
     </div>
@@ -317,7 +319,7 @@ function OverlayStage() {
       </aside>
       <div style={{ position: "relative", flex: 1, overflow: "hidden", background: "#222" }}>
         <div style={{ position: "absolute", left: 20, top: 20, width: 560 * zoom, height: 380 * zoom, background: "linear-gradient(135deg,#456,#223)" }}>
-          {show && <div className="mask-box" style={{ position: "absolute", inset: 0 }}><FaceOverlay path={path} selected={sel} onSelect={setSel} /></div>}
+          {show && <div className="mask-box" style={{ position: "absolute", inset: 0 }}><FaceOverlay path={path} frame="harness" selected={sel} onSelect={setSel} /></div>}
         </div>
       </div>
     </div>

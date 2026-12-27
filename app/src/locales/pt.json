@@ -4140,7 +4140,7 @@
   "prefs.faces.resumeTitle": "Ativar Pessoas novamente?",
   "prefs.faces.resumeBody": "A verificação recomeça para o que você escolheu antes. As pessoas e os rostos que você manteve são usados.",
   "prefs.faces.resume": "Ativar",
-  "prefs.faces.deleteBody": "Excluir dados faciais de {people} pessoas e {faces} rostos ({size})? Isso remove nomes, rostos, grupos, imagens de rostos e os dados usados para comparar rostos, e desativa Rostos. Suas fotos não são alteradas. Isso não pode ser desfeito.",
+  "prefs.faces.deleteBody": "Excluir dados faciais de {people} pessoas e {faces} rostos ({size})? Isso remove nomes, rostos, grupos, imagens de rostos e os dados usados para comparar rostos, e desativa Rostos. Suas fotos não são alteradas. Isso não pode ser desfeito. As cópias guardadas de restaurações anteriores também são excluídas. Os backups que você salvou não mudam: exclua separadamente os que contêm Pessoas e dados de rostos.",
   "people.scope.folderOnly": "Pasta",
   "people.face.aria": "Rosto {i} de {n}, {name}",
   "people.overlay.label": "Rostos nesta foto",
@@ -4218,7 +4218,7 @@
   "people.off.confirm": "Desativar",
   "people.delete.act": "Excluir todos os dados faciais...",
   "people.delete.title": "Excluir todos os dados faciais?",
-  "people.delete.body": "Excluir dados faciais de {people} pessoas e {faces} rostos? Isso remove nomes, rostos, recortes de rostos e os dados usados para comparar rostos. Suas fotos não são alteradas. Isso não pode ser desfeito.",
+  "people.delete.body": "Excluir dados faciais de {people} pessoas e {faces} rostos? Isso remove nomes, rostos, recortes de rostos e os dados usados para comparar rostos. Suas fotos não são alteradas. Isso não pode ser desfeito. As cópias guardadas de restaurações anteriores também são excluídas. Os backups que você salvou não mudam: exclua separadamente os que contêm Pessoas e dados de rostos.",
   "people.delete.confirm": "Excluir dados faciais",
   "people.scan.line": "Procurando rostos: {done} de {total} fotos - cerca de {left} restantes",
   "people.scan.lineNoEta": "Procurando rostos: {done} de {total} fotos",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Pastas e subpastas excluídas nunca são verificadas em segundo plano nem salvas no índice da biblioteca.",
   "catalog.prefs.excludedNone": "Nenhuma",
   "app.previewTag": "Prévia",
-  "people.previewHint": "Pessoas é uma prévia: o agrupamento de rostos e as telas ainda podem mudar."
+  "people.previewHint": "Pessoas é uma prévia: o agrupamento de rostos e as telas ainda podem mudar.",
+  "library.find.faces.fromHere": "{name} · neste computador",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Pessoa removida",
+  "library.find.faces.hintImmich": "Escolha pessoas que o Immich conhece para mostrar ou excluir as fotos delas."
 }

@@ -28,7 +28,7 @@ Until it is on, the People view is one card with three steps.
 
 A strip at the top shows the scan: *Finding faces: 1,204 of 48,210 photos - about 2 h left* (the time appears once photos have been timed; for a folder scan the total is the folder's photo count),
 with **Pause** (and **Resume**). The same line is in the activity area under the photo, where
-**Stop** pauses it. What has been found is kept. A problem shows in the strip with **Try again**. Quiet notes sit beside it: *N photos could
+**Stop** pauses it. Only People pauses: Smart search and other background work carry on. What has been found is kept. A problem shows in the strip with **Try again**. Quiet notes sit beside it: *N photos could
 not be read - Show* (a list of the photos, with **Try again**), *N folders offline* (their
 faces are kept and scanning resumes when the drive is back) and *N network folders not
 scanned*, because network folders are left out of the scan.
@@ -98,7 +98,8 @@ pointer or the keyboard is on it. **Ctrl/Cmd+Z** in People takes back the latest
 ## Faces on the photo
 
 With People on, **Shift+F** (or **View > Show faces on photo**, or the switch in the Library column's **People** card)
-draws a box around each face on the open photo in the editor. The boxes follow the picture as you zoom and pan: a solid
+draws a box around each face on the open photo in the editor. The boxes follow the picture as you zoom and pan, and
+the edit's crop, straighten and rotation; a face the crop leaves out has no box. A solid
 outline is a named face, dashed a suggestion, dotted a face nobody has a name for. A named face (and a suggestion) always shows its name above the box; "Unnamed face" shows on hover or keyboard
 focus (Tab moves from face to face, left to right). Click a face to name it or give it to someone else in the name box,
 or say **Not Maya** or **Not a face**; each is undoable for a few seconds like the rest of People. The boxes are never
@@ -120,17 +121,28 @@ back to People.
 
 ## Finding photos by person
 
-When People is on, Find has a **People** row (in the Photo group; hidden while People is off). Type to add
+Find has one **People** row, in the Photo group. It lists the people you named here while People is on, and
+Immich's people once Find searches Immich; when it lists both, each name says where it is from. Type to add
 people: each becomes a chip, and the chip's button flips it between *include* and *leave out*.
 **Any of them** keeps photos with at least one of the people, **All together** only photos with all of
-them. **No people** keeps photos without faces, **Unnamed faces** photos with a face still to name. The
-row counts as one filter, is cleared by Clear all, and is kept in saved filters.
+them. **No people** keeps photos without faces, **Unnamed faces** photos with a face still to name (both for
+this computer's photos only). The row counts as one filter, is cleared by Clear all, and is kept in saved filters:
+a saved filter keeps meaning the same person after a rename, a merge or a restore.
+
+Each source shows only photos it can vouch for. A person named here is found in this computer's photos, an
+Immich person in Immich's; a person you removed is in no photo. Immich is not yet asked to leave people out
+or to find photos without people, so a filter that does either shows no Immich photos.
 
 Preferences > Faces ([Preferences](preferences.md#faces)) has the same switch and deletion, how strictly faces are grouped
 as one person, how thoroughly photos are scanned, Reprocess all faces, the model, and the numbers the face store holds.
 
 ## Turning off and deleting
 
-*Turn off People...* stops scanning and keeps your data. *Delete all face data...* removes
-every person, face, group and crop and turns People off. Your photos are not changed. It
-cannot be undone.
+*Turn off People...* stops scanning and keeps your data; no folder stays waiting to be scanned. *Delete all face
+data...* removes every person, face, group and crop, and the copies of face data kept from earlier restores, and
+turns People off. A scan in progress stops, and the photo it was on is not saved. Your photos are not changed, and
+backup files you saved yourself are not touched: delete any that hold People & face data separately. It cannot be
+undone.
+
+Restoring a backup on this computer never turns People on or starts a scan: People's switch and your consent stay
+as they are here, and no folder from the backup is queued.

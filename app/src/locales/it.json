@@ -4140,7 +4140,7 @@
   "prefs.faces.resumeTitle": "Riattivare Persone?",
   "prefs.faces.resumeBody": "L'analisi riprende per ciò che avevi scelto. Vengono usati le persone e i volti che hai mantenuto.",
   "prefs.faces.resume": "Attiva",
-  "prefs.faces.deleteBody": "Eliminare i dati dei volti di {people} persone e {faces} volti ({size})? Vengono rimossi nomi, volti, gruppi, immagini dei volti e i dati usati per confrontare i volti, e Volti viene disattivato. Le tue foto non vengono modificate. L'operazione non può essere annullata.",
+  "prefs.faces.deleteBody": "Eliminare i dati dei volti di {people} persone e {faces} volti ({size})? Vengono rimossi nomi, volti, gruppi, immagini dei volti e i dati usati per confrontare i volti, e Volti viene disattivato. Le tue foto non vengono modificate. L'operazione non può essere annullata. Vengono eliminate anche le copie conservate dai ripristini precedenti. I backup che hai salvato non cambiano: elimina a parte quelli che contengono Persone e dati dei volti.",
   "people.scope.folderOnly": "Cartella",
   "people.face.aria": "Volto {i} di {n}, {name}",
   "people.overlay.label": "Volti in questa foto",
@@ -4218,7 +4218,7 @@
   "people.off.confirm": "Disattiva",
   "people.delete.act": "Elimina tutti i dati dei volti...",
   "people.delete.title": "Eliminare tutti i dati dei volti?",
-  "people.delete.body": "Eliminare i dati dei volti di {people} persone e {faces} volti? Vengono rimossi nomi, volti, ritagli dei volti e i dati usati per confrontare i volti. Le tue foto non vengono modificate. L'operazione non può essere annullata.",
+  "people.delete.body": "Eliminare i dati dei volti di {people} persone e {faces} volti? Vengono rimossi nomi, volti, ritagli dei volti e i dati usati per confrontare i volti. Le tue foto non vengono modificate. L'operazione non può essere annullata. Vengono eliminate anche le copie conservate dai ripristini precedenti. I backup che hai salvato non cambiano: elimina a parte quelli che contengono Persone e dati dei volti.",
   "people.delete.confirm": "Elimina dati dei volti",
   "people.scan.line": "Ricerca dei volti: {done} di {total} foto - circa {left} rimanenti",
   "people.scan.lineNoEta": "Ricerca dei volti: {done} di {total} foto",
@@ -8691,5 +8691,9 @@
   "catalog.prefs.excludedHint": "Le cartelle e sottocartelle escluse non vengono mai scansionate in background né salvate nell'indice della libreria.",
   "catalog.prefs.excludedNone": "Nessuna",
   "app.previewTag": "Anteprima",
-  "people.previewHint": "Persone è un'anteprima: il raggruppamento dei volti e le sue schermate possono ancora cambiare."
+  "people.previewHint": "Persone è un'anteprima: il raggruppamento dei volti e le sue schermate possono ancora cambiare.",
+  "library.find.faces.fromHere": "{name} · su questo computer",
+  "library.find.faces.fromImmich": "{name} · Immich",
+  "library.find.faces.gone": "Persona rimossa",
+  "library.find.faces.hintImmich": "Scegli persone note a Immich per mostrare o escludere le loro foto."
 }

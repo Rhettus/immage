@@ -8,6 +8,7 @@
 import "./people.css";
 import { X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "./useDialogFocus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FaceRow, PackInfo } from "./bindings";
 import type { ActionId } from "./aiPacks";
@@ -39,16 +40,13 @@ export type Dialog =
   | { kind: "failed"; paths: string[] }
   | { kind: "off" };
 
+// People's dialogs: the shared modal (useDialogFocus traps Tab, closes on Escape when topmost and gives the focus
+// back to what had it); the button marked data-first takes the focus
 export function Modal({ title, onClose, children, foot }: { title: string; onClose: () => void; children: React.ReactNode; foot: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    box.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onClose(); } };
-    document.addEventListener("keydown", key, true);
-    return () => document.removeEventListener("keydown", key, true);
-  }, [onClose]);
+  const box = useDialogFocus<HTMLDivElement>(onClose);
+  useEffect(() => { box.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus(); }, [box]);
   return createPortal(
-    <div className="modal-backdrop pack-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal pack-dialog" role="dialog" aria-modal="true" aria-label={title} ref={box}>
         <div className="modal-head"><h2>{title}</h2></div>
         <div className="modal-body">{children}</div>
@@ -69,7 +67,7 @@ export type PeopleViewProps = {
   packBusy?: boolean;
   onPack: (a: ActionId) => void;
   onOpenPhoto?: (path: string) => void;                    // a person's photo opened from their page
-  onOpenGrid?: (p: { id: number; name: string }) => void;  // the person as a Find filter, in the Grid
+  onOpenGrid?: (p: { uid: string; name: string }) => void;  // the person as a Find filter, in the Grid
 };
 
 export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack, onOpenPhoto, onOpenGrid }: PeopleViewProps) {
@@ -432,7 +430,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
                             onTab={(tb) => { setPage({ ...page, tab: tb }); setSel(NO_SEL); }}
                             onBack={() => { setPage(null); setSheet(null); setSel(NO_SEL); }}
                             onRename={(name) => void renameById(pagePerson.id, pagePerson.name, name)}
-                            onOpenGrid={onOpenGrid ? () => onOpenGrid({ id: pagePerson.id, name: pagePerson.name }) : undefined}
+                            onOpenGrid={onOpenGrid ? () => onOpenGrid({ uid: pagePerson.uid, name: pagePerson.name }) : undefined}
                             onMerge={() => setDialog({ kind: "merge", ids: [pagePerson.id], into: data.people.filter((p) => p.state === "active" && p.id !== pagePerson.id).sort((a, b) => b.photos - a.photos)[0]?.id ?? pagePerson.id })}
                             onIgnore={() => { void ignoreTiles([personKey(pagePerson.id)]); setPage(null); }}
                             onCover={() => { setPage({ ...page, tab: "faces" }); }} />

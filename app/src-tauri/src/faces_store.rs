@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 pub const MAX_NAME: usize = 80;
 const UNDO_DEPTH: usize = 20;
 
@@ -101,6 +101,11 @@ CREATE INDEX photos_shot ON photos(shot);
 ALTER TABLE faces ADD COLUMN eye_open REAL;
 ALTER TABLE faces ADD COLUMN eye_state TEXT;
 ALTER TABLE faces ADD COLUMN eye_model TEXT;
+", "
+-- a person's permanent id: what saved filters keep, never reused (row ids can be, after a delete or a restore)
+ALTER TABLE people ADD COLUMN uid TEXT;
+UPDATE people SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL;
+CREATE UNIQUE INDEX people_uid ON people(uid);
 "];
 
 /// The shot a file belongs to: its folder (a trailing `Processed` folder is the folder it was made from) and its
@@ -160,12 +165,16 @@ pub fn restore_into(staged: &Path, live: &Path) -> Result<(), String> {
         let backup = rusqlite::backup::Backup::new(&from, &mut to).map_err(|e| e.to_string())?;
         backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| e.to_string())?;
     }
-    // a store of an older version is migrated now: the open app does not do it again
-    FaceStore::open(live).map(|_| ())
+    // a store of an older version is migrated now: the open app does not do it again. The folders another
+    // computer (or an earlier day) asked to scan are not asked for here, and its pictures are not this one's
+    let store = FaceStore::open(live)?;
+    store.forget_after_restore()
 }
 
 pub struct FaceStore {
     db: Mutex<Connection>,
+    /// Bumped by `delete_all` while it holds the connection: a scan that read an older epoch may not write.
+    epoch: std::sync::atomic::AtomicU64,
     undo: Mutex<Vec<Undo>>,
     path: Option<std::path::PathBuf>,
     /// Named faces a re-scan found again / did not find again, since this process started (the orientation migration reports them).
@@ -208,6 +217,8 @@ pub struct FaceRow {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct PersonRow {
     pub id: i64,
+    /// The permanent id saved filters keep (row ids can be given again after a delete or a restore).
+    pub uid: String,
     pub name: String,
     pub state: String,
     pub faces: u32,
@@ -229,7 +240,7 @@ pub struct ClusterRow {
     pub members: Vec<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct FaceTotals {
     pub photos: u32,
     pub faces: u32,
@@ -454,14 +465,27 @@ impl FaceStore {
     pub fn from_connection(db: Connection) -> Result<Self, String> {
         db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
         let _ = db.pragma_update(None, "journal_mode", "WAL");
+        // deleted names and faces are overwritten, not left in free pages
+        db.pragma_update(None, "secure_delete", true).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
         let mut version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
         if version > SCHEMA_VERSION {
             return Err("faces.sqlite was written by a newer Immage".into());
         }
+        // each step under the write lock, with the version read again inside it: another connection (the command line,
+        // or a second open of a new file) may have taken the store a step further meanwhile
         while (version as usize) < LADDER.len() {
-            db.execute_batch(&format!("BEGIN; {} PRAGMA user_version = {}; COMMIT;", LADDER[version as usize], version + 1))
-                .map_err(|e| e.to_string())?;
+            db.execute_batch("BEGIN IMMEDIATE;").map_err(|e| e.to_string())?;
+            let now: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+            if now != version {
+                db.execute_batch("ROLLBACK;").map_err(|e| e.to_string())?;
+                version = now;
+                continue;
+            }
+            if let Err(e) = db.execute_batch(&format!("{} PRAGMA user_version = {}; COMMIT;", LADDER[version as usize], version + 1)) {
+                let _ = db.execute_batch("ROLLBACK;");
+                return Err(e.to_string());
+            }
             version += 1;
         }
         // files scanned before shots were recorded get theirs now
@@ -476,7 +500,7 @@ impl FaceStore {
         // photos whose faces are in the displayed orientation (every scan since the RAW preview rotation fix writes one;
         // the rows of earlier scans of RAW files may hold faces of the unturned preview, see `rotate_photo`)
         db.execute_batch("CREATE TABLE IF NOT EXISTS rot_done (path TEXT PRIMARY KEY) WITHOUT ROWID;").map_err(|e| e.to_string())?;
-        Ok(Self { db: Mutex::new(db), undo: Mutex::new(Vec::new()), path: None, kept: Default::default(), lost: Default::default() })
+        Ok(Self { db: Mutex::new(db), epoch: Default::default(), undo: Mutex::new(Vec::new()), path: None, kept: Default::default(), lost: Default::default() })
     }
     pub(crate) fn db(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
         self.db.lock().map_err(|_| "face store lock poisoned".to_string())
@@ -525,8 +549,16 @@ impl FaceStore {
     /// Stores a photo's faces, replacing the earlier result, keeping what the user decided about
     /// faces that are still there.
     #[allow(clippy::too_many_arguments)]
+    /// The tests' write, at the store's current epoch (the scan uses the `_at` form).
+    #[cfg(test)]
     pub fn put_scan(&self, path: &str, fingerprint: &str, model: &str, width: u32, height: u32, faces: &[NewFace], companion_of: Option<&str>) -> Result<Vec<i64>, String> {
+        self.put_scan_at(self.epoch(), path, fingerprint, model, width, height, faces, companion_of)
+    }
+    /// `put_scan` for a scan that started at `epoch`: refused when the face data was deleted since.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_scan_at(&self, epoch: u64, path: &str, fingerprint: &str, model: &str, width: u32, height: u32, faces: &[NewFace], companion_of: Option<&str>) -> Result<Vec<i64>, String> {
         let mut db = self.db()?;
+        self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
         struct Old {
             id: i64,
@@ -600,6 +632,10 @@ impl FaceStore {
         tx.execute("INSERT OR IGNORE INTO rot_done(path) VALUES(?1)", [path]).map_err(|e| e.to_string())?;
         let mut ids = Vec::new();
         let mut renamed: HashMap<i64, i64> = HashMap::new();
+        // a face id is never given twice in one store (crops and the page know faces by id): above every id given before
+        let floor: i64 = tx.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key='face_next'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?.unwrap_or(1);
+        let top: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM faces", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let mut next = floor.max(top);
         for (n, f) in faces.iter().enumerate() {
             let inherit = matched[n].map(|k| &old[k]);
             let (person, state) = match inherit {
@@ -607,16 +643,18 @@ impl FaceStore {
                 _ => (None, "unreviewed".to_string()),
             };
             tx.execute(
-                "INSERT INTO faces(path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model,person_id,state) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-                params![path, f.x, f.y, f.w, f.h, f.score, emb_blob(&f.lm), f.frontal, f.roll, f.aligned, emb_blob(&f.emb), model, person, state],
+                "INSERT INTO faces(id,path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model,person_id,state) VALUES(?15,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                params![path, f.x, f.y, f.w, f.h, f.score, emb_blob(&f.lm), f.frontal, f.roll, f.aligned, emb_blob(&f.emb), model, person, state, next],
             )
             .map_err(|e| e.to_string())?;
-            let id = tx.last_insert_rowid();
+            let id = next;
+            next += 1;
             if let Some(o) = inherit {
                 renamed.insert(o.id, id);
             }
             ids.push(id);
         }
+        tx.execute("INSERT INTO meta(key,value) VALUES('face_next',?1) ON CONFLICT(key) DO UPDATE SET value=?1", [next.to_string()]).map_err(|e| e.to_string())?;
         let new_id = |x: i64| -> Option<i64> { if old.iter().any(|o| o.id == x) { renamed.get(&x).copied() } else { Some(x) } };
         for (f, p) in rejections {
             if let Some(f) = new_id(f) {
@@ -755,8 +793,11 @@ impl FaceStore {
     }
 
     /// Records that a photo's faces are in the displayed frame as they are (a JPEG, an upright preview, a preview with its own turn).
-    pub fn mark_rotated(&self, path: &str) -> Result<(), String> {
-        self.db()?.execute("INSERT OR IGNORE INTO rot_done(path) VALUES(?1)", [path]).map(|_| ()).map_err(|e| e.to_string())
+    /// Marks a photo's faces as in the displayed orientation, for work that started at `epoch` (see `put_scan_at`).
+    pub fn mark_rotated_at(&self, epoch: u64, path: &str) -> Result<(), String> {
+        let db = self.db()?;
+        self.same_epoch(epoch)?;
+        db.execute("INSERT OR IGNORE INTO rot_done(path) VALUES(?1)", [path]).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// Turns a photo's stored faces into the displayed orientation `turn` (EXIF 2 to 8) that an old scan of its RAW preview
@@ -764,9 +805,15 @@ impl FaceStore {
     /// quarter turn), and the photo is marked stale so the next scan finds its faces in the right frame. The re-scan then
     /// matches the new faces to these by overlap, which is what keeps names, review states, covers and "not this person"
     /// answers. Returns the ids of the faces turned.
+    #[cfg(test)]
     pub fn rotate_photo(&self, path: &str, turn: u8) -> Result<Vec<i64>, String> {
+        self.rotate_photo_at(self.epoch(), path, turn)
+    }
+    /// `rotate_photo` for work that started at `epoch` (see `put_scan_at`).
+    pub fn rotate_photo_at(&self, epoch: u64, path: &str, turn: u8) -> Result<Vec<i64>, String> {
         use crate::analysis_image::{orient_point, swaps_axes};
         let mut db = self.db()?;
+        self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
         let (w, h): (i64, i64) = tx
             .query_row("SELECT width,height FROM photos WHERE path=?1", [path], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -811,8 +858,15 @@ impl FaceStore {
     }
 
     /// A photo the scan could not process: remembered so it is not retried at every pass.
+    /// The tests' write, at the store's current epoch (the scan uses the `_at` form).
+    #[cfg(test)]
     pub fn put_failure(&self, path: &str, fingerprint: &str, model: &str, status: &str, error: &str) -> Result<(), String> {
+        self.put_failure_at(self.epoch(), path, fingerprint, model, status, error)
+    }
+    /// `put_failure` for a scan that started at `epoch` (see `put_scan_at`).
+    pub fn put_failure_at(&self, epoch: u64, path: &str, fingerprint: &str, model: &str, status: &str, error: &str) -> Result<(), String> {
         let db = self.db()?;
+        self.same_epoch(epoch)?;
         db.execute("DELETE FROM faces WHERE path=?1", [path]).map_err(|e| e.to_string())?;
         db.execute(
             "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot) VALUES(?1,?2,?3,?4,0,0,?5,?6,NULL,?7)
@@ -885,7 +939,8 @@ impl FaceStore {
                    (SELECT COUNT(*) FROM faces f WHERE f.person_id=p.id AND f.state='confirmed'),
                    (SELECT COUNT(DISTINCT ph.shot) FROM faces f JOIN photos ph ON ph.path=f.path WHERE f.person_id=p.id AND f.state='confirmed'),
                    p.cover_face_id,p.cover_manual,
-                   (SELECT COUNT(*) FROM faces f WHERE f.suggested_person=p.id AND f.state='unreviewed' AND f.person_id IS NULL)
+                   (SELECT COUNT(*) FROM faces f WHERE f.suggested_person=p.id AND f.state='unreviewed' AND f.person_id IS NULL),
+                   p.uid
                  FROM people p WHERE p.state='active' OR (?1 AND p.state='ignored')
                  ORDER BY p.name COLLATE NOCASE",
             )
@@ -901,6 +956,7 @@ impl FaceStore {
                     cover_face_id: r.get(5)?,
                     cover_manual: r.get::<_, i64>(6)? != 0,
                     suggestions: r.get(7)?,
+                    uid: r.get(8)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -972,8 +1028,15 @@ impl FaceStore {
     pub fn meta_get(&self, key: &str) -> Result<Option<String>, String> {
         self.db()?.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional().map_err(|e| e.to_string())
     }
+    #[cfg(test)]
     pub fn meta_set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.db()?
+        self.meta_set_at(self.epoch(), key, value)
+    }
+    /// `meta_set` for work that started at `epoch` (see `put_scan_at`).
+    pub fn meta_set_at(&self, epoch: u64, key: &str, value: &str) -> Result<(), String> {
+        let db = self.db()?;
+        self.same_epoch(epoch)?;
+        db
             .execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, value])
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -1064,19 +1127,25 @@ impl FaceStore {
         if f.include.len() > max || f.exclude.len() > max {
             return Err("Too many people in the filter".into());
         }
+        use crate::search_filters::{PeopleFilter, PersonSource};
         let db = self.db()?;
-        let live = |ids: &[i64]| -> Result<Vec<i64>, String> {
-            let mut v = Vec::new();
-            for id in ids {
-                if let Some(p) = Self::live_person(&db, *id)? {
-                    if !v.contains(&p) {
-                        v.push(p);
-                    }
+        // a person by their permanent id, followed to whoever they were merged into; a deleted one is nobody
+        // (the people found, and how many of the list are nobody here)
+        let live = |uids: Vec<&str>| -> Result<(Vec<i64>, usize), String> {
+            let (mut v, mut missing) = (Vec::new(), 0);
+            for uid in uids {
+                let row: Option<i64> = db.query_row("SELECT id FROM people WHERE uid=?1", [uid], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+                match row.map(|id| Self::live_person(&db, id)).transpose()?.flatten() {
+                    Some(p) if !v.contains(&p) => v.push(p),
+                    Some(_) => {}
+                    None => missing += 1,
                 }
             }
-            Ok(v)
+            Ok((v, missing))
         };
-        let (include, exclude) = (live(&f.include)?, live(&f.exclude)?);
+        let (include, missing) = live(PeopleFilter::ids(&f.include, PersonSource::Local))?;
+        let missing = missing + f.include.len() - PeopleFilter::ids(&f.include, PersonSource::Local).len();
+        let (exclude, _) = live(PeopleFilter::ids(&f.exclude, PersonSource::Local))?;
         let paths = |sql: &str, args: Vec<rusqlite::types::Value>| -> Result<HashSet<String>, String> {
             let mut q = db.prepare(sql).map_err(|e| e.to_string())?;
             let rows = q.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
@@ -1091,7 +1160,12 @@ impl FaceStore {
                 None => s,
             });
         };
-        if !include.is_empty() {
+        // people were asked for, but none this store knows (another source's, or deleted ones): no photo here has them.
+        // Together, a person this store does not know is in none of its photos either
+        let unknown = missing > 0 && (f.together || include.is_empty());
+        if !f.include.is_empty() && (include.is_empty() || unknown) {
+            narrow(&mut sets, HashSet::new());
+        } else if !include.is_empty() {
             let having = if f.together { format!(" GROUP BY path HAVING COUNT(DISTINCT person_id)={}", include.len()) } else { " GROUP BY path".into() };
             narrow(&mut sets, paths(&format!("SELECT path FROM faces WHERE state='confirmed' AND person_id IN ({}){having}", marks(include.len())), ids(&include))?);
         }
@@ -1184,8 +1258,15 @@ impl FaceStore {
 
     /// Replaces every suggestion and group of the unreviewed faces: `suggestions` is (face, person, cosine),
     /// `groups` the face ids of each cluster with its representative.
+    #[cfg(test)]
     pub fn set_analysis(&self, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)]) -> Result<(), String> {
+        self.set_analysis_at(self.epoch(), suggestions, groups)
+    }
+    /// `set_analysis` for an analysis that read the faces at `epoch`: one read before Delete all or a restore names faces
+    /// and people that are not there any more, so it writes nothing.
+    pub fn set_analysis_at(&self, epoch: u64, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)]) -> Result<(), String> {
         let mut db = self.db()?;
+        self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
         tx.execute("UPDATE faces SET suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL WHERE state='unreviewed' AND person_id IS NULL", []).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM clusters", []).map_err(|e| e.to_string())?;
@@ -1300,7 +1381,7 @@ impl FaceStore {
             if Self::name_taken(&db, &name, None)? {
                 return Err(format!("There is already a person called {name}"));
             }
-            db.execute("INSERT INTO people(name,created_at) VALUES(?1,?2)", params![name, now()]).map_err(|e| e.to_string())?;
+            db.execute("INSERT INTO people(name,created_at,uid) VALUES(?1,?2,lower(hex(randomblob(16))))", params![name, now()]).map_err(|e| e.to_string())?;
             db.last_insert_rowid()
         };
         let mut undo = Undo { label: format!("Create {name}"), created_person: Some(id), ..Undo::default() };
@@ -1691,11 +1772,47 @@ impl FaceStore {
     /// Every face, person, group and scan record: gone, and the file shrunk.
     pub fn delete_all(&self) -> Result<(), String> {
         let db = self.db()?;
-        db.execute_batch("DELETE FROM person_rejections; DELETE FROM groups_not_same; DELETE FROM face_links; DELETE FROM people_not_same; DELETE FROM clusters; DELETE FROM faces; DELETE FROM people; DELETE FROM photos; DELETE FROM meta;")
+        // under the connection: a scan that began before this may not write after it (`put_scan_at`)
+        self.epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        db.execute_batch("DELETE FROM person_rejections; DELETE FROM groups_not_same; DELETE FROM face_links; DELETE FROM people_not_same; DELETE FROM clusters; DELETE FROM faces; DELETE FROM people; DELETE FROM photos; DELETE FROM rot_done; DELETE FROM meta;")
             .map_err(|e| e.to_string())?;
-        let _ = db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
+        // VACUUM rewrites the file through the log, so the log is emptied after it: with secure_delete on (from_connection)
+        // neither the main file nor the log keeps a deleted name
+        // (a reader elsewhere can make VACUUM wait out; the rows are gone and overwritten either way)
+        let _ = db.execute_batch("VACUUM;");
+        let _ = db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         self.undo.lock().unwrap().clear();
         Ok(())
+    }
+    /// The face data in the file was replaced under this store (a restore, through another connection): work begun
+    /// before may not write into it (`put_scan_at`).
+    pub fn replaced(&self) -> Result<(), String> {
+        let _db = self.db()?;
+        self.epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.undo.lock().unwrap().clear();
+        Ok(())
+    }
+    /// The epoch a scan starts at (`put_scan_at`).
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(std::sync::atomic::Ordering::Acquire)
+    }
+    fn same_epoch(&self, epoch: u64) -> Result<(), String> {
+        if self.epoch() == epoch { Ok(()) } else { Err("the face data was deleted while this photo was scanned".into()) }
+    }
+    /// This store's identity: a random id, new after `delete_all` and after a restore. Crops and the page's picture cache
+    /// are kept per instance, so a face id given again after either never shows an old picture.
+    pub fn instance(&self) -> Result<String, String> {
+        let db = self.db()?;
+        db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('instance', lower(hex(randomblob(16))))", []).map_err(|e| e.to_string())?;
+        db.query_row("SELECT value FROM meta WHERE key='instance'", [], |r| r.get(0)).map_err(|e| e.to_string())
+    }
+    /// After a restore: the folders to scan were asked for elsewhere (another computer, or before), so none is asked for
+    /// now, and the store is a new instance (its face ids may be ones this computer gave other faces).
+    fn forget_after_restore(&self) -> Result<(), String> {
+        self.db()?
+            .execute_batch("DELETE FROM meta WHERE key IN ('folders','folders_known','instance');")
+            .map_err(|e| e.to_string())?;
+        self.instance().map(|_| ())
     }
     /// Scan records and faces only, keeping the people (a re-scan after a model change).
     #[cfg(test)]
@@ -2129,36 +2246,115 @@ mod tests {
 
     #[test]
     fn the_people_filter_includes_excludes_and_finds_photos_without_or_with_unnamed_faces() {
-        use crate::search_filters::PeopleFilter;
+        use crate::search_filters::{PeopleFilter, PersonRef, PersonSource};
         let s = store();
         let a = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.5, 0.2)]); // Ann and Bob
         let b = scan(&s, "/b.jpg", &[nf(0.1, 0.9)]); // Ann
         let c = scan(&s, "/c.jpg", &[nf(0.1, 0.8), nf(0.5, 0.4)]); // Bob and an unnamed face
         scan(&s, "/d.jpg", &[]); // no faces
         scan(&s, "/e.jpg", &[nf(0.1, 0.7)]); // an unnamed face only
-        let ann = s.create_person("Ann", &[a[0], b[0]]).unwrap();
-        let bob = s.create_person("Bob", &[a[1], c[0]]).unwrap();
+        let ann_id = s.create_person("Ann", &[a[0], b[0]]).unwrap();
+        let bob_id = s.create_person("Bob", &[a[1], c[0]]).unwrap();
+        let uid = |id: i64| s.list_people(true).unwrap().into_iter().find(|p| p.id == id).unwrap().uid;
+        let local = |id: i64| PersonRef { source: PersonSource::Local, id: uid(id) };
+        let (ann, bob) = (local(ann_id), local(bob_id));
+        let immich = PersonRef { source: PersonSource::Immich, id: "imm-1".into() };
+        let nobody = PersonRef { source: PersonSource::Local, id: "0123456789abcdef0123456789abcdef".into() };
         let ok = |f: PeopleFilter| -> Vec<&'static str> {
             let sets = s.filter_paths(&f).unwrap();
             ["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg", "/e.jpg"].into_iter().filter(|p| sets.passes(p)).collect()
         };
+        let none: Vec<&str> = Vec::new();
         assert_eq!(ok(PeopleFilter::default()), ["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg", "/e.jpg"], "an empty filter allows everything");
-        assert_eq!(ok(PeopleFilter { include: vec![ann], ..Default::default() }), ["/a.jpg", "/b.jpg"]);
-        assert_eq!(ok(PeopleFilter { include: vec![ann, bob], ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg"], "any of them");
-        assert_eq!(ok(PeopleFilter { include: vec![ann, bob], together: true, ..Default::default() }), ["/a.jpg"], "all together");
-        assert_eq!(ok(PeopleFilter { exclude: vec![ann], ..Default::default() }), ["/c.jpg", "/d.jpg", "/e.jpg"]);
-        assert_eq!(ok(PeopleFilter { include: vec![bob], exclude: vec![ann], ..Default::default() }), ["/c.jpg"]);
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone()], ..Default::default() }), ["/a.jpg", "/b.jpg"]);
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone(), bob.clone()], ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg"], "any of them");
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone(), bob.clone()], together: true, ..Default::default() }), ["/a.jpg"], "all together");
+        assert_eq!(ok(PeopleFilter { exclude: vec![ann.clone()], ..Default::default() }), ["/c.jpg", "/d.jpg", "/e.jpg"]);
+        assert_eq!(ok(PeopleFilter { include: vec![bob.clone()], exclude: vec![ann.clone()], ..Default::default() }), ["/c.jpg"]);
         assert_eq!(ok(PeopleFilter { none: true, ..Default::default() }), ["/d.jpg"]);
         assert_eq!(ok(PeopleFilter { unnamed: true, ..Default::default() }), ["/c.jpg", "/e.jpg"]);
-        assert_eq!(ok(PeopleFilter { none: true, unnamed: true, ..Default::default() }), Vec::<&str>::new());
-        // a merged person is who they became; a removed or unknown one is ignored
-        s.merge(bob, ann).unwrap();
-        assert_eq!(ok(PeopleFilter { include: vec![bob], ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg"]);
-        assert_eq!(ok(PeopleFilter { include: vec![999], ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg", "/e.jpg"]);
-        s.set_ignored(ann, true).unwrap();
-        assert_eq!(ok(PeopleFilter { include: vec![ann], ..Default::default() }).len(), 5, "a removed person no longer filters");
-        let too_many = PeopleFilter { include: (0..501).collect(), ..Default::default() };
+        assert_eq!(ok(PeopleFilter { none: true, unnamed: true, ..Default::default() }), none);
+        // another source's person is in none of these photos: alone, or together with one of ours, nothing passes
+        assert_eq!(ok(PeopleFilter { include: vec![immich.clone()], ..Default::default() }), none, "an Immich person only");
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone(), immich.clone()], ..Default::default() }), ["/a.jpg", "/b.jpg"], "any: ours answer");
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone(), immich.clone()], together: true, ..Default::default() }), none);
+        assert_eq!(ok(PeopleFilter { exclude: vec![immich], ..Default::default() }).len(), 5, "excluding another source's person leaves ours");
+        // a merged person is who they became; an unknown or removed one is nobody, and nobody is in no photo
+        s.merge(bob_id, ann_id).unwrap();
+        assert_eq!(ok(PeopleFilter { include: vec![bob.clone()], ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg"]);
+        assert_eq!(ok(PeopleFilter { include: vec![bob.clone(), ann.clone()], together: true, ..Default::default() }), ["/a.jpg", "/b.jpg", "/c.jpg"], "both are Ann now");
+        assert_eq!(ok(PeopleFilter { include: vec![nobody], ..Default::default() }), none);
+        s.set_ignored(ann_id, true).unwrap();
+        assert_eq!(ok(PeopleFilter { include: vec![ann.clone()], ..Default::default() }), none, "a removed person is in no photo");
+        let too_many = PeopleFilter { include: (0..501).map(|_| ann.clone()).collect(), ..Default::default() };
         assert!(s.filter_paths(&too_many).is_err());
+    }
+
+    #[test]
+    fn two_first_opens_of_a_new_file_at_once_both_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("faces.sqlite");
+        let gate = std::sync::Barrier::new(4);
+        let opened: Vec<Result<FaceStore, String>> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..4).map(|_| s.spawn(|| { gate.wait(); FaceStore::open(&path) })).collect();
+            all.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for o in opened {
+            assert_eq!(o.unwrap().schema_version().unwrap(), SCHEMA_VERSION);
+        }
+    }
+
+    #[test]
+    fn a_person_keeps_their_uid_and_a_face_id_is_never_given_twice() {
+        let s = store();
+        let a = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.5, 0.2)]);
+        let ann = s.create_person("Ann", &[a[0]]).unwrap();
+        let uid = s.list_people(false).unwrap()[0].uid.clone();
+        assert_eq!(uid.len(), 32);
+        s.rename_person(ann, "Anne").unwrap();
+        assert_eq!(s.list_people(false).unwrap()[0].uid, uid, "renaming keeps the uid");
+        // the highest ids are deleted by a re-scan that finds nothing: the next faces get new ids all the same
+        let top = *a.iter().max().unwrap();
+        scan(&s, "/a.jpg", &[]);
+        let again = scan(&s, "/b.jpg", &[nf(0.1, 0.9)]);
+        assert!(again[0] > top, "{} reused an id up to {top}", again[0]);
+        let bob = s.create_person("Bob", &[again[0]]).unwrap();
+        assert_ne!(s.list_people(false).unwrap().iter().find(|p| p.id == bob).unwrap().uid, uid);
+    }
+
+    #[test]
+    fn work_begun_before_a_delete_or_a_restore_writes_nothing_after_it() {
+        let s = store();
+        let a = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.5, 0.2)]);
+        let before = s.epoch();
+        s.delete_all().unwrap();
+        assert!(s.set_analysis_at(before, &[], &[(a[0], vec![a[0], a[1]])]).is_err(), "an analysis read before");
+        assert!(s.mark_rotated_at(before, "/a.jpg").is_err());
+        assert!(s.rotate_photo_at(before, "/a.jpg", 6).is_err());
+        assert!(s.meta_set_at(before, "folders", "[]").is_err(), "a folder scan's bookkeeping");
+        assert_eq!(s.meta_get("folders").unwrap(), None);
+        // a restore through another connection: the store is told, and work begun before it is refused alike
+        let again = s.epoch();
+        s.replaced().unwrap();
+        assert!(s.meta_set_at(again, "folders", "[]").is_err());
+        s.meta_set_at(s.epoch(), "folders", "[]").unwrap();
+    }
+
+    #[test]
+    fn delete_all_starts_a_new_instance_and_refuses_a_scan_from_before() {
+        let s = store();
+        let first = s.instance().unwrap();
+        assert_eq!(s.instance().unwrap(), first, "the same until something replaces the data");
+        let before = s.epoch();
+        scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        s.delete_all().unwrap();
+        assert_ne!(s.instance().unwrap(), first);
+        let err = s.put_scan_at(before, "/b.jpg", "fp", "m", 100, 100, &[nf(0.1, 1.0)], None).unwrap_err();
+        assert!(err.contains("deleted"), "{err}");
+        assert!(s.put_failure_at(before, "/b.jpg", "fp", "m", "failed", "x").is_err());
+        assert_eq!(s.totals().unwrap().faces, 0, "nothing came back");
+        s.put_scan_at(s.epoch(), "/b.jpg", "fp", "m", 100, 100, &[nf(0.1, 1.0)], None).unwrap();
+        assert_eq!(s.totals().unwrap().faces, 1, "a scan after the delete writes");
     }
 
     #[test]

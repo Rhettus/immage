@@ -1248,3 +1248,18 @@ label.om-exposure-row { cursor: pointer; }
 .cg-section-demo { margin: 8px 0; border-block-end: 1px solid var(--border); background: var(--panel); font-size: var(--fs-card); font-weight: 600; }
 .cg-section-demo > button { display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 44px; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .cg-section-demo small { color: var(--text-2); font-size: var(--fs-body); font-weight: 500; }
+
+/* People (app/src/people.css): the Library card's face chips, the person picker, the Preview tag */
+.panel-title-count { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
+.kw-body { padding: 0 14px 14px; font-size: var(--fs-small); }
+.kw-chip.people-chip { gap: 6px; padding: 2px 8px 2px 2px; border: 1px solid transparent; font: inherit; color: var(--text); cursor: pointer; }
+.kw-chip.people-chip:hover { background: var(--hover); }
+.kw-chip.people-chip[aria-pressed="true"] { border-color: var(--accent); }
+.kw-chip.people-chip[data-state="unassigned"] { color: var(--text-2); }
+.people-chip-crop { width: 24px; height: 24px; border-radius: 50%; background: var(--hover); flex: none; }
+.ff-pick [role="listbox"] { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; }
+.ff-pick [role="listbox"] li { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.ff-pick [role="listbox"] li[aria-selected="true"] { background: var(--inset); }
+.ff-n { color: var(--text-3); font-size: var(--fs-small); }
+.plugin-pill { padding: 0 8px; border-radius: 999px; background: var(--inset); color: var(--text-2); }
+.plugin-pill.preset { color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
