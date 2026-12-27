@@ -36,6 +36,9 @@ export const shownLayer = (c: Control, v: Record<string, number | undefined>): n
 // a slider's own value from a shown one, without float noise
 export const ownValue = (shown: number, layer: number) => layer ? Number((shown - layer).toFixed(6)) : shown;
 
+// a shown value on the slider's nearest step, for the range input
+export const onStep = (c: Control, shown: number) => Number((Math.round(shown / c.step) * c.step).toFixed(6));
+
 // the ends of a slider's track. with the pad's share the track reaches as
 // far as the slider's own range plus the share, in whole steps, so every
 // value of the slider stays in reach and none is cut off at the end

@@ -17,7 +17,7 @@ import { usePickButton } from "./modulePicking";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
-import { ownValue, shownControl, shownRange, useFilledSliders } from "./filledSliders";
+import { onStep, ownValue, shownControl, shownRange, useFilledSliders } from "./filledSliders";
 
 // what ⌥-dragging a slider shows over the photo
 export type OptionPreview = { kind: "mask"; op: string } | { kind: "gray" };
@@ -344,8 +344,9 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
              className={`${track ? "custom-track" : ""}${zero !== null ? " zeroed" : ""}${share ? " layered" : ""}`.trim()}
              min={lo} max={hi} step={s ? s.step : c.step}
              // a mapped track's position on its own step: WebKit's range ignores
-             // End from a position just off one (Temp's 0.99999...)
-             value={s ? Math.round(s.toPos(shown) / s.step) * s.step : shown}
+             // End from a position just off one (Temp's 0.99999...), and the
+             // arrow keys from a value with the pad's uneven share in it
+             value={s ? Math.round(s.toPos(shown) / s.step) * s.step : layer ? onStep(c, shown) : shown}
              onChange={(e) => {
                let n = Number(e.target.value);
                const f = fine.current;

@@ -1982,7 +1982,8 @@ value plus the share, 0 is marked on the track (`zeroed`), and a bar runs from
 0 to the knob. Every input (drag, wheel, keys, the value editor, adjust mode)
 works on that shown value and sends it less the share (`ownValue`).
 `shownRange` lengthens the track by the share, so the whole of the slider's
-own range stays in reach; `shownControl` moves the typed limits the same way.
+own range stays in reach; `onStep` puts the range input on a whole step, since
+WebKit ignores the arrow keys from a value off one; `shownControl` moves the typed limits the same way.
 
 During a blended drag PanelWidget feeds them the dot's live
 position (`onLive`). **Reset** under the pad (`lookResetEntries`) sets the pad

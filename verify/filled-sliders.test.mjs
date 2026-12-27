@@ -44,7 +44,7 @@ registerHooks({
     if (url !== 'filled:test') return next(url, ctx);
     const real = new URL('../app/src/filledSliders.ts', import.meta.url).href;
     return { format: 'module', shortCircuit: true,
-             source: `export { ownValue, shownControl, shownRange } from ${JSON.stringify(real)};
+             source: `export { onStep, ownValue, shownControl, shownRange } from ${JSON.stringify(real)};
                       export { loadFilledSliders as useFilledSliders } from ${JSON.stringify(real)};` };
   },
 });
@@ -140,6 +140,23 @@ test('on: every slider the pad changes keeps its whole range, dragged and typed'
         m.range.onChange({ target: { value: String(end) } });
         assert.deepEqual(m.sent, [value], `${id} reaches ${value}`);
       }
+    }
+  }
+});
+
+test('on: the range input stands on a whole step, whatever the pad adds, and steps on from it', () => {
+  turn(true);
+  for (const id of Object.keys(LOOK_LAYER)) {
+    const c = controlById.get(id);
+    for (const y of [40, -40, 73]) for (const x of [40, -73]) {
+      const layer = lookLayer(id, x, y, c.step, 100);
+      if (!layer) continue;
+      const { value, min } = mount(id, 0, layer).range;
+      for (const n of [value, min]) assert.equal(n, Number((Math.round(n / c.step) * c.step).toFixed(6)), `${id} at ${n}`);
+      const next = Number((value + c.step).toFixed(6));
+      const m = mount(id, 0, layer);
+      m.range.onChange({ target: { value: String(next) } });
+      assert.equal(mount(id, m.sent[0], layer).range.value, next, `${id} one step on`);
     }
   }
 });
