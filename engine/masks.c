@@ -2990,8 +2990,12 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
       grp = NULL;
     }
 
+    // both instances are made before either is written: making one rebuilds the
+    // pipe, and dt_dev_pixelpipe_synch_all resets the blend parameters, with
+    // the mask, of an instance the history does not hold yet
     dt_iop_module_t *cb = _hsl_get_or_make("colorbalancergb", mask, slot, err);
-    if(!cb)
+    dt_iop_module_t *ch = cb && unif > 1e-6 ? _hsl_get_or_make("colorharmonizer", mask, slot, err) : NULL;
+    if(!cb || (unif > 1e-6 && !ch))
     {
       _free_unreached(old);
       return FALSE;
@@ -3033,15 +3037,8 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
     const gboolean has_adj = fabs(hue) > 1e-6 || fabs(sat) > 1e-6 || fabs(light) > 1e-6 || unif > 1e-6;
     cb->enabled = !muted && has_adj;
 
-    dt_iop_module_t *ch = NULL;
-    if(unif > 1e-6)
+    if(ch)
     {
-      ch = _hsl_get_or_make("colorharmonizer", mask, slot, err);
-      if(!ch)
-      {
-        _free_unreached(old);
-        return FALSE;
-      }
       if(!session_write_field(ch, "rule", 0.0, err)
          || !session_write_field(ch, "anchor_hue", ucs_hue, err)
          || !session_write_field(ch, "pull_strength", CLAMP(unif / 100.0, 0.0, 1.0), err)
