@@ -74,6 +74,8 @@ export type Known = Omit<ImageEntry, "imgid">;
 export const PICK_KEYWORD = "Pick";
 export const isPicked = (photo: Pick<ImageEntry, "keywords">) => photo.keywords?.includes(PICK_KEYWORD) ?? false;
 // a known image's thumbnail in the ThumbLoader, until it has an imgid
+// a thumbnail shown before its photo was listed, found to be current
+const SAME_THUMB = Symbol("same thumbnail");
 export const knownKey = (i: Known) => `${i.version ?? 0}:${i.path}`;
 
 export { LABEL_COLORS } from "./starRating";
@@ -849,8 +851,12 @@ export class ThumbLoader {
         }
         if (disk.length) {
           const generation = this.generation;
-          const got = await Promise.all(disk.map(async ([id, entry]) => {
+          const got = await Promise.all(disk.map(async ([id, entry]): Promise<ImageBitmap | null | typeof SAME_THUMB> => {
             try {
+              // shown from the folder's snapshot until listed: the same file
+              // as the listing names needs no second read and decode
+              if (entry && typeof id === "number" && this.unverified.has(id) && this.cache.has(id) && !this.stale.has(id) && !serverThumb(entry)
+                  && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
               if (entry) {
                 return serverThumb(entry)
                   ? await fetchMorfPhotoThumb(entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false)
@@ -866,6 +872,15 @@ export class ThumbLoader {
           let any = false;
           disk.forEach(([id], k) => {
             const bitmap = got[k];
+            if (bitmap === SAME_THUMB) {
+              this.unverified.delete(id as number);
+              // edited during the check: the engine renders it again
+              if (this.stale.has(id as number)) { this.toEngine.add(id as number); any = true; return; }
+              if (this.asked.has(id as number)) this.done.add(id as number);
+              this.queueUpgrade(id as number);
+              any = true;
+              return;
+            }
             // a known thumbnail is the disk's or none; the engine has no imgid for it
             if (typeof id === "string") {
               // its image was read meanwhile, and has it from the disk or the engine

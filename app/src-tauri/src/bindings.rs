@@ -168,6 +168,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::opening_preview,
         crate::library_cmds::opening_preview_put,
         crate::library_cmds::photo_id,
+        crate::library_cmds::thumb_known_current,
         crate::library_cmds::thumb_known,
         crate::library_cmds::prefetch,
         crate::library_cmds::keywords,

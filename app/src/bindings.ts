@@ -238,6 +238,7 @@ export const commands = {
 	openingPreview: (path: string, version: number, edited: boolean) => __TAURI_INVOKE<ArrayBuffer>("opening_preview", { path, version, edited }),
 	openingPreviewPut: (path: string, version: number, jpeg: number[]) => __TAURI_INVOKE<null>("opening_preview_put", { path, version, jpeg }),
 	photoId: (path: string, version: number) => __TAURI_INVOKE<number>("photo_id", { path, version }),
+	thumbKnownCurrent: (path: string, version: number, size: number) => __TAURI_INVOKE<boolean>("thumb_known_current", { path, version, size }),
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),

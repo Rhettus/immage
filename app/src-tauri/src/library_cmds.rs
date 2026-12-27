@@ -1917,6 +1917,24 @@ pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String,
     }).await.map_err(|e| e.to_string())?
 }
 
+// whether the thumbnail kept under the photo's path (cache::known_name) is
+// the one its current listing names: one shown from the folder's snapshot
+// while the folder was read is then the same file, and needs no second read
+// once the photo is listed (library.ts, adopt)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bool, String> {
+    let (thumbs, listed) = (caches.thumbs.clone(), caches.listed.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        // the listing may not stamp it, and then the photo is looked at: not
+        // on a share that does not answer (the page reads it again instead)
+        if !volumes::answering(photo) { return false; }
+        let Some(name) = cache::listed_thumb_name(&listed, photo, version, size) else { return false };
+        thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes())
+    }).await.map_err(|e| e.to_string())
+}
+
 // the photo's last thumbnail as JPEG, or nothing, found by its path alone:
 // the photo is not looked at, so this is quick on a network share, but it
 // may be of the photo as it was. thumb_cached() is the one to trust
