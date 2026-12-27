@@ -725,6 +725,9 @@ export class ThumbLoader {
   // the same for one photo: its edit's refresh is waiting or under way
   refreshPending(imgid: number) { return this.refreshTimers.has(imgid) || this.stale.has(imgid) || this.rendering.has(imgid); }
 
+  // its refresh is waiting for its time, not begun
+  refreshWaiting(imgid: number) { return this.refreshTimers.has(imgid); }
+
   clear() {
     this.generation++;
     this.tried.clear();

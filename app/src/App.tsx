@@ -3555,25 +3555,27 @@ export default function App() {
   // own thumbnail is a render from the raw (2 to 4 s of CPU on an
   // i7-9750H), done once the photo has been left alone for a while
   const STAND_IN_EDGE = 480, ENGINE_THUMB_AFTER_MS = 20_000;
-  const standInThumb = async (s: Session, edited: boolean) => {
-    try { await s.settled(); } catch { return; }
+  // false when there was no picture to take
+  const standInThumb = async (s: Session, edited: boolean): Promise<boolean> => {
+    try { await s.settled(); } catch { return false; }
     // the base canvas of this edit: a save comes 600 ms after it, and the
     // base it is drawn from later (4 s on the CPU), so until then the canvas
     // still holds the edit before, which neither the filmstrip nor the next
     // open should show
     for (let waited = 0; baseStale.current || baseLowRes.current; waited += 250) {
-      if (waited >= 30_000 || session.current !== s) return;
+      if (waited >= 30_000 || session.current !== s) return false;
       await new Promise((r) => setTimeout(r, 250));
     }
     const bc = baseCanvas.current, l = loader.current;
-    if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return;
+    if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return false;
     const k = Math.min(1, STAND_IN_EDGE / Math.max(bc.width, bc.height));
     const bitmap = await createImageBitmap(bc, { resizeWidth: Math.max(1, Math.round(bc.width * k)),
       resizeHeight: Math.max(1, Math.round(bc.height * k)), resizeQuality: "medium" }).catch(() => null);
-    if (!bitmap) return;
-    if (session.current !== s || s.comparing) { bitmap.close(); return; }
+    if (!bitmap) return false;
+    if (session.current !== s || s.comparing) { bitmap.close(); return false; }
     l.invalidate(s.imgid, bitmap, ENGINE_THUMB_AFTER_MS);
     if (edited) void keepOpeningPreview(s, bc);
+    return true;
   };
   // the edited photo's picture for its next open (showOpening), from the
   // settled base, at most the opening picture's size
@@ -7689,9 +7691,19 @@ export default function App() {
       // where it started, the photo reads unedited again
       s.onSaved = (edited) => {
         setSaveError(null);
-        // the editor's frame stands in for the thumbnail meanwhile
+        // the editor's frame stands in for the thumbnail meanwhile. without
+        // one (the next photo opened first) the old thumbnail is on show,
+        // so the engine's comes at its usual time, unless it is under way
+        // or its folder has gone
         loader.current!.invalidate(s.imgid, undefined, ENGINE_THUMB_AFTER_MS);
-        void standInThumb(s, edited);
+        void standInThumb(s, edited).then(async (stood) => {
+          if (stood) return;
+          const waiting = () => !!loader.current?.refreshWaiting(s.imgid);
+          // still open (the raw overexposure marks are on, say): the render
+          // would compete with the next edit, so it keeps its later time
+          while (session.current === s && waiting()) await new Promise((r) => setTimeout(r, 500));
+          if (session.current !== s && waiting()) loader.current!.invalidate(s.imgid);
+        });
         patchImage(s.imgid, { edited });
         void syncEditedKeywords(s.imgid, edited);
         if (edited) void fillEditedMeta(s.imgid);
