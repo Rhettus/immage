@@ -68,3 +68,20 @@ test('the Rust layer reaches the engine without holding up the runtime', () => {
     blockingUses(f, readFileSync(root + dir + f, 'utf8')).map((u) => `${f}: ${u}`));
   assert.deepEqual(found, []);
 });
+
+// People's commands read or write faces.sqlite, files or the mount table: none of them runs on the window's
+// event loop (faces_cmds.rs `blocking`)
+export function syncCommands(src) {
+  const found = [];
+  for (const m of code(src).matchAll(/#\[tauri::command\][\s\S]*?\n\}/g)) {
+    const [, isAsync, name] = m[0].match(/pub(?:\([^)]*\))?\s+(async\s+)?fn\s+(\w+)/) ?? [];
+    if (name && !isAsync) found.push(name);
+  }
+  return found;
+}
+
+test('every People command runs off the event loop', () => {
+  assert.deepEqual(syncCommands('#[tauri::command]\n#[specta::specta]\npub fn faces_x(app: AppHandle) -> u32 {\n    1\n}\n'), ['faces_x']);
+  assert.deepEqual(syncCommands('#[tauri::command]\n#[specta::specta]\npub async fn faces_x(app: AppHandle) -> u32 {\n    1\n}\n'), []);
+  assert.deepEqual(syncCommands(readFileSync(root + dir + 'faces_cmds.rs', 'utf8')), []);
+});

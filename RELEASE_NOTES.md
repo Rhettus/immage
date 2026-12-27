@@ -36,6 +36,21 @@ Backup** and select **Back Up…**. The backup does not include the Library Inde
 
 Improvements
 
+- **People (Preview):** Find the faces in your photos, see them grouped by
+  who they look like, and name them. Open it from the People button on the
+  right-hand rail, **View > People** or ⇧P. It is off until you turn it on and
+  choose to scan the open folder or your whole library, and the face data
+  stays on your computer. Name a group with N or by typing, merge people,
+  confirm or turn down suggestions, and undo any change. Each person has a page
+  with their photos. Find gains a **People** row to keep or leave out photos of
+  chosen people, the **People** card in the left column lists the open photo's
+  faces, ⇧F draws named boxes over them that follow the crop and rotation,
+  **Preferences › Faces** sets how faces are grouped and scanned, and Backup can
+  include **People & face data**, which is never ticked for you. Find's People
+  row also lists Immich's people when Immich is searched, and a saved filter
+  keeps meaning the same person. Turning People off or deleting its data stops
+  any scan, and a restore never turns it on. As a Preview, its grouping and
+  screens may still change.
 - **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
   **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
   and left for **Soft**. The pad shows your photo in nine parts, each with the

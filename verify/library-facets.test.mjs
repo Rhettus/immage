@@ -77,7 +77,7 @@ registerHooks({
       return {
         format: "module",
         shortCircuit: true,
-        source: `export function nativeSearchArgs(s) { return { ...s }; }`,
+        source: `export function localSearchArgs(s) { return { ...s }; }`,
       };
     }
     return nextLoad(url, context);

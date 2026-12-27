@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
 import {
-  chips, clearAll, clearCategory, GROUPS, reach, searchIn, serverPickers, visibleCategories, withSearchIn,
+  chips, clearAll, clearCategory, GROUPS, reach, searchIn, serverPickers, peopleRow, visibleCategories, withSearchIn,
   type CategoryKey, type FindState, type SearchIn,
 } from "./findModel";
 import type { ImageEntry } from "./library";
@@ -22,6 +22,7 @@ import { formatNumber, t } from "./i18n";
 import { FilterEditor } from "./FindEditors";
 import { SegmentedControl } from "./SegmentedControl";
 import { useLibraryFacets } from "./libraryFacets";
+import { useFacesOn, usePeople } from "./peopleStore";
 import { categoryTitle, editorId, FilterGroup, FilterRow, GROUP_TITLE, rowId, summarize } from "./FindFilters";
 
 export function FindPanel({ state, onChange, images, immichAvailable, count, total, busy, notes, saved, savedLine,
@@ -51,10 +52,12 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
   const { search: s, filter: f } = state;
   const r = reach(s, immichAvailable);
   const server = serverPickers(s, immichAvailable);
-  const cats = visibleCategories(s, immichAvailable);
+  const facesOn = useFacesOn();
+  usePeople();   // the People row's summary reads the names
+  const cats = visibleCategories(s, immichAvailable, peopleRow(state.filter, facesOn));
   // one no longer shown (the source changed) counts as closed
   const openKey = cats.some((c) => c.key === expanded) ? expanded : null;
-  const active = chips(state, immichAvailable);
+  const active = chips(state, immichAvailable, facesOn);
 
   // the clicked row stays where it is on screen, whatever closes above it, then the
   // new editor is scrolled into view by the least that shows it, the row never
@@ -255,7 +258,7 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
                              tag={c.only === "immich" && r.local && r.immich ? t("library.find.group.immich") : undefined}
                              excludes={active.find((a) => a.key === c.key)?.excludes}
                              onToggle={() => toggle(c.key)} onClear={() => send(clearCategory(state, c.key))}>
-                    <FilterEditor cat={c.key} state={state} send={send} images={images} local={r.local} server={server} {...names}
+                    <FilterEditor cat={c.key} state={state} send={send} images={images} local={r.local} server={server} immich={r.immich} faces={facesOn} {...names}
                                   library={library.lists} busy={library.busy} />
                   </FilterRow>
                 );

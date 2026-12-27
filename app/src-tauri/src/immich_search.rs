@@ -53,6 +53,8 @@ pub struct SearchArgs {
     pub country: Option<String>,
     pub city: Option<String>,
     pub person_ids: Vec<String>,
+    /// Photos with any of `person_ids`; without it, those with all of them.
+    pub person_any: bool,
     pub tag_ids: Vec<String>,
     pub album_ids: Vec<String>,
     // from the previous page's reply
@@ -115,9 +117,10 @@ pub fn filter(a: &SearchArgs) -> Value {
             f.insert(key.into(), json!({ "eq": v }));
         }
     }
-    for (key, ids) in [("personIds", &a.person_ids), ("tagIds", &a.tag_ids), ("albumIds", &a.album_ids)] {
+    let people = if a.person_any { "any" } else { "all" };
+    for (key, how, ids) in [("personIds", people, &a.person_ids), ("tagIds", "all", &a.tag_ids), ("albumIds", "all", &a.album_ids)] {
         if !ids.is_empty() {
-            f.insert(key.into(), json!({ "all": ids }));
+            f.insert(key.into(), json!({ how: ids }));
         }
     }
 
@@ -864,6 +867,9 @@ mod tests {
         assert_eq!(f["make"], json!({ "eq": "FUJIFILM" }));
         assert!(f.get("lensModel").is_none());
         assert_eq!(f["personIds"], json!({ "all": ["p"] }));
+        let f = filter(&SearchArgs { person_ids: vec!["p".into(), "q".into()], person_any: true, tag_ids: vec!["t".into()], ..Default::default() });
+        assert_eq!(f["personIds"], json!({ "any": ["p", "q"] }));
+        assert_eq!(f["tagIds"], json!({ "all": ["t"] }), "only the people can be any of them");
     }
 
     #[test]

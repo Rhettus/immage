@@ -6,6 +6,7 @@
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
 import { inRange, roundAs } from "./rangeModel";
+import { NO_PEOPLE, faceAllows, faceSets, immichAnswers, peopleOnFilter, type PeopleFilter } from "./facesFilter";
 import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
@@ -48,6 +49,7 @@ export type Filter = {
   kinds: string[]; cameras: string[]; bodies: string[]; lenses: string[]; keywords: string[];
   takenFrom: string; takenTo: string;       // YYYY-MM-DD or YYYY-MM-DDTHH:MM, "" for open
   gps: GpsFilter;
+  people: PeopleFilter;                       // who is in the photo, by source (facesFilter.ts); local photos by path sets
   orientations: Orientation[]; aspectRatios: string[];
   width: number; height: number; minMegapixels: number; maxMegapixels: number;
   // exposure ranges, shutter in seconds; 0 is open
@@ -60,7 +62,7 @@ export type Filter = {
 export const NO_FILTER: Filter = {
   unrated: false, noKeywords: false, noMetadataText: false,
   minRating: 0, rejected: "all", edited: "all", labels: 0, unlabeled: false, kinds: [], cameras: [], bodies: [], lenses: [],
-  keywords: [], takenFrom: "", takenTo: "", gps: "any", iso: [], aperture: [], focal: [], shutter: [],
+  keywords: [], takenFrom: "", takenTo: "", gps: "any", people: NO_PEOPLE, iso: [], aperture: [], focal: [], shutter: [],
   orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0,
   minIso: 0, maxIso: 0, minAperture: 0, maxAperture: 0, minShutter: 0, maxShutter: 0,
   minFocal: 0, maxFocal: 0, focal35: true,
@@ -190,6 +192,8 @@ export const passes = (i: Known, f: Filter) =>
   && f.keywords.every((k) => hasKeyword(i, k))
   && passesCapture(i, f)
   && (!f.gps || f.gps === "any" || (f.gps === "has") === hasGps(i))
+  // Immich has matched its own results' people; the path sets know only this computer's photos
+  && (!peopleOnFilter(f.people) || (i.remote ? immichAnswers(f.people) : faceAllows(i.path, f.people, faceSets())))
   && passesGeometry(i, f)
   && passesText(i, f)
   && EXPOSURE.every((k) => !f[k].length || f[k].includes(exposureLabel(k, value(i, k))))

@@ -385,6 +385,7 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 pub enum EyeVerdict {
     Open,
     SemiClosed,

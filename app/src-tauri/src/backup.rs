@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 //! Backup and Restore in Preferences: the user's settings, presets, looks,
-//! plugin list, Auto Cull learning and darktable's keyword data in one .zip, and back again.
+//! plugin list, Auto Cull learning, People's face data and darktable's keyword data in one .zip, and back again.
 //!
 //! Layout: `manifest.json` at the root, then every file under `<id>/`, where
 //! the id is one of COMPONENTS. API keys live in the OS keychain and are never
@@ -36,7 +36,7 @@ const CULL_EXAMPLES: &str = "examples.json";
 type WithEngineStopped<'a> = &'a dyn Fn(&mut dyn FnMut() -> Result<(), String>) -> Result<(), String>;
 
 // (id, label, the one file it is, or None for a folder of files)
-const COMPONENTS: [(&str, &str, Option<&str>); 7] = [
+const COMPONENTS: [(&str, &str, Option<&str>); 8] = [
     ("settings", "Preferences & library", Some("settings.json")),
     ("presets", "Edit presets", Some("presets.json")),
     ("export_presets", "Export presets", Some("export-presets.json")),
@@ -44,6 +44,18 @@ const COMPONENTS: [(&str, &str, Option<&str>); 7] = [
     ("plugins", "Edit In plugins", Some("plugins.json")),
     ("darktable", "Keywords & darktable data", Some("data.db")),
     (CULL_LEARNING, "Auto Cull learning", Some(CULL_EXAMPLES)),
+    ("faces", "People & face data", Some("faces.sqlite")),
+];
+
+/// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup).
+/// The page's own record of it (peopleStore.ts) is what skips the consent card, and the folder is this computer's.
+const LOCAL_ONLY: [&str; 6] = [
+    "ai.faces.enabled",
+    "ai.faces.analysis_consent",
+    "faces.consent_at",
+    "faces.scope",
+    "faces.scope_folder",
+    crate::faces_service::NETWORK_SOURCES_KEY,
 ];
 
 fn label(id: &str) -> &'static str {
@@ -79,6 +91,7 @@ fn file_source(runtime: &Path, id: &str) -> Option<PathBuf> {
         "plugins" => Some(runtime.join("plugins.json")),
         "darktable" => Some(data_db(runtime)),
         "settings" => Some(runtime.join(settings::FILE)),
+        "faces" => Some(runtime.join("faces.sqlite")),
         _ => None,
     }
 }
@@ -287,6 +300,18 @@ pub fn create(
                     add_bytes(&mut zip, &format!("{CULL_LEARNING}/{CULL_EXAMPLES}"), &data)?;
                     files.push(CULL_EXAMPLES.into());
                     bytes = data.len() as u64;
+                }
+                "faces" => {
+                    // SQLite's online backup: a consistent copy while the app has the file open
+                    let live = runtime.join("faces.sqlite");
+                    if !live.is_file() {
+                        continue;
+                    }
+                    std::fs::create_dir_all(&scratch).map_err(|e| io(&scratch, e))?;
+                    let copy = scratch.join("faces.sqlite");
+                    crate::faces_store::snapshot_to(&live, &copy)?;
+                    bytes = add_file(&mut zip, "faces/faces.sqlite", &copy)?;
+                    files.push("faces.sqlite".into());
                 }
                 other => {
                     let src = file_source(runtime, other).ok_or_else(|| format!("unknown backup component \"{other}\""))?;
@@ -566,6 +591,7 @@ fn validate(id: &str, dir: &Path) -> Result<(), String> {
             .map(|_| ())
             .map_err(|_| format!("{name}: plugins.json is damaged")),
         CULL_LEARNING => cull_learn_log::validate_backup(&read(CULL_EXAMPLES)?),
+        "faces" => crate::faces_store::check_backup(&dir.join("faces.sqlite")).map(|_| ()).map_err(|e| format!("{name}: faces.sqlite: {e}")),
         "darktable" => {
             let mut head = [0u8; 16];
             let mut f = std::fs::File::open(dir.join("data.db")).map_err(|e| io(&dir.join("data.db"), e))?;
@@ -616,6 +642,14 @@ fn save_current(runtime: &Path, settings: &Settings, id: &str, pre: &Path) -> Re
             }
             Ok(())
         }
+        "faces" => {
+            let live = runtime.join("faces.sqlite");
+            if live.is_file() {
+                std::fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
+                crate::faces_store::snapshot_to(&live, &dir.join("faces.sqlite"))?;
+            }
+            Ok(())
+        }
         other => {
             let Some(src) = file_source(runtime, other) else { return Ok(()) };
             // data.db may have its journal files beside it
@@ -654,7 +688,15 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
     match id {
         "settings" => {
             let text = std::fs::read_to_string(dir.join(settings::FILE)).map_err(|e| io(&dir, e))?;
-            let map = settings::parse(&text).ok_or("the settings in the backup are damaged")?;
+            let mut map = settings::parse(&text).ok_or("the settings in the backup are damaged")?;
+            // People's switch, its consent and the shares it may read were given on the computer that made the
+            // backup: they stay as this computer has them, so a restore never turns face scanning on here
+            for key in LOCAL_ONLY {
+                match settings.get(key) {
+                    Some(v) => map.insert(key.to_string(), v),
+                    None => map.remove(key),
+                };
+            }
             settings.replace_all(map)
         }
         "looks" => {
@@ -668,6 +710,11 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
             }
             Ok(())
         }
+        // into the live database through the online backup (the app keeps it open), then migrated if it is older
+        // the face pictures cached were of the faces replaced (faces_cmds.rs `crop_dir`)
+        "faces" => crate::faces_store::restore_into(&dir.join("faces.sqlite"), &runtime.join("faces.sqlite")).map(|()| {
+            let _ = std::fs::remove_dir_all(runtime.join("faces-crops"));
+        }),
         other => {
             let dest = file_source(runtime, other).ok_or_else(|| format!("unknown backup component \"{other}\""))?;
             let staged = dir.join(dest.file_name().unwrap());
@@ -893,6 +940,12 @@ pub async fn backup_restore(app: AppHandle, path: String, components: Vec<String
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, crate::AppState> = app.state();
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        // the open face store is told first: a scan or analysis begun before may not write into the restored data
+        if components.iter().any(|c| c == "faces") {
+            if let Some(store) = app.try_state::<crate::pack_cmds::AiState>().and_then(|ai| ai.people.opened().cloned()) {
+                store.replaced()?;
+            }
+        }
         restore(&state.runtime, &app.state::<Settings>(), Path::new(&path), &components, &stamp, &|run| {
             // the engine lock is held while the file is swapped, so the
             // supervisor cannot start the new engine on the old file
@@ -941,7 +994,8 @@ mod tests {
     }
 
     fn original_components() -> Vec<String> {
-        COMPONENTS.iter().filter(|c| c.0 != CULL_LEARNING).map(|c| c.0.to_string()).collect()
+        // face data is covered by its own tests (a database cannot be a few bytes of text)
+        COMPONENTS.iter().filter(|c| c.0 != CULL_LEARNING && c.0 != "faces").map(|c| c.0.to_string()).collect()
     }
 
     fn make(r: &Path, s: &Settings, ids: &[String], zip: &Path) {
@@ -1036,11 +1090,109 @@ mod tests {
         std::fs::remove_dir_all(r).unwrap();
     }
 
+    fn faces_store_at(r: &Path, people: &[&str]) -> crate::faces_store::FaceStore {
+        let s = crate::faces_store::FaceStore::open(&r.join("faces.sqlite")).unwrap();
+        for p in people {
+            s.create_person(p, &[]).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn people_and_face_data_back_up_and_restore_through_the_online_backup() {
+        let (r, s) = runtime("faces-a", "one");
+        let open = faces_store_at(&r, &["Ann", "Bob"]);
+        assert!(components(&r, &s).iter().any(|c| c.id == "faces" && c.available && c.label == "People & face data"));
+        let zip = r.join("faces.zip");
+        // the store is open and in use while it is backed up
+        make(&r, &s, &["faces".into()], &zip);
+        open.create_person("Cy", &[]).unwrap();
+        assert_eq!(open.list_people(false).unwrap().len(), 3);
+        // restoring puts the backup into the live file; the open store sees it, and what was there is kept
+        restore_all(&r, &s, &zip, &["faces".into()], "20261111-000050").unwrap();
+        assert_eq!(open.list_people(false).unwrap().iter().map(|p| p.name.clone()).collect::<Vec<_>>(), ["Ann", "Bob"]);
+        let kept = r.join("backups/pre-restore-20261111-000050/faces/faces.sqlite");
+        assert_eq!(crate::faces_store::FaceStore::open(&kept).unwrap().list_people(false).unwrap().len(), 3, "the replaced data is saved first");
+        // into another computer's runtime that has no face data
+        let (r2, s2) = runtime("faces-b", "two");
+        restore_all(&r2, &s2, &zip, &["faces".into()], "20261111-000051").unwrap();
+        assert_eq!(crate::faces_store::FaceStore::open(&r2.join("faces.sqlite")).unwrap().list_people(false).unwrap().len(), 2);
+        // a runtime without face data has nothing to back up for it
+        let (r3, s3) = runtime("faces-c", "three");
+        assert!(!components(&r3, &s3).iter().find(|c| c.id == "faces").unwrap().available);
+        let none = r3.join("n.zip");
+        create(&r3, &s3, &["faces".into()], &none, "1", "now", &|_| Ok(()), &cull_learn_log::backup).unwrap_err();
+    }
+
+    #[test]
+    fn a_restore_brings_no_scan_queue_no_face_pictures_and_no_consent() {
+        let (r, s) = runtime("faces-q", "one");
+        let open = faces_store_at(&r, &["Ann"]);
+        open.meta_set("folders", r#"[["/photos/a",true,false],["/mnt/share",true,true]]"#).unwrap();
+        open.meta_set("folders_known", r#"[["/photos/a",true,false]]"#).unwrap();
+        let instance = open.instance().unwrap();
+        s.set("ai.faces.enabled", "1").unwrap();
+        s.set("ai.faces.analysis_consent", "1700000000").unwrap();
+        s.set("faces.consent_at", "2026-11-11T00:00:00.000Z").unwrap();
+        s.set("faces.scope", "folder").unwrap();
+        s.set("faces.scope_folder", "/photos/a").unwrap();
+        s.set(crate::faces_service::NETWORK_SOURCES_KEY, r#"["/mnt/share"]"#).unwrap();
+        let zip = r.join("q.zip");
+        make(&r, &s, &["faces".into(), "settings".into()], &zip);
+        // the computer it is restored on never turned People on, and has pictures of its own faces cached
+        let (r2, s2) = runtime("faces-q2", "two");
+        let crops = r2.join("faces-crops/old");
+        std::fs::create_dir_all(&crops).unwrap();
+        std::fs::write(crops.join("1-64.jpg"), b"x").unwrap();
+        restore_all(&r2, &s2, &zip, &["faces".into(), "settings".into()], "20261111-000070").unwrap();
+        let restored = crate::faces_store::FaceStore::open(&r2.join("faces.sqlite")).unwrap();
+        assert_eq!(restored.list_people(false).unwrap().len(), 1, "the people come back");
+        assert_eq!(restored.meta_get("folders").unwrap(), None, "no folder is queued to scan");
+        assert_eq!(restored.meta_get("folders_known").unwrap(), None);
+        assert_ne!(restored.instance().unwrap(), instance, "a new instance");
+        assert!(!r2.join("faces-crops").exists(), "the cached face pictures were of other faces");
+        for key in LOCAL_ONLY {
+            assert_eq!(s2.get(key), None, "{key} stays as this computer has it");
+        }
+        assert_eq!(s2.get("immage.theme").as_deref(), Some("one"), "the rest of the settings are restored");
+        // and on a computer where People is on, its own consent stays
+        let (r3, s3) = runtime("faces-q3", "three");
+        s3.set("ai.faces.enabled", "1").unwrap();
+        restore_all(&r3, &s3, &zip, &["settings".into()], "20261111-000071").unwrap();
+        assert_eq!(s3.get("ai.faces.enabled").as_deref(), Some("1"));
+        assert_eq!(s3.get("ai.faces.analysis_consent"), None);
+    }
+
+    #[test]
+    fn a_face_backup_from_a_newer_immage_or_a_damaged_one_replaces_nothing() {
+        let (r, s) = runtime("faces-d", "one");
+        let open = faces_store_at(&r, &["Ann"]);
+        let make_zip = |name: &str, db: &Path| {
+            let z = r.join(name);
+            let bytes = std::fs::read(db).unwrap();
+            let man = "{\"format\":1,\"app\":\"Immage\",\"version\":\"1\",\"created\":\"x\",\"components\":{\"faces\":{\"files\":[\"faces.sqlite\"],\"bytes\":1}}}";
+            raw_zip(&z, &[("manifest.json", man.as_bytes()), ("faces/faces.sqlite", &bytes)]);
+            z
+        };
+        let snap = r.join("snap.sqlite");
+        crate::faces_store::snapshot_to(&r.join("faces.sqlite"), &snap).unwrap();
+        let newer = r.join("newer.sqlite");
+        std::fs::copy(&snap, &newer).unwrap();
+        rusqlite::Connection::open(&newer).unwrap().pragma_update(None, "user_version", crate::faces_store::SCHEMA_VERSION + 1).unwrap();
+        let err = restore_all(&r, &s, &make_zip("newer.zip", &newer), &["faces".into()], "20261111-000060").unwrap_err();
+        assert!(err.contains("newer Immage") && err.contains("People & face data"), "{err}");
+        let junk = r.join("junk.db");
+        std::fs::write(&junk, b"SQLite format 3\0 but nothing else").unwrap();
+        assert!(restore_all(&r, &s, &make_zip("junk.zip", &junk), &["faces".into()], "20261111-000061").is_err());
+        open.create_person("Bob", &[]).unwrap();
+        assert_eq!(open.list_people(false).unwrap().len(), 2, "the live data is as it was");
+    }
+
     #[test]
     fn lists_what_exists() {
         let (r, s) = runtime("list", "one");
         let list = components(&r, &s);
-        assert!(list.iter().all(|c| c.available == (c.id != CULL_LEARNING)));
+        assert!(list.iter().all(|c| c.available == (c.id != CULL_LEARNING && c.id != "faces")));
         assert_eq!(list.iter().find(|c| c.id == "looks").unwrap().files, 2);
         std::fs::remove_file(r.join("plugins.json")).unwrap();
         std::fs::remove_dir_all(r.join("looks")).unwrap();

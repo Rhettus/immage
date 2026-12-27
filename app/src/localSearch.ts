@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { commands } from "./commands";
-import { nativeSearchArgs, type ImmichSearch } from "./immich";
+import { localSearchArgs, type ImmichSearch } from "./immich";
 import type { Filter } from "./filter";
 import type { ImageEntry } from "./library";
 // the prefix of the error the engine side returns when the index is written
@@ -29,7 +29,7 @@ export async function localSearch(q: ImmichSearch, filters: Filter, folder: stri
     const similar = !!(seed?.imageVariant || seed?.path || seed?.immichAsset);
     const page = await commands.localSearch({ text: similar ? "" : q.text, mode: similar ? "smart" : q.mode,
       imageVariant: seed?.imageVariant, seedPath: seed?.path ?? null, seedImmichAsset: seed?.immichAsset ?? null, subject: "edited", scope: q.scope, folder: folder || null, recursive,
-      filters, remote: nativeSearchArgs(q, null), next, size: 250, immichSearched: q.source === "both" }, id);
+      filters, remote: localSearchArgs(q), next, size: 250, immichSearched: q.source === "both" }, id);
     if (signal.aborted) throw new Error("Search cancelled");
     return {
       items: page.items.map(hit => ({

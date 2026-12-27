@@ -127,6 +127,9 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 
 Filters reflect search scope and active filters. Local metadata changes update results instantly.
 
+While [People](people.md) is on, **Photo** also has a **People** filter: tick
+names to show the photos those people are in.
+
 ### Filter by a range
 
 Show photos between two values, such as 20 to 30 megapixels or ISO 100 to 400.

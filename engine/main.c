@@ -1973,8 +1973,22 @@ static gboolean _cmd_upright(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_points(JsonObject *req, JsonBuilder *b, char **err)
 {
+  // `path`: the photo the points belong to; refused unless it is the one open, whose geometry they would take
+  const char *want = json_object_get_string_member_with_default(req, "path", NULL);
+  if(want)
+  {
+    char open[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(_s.imgid, open, sizeof(open), &from_cache);
+    if(g_strcmp0(open, want))
+    {
+      *err = g_strdup("not the open photo");
+      return FALSE;
+    }
+  }
   masks_points(json_object_has_member(req, "points") ? json_object_get_array_member(req, "points") : NULL,
-          !g_strcmp0(json_object_get_string_member_with_default(req, "to", "shown"), "shown"), b);
+          !g_strcmp0(json_object_get_string_member_with_default(req, "to", "shown"), "shown"),
+          !g_strcmp0(json_object_get_string_member_with_default(req, "from", ""), "oriented"), b);
   return TRUE;
 }
 
