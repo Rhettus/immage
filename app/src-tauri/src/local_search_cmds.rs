@@ -422,10 +422,13 @@ fn run_local_query(
         return Err("Search cancelled".into());
     }
     let mut provider = ProviderMetadata::default();
-    // Find's People row, only while Faces is on
+    // Find's People row: this computer's people while People is on. With People off nobody is known here, so a
+    // filter that includes people shows no local photo (the rest of it is not asked of this source)
     if let (Some(people), Some(ai)) = (args.filters.people.as_ref(), app.try_state::<crate::pack_cmds::AiState>()) {
         if ai.faces.enabled() {
             provider.people = Some(ai.people.store()?.filter_paths(people)?);
+        } else if !people.include.is_empty() {
+            provider.people = Some(crate::faces_store::PathSets { allow: Some(Default::default()), deny: Default::default() });
         }
     }
     // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows

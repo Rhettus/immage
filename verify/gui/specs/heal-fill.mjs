@@ -3,7 +3,9 @@
 // Heal's Fill and Blur spots (HealPanel.tsx, FillSection.tsx): a fill spot
 // changes the frame, its layer's settings (Affects, Limit to color) change it
 // again, a blur spot is made beside it in a layer of its own with its own
-// settings, and the Before view takes both away. Selectors and labels come from fields.heal.* in en.json;
+// settings, and the Before view takes both away. Then the panel's two folding
+// sections. healEyedropper covers the color eyedropper's pointer, pick and ways
+// to cancel. Selectors and labels come from fields.heal.* in en.json;
 // the case runs in English, which the isolated profile defaults to.
 import assert from 'node:assert/strict';
 import { click, inspect, openTool, reveal, assertSegmented } from '../support/controls.mjs';
@@ -118,5 +120,73 @@ export async function healFill(t) {
   await click(t, CLEAR);
   await until(async () => !await t.driver.observe(spotCount), 'spots cleared');
   await changed(t, blurred, 'Clear all removes the fill and blur spots');
+  await folds(t);
   await mode(t, 'Heal');
+}
+
+const headings = () => [...document.querySelectorAll('.heal-group-head button[aria-expanded]')]
+  .map(b => `${b.textContent.trim()}:${b.getAttribute('aria-expanded')}`);
+const present = sel => !!document.querySelector(sel);
+
+// Spots and Generative remove fold one by one, and every Fill setting is above
+// Generative remove
+async function folds(t) {
+  await mode(t, 'Fill');
+  assert.deepEqual(await t.driver.observe(headings), ['Spots:true', 'Generative remove:true'], 'both sections start open');
+  assert(await t.driver.observe(() => {
+    const ai = document.querySelector('.heal-generative');
+    return [...document.querySelectorAll('.heal-layers-title, .heal-strength, .heal-show')]
+      .every(e => e.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }), 'the Fill settings and Show spots are all above Generative remove');
+  await textButton(t, '.heal-group-head', 'Spots');
+  await until(async () => !await t.driver.observe(present, '.heal-show'), 'Spots folds');
+  assert.deepEqual(await t.driver.observe(headings), ['Spots:false', 'Generative remove:true'], 'Generative remove stays open');
+  await t.evidence('heal-spots-folded');
+  await textButton(t, '.heal-group-head', 'Spots');
+  await until(() => t.driver.observe(present, '.heal-show'), 'Spots opens again');
+}
+
+// Fill's color eyedropper: the pipette replaces the cursor over the photo, a
+// pick sets the swatch and ends it, and a press on the panel or a right-click
+// ends it without a pick. A case of its own, with the right-click last:
+// WebKitWebDriver loses later presses on the photo (webdriver.mjs rightClick)
+export async function healEyedropper(t) {
+  await openTool(t, 'heal');
+  await mode(t, 'Fill');
+  await settledPhoto(t);
+  const canvas = await overlay(t);
+  const one = { x: canvas.x - canvas.w * .2, y: canvas.y }, two = { x: canvas.x + canvas.w * .2, y: canvas.y };
+  const PICKER = '.heal-swatch + [data-spot-picker]';
+  const swatch = () => document.querySelector('.heal-swatch')?.style.background;
+  const armed = () => document.querySelector('.heal-swatch + [data-spot-picker]')?.getAttribute('aria-pressed') === 'true';
+  const pointer = () => {
+    const p = document.querySelector('.wb-pointer'), over = document.querySelector('.zone-object-box');
+    return !!p && !!over && !p.querySelector('span') && getComputedStyle(over).cursor === 'none';
+  };
+  const arm = async at => {
+    await click(t, PICKER);
+    await until(() => t.driver.observe(armed), 'the eyedropper is on');
+    await t.driver.move(at.x, at.y);
+    await until(() => t.driver.observe(pointer), 'the pipette replaces the cursor over the photo');
+  };
+  const off = what => until(async () => !await t.driver.observe(armed) && !await t.driver.observe(present, '.wb-pointer'), what);
+
+  await arm(one);
+  await t.evidence('heal-fill-eyedropper');
+  await t.driver.point(one.x, one.y);
+  await off('a pick ends the eyedropper');
+  // the color comes from the engine, after the eyedropper has ended
+  const first = await until(async () => {
+    const color = await t.driver.observe(swatch);
+    return /^rgb\(/.test(color ?? '') && color;
+  }, 'the swatch has the picked color');
+  await arm(two);
+  await click(t, '.heal-layers-title > span');
+  await off('a press on the panel ends the eyedropper');
+  assert.equal(await t.driver.observe(swatch), first, 'a press on the panel picks nothing');
+  await arm(two);
+  await t.driver.rightClick(two.x, two.y);
+  await off('a right-click ends the eyedropper');
+  assert.equal(await t.driver.observe(swatch), first, 'a right-click picks nothing');
+  assert.equal(await t.driver.observe(spotCount), 0, 'the eyedropper makes no spot');
 }

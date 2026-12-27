@@ -17,6 +17,7 @@ import { storeFilledSliders, useFilledSliders } from "./filledSliders";
 import { CachePrefs } from "./CachePrefs";
 import { ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
+import { FacesPrefs } from "./FacesPrefs";
 import { CullLearnPrefs } from "./CullLearnPrefs";
 import { MapSearchPrefs } from "./MapSearchPrefs";
 import { Chevron, Collapse } from "./Collapse";
@@ -408,7 +409,7 @@ export function storeAccel(v: AccelChoice) {
   try { settings.set(ACCEL_KEY, JSON.stringify(v)); } catch { /* not kept */ }
 }
 
-export type PrefsTab = "photos" | "modules" | "immich" | "morfphoto" | "plugins" | "general" | "performance" | "tethering" | "about";
+export type PrefsTab = "photos" | "modules" | "immich" | "morfphoto" | "faces" | "plugins" | "general" | "performance" | "tethering" | "about";
 type Tab = PrefsTab;
 
 const svg = (body: React.ReactNode) => (
@@ -427,6 +428,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
   ["morfphoto", t("prefs.tab.morfphoto"), svg(<><rect x="4" y="4" width="16" height="7" rx="1.5" />
     <rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M7.5 7.5h.1M7.5 16.5h.1M12 7.5h4.5M12 16.5h4.5" /></>)],
   ["tethering", t("prefs.tab.tethering"), <Camera className="icon" size={24} strokeWidth={1.7} />],
+  ["faces", t("prefs.tab.faces"), svg(<><circle cx="12" cy="10" r="3.2" /><path d="M6.5 19c.5-3 2.6-4.8 5.5-4.8s5 1.8 5.5 4.8" /><path d="M3.5 8V4.5H7M17 4.5h3.5V8M3.5 16v3.5H7M17 19.5h3.5V16" /></>)],
   ["plugins", t("prefs.tab.plugins"), svg(<path d="M9.5 4.5a2 2 0 0 1 4 0V6H17a1 1 0 0 1 1 1v3.5h-1.5a2 2 0 0 0 0 4H18V18a1 1 0 0 1-1 1h-3.5v-1.5a2 2 0 0 0-4 0V19H6a1 1 0 0 1-1-1v-3.5h1.5a2 2 0 0 0 0-4H5V7a1 1 0 0 1 1-1h3.5z" />)],
   ["about", t("prefs.tab.about"), svg(<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.6v.2" /></>)],
 ];
@@ -586,7 +588,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
                                     openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
-                                    accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
+                                    accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose, onOpenPeople }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
   card?: string;                         // a card (data-pref-card) to scroll to once it is open
@@ -628,6 +630,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onGpuCheck: (() => void) | null;      // null with no photo open
   onRelaunch: () => Promise<void>;       // the edit saved, then Immage started again
   onClose: () => void;
+  onOpenPeople?: () => void;             // the People view, where Faces is first turned on
 }) {
   useAgxProfiles();
   const [tab, setTab] = useState<Tab>(focus ?? "general");
@@ -1070,6 +1073,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
             {tab === "immich" && <ImmichPrefs />}
             {tab === "morfphoto" && <MorfPhotoPrefs />}
             {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} transport={omTransport} onTransport={onOmTransport} />}
+            {tab === "faces" && <FacesPrefs onOpenPeople={onOpenPeople ? () => { onClose(); onOpenPeople(); } : undefined} />}
             {tab === "plugins" && <PluginPrefs plugins={plugins} onPlugins={onPlugins} addingPlugin={addingPlugin} onAddPlugin={onAddPlugin} />}
             {tab === "general" && (
               <>

@@ -266,6 +266,8 @@ impl Drop for ModelReservation<'_> {
 pub struct Models {
     store: Arc<PackStore>,
     enabled: Arc<AtomicBool>,
+    /// People's own Stop: no photo is scanned until Resume or a restart. Other background analysis carries on.
+    paused: AtomicBool,
     eyes_root: PathBuf,
     arcface_root: PathBuf,
     face_access: ModelAccess,
@@ -296,6 +298,7 @@ impl Models {
         Self {
             store: Arc::new(PackStore::new(&SPEC, root)),
             enabled: Arc::new(AtomicBool::new(false)),
+            paused: AtomicBool::new(false),
             eyes_root,
             arcface_root,
             face_access: ModelAccess::default(),
@@ -314,6 +317,16 @@ impl Models {
     }
     pub fn enabled(&self) -> bool {
         self.enabled.load(Ordering::Acquire)
+    }
+    pub fn paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+    /// People is on and not stopped, from memory: what a scan already allowed (`may_scan`) asks before each file.
+    pub fn scanning(&self) -> bool {
+        self.enabled() && !self.paused()
+    }
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
     }
     pub fn installed(&self) -> bool {
         self.store.installed()

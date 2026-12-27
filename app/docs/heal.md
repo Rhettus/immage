@@ -11,6 +11,10 @@ Open it with **Heal** on the rail, or Q.
 ![Heal with one spot selected on a car's grille, its dashed source circle linked beside it](images/heal.png)
 <!-- screenshot: Heal mode, one spot selected showing its source outline and link line -->
 
+The panel has two sections. **Spots** holds the Heal, Clone, Fill and Blur tools
+and their settings. **Generative remove** fills an area with AI. Click a heading
+to fold or open its section. Immage remembers which sections are open.
+
 ## Removing a spot
 
 ### Remove dust or a blemish
@@ -77,12 +81,25 @@ automatically.
    selection instead.
 
 Undo takes back the last change to the selection while a removal tool is in use.
-The **Clear selection** button beside the **Generative remove** title starts
+The **Clear selection** button beside the **Generative remove** heading starts
 again. Click the tool again, or press Esc, to return to the normal Heal brush.
+Folding **Generative remove** also puts its tool away and keeps the selection.
 
 The removal brush does not make a Heal spot. Previews run up to 2048 px on the
 long edge and never modify your saved edit, sidecar, or original. Changing the
 photo's edit clears the preview.
+
+### Export a photo with a removal
+
+An export does not include a preview. Save the removal first.
+
+1. Click **Save enhanced copy** or **Update enhanced copy**.
+2. Open the enhanced copy, if Immage does not open it for you.
+3. Export the enhanced copy.
+
+If you open **Export** while the preview shows, a note says that the export
+leaves the removal out. The button beside the note saves the removal and closes
+the **Export** dialog.
 
 ### Large areas
 
@@ -192,6 +209,8 @@ spot's shape.
   its average color. The pick sets the color for selected Fill spots and
   for new strokes. A new spot made without a pick takes the average color
   from where you paint it. Sampling works within the visible crop.
+  The pointer is an eyedropper until you pick. To stop without a pick,
+  right-click the photo, click outside the photo, or press Esc.
 - **Hue**: shifts the replacement color's hue up to 30° either way from
   the color you picked, so a skin tone can be nudged finely. It starts at 0
   after each pick or selection, and double-clicking it returns to the

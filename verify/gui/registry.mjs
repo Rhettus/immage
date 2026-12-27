@@ -43,7 +43,7 @@ import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
 import { sliderInput, sliderClick, history, rail, sliders, panelScroll, leftScroll } from './specs/controls.mjs';
 import { sliderAdvancedJump } from './specs/slider-advanced-jump.mjs';
-import { moduleOptions, preferencesHelp, preferencesSearch } from './specs/preferences.mjs';
+import { moduleOptions, preferencesHelp, preferencesSearch, preferencesSize, preferencesLanguages } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
@@ -93,7 +93,7 @@ import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
 import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
 import { liquifyCard } from './specs/liquify-card.mjs';
-import { healFill } from './specs/heal-fill.mjs';
+import { healEyedropper, healFill } from './specs/heal-fill.mjs';
 import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
 import { generativeRemoveRaw } from './specs/generative-remove-raw.mjs';
 import { healRangeHover, maskRangeHover } from './specs/range-hover.mjs';
@@ -358,6 +358,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'workspace-layout': workspaceLayout,
   'preferences-help': preferencesHelp,
   'preferences-search': preferencesSearch,
+  'preferences-size': t => preferencesSize(t),
+  'preferences-languages': preferencesLanguages,
   'location-map': locationMap,
   menus,
   'engine-restart': engineRestart,
@@ -429,6 +431,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'rasterfile-loaded': rasterfileLoaded,
   'liquify-card': liquifyCard,
   'heal-fill': healFill,
+  'heal-eyedropper': healEyedropper,
   'generative-remove': generativeRemove,
   'generative-remove-raw': generativeRemoveRaw,
   'generative-remove-virtual-copy': generativeRemoveVirtualCopy,

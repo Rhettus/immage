@@ -64,7 +64,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
 import { PositiveFooter } from "./PositiveFooter";
 import { filmChanges, paperChanges, presetValues as sfPresetValues, packIdentityValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
+import { Camera, ChevronDown, Pipette, SlidersHorizontal, Users } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
 import { AdjustBar } from "./AdjustBar";
 
@@ -196,7 +196,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markScope, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, setPeople, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -220,8 +220,15 @@ import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
+import { PeoplePane } from "./PeoplePane";
+import { FaceOverlay } from "./FaceOverlay";
+import { PeopleCard } from "./PeopleCard";
+import { NO_PEOPLE, immichAnswers, wantFaceSets } from "./facesFilter";
+import { useFaceSetsVersion } from "./useFaceSets";
+import "./people.css";
+import { peopleState, setPeopleOn, setScanFolderTotal, startPeople, useFacesOn, usePeopleBadge, usePeopleOn } from "./peopleStore";
 // the menu commands that still mean something over Statistics; the others act on photos it covers
-const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
+const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "people", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
 // a text field's own, which runMenuAction gives it before it looks at Statistics
 const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -764,6 +771,17 @@ export default function App() {
     const timer = window.setInterval(tick, 1000);
     return () => { window.clearInterval(timer); l.holdOffscreen(false); };
   }, [holdKey]);
+  // People (the faces in the photos) also takes the grid's place, while `grid` is and Statistics is not;
+  // the face boxes over the open photo, and the face picked in them or the Library card
+  const peopleFlag = usePeopleOn();
+  const peopleOn = grid && peopleFlag && !statsOpen;
+  const peopleBadge = usePeopleBadge();
+  const [showFaces, setShowFaces] = useState(false);
+  const [faceSel, setFaceSel] = useState<number | null>(null);
+  const facesAvailable = useFacesOn();
+  const facesAvailableRef = useRef(facesAvailable);
+  facesAvailableRef.current = facesAvailable;
+  const faceBox = useRef<HTMLDivElement>(null);
   // whatever shows the grid or the photo leaves Statistics
   const setGrid = (on: boolean) => {
     statsOpenRef.current = false;
@@ -3637,7 +3655,7 @@ export default function App() {
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown, showFaces, facesAvailable]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -4026,7 +4044,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, liquifyBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, faceBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -4532,12 +4550,14 @@ export default function App() {
   };
   const readWbPointer = (clientX: number, clientY: number) => {
     const s = session.current, v = viewer.current;
-    if (!pickingRef.current || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
+    if ((!pickingRef.current && !spotPick) || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
     const { sx, sy } = paneXY(clientX, clientY);
     const { ix, iy } = imageAt(sx, sy);
     if (ix < 0 || ix > 1 || iy < 0 || iy > 1) { setWbPointer(null); return; }
     const bounds = v.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
     const flipX = x > bounds.width - 140, flipY = y > bounds.height - 56;
+    // Heal's eyedroppers have no temperature to show
+    if (!pickingRef.current) { setWbPointer({ x, y, temp: null, flipX, flipY }); return; }
     const img = baseImage();
     const rgb = img && sampleSpot(img.data, img.width, img.height, ix, iy);
     const neg = s.values.neg_on === 1;
@@ -4546,7 +4566,7 @@ export default function App() {
     setWbPointer({ x, y, temp: next ?? null, flipX, flipY });
   };
   const moveWbPointer = (e: React.PointerEvent<HTMLElement>) => {
-    if (!pickingRef.current) { if (wbPointerAt.current) clearWbPointer(); return; }
+    if (!pickingRef.current && !spotPick) { if (wbPointerAt.current) clearWbPointer(); return; }
     const target = e.target as Element | null;
     // The click path excludes these targets too; do not draw a readout through
     // a compare pane, a label, Crop, or an active pan.
@@ -4562,7 +4582,7 @@ export default function App() {
       if (at) readWbPointer(at.x, at.y);
     });
   };
-  useEffect(() => { if (!picking) clearWbPointer(); }, [picking]);
+  useEffect(() => { if (!picking && !spotPick) clearWbPointer(); }, [picking, spotPick]);
   // Keep the pipette while a new render is pending, but not a temperature
   // computed against the previous correction. baseTick refreshes it at rest.
   useEffect(() => { setWbPointer((p) => p ? { ...p, temp: null } : p); }, [values]);
@@ -5191,7 +5211,8 @@ export default function App() {
       local: (q, next, signal) => localSearch(q.form, q.filters, q.folder, q.recursive, next, signal, q.seed, [...pendingSearchMetadata.current]),
       immich: async (q, next, signal) => {
         const f = q.filters;
-        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f))
+        // a People filter Immich cannot answer (facesFilter.ts `immichAnswers`) shows no Immich photos rather than all
+        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f) || !immichAnswers(f.people))
           return { items: [], next: null };
         const page = await searchImmichPage(q.form, next);
         if (signal.aborted) throw new Error("Search cancelled");
@@ -5488,6 +5509,17 @@ export default function App() {
   // oldest), in its folder; with nothing new copied, the folder most files
   // were found in
   const statsFolder = useStatsFolder();
+  // People: its status and events, Find's People row's photo sets, and the open folder's photo count, which is
+  // the scan line's "of M" when People covers one folder
+  useEffect(() => startPeople(), []);
+  // a People filter's paths arrive after the filter is set (the list is filtered again then), and are asked for
+  // again after a change to the faces makes the kept ones stale
+  const faceSetsVersion = useFaceSetsVersion();
+  useEffect(() => { wantFaceSets(filter.people); }, [filter.people, faceSetsVersion]);
+  const localCount = images.filter((i) => !isRemote(i)).length;
+  useEffect(() => { setScanFolderTotal(folder, reading ? 0 : localCount); }, [folder, localCount, reading]);
+  // leaving the grid leaves People, so G comes back to the grid
+  useEffect(() => { if (!grid && peopleState().on) setPeopleOn(false); }, [grid]);
   // whether the photo, not the grid, was showing when Statistics opened: closing it goes back there
   const statsFromPhoto = useRef(false);
   /** Statistics in the grid's place: a folder, the whole library (null), or as it was left */
@@ -5496,6 +5528,7 @@ export default function App() {
     if (dir !== undefined) showStatsFolder(dir);
     if (statsOpenRef.current) return;
     statsFromPhoto.current = !gridRef.current;
+    setPeopleOn(false);
     if (rightMode === "print") setRightMode("adjust");
     cropRequestRef.current++;
     gridRef.current = true;
@@ -10481,6 +10514,31 @@ export default function App() {
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [picking]);
+  // Heal's eyedroppers are put away as White Balance's is: a right-click on
+  // the photo, or a press anywhere off it. A press in the viewer beside the
+  // photo only cancels; one on a panel or button also does its normal action.
+  useEffect(() => {
+    if (!spotPick) return;
+    const cancel = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-spot-picker]")) return;
+      const v = viewer.current;
+      if (!v || !v.contains(target)) { setSpotPick(null); return; }
+      let on = false;
+      if (full.current && viewZ.current) {
+        const { sx, sy } = paneXY(e.clientX, e.clientY);
+        const { ix, iy } = imageAt(sx, sy);
+        on = ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1;
+      }
+      // the middle button still pans
+      if (on && e.button !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSpotPick(null);
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    return () => document.removeEventListener("pointerdown", cancel, true);
+  }, [spotPick]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
     if (!current || !viewZ.current) return;
@@ -11032,6 +11090,15 @@ export default function App() {
     };
     const actions: Record<ActionId, () => void> = {
       "stats": () => openStatsRef.current(),
+      // People in the grid's place; pressed again it goes back to the grid
+      "people": () => {
+        if (croppingRef.current) return;
+        if (gridRef.current && peopleState().on && !statsOpenRef.current) { setPeopleOn(false); return; }
+        setPeopleOn(true);
+        setGrid(true);
+      },
+      // the face boxes over the open photo
+      "faces": () => { if (facesAvailableRef.current && !gridRef.current) setShowFaces((v) => !v); },
       "perf-overlay": () => {
         setPerfHud(!perf.enabled);
         perf.enable(!perf.enabled);
@@ -11093,6 +11160,7 @@ export default function App() {
       "hide-panels": () => { hidePanels(["left", rightPanelRef.current]); },
       "grid": () => {
         if (statsOpenRef.current) setStatsOpen(false);
+        else if (gridRef.current && peopleState().on) setPeopleOn(false);
         else if (croppingRef.current) {
           leaveCrop(false);
           setGrid(true);
@@ -11180,6 +11248,14 @@ export default function App() {
         else if (e.key === "Tab" && t === document.body) { e.preventDefault(); run("hide-panels"); }
         return;
       }
+      // People has its own keys as well (PeopleView.tsx): these would act on the grid behind it
+      if (gridRef.current && peopleState().on && !(cmd(e) && (e.key === "," || e.code === "Slash"))) {
+        if (e.code === "KeyP" && e.shiftKey && !cmd(e) && !e.altKey && !e.repeat) { e.preventDefault(); run("people"); }
+        else if (e.code === "KeyG" && !cmd(e) && !e.altKey && !e.shiftKey && !e.repeat) run("grid");
+        else if (e.key === "Escape" && !e.defaultPrevented) setPeopleOn(false);
+        else if (e.key === "Tab" && t === document.body) { e.preventDefault(); run("hide-panels"); }
+        return;
+      }
       // Alt+1 to Alt+9 open the saved Find filters, by code as Option types characters on macOS
       // (a text field or a dialog having the keyboard is handled above)
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
@@ -11203,11 +11279,19 @@ export default function App() {
         return;
       }
       if (e.code === "KeyP") {
+        if (e.shiftKey && !e.repeat && !croppingRef.current) { e.preventDefault(); run("people"); return; }
         const photo = !e.shiftKey && !e.repeat && !croppingRef.current ? keyPhoto() : null;
         if (photo && canMark(photo)) {
           e.preventDefault();
           togglePickRef.current(photo);
         }
+        return;
+      }
+      // Shift+F shows or hides the face boxes over the open photo
+      // (by the key's place, as Shift+P: the same key on every keyboard layout)
+      if (e.shiftKey && e.code === "KeyF" && !cmd(e) && !e.altKey && !previewRef.current && !gridRef.current && facesAvailableRef.current) {
+        e.preventDefault();
+        run("faces");
         return;
       }
       // the preview is for looking: F or Escape leaves it, and only the keys
@@ -11462,7 +11546,8 @@ export default function App() {
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
     return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
-  }, [images, immich, find, immichBase, filter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, immich, find, immichBase, filter, faceSetsVersion]);
   // an Auto Cull under review: the chip's photos only, a set's together with its best first
   const cull = useCull();
   const reviewing = grid && cull.plan !== null;
@@ -12594,6 +12679,9 @@ export default function App() {
                          }}
                          onAdd={(names) => void setPhotoKeywords(names, [])}
                          onRemove={(name) => void setPhotoKeywords([], [name])} />
+        {facesAvailable && <PeopleCard path={inspectedEntry && !isRemote(inspectedEntry) ? inspectedEntry.path : null}
+                                       open={leftOpen.has("people")} onToggle={(alt) => toggleLeft("people", alt)}
+                                       overlay={showFaces} onOverlay={setShowFaces} selected={faceSel} onSelect={setFaceSel} />}
         </div>
         {/* a card as Metadata and Keywording are, open until folded, and
             kept as it was left */}
@@ -12700,8 +12788,8 @@ export default function App() {
 
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
-      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}${peopleOn ? " people-open" : ""}`}>
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && spotPick && !spaceHeld && !spaceDragging ? " spot-pointer-active" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 // no second button starts anything while the photo is being turned
                 if (rotateRef.current) { e.stopPropagation(); return; }
@@ -12712,7 +12800,7 @@ export default function App() {
               onPointerCancel={() => { endRotate(); if (lineRef.current) clearStraighten(); }}
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
-          {wbPointer && picking && !spaceHeld && !spaceDragging && (
+          {wbPointer && (picking || spotPick) && !spaceHeld && !spaceDragging && (
             // Physical pointer coordinates apply in every writing direction.
             // A compositor transform avoids repaint trails over the photo layers.
             <div className={`wb-pointer${wbPointer.flipX ? " flip-x" : ""}${wbPointer.flipY ? " flip-y" : ""}`}
@@ -12789,6 +12877,11 @@ export default function App() {
             {perfHud && current && <PerfHud onClose={() => { setPerfHud(false); perf.enable(false); }} />}
             <canvas ref={hoverCanvas} className={`hover-preview${(hoverShown === "tiles" && (tilesShown || (layout.left && leftOpen.has("editingPresets") && !cropping)))
                       || (hoverShown === "panel" && rightMode === "adjust" && !cropping) ? "" : " off"}`} />
+            {showFaces && facesAvailable && currentEntry && !grid && !cropping && !preview && full.current && (
+              <div className="mask-box face-box-layer" ref={faceBox}>
+                <FaceOverlay path={currentEntry.path} frame={`${full.current.w}x${full.current.h}:${historyRev}`} selected={faceSel} onSelect={setFaceSel} />
+              </div>
+            )}
             {masksMode && current && !cropping && !preview && full.current && (
               <div className="mask-box" ref={maskBox}>
                 <MaskOverlay boxRef={maskBox} image={full.current} region={shownRegion}
@@ -13257,6 +13350,11 @@ export default function App() {
             {arranged ? <ReviewOverlays /> : grid && <ToastOverlay />}
           </div>
         </div>
+        {peopleOn && <div className="people-pane-slot"><div className="people-host">
+          <PeoplePane folder={folder}
+            onOpenPhoto={(p) => { setPeopleOn(false); setGrid(false); void openLaunched(p); }}
+            onOpenGrid={(p) => { changeFind(setPeople(find, { ...NO_PEOPLE, include: [{ source: "local", id: p.uid }] })); setPeopleOn(false); }} />
+        </div></div>}
         {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>
           <Suspense fallback={null}>
             <Statistics onAddFolders={() => void addFolder()} onClose={closeStats}
@@ -13922,13 +14020,14 @@ export default function App() {
         <button className={`tool${importOpen ? " on" : ""}`} title={keys(t("app.rail.import"))} data-tour="import"
                 onClick={openImport}><ImportIcon /></button>
         {/* the library: the grid of the folder's photos, and back to the filmstrip */}
-        <button className={`tool library-toggle${grid && !statsOpen ? " on" : ""}`} data-tour="library"
-                title={t(grid && !statsOpen ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
+        <button className={`tool library-toggle${grid && !statsOpen && !peopleOn ? " on" : ""}`} data-tour="library"
+                title={t(grid && !statsOpen && !peopleOn ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
                 onContextMenu={canShowResultsMenu(immichBase, immich?.search) ? showResultsMenu : undefined}
                 onClick={() => {
                   const wasCropping = croppingRef.current;
                   if (wasCropping) leaveCrop(false);
                   if (statsOpen) setStatsOpen(false);
+                  else if (peopleOn) setPeopleOn(false);
                   else if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
                   else {
                     if (rightMode === "print") setRightMode("adjust");
@@ -13936,6 +14035,11 @@ export default function App() {
                   }
                 }}>
           <LibraryIcon />
+        </button>
+        {/* People: the faces in the photos, in the grid's place; a dot while faces wait to be named */}
+        <button className={`tool${peopleOn ? " on" : ""}`} title={keys(t("app.rail.people"))} aria-pressed={peopleOn}
+                onClick={() => menuActionsRef.current["people"]?.()}>
+          <Users className="icon" size={20} strokeWidth={1.7} />{peopleBadge && <span className="rail-dot" aria-hidden="true" />}
         </button>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
@@ -14120,7 +14224,7 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} photo={current} onPick={(v) => change(controlById.get("profile")!, v)} onStatus={setStatus} />
     {prefsOpen && (
-      <PreferencesDialog tethering={tethering} omCamera={omCamera}
+      <PreferencesDialog onOpenPeople={() => menuActionsRef.current["people"]?.()} tethering={tethering} omCamera={omCamera}
                          omTransport={omTransport}
                          onOmTransport={(next) => { settings.set("immage.omTransport", next); setOmTransport(next); }}
                          onTethering={(enabled) => {
@@ -14275,6 +14379,10 @@ export default function App() {
     )}
     {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter(localPhoto)} canUpscale={!!accel?.length}
                                 selected={shown.filter((i) => selection.has(i.imgid) && localPhoto(i))}
+                                unsavedRemoval={generativePreview && current && generativePreview.imgid === current.imgid ? {
+                                  imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,
+                                  onSave: generativeApply && !generativeBusy && !aiBusy ? () => void runGenerativeApply() : null,
+                                } : null}
                                 onClose={() => setExporting(false)} onKeywordsChanged={reloadKeywords} />}
     </div>
     </CheckerViewer.Provider>
@@ -14300,7 +14408,7 @@ const NEG_PICK_LABELS: Record<NegPick, string> = {
 };
 // the Library panel's foldable cards; each keeps its open state under
 // immage.<id>.open
-const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "folders", "savedFilters", "history"] as const;
+const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "people", "folders", "savedFilters", "history"] as const;
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),

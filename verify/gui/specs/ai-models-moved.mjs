@@ -46,7 +46,7 @@ export async function aiModelsMoved(t) {
 
   await openTool(t, 'heal');
   await until(() => has(t, '.heal-generative[data-model-installed="true"]'), 'Heal knows the model is installed', 20000);
-  assert(!await has(t, '.heal-generative-head button'), 'Heal offers no setup in Preferences');
+  assert(!await has(t, '.heal-generative-head > .btn'), 'Heal offers no setup in Preferences');
 
   await openTool(t, 'masks');
   await click(t, '.create-mask');

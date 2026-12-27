@@ -3,7 +3,8 @@
 // Engine-free tests of what App.tsx does with one gesture, its own source run
 // with stand-ins: removing the open virtual copy, a drag of the Graduated
 // density line and its undo step, a cull's photos in another folder, a new
-// raw's camera JPEG crop set up by a paste, and a slider's value editor.
+// raw's camera JPEG crop set up by a paste, a slider's value editor, and what
+// puts Heal's eyedropper away.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -125,4 +126,26 @@ test('a value editor left as it was opened changes nothing', () => {
   assert.equal(editedValue(exposure, '9999', '9999'), null);
   const slider = readFileSync(new URL('../app/src/Controls.tsx', import.meta.url), 'utf8');
   assert.match(slider, /onBlur=\{\(e\) => \{\s*const v = editedValue\(shownControl\(c, layer\), e\.target\.defaultValue, e\.target\.value\);\s*if \(!cancel\.current && v !== null\) send\(ownValue\(v, layer\)\);/);
+});
+
+test("Heal's eyedropper: a right-click or a press off the photo puts it away, a pick or a pan does not", () => {
+  const start = app.indexOf('    const cancel = (e: PointerEvent) => {', app.indexOf("Heal's eyedroppers are put away"));
+  const source = app.slice(start, app.indexOf('\n    };\n', start) + 7);
+  const press = ({ x = 0.5, button = 0, inside = true, picker = false } = {}) => {
+    const seen = { cancelled: false, stopped: false };
+    const cancel = run(source, 'cancel', {
+      viewer: { current: { contains: () => inside } }, full: { current: {} }, viewZ: { current: 1 },
+      paneXY: (cx, cy) => ({ sx: cx, sy: cy }), imageAt: (sx, sy) => ({ ix: sx, iy: sy }),
+      setSpotPick: (v) => { assert.equal(v, null); seen.cancelled = true; },
+    });
+    cancel({ target: { closest: () => (picker ? {} : null) }, clientX: x, clientY: 0.5, button,
+             preventDefault: () => {}, stopPropagation: () => { seen.stopped = true; } });
+    return seen;
+  };
+  assert.deepEqual(press(), { cancelled: false, stopped: false }, 'a click on the photo picks');
+  assert.deepEqual(press({ button: 1 }), { cancelled: false, stopped: false }, 'the middle button pans');
+  assert.deepEqual(press({ button: 2 }), { cancelled: true, stopped: true }, 'a right-click cancels');
+  assert.deepEqual(press({ x: 1.2 }), { cancelled: true, stopped: true }, 'a press beside the photo only cancels');
+  assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
+  assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
 });
