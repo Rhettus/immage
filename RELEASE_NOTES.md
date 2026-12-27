@@ -156,6 +156,9 @@ Performance
 - **High-resolution RAW photos:** Immage uses much less memory while you pause
   on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
   fill the memory of a computer with 16 GB or less.
+- **First slider move after previews:** Moving a slider after the preset
+  previews (or other previews) were drawn no longer makes Immage start the
+  photo again from the raw file.
 - **Sliders without a GPU:** When Immage edits on the CPU, the **Balanced**
   preview profile now makes a slow slider's preview smaller while you drag,
   down to half size, so the photo keeps up with the slider. The full-detail
