@@ -185,6 +185,10 @@ Bug fixes
 
 - **Preferences:** The **Performance profile** choices fit inside their control.
   Before, **Performance** ran past its edge.
+- **Windows:** Nikon High Efficiency RAW photos (HE and HE★) from the Z6 III, Z8,
+  Z9 and Z f now open for editing, as on Linux and macOS. So do Sony ARW 6
+  compressed photos, and RAW photos from the Canon EOS C50, EOS R50 V,
+  EOS R6 Mark III and PowerShot V1. Reported by @SubhamoyS.
 - **Tethering:** A photo you take with the shutter button on an OM System camera
   during live view is now saved to your destination folder. Before, Immage never
   fetched the photo, and the camera could stop responding.
